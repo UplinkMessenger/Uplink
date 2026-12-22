@@ -81,7 +81,7 @@ class _WidgetPickerState extends State<_WidgetPicker> {
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(9),
-                          color: state.hovered || state.focused || state.pressed ? t.color('app-paper-3') : null,
+                          color: state.focused || state.pressed ? t.color('app-paper-3') : null,
                         ),
                         child: Row(
                           children: [
@@ -128,8 +128,6 @@ class _SettingButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           color: selected
               ? ink.withValues(alpha: .14)
-              : state.hovered
-              ? t.color('app-paper-3')
               : t.color('app-paper-2'),
           border: Border.all(color: selected || state.focused ? ink : t.color('app-rule')),
         ),

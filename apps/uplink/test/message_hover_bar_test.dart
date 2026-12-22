@@ -8,6 +8,8 @@ import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/ui/message_hover_bar.dart';
 import 'package:glacier/glacier.dart';
 
+import 'support/hover.dart';
+
 // A message's actions at its top corner while the mouse is over it (GMFB-127, tintin: "mby add actions on the right top
 // corner of the message instead of only being at right click"). lib/ui/message_hover_bar.dart.
 void main() {
@@ -75,11 +77,9 @@ void main() {
     final targets = [for (var i = 0; i < actions.evaluate().length; i++) tester.getRect(actions.at(i))];
     for (final rect in targets) {
       await mouse.moveTo(rect.center);
-      await tester.pump();
-      final highlight = find.descendant(of: actions, matching: find.byWidgetPredicate(
-        (w) => w is DecoratedBox && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).color != null,
-      ));
-      expect(tester.getRect(highlight), rect.deflate(1));
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(hoverGrounds(), [rect.deflate(1)]);
       expect(rect.size, targets.first.size);
       expect(rect.center.dy, bar.center.dy);
       expect(tester.getRect(find.byKey(const ValueKey('message-hover-bar'))), bar);

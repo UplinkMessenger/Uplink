@@ -136,8 +136,7 @@ class FaceToProfile extends StatelessWidget {
   Widget build(BuildContext context) {
     final who = subjectOfAddress(address, name: name);
     if (who == null) return child;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
+    return HoverTarget(
       child: GestureDetector(
         key: ValueKey('face-$address'),
         behavior: HitTestBehavior.opaque,
@@ -466,8 +465,7 @@ class _ProfileCardState extends State<_ProfileCard> {
         name: '${username.isEmpty ? 'Picture' : username}.$ending', least: context.tokens.lenOf('22rem')));
     }
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
+    return HoverTarget(
       child: GestureDetector(key: const ValueKey('profile-face-open'), behavior: HitTestBehavior.opaque, onTap: open, child: Semantics(button: true, image: true, label: name, child: face)),
     );
   }
@@ -502,7 +500,7 @@ class _ProfileCardState extends State<_ProfileCard> {
           constraints: const BoxConstraints(minHeight: 38),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(
-            color: t.color('app-ink').withValues(alpha: state.hovered || state.pressed ? .88 : 1),
+            color: t.color('app-ink').withValues(alpha: state.pressed ? .88 : 1),
             borderRadius: BorderRadius.circular(9),
           ),
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [

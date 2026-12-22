@@ -64,7 +64,7 @@ class _RecordingStudioState extends State<RecordingStudio> {
             builder: (context, state) => Container(
               height: 38,
               decoration: BoxDecoration(borderRadius: BorderRadius.circular(t.radius('md')),
-                color: selected ? t.color('app-paper') : state.hovered ? t.color('app-paper-3') : null),
+                color: selected ? t.color('app-paper') : null),
               child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 AppIcon(icon, size: 17, color: recording && active ? RecordingBanner.red : color),
                 const SizedBox(width: 7),
@@ -187,8 +187,8 @@ class _RecordingBannerState extends State<RecordingBanner> {
               constraints: const BoxConstraints(minHeight: 38),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: primary ? (state.pressed || state.hovered ? const Color(0xFFAE2822) : const Color(0xFFC8322B))
-                    : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+                color: primary ? (state.pressed ? const Color(0xFFAE2822) : const Color(0xFFC8322B))
+                    : t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
                 borderRadius: BorderRadius.circular(t.radius('md')),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [

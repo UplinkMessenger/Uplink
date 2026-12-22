@@ -265,7 +265,7 @@ class _GroupDrawerState extends State<GroupDrawer> {
             Avatar(people: [Person(address: '${widget.network.id}:${widget.chatId}', name: g.title, photo: g.photo)], size: t.lenOf('5rem')),
             if (edit && g.can(GroupFeature.photo))
               Padding(padding: EdgeInsets.only(top: t.space(1)), child: Text('Change picture', style: pageText(t, t.fontSize('xs'), color: t.color('app-accent'))
-                  .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null))),
+                  .copyWith(decoration: state.focused ? TextDecoration.underline : null))),
           ]),
         ),
       ),

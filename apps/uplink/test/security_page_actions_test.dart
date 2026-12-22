@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
+import 'package:ghost_messaging/ui/motion/motion.dart' show RollText;
 import 'package:ghost_messaging/ui/post_quantum.dart';
 import 'package:ghost_messaging/ui/security_page.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch;
@@ -50,7 +51,7 @@ void main() {
     final net = Net.instance;
     final checked = toggle(t, 'pq').checked == true;
     expect(checked, isTrue);
-    String? count() => t.widget<Text>(find.byKey(const ValueKey('security-count'))).data;
+    String? count() => t.widget<RollText>(find.byKey(const ValueKey('security-count'))).text;
     final initial = count();
     var changes = 0;
     void changed() => changes++;

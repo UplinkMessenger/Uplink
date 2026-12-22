@@ -108,7 +108,7 @@ class _Action extends StatelessWidget {
           border: Border.all(color: t.color(selected || state.focused ? 'app-accent' : 'app-rule')),
           color: selected
               ? t.color('app-accent').withValues(alpha: .10)
-              : t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+              : t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,

@@ -29,7 +29,7 @@ ui.Image? lastSeen(GlobalKey boundary, double ratio) {
 /// way you went: [at] is where a place stands on its line, so a folder inside this one comes from the end, and the way
 /// back from the start. What leaves is a picture of itself, so nothing is ever built twice.
 class Passage extends StatefulWidget {
-  const Passage({super.key, required this.place, required this.child, this.at = 0, this.axis = Axis.horizontal, this.reach = 20, this.ms = Pace.medium, this.dissolve = false});
+  const Passage({super.key, required this.place, required this.child, this.at = 0, this.axis = Axis.horizontal, this.reach = 20, this.ms = Pace.medium, this.dissolve = false, this.toward = 0});
   final Object? place;
   final num at;
   final Axis axis;
@@ -40,6 +40,9 @@ class Passage extends StatefulWidget {
 
   /// The new page is whole from its first frame, and the old one fades from over it.
   final bool dissolve;
+
+  /// Which side what leaves closes up toward, where something there took it: -1 its start, 1 its end.
+  final int toward;
   final Widget child;
 
   @override
@@ -90,7 +93,7 @@ class _PassageState extends State<Passage> with SingleTickerProviderStateMixin {
     final sign = widget.axis == Axis.horizontal && Directionality.of(context) == TextDirection.rtl ? -_way : _way;
     return ApartPaint(
       on: _last != null,
-      foregroundPainter: _last == null || clock == null ? null : _Leaving(clock, _last!, _ratio, widget.axis, sign * widget.reach, widget.dissolve),
+      foregroundPainter: _last == null || clock == null ? null : _Leaving(clock, _last!, _ratio, widget.axis, sign * widget.reach, widget.dissolve, Directionality.of(context) == TextDirection.rtl ? -widget.toward : widget.toward),
       child: RepaintBoundary(
         key: _page,
         child: Posed(
@@ -107,7 +110,8 @@ class _PassageState extends State<Passage> with SingleTickerProviderStateMixin {
 }
 
 class _Leaving extends CustomPainter {
-  _Leaving(this.clock, this.last, this.ratio, this.axis, this.reach, this.slow) : super(repaint: clock);
+  _Leaving(this.clock, this.last, this.ratio, this.axis, this.reach, this.slow, this.toward) : super(repaint: clock);
+  final int toward;
   final bool slow;
   final Animation<double> clock;
   final ui.Image last;
@@ -121,13 +125,18 @@ class _Leaving extends CustomPainter {
     if (p >= 1) return;
     final off = -reach * .5 * Pace.leave.transform(p);
     canvas.save();
-    canvas.clipRect(Offset.zero & size);
+    if (toward == 0) {
+      canvas.clipRect(Offset.zero & size);
+    } else {
+      final wide = size.width * (1 - Pace.arrive.transform(clock.value));
+      canvas.clipRect(Rect.fromLTWH(toward < 0 ? 0 : size.width - wide, 0, wide, size.height));
+    }
     paintImage(
       canvas: canvas,
       rect: (axis == Axis.horizontal ? Offset(off, 0) : Offset(0, off)) & Size(last.width / ratio, last.height / ratio),
       image: last,
       fit: BoxFit.fill,
-      opacity: 1 - p,
+      opacity: toward == 0 ? 1 - p : 1 - Pace.leave.transform(clock.value),
     );
     canvas.restore();
   }

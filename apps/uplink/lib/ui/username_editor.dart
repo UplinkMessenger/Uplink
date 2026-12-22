@@ -218,11 +218,11 @@ class _UsernameEditorState extends State<_UsernameEditor> {
       builder: (_, state) => GlacierFocusRing(
         visible: state.focused, radius: 8,
         child: Opacity(
-          opacity: state.disabled ? .45 : primary && (state.hovered || state.pressed) ? .88 : 1,
+          opacity: state.disabled ? .45 : primary && state.pressed ? .88 : 1,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
             decoration: BoxDecoration(
-              color: t.color(primary ? 'app-ink' : state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(primary ? 'app-ink' : state.pressed ? 'app-paper-3' : 'app-paper-2'),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(label, style: pageText(t, 14, weight: 'semibold', color: t.color(primary ? 'app-paper' : 'app-ink'))),

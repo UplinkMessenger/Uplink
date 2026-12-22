@@ -43,6 +43,7 @@ import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel, 
 import 'package:glacier/glacier.dart';
 
 import 'support/drawn_ink.dart';
+import 'support/hover.dart';
 import 'support/list_harness.dart';
 
 Future<void> _fonts() async {
@@ -630,21 +631,15 @@ void main() {
     final compact = key('density-compact');
     await tester.ensureVisible(compact);
     await settle(tester);
-    Color? background() {
-      final box = tester.widget<Container>(find.descendant(of: compact, matching: find.byType(Container)).first);
-      return (box.decoration! as BoxDecoration).color;
-    }
-
-    final normal = background();
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
     addTearDown(mouse.removePointer);
     await mouse.moveTo(tester.getCenter(compact));
     await settle(tester);
-    expect(background(), isNot(normal));
+    expect(hoverGround(compact), isNotNull);
     await mouse.moveTo(Offset.zero);
     await settle(tester);
-    expect(background(), normal);
+    expect(hoverGround(compact), isNull);
     final search = find.descendant(of: key('setting-search'), matching: find.byType(EditableText));
     await tester.ensureVisible(search);
     await tester.enterText(search, 'Night Owls');
@@ -1305,6 +1300,8 @@ void main() {
             for (final e in find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(DecoratedBox)).evaluate())
               if ((e.widget as DecoratedBox).decoration case BoxDecoration(color: final Color c, borderRadius: BorderRadius()) when c.a > 0 && c.a < .11)
                 if (tester.getRect(find.byElementPredicate((x) => x == e)) case final Rect r when r.width > 200) r,
+            for (final at in find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(HoverGround)).evaluate())
+              if (HoverGround.shown(at) case final it? when it.rect.width > 200) it.rect,
           ];
       Finder mark(String key) => key == 'text:2'
           ? find.descendant(of: find.byKey(ValueKey(key)), matching: find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.checkCheck))
@@ -1342,7 +1339,7 @@ void main() {
         await mouse.moveTo(tester.getCenter(words));
         await mouse.down(tester.getCenter(words));
         await tester.pump(const Duration(milliseconds: 150));
-        holds(key, 1, '$key pressed');
+        holds(key, 2, '$key pressed, under the pointer');
         await mouse.up();
         await settle(tester);
         expect(_spot(key), findsOneWidget);
@@ -1403,10 +1400,9 @@ void main() {
         }
         await mouse.moveTo(tester.getCenter(within(key, Text)));
         await settle(tester);
-        final wash = find.descendant(of: find.byKey(ValueKey(key)), matching: find.byWidgetPredicate(
-            (w) => w is DecoratedBox && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).color != null));
-        expect(wash, findsOneWidget, reason: key);
-        final ground = tester.getRect(wash), held = icon.expandToInclude(words);
+        final button = find.byKey(ValueKey(key));
+        expect(hoverGround(button), isNotNull, reason: key);
+        final ground = hoverGround(button)!, held = icon.expandToInclude(words);
         expect(held.left - ground.left, closeTo(ground.right - held.right, .01), reason: '$key: the same at both ends');
         expect(held.left - ground.left, greaterThanOrEqualTo(usual - .01), reason: key);
         expect(ground.height, 36, reason: key);
@@ -1417,10 +1413,10 @@ void main() {
           // All of the ground answers the pointer, the part past the content too.
           await mouse.moveTo(Offset.zero);
           await settle(tester);
-          expect(wash, findsNothing);
+          expect(hoverGround(button), isNull);
           await mouse.moveTo((key == 'tldr-open') == ltr ? ground.centerLeft + const Offset(2, 0) : ground.centerRight - const Offset(2, 0));
           await settle(tester);
-          expect(wash, findsOneWidget, reason: '$key answers at its edge');
+          expect(hoverGround(button), ground, reason: '$key answers at its edge');
         }
         (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/$key-hover-${direction.name}.png');
       }

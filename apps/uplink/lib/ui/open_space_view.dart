@@ -517,7 +517,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
                 PositionedDirectional(
                   end: t.space(3),
                   top: t.space(3),
-                  child: GestureDetector(
+                  child: HoverTarget(child: GestureDetector(
                     key: const ValueKey('open-new-group'),
                     behavior: HitTestBehavior.opaque,
                     onTap: _newGroup,
@@ -528,7 +528,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
                         Text('New group', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'))),
                       ]),
                     ),
-                  ),
+                  )),
                 ),
               ]),
             ),
@@ -632,7 +632,7 @@ class _GroupName extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return GestureDetector(
+    return HoverTarget(child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onPress,
       child: DecoratedBox(
@@ -646,7 +646,7 @@ class _GroupName extends StatelessWidget {
           ]),
         ),
       ),
-    );
+    ));
   }
 }
 

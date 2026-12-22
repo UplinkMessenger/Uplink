@@ -42,7 +42,7 @@ class SidebarThread extends StatelessWidget {
       onLongPress: onMenu,
       semanticLabel: label,
       builder: (context, state) {
-        final active = state.pressed || state.hovered;
+        final active = state.pressed;
         final ink = t.color(bold || active ? 'app-ink' : muted ? 'app-ink-3' : 'app-ink-2');
         return Padding(
           padding: EdgeInsetsDirectional.only(start: stem, end: t.space(2)),

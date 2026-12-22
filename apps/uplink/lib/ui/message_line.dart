@@ -299,7 +299,7 @@ class _MessageLineState extends State<MessageLine> {
         onLongPress: w.onLongPress == null ? null : () => _held(at),
         onSecondaryTap: w.onLongPress == null ? null : () => _held(at),
         onTap: w.concealed ? w.onReveal : (w.failed ? w.onTapFailed : null),
-        child: messageOpacity(sending: w.faded, child: line),
+        child: HoverTarget(enabled: w.concealed ? w.onReveal != null : w.failed && w.onTapFailed != null, child: messageOpacity(sending: w.faded, child: line)),
       ),
     );
   }

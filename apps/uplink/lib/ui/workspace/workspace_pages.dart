@@ -961,7 +961,7 @@ class _FoundRow extends StatelessWidget {
         builder: (context, state) => Container(
           margin: pin ? const EdgeInsets.fromLTRB(12, 12, 12, 0) : null,
           decoration: BoxDecoration(
-            color: state.hovered || state.pressed ? t.color(pin ? 'app-paper-3' : 'app-paper-2') : pin ? t.color('app-paper-2') : null,
+            color: state.pressed ? t.color(pin ? 'app-paper-3' : 'app-paper-2') : pin ? t.color('app-paper-2') : null,
             borderRadius: pin ? BorderRadius.circular(9) : null,
             border: pin ? Border.all(color: t.color('app-rule')) : null,
           ),
@@ -1198,7 +1198,7 @@ class _WorkspaceEmojiPageState extends State<WorkspaceEmojiPage> {
                           onPressed: () => copyText(context, ':${e.name}:', ':${e.name}: copied'),
                           semanticLabel: e.name,
                           builder: (context, state) => Container(
-                            decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-2') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+                            decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-2') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
                             padding: EdgeInsets.all(t.space(1)),
                             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                               SizedBox.square(
@@ -1337,7 +1337,7 @@ class WorkspaceChatBar extends StatelessWidget {
       builder: (context, state) => Container(
         width: double.infinity,
         padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(1) + 2),
-        decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('glacier-hover') : null, border: Border(bottom: BorderSide(color: t.color('app-rule'), width: t.len('app-line')))),
+        decoration: BoxDecoration(color: state.pressed ? t.color('glacier-hover') : null, border: Border(bottom: BorderSide(color: t.color('app-rule'), width: t.len('app-line')))),
         child: Text(about, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
       ),
     );
@@ -1602,7 +1602,7 @@ class WorkspaceButton extends StatelessWidget {
       builder: (context, state) => Container(
         padding: EdgeInsets.symmetric(horizontal: t.space(small ? 3 : 4), vertical: small ? t.space(1) + 1 : t.space(2)),
         decoration: BoxDecoration(
-          color: filled ? t.color('app-ink').withValues(alpha: onPressed == null ? 0.4 : state.buttonOpacity(.85)) : (state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)),
+          color: filled ? t.color('app-ink').withValues(alpha: onPressed == null ? 0.4 : state.buttonOpacity(.85)) : (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
           borderRadius: BorderRadius.circular(t.radius('full')),
           border: filled ? null : Border.all(color: t.color('app-ink-3')),
         ),

@@ -206,8 +206,8 @@ void main() {
       expect(of('NavRail'), inSpace ? 0 : lessThan(60), reason: why);
       // Its space's row in the circle's list, for the last line.
       expect(of('WindowTitle'), inSpace ? lessThan(120) : 0, reason: why);
-      // The message, and the one before it.
-      expect(of('HangoutChat'), inSpace ? lessThan(260) : 0, reason: why);
+      // The message, and the one before it, with the hover of what can be pressed in them.
+      expect(of('HangoutChat'), inSpace ? lessThan(270) : 0, reason: why);
       expect(each.values.fold(0, (a, b) => a + b), lessThan(inSpace ? 400 : 80), reason: why);
     });
   }

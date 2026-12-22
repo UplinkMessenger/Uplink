@@ -87,6 +87,9 @@ class StudioPhone implements SmsCalls, CapableCalls {
   ];
   final history = <int, List<Map<String, Object?>>>{};
 
+  /// Set, the list of conversations is not handed over until it is done.
+  Completer<void>? reading;
+
   /// What the microphone hears: someone talking, in words with a breath between them.
   int _heard = 0;
   double _loud() {
@@ -144,6 +147,7 @@ class StudioPhone implements SmsCalls, CapableCalls {
     if (const {'send', 'archive', 'threadFlag'}.contains(method)) {
       Sms.instance.changes.add(id);
     }
+    if (method == 'conversationsPage' && reading != null) await reading!.future;
     final query = '${args['query'] ?? ''}'.toLowerCase();
     final Object? answer = switch (method) {
       'prefs' => prefs,
@@ -163,6 +167,7 @@ class StudioPhone implements SmsCalls, CapableCalls {
       ],
       'e2e' => {'address': args['address'], 'state': 'none'},
       'voiceStart' => {'ok': true, 'seconds': 60},
+      'voiceSend' => {'thread': 1},
       'voiceLevel' => _loud(),
       _ => null,
     };
@@ -268,7 +273,12 @@ class SampleChat extends InboxNetwork {
   }
 
   @override
-  Future<void> markRead(String chatId) async {}
+  Future<void> markRead(String chatId) async {
+    final c = chats.first;
+    if (chatId != c.id || c.unread == 0) return;
+    chats[0] = c.copyWith(unread: 0);
+    notifyListeners();
+  }
 }
 
 class LocalRoute implements VoiceRoute {

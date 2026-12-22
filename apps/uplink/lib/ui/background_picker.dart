@@ -401,7 +401,7 @@ class _Swatch extends StatelessWidget {
             decoration: GradientBox(
               borderRadius: BorderRadius.circular(t.lenOf('0.9rem')),
               gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [top, bottom]),
-              border: Border.all(color: chosen ? settingsHue(t) : t.color(state.hovered ? 'app-ink-3' : 'app-rule'), width: chosen ? 2.5 : 1),
+              border: Border.all(color: chosen ? settingsHue(t) : t.color('app-rule'), width: chosen ? 2.5 : 1),
             ),
             alignment: Alignment.center,
             child: chosen ? AppIcon(Lucide.check, size: 18, strokeWidth: 2.6, wash: false, color: settingsHue(t)) : null,

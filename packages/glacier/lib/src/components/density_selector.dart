@@ -173,7 +173,7 @@ class _GlacierDensitySelectorState extends State<GlacierDensitySelector> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  ExcludeSemantics(child: _DensityPreview(mode: mode, selected: selected, hovered: state.hovered)),
+                  ExcludeSemantics(child: _DensityPreview(mode: mode, selected: selected)),
                   SizedBox(height: t.space(2)),
                   SizedBox(
                     width: double.infinity,
@@ -362,9 +362,9 @@ class _Scrollbar extends StatelessWidget {
 /// `DensityPreview`: a miniature window, its toolbar over a few lines of text, spaced as the density would space
 /// them.
 class _DensityPreview extends StatelessWidget {
-  const _DensityPreview({required this.mode, required this.selected, required this.hovered});
+  const _DensityPreview({required this.mode, required this.selected});
   final GlacierDensityMode mode;
-  final bool selected, hovered;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -373,9 +373,7 @@ class _DensityPreview extends StatelessWidget {
     final radius = t.radius('md');
     final subtle = t.color('glacier-border-subtle');
     final surface = t.color('glacier-surface');
-    // `.option:not(:disabled):hover .preview` outranks `.option[data-selected] .preview`: a hovered card's border
-    // is the strong one even when it is the selected card, inside its accent ring.
-    final border = t.color(hovered ? 'glacier-border-strong' : (selected ? 'glacier-accent-solid' : 'glacier-border'));
+    final border = t.color(selected ? 'glacier-accent-solid' : 'glacier-border');
     final shadow = selected ? t.shadowOf('0 0 0 2px var(--glacier-accent-solid), var(--glacier-shadow-2)') : t.shadow('glacier-shadow-2');
 
     final Widget chrome = Container(
@@ -481,7 +479,6 @@ class _DensityPreview extends StatelessWidget {
         child: AnimatedContainer(
           duration: t.duration('glacier-duration-fast'),
           curve: t.curve('glacier-ease-out'),
-          transform: Matrix4.translationValues(0, hovered ? -t.len('glacier-space-px') : 0, 0),
           decoration: BoxDecoration(
             color: surface,
             border: Border.all(color: border, width: hairline),

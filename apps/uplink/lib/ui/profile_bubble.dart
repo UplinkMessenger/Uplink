@@ -109,7 +109,7 @@ class _ProfileBubbleState extends State<ProfileBubble> {
           color: t.color('app-ink'),
           child: AnimatedScale(
             // No growing under the pointer in the panel.
-            scale: t.graphite ? 1 : state.pressed ? 0.94 : (state.hovered && !lit && !widget.panel ? 1.05 : 1),
+            scale: !t.graphite && state.pressed ? 0.94 : 1,
             duration: t.duration('glacier-duration-fast'),
             curve: t.curve('glacier-ease-out'),
             child: Container(
@@ -486,7 +486,7 @@ class _PeekState extends State<_Peek> {
                     width: 30,
                     height: 30,
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(color: const Color(0xFF000000).withValues(alpha: state.hovered || state.pressed || _banners ? 0.62 : 0.4), shape: BoxShape.circle),
+                    decoration: BoxDecoration(color: const Color(0xFF000000).withValues(alpha: state.pressed || _banners ? 0.62 : 0.4), shape: BoxShape.circle),
                     child: AppIcon(_banners ? Lucide.x : Lucide.pencil, size: 14, color: const Color(0xFFFFFFFF), wash: false),
                   ),
                 ),
@@ -613,7 +613,7 @@ class _PeekState extends State<_Peek> {
                   child: Container(
                     height: t.lenOf('2.5rem'),
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(color: t.color('app-ink').withValues(alpha: state.hovered || state.pressed ? 0.88 : 1), borderRadius: BorderRadius.circular(t.radius('lg'))),
+                    decoration: BoxDecoration(color: t.color('app-ink').withValues(alpha: state.pressed ? 0.88 : 1), borderRadius: BorderRadius.circular(t.radius('lg'))),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       AppIcon(Lucide.pencil, size: 16, color: t.color('app-paper')),
                       SizedBox(width: t.space(2)),
@@ -720,7 +720,7 @@ extension on _PeekState {
           semanticLabel: '${shown.name}, the badge beside your name. Change it',
           builder: (context, state) => Container(
             padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(color: state.hovered || state.pressed || _badges ? t.color('app-ink').withValues(alpha: 0.08) : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+            decoration: BoxDecoration(color: state.pressed || _badges ? t.color('app-ink').withValues(alpha: 0.08) : null, borderRadius: BorderRadius.circular(t.radius('md'))),
             child: AppIcon(shown.icon, size: 20, color: PluginHues.of(t, shown.hue).accent),
           ),
         ),
@@ -741,7 +741,7 @@ extension on _PeekState {
             selected: b.id == shown.id,
             builder: (context, state) => Container(
               padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2)),
-              decoration: BoxDecoration(color: state.hovered || state.pressed || state.focused ? t.color('app-ink').withValues(alpha: 0.06) : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+              decoration: BoxDecoration(color: state.pressed || state.focused ? t.color('app-ink').withValues(alpha: 0.06) : null, borderRadius: BorderRadius.circular(t.radius('md'))),
               child: Row(children: [
                 AppIcon(b.icon, size: 20, color: PluginHues.of(t, b.hue).accent),
                 SizedBox(width: t.space(3)),
@@ -777,7 +777,7 @@ class _PeekRow extends StatelessWidget {
       builder: (context, state) => Container(
         constraints: BoxConstraints(minHeight: t.lenOf('2.75rem')),
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-        color: state.hovered || state.pressed || state.focused ? t.color('app-ink').withValues(alpha: 0.06) : null,
+        color: state.pressed || state.focused ? t.color('app-ink').withValues(alpha: 0.06) : null,
         child: Row(children: [
           SizedBox(width: 20, height: 20, child: icon),
           SizedBox(width: t.space(3)),

@@ -15,6 +15,7 @@ import '../notion/notion.dart';
 import '../plugins/notion.dart';
 import '../sms.dart';
 import '../voice/voice.dart' show VoiceChannel;
+import 'motion/motion.dart';
 
 /// The cards for the Notion links in [text], written in [space]: none where the space's circle has no Notion, and
 /// none for words with no Notion link in them.
@@ -115,11 +116,16 @@ class _NotionLinkCardState extends State<NotionLinkCard> {
         constraints: BoxConstraints(maxWidth: widget.maxWidth),
         padding: EdgeInsets.all(t.space(3)),
         decoration: BoxDecoration(
-          color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+          color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
           borderRadius: BorderRadius.circular(lookCorner(t, '0.85rem')),
           border: Border.all(color: t.color('app-rule'), width: 1),
         ),
-        child: inside,
+        child: AnimatedSize(
+          duration: Pace.time(context),
+          curve: Pace.arrive,
+          alignment: AlignmentDirectional.topStart,
+          child: Arrived(waiting: card == null && error == null, child: inside),
+        ),
       ),
     );
   }

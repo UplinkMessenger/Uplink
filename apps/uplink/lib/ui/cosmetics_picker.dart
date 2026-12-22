@@ -13,6 +13,7 @@ import '../voice/channels.dart';
 import 'common.dart';
 import 'circles/circle_picture.dart' show pickBannerPicture;
 import 'cosmetics_ui.dart';
+import 'motion/motion.dart';
 import 'name_tags/name_tags.dart' show NameTag;
 import 'profile_card.dart' show ProfileFace;
 import 'shell.dart' show AppShell, ShellAside;
@@ -474,7 +475,7 @@ class _Tile extends StatelessWidget {
       show = Stack(children: [
         Positioned.fill(child: Opacity(opacity: 0.4, child: show)),
         PositionedDirectional(top: 0, end: 0, child: AppIcon(Lucide.lock, size: 14, color: t.color('app-ink-2'))),
-      ]);
+    ]);
     }
     return GlacierPressable(
       onPressed: onPick,
@@ -482,7 +483,7 @@ class _Tile extends StatelessWidget {
       builder: (context, state) => Container(
         padding: EdgeInsets.all(t.space(2)),
         decoration: BoxDecoration(
-          color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+          color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
           borderRadius: BorderRadius.circular(t.radius('lg')),
           border: Border.all(color: worn ? t.color('app-ink') : t.color('app-rule'), width: worn ? 2 : 1),
         ),
@@ -523,6 +524,38 @@ class LevelPanel extends StatelessWidget {
   const LevelPanel({super.key, required this.piece});
   final Cosmetic piece;
 
+  /// What the next level is, with what it costs; that they are all here, at the last.
+  Widget _next(BuildContext context, int level, int? price, String? adds) {
+    final t = context.tokens, p = piece;
+    if (level == p.topLevel) return Text('Every level is yours.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2')));
+    if (price == null) return const SizedBox.shrink();
+    return Row(children: [
+      Expanded(
+        child: Text(adds == null ? 'Level {n} is next.'.tf({'n': '${level + 1}'}) : '{level}: {adds}'.tf({'level': 'Level {n}'.tf({'n': '${level + 1}'}), 'adds': adds}),
+            style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'), height: 1.35)),
+      ),
+      // No level-ups in the App Store build, which has no shop (lib/store_build.dart), nor on an iPhone, where
+      // nothing is bought with Stardust (lib/stardust/stardust_here.dart).
+      if (!StoreBuild.on && StardustHere.spends) SizedBox(width: t.space(2)),
+      if (!StoreBuild.on && StardustHere.spends) GlacierPressable(
+        key: ValueKey('level-up-${p.id}'),
+        onPressed: () => levelUp(context, p),
+        semanticLabel: 'Level up to {n} for {price} Stardust'.tf({'n': '${level + 1}', 'price': soulsCount(price)}),
+        builder: (context, state) => Container(
+          padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
+          decoration: BoxDecoration(color: t.color(state.pressed ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(t.radius('full'))),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const SoulFlame(size: 12),
+            const SizedBox(width: 3),
+            Text(soulsCount(price), style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-paper'))),
+            SizedBox(width: t.space(2)),
+            Text('Level up'.t, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-paper'))),
+          ]),
+        ),
+      ),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -545,52 +578,24 @@ class LevelPanel extends StatelessWidget {
         if (p.levels.isNotEmpty) ...[
           Row(children: [
             Expanded(child: Text(p.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink')))),
-            Text('Level {n} of {max}'.tf({'n': '$level', 'max': '${p.topLevel}'}), key: ValueKey('level-of-${p.id}'), style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-2'))),
+            RollText('Level {n} of {max}'.tf({'n': '$level', 'max': '${p.topLevel}'}), value: level, key: ValueKey('level-of-${p.id}'), style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-2'))),
           ]),
           SizedBox(height: t.space(2)),
-          Row(children: [
-            for (var n = 1; n <= p.topLevel; n++)
-              Expanded(
-                child: Container(
-                  height: 4,
-                  margin: EdgeInsetsDirectional.only(end: n < p.topLevel ? 3 : 0),
-                  decoration: BoxDecoration(color: n <= level ? t.color('app-ink') : t.color('app-paper-3'), borderRadius: BorderRadius.circular(2)),
-                ),
-              ),
-          ]),
+          CountBars(count: level, of: p.topLevel, color: t.color('app-ink'), ground: t.color('app-paper-3')),
           if (level == p.topLevel || price != null) SizedBox(height: t.space(2)),
-          if (level == p.topLevel)
-            Text('Every level is yours.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2')))
-          else if (price != null)
-            Row(children: [
-              Expanded(
-                child: Text(adds == null ? 'Level {n} is next.'.tf({'n': '${level + 1}'}) : '{level}: {adds}'.tf({'level': 'Level {n}'.tf({'n': '${level + 1}'}), 'adds': adds}),
-                    style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'), height: 1.35)),
-              ),
-              // No level-ups in the App Store build, which has no shop (lib/store_build.dart), nor on an iPhone, where
-              // nothing is bought with Stardust (lib/stardust/stardust_here.dart).
-              if (!StoreBuild.on && StardustHere.spends) SizedBox(width: t.space(2)),
-              if (!StoreBuild.on && StardustHere.spends) GlacierPressable(
-                key: ValueKey('level-up-${p.id}'),
-                onPressed: () => levelUp(context, p),
-                semanticLabel: 'Level up to {n} for {price} Stardust'.tf({'n': '${level + 1}', 'price': soulsCount(price)}),
-                builder: (context, state) => Container(
-                  padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-                  decoration: BoxDecoration(color: t.color(state.pressed || state.hovered ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(t.radius('full'))),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const SoulFlame(size: 12),
-                    const SizedBox(width: 3),
-                    Text(soulsCount(price), style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-paper'))),
-                    SizedBox(width: t.space(2)),
-                    Text('Level up'.t, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-paper'))),
-                  ]),
-                ),
-              ),
-            ]),
+          // What the next one is, and what it costs, comes after it.
+          AnimatedSize(
+            duration: Pace.time(context, Pace.medium),
+            curve: Pace.arrive,
+            alignment: Alignment.topCenter,
+            child: Passage(place: level, at: level, axis: Axis.vertical, reach: 6, child: _next(context, level, price, adds)),
+          ),
         ],
+        // What a level brings opens under it.
         for (var i = 0; i < p.choices.length; i++)
-          if (level >= p.choices[i].from)
-            Padding(
+          Unfold(
+            from: Alignment.topCenter,
+            child: level < p.choices[i].from ? null : Padding(
               padding: EdgeInsets.only(top: t.space(3)),
               child: Row(children: [
                 SizedBox(width: t.lenOf('4rem'), child: Text(_choiceLabel(p.choices[i]), style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-ink-2')))),
@@ -606,7 +611,7 @@ class LevelPanel extends StatelessWidget {
                           return Container(
                             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
                             decoration: BoxDecoration(
-                              color: on ? t.color('app-ink') : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper'),
+                              color: on ? t.color('app-ink') : t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
                               borderRadius: BorderRadius.circular(t.radius('full')),
                               border: Border.all(color: on ? t.color('app-ink') : t.color('app-rule')),
                             ),
@@ -618,6 +623,7 @@ class LevelPanel extends StatelessWidget {
                 ),
               ]),
             ),
+          ),
       ]),
     );
   }

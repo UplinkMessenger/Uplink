@@ -155,7 +155,7 @@ class MarkAllRead extends StatelessWidget {
             width: size(t),
             height: size(t),
             decoration: BoxDecoration(
-              color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
               shape: BoxShape.circle,
               border: Border.all(color: t.color('app-rule')),
             ),
@@ -272,7 +272,7 @@ class _FilterButtonState extends State<FilterButton> with WidgetsBindingObserver
                     width: size,
                     height: size,
                     decoration: BoxDecoration(
-                      color: widget.only ? t.color('app-accent') : t.color(state.pressed || state.hovered || _open ? 'app-paper-3' : t.graphite ? 'glacier-segment-track' : 'app-paper-2'),
+                      color: widget.only ? t.color('app-accent') : t.color(state.pressed || _open ? 'app-paper-3' : t.graphite ? 'glacier-segment-track' : 'app-paper-2'),
                       shape: t.graphite ? BoxShape.rectangle : BoxShape.circle,
                       borderRadius: t.graphite ? BorderRadius.circular(8) : null,
                       border: Border.all(color: widget.only ? t.color('app-accent') : t.color('app-rule')),
@@ -345,7 +345,7 @@ class PluginRow extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
           child: Container(
             decoration: BoxDecoration(
-              color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
               borderRadius: BorderRadius.circular(t.lenOf('1rem')),
               border: Border.all(color: selected ? t.color('app-ink') : const Color(0x00000000), width: 2),
             ),

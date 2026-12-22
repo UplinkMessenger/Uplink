@@ -361,17 +361,17 @@ class _StripButton extends StatelessWidget {
     return GlacierPressable(
       onPressed: onPressed,
       semanticLabel: label,
-      builder: (context, state) => Container(
+      builder: (context, state) => Toned(on ? lit : state.pressed ? _Studio.header : _Studio.bar, builder: (context, ground) => Container(
         width: size,
         height: size,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: on ? lit : (state.hovered || state.pressed ? _Studio.header : _Studio.bar),
+          color: ground,
           borderRadius: BorderRadius.circular(5),
           border: Border.all(color: on ? lit : _Studio.edge),
         ),
         child: Text(letter, style: pageText(t, 10, weight: 'bold', color: on ? const Color(0xFF17171A) : (onPressed == null ? _Studio.ink3 : _Studio.ink2), mono: true)),
-      ),
+      )),
     );
   }
 }
@@ -446,7 +446,10 @@ class _Strip extends StatelessWidget {
         ),
         SizedBox(height: t.space(1)),
         Expanded(
-          child: Opacity(
+          // Soloed, one voice stays and the others step back together.
+          child: AnimatedOpacity(
+            duration: Pace.time(context, Pace.medium),
+            curve: Curves.easeOut,
             opacity: out || !track.live ? 0.45 : 1,
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               LevelMeter(

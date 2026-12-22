@@ -263,7 +263,7 @@ class BusyLine extends StatelessWidget {
                         onTap: onStop,
                         child: Padding(
                           padding: EdgeInsetsDirectional.only(start: t.space(2)),
-                          child: Text('Stop'.t, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-2'))),
+                          child: HoverTarget(child: Text('Stop'.t, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-2')))),
                         ),
                       ),
                     ),

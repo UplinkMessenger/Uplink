@@ -139,7 +139,7 @@ class OwnLinksList extends StatelessWidget {
               padding: EdgeInsets.symmetric(vertical: t.space(1)),
               child: Row(children: [
                 SizedBox(width: t.lenOf('5.5rem'), child: Text(l.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
-                Expanded(child: Text(l.short, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color(state.hovered || state.pressed ? 'app-ink-2' : 'app-ink')))),
+                Expanded(child: Text(l.short, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color(state.pressed ? 'app-ink-2' : 'app-ink')))),
                 AppIcon(Lucide.externalLink, size: 14, color: t.color('app-ink-3')),
               ]),
             ),

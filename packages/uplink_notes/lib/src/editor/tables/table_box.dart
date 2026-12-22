@@ -579,8 +579,7 @@ class _TableGrowButtonState extends State<TableGrowButton> {
       label: w.label,
       onTap: w.onPressed,
       excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
+      child: HoverTarget(
         // The button keeps its press from the wrap, or it would open the pipes.
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,

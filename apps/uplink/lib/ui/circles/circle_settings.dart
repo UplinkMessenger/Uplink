@@ -886,7 +886,7 @@ class RoleChip extends StatelessWidget {
     Widget chip(PressState? s) => Container(
           padding: EdgeInsets.symmetric(horizontal: t.space(2) + 2, vertical: onPressed == null ? 3 : 6),
           decoration: BoxDecoration(
-            color: chosen ? t.chosenWash : (s != null && s.hovered ? t.color('app-paper-3') : t.color('app-paper-3').withValues(alpha: 0.7)),
+            color: chosen ? t.chosenWash : t.color('app-paper-3').withValues(alpha: 0.7),
             borderRadius: BorderRadius.circular(bevel ? 0 : 999),
             border: Border.all(color: chosen ? t.chosen : t.color('glacier-border-subtle'), width: chosen ? 1.5 : t.len('glacier-hairline')),
           ),

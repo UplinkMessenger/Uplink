@@ -101,7 +101,7 @@ import 'jump_to_latest.dart';
 import 'space_chat_files.dart';
 import 'photo_stack.dart';
 import 'sticker_picker.dart';
-import 'voice.dart' show VoiceRecorder, micRefusedWords, voiceProblem;
+import 'voice.dart' show VoiceRecorder, VoiceRoom, micRefusedWords, voiceProblem;
 import '../files/file_platform.dart';
 import '../files/files_store.dart' show FilesStore;
 import '../stickers.dart' show stickerName;
@@ -723,7 +723,7 @@ class _WhoIsTalking extends StatelessWidget {
             Text('Joining…', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2'))),
           ])
         else
-          Text('Tap to join', style: pageText(t, t.fontSize('sm'), color: t.color(state.pressed || state.hovered ? 'app-ink-2' : 'app-ink-3'))),
+          Text('Tap to join', style: pageText(t, t.fontSize('sm'), color: t.color(state.pressed ? 'app-ink-2' : 'app-ink-3'))),
       ],
       ),
     );
@@ -1596,11 +1596,10 @@ class _HangoutChatState extends State<HangoutChat> {
                                   ? () => _composer.currentState?._createImage(McpImageKind.reaction, m) : null,
                               onThread: () => _openThread(m, write: true), onMention: _mentionPressed, onPerson: _openPerson),
                           );
-                          final shown = thread == null
-                              ? message
-                              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          // Its first reply opens the line under it.
+                          final shown = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                                   message,
-                                  ThreadLine(
+                                  Unfold(from: Alignment.topCenter, child: thread == null ? null : ThreadLine(
                                     count: thread.count,
                                     who: thread.last.name.isEmpty ? Voice.instance.nameOf(thread.last.from) : thread.last.name,
                                     words: thread.last.text.isEmpty ? thread.last.what : thread.last.text,
@@ -1612,7 +1611,7 @@ class _HangoutChatState extends State<HangoutChat> {
                                     onOpen: () => _openThread(m),
                                     onJump: () => _showMessage(m.id),
                                     onWrite: room.mayWriteIn(m.id) ? () => _openThread(m, write: true) : null,
-                                  ),
+                                  )),
                                 ]);
                           // A snooze's reminder asked for it: its row is found under this key (scrollToShown).
                           final found = sought ? KeyedSubtree(key: _shownKey, child: LightPass(value: m.id, onInsert: true, color: t.chosen, strength: .22, hold: .7, ms: 1200, child: shown)) : shown;
@@ -1785,7 +1784,7 @@ class _DialupPeopleStrip extends StatelessWidget {
         child: Container(
           margin: const EdgeInsets.all(2),
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          color: state.hovered || state.pressed ? c.highlight.withValues(alpha: .12) : null,
+          color: state.pressed ? c.highlight.withValues(alpha: .12) : null,
           child: Row(children: [
             CustomPaint(size: const Size(10, 10), painter: _Triangle(color: c.onChrome, open: open)),
             const SizedBox(width: 8),
@@ -1839,7 +1838,7 @@ class _DialupPeople extends StatelessWidget {
                       child: Container(
                         margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
                         padding: const EdgeInsets.symmetric(horizontal: 6),
-                        color: state.hovered || state.pressed ? c.highlight.withValues(alpha: .12) : null,
+                        color: state.pressed ? c.highlight.withValues(alpha: .12) : null,
                         child: Row(children: [
                           SizedBox(
                             width: 18,
@@ -2235,7 +2234,7 @@ extension on _Message {
     // (GMFB-43). Such a line has no mentions to count again.
     final mark = shown == null && message.mentions.isEmpty ? recordingWordsOf(message.text) : null;
     // Changed under your eyes: light passes over the words once, so what is different does not go unseen.
-    return LightPass(value: message.edited, radius: 6, color: ink, strength: .2, child: LinkedText(
+    return wordsLanding(shown, also: message.edited, ink: ink, child: LinkedText(
         mark?.words ?? shown?.bubble ?? message.text,
         ink: ink,
         style: style,
@@ -2412,7 +2411,7 @@ Widget _membersButton(BuildContext context, HangoutRoom room) {
           builder: (_, state) => Container(
             key: const ValueKey('space-members-loading'),
             decoration: BoxDecoration(
-              color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
+              color: state.pressed ? t.color('app-paper-3') : null,
               borderRadius: BorderRadius.circular(8),
             ),
             width: (narrow ? 12 : 22) + 24 + 2 * stride + 22,
@@ -2446,7 +2445,7 @@ Widget _membersButton(BuildContext context, HangoutRoom room) {
               height: t.touchLayout ? 44 : 36,
               padding: EdgeInsets.symmetric(horizontal: narrow ? 6 : 11),
               decoration: BoxDecoration(
-                color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
+                color: state.pressed ? t.color('app-paper-3') : null,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: ExcludeSemantics(child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -2459,7 +2458,7 @@ Widget _membersButton(BuildContext context, HangoutRoom room) {
                     )),
                 ])),
                 const SizedBox(width: 6),
-                Text('${people.length}', style: t.textAt(12, color: t.color(state.hovered ? 'app-ink' : 'app-ink-3'))),
+                Text('${people.length}', style: t.textAt(12, color: t.color('app-ink-3'))),
               ])),
             ),
           ),
@@ -3077,7 +3076,7 @@ class _RoleColours extends StatelessWidget {
         button: true,
         selected: chosen,
         label: label,
-        child: GestureDetector(
+        child: HoverTarget(enabled: enabled, child: GestureDetector(
           onTap: enabled ? () => onPick(hex) : null,
           child: Container(
             width: size,
@@ -3090,7 +3089,7 @@ class _RoleColours extends StatelessWidget {
             alignment: Alignment.center,
             child: hex == null ? AppIcon(chosen ? Lucide.check : Lucide.minus, size: 14, wash: false, color: shown == null ? t.color('app-ink-2') : const Color(0xFFFFFFFF)) : (chosen ? const AppIcon(Lucide.check, size: 14, wash: false, color: Color(0xFFFFFFFF)) : null),
           ),
-        ),
+        )),
       );
     }
 
@@ -4093,7 +4092,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       }
       return Text('Your role can\'t send messages here.', textAlign: TextAlign.center, style: style);
     }
-    if (_recording != null) return VoiceRecorder(limit: _recording!, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false);
+    if (_recording != null) return VoiceRoom(recorder: VoiceRecorder(limit: _recording!, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false), child: const SizedBox());
     // The same buttons in the same places as every other conversation (lib/ui/composer_box.dart): files,
     // stickers and, on the phone itself, voice messages, as in other chats. Files
     // only where the circle's roles let this person share them (spaceMayAttach).
@@ -4158,7 +4157,7 @@ class SpaceComposerState extends State<SpaceComposer> {
             ),
     );
     _text.style = mentionStyle(t);
-    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return VoiceRoom(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       // Who an "@…" being written finds, over the box.
       Unfold(ms: Pace.small, child: _command
           ? AccessSuggestions(items: _commands, index: _commandIndex, close: _text.clear, controller: _commandScroll)
@@ -4212,7 +4211,7 @@ class SpaceComposerState extends State<SpaceComposer> {
           ),
         ),
       ),
-    ]);
+    ]));
   }
 }
 
@@ -4300,7 +4299,7 @@ class _PinnedBar extends StatelessWidget {
         builder: (context, state) => Container(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(1), t.space(2)),
           decoration: BoxDecoration(
-            color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+            color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
             borderRadius: BorderRadius.circular(t.radius('md')),
             border: Border.all(color: t.color('app-rule'), width: t.len('glacier-hairline')),
           ),

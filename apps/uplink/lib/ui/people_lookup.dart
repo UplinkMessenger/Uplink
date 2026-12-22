@@ -177,7 +177,7 @@ class _PeopleLookupState extends State<PeopleLookup> {
         margin: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
         padding: EdgeInsets.all(t.space(3)),
         decoration: BoxDecoration(
-          color: t.color(state.hovered || state.pressed || state.focused ? 'app-paper-3' : 'app-paper-2'),
+          color: t.color(state.pressed || state.focused ? 'app-paper-3' : 'app-paper-2'),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(

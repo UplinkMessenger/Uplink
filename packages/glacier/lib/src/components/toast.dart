@@ -173,8 +173,7 @@ class GlacierToast extends StatelessWidget {
     // The shadow is drawn round the pill and never under it: under a glass pill it would show through.
     pill = GlacierOuterShadows(shadows: shadows, radius: full, child: pill);
     pill = GlacierBackdrop(radius: full, enabled: glass, child: pill);
-    pill = MouseRegion(
-      cursor: SystemMouseCursors.click,
+    pill = HoverTarget(
       // A `div` with a click handler: pressable, and nothing a screen reader is told about.
       child: GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: onDismiss, child: pill),
     );
@@ -199,7 +198,6 @@ class GlacierToast extends StatelessWidget {
   Widget _action(Tokens t, TextStyle inherited) {
     final accent = t.color('glacier-accent-text');
     final radius = t.radius('sm');
-    final hover = t.colorOf('color-mix(in oklab, currentColor 12%, transparent)', current: accent);
     return MergeSemantics(
       child: GlacierPressable(
         // The pill's own press dismisses; the action must not double as it, so it dismisses itself.
@@ -212,7 +210,7 @@ class GlacierToast extends StatelessWidget {
           radius: radius,
           offset: -1,
           child: DecoratedBox(
-            decoration: BoxDecoration(color: state.hovered ? hover : null, borderRadius: BorderRadius.circular(radius)),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(radius)),
             child: Padding(
               padding: EdgeInsets.symmetric(vertical: t.space(1), horizontal: t.space(2)),
               child: Text(
@@ -239,7 +237,7 @@ class GlacierToast extends StatelessWidget {
           // drawn in the focus colour, and this one is the pill's.
           foregroundPainter: state.focused ? _RingPainter(color, t.len('glacier-hairline'), 2) : null,
           child: Opacity(
-            opacity: state.hovered || state.focused ? 1 : 0.6,
+            opacity: state.focused ? 1 : 0.6,
             child: SizedBox(
               width: side,
               height: side,

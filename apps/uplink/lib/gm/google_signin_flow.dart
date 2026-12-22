@@ -184,7 +184,7 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
           builder: (context, state) => Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
             decoration: BoxDecoration(
-              color: filled ? t.color('app-ink').withValues(alpha: onPressed == null ? 0.4 : state.buttonOpacity(.85)) : (state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)),
+              color: filled ? t.color('app-ink').withValues(alpha: onPressed == null ? 0.4 : state.buttonOpacity(.85)) : (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
               borderRadius: BorderRadius.circular(t.radius('full')),
               border: filled ? null : Border.all(color: t.color('app-ink-3')),
             ),

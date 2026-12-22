@@ -112,7 +112,9 @@ class VoiceScreen extends StatelessWidget implements UsagePage {
                   bottom: overDock,
                   child: ListenableBuilder(
                     listenable: s,
-                    builder: (context, people) => Padding(
+                    builder: (context, people) => AnimatedPadding(
+                      duration: Pace.time(context),
+                      curve: Pace.arrive,
                       padding: EdgeInsets.only(bottom: s.deafened ? CallDock.noticeHeight(context) : 0),
                       child: people,
                     ),
@@ -299,7 +301,7 @@ class CallPanel extends StatelessWidget {
               child: Column(children: [
                 for (final p in people)
                   // Press and hold (or press with the other button) for what can be done about them here.
-                  GestureDetector(
+                  HoverTarget(child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () => showPerson(context, session, p.id, p.name),
                     onLongPress: () => showPerson(context, session, p.id, p.name),
@@ -347,7 +349,7 @@ class CallPanel extends StatelessWidget {
                       if (p.video != null) Padding(padding: EdgeInsetsDirectional.only(end: t.space(2)), child: AppIcon(Lucide.video, size: 16, color: t.color('app-ink-3'))),
                       if (p.muted) Padding(padding: EdgeInsetsDirectional.only(end: t.space(3)), child: AppIcon(mutedMark(all: p.all, mine: p.mine), size: 16, wash: false, color: t.danger)),
                     ]),
-                  )),
+                  ))),
                 if (coming > 0)
                   // As one's own row is laid out: the face, the name.
                   Boned(
@@ -458,11 +460,11 @@ class CallDock extends StatelessWidget {
             height: ring,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: danger ? red.withValues(alpha: state.buttonOpacity()) : (on ? t.color('app-ink') : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'glacier-bg')),
+              color: danger ? red.withValues(alpha: state.buttonOpacity()) : (on ? t.color('app-ink') : t.color(state.pressed ? 'app-paper-3' : 'glacier-bg')),
               border: danger || on ? null : Border.all(color: t.color('glacier-border-subtle'), width: t.len('glacier-hairline')),
             ),
             alignment: Alignment.center,
-            child: MotionCue(cue: Cue.swap, value: icon, ms: 180, child: AppIcon(icon, size: mark, wash: false, color: danger ? const Color(0xFFFFFFFF) : (on ? t.color('app-paper') : t.color('app-ink')))),
+            child: IconChange(icon, size: mark, wash: false, color: danger ? const Color(0xFFFFFFFF) : (on ? t.color('app-paper') : t.color('app-ink'))),
           ),
         );
     final media = Voice.instance.media;
@@ -517,14 +519,15 @@ class CallDock extends StatelessWidget {
           ),
         );
         return Column(mainAxisSize: MainAxisSize.min, children: [
-          if (session.deafened)
-            ExcludeSemantics(child: Container(
+          Unfold(
+            child: !session.deafened ? null : ExcludeSemantics(child: Container(
               height: noticeHeight(context) - gap,
               margin: EdgeInsets.only(bottom: gap),
               padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
               decoration: BoxDecoration(color: t.color('glacier-bg'), borderRadius: radius),
               child: FittedBox(fit: BoxFit.scaleDown, child: Text(micLabel, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink')))),
             )),
+          ),
           controls,
         ]);
       },
@@ -676,7 +679,7 @@ class _TileToolsState extends State<TileTools> {
                   builder: (context, state) => Container(
                     width: 30,
                     height: 30,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'glacier-bg').withValues(alpha: 0.9)),
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: t.color(state.pressed ? 'app-paper-3' : 'glacier-bg').withValues(alpha: 0.9)),
                     alignment: Alignment.center,
                     child: AppIcon(x.icon, size: 16, wash: false, color: t.color('app-ink')),
                   ),
@@ -1157,7 +1160,7 @@ class VoiceRow extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
         child: Container(
           decoration: BoxDecoration(
-            color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+            color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
             borderRadius: BorderRadius.circular(t.lenOf('1rem')),
             border: Border.all(color: here ? green : const Color(0x00000000), width: 2),
           ),
@@ -1407,7 +1410,7 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
                   child: Container(
                     padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1) + 2, t.space(1) + 2, t.space(1) + 2),
                     decoration: BoxDecoration(
-                      color: Color.alphaBlend(green.withValues(alpha: state.pressed ? 0.24 : state.hovered ? .20 : 0.16), t.colorOf('color-mix(in srgb, var(--glacier-bg) 88%, transparent)')),
+                      color: Color.alphaBlend(green.withValues(alpha: state.pressed ? 0.24 : 0.16), t.colorOf('color-mix(in srgb, var(--glacier-bg) 88%, transparent)')),
                       borderRadius: radius,
                       border: Border.all(color: green.withValues(alpha: 0.5), width: 1.5),
                     ),
@@ -1823,7 +1826,7 @@ class _DevicePillState extends State<DevicePill> {
     BoxDecoration half(PressState state, {required bool start}) {
       final radius = Radius.circular(ring / 2);
       return BoxDecoration(
-        color: state.pressed || (!start && _open) ? ink.withValues(alpha: .16) : state.hovered || state.focused ? ink.withValues(alpha: .09) : null,
+        color: state.pressed || (!start && _open) ? ink.withValues(alpha: .16) : state.focused ? ink.withValues(alpha: .09) : null,
         borderRadius: start ? BorderRadiusDirectional.horizontal(start: radius) : BorderRadiusDirectional.horizontal(end: radius),
       );
     }
@@ -1846,7 +1849,7 @@ class _DevicePillState extends State<DevicePill> {
             decoration: half(state, start: true),
             padding: const EdgeInsetsDirectional.only(start: 6),
             alignment: Alignment.center,
-            child: MotionCue(cue: Cue.swap, value: widget.icon, ms: 180, child: AppIcon(widget.icon, size: t.lenOf('1.15rem'), strokeWidth: 1.5, wash: false, color: ink)),
+            child: IconChange(widget.icon, size: t.lenOf('1.15rem'), strokeWidth: 1.5, wash: false, color: ink),
           ),
         ),
         Container(width: 1, height: ring * 0.45, color: ink.withValues(alpha: 0.32)),

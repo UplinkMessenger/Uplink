@@ -53,7 +53,7 @@ class SettingsProfilePreview extends StatelessWidget implements PaneFindable {
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                 decoration: BoxDecoration(
                   border: Border.all(color: const Color(0x44ffffff)), borderRadius: BorderRadius.circular(8),
-                  color: state.hovered || state.pressed ? const Color(0xe5454550) : const Color(0xaf20202a),
+                  color: state.pressed ? const Color(0xe5454550) : const Color(0xaf20202a),
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   const AppIcon(Lucide.pencil, size: 15, color: white, wash: false),

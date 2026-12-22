@@ -164,8 +164,6 @@ class _PlotsState extends State<_Plots> {
                                   color: ink.withValues(
                                     alpha: state.pressed
                                         ? .16
-                                        : state.hovered
-                                        ? .07
                                         : 0,
                                   ),
                                   borderRadius: BorderRadius.circular(8),
@@ -190,7 +188,7 @@ class _PlotsState extends State<_Plots> {
                   padding: const EdgeInsets.symmetric(horizontal: 5),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(9),
-                    color: ink.withValues(alpha: state.focused || state.hovered || state.pressed ? .16 : .055),
+                    color: ink.withValues(alpha: state.focused || state.pressed ? .16 : .055),
                   ),
                   child: Row(
                     children: [

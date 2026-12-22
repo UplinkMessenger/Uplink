@@ -65,7 +65,7 @@ class _ViewPicker extends StatelessWidget {
               constraints: const BoxConstraints(minWidth: 40),
               padding: EdgeInsets.symmetric(horizontal: labels ? 12 : 8),
               decoration: BoxDecoration(
-                color: t.color('app-paper-3').withValues(alpha: !selected && (state.hovered || state.pressed) ? 1 : 0),
+                color: t.color('app-paper-3').withValues(alpha: !selected && state.pressed ? 1 : 0),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: TweenAnimationBuilder<Color?>(
@@ -152,7 +152,7 @@ class _SourcesState extends State<_Sources> {
             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: rail ? 12 : 8),
             decoration: BoxDecoration(
               color: on ? (rail ? const Color(0x00000000) : t.color('app-ink'))
-                  : state.hovered || state.pressed ? t.color('app-paper-3')
+                  : state.pressed ? t.color('app-paper-3')
                   : rail ? const Color(0x00000000) : t.color('app-paper-2'),
               borderRadius: BorderRadius.circular(rail ? 10 : 24),
             ),
@@ -299,7 +299,7 @@ class _ContactResults extends StatelessWidget {
       return GlacierPressable(
         onPressed: () => search.select(id),
         semanticLabel: 'Search only ${_sourceName(id)}',
-        builder: (_, state) => GlacierFocusRing(visible: state.focused, radius: 12, child: heading(state.hovered || state.pressed)),
+        builder: (_, state) => GlacierFocusRing(visible: state.focused, radius: 12, child: heading(state.pressed)),
       );
     }
 
@@ -326,7 +326,7 @@ class _ContactResults extends StatelessWidget {
               child: Row(spacing: gap, children: [
                 AppIcon(Lucide.circleAlert, size: 16, color: t.color('app-ink-2')),
                 Expanded(child: Text('Couldn’t search ${search.failed.map(_sourceName).join(', ')}.', style: pageText(t, t.fontSize('sm')))),
-                GlacierPressable(onPressed: search.retry, builder: (_, state) => Text('Try again'.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold').copyWith(decoration: state.hovered ? TextDecoration.underline : null))),
+                GlacierPressable(onPressed: search.retry, builder: (_, state) => Text('Try again'.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold'))),
               ]),
             )),
           if (busy && people.isNotEmpty)
@@ -440,7 +440,7 @@ class _ContactTile extends StatelessWidget {
       onLongPress: onMenu,
       semanticLabel: [name, ...services].join(', '),
       builder: (context, state) {
-        final lit = state.hovered || state.pressed || state.focused;
+        final lit = state.pressed || state.focused;
         final bg = t.color(lit ? 'app-paper-3' : 'app-paper-2');
         final radius = card ? 18.0 : 12.0;
         return GlacierFocusRing(
@@ -508,7 +508,7 @@ class _RouteButtons extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: state.hovered || state.pressed || state.focused ? t.controlRule
+              color: state.pressed || state.focused ? t.controlRule
                   : card ? t.color('app-paper') : null,
             ),
             child: r == null

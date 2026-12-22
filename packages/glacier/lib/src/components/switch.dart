@@ -7,6 +7,7 @@ import '../tokens/theme.dart';
 import '../tokens/overrides.dart';
 import '../tokens/tokens.dart';
 import 'css_effects.dart';
+import 'hover.dart';
 import 'pressable.dart';
 
 /// `size` of a [GlacierSwitch]: 44 x 26 (`md`) or 36 x 20 (`sm`) at a 16px root.
@@ -229,14 +230,7 @@ class _GlacierSwitchState extends State<GlacierSwitch> with SingleTickerProvider
             children: [
               GlacierFocusRing(
                 visible: state.focused,
-                child: DecoratedBox(
-                  position: DecorationPosition.foreground,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(full),
-                    border: state.hovered ? Border.all(color: t.color('glacier-text').withValues(alpha: .35)) : null,
-                  ),
-                  child: track,
-                ),
+                child: HoverShape(radius: full, ground: trackColor, child: track),
               ),
               if (widget.label != null) ...[
                 SizedBox(width: t.space(2)),

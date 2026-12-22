@@ -72,7 +72,7 @@ class _GitHubCardState extends State<GitHubCard> {
         constraints: const BoxConstraints(maxWidth: 420),
         padding: EdgeInsets.all(t.space(3)),
         decoration: BoxDecoration(
-          color: t.color(pressed.hovered || pressed.pressed ? 'app-paper-3' : 'app-paper-2'),
+          color: t.color(pressed.pressed ? 'app-paper-3' : 'app-paper-2'),
           borderRadius: BorderRadius.circular(lookCorner(t, '0.85rem')),
           border: Border.all(color: t.color('app-rule')),
         ),

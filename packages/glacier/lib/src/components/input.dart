@@ -144,13 +144,12 @@ class GlacierInput extends StatelessWidget {
     var background = t.color(glass ? 'glacier-glass-regular' : 'glacier-surface');
     if (s.disabled) background = t.color('glacier-surface-sunken');
 
-    // .input / .glass; :focus; [aria-invalid] (as specific as :focus, and later); [aria-invalid]:focus; and
-    // :hover:not(:disabled):not(:focus), the most specific of them, which so wins over an invalid field's border.
+    // .input / .glass; :focus; [aria-invalid] (as specific as :focus, and later); [aria-invalid]:focus.
+    // A pointer's is the ground every control has (HoverGround, in field_core.dart).
     var border = t.color(glass ? 'glacier-glass-border' : 'glacier-border');
     if (s.focused) border = t.color('glacier-focus-ring');
     if (s.invalid) border = t.color('glacier-danger-border');
     if (s.invalid && s.focused) border = t.color('glacier-danger-solid');
-    if (s.hovered && !s.disabled && !s.focused) border = t.color('glacier-border-strong');
 
     // box-shadow is one property: the glass's inset highlight until :focus puts the ring in its place.
     var ring = none;

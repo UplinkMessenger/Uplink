@@ -135,7 +135,7 @@ class _WeekViewState extends State<_WeekView> {
             border: Border(bottom: BorderSide(width: 2, color: selected ? accent : const Color(0x00000000))),
           ),
           child: Text(label, style: pageText(t, t.fontSize(compact ? 'xs' : 'sm'),
-            weight: selected ? 'semibold' : 'medium', color: t.color(selected || state.hovered ? 'app-ink' : 'app-ink-3'))),
+            weight: selected ? 'semibold' : 'medium', color: t.color(selected ? 'app-ink' : 'app-ink-3'))),
         ),
       );
     }
@@ -199,7 +199,7 @@ class _WeekViewState extends State<_WeekView> {
         semanticLabel: '${'Summary progress'.t} · $status',
         onPressed: trigger.toggle,
         builder: (context, state) {
-          final hot = state.hovered || state.focused || state.pressed || progressOpen;
+          final hot = state.focused || state.pressed || progressOpen;
           if (week.running) {
             return SizedBox(width: compact ? 82 : 166, child: TldrSummingCard(
               words: compact ? percent ?? '…' : label,
@@ -333,7 +333,7 @@ class _WeekViewState extends State<_WeekView> {
             onPressed: () => setState(() => _select(open ? null : chat)),
             builder: (context, state) => Container(
               padding: EdgeInsets.only(top: compact ? 13 : 16, bottom: open ? 0 : compact ? 13 : 16),
-              color: state.hovered || state.focused || state.pressed ? t.color('app-paper-2') : null,
+              color: state.focused || state.pressed ? t.color('app-paper-2') : null,
               child: Row(crossAxisAlignment: open ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: [
                 if (card.opens is Conversation)
                   Avatar(

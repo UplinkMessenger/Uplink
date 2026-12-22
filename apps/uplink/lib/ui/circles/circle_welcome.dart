@@ -177,7 +177,7 @@ class _CircleWelcomeWordsState extends State<CircleWelcomeWords> {
               SettingRowBox(
                 child: GestureDetector(
                   onTap: _focus.requestFocus,
-                  child: Container(
+                  child: HoverTarget(writing: _focus, child: Container(
                     constraints: BoxConstraints(minHeight: t.lenOf('7rem')),
                     padding: EdgeInsets.all(t.space(3)),
                     decoration: BoxDecoration(color: t.color('app-paper-3'), borderRadius: BorderRadius.circular(t.radius('md'))),
@@ -204,7 +204,7 @@ class _CircleWelcomeWordsState extends State<CircleWelcomeWords> {
                         textCapitalization: TextCapitalization.sentences,
                       ),
                     ]),
-                  ),
+                  )),
                 ),
               ),
             ],
@@ -318,7 +318,7 @@ class CircleGreetLine extends StatelessWidget {
             semanticLabel: 'Wave'.t,
             builder: (context, state) => Container(
               padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-              decoration: BoxDecoration(color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(t.radius('full')), border: Border.all(color: t.color('app-rule'))),
+              decoration: BoxDecoration(color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(t.radius('full')), border: Border.all(color: t.color('app-rule'))),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 AppIcon(Lucide.sparkles, size: 14, color: t.color('app-ink')),
                 SizedBox(width: t.space(1) + 2),

@@ -20,6 +20,7 @@ import '../sms.dart';
 import 'common.dart';
 import 'dialup/dialup.dart';
 import 'handover_screens.dart' show HandoverApproveScreen;
+import 'motion/motion.dart';
 import 'settings.dart';
 import '../l10n/words.dart';
 
@@ -355,13 +356,14 @@ class _PairComputerScreenState extends State<PairComputerScreen> {
     return GhostPage(
       title: 'Pair a computer',
       actions: [docsButton('pairing')],
-      body: ListView(
+      // On to the next step, or back to the start.
+      body: Passage(place: (s.phase, s.phase.isEmpty && _accepted), at: const {'waiting': 1, 'code': 2, 'done': 3, 'failed': 3}[s.phase] ?? 0, child: ListView(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
           for (var i = 0; i < children.length; i++) ...[if (i > 0) SizedBox(height: t.space(4)), children[i]],
         ],
-      ),
+      )),
     );
   }
 
@@ -444,7 +446,7 @@ class _PairComputerScreenState extends State<PairComputerScreen> {
       ];
 
   List<Widget> _done(Tokens t, PairingState s) => [
-        _Lead(icon: Lucide.circleCheck, title: 'Paired with ${s.name}', body: 'Your conversations are on it now, by ${connectionLabel(s.mode).toLowerCase()}. A quiet notification stays while a computer is paired, so Android keeps the phone reachable.'),
+        _Lead(icon: Lucide.circleCheck, through: true, title: 'Paired with ${s.name}', body: 'Your conversations are on it now, by ${connectionLabel(s.mode).toLowerCase()}. A quiet notification stays while a computer is paired, so Android keeps the phone reachable.'),
         PairButton(label: 'Done', icon: Lucide.check, onPressed: () => Navigator.of(context).maybePop()),
       ];
 
@@ -479,11 +481,14 @@ class PairingCode extends StatelessWidget {
 
 /// A step's heading: an icon, what is happening, and a sentence under it.
 class _Lead extends StatelessWidget {
-  const _Lead({required this.icon, required this.title, required this.body, this.busy = false});
+  const _Lead({required this.icon, required this.title, required this.body, this.busy = false, this.through = false});
   final LucideIcon icon;
   final String title;
   final String body;
   final bool busy;
+
+  /// It went through: its mark is drawn.
+  final bool through;
 
   @override
   Widget build(BuildContext context) {
@@ -491,7 +496,7 @@ class _Lead extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(padding: const EdgeInsets.only(top: 2), child: busy ? const GhostSpinner(size: 22) : AppIcon(icon, size: 22, color: t.color('app-ink'))),
+        Padding(padding: const EdgeInsets.only(top: 2), child: busy ? const GhostSpinner(size: 22) : through ? DrawnSeal(size: 22, color: t.color('app-ink')) : AppIcon(icon, size: 22, color: t.color('app-ink'))),
         SizedBox(width: t.space(3)),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -536,7 +541,7 @@ class PairButton extends StatelessWidget {
             constraints: BoxConstraints(minHeight: t.lenOf('3rem')),
             padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
             decoration: BoxDecoration(
-              color: quiet ? (state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)) : fill,
+              color: quiet ? (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)) : fill,
               borderRadius: BorderRadius.circular(t.radius('lg')),
               border: quiet ? Border.all(color: t.color('app-ink-4')) : null,
             ),

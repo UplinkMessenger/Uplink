@@ -158,7 +158,7 @@ class AgentDelegationChip extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: MouseRegion(cursor: SystemMouseCursors.click, child: pill),
+      child: HoverTarget(child: pill),
     );
   }
 }

@@ -10,6 +10,7 @@ import '../kit/settings_type.dart';
 import '../kit/semantic_colors.dart';
 import '../voice/channels.dart';
 import '../voice/voice.dart';
+import 'motion/motion.dart';
 
 /// Inside the tile's normal tap target. A tap and a secondary click still
 /// open its menu. Only the primary pointer that reserved the mic can send.
@@ -133,7 +134,7 @@ class WhisperCue extends StatelessWidget {
     listenable: session.whispers,
     builder: (context, _) {
       final w = session.whispers;
-      if (!w.blocked && !w.returned) return const SizedBox.shrink();
+      if (!w.blocked && !w.returned) return const Unfold(room: false, from: Alignment.topCenter, rise: 14, child: null);
       final t = context.tokens;
       final peer = w.target;
       final from = w.listening;
@@ -164,13 +165,15 @@ class WhisperCue extends StatelessWidget {
           ? 'Stop'
           : null;
       final ink = t.color('app-ink');
-      return Align(
+      return Unfold(room: false, from: Alignment.topCenter, rise: 14, onInsert: true, child: Align(
         heightFactor: 1,
         alignment: Alignment.topCenter,
         child: Semantics(
           liveRegion: true,
           container: true,
-          child: Container(
+          // The edge closes round it in green once the microphone goes to them alone.
+          child: TraceBorder(state: w.talking ? Trace.done : peer != null && !w.failed && !w.interrupted ? Trace.busy : Trace.none, color: t.online, radius: t.radius('xl'), child: AnimatedContainer(
+            duration: Pace.time(context, Pace.small),
             constraints: const BoxConstraints(maxWidth: 420),
             padding: const EdgeInsetsDirectional.fromSTEB(14, 9, 14, 9),
             decoration: BoxDecoration(
@@ -225,9 +228,9 @@ class WhisperCue extends StatelessWidget {
                 ],
               ],
             ),
-          ),
+          )),
         ),
-      );
+      ));
     },
   );
 }

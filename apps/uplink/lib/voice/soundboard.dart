@@ -143,6 +143,9 @@ class Soundboard extends ChangeNotifier {
 
   /// The newest sound played in the call, shown over it for a moment ([shownFor]); null for none.
   BoardPlayed? last;
+
+  /// How many have been shown there, so one after another is told from one.
+  int shown = 0;
   static const shownFor = Duration(seconds: 4);
   Timer? _gone;
 
@@ -261,6 +264,7 @@ class Soundboard extends ChangeNotifier {
     _gone?.cancel();
     last = p;
     if (p != null) {
+      shown++;
       _gone = Timer(shownFor, () {
         last = null;
         notifyListeners();

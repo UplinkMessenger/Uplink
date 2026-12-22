@@ -895,7 +895,7 @@ class _AddWatchScreenState extends State<AddWatchScreen> {
                   SettingRowBox(
                     child: GestureDetector(
                       onTap: _focus.requestFocus,
-                      child: Container(
+                      child: HoverTarget(writing: _focus, child: Container(
                         constraints: BoxConstraints(minHeight: t.lenOf('6rem')),
                         padding: EdgeInsets.all(t.space(3)),
                         decoration: BoxDecoration(color: t.color('app-paper-3'), borderRadius: BorderRadius.circular(t.radius('md'))),
@@ -916,7 +916,7 @@ class _AddWatchScreenState extends State<AddWatchScreen> {
                             textCapitalization: TextCapitalization.none,
                           ),
                         ]),
-                      ),
+                      )),
                     ),
                   ),
                   SettingRow(

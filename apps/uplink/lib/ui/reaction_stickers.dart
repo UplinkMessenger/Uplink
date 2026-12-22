@@ -170,7 +170,6 @@ class ReactionPickRow extends MessageReactions {
     final t = context.tokens;
     final side = t.lenOf('2.75rem');
     final rest = t.color('app-paper-3');
-    final hover = Color.lerp(rest, t.color('app-ink'), .1);
     return Padding(
       key: const ValueKey('reaction-pick-row'),
       padding: EdgeInsets.only(top: t.space(3), bottom: t.space(1)),
@@ -194,7 +193,7 @@ class ReactionPickRow extends MessageReactions {
                     margin: EdgeInsetsDirectional.only(end: t.space(1)),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: mine.contains(emoji) ? t.chosenWash : state.hovered ? hover : rest,
+                      color: mine.contains(emoji) ? t.chosenWash : rest,
                       border: mine.contains(emoji) ? Border.all(color: t.chosen, width: 2) : null,
                     ),
                     alignment: Alignment.center,
@@ -210,7 +209,7 @@ class ReactionPickRow extends MessageReactions {
                 builder: (context, state) => Container(
                   width: side,
                   height: side,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: state.pressed ? t.color('app-paper-2') : state.hovered ? hover : rest),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: state.pressed ? t.color('app-paper-2') : rest),
                   alignment: Alignment.center,
                   child: AppIcon(Lucide.plus, size: 22, wash: false, color: t.color('app-ink-2')),
                 ),
@@ -256,7 +255,7 @@ class ReactionChips extends StatelessWidget {
             decoration: BoxDecoration(
               color: mine ? t.chosenWash : t.color('app-paper-3'),
               borderRadius: BorderRadius.circular(h),
-              border: Border.all(color: mine ? t.chosen : (state.hovered ? t.color('app-ink-4') : const Color(0x00000000)), width: 1.2),
+              border: Border.all(color: mine ? t.chosen : const Color(0x00000000), width: 1.2),
             ),
             // As wide as what it holds: a centred box would take the whole line.
             child: Center(widthFactor: 1, child: child),

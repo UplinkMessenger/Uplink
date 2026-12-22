@@ -206,7 +206,7 @@ class SuggestionMark extends StatelessWidget {
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1) + 1),
           decoration: BoxDecoration(
-            color: chosen ? null : state.pressed ? t.color('app-paper-2') : state.hovered ? t.color('glacier-hover') : null,
+            color: chosen ? null : state.pressed ? t.color('app-paper-2') : null,
             borderRadius: BorderRadius.circular(radius),
           ),
           child: child,

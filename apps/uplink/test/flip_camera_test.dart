@@ -106,7 +106,10 @@ void main() {
       expect(s.muted, muted);
       expect(media.silent, isTrue);
       await tester.tap(find.bySemanticsLabel('Hear again'));
+      await tester.pump();
+      // The line that said so closes.
       await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
       expect(find.text('Mic off while deafened'), findsNothing);
       expect(pill('audioinput').on, muted);
       expect(media.silent, muted);

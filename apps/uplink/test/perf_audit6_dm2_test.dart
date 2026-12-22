@@ -555,6 +555,9 @@ void main() {
                 child: Image.memory(bytes, fit: BoxFit.contain, cacheWidth: (wide * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048)))),
           ], ratio: ratio);
           await _until(t, () => renders(t).length == 2, '$name at $ratio');
+          // One that was waited for comes in.
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 600));
           final isNow = await shot(now, ratio), itWas = await shot(was, ratio), at = '$name at ${ratio == 1.5 ? ratio : ratio.toInt()} pixels a point';
           final moved = await apart(isNow, itWas), asSharp = await sharp(isNow) / await sharp(itWas);
           looks.add((at, moved, asSharp));

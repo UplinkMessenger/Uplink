@@ -16,6 +16,7 @@ import '../plugins/translate.dart' show TranslatePlugin;
 import 'boned.dart';
 import 'common.dart' show MenuTarget, copyChoice, showChoices, MessageMenuScope, Choice, GhostSpinner, toast;
 import 'dialup/bevel.dart' show DialupColors, isBevelChrome;
+import 'motion/motion.dart';
 import 'nav_bar.dart' show HoverTip;
 import '../l10n/words.dart';
 
@@ -106,6 +107,13 @@ void _translationMenu(BuildContext context, ShownView view) {
     if (view.canFlip) Choice(view.word, Lucide.rotateCcw, view.flip),
     ?MessageMenuScope.more(context),
   ]);
+}
+
+/// [child], the words of a message, with light once over them when they change under your eyes: a translation of them has
+/// come, they were swapped for the original, or their writer changed them ([also]).
+Widget wordsLanding(ShownView? shown, {Object? also, required Color ink, required Widget child}) {
+  final now = shown == null || shown.shown.busy ? null : shown.bubble;
+  return LightPass(value: now == null ? also : (also, now), radius: 6, color: ink, strength: .2, child: child);
 }
 
 /// An inline suffix, not part of the text used for links, mentions or copying.

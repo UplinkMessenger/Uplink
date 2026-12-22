@@ -263,9 +263,9 @@ class SettingsActions extends StatelessWidget implements PaneFindable {
           child: Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
               borderRadius: BorderRadius.circular(11),
-              border: Border.all(color: state.hovered && accent != null ? accent.withValues(alpha: .48) : t.color('app-rule')),
+              border: Border.all(color: t.color('app-rule')),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
@@ -687,10 +687,7 @@ class SettingRowBox extends StatelessWidget implements PaneRow {
 Widget settingsRowSurface(BuildContext context, PressState state, Widget child, {bool selected = false}) {
   final t = context.tokens;
   final compact = SettingsPaneScope.maybeOf(context) != null && !_bevel(t);
-  final plain = compact && settingsStandard(t) && t.raw('app-settings-group') != 'panel';
-  final fill = selected || state.pressed ? t.color('app-paper-3')
-      : state.hovered ? (plain ? t.color('app-paper-2') : t.color('app-ink').withValues(alpha: .08))
-      : const Color(0x00000000);
+  final fill = selected || state.pressed ? t.color('app-paper-3') : const Color(0x00000000);
   final radius = compact && settingsDesktop(t) ? 8.0 : t.radius('sm');
   return Stack(fit: StackFit.passthrough, children: [
     Positioned.fill(
@@ -1014,7 +1011,7 @@ class PaneHero extends StatelessWidget {
               offset: -3,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: state.pressed ? t.color('app-paper-3') : state.hovered ? t.color('app-ink').withValues(alpha: .08) : null,
+                  color: state.pressed ? t.color('app-paper-3') : null,
                   borderRadius: BorderRadius.circular(t.radius('sm')),
                 ),
                 child: inner,
@@ -1252,9 +1249,9 @@ class SettingsWord extends StatelessWidget {
       builder: (context, state) {
         final ink = state.disabled
             ? t.color('glacier-text-subtle')
-            : color ?? (state.pressed || state.hovered ? t.color('glacier-text') : t.color('glacier-text-muted'));
+            : color ?? (state.pressed ? t.color('glacier-text') : t.color('glacier-text-muted'));
         Widget word = DefaultTextStyle(
-          style: _weighted(t, base, weight).copyWith(color: ink, decoration: state.hovered && color != null ? TextDecoration.underline : null),
+          style: _weighted(t, base, weight).copyWith(color: ink),
           child: IconTheme.merge(data: IconThemeData(color: ink), child: child),
         );
         if (semanticLabel != null) word = ExcludeSemantics(child: word);
@@ -1341,7 +1338,7 @@ class GoWord extends StatelessWidget implements UsageLabeled {
             color: ink,
             decoration: TextDecoration.underline,
             decorationColor: ink,
-            decorationThickness: t.len('glacier-hairline') * (state.hovered ? 2 : 1),
+            decorationThickness: t.len('glacier-hairline'),
           ),
         ),
       ),
@@ -1409,7 +1406,7 @@ class Pick extends StatelessWidget implements UsageLabeled {
                     builder: (context, on, _) => CustomPaint(
                       size: Size.square(dot),
                       // `border: 2px solid`, then `box-shadow: inset 0 0 0 0.3rem` growing in from it.
-                      painter: _PickPainter(ring: state.hovered ? ink : Color.lerp(t.color('app-ink-3'), ink, on)!, fill: ink, inset: 2 + t.lenOf('0.3rem') * on, border: 2),
+                      painter: _PickPainter(ring: Color.lerp(t.color('app-ink-3'), ink, on)!, fill: ink, inset: 2 + t.lenOf('0.3rem') * on, border: 2),
                     ),
                   ),
                 ),

@@ -49,7 +49,7 @@ class TipBadge extends StatelessWidget {
           decoration: BoxDecoration(
             color: t.color('app-paper-3'),
             borderRadius: BorderRadius.circular(h),
-            border: Border.all(color: state.hovered ? t.color('app-ink-4') : const Color(0x00000000), width: 1.2),
+            border: Border.all(color: const Color(0x00000000), width: 1.2),
           ),
           child: Center(
             widthFactor: 1,
@@ -211,7 +211,7 @@ class _TipScreenState extends State<TipScreen> {
           decoration: BoxDecoration(
             color: on ? t.chosenWash : t.color('app-paper-3'),
             borderRadius: BorderRadius.circular(size),
-            border: Border.all(color: on ? t.chosen : (state.hovered ? t.color('app-ink-4') : const Color(0x00000000)), width: 1.2),
+            border: Border.all(color: on ? t.chosen : const Color(0x00000000), width: 1.2),
           ),
           child: Center(
             widthFactor: 1,

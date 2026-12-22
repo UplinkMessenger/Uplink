@@ -239,7 +239,7 @@ class _DiscordArchiveViewState extends State<DiscordArchiveView> {
         builder: (context, state) => Padding(
           padding: EdgeInsets.all(t.space(4)),
           child: Text('Show earlier messages'.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-accent'))
-              .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
+              .copyWith(decoration: state.focused ? TextDecoration.underline : null)),
         ),
       ),
     );

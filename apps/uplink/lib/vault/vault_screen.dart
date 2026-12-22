@@ -755,7 +755,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
     return SettingRowBox(
       child: Semantics(
         button: true,
-        child: GestureDetector(
+        child: HoverTarget(enabled: !_busy, child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _busy ? null : tap,
           child: Padding(
@@ -787,7 +787,7 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
               ],
             ),
           ),
-        ),
+        )),
       ),
     );
   }

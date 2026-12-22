@@ -116,7 +116,7 @@ class _SplitInboxSelectorState extends State<SplitInboxSelector> {
             : () => _pick(item),
         onLongPress: funnel || tabs.onMenu == null ? null : () => tabs.onMenu!(item.id),
         builder: (context, state) {
-          final hover = state.hovered || state.pressed;
+          final hover = state.pressed;
           final ink = selected || hover ? t.colorOf('var(--app-tab-ink, #f1f1f2)') : t.colorOf('var(--app-tab-muted, #b5b5bc)');
           final fill = selected && funnel
               ? t.colorOf('var(--app-tab-active, #373b47)')

@@ -6,6 +6,7 @@ import '../tokens/tokens.dart';
 import 'field_context.dart';
 import 'field_core.dart';
 import 'input.dart' show GlacierInput;
+import 'hover.dart';
 import 'pressable.dart';
 
 export 'field_context.dart' show FieldContextValue, GlacierFieldContext;
@@ -145,13 +146,12 @@ class GlacierSearchField extends StatelessWidget {
     if (glass) background = none;
 
     // .input; :focus; [aria-invalid]; `.glass .input`, as specific as those two and after both, so a glass field's
-    // border holds through focus; then [aria-invalid]:focus and :hover:not(:disabled):not(:focus), which outrank it.
+    // border holds through focus; then [aria-invalid]:focus, which outranks it.
     var border = t.color('glacier-border');
     if (s.focused) border = t.color('glacier-focus-ring');
     if (s.invalid) border = t.color('glacier-danger-border');
     if (glass) border = t.color('glacier-glass-border');
     if (s.invalid && s.focused) border = t.color('glacier-danger-solid');
-    if (s.hovered && !s.disabled && !s.focused) border = t.color('glacier-border-strong');
 
     final ring = s.focused ? t.color(s.invalid ? 'glacier-danger-soft' : 'glacier-accent-soft') : none;
 
@@ -230,7 +230,7 @@ class GlacierSearchField extends StatelessWidget {
   }
 }
 
-/// `.clear`: a round button, quiet until it is hovered or focused from the keyboard.
+/// `.clear`: a round button, quiet until it is focused from the keyboard.
 class _ClearButton extends StatelessWidget {
   const _ClearButton({required this.label, required this.onPressed});
 
@@ -249,19 +249,12 @@ class _ClearButton extends StatelessWidget {
         onPressed: onPressed,
         semanticLabel: label,
         builder: (context, state) {
-          final lit = state.hovered || state.focused;
-          final sunken = t.color('glacier-surface-sunken');
+          final lit = state.focused;
           return CustomPaint(
             // `:focus-visible { box-shadow: 0 0 0 3px accent-soft }`, which is not among the transitions.
             painter: KitBoxPainter(radius: t.radius('full'), ring: state.focused ? t.color('glacier-accent-soft') : null, ringSpread: 3),
-            child: TweenAnimationBuilder<Color?>(
-              tween: ColorTween(end: state.hovered ? sunken : sunken.withValues(alpha: 0)),
-              duration: fast,
-              curve: ease,
-              builder: (context, ground, child) => DecoratedBox(
-                decoration: BoxDecoration(color: ground ?? none, shape: BoxShape.circle),
-                child: child,
-              ),
+            child: HoverShape(
+              radius: t.radius('full'),
               child: SizedBox.square(
                 dimension: _buttonFontSize * 1.5,
                 child: Center(

@@ -37,6 +37,7 @@ import 'flat_line.dart' show pictureOfSpace;
 import 'headset_line.dart';
 import 'hangout_screen.dart' show SpacePicture, callNameInk;
 import 'ripple_avatar.dart';
+import 'screen_share.dart' show ScreenStage;
 import 'skeleton.dart';
 import 'space_designs/space_design.dart';
 import 'spotify_panel.dart' show SongCover;
@@ -490,7 +491,7 @@ class CallViewMenu extends StatelessWidget {
               semanticLabel: l.label.t,
               selected: l == chosen,
               builder: (context, state) => Container(
-                color: state.hovered || state.pressed ? t.color('app-paper-2') : null,
+                color: state.pressed ? t.color('app-paper-2') : null,
                 padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
                 child: Row(children: [
                   AppIcon(l.icon, size: 20, wash: false, color: t.color('app-ink-2')),
@@ -781,7 +782,12 @@ class _CallPeopleState extends State<CallPeople> {
     var size = fit.large;
     Widget picture;
     if (stage != null) {
-      picture = ClipRRect(borderRadius: BorderRadius.circular(t.radius('xl')), child: MediaQuery.removePadding(context: context, removeTop: true, child: stage));
+      picture = Seat(
+        id: 'stage',
+        // Out of the tile of whoever shares, or was pinned.
+        outOf: (stage is ScreenStage ? stage.who : null) ?? [for (final p in call.people) if (p.screen && !p.me) p.id].firstOrNull,
+        child: ClipRRect(borderRadius: BorderRadius.circular(t.radius('xl')), child: MediaQuery.removePadding(context: context, removeTop: true, child: stage)),
+      );
     } else {
       size = Size(math.min(fit.large.width, fit.large.height * 16 / 9).floorToDouble(), math.min(fit.large.height, fit.large.width * 4 / 3).floorToDouble());
       picture = shown == null ? const SizedBox.shrink() : Seat(key: ValueKey('seat-${shown.id}'), id: shown.id, child: _PersonTile(key: ValueKey('call-large-${shown.id}'), call: call, person: shown, whole: widget.whole, faceMost: 128));
@@ -1015,7 +1021,7 @@ class _PersonTile extends StatelessWidget {
                   duration: Pace.time(context, talking ? Pace.touch : Pace.medium),
                   curve: Pace.arrive,
                   decoration: BoxDecoration(
-                    color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+                    color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
                     borderRadius: BorderRadius.circular(corner),
                     border: Border.all(color: talking ? green : t.color('app-rule'), width: edge),
                   ),
@@ -1148,7 +1154,7 @@ class _FaceCell extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         // The name in what the cell leaves under the face, so a larger text size never pushes a row out of place.
-        Expanded(child: Align(alignment: Alignment.topCenter, child: ExcludeSemantics(child: Text(p.shown, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: state.hovered || state.pressed ? t.color('app-ink') : _nameInk(t, call, p)))))),
+        Expanded(child: Align(alignment: Alignment.topCenter, child: ExcludeSemantics(child: Text(p.shown, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: state.pressed ? t.color('app-ink') : _nameInk(t, call, p)))))),
       ])),
     );
   }
@@ -1171,7 +1177,7 @@ class _MoreTile extends StatelessWidget {
       onPressed: onPressed,
       semanticLabel: '{n} more'.tf({'n': '$more'}),
       builder: (context, state) {
-        final ground = t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2');
+        final ground = t.color(state.pressed ? 'app-paper-3' : 'app-paper-2');
         final words = ExcludeSemantics(child: FittedBox(fit: BoxFit.scaleDown, child: Text('+$more', maxLines: 1, style: pageText(t, t.fontSize(round && (face ?? 0) < 64 ? 'sm' : 'lg'), weight: 'bold', color: t.color('app-ink')))));
         if (round) {
           return Align(
@@ -1283,7 +1289,7 @@ class _InvitePill extends StatelessWidget {
       builder: (context, state) => Container(
         height: 40,
         padding: EdgeInsets.symmetric(horizontal: t.space(4)),
-        decoration: BoxDecoration(color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(t.radius('full')), border: Border.all(color: t.color('app-rule'))),
+        decoration: BoxDecoration(color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(t.radius('full')), border: Border.all(color: t.color('app-rule'))),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           AppIcon(Lucide.link, size: 18, wash: false, color: t.color('app-accent')),
           SizedBox(width: t.space(2)),

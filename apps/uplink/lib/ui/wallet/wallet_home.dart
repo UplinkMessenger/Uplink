@@ -335,9 +335,9 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           child: Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(3) + 2),
             decoration: BoxDecoration(
-              color: t.color(state.pressed ? 'app-paper-3' : (state.hovered ? 'app-paper-2' : 'app-paper')),
+              color: t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
               borderRadius: BorderRadius.circular(_r(t)),
-              border: Border.all(color: state.hovered ? hue.withValues(alpha: 0.5) : t.color('app-rule')),
+              border: Border.all(color: t.color('app-rule')),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -365,7 +365,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: t.space(3) + 2, vertical: t.space(2)),
           decoration: BoxDecoration(
-            color: filled ? (hue ?? WalletHues.wallet).withValues(alpha: state.buttonOpacity()) : t.color(state.pressed ? 'app-paper-3' : (state.hovered ? 'app-paper-2' : 'app-paper')),
+            color: filled ? (hue ?? WalletHues.wallet).withValues(alpha: state.buttonOpacity()) : t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
             borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : 999),
             border: filled ? null : Border.all(color: t.color('app-rule')),
           ),
@@ -393,7 +393,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
               width: 36,
               height: 36,
               alignment: Alignment.center,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: hue.withValues(alpha: state.pressed ? 0.3 : (state.hovered ? 0.22 : 0.14))),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: hue.withValues(alpha: state.pressed ? 0.3 : 0.14)),
               child: AppIcon(icon, size: 17, color: hue),
             ),
           ),
@@ -462,7 +462,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
             semanticLabel: 'Copy address'.t,
             builder: (context, state) => Container(
               padding: EdgeInsets.symmetric(horizontal: t.space(2) + 2, vertical: t.space(2)),
-              decoration: BoxDecoration(color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(_r(t, 'md'))),
+              decoration: BoxDecoration(color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(_r(t, 'md'))),
               child: Row(children: [
                 NetworkIcon(_chains.first, size: 16),
                 SizedBox(width: t.space(2)),
@@ -509,7 +509,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           child: TravelMark(on: shown, color: hue.withValues(alpha: 0.14), radius: _r(t, 'md'), child: Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2) - 1),
             decoration: BoxDecoration(
-              color: shown ? null : (state.pressed ? t.color('app-paper-3') : (state.hovered ? t.color('app-paper-2') : null)),
+              color: shown ? null : state.pressed ? t.color('app-paper-3') : null,
               borderRadius: BorderRadius.circular(_r(t, 'md')),
             ),
             child: Row(children: [
@@ -575,7 +575,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                       padding: EdgeInsets.symmetric(horizontal: t.space(3)),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: shown ? null : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper'),
+                        color: shown ? null : t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
                         borderRadius: BorderRadius.circular(round),
                         border: Border.all(color: shown ? const Color(0x00000000) : t.color('app-rule')),
                       ),
@@ -744,7 +744,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         child: Container(
           padding: EdgeInsets.all(t.space(3)),
           decoration: BoxDecoration(
-            color: Color.alphaBlend(gold.withValues(alpha: state.hovered || state.pressed ? 0.18 : 0.11), t.color('app-paper')),
+            color: Color.alphaBlend(gold.withValues(alpha: state.pressed ? 0.18 : 0.11), t.color('app-paper')),
             borderRadius: BorderRadius.circular(_r(t, 'md')),
             border: Border.all(color: gold.withValues(alpha: 0.35)),
           ),
@@ -878,9 +878,9 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           child: Container(
             padding: EdgeInsets.all(t.space(3) + 2),
             decoration: BoxDecoration(
-              color: t.color(state.pressed ? 'app-paper-3' : (state.hovered ? 'app-paper-2' : 'app-paper')),
+              color: t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
               borderRadius: BorderRadius.circular(_r(t)),
-              border: Border.all(color: state.hovered ? hue.withValues(alpha: 0.5) : t.color('app-rule')),
+              border: Border.all(color: t.color('app-rule')),
             ),
             child: Row(children: [
               _disc(icon, hue, size: 44),
@@ -939,7 +939,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         builder: (context, state) => Container(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2) - 2, t.space(3), t.space(2) - 2),
           decoration: BoxDecoration(
-            color: chosen ? WalletHues.deposit.withValues(alpha: 0.14) : t.color(state.pressed ? 'app-paper-3' : (state.hovered ? 'app-paper-2' : 'app-paper')),
+            color: chosen ? WalletHues.deposit.withValues(alpha: 0.14) : t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
             borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : 999),
             border: Border.all(color: chosen ? WalletHues.deposit.withValues(alpha: 0.6) : t.color('app-rule')),
           ),
@@ -1182,7 +1182,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         builder: (context, state) => Container(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2) - 2, t.space(3), t.space(2) - 2),
           decoration: BoxDecoration(
-            color: chosen ? WalletHues.withdraw.withValues(alpha: 0.14) : t.color(state.pressed ? 'app-paper-3' : (state.hovered ? 'app-paper-2' : 'app-paper')),
+            color: chosen ? WalletHues.withdraw.withValues(alpha: 0.14) : t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
             borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : 999),
             border: Border.all(color: chosen ? WalletHues.withdraw.withValues(alpha: 0.6) : t.color('app-rule')),
           ),
@@ -1542,7 +1542,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                 radius: _r(t, 'md'),
                 child: Container(
                   padding: EdgeInsets.all(t.space(3)),
-                  decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-2') : null, borderRadius: BorderRadius.circular(_r(t, 'md'))),
+                  decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-2') : null, borderRadius: BorderRadius.circular(_r(t, 'md'))),
                   child: Row(children: [
                     NetworkIcon(c, size: 36),
                     SizedBox(width: t.space(3)),

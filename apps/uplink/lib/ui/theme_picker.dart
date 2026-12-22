@@ -73,7 +73,7 @@ class ThemePicker extends StatelessWidget implements PaneFindable {
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(11),
                         border: Border.all(
-                          color: on ? ink : ink.withValues(alpha: state.hovered ? .55 : .17),
+                          color: on ? ink : ink.withValues(alpha: .17),
                           width: on ? 2 : 1,
                         ),
                       ),

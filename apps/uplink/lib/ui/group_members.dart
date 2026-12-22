@@ -172,7 +172,7 @@ class GroupMemberRow extends StatelessWidget {
       semanticLabel: [p.name, if (p.me) 'You'.t, if (p.owner) 'Owner'.t else if (p.admin) 'Admin'.t, if (p.number != null) p.number!].join(', '),
       builder: (context, state) => Container(
         decoration: BoxDecoration(
-          color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
+          color: state.pressed ? t.color('app-paper-3') : null,
           borderRadius: BorderRadius.circular(t.radius('md')),
         ),
         padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2) - 2),

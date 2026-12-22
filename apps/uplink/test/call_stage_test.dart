@@ -325,9 +325,11 @@ void main() {
     expect(find.text('The call').hitTestable(), findsNothing);
     await tester.tap(find.text('Back to call'));
     await tester.pump();
-    expect(find.text('Maya Chen\'s screen'), findsNothing);
+    // It is on its way out: the call under it can be used at once.
     expect(find.text('The call').hitTestable(), findsOneWidget);
     expect(find.text('Maya Chen is sharing their screen'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Maya Chen\'s screen'), findsNothing);
     await tester.tap(find.text('View'));
     await tester.pump();
     expect(find.text('Maya Chen\'s screen'), findsOneWidget);

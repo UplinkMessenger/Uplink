@@ -97,7 +97,7 @@ class FeedbackButton extends StatelessWidget {
           child: Container(
             height: side,
             padding: EdgeInsets.symmetric(horizontal: t.space(3)),
-            decoration: BoxDecoration(color: t.color('app-accent').withValues(alpha: state.hovered ? .9 : 1), borderRadius: BorderRadius.circular(side / 2)),
+            decoration: BoxDecoration(color: t.color('app-accent'), borderRadius: BorderRadius.circular(side / 2)),
             alignment: Alignment.center,
             child: ExcludeSemantics(
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -376,7 +376,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                     child: GestureDetector(
                       key: const ValueKey('feedback-text'),
                       onTap: _focus.requestFocus,
-                      child: Container(
+                      child: HoverTarget(writing: _focus, child: Container(
                         constraints: BoxConstraints(minHeight: t.lenOf('8rem')),
                         padding: EdgeInsets.all(t.space(3)),
                         decoration: BoxDecoration(color: _well(t), borderRadius: BorderRadius.circular(t.radius('md'))),
@@ -410,7 +410,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                             ),
                           ),
                         ]),
-                      ),
+                      )),
                     ),
                   ),
                 ],

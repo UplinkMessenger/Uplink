@@ -652,7 +652,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
         child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(7),
-            color: selected ? const Color(0xff343439) : state.hovered || active ? const Color(0x10ffffff) : const Color(0x00000000),
+            color: selected ? const Color(0xff343439) : active ? const Color(0x10ffffff) : const Color(0x00000000),
           ),
           child: child,
         ),
@@ -993,7 +993,8 @@ class _CommandPreviewState extends State<_CommandPreview> {
             radius: 9,
             child: Opacity(
               opacity: hit.enabled ? 1 : .46,
-              child: TravelMark(on: selected, color: const Color(0xff303136), radius: 9, child: Container(
+              // The pointer chooses here, and the choice is what is seen.
+              child: HoverShape.none(child: TravelMark(on: selected, color: const Color(0xff303136), radius: 9, child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                 constraints: const BoxConstraints(minHeight: 53),
                 child: Row(
@@ -1035,7 +1036,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                     if (selected) ...[const SizedBox(width: 7), _kbd(t, '↵')] else if (_choosing) const SizedBox(width: 34),
                   ],
                 ),
-              )),
+              ))),
             ),
           ),
         ),

@@ -113,7 +113,7 @@ class _Answer extends StatelessWidget {
           decoration: BoxDecoration(
             color: t.color('app-paper'),
             borderRadius: radius,
-            border: Border.all(color: chosen ? accent : t.color(state.hovered ? 'app-ink-3' : 'app-rule'), width: chosen ? 1.5 : 1),
+            border: Border.all(color: chosen ? accent : t.color('app-rule'), width: chosen ? 1.5 : 1),
           ),
           child: ClipRRect(
             borderRadius: radius,

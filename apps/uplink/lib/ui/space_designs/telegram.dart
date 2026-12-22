@@ -8,6 +8,7 @@ import '../interaction_motion.dart';
 import '../boned.dart';
 import '../../analytics/analytics.dart' show UsageName;
 import '../../app_state.dart';
+import '../motion/motion.dart';
 import '../split_handle.dart';
 import '../window_chrome.dart';
 import '../../art/app_icon.dart';
@@ -375,7 +376,7 @@ class _IconButton extends StatelessWidget {
         builder: (context, state) => Container(
           width: 38,
           height: 38,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: t.color(on || state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2')),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: t.color(on || state.pressed ? 'app-paper-3' : 'app-paper-2')),
           alignment: Alignment.center,
           child: AppIcon(icon, size: 20, wash: false, color: t.color('app-ink')),
         ),
@@ -641,7 +642,7 @@ class _InviteRow extends StatelessWidget {
         semanticLabel: _inviteWords,
         builder: (context, state) => Container(
           decoration: BoxDecoration(
-            color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
+            color: state.pressed ? t.color('app-paper-3') : null,
             borderRadius: BorderRadius.vertical(top: Radius.circular(t.radius('xl') - 1)),
           ),
           padding: const EdgeInsetsDirectional.fromSTEB(_rowLeft, 12, 14, 12),
@@ -703,7 +704,7 @@ class _PersonRow extends StatelessWidget {
           final s = _status(t, call, p, level > SpaceCall.talking);
           return Container(
             decoration: BoxDecoration(
-              color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
+              color: state.pressed ? t.color('app-paper-3') : null,
               borderRadius: last ? BorderRadius.vertical(bottom: Radius.circular(t.radius('xl') - 1)) : null,
             ),
             padding: EdgeInsetsDirectional.fromSTEB(_rowLeft, pad, 14, pad),
@@ -861,7 +862,7 @@ class _VideoTile extends StatelessWidget {
             decoration: BoxDecoration(
               color: t.color('app-paper-2'),
               borderRadius: BorderRadius.circular(t.radius('xl')),
-              border: Border.all(color: talking ? _green(t) : t.color(state.hovered || state.focused ? 'app-ink-3' : 'app-rule'), width: talking ? 2.5 : 1),
+              border: Border.all(color: talking ? _green(t) : t.color(state.focused ? 'app-ink-3' : 'app-rule'), width: talking ? 2.5 : 1),
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(t.radius('xl') - (talking ? 2.5 : 1)),
@@ -987,7 +988,7 @@ class _RoundButton extends StatelessWidget {
         onLongPress: device == null ? null : () => showDeviceChoices(context, device!),
         semanticLabel: label,
         builder: (context, state) {
-          final ground = danger ? _red(t) : (on ? t.color('app-accent') : t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'));
+          final ground = danger ? _red(t) : (on ? t.color('app-accent') : t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'));
           final mark = danger ? const Color(0xFFFFFFFF) : (on ? t.color('app-paper') : t.color('app-ink'));
           return Padding(
             // Level with the middle of the microphone button.
@@ -1001,7 +1002,7 @@ class _RoundButton extends StatelessWidget {
                   height: 50,
                   decoration: BoxDecoration(shape: BoxShape.circle, color: ground, border: on || danger ? null : Border.all(color: t.color('app-rule'))),
                   alignment: Alignment.center,
-                  child: AppIcon(icon, size: 22, wash: false, color: mark).controlMotion(context, ControlEffect.callTools, value: on, active: !danger),
+                  child: IconChange(icon, size: 22, wash: false, color: mark),
                 ),
               ),
               const SizedBox(height: 6),
@@ -1073,11 +1074,11 @@ class _MicButton extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: live ? green.withValues(alpha: state.buttonOpacity())
-                        : t.color(locked || state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+                        : t.color(locked || state.pressed ? 'app-paper-3' : 'app-paper-2'),
                     border: live ? null : Border.all(color: locked ? t.color('app-ink-4') : t.color('app-rule'), width: locked ? 1.5 : 1),
                   ),
                   alignment: Alignment.center,
-                  child: AppIcon(icon, size: locked ? 22 : 26, wash: false, color: live ? const Color(0xFFFFFFFF) : t.color(locked ? 'app-ink-3' : 'app-ink')).controlMotion(context, ControlEffect.microphone, value: (live, deaf, locked)),
+                  child: IconChange(icon, size: locked ? 22 : 26, wash: false, color: live ? const Color(0xFFFFFFFF) : t.color(locked ? 'app-ink-3' : 'app-ink')),
                 ),
               ),
             ]),

@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 
 import '../tokens/theme.dart';
 import '../tokens/tokens.dart';
+import 'hover.dart';
 import 'pressable.dart';
 import '../tokens/line_height.dart';
 import '../plain.dart';
@@ -692,7 +693,7 @@ class GlacierFieldCoreState extends State<GlacierFieldCore> implements TextSelec
       cursor: widget.disabled ? SystemMouseCursors.forbidden : SystemMouseCursors.text,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: IgnorePointer(ignoring: widget.disabled, child: input),
+      child: IgnorePointer(ignoring: widget.disabled, child: HoverGround(on: _status.hovered && !_status.focused, child: HoverShape(radius: radius, ground: look.background, child: input))),
     );
     input = Semantics(
       enabled: !widget.disabled,

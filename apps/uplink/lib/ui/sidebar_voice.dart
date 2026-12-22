@@ -40,7 +40,7 @@ class SidebarVoicePeople extends StatelessWidget {
         top: 1,
         bottom: t.space(1) + 1,
         child: DecoratedBox(decoration: BoxDecoration(
-          color: state.hovered || state.pressed || state.focused ? t.color('glacier-hover') : null,
+          color: state.pressed || state.focused ? t.color('glacier-hover') : null,
           borderRadius: BorderRadius.circular(t.radius('md')),
         )),
       ),

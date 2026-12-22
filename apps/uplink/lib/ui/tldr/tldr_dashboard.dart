@@ -45,6 +45,7 @@ import '../../tldr/visual_insights.dart';
 import '../../topics/followed_topics.dart';
 import '../../voice/recorder.dart' show CallRecorder, Recording;
 import '../../voice/scribe.dart' show CallScribe, SaidLine, Transcript;
+import '../motion/motion.dart';
 import '../recording_float.dart' show showRecordingPlayback;
 import '../../chat/typing.dart' show Typing;
 import '../../voice/channels.dart' show Voice;
@@ -194,6 +195,9 @@ class _TldrDashboardState extends State<TldrDashboard> {
   bool _marking = false;
   ({String key, bool missed})? _picked;
   final _spotlight = GlobalKey();
+
+  /// A message to read has been on it since it opened, so nothing left is news.
+  bool _showed = false;
   final _editorFocus = FocusNode(skipTraversal: true);
   final _drafts = <String, String>{};
   TldrLayout? _editing;
@@ -494,13 +498,14 @@ class _TldrDashboardState extends State<TldrDashboard> {
           ? _Empty(day: day)
           : scope.isEmpty && _source == null
           ? _Quiet(icon: Lucide.sparkles, words: 'No matching messages'.t)
-          : _CaughtUpCard(filtered: _source != null, onBrowse: browse);
+          : _CaughtUpCard(filtered: _source != null, onBrowse: browse, fresh: _showed);
+      if (selected != null) _showed = true;
       return KeyedSubtree(
         key: _spotlight,
         child: _BriefDeck(
           count: selected == null ? 0 : queue.length,
           kind: selected?.kind,
-          child: selected == null
+          child: Passage(place: selected == null, at: selected == null ? 1 : 0, axis: Axis.vertical, reach: 10, child: selected == null
               ? slot.options.title.isEmpty
                     ? quiet
                     : _Panel(id: slot.id, child: quiet)
@@ -521,7 +526,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                       _drafts[selected.replyKey] = value;
                     }
                   }),
-                ).controlMotion(context, ControlEffect.deck, value: selected.key, onInsert: true),
+                ).controlMotion(context, ControlEffect.deck, value: selected.key, onInsert: true)),
         ),
       );
     }
@@ -888,8 +893,11 @@ class _Head extends StatelessWidget {
 
 
 class _CaughtUpCard extends StatelessWidget {
-  const _CaughtUpCard({required this.filtered, required this.onBrowse});
+  const _CaughtUpCard({required this.filtered, required this.onBrowse, this.fresh = false});
   final bool filtered;
+
+  /// The last was read just now, with this on the way in: its second tick is drawn.
+  final bool fresh;
   final VoidCallback onBrowse;
 
   @override
@@ -910,7 +918,7 @@ class _CaughtUpCard extends StatelessWidget {
           width: 48, height: 48,
           decoration: BoxDecoration(shape: BoxShape.circle, color: mint.withValues(alpha: .11)),
           alignment: Alignment.center,
-          child: AppIcon(Lucide.checkCheck, size: 26, wash: false, color: mint),
+          child: IconChange(Lucide.checkCheck, from: fresh ? Lucide.check : null, size: 26, wash: false, color: mint),
         ),
         SizedBox(height: t.space(4)),
         Tr('You’re all caught up', textAlign: TextAlign.center,
@@ -1264,7 +1272,9 @@ class TldrCardView extends StatelessWidget {
       preview,
     ].join(', ');
     final radius = BorderRadius.circular(lookCorner(t, '0.75rem'));
-    return _CardHover(builder: (hovered) => Container(
+    // The mark-read button in it handles its own presses. The card keeps the pointer's ground while that is over the
+    // button: it is the one thing pointed at.
+    return HoverTarget(whole: true, cursor: MouseCursor.defer, child: Container(
       margin: const EdgeInsets.only(bottom: 2),
       decoration: BoxDecoration(color: selected ? accent.withValues(alpha: .10) : null, borderRadius: radius),
       // The mark at the row's end stands inside the pressable, so the wash of a hover or a press reaches as far as the
@@ -1273,10 +1283,10 @@ class TldrCardView extends StatelessWidget {
         key: ValueKey('tldr-card-${c.key}'),
         onPressed: onPick, selected: selected, semanticLabel: label,
         onLongPress: () => _cardMenu(context, c, onMark, draft?.trim().isNotEmpty == true ? onContinue : null),
-        builder: (context, state) => Builder(builder: (context) => Container(
+        builder: (context, state) => HoverShape.none(child: Builder(builder: (context) => Container(
           // The ring is the row's own: not while the focus is on the button in it.
           foregroundDecoration: state.focused && Focus.of(context).hasPrimaryFocus ? BoxDecoration(border: Border.all(color: accent), borderRadius: radius) : null,
-          decoration: BoxDecoration(color: hovered || state.pressed ? t.color('app-ink').withValues(alpha: .05) : null, borderRadius: radius),
+          decoration: BoxDecoration(color: state.pressed ? t.color('app-ink').withValues(alpha: .05) : null, borderRadius: radius),
           padding: EdgeInsetsDirectional.only(start: t.space(3)),
           child: Row(children: [
             Expanded(child: ExcludeSemantics(child: Row(children: [
@@ -1322,30 +1332,10 @@ class TldrCardView extends StatelessWidget {
                 ),
               ),
           ]),
-        )),
+        ))),
       ),
     ));
   }
-}
-
-// The nested mark-read button handles its own presses. Keep the entire card
-// highlighted when the pointer crosses from the conversation to that button.
-class _CardHover extends StatefulWidget {
-  const _CardHover({required this.builder});
-  final Widget Function(bool) builder;
-
-  @override
-  State<_CardHover> createState()=>_CardHoverState();
-}
-
-class _CardHoverState extends State<_CardHover> {
-  bool hovered = false;
-  @override
-  Widget build(BuildContext context)=>MouseRegion(
-    onEnter:(_)=>setState(()=>hovered = true),
-    onExit:(_)=>setState(()=>hovered = false),
-    child:widget.builder(hovered),
-  );
 }
 
 // The button stays the same as the preview changes. Always mark the
@@ -1409,7 +1399,7 @@ Widget _actionLabel(BuildContext context, PressState state, LucideIcon icon, Str
     constraints: const BoxConstraints(minHeight: 36),
     padding: EdgeInsets.symmetric(horizontal: t.space(2)),
     decoration: BoxDecoration(
-      color: state.hovered || state.pressed || state.focused ? ink.withValues(alpha: .10) : null,
+      color: state.pressed || state.focused ? ink.withValues(alpha: .10) : null,
       borderRadius: BorderRadius.circular(6),
     ),
     child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1448,7 +1438,7 @@ class _PillState extends State<_Pill> {
       onPressed: () => widget.onPressed(),
       semanticLabel: widget.label ?? words,
       builder: (context, state) {
-        final hover = state.hovered || state.pressed || state.focused;
+        final hover = state.pressed || state.focused;
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
@@ -1636,7 +1626,7 @@ class _SummaryProgress extends StatelessWidget {
           return TldrSummingCard(
             key: const ValueKey('tldr-ai-thinking'),
             words: label, count: count, share: share,
-            highlighted: state.hovered || state.focused || state.pressed,
+            highlighted: state.focused || state.pressed,
           );
         }
 

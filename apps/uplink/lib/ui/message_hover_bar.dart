@@ -477,7 +477,7 @@ class _Bar extends StatelessWidget {
                 visible: state.focused, radius: radius, offset: -2,
                 child: Container(
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(radius)),
+                  decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(radius)),
                   child: child,
                 ),
               ),

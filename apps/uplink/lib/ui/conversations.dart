@@ -13,7 +13,7 @@ import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/pixel_emoji.dart';
 import '../art/plugin_icon.dart';
-import '../appearance/backgrounds.dart' show lookCorner, lookRim;
+import '../appearance/backgrounds.dart' show inkOn, lookCorner, lookRim;
 import '../circles/circles.dart';
 import '../claude/claude_network.dart';
 import '../chat/chat.dart';
@@ -1343,7 +1343,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                 builder: (context, state) => Padding(
                   padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
                   child: Text('Show all', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color(state.pressed ? 'app-ink-3' : 'app-ink'))
-                      .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
+                      .copyWith(decoration: state.focused ? TextDecoration.underline : null)),
                 ),
               ),
             ]),
@@ -1924,6 +1924,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
           ]);
 
     Widget body;
+    // Whether the list still stands in bones: what it holds comes up through them.
+    var waiting = false;
     // The way to the archive, a row at the foot of Messages: alone (a test of this screen), and in the frame beside the
     // rail, which has no Archive ring. Under the pills the
     // way is their Archive ring, with its number and its menu. Under an empty list too: archiving the last conversation
@@ -2008,10 +2010,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
     // The Circles and network tabs don't depend on the phone's SMS read.
     if (rows.isEmpty && _section == circlesTab && Circles.instance.loadingList) {
+      waiting = true;
       body = _withLead(lead, EdgeInsets.zero, [const SkeletonCards(label: 'Loading circles…', most: 8, shrink: true)]);
     } else if (texts && _error == null && (_all == null || (rows.isEmpty && _section == null && netsComing))) {
       // The list in bones while it is read (lib/ui/skeleton.dart), where an arc turned in the middle of an empty page.
       const bones = SkeletonCards(label: 'Loading your conversations…');
+      waiting = true;
       body = Padding(
         padding: RefreshableList.gutter(context),
         child: headers.isEmpty
@@ -2034,6 +2038,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       ]);
     } else if (rows.isEmpty && inbox != null && netsComing) {
       // The network's own tab while it starts: its chats in bones, not "Not signed in".
+      waiting = true;
       body = _withLead(lead, EdgeInsets.zero, [SkeletonCards(label: 'Loading ${inbox.name} chats…', most: 8, shrink: true)]);
     } else if (rows.isEmpty && inbox != null) {
       body = _withLead(lead, EdgeInsets.fromLTRB(gutter, t.space(10), gutter, 0), [inboxEmpty(context, inbox)]);
@@ -2269,7 +2274,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     Widget messages() => MenuTarget(
       open: _section == circlesTab || _all == null ? null : () => _backgroundMenu(shown),
       child: LayoutBuilder(builder: (context, box) => Column(children: [
-        Expanded(child: _watched(body)),
+        Expanded(child: Arrived(waiting: waiting, child: _watched(body))),
         if (partDue)
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: box.maxHeight * 0.45),
@@ -2303,14 +2308,18 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               if (!widget.archived) const SizedBox(width: 0) else SizedBox(width: t.space(3)),
               IconTap(icon: Lucide.x, label: 'Stop selecting', onPressed: () => setState(_selected.clear)),
               SizedBox(width: t.space(1)),
-              Expanded(child: Text('${_selected.length} selected', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'semibold', color: t.color('app-ink')))),
+              Expanded(child: RollText('${_selected.length} selected', value: _selected.length, style: pageText(t, t.fontSize('lg'), weight: 'semibold', color: t.color('app-ink')))),
             ]),
       actions: [
         if (_selecting) ...[
-          if (dialup) IconTap(icon: Lucide.x, label: 'Stop selecting', onPressed: () => setState(_selected.clear)),
-          IconTap(icon: Lucide.checkCheck, label: 'Select all', onPressed: () => setState(() => _selected.addAll(shown.map((c) => c.id)))),
-          IconTap(icon: widget.archived ? Lucide.archiveRestore : Lucide.archive, label: widget.archived ? 'Unarchive' : 'Archive', onPressed: _archiveSelected),
-          if (Sms.can('deleteThreads')) IconTap(icon: Lucide.trash2, label: 'Delete', color: t.danger, onPressed: _confirmDeleteSelected),
+          for (final (i, tool) in [
+            if (dialup) IconTap(icon: Lucide.x, label: 'Stop selecting', onPressed: () => setState(_selected.clear)),
+            IconTap(icon: Lucide.checkCheck, label: 'Select all', onPressed: () => setState(() => _selected.addAll(shown.map((c) => c.id)))),
+            IconTap(icon: widget.archived ? Lucide.archiveRestore : Lucide.archive, label: widget.archived ? 'Unarchive' : 'Archive', onPressed: _archiveSelected),
+            if (Sms.can('deleteThreads')) IconTap(icon: Lucide.trash2, label: 'Delete', color: t.danger, onPressed: _confirmDeleteSelected),
+          ].indexed)
+            // One after the other, from the count they act on.
+            Unfold(key: ValueKey('select-tool-$i'), from: Alignment.centerLeft, axis: Axis.horizontal, room: false, onInsert: true, rise: 6.0 * (i + 1), child: tool),
         ] else if (!widget.archived) ...[
           // Plugins: their buttons for the list's header, in the frame and out of it.
           ...headerButtons,
@@ -2347,12 +2356,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                           height: 36,
                           padding: const EdgeInsets.symmetric(horizontal: 11),
                           decoration: BoxDecoration(
-                            color: t.color(state.hovered ? 'app-paper-3' : 'app-paper-2'),
+                            color: t.color('app-paper-2'),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(color: t.controlRule),
                           ),
                           child: Row(children: [
-                            AppIcon(Lucide.search, size: 16, color: t.color('app-ink-3')).onActivation(context, ControlEffect.search, state.hovered || state.focused || state.pressed),
+                            AppIcon(Lucide.search, size: 16, color: t.color('app-ink-3')).onActivation(context, ControlEffect.search, state.focused || state.pressed),
                             const SizedBox(width: 9),
                             Expanded(child: Text('Search messages'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13, color: t.color('app-ink-3')))),
                             if (shortcut != null) Text(shortcut, style: pageText(t, 11, color: t.color('app-ink-3'))),
@@ -2936,8 +2945,8 @@ class ConversationRow extends StatelessWidget {
         builder: (context, state) {
           final ruled = t.raw('app-rows')?.trim() == 'rule';
           final fill = selected && (t.graphite || t.raw('app-selection-mark') != null) ? t.selection : !ruled
-              ? t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2')
-              : (selected || state.pressed ? t.color('app-paper-2') : (state.hovered ? t.color('glacier-hover') : null));
+              ? t.color(state.pressed ? 'app-paper-3' : 'app-paper-2')
+              : (selected || state.pressed ? t.color('app-paper-2') : null);
           final inset = t.lenOf(t.graphite ? '0.5625rem' : '0.375rem');
           // The open chat's ground is the list's one mark, and travels to the next chat opened (lib/ui/motion/).
           // Ticked rows are many, and each keeps its own.
@@ -2959,7 +2968,8 @@ class ConversationRow extends StatelessWidget {
                 if (selecting)
                   PickMark(
                     on: selected, side: face, ground: t.chosen, edge: t.color('app-ink-4'), line: 2,
-                    tick: PickTick(on: selected, size: 22, width: 2.6, color: const Color(0xFFFFFFFF), child: const AppIcon(Lucide.check, size: 22, strokeWidth: 2.6, wash: false, color: Color(0xFFFFFFFF))),
+                    // In whichever of black and white reads on it: Graphite's picked ground is nearly white.
+                    tick: PickTick(on: selected, size: 22, width: 2.6, color: inkOn(t.chosen), child: AppIcon(Lucide.check, size: 22, strokeWidth: 2.6, wash: false, color: inkOn(t.chosen))),
                   )
                 else
                   MotionCue(
@@ -3141,7 +3151,7 @@ class ConversationRow extends StatelessWidget {
                       : TextSpan(text: previewWords(c.snippet));
           return DecoratedBox(
             decoration: BoxDecoration(
-              color: selected ? d.highlight : (state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)),
+              color: selected ? d.highlight : (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
               border: Border(bottom: BorderSide(color: t.color('app-rule'), width: 1)),
             ),
             child: Padding(
@@ -3229,15 +3239,15 @@ class QuickRow extends StatelessWidget {
           height: t.lenOf('2.75rem'),
           padding: EdgeInsets.symmetric(horizontal: t.space(3)),
           decoration: BoxDecoration(
-            color: on && (state.hovered || state.pressed) ? t.color('app-paper-2') : null,
+            color: on && state.pressed ? t.color('app-paper-2') : null,
             borderRadius: BorderRadius.circular(t.radius('md')),
           ),
           child: Opacity(
             opacity: on ? 1 : 0.5,
             child: Row(children: [
-              AppIcon(icon, size: 20, color: t.color(state.hovered && on ? 'app-ink' : 'app-ink-2'), wash: false),
+              AppIcon(icon, size: 20, color: t.color('app-ink-2'), wash: false),
               SizedBox(width: t.space(3)),
-              Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color(state.hovered && on ? 'app-ink' : 'app-ink-2')))),
+              Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink-2')))),
               if (count > 0)
                 // A small circle, a short pill for 10 and up: its height is its own, where centring its number had
                 // stretched it to the row's.

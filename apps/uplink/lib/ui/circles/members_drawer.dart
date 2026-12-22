@@ -151,7 +151,7 @@ class _AddPeopleButton extends StatelessWidget {
         if (bevel) return Bevel(style: state.pressed && !off ? BevelStyle.sunken : BevelStyle.raised, padding: EdgeInsets.symmetric(vertical: t.space(3) - 2), child: words);
         return Container(
           padding: EdgeInsets.symmetric(vertical: t.space(3) - 2),
-          decoration: BoxDecoration(color: t.color(off ? 'app-paper-3' : (state.pressed || state.hovered ? 'app-ink-2' : 'app-ink')), borderRadius: BorderRadius.circular(t.radius('full'))),
+          decoration: BoxDecoration(color: t.color(off ? 'app-paper-3' : state.pressed ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(t.radius('full'))),
           child: words,
         );
       },
@@ -270,6 +270,7 @@ class _Roster extends StatefulWidget {
 }
 
 class _RosterState extends State<_Roster> {
+  static const _foldsUpTo = 40;
   final _closed = <String>{}, _closedResults = <String>{};
   String? _query;
   String get _term => _query?.trim().toLowerCase() ?? '';
@@ -320,6 +321,8 @@ class _RosterState extends State<_Roster> {
       }
       first = false;
       final closed = _folded.contains(g.id);
+      // A role of ordinary size closes under its heading. One with hundreds is taken off the list, as each row costs.
+      final folds = people.length <= _foldsUpTo;
       order.add('group ${g.id}');
       children.add(GlideRow(key: ValueKey(('heading', g.id)), id: 'group ${g.id}', child: _MemberHeading(
         key: ValueKey('circle-member-group-${g.id}'),
@@ -335,7 +338,7 @@ class _RosterState extends State<_Roster> {
           }
         }),
       )));
-      if (!closed) {
+      if (folds || !closed) {
         for (final p in people) {
           void open() => circlePersonMenu(context, c, p);
           openFirst ??= open;
@@ -348,13 +351,15 @@ class _RosterState extends State<_Roster> {
           final verified = p.me ? VerifiedNumbers.instance.mine : (VerifiedNumbers.instance.knows(p.id) ? null : Object());
           // Named on the outside, which is where the list looks for a row that moved: one coming in made every row under
           // it anew (list34).
-          children.add(GlideRow(key: ValueKey(('member', g.id, p.id)), id: p.id, child: DrawnFor(of: [p, c, t, background, verified, _micOf(p), ...CircleMemberFace.drawnFrom(p)], builder: (_) => MenuTarget(mouse: false, open: actions, child: CircleMemberRow(
+          Widget row() => GlideRow(id: p.id, child: DrawnFor(of: [p, c, t, background, verified, _micOf(p), ...CircleMemberFace.drawnFrom(p)], builder: (_) => MenuTarget(mouse: false, open: actions, child: CircleMemberRow(
             key: ValueKey('circle-member-${p.id}'),
             person: p,
             background: background,
             onPress: open,
             onMenu: actions,
-          )))));
+          ))));
+          final key = ValueKey(('member', g.id, p.id));
+          children.add(folds ? Unfold(key: key, from: Alignment.topCenter, rise: 0, child: closed ? null : row()) : KeyedSubtree(key: key, child: row()));
         }
       }
     }
@@ -454,7 +459,7 @@ class _MemberHeading extends StatelessWidget {
           constraints: BoxConstraints(minHeight: t.attrs['platform'] == 'desktop' ? 28 : 42),
           padding: const EdgeInsets.symmetric(horizontal: 9),
           decoration: BoxDecoration(
-            color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
+            color: state.pressed ? t.color('app-paper-3') : null,
             borderRadius: BorderRadius.circular(t.radius('md')),
           ),
           child: Row(children: [
@@ -491,7 +496,7 @@ class _AdminAsk extends StatelessWidget {
           builder: (context, state) => Padding(
             padding: EdgeInsetsDirectional.fromSTEB(0, t.space(1), t.space(4), t.space(1)),
             child: Text(words, style: pageText(t, t.fontSize('sm'), weight: strong ? 'bold' : 'regular', color: t.color(state.pressed ? 'app-ink-3' : (strong ? 'app-ink' : 'app-ink-2')))
-                .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
+                .copyWith(decoration: state.focused ? TextDecoration.underline : null)),
           ),
         );
     return Padding(
@@ -579,7 +584,7 @@ class CircleMemberRow extends StatelessWidget {
       onLongPress: onMenu ?? onPress,
       semanticLabel: [p.name, if (p.owner) 'Owner'.t, if (p.here && (p.voice != null || p.status.isNotEmpty)) 'Online'.t, status].join(', '),
       builder: (context, state) {
-        final highlight = state.hovered || state.pressed ? t.color('app-paper-3') : null;
+        final highlight = state.pressed ? t.color('app-paper-3') : null;
         return Container(
           margin: const EdgeInsets.symmetric(vertical: 1),
           constraints: BoxConstraints(minHeight: p.here ? math.max(44, t.lenOf('3.125rem')) - 2 : 42),
@@ -724,9 +729,9 @@ class _MembersBar extends StatelessWidget {
       builder: (context, state) => Container(
         width: desktop ? 32 : 44,
         height: desktop ? 32 : 44,
-        decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+        decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
         alignment: Alignment.center,
-        child: AppIcon(icon, size: 18, color: state.hovered ? t.color('app-ink') : quiet, wash: false),
+        child: AppIcon(icon, size: 18, color: quiet, wash: false),
       ),
     );
     return Container(

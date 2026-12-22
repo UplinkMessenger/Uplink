@@ -156,7 +156,7 @@ class PanoramaButton extends StatelessWidget {
             shape: square ? BoxShape.rectangle : BoxShape.circle,
             borderRadius: square ? BorderRadius.circular(8) : null,
             border: square ? Border.all(color: const Color(0x22FFFFFF)) : null,
-            color: state.hovered || state.pressed || state.focused
+            color: state.pressed || state.focused
                 ? const Color(0xDD35353A)
                 : square ? const Color(0x10FFFFFF) : const Color(0x80131318),
           ),

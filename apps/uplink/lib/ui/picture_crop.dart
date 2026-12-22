@@ -205,7 +205,7 @@ class _Button extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: t.space(3)),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: filled ? t.color('app-ink').withValues(alpha: state.hovered || state.pressed ? 0.88 : 1) : (state.hovered || state.pressed ? t.color('app-paper-2') : null),
+            color: filled ? t.color('app-ink').withValues(alpha: state.pressed ? 0.88 : 1) : state.pressed ? t.color('app-paper-2') : null,
             borderRadius: BorderRadius.circular(t.radius('lg')),
             border: filled ? null : Border.all(color: t.color('app-rule')),
           ),

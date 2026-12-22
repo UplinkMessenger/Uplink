@@ -106,7 +106,7 @@ class _Popover extends StatelessWidget implements UsagePage {
               margin: EdgeInsets.symmetric(horizontal: t.lenOf('0.1rem')),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: chosen ? t.chosenWash : state.hovered ? t.color('app-paper-3') : null,
+                color: chosen ? t.chosenWash : null,
                 border: chosen ? Border.all(color: t.chosen, width: 2) : null,
               ),
               alignment: Alignment.center,
@@ -134,7 +134,7 @@ class _Popover extends StatelessWidget implements UsagePage {
                   width: side,
                   height: side,
                   margin: EdgeInsets.symmetric(horizontal: t.lenOf('0.1rem')),
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
                   alignment: Alignment.center,
                   child: AppIcon(Lucide.plus, size: 22, wash: false, color: t.color('app-ink-2')),
                 ),

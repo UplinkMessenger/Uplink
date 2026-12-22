@@ -201,7 +201,7 @@ class AlphaInviteStrip extends StatelessWidget {
             semanticLabel: 'Not now'.t,
             builder: (context, state) => Padding(
               padding: EdgeInsets.all(t.space(2)),
-              child: AppIcon(Lucide.x, size: 18, color: t.color(state.hovered || state.pressed ? 'app-ink' : 'app-ink-3')),
+              child: AppIcon(Lucide.x, size: 18, color: t.color(state.pressed ? 'app-ink' : 'app-ink-3')),
             ),
           ),
         ]),

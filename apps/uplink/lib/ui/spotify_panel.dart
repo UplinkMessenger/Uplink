@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
+import 'motion/motion.dart';
 import 'skeleton.dart' show SkeletonPicture;
 import '../kit/picture_decode.dart';
 import '../art/app_icon.dart';
@@ -346,7 +347,7 @@ class _NowPlaying extends StatelessWidget {
       padding: EdgeInsets.all(t.space(4)),
       decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('xl')), border: Border.all(color: t.color('app-rule'))),
       child: Column(children: [
-        Row(children: [
+        Passage(place: now?.id, at: now?.id ?? 0, child: Row(children: [
           SongCover(url: song?.coverUrl, size: 72, corner: t.radius('md')),
           SizedBox(width: t.space(4)),
           Expanded(
@@ -357,7 +358,7 @@ class _NowPlaying extends StatelessWidget {
               Text('$by$dj', maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
             ]),
           ),
-        ]),
+        ])),
         if (song != null) ...[
           SizedBox(height: t.space(3)),
           Semantics(
@@ -457,7 +458,7 @@ class MusicLine extends StatelessWidget {
         final m = SpotifyMusic.instance;
         final s = m.state;
         final now = s?.now;
-        if (m.dj == null || (now == null && (s?.trouble ?? '').isEmpty)) return const SizedBox.shrink();
+        if (m.dj == null || (now == null && (s?.trouble ?? '').isEmpty)) return const Unfold(from: Alignment.topCenter, child: null);
         final playing = s?.playing ?? false;
         Widget icon(String key, LucideIcon icon, String label, VoidCallback run) => GlacierPressable(
               key: ValueKey(key),
@@ -467,30 +468,35 @@ class MusicLine extends StatelessWidget {
                 width: 34,
                 height: 34,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: _white.withValues(alpha: state.pressed || state.hovered ? 0.24 : 0)),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: _white.withValues(alpha: state.pressed ? 0.24 : 0)),
                 child: AppIcon(icon, size: 18, wash: false, color: _white),
               ),
             );
         final words = now == null ? 'Spotify' : now.song.shown;
         final under = m.troubleWords ?? now?.song.artist ?? '';
-        return Container(
+        return Unfold(from: Alignment.topCenter, onInsert: true, child: Container(
           key: const ValueKey('music-line'),
           margin: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
           padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1) + 2),
           decoration: BoxDecoration(color: ground, borderRadius: BorderRadius.circular(t.radius('lg')), border: Border.all(color: _white.withValues(alpha: 0.12))),
           child: Row(children: [
-            SongCover(url: now?.song.coverUrl, size: 36, corner: t.radius('sm')),
-            SizedBox(width: t.space(2)),
+            // The next song comes from the end, as the next page does.
             Expanded(
-              child: Semantics(
-                label: 'Music: $words${under.isEmpty ? '' : ', $under'}',
-                child: ExcludeSemantics(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(words, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: _white)),
-                    if (under.isNotEmpty) Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: _white.withValues(alpha: 0.72))),
-                  ]),
+              child: Passage(place: now?.id, at: now?.id ?? 0, reach: 14, child: Row(children: [
+                SongCover(url: now?.song.coverUrl, size: 36, corner: t.radius('sm')),
+                SizedBox(width: t.space(2)),
+                Expanded(
+                  child: Semantics(
+                    label: 'Music: $words${under.isEmpty ? '' : ', $under'}',
+                    child: ExcludeSemantics(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(words, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: _white)),
+                        if (under.isNotEmpty) Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: _white.withValues(alpha: 0.72))),
+                      ]),
+                    ),
+                  ),
                 ),
-              ),
+              ])),
             ),
             if (m.mayChoose && now != null) ...[
               icon('music-toggle', playing ? Lucide.pause : Lucide.play, playing ? 'Pause the music' : 'Play the music', m.toggle),
@@ -508,7 +514,7 @@ class MusicLine extends StatelessWidget {
               ),
             ),
           ]),
-        );
+        ));
       },
     );
   }

@@ -253,7 +253,7 @@ class _SoulsChipState extends State<SoulsChip> {
                 constraints: BoxConstraints(minWidth: side),
                 padding: EdgeInsets.symmetric(horizontal: widget.compact ? 0 : t.space(3)),
                 decoration: BoxDecoration(
-                  color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+                  color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
                   borderRadius: BorderRadius.circular(side / 2),
                   border: Border.all(color: t.color('app-rule')),
                 ),
@@ -590,7 +590,7 @@ class _LockedLine extends StatelessWidget {
       key: pressKey,
       onPressed: onPressed,
       semanticLabel: pressLabel ?? what,
-      builder: (context, state) => line(state.pressed || state.hovered),
+      builder: (context, state) => line(state.pressed),
     );
   }
 }
@@ -616,7 +616,7 @@ class SoulsRoundButton extends StatelessWidget {
           width: side,
           height: side,
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper'), shape: BoxShape.circle),
+          decoration: BoxDecoration(color: t.color(state.pressed ? 'app-paper-3' : 'app-paper'), shape: BoxShape.circle),
           child: AppIcon(icon, size: 16, color: t.color('app-ink-2')),
         ),
       ),
@@ -648,7 +648,7 @@ class SoulsWay extends StatelessWidget {
           child: Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(1), vertical: t.space(2)),
             decoration: BoxDecoration(
-              color: state.pressed || state.hovered ? t.color('app-paper-3') : null,
+              color: state.pressed ? t.color('app-paper-3') : null,
               borderRadius: BorderRadius.circular(t.radius('lg')),
             ),
             child: ExcludeSemantics(

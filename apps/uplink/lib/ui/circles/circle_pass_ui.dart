@@ -265,7 +265,7 @@ class CircleChatAccess extends StatelessWidget {
               padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(t.radius('md')),
-                color: state.hovered || state.focused ? t.color('app-paper-3') : t.color('app-paper-2'),
+                color: state.focused ? t.color('app-paper-3') : t.color('app-paper-2'),
               ),
               child: Row(
                 children: [
@@ -322,7 +322,7 @@ class MyAccessLink extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
           constraints: const BoxConstraints(minHeight: 42),
           decoration: BoxDecoration(
-            color: t.color(state.hovered || state.focused ? 'app-paper-3' : 'app-paper-2'),
+            color: t.color(state.focused ? 'app-paper-3' : 'app-paper-2'),
             borderRadius: BorderRadius.circular(t.radius('lg')),
           ),
           child: Row(
@@ -402,7 +402,7 @@ class _MyAccessPageState extends State<MyAccessPage> {
                           borderRadius: BorderRadius.circular(t.radius('md')),
                           color: filter == id
                               ? t.color('app-accent').withValues(alpha: .15)
-                              : t.color(state.hovered || state.focused ? 'app-paper-3' : 'app-paper-2'),
+                              : t.color(state.focused ? 'app-paper-3' : 'app-paper-2'),
                         ),
                         child: Text(
                           '$title · $count',

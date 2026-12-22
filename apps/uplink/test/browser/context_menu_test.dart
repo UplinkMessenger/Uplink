@@ -30,7 +30,7 @@ void main() {
       --glacier-font-size-xs: 12px; --glacier-font-size-sm: 14px;
       --glacier-font-weight-regular: 400; --glacier-font-weight-medium: 500;
       --glacier-font-sans: Ahem; --glacier-focus-ring: #666;
-      --app-ink: #111; --app-ink-2: #333; --app-ink-3: #555;
+      --glacier-text: #111; --app-ink: #111; --app-ink-2: #333; --app-ink-3: #555;
       --app-rule: #aaa; --app-paper-2: #fff; --app-paper-3: #ddd;
     }
   ''');

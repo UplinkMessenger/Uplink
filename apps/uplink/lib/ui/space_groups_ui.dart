@@ -57,7 +57,7 @@ class SpaceGroupRow extends StatelessWidget {
         margin: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(4), t.space(2), t.space(1)),
         padding: EdgeInsetsDirectional.only(start: t.space(2)),
         decoration: BoxDecoration(
-          color: state.hovered || state.pressed ? t.color('glacier-hover') : null,
+          color: state.pressed ? t.color('glacier-hover') : null,
           borderRadius: BorderRadius.circular(t.radius('md')),
         ),
         child: Row(children: [

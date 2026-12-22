@@ -232,7 +232,7 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
       builder: (context, state) => Container(
         padding: EdgeInsets.symmetric(vertical: t.space(3)),
         decoration: BoxDecoration(
-          color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper'),
+          color: t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
           borderRadius: BorderRadius.circular(t.radius('lg')),
           border: Border.all(color: t.color('app-rule')),
         ),
@@ -456,7 +456,7 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
             onPressed: () => _go((_) => WalletScreen(wallet: widget.wallet)),
             semanticLabel: 'Wallet settings',
             builder: (context, state) => Container(
-              decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('sm'))),
+              decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('sm'))),
               padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2)),
               child: Row(
                 mainAxisSize: MainAxisSize.min,

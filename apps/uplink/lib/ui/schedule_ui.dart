@@ -14,6 +14,7 @@ import '../kit/settings_type.dart';
 import '../chat/scheduled.dart';
 import 'common.dart';
 import 'computers.dart' show PairButton;
+import 'motion/motion.dart';
 
 const _dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -109,7 +110,7 @@ class _ScheduleTimePageState extends State<ScheduleTimePage> {
           builder: (context, state) => Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
             decoration: ShapeDecoration(
-              color: on ? t.color('app-ink') : state.hovered || state.pressed ? t.color('app-paper-3') : null,
+              color: on ? t.color('app-ink') : state.pressed ? t.color('app-paper-3') : null,
               shape: StadiumBorder(side: BorderSide(color: on ? t.color('app-ink') : t.color('app-rule'), width: t.len('glacier-hairline'))),
             ),
             child: Text(label, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: on ? t.color('glacier-bg') : t.color('app-ink'))),
@@ -170,12 +171,12 @@ class ScheduledStrip extends StatelessWidget {
       listenable: Scheduled.instance,
       builder: (context, _) {
         final waiting = Scheduled.instance.forConversation(to.kind, to.target);
-        if (waiting.isEmpty) return const SizedBox.shrink();
+        if (waiting.isEmpty) return const Unfold(child: null);
         final t = context.tokens;
-        return Padding(
+        return Unfold(child: Padding(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(3), 0),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [for (final m in waiting) _ScheduledRow(message: m)]),
-        );
+          child: Comings(group: '${to.kind}:${to.target}', same: (a, b) => a is _ScheduledRow && b is _ScheduledRow && a.message.id == b.message.id, children: [for (final m in waiting) _ScheduledRow(message: m)]),
+        ));
       },
     );
   }
@@ -215,7 +216,7 @@ class _ScheduledRow extends StatelessWidget {
         margin: EdgeInsets.only(bottom: t.space(1)),
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
-          color: state.hovered || state.pressed ? t.controlRule : t.color('app-raised'),
+          color: state.pressed ? t.controlRule : t.color('app-raised'),
           borderRadius: BorderRadius.circular(t.lenOf('0.75rem')),
         ),
         child: Row(children: [

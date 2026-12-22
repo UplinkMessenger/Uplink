@@ -8,6 +8,7 @@ import '../../appearance/backgrounds.dart' show lookCorner;
 import '../../kit/gradient_fill.dart';
 import '../../l10n/words.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
+import '../motion/motion.dart';
 
 /// The shapes under it share one light, which crosses the whole window at once and not each shape by itself. What is
 /// being waited for ([label]) is read aloud in their place. Still under "Remove animations".
@@ -290,19 +291,18 @@ class SkeletonPicture extends StatelessWidget {
   /// For an image in a bounded slot. Covers the wait before the first byte
   /// and while decoding, without listening to each download progress event.
   static Widget frame(BuildContext context, Widget child, int? frame, bool sync) =>
-      frame == null ? const SkeletonPicture() : child;
+      PictureIn(here: frame != null, sync: sync, waiting: const SkeletonPicture(), under: Bone.colours(context.tokens).$1, child: child);
 
   /// A local thumbnail already has all its bytes. Hold its place during
   /// decode without adding a ticker per tile (or animating under a blur).
   static Widget localFrame(BuildContext context, Widget child, int? frame, bool sync) =>
-      frame == null ? const Bone(height: double.infinity, radius: 0) : child;
+      PictureIn(here: frame != null, sync: sync, waiting: const Bone(height: double.infinity, radius: 0), under: Bone.colours(context.tokens).$1, child: child);
 
   /// For an image whose own dimensions would otherwise disappear while
   /// its first frame is decoded (e.g. an avatar in a Row).
   static ImageFrameBuilder sized(double width, double height, {double radius = 0}) =>
-      (context, child, frame, sync) => frame == null
-          ? SizedBox(width: width, height: height, child: SkeletonPicture(radius: radius))
-          : child;
+      (context, child, frame, sync) => PictureIn(here: frame != null, sync: sync, under: Bone.colours(context.tokens).$1, radius: radius,
+          waiting: SizedBox(width: width, height: height, child: SkeletonPicture(radius: radius)), child: child);
 
   @override
   Widget build(BuildContext context) => Skeleton(label: label, still: still, child: Bone(height: double.infinity, radius: radius));

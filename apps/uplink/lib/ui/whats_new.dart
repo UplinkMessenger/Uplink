@@ -69,6 +69,11 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['one soft highlight'], Lucide.palette),
+  (['more of uplink moves'], Lucide.feather),
+  (['the animations from 0.15.18'], Lucide.gauge),
+  (['your reaction shows once'], LucideMore.smile),
+  (['stickers made with image plugins'], Lucide.image),
   (['uplink moves with you', 'asks for less motion'], Lucide.palette),
   (['replies, edits, attachments and suggestions'], Lucide.messageSquare),
   (['sent and read ticks'], Lucide.checkCheck),

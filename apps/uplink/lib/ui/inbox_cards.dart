@@ -76,7 +76,7 @@ class InboxCardView extends StatelessWidget {
                   // Underlined as a link in a message's words is (LinkedText).
                   builder: (context, state) => Text(c.title,
                       style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink, height: 1.3)
-                          .copyWith(decoration: TextDecoration.underline, decorationColor: ink.withValues(alpha: state.hovered ? 1 : 0.5))),
+                          .copyWith(decoration: TextDecoration.underline, decorationColor: ink.withValues(alpha: 0.5))),
                 ),
               ),
         if (c.text.isNotEmpty || rows.isNotEmpty) gap,
@@ -109,7 +109,7 @@ class InboxCardView extends StatelessWidget {
                   builder: (context, state) => Container(
                     padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
                     decoration: BoxDecoration(
-                      color: state.hovered || state.pressed ? t.color('app-paper-3') : t.color('app-paper'),
+                      color: state.pressed ? t.color('app-paper-3') : t.color('app-paper'),
                       border: Border.all(color: t.color('app-rule')),
                       borderRadius: BorderRadius.circular(t.lenOf('0.5rem')),
                     ),

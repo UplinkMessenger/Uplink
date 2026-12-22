@@ -236,6 +236,9 @@ class Film {
     }
   }
 
+  /// Lets what is asked of the machine itself (a signature, a file) come back, with no frame of it.
+  Future<void> real([int ms = 40]) => tester.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
+
   // The hand.
 
   /// Moves the pointer to [to] over [ms], as a hand does: quick away, slow in.
@@ -260,6 +263,18 @@ class Film {
     _pressed.value = true;
     await _mouse!.down(_pointer.value!);
     await roll(80);
+    await _mouse!.up();
+    _pressed.value = false;
+  }
+
+  /// Takes [what] and lets it go at [to].
+  Future<void> drag(Finder what, Offset to, {int ms = 700}) async {
+    await moveTo(tester.getCenter(what.first), ms: 340);
+    _pressed.value = true;
+    await _mouse!.down(_pointer.value!);
+    await roll(60);
+    await moveTo(to, ms: ms);
+    await roll(160);
     await _mouse!.up();
     _pressed.value = false;
   }

@@ -299,7 +299,7 @@ class _DriveRow extends StatelessWidget {
         height: t.lenOf('2.375rem'),
         padding: EdgeInsetsDirectional.only(start: depth == null ? t.space(2) : depth! * 10.0, end: t.space(2)),
         decoration: BoxDecoration(
-          color: !selected && (state.hovered || state.pressed || state.focused)
+          color: !selected && (state.pressed || state.focused)
               ? t.color('app-paper-3')
               : null,
           borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('md')),

@@ -119,7 +119,7 @@ class _SoundRowState extends State<_SoundRow> {
                   semanticLabel: '${playing ? 'Stop'.t : 'Preview'.t} ${widget.label}',
                   onPressed: canPlay ? () => s.preview(sound) : null,
                   builder: (context, state) {
-                    final lit = playing || state.hovered || state.pressed;
+                    final lit = playing || state.pressed;
                     final ink = t.color(lit ? 'app-accent' : 'app-ink-2');
                     return GlacierFocusRing(
                       visible: state.focused,

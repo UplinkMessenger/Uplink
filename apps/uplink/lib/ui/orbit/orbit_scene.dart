@@ -256,7 +256,7 @@ class _OrbitSceneState extends State<OrbitScene> with SingleTickerProviderStateM
           alignment: Alignment.center,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: Color(state.hovered || state.focused ? 0xee0a1029 : 0x990a1029),
+            color: Color(state.focused ? 0xee0a1029 : 0x990a1029),
             border: Border.all(color: Color(state.focused ? 0xffffffff : 0x66ffffff)),
           ),
           child: AppIcon(_paused ? Lucide.play : Lucide.pause, size: 15, color: const Color(0xffffffff), wash: false),

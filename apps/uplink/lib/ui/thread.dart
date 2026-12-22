@@ -2565,7 +2565,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         busy: busy,
         thread: widget.thread,
       ))))));
-      if (_group && m.key == _firstNewKey) items.add(Padding(key: const ValueKey('new-messages'), padding: EdgeInsets.symmetric(horizontal: t.space(3)), child: const NewMessagesDivider()));
+      if (_group && m.key == _firstNewKey) items.add(Padding(key: const ValueKey('new-messages'), padding: EdgeInsets.symmetric(horizontal: t.space(3)), child: NewMessagesDivider(mark: m.key)));
       if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
     return items;
   }
@@ -2893,8 +2893,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               padding: EdgeInsetsDirectional.only(start: t.space(3), end: t.space(3), bottom: t.space(2)),
               child: Text('Pictures aren\'t encrypted. This goes as an ordinary picture message.', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
             ),
-          if (!editing && _attachments.isNotEmpty)
-            Padding(
+          Unfold(child: editing || _attachments.isEmpty ? null : Padding(
               padding: EdgeInsetsDirectional.only(start: t.space(2), bottom: t.space(2)),
               child: SizedBox(
                 height: 72,
@@ -2916,7 +2915,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                               builder: (context, state) => Container(
                                 width: 22,
                                 height: 22,
-                                decoration: BoxDecoration(shape: BoxShape.circle, color: Color(state.hovered || state.pressed ? 0xE6000000 : 0xB3000000)),
+                                decoration: BoxDecoration(shape: BoxShape.circle, color: Color(state.pressed ? 0xE6000000 : 0xB3000000)),
                                 alignment: Alignment.center,
                                 child: const AppIcon(Lucide.x, size: 14, color: Color(0xFFFFFFFF), wash: false),
                               ),
@@ -2926,7 +2925,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                       ))),
                 ]),
               ),
-            ),
+            )),
           // Out from behind the box, and back the way it came.
           Unfold(child: _replying != null && !editing ? draftBar(context, cancel: _stopReplying, jump: () => _showMessage(_replying!.key), child: Padding(
                 key: const ValueKey('thread-replying'),
@@ -2956,14 +2955,12 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                 IconTap(icon: Lucide.x, label: 'Stop editing', size: 16, onPressed: _cancelEdit),
               ]),
             )) : null),
-          if (_recordingLimit != null)
-            VoiceRecorder(
+          VoiceRoom(recorder: _recordingLimit == null ? null : VoiceRecorder(
               limit: _recordingLimit!,
               onDiscard: _discardVoice,
               onSend: _sendVoice,
               note: _e2e.on ? 'Voice messages aren\'t encrypted. This goes as an ordinary message.' : null,
-            )
-          else
+            ), child:
           // The field, with everything in its box: empty, Add an attachment at its start and the
           // stickers and microphone at its end; once there are words they have the whole width and the buttons slide
           // into a row under them, Send at its end. The words' field keeps its place in the tree whichever way it is
@@ -3086,7 +3083,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               if (!editing) ScheduledStrip(to: _scheduleTarget),
               ComposerBox(draft: (_text, _focus), asksFeedback: true, field: field, typing: typing, plus: buttons.plus, ends: buttons.ends, below: buttons.below),
             ]);
-          }),
+          })),
           if (!isMms && !editing && parts > 1)
             Padding(
               padding: EdgeInsetsDirectional.only(top: t.space(1), end: t.space(3)),
@@ -3127,7 +3124,7 @@ class _E2eBar extends StatelessWidget {
         onPressed: onPress,
         builder: (context, state) => Container(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(2), t.space(2)),
-          decoration: BoxDecoration(color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg'))),
+          decoration: BoxDecoration(color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg'))),
           child: Row(children: [
             if (warning) AppIcon(Lucide.triangleAlert, size: 16, color: t.warn, wash: false) else AppIcon(icon ?? Lucide.lock, size: 16, color: t.color('app-ink-2')),
             SizedBox(width: t.space(2)),
@@ -3139,7 +3136,7 @@ class _E2eBar extends StatelessWidget {
                 semanticLabel: action,
                 builder: (context, s) => Container(
                   padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-                  decoration: BoxDecoration(color: t.color(s.pressed || s.hovered ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
+                  decoration: BoxDecoration(color: t.color(s.pressed ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
                   child: Text(action!, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-paper'))),
                 ),
               ),
@@ -3190,14 +3187,14 @@ class _Notice extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.symmetric(vertical: t.space(2)),
         child: Center(
-          child: OnBackground(
+          child: HoverTarget(enabled: onTap != null, child: OnBackground(
             busy: busy,
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               AppIcon(icon, size: 12, strokeWidth: 2.2, wash: false, color: t.color('app-ink-3')),
               SizedBox(width: t.space(1)),
               Flexible(child: Text(text, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-3')))),
             ]),
-          ),
+          )),
         ),
       ),
     );
@@ -3401,7 +3398,7 @@ class _Bubble extends StatelessWidget {
                   SizedBox(width: t.space(2)),
                   Flexible(child: Text(body, style: pageText(t, t.fontSize('sm') * app.textScale * size, color: ink, height: 1.35).copyWith(fontStyle: FontStyle.italic))),
                 ])
-              : LinkedText(
+              : wordsLanding(shown, ink: ink, child: LinkedText(
                   body,
                   ink: ink,
                   // Settings › Appearance › Text size.
@@ -3411,7 +3408,7 @@ class _Bubble extends StatelessWidget {
                   after: [if (shown != null) translationMark(shown!, ink)],
                   mentionStyle: mentionStyle(t, on: ink),
                   onMention: (m) => showProfile(context, subjectOfMention(m.id)),
-                ),
+                )),
         )),
     ];
     // A message with nothing in it to draw (a picture message whose picture this phone was never told of) is still a
@@ -3503,7 +3500,7 @@ class _Bubble extends StatelessWidget {
               onTap: onEditedTap,
               child: Padding(
                 padding: EdgeInsetsDirectional.only(top: 3, start: faceGap + t.space(2), end: t.space(2)),
-                child: OnBackground(busy: busy, child: Text(edited!, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-3')))),
+                child: HoverTarget(enabled: onEditedTap != null, child: OnBackground(busy: busy, child: Text(edited!, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-3'))))),
               ),
             ),
           if (status != null)
@@ -3513,7 +3510,7 @@ class _Bubble extends StatelessWidget {
               onTap: failed ? onTapFailed : null,
               child: Padding(
               padding: EdgeInsetsDirectional.only(top: 3, start: faceGap + t.space(2), end: t.space(2), bottom: failed ? 6 : 0),
-              child: OnBackground(busy: busy, child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: failed ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
+              child: HoverTarget(enabled: failed && onTapFailed != null, child: OnBackground(busy: busy, child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: failed ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
                 if (failed) ...[Padding(padding: const EdgeInsets.only(top: 2), child: AppIcon(Lucide.circleAlert, size: 12, color: t.danger)), const SizedBox(width: 4)],
                 // It travelled sealed, and was opened here.
                 if (m.encrypted) ...[Semantics(label: 'Encrypted', child: AppIcon(Lucide.lock, size: 11, strokeWidth: 2.4, wash: false, color: t.color('app-ink-3'))), const SizedBox(width: 4)],
@@ -3529,7 +3526,7 @@ class _Bubble extends StatelessWidget {
                     child: MessageTicks(state: m.state, size: 14, stroke: 2.4, ink: t.color('app-ink-3'), read: t.color('app-accent')),
                   ),
                 ],
-              ])),
+              ]))),
             ),
             ),
         ],
@@ -3604,7 +3601,7 @@ class _Undelivered extends StatelessWidget {
               semanticLabel: 'Try again',
               builder: (context, state) => Container(
                 padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-                decoration: BoxDecoration(color: ink.withValues(alpha: state.pressed ? 0.24 : state.hovered ? .19 : 0.14), borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
+                decoration: BoxDecoration(color: ink.withValues(alpha: state.pressed ? 0.24 : 0.14), borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   AppIcon(Lucide.rotateCcw, size: 15, color: ink, wash: false),
                   SizedBox(width: t.space(2)),
@@ -3762,7 +3759,7 @@ class _Picture extends StatelessWidget {
         final across = (maxWidth * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048);
         final tall = PhotoStack.decodeHeight(context, fixed ?? Size.square(maxWidth * 1.3), fit);
         if (Sms.instance.isDraft(id)) (_drawnAt[id] ??= {}).add((across, tall));
-        return GestureDetector(
+        return HoverTarget(child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap ?? () => unawaited(_open(context, bytes)),
           onSecondaryTap: () => mediaMenu(context,
@@ -3794,7 +3791,7 @@ class _Picture extends StatelessWidget {
               ),
             ),
           ),
-        );
+        ));
       },
     );
   }

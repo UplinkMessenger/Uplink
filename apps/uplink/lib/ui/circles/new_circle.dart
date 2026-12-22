@@ -87,7 +87,7 @@ class CircleHuePicker extends StatelessWidget {
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
                 shape: square ? BoxShape.rectangle : BoxShape.circle,
-                border: Border.all(color: !chosen && state.hovered ? t.color('app-ink-3') : const Color(0x00000000), width: 2),
+                border: Border.all(color: const Color(0x00000000), width: 2),
               ),
               child: Container(
                 alignment: Alignment.center,
@@ -139,7 +139,7 @@ class CircleIconPicker extends StatelessWidget {
                   position: DecorationPosition.foreground,
                   decoration: BoxDecoration(
                     shape: circleFaceSquare(t) ? BoxShape.rectangle : BoxShape.circle,
-                    border: state.hovered && name != value ? Border.all(color: t.color('app-ink-3')) : null,
+                    border: null,
                   ),
                   child: CircleFace(hue: hue, icon: name, size: cell.clamp(32.0, 44.0), selected: name == value),
                 ),
@@ -247,7 +247,7 @@ class _KindCard extends StatelessWidget {
               duration: const Duration(milliseconds: 160),
               padding: pad,
               decoration: BoxDecoration(
-                color: chosen ? settingsHueWash(t) : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+                color: chosen ? settingsHueWash(t) : t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
                 borderRadius: BorderRadius.circular(t.radius('lg')),
                 border: Border.all(color: chosen ? hue : t.color('app-rule'), width: chosen ? 2 : 1),
               ),
@@ -602,7 +602,7 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
                           builder: (context, state) => Container(
                             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
                             decoration: BoxDecoration(
-                              color: typed == h ? t.color('app-ink') : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper'),
+                              color: typed == h ? t.color('app-ink') : t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
                               borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('full')),
                               border: Border.all(color: t.color('app-rule')),
                             ),

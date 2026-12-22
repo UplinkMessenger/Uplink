@@ -113,28 +113,32 @@ class _RenderTable extends RenderProxyBox {
 }
 
 /// One place at the table, known by its [id]. Outside a scope it is only its child. [grows]: what is in it can be laid
-/// out at any size on the way to its new one; a round face of one size only moves.
+/// out at any size on the way to its new one; a round face of one size only moves. [outOf]: whose place it comes out of
+/// when it is new here, as a shared screen does out of the tile of whoever shares it. It opens to its size as one picture.
 class Seat extends SingleChildRenderObjectWidget {
-  const Seat({super.key, required this.id, this.grows = true, required super.child});
+  const Seat({super.key, required this.id, this.grows = true, this.outOf, required super.child});
   final Object id;
+  final Object? outOf;
   final bool grows;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderSeat(id, _of(context), grows);
+  RenderObject createRenderObject(BuildContext context) => _RenderSeat(id, _of(context), grows, outOf);
 
   @override
-  void updateRenderObject(BuildContext context, RenderObject renderObject) => (renderObject as _RenderSeat).be(id, _of(context), grows);
+  void updateRenderObject(BuildContext context, RenderObject renderObject) => (renderObject as _RenderSeat).be(id, _of(context), grows, outOf);
 
   static _Table? _of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_TableScope>()?.table;
 }
 
 class _RenderSeat extends RenderProxyBox with Layered, Carried {
-  _RenderSeat(this._id, this._table, this._may);
+  _RenderSeat(this._id, this._table, this._may, this._outOf);
   Object _id;
+  Object? _outOf;
   _Table? _table;
   bool _may;
 
-  void be(Object id, _Table? table, bool may) {
+  void be(Object id, _Table? table, bool may, Object? outOf) {
+    _outOf = outOf;
     if (id == _id && identical(table, _table) && may == _may) return;
     if (attached) _table?.removeListener(_moved);
     _id = id;
@@ -191,7 +195,13 @@ class _RenderSeat extends RenderProxyBox with Layered, Carried {
   (Matrix4, double?) carry() {
     final table = _table, inner = child;
     if (table == null || table.ground == null || inner == null || !table.moving) return (Matrix4.identity(), null);
-    final home = _home, from = _from;
+    final home = _home, from = _from, out = from == null && _outOf != null ? table.was[_outOf] : null;
+    if (out != null && !out.isEmpty) {
+      final to = home & size, k = (out.width / to.width) + (1 - out.width / to.width) * table.at;
+      final centre = Offset.lerp(out.center, to.center, table.at)! - to.topLeft - size.center(Offset.zero) * k;
+      table.seen[_id] = to;
+      return (Matrix4.translationValues(centre.dx, centre.dy, 0)..scaleByDouble(k, k, 1, 1), (table.at * 2.5).clamp(0.0, 1.0));
+    }
     if (from == null || _stepsBack(from.size, size) || _crosses(from, home & size)) {
       // Someone new here: in their place, once the others have made room for them.
       table.seen[_id] = home & size;

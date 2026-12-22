@@ -254,7 +254,7 @@ class _ReviewSyncButton extends StatelessWidget {
             height: 28,
             padding: EdgeInsets.symmetric(horizontal: compact ? 6 : t.space(3)),
             decoration: BoxDecoration(
-              color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
               border: Border.all(color: t.color('app-rule')),
               borderRadius: BorderRadius.circular(14),
             ),
@@ -296,7 +296,7 @@ class _Arrow extends StatelessWidget {
       semanticLabel: label.t,
       builder: (context, state) {
         final ink = dialup ? DialupColors.of(t).onChrome : t.color('app-ink-2');
-        final lit = !off && (state.pressed || state.hovered);
+        final lit = !off && state.pressed;
         return GlacierFocusRing(
           visible: state.focused,
           radius: side,

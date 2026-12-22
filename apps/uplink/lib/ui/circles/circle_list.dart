@@ -178,7 +178,7 @@ class _CirclePageState extends State<CirclePage> {
         onLongPress: view.onMenu,
         semanticLabel: '${c.name}, $line, options',
         builder: (context, state) => t.spaceTree
-            ? TreeTitle(c.name, line, key: _title, pictured: pictured, highlighted: state.hovered || state.pressed)
+            ? TreeTitle(c.name, line, key: _title, pictured: pictured, highlighted: state.pressed)
             : Row(children: [
           // Larger beside its name.
           // As the bar is tall less a margin, so it sits inside the banner wherever the bar is shorter (the Mac's).
@@ -190,7 +190,7 @@ class _CirclePageState extends State<CirclePage> {
                 Flexible(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: ink).copyWith(shadows: pictured ? shade : null))),
                 // A little room between the name and its chevron.
                 SizedBox(width: t.space(1) + 2),
-                AppIcon(Lucide.chevronDown, size: 16, color: state.hovered || state.pressed ? ink : pictured ? ink2 : t.color('app-ink-2')),
+                AppIcon(Lucide.chevronDown, size: 16, color: state.pressed ? ink : pictured ? ink2 : t.color('app-ink-2')),
               ]),
               Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: ink2).copyWith(shadows: pictured ? shade : null)),
             ]),
@@ -429,7 +429,7 @@ class CircleSpaceList extends StatelessWidget {
         ),
         for (final g in sections) ...[
           if (g.name != null)
-            CircleDraggable(
+            GlideRow(id: 'grouping ${g.name}', child: CircleDraggable(
               enabled: drags && moveGrouping != null,
               data: CircleGroupingDrag(g.name!),
               label: g.name!,
@@ -456,10 +456,9 @@ class CircleSpaceList extends StatelessWidget {
                   onMenu: view.onGroupingMenu == null ? null : () => view.onGroupingMenu!(g.name!),
                 ),
               ),
-            ),
+            )),
           for (final (i, s) in g.spaces.indexed)
-              Unfold(
-                key: ValueKey('circle-fold-${s.seed}'),
+              GlideRow(key: ValueKey('circle-fold-${s.seed}'), id: s.seed, child: Unfold(
                 from: Alignment.topCenter,
                 rise: 0,
                 child: folded.contains(g.name) && s.seed != view.selected && s.unread <= 0 && !s.live && !s.here ? null :
@@ -488,7 +487,7 @@ class CircleSpaceList extends StatelessWidget {
                   // Its latest threads, each a row under it (GMFB-102).
                   ..._threadRows(view, s),
                 ]),
-              )),
+              ))),
         ],
         if (view.loadingSpaces)
           _LoadingSpaces(circle: view.circle)
@@ -499,7 +498,9 @@ class CircleSpaceList extends StatelessWidget {
           ),
         if (!view.loadingSpaces && view.canEdit) _NewSpaceRow(onPress: () => view.onNewSpace()),
     ];
-    final list = TravelScope(child: header == null
+    // Put somewhere else, a space or a heading goes there and the others make room.
+    final order = <Object>[for (final g in sections) ...[if (g.name != null) 'grouping ${g.name}', for (final s in g.spaces) s.seed]];
+    final list = TravelScope(child: GlideScope(group: view.circle.seed, order: order, child: header == null
         ? ListView(padding: padding, children: rows)
         : CustomScrollView(
             physics: const ClampingScrollPhysics(),
@@ -507,7 +508,7 @@ class CircleSpaceList extends StatelessWidget {
               SliverPersistentHeader(pinned: true, delegate: header),
               SliverPadding(padding: padding, sliver: SliverList.list(children: rows)),
             ],
-          ));
+          )));
     // Dial-Up: the list in the window's white well, sunk into the silver as the Chat List's is (conversations.dart),
     // with its bevel and a margin of silver round it. It was a flat white fill to the window's edges, so a circle in
     // the list's place had no well border.
@@ -561,7 +562,7 @@ class _NewSpaceRow extends StatelessWidget {
         margin: bevel ? EdgeInsets.only(top: t.space(1)) : EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(1), t.space(2), 0),
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
-          color: !bevel && (state.pressed || state.hovered) ? t.color('app-paper-2') : null,
+          color: !bevel && state.pressed ? t.color('app-paper-2') : null,
           borderRadius: bevel ? null : BorderRadius.circular(t.radius('md')),
         ),
         child: Row(children: [
@@ -743,7 +744,7 @@ class CircleSpaceTile extends StatelessWidget {
         padding: t.spaceTree ? t.treeRowPadding : EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
           color: selected ? d?.highlight
-              : state.pressed || state.hovered ? t.color('app-paper-2') : null,
+              : state.pressed ? t.color('app-paper-2') : null,
           borderRadius: bevel ? null : BorderRadius.circular(t.radius('md')),
         ),
         child: Row(children: [

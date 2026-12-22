@@ -27,6 +27,7 @@ import 'package:glacier/glacier.dart' show GlacierFocusRing;
 
 import 'inbox_account_helper_test.dart' show FakeHelper;
 import 'inbox_account_helper_test.dart' as helper show settle;
+import 'support/hover.dart';
 import 'support/list_harness.dart';
 import 'support/market_fakes.dart';
 
@@ -526,7 +527,7 @@ void main() {
       onlyOne(one, objects: 6500);
     });
 
-    testWidgets('a card still lifts under the pointer, is ringed past its own edge with the keyboard, and says it is added', (tester) async {
+    testWidgets('a card has the pointer\'s ground and stays where it is, is ringed past its own edge with the keyboard, and says it is added', (tester) async {
       await catalog(tester, theme: 'dark');
       final card = _key('plugins-card-${inGrid(tester)}');
       await tester.ensureVisible(card);
@@ -538,10 +539,12 @@ void main() {
       await tester.pump();
       await mouse.moveTo(tester.getCenter(card));
       await settle(tester);
-      expect(tester.getTopLeft(words), offsetMoreOrLessEquals(at - const Offset(0, 2), epsilon: .01));
+      expect(tester.getTopLeft(words), at);
+      expect(hoverGround(card), tester.getRect(card));
       await mouse.moveTo(Offset.zero);
       await settle(tester);
-      expect(tester.getTopLeft(words), offsetMoreOrLessEquals(at, epsilon: .01));
+      expect(tester.getTopLeft(words), at);
+      expect(hoverGround(card), isNull);
       await mouse.removePointer();
 
       // The ring stands two points outside the card and is two points wide: between the cards, where only it is drawn.

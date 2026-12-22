@@ -590,7 +590,7 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
       button: true,
       selected: active,
       label: name(id),
-      child: GestureDetector(onTap: () => _choose(id), child: avatar),
+      child: HoverTarget(child: GestureDetector(onTap: () => _choose(id), child: avatar)),
     );
   }
 

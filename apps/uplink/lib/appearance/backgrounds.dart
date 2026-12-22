@@ -336,7 +336,7 @@ class BubbleSwatches extends StatelessWidget {
         onPressed: () => onPick(id),
         semanticLabel: '$name${on ? ', chosen' : ''}',
         builder: (context, state) => AnimatedScale(
-          scale: state.pressed ? 0.92 : compact && state.hovered ? 1.1 : 1,
+          scale: state.pressed ? 0.92 : 1,
           duration: t.reducedMotion ? Duration.zero : const Duration(milliseconds: 120),
           child: compact
               ? GlacierFocusRing(visible: state.focused, radius: 16, child: SizedBox.square(dimension: 32, child: Center(child: dot)))

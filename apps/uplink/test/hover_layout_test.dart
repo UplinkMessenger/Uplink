@@ -10,9 +10,11 @@ import 'package:ghost_messaging/ui/circles/circle_invite.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/ui/common.dart';
+import 'package:ghost_messaging/ui/dialup/bevel.dart' show isBevelChrome;
 import 'package:ghost_messaging/ui/ripple_avatar.dart';
 import 'package:glacier/glacier.dart';
 
+import 'support/hover.dart';
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 
@@ -56,17 +58,18 @@ void main() {
           final tool = find.byType(IconTap).at(i);
           final ground = _inside(tool, DecoratedBox).first;
           final target = tester.getRect(tool);
-          final before = _decoration(tester, ground).color;
+          final spot = tester.getRect(ground).topCenter + const Offset(0, 4), before = await drawnAt(tester, spot);
           await mouse.moveTo(target.center);
-          await tester.pump();
-          final hovered = _decoration(tester, ground).color;
-          expect(hovered, isNotNull, reason: '${look.name} $theme');
-          expect(hovered, isNot(before), reason: '${look.name} $theme');
+          await settle(tester);
+          final bevel = isBevelChrome(tester.element(tool).tokens);
+          if (!bevel) expect(await drawnAt(tester, spot), isNot(before), reason: '${look.name} $theme');
+          expect(hoverGrounds(), bevel ? isEmpty : [tester.getRect(ground)], reason: '${look.name} $theme');
           expect(tester.getCenter(ground), target.center);
           expect(tester.getRect(ground).intersect(target), tester.getRect(ground));
           await mouse.moveTo(Offset.zero);
-          await tester.pump();
-          expect(_decoration(tester, ground).color, before);
+          await settle(tester);
+          expect(await drawnAt(tester, spot), before);
+          expect(hoverGrounds(), isEmpty);
         }
       }
     }
@@ -144,7 +147,7 @@ void main() {
       final mouse = await _mouse(tester);
       Future<void> point(Offset point, String shot) async {
         await mouse.moveTo(point);
-        await tester.pump();
+        await settle(tester);
         if (autoUpdateGoldenFiles) {
           await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/hover-$shot-${direction.name}.png'));
         }
@@ -165,10 +168,10 @@ void main() {
         expect(tester.getRect(glyph), before);
         expect(tester.getRect(surface), Rect.fromCenter(center: target.center, width: surfaceSize, height: surfaceSize));
         expect(before.center, target.center);
-        expect(_decoration(tester, surface).color, index == 2 ? isNull : isNotNull);
+        expect(hoverGrounds(), index == 2 ? isEmpty : [tester.getRect(surface)]);
         if (index != 1) await tester.tapAt(edge);
         await point(Offset.zero, 'rest');
-        expect(_decoration(tester, surface).color, isNull);
+        expect(hoverGrounds(), isEmpty);
       }
       expect(taps, 1);
 
@@ -183,7 +186,8 @@ void main() {
       await point(tester.getCenter(find.text(name)), 'member');
       expect(items.map(tester.getRect), before);
       final memberFill = _inside(member, DecoratedBox).first;
-      expect(rim(), _decoration(tester, memberFill).color);
+      expect(rim(), ground, reason: 'the wash is over the dot as well');
+      expect(hoverGrounds(), [tester.getRect(memberFill)]);
       expect(tester.getRect(memberFill), const EdgeInsets.symmetric(vertical: 1).deflateRect(tester.getRect(member)));
       final arrow = find.descendant(
         of: member,
@@ -206,13 +210,14 @@ void main() {
         await point(at, 'friend');
         expect(arrow, findsNothing);
         expect(rim(), ground);
-        expect(_decoration(tester, background).color, isNotNull);
+        expect(hoverGrounds(), [surface]);
         expect(items.map(tester.getRect), before);
       }
       await tester.tapAt(surface.centerRight - const Offset(1, 0));
       expect(taps, 2);
       await point(tester.getCenter(find.text('Change password')), 'settings');
-      expect(_decoration(tester, background).color, isNull);
+      expect(hoverGround(friend), isNull);
+      expect(hoverGrounds(), hasLength(1));
     });
   }
 
@@ -257,11 +262,9 @@ void main() {
     final before = [a, add, b].map(tester.getRect).toList();
     Future<void> check(Finder over, Finder active) async {
       await mouse.moveTo(tester.getCenter(over));
-      await tester.pump();
+      await settle(tester);
       expect([a, add, b].map(tester.getRect), before);
-      for (final target in [a, add, b]) {
-        expect(_decoration(tester, target).color, target == active ? isNotNull : isNull);
-      }
+      expect(hoverGrounds(), [tester.getRect(active)]);
     }
 
     await check(first, a);
@@ -301,10 +304,9 @@ void main() {
     final toggle = find.byType(GlacierSwitch);
     final track = _inside(toggle, DecoratedBox).first;
     final bounds = tester.getRect(track);
-    expect(_decoration(tester, track).border, isNull);
     await mouse.moveTo(tester.getCenter(find.text('Visible')));
-    await tester.pump();
-    expect(_decoration(tester, track).border, isNotNull);
+    await settle(tester);
+    expect(hoverGrounds(), [bounds], reason: 'pointed at by its words, it shows on the switch');
     expect(tester.getRect(track), bounds);
     final segments = _inside(find.byType(GlacierSegmentedControl), GlacierPressable);
     for (final i in [1, 2, 0]) {
@@ -312,10 +314,9 @@ void main() {
       final box = _inside(segment, DecoratedBox).first;
       final rect = tester.getRect(segment);
       await mouse.moveTo(rect.center);
-      await tester.pump();
-      expect(_decoration(tester, track).border, isNull);
+      await settle(tester);
       expect(tester.getRect(box), rect);
-      expect(_decoration(tester, box).color, i == 1 ? isNotNull : isNull);
+      expect(hoverGrounds(), i == 2 ? isEmpty : [rect]);
     }
   });
 }

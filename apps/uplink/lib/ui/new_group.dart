@@ -90,7 +90,7 @@ class _NewGroupState extends State<NewGroupScreen> {
             semanticLabel: 'Create group',
             builder: (context, state) => Container(
               padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-              decoration: BoxDecoration(color: t.color(ready ? (state.hovered || state.pressed ? 'app-ink-2' : 'app-ink') : 'app-paper-3'), borderRadius: BorderRadius.circular(t.lenOf('1.2rem'))),
+              decoration: BoxDecoration(color: t.color(ready ? (state.pressed ? 'app-ink-2' : 'app-ink') : 'app-paper-3'), borderRadius: BorderRadius.circular(t.lenOf('1.2rem'))),
               child: Text('Create', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color(ready ? 'app-paper' : 'app-ink-3'))),
             ),
           ),

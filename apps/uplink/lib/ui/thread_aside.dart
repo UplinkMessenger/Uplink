@@ -16,6 +16,7 @@ import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import 'chat_rail.dart';
 import 'common.dart';
+import 'motion/motion.dart';
 import 'shell.dart';
 
 /// Where a thread opened from a chat is shown.
@@ -100,7 +101,7 @@ class ThreadLine extends StatelessWidget {
               key: const ValueKey('thread-card'),
               padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), t.space(2)),
               decoration: BoxDecoration(
-                color: t.color(open || state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+                color: t.color(open || state.pressed ? 'app-paper-3' : 'app-paper-2'),
                 borderRadius: BorderRadius.circular(t.radius('md')),
                 border: Border.all(color: t.color(open ? 'app-accent' : 'app-rule'), width: open ? 1 : t.len('glacier-hairline')),
               ),
@@ -114,7 +115,7 @@ class ThreadLine extends StatelessWidget {
                       Row(mainAxisSize: MainAxisSize.min, children: [
                         _ThreadMark(color: t.color('app-accent'), size: 15),
                         SizedBox(width: t.space(1)),
-                        Text(replies, key: const ValueKey('thread-count'), style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-accent'))),
+                        RollText(replies, key: const ValueKey('thread-count'), value: count, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-accent'))),
                         SizedBox(width: t.space(2)),
                         Flexible(child: Text(ago(at), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
                       ]),

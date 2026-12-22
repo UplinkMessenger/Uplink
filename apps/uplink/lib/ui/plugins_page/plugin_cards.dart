@@ -9,7 +9,6 @@ library;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../settings_hover.dart';
 import '../../art/app_icon.dart';
 import '../../kit/gradient_fill.dart';
 import '../../kit/graphite.dart';
@@ -134,8 +133,8 @@ class PluginCard extends StatelessWidget {
           visible: state.focused, radius: 8, offset: -1,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8),
-            child: SettingsHover(
-              active: active, hovered: state.hovered, color: t.color('app-paper-2'),
+            child: ColoredBox(
+              color: active ? t.color('app-paper-3') : const Color(0x00000000),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
                 child: Row(children: [
@@ -299,7 +298,6 @@ class FeaturedPluginCard extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   hueGlow(c, radius: radius),
-                  IgnorePointer(child: ColoredBox(color: c.on.withValues(alpha: state.hovered ? .08 : 0))),
                   // Faint, in the empty middle of the card's end and half past it: under the shelf's tag it made the
                   // tag hard to read, and low down it ran under Add.
                   PositionedDirectional(end: -t.space(8), top: t.space(12), child: AppIcon(plugin.icon, size: t.lenOf('6rem'), strokeWidth: 1.5, color: c.faint, wash: false)),

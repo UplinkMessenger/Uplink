@@ -142,7 +142,7 @@ class _Metric extends StatelessWidget {
         height: 40 + 2 * _WidgetStyle.of(context).options.spacing, padding: const EdgeInsets.symmetric(horizontal: 4),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(8),
-          color: active ? accent.withValues(alpha: .14) : state.hovered || state.pressed ? t.color('app-paper-3') : null,
+          color: active ? accent.withValues(alpha: .14) : state.pressed ? t.color('app-paper-3') : null,
           border: state.focused ? Border.all(color: accent) : null,
         ),
         child: ExcludeSemantics(child: Row(children: [
@@ -230,7 +230,7 @@ class _ConversationList extends StatelessWidget {
                 semanticLabel: '${card.title}, $text',
                 builder: (context, state) => Container(
                   decoration: BoxDecoration(
-                    color: state.hovered || state.pressed || state.focused ? t.color('app-paper-3') : null,
+                    color: state.pressed || state.focused ? t.color('app-paper-3') : null,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   padding: EdgeInsets.symmetric(horizontal: 7, vertical: 3 + _WidgetStyle.of(context).options.spacing),
@@ -288,7 +288,7 @@ class _Upcoming extends StatelessWidget {
                 semanticLabel: '$when, $title',
                 onPressed: () => showScheduledMessage(context, message),
                 builder: (context, state) => Container(
-                  color: state.hovered || state.pressed || state.focused ? t.color('app-paper-3') : null,
+                  color: state.pressed || state.focused ? t.color('app-paper-3') : null,
                   padding: EdgeInsets.symmetric(horizontal: 6, vertical: options.spacing + 2),
                   child: Container(
                     padding: const EdgeInsetsDirectional.only(start: 10),

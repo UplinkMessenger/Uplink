@@ -142,7 +142,7 @@ class _NameOnMonadPillState extends State<NameOnMonadPill> with _ProofOf {
           key: const ValueKey('profile-monad-pill'),
           padding: EdgeInsetsDirectional.fromSTEB(t.space(1) + 1, 3, t.space(2) + 2, 3),
           decoration: BoxDecoration(
-            color: CoinColors.monad.withValues(alpha: s != null && s.hovered ? 0.24 : 0.14),
+            color: CoinColors.monad.withValues(alpha: 0.14),
             borderRadius: BorderRadius.circular(bevel ? 0 : 999),
             border: Border.all(color: CoinColors.monad.withValues(alpha: 0.55), width: t.len('glacier-hairline')),
           ),

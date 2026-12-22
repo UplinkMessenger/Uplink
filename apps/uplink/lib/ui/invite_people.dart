@@ -696,7 +696,7 @@ class _Pill extends StatelessWidget {
         return Container(
           padding: inner,
           decoration: BoxDecoration(
-            color: t.color(state.pressed || on || (t.desktopMenus && state.hovered) ? 'app-paper-3' : 'app-paper'),
+            color: t.color(state.pressed || on ? 'app-paper-3' : 'app-paper'),
             borderRadius: BorderRadius.circular(t.radius('full')),
             border: Border.all(color: t.color('app-rule')),
           ),
@@ -746,7 +746,7 @@ class _RowGround extends StatelessWidget {
       return Container(
         margin: EdgeInsets.symmetric(horizontal: t.space(1)),
         padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1) + 2),
-        decoration: BoxDecoration(color: state.focused || state.hovered || state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+        decoration: BoxDecoration(color: state.focused || state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
         child: child,
       );
     }
@@ -981,7 +981,7 @@ class _Primary extends StatelessWidget {
         ]);
         final inner = EdgeInsets.symmetric(vertical: t.desktopMenus ? t.space(1) + 2 : t.space(3), horizontal: t.space(3));
         if (bevel) return Bevel(style: state.pressed && !off ? BevelStyle.sunken : BevelStyle.raised, kind: BevelKind.button, padding: inner, child: words);
-        final fill = off ? 'app-paper-3' : quiet ? (state.pressed || state.hovered ? 'app-paper-3' : 'app-paper') : (state.pressed || state.hovered ? 'app-ink-2' : 'app-ink');
+        final fill = off ? 'app-paper-3' : quiet ? (state.pressed ? 'app-paper-3' : 'app-paper') : (state.pressed ? 'app-ink-2' : 'app-ink');
         return Container(
           padding: inner,
           decoration: BoxDecoration(

@@ -41,7 +41,7 @@ class GlacierMenuItemStyle {
   /// The leading icon's ink: `--glacier-text-muted`, or `--glacier-danger-text` for a danger row.
   final Color? iconColor;
 
-  /// The wash under a hovered, focused or open row: `--glacier-hover`, or `--glacier-danger-soft` for a danger row.
+  /// The wash under a held, focused or open row: `--glacier-hover`, or `--glacier-danger-soft` for a danger row.
   final Color? hoverColor;
 
   /// This style with [over] laid on it: each field [over] sets wins, and the text styles are merged.
@@ -1058,8 +1058,8 @@ class _MenuRowState extends State<_MenuRow> {
       focusNode: _node,
       excludeSemantics: true,
       builder: (context, state) {
-        // `:hover:not([aria-disabled])`, `:focus-visible` and `[aria-expanded='true']` share one wash.
-        final lit = state.hovered || state.focused || state.pressed || widget.expanded == true;
+        // `:focus-visible` and `[aria-expanded='true']` share one wash. A pointer's is the shared ground (hover.dart).
+        final lit = state.focused || state.pressed || widget.expanded == true;
         Widget face = AnimatedContainer(
           // `transition: background-color var(--glacier-duration-fast) var(--glacier-ease-out)`
           duration: t.duration('glacier-duration-fast'),

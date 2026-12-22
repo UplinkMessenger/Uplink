@@ -301,7 +301,6 @@ class _Surface extends StatelessWidget {
       onPressed: card.onOpen,
       onLongPress: card.onMenu,
       builder: (context, state) {
-        final lift = state.hovered && !state.pressed && motion != UiMotion.off;
         final ground = fill ?? t.color('app-paper-2');
         return GlacierFocusRing(
           visible: state.focused,
@@ -309,12 +308,11 @@ class _Surface extends StatelessWidget {
           child: AnimatedContainer(
             duration: motion.time(135),
             curve: Curves.easeOut,
-            transform: Matrix4.translationValues(0, lift ? -2 : 0, 0),
             padding: EdgeInsets.all(padding),
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: state.hovered || state.pressed || card.selected
-                  ? Color.alphaBlend(ink.withValues(alpha: state.pressed || card.selected ? .1 : .05), ground)
+              color: state.pressed || card.selected
+                  ? Color.alphaBlend(ink.withValues(alpha: .1), ground)
                   : ground,
               borderRadius: BorderRadius.circular(radius),
             ),
@@ -322,11 +320,7 @@ class _Surface extends StatelessWidget {
               borderRadius: BorderRadius.circular(radius),
               border: Border.all(
                 width: card.selected ? 2 : 1,
-                color: card.selected
-                    ? ink
-                    : state.hovered
-                    ? ink.withValues(alpha: .3)
-                    : t.color('app-rule'),
+                color: card.selected ? ink : t.color('app-rule'),
               ),
             ),
             child: order == null

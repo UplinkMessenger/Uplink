@@ -18,6 +18,7 @@ import '../voice/channels.dart';
 import '../voice/remote_call.dart';
 import 'circles/members_drawer.dart' show showMembersDrawer;
 import 'common.dart';
+import 'motion/motion.dart';
 import 'voice_screen.dart' show VolumeSlider;
 
 /// "your Mac", "your Android phone".
@@ -91,7 +92,7 @@ class RemoteCallPill extends StatelessWidget {
       builder: (context, state) => Container(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(1), t.space(1)),
         decoration: BoxDecoration(
-          color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+          color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
           borderRadius: BorderRadius.circular(999),
           border: Border.all(color: t.color('app-rule')),
           boxShadow: [BoxShadow(color: const Color(0x33000000), blurRadius: 18, offset: const Offset(0, 6))],
@@ -198,7 +199,7 @@ class _Controls extends StatelessWidget {
                 color: micColor.withValues(alpha: state.buttonOpacity(.85)),
                 boxShadow: [BoxShadow(color: micColor.withValues(alpha: 0.35), blurRadius: 30, spreadRadius: 2)],
               ),
-              child: Center(child: AppIcon(s.muted ? LucideMore.micOff : Lucide.mic, size: big * 0.4, color: const Color(0xFFFFFFFF), wash: false)),
+              child: Center(child: IconChange(s.muted ? LucideMore.micOff : Lucide.mic, size: big * 0.4, color: const Color(0xFFFFFFFF), wash: false)),
             ),
           ),
         ),

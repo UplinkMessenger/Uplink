@@ -14,6 +14,7 @@ import '../tokens/exact_lines.dart';
 import '../tokens/theme.dart';
 import '../tokens/tokens.dart';
 import 'field_core.dart';
+import 'hover.dart';
 import 'kbd.dart';
 import 'pressable.dart';
 import 'search_field.dart';
@@ -848,7 +849,8 @@ class _GlacierCommandPaletteState extends State<GlacierCommandPalette> with Tick
             canRequestFocus: false,
             button: false,
             selected: active,
-            builder: (context, state) => DecoratedBox(
+            // Pointing at it chooses it.
+            builder: (context, state) => HoverShape.none(child: DecoratedBox(
               decoration: BoxDecoration(color: active ? t.color('glacier-hover') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
               child: Padding(
                 padding: EdgeInsets.symmetric(vertical: t.space(2), horizontal: t.space(3)),
@@ -912,7 +914,7 @@ class _GlacierCommandPaletteState extends State<GlacierCommandPalette> with Tick
                   ],
                 ),
               ),
-            ),
+            )),
           ),
         ),
       ),
