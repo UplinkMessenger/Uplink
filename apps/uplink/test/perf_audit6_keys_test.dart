@@ -490,6 +490,40 @@ void main() {
       expect(relay.asked, isEmpty);
     });
 
+    test('a word chosen for a circle that is left, or another\'s to change, while its key is being made: not claimed, and the one it had stays', () async {
+      final maya = KeysSigner(NetKeys.generate());
+      final circles = Circles.forTest(signer: maya), owner = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
+      final mine = (await circles.make(name: 'Mine', extra: {'iw': 'mine'}))!, other = (await circles.make(name: 'Other', extra: {'iw': 'other'}))!;
+      final theirs = (await owner.make(name: 'Theirs', extra: {'iw': 'theirs'}))!;
+      Future<Circle> admin(bool on) async {
+        expect(await owner.grantAdmin(theirs, maya.id, on: on), isTrue);
+        return circles.join(Circle.fromJson(owner.bySeed(theirs.seed)!.toJson())!);
+      }
+
+      final asAdmin = await admin(true);
+      final relay = _Words();
+      await circles.renewInviteWords(words: relay.words);
+      expect(relay.held, hasLength(3));
+      relay.asked.clear();
+      var choosing = expectLater(circles.setInviteWord(mine, 'next', words: relay.words), throwsStateError);
+      // Taken away behind it, and that circle left too: it is let go all the same.
+      final taking = expectLater(circles.setInviteWord(other, null, words: relay.words), throwsStateError);
+      await _begun();
+      expect(relay.asked, isEmpty, reason: 'its key is still being made');
+      await circles.leave(mine);
+      await circles.leave(other);
+      await choosing;
+      await taking;
+      expect(relay.asked, ['word-drop']);
+
+      choosing = expectLater(circles.setInviteWord(asAdmin, 'next', words: relay.words), throwsStateError);
+      await _begun();
+      await admin(false);
+      await choosing;
+      expect(relay.asked, ['word-drop']);
+      expect(relay.held.keys, unorderedEquals([inviteWordHash('mine'), inviteWordHash('theirs')]));
+    });
+
     test('of two words chosen one after the other the last stays, and the first is let go', () async {
       final circles = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
       final club = (await circles.make(name: 'Club'))!;
