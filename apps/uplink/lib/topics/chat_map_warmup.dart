@@ -54,6 +54,11 @@ class ChatMapWarmup {
   final _nearby = <(String, String)>{};
   final _nearbySpaces = <String>{};
 
+  /// How many chats were taken up to be looked at, in debug builds alone: a test counts by it
+  /// (test/perf_audit6_topics_test.dart).
+  @visibleForTesting
+  static int debugTasks = 0;
+
   void start(AppState app) {
     if (identical(_app, app)) return;
     if (_app != null) dispose();
@@ -389,6 +394,7 @@ class ChatMapWarmup {
           break;
         }
         final task = _pending.remove(_pending.keys.first)!;
+        assert(++debugTasks > 0);
         try {
           await task();
         } catch (_) {

@@ -234,6 +234,15 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
 
   static const limit = 12;
   static const recent = 100;
+
+  /// How many looks were begun and how many messages' words they went through, in debug builds alone: a test counts by
+  /// them (test/perf_audit6_topics_test.dart).
+  @visibleForTesting
+  static int debugLooks = 0, debugRead = 0;
+
+  /// Whether a look is going on or about to begin, for a test to wait for its end.
+  @visibleForTesting
+  bool get debugLooking => _busy || _timer != null;
   final AppState app;
   final _results = <String, Map<String, List<TopicHit>>>{};
   final _threads = <int>{};
@@ -384,6 +393,7 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     final epoch = _epoch;
     if (!_current(epoch)) return;
     _busy = true;
+    assert(++debugLooks > 0);
     final groups = {..._dirty};
     _dirty.clear();
     final threads = {..._threads};
@@ -429,6 +439,7 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
         try {
           await for (final source in part.value()) {
             if (!_current(epoch)) return;
+            assert(++debugRead > 0);
             final next = _Details(source.words);
             for (final profile in profiles) {
               profile.consider(source, next);
