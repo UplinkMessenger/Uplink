@@ -453,6 +453,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // Telegram's and Bluesky's chats (lib/inbox): each signed-in network is a tab, and its chats come into it.
     _inbox.addListener(_summed);
     _heard = Look(Inbox.instance.changes, _inboxNow, _summed);
+    _assisting = Look(ClaudeNetwork.changes, _assistantsNow, _summed);
     WidgetsBinding.instance.addObserver(this);
     _hold.watching = (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed;
     _openWas = _shell?.thread;
@@ -474,8 +475,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   }
 
   // The links between one person's chats too (lib/inbox/chat_links.dart): a chat linked or let go is drawn again.
-  // And the Claude chat (lib/claude/claude_network.dart), shown while its plugin is on.
-  final Listenable _inbox = Listenable.merge([Inbox.instance.switches, ChatLinks.instance, ClaudeNetwork.changes]);
+  final Listenable _inbox = Listenable.merge([Inbox.instance.switches, ChatLinks.instance]);
 
   /// The networks themselves, heard only for what this list draws of them ([_inboxNow]). A network tells of
   /// everything (someone typing, a receipt, a message deleted in one chat, a save, a helper being fetched), and each
@@ -510,6 +510,15 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       ],
     ];
   }
+
+  /// The assistants' chats (lib/claude/claude_network.dart), each shown while its plugin is on, heard only for what
+  /// their rows show, as the networks are ([_inboxNow]). A task under way says what it is doing every 2.5 seconds,
+  /// which no row says, and each saying drew the whole list again (the sixth performance audit, list33).
+  late final Look _assisting;
+  List<Object?> _assistantsNow() => [
+        ListHold.clock().day,
+        for (final n in ClaudeNetwork.visible) ...[n.id, _ChatsSeen(n.shownChats), _ChatsSeen(n.archivedChats), n.localList('pinned')],
+      ];
 
   /// The chats of the network whose own tab is shown, as the build under way read them; null outside a build.
   List<InboxChat>? _tabChats;
@@ -628,6 +637,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     ConversationsScreen.wantTab.removeListener(_wanted);
     _inbox.removeListener(_summed);
     _heard.dispose();
+    _assisting.dispose();
     _shell?.closed.removeListener(_back);
     _shell?.archived.removeListener(_archivedHeard);
     _recount?.cancel();
@@ -1672,8 +1682,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         // same time as the list and the controls above it change.
         child: Semantics(container: true, child: _listPage(context)),
       );
-      // What the networks and the spaces say now is what is drawn ([_heard], [_spoken]).
+      // What the networks, the assistants and the spaces say now is what is drawn ([_heard], [_assisting], [_spoken]).
       _heard.drawn();
+      _assisting.drawn();
       _spoken.drawn();
       return page;
     } finally {

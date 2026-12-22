@@ -698,6 +698,7 @@ void main() {
       _perf('list33', 'network chat rows built for them', built.chatRows, 'rows');
       _perf('list33', 'conversation rows built for them', built.rows, 'rows');
       _perf('list33', 'widgets built in the list for them', built.widgets, 'widgets');
+      expect((built.list, built.rows, built.chatRows, built.widgets), (0, 0, 0, 0), reason: 'its row says how many tasks there are, not what they do');
       expect(tester.takeException(), isNull);
       await _shut(tester);
     });
