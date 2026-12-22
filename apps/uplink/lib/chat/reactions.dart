@@ -58,6 +58,10 @@ String? _quoted(String rest) {
   return s.substring(1, s.length - 1);
 }
 
+/// [emoji] without the mark that says "draw me in colour" (U+FE0F). With it or without, it is the same reaction, and
+/// networks differ on it: Slack's 👍 comes with one, the picker's has none.
+String bareEmoji(String emoji) => emoji.replaceAll('\uFE0F', '');
+
 /// A run of emoji (with its joiners and variation selectors), and nothing else.
 bool isEmojiRun(String s, {int max = 12}) {
   if (s.isEmpty || s.runes.length > max) return false;

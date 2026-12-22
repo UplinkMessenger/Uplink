@@ -8,6 +8,7 @@ import '../files/received_file.dart';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
+import '../chat/reactions.dart' show bareEmoji;
 import '../desktop/store.dart';
 import '../sms.dart';
 import '../l10n/words.dart';
@@ -1457,12 +1458,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final groups = <String, List<Map>>{};
     for (final r in _entries(raw)) {
       final emoji = '${r['emoji'] ?? ''}';
-      if (emoji.isNotEmpty) (groups[emoji] ??= []).add(r);
+      if (emoji.isNotEmpty) (groups[bareEmoji(emoji)] ??= []).add(r);
     }
     return groups.entries.map((group) {
       final users = <String>{};
       var anonymous = 0;
-      var key = group.key;
+      final emoji = '${group.value.first['emoji']}';
+      var key = emoji;
       for (final r in group.value) {
         final from = '${r['from'] ?? ''}';
         if (from.isNotEmpty) users.add(from);
@@ -1470,7 +1472,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         if (r['count'] is int) anonymous += (r['count'] as int) - (from.isEmpty ? 0 : 1);
       }
       return InboxReaction(
-        emoji: group.key, count: users.length + anonymous, mine: users.contains(selfFor(chat)),
+        emoji: emoji, count: users.length + anonymous, mine: users.contains(selfFor(chat)),
         loadNames: () => _reactors(chat, '${m['id']}', key, users),
       );
     }).toList();
@@ -1521,11 +1523,14 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       final entries = _entries(msg['reactions']);
       final emoji = m['emoji'];
       if (emoji is! String || emoji.isEmpty || from.isEmpty) return;
-      final i = entries.indexWhere((e) => e['from'] == from && e['emoji'] == emoji);
+      // What is given here is said again by the network, which may write the same emoji otherwise ([bareEmoji]).
+      final bare = bareEmoji(emoji);
+      bool same(Map e) => bareEmoji('${e['emoji']}') == bare;
+      final i = entries.indexWhere((e) => e['from'] == from && same(e));
       if (m['remove'] == true) {
         if (i < 0 && from == selfFor('${m['chat']}')) return; // Echo of a local removal.
         // A Discord history row can represent both me and unnamed people.
-        final index = i >= 0 ? i : entries.indexWhere((e) => e['emoji'] == emoji &&
+        final index = i >= 0 ? i : entries.indexWhere((e) => same(e) &&
             (e['count'] ?? 0) > (e['from'] == '' ? 0 : 1));
         if (index < 0) return;
         final row = entries[index];
@@ -1534,6 +1539,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         } else {
           entries.removeAt(index);
         }
+        // One kept from before may be here in both writings.
+        entries.removeWhere((e) => e['from'] == from && same(e));
       } else if (i < 0) {
         entries.add({'from': from, 'emoji': emoji, if (m['key'] != null) 'key': m['key']});
       }

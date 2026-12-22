@@ -25,6 +25,7 @@ import 'motion/motion.dart';
 import '../voice/voice_changer.dart';
 import '../app_state.dart';
 import '../chat/reaction_usage.dart';
+import '../chat/reactions.dart' show bareEmoji;
 import '../art/app_icon.dart';
 import '../art/plugin_icon.dart';
 import '../appearance/backgrounds.dart';
@@ -1015,11 +1016,13 @@ Future<void> deleteInboxMessage(BuildContext context, InboxNetwork network, Stri
 
 /// Puts [emoji] on [m], or takes it off where it is this account's already; says why where the network refuses.
 Future<void> inboxReact(BuildContext context, InboxNetwork network, String chatId, InboxMessage m, String emoji) async {
-  final remove = m.reactions.any((r) => r.mine && r.emoji == emoji);
+  // Taken off as the network has it, which may write the same emoji otherwise.
+  final given = m.reactions.where((r) => r.mine && bareEmoji(r.emoji) == bareEmoji(emoji)).firstOrNull;
+  final remove = given != null;
   // Counted, so the reactions given most are offered first (GMFB-175); taking one off is not.
   if (!remove) ReactionUsage.note(AppState.of(context), emoji);
   try {
-    await network.react(chatId, m.id, emoji, remove: remove);
+    await network.react(chatId, m.id, given?.emoji ?? emoji, remove: remove);
   } catch (e) {
     if (context.mounted) toast(context, 'Couldn\'t react: ${'$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation): '), '')}', tone: GlacierToastTone.danger);
   }
@@ -1044,13 +1047,14 @@ void showInboxMessageMenu(
   required ValueChanged<bool> onDelete,
 }) {
   HapticFeedback.mediumImpact();
-  final mine = {for (final r in m.reactions) if (r.mine) r.emoji};
+  late final choices = ReactionUsage.ordered(AppState.of(context), network.reactionChoices, any: network.anyReaction);
+  final given = {for (final r in m.reactions) if (r.mine) bareEmoji(r.emoji)};
   final sent = inboxMessageSent(m);
   final writable = workspaceCanWrite(network, chatId);
   showMessageChoices(context, header: network.canReact && sent
       ? InboxReactionRow(
-          choices: ReactionUsage.ordered(AppState.of(context), network.reactionChoices, any: network.anyReaction),
-          mine: mine,
+          choices: choices,
+          mine: {for (final e in choices) if (given.contains(bareEmoji(e))) e},
           onPick: (emoji) {
             Navigator.of(context, rootNavigator: true).pop();
             inboxReact(context, network, chatId, m, emoji);

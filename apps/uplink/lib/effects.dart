@@ -5,7 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'chat/reactions.dart' show isEmojiRun;
+import 'chat/reactions.dart' show bareEmoji, isEmojiRun;
 import 'kit/gradient_fill.dart';
 
 /// The effects a message can set off over the conversation.
@@ -115,10 +115,9 @@ const effectReactionEmoji = <ScreenEffect, String>{
 /// The screen effect a reaction's [emoji] is, or null for a plain reaction. The same emoji with or without its
 /// "draw me in colour" mark (U+FE0F) is the same reaction.
 ScreenEffect? effectForReaction(String emoji) {
-  String bare(String s) => s.replaceAll('\uFE0F', '');
-  final wanted = bare(emoji);
+  final wanted = bareEmoji(emoji);
   for (final e in effectReactionEmoji.entries) {
-    if (bare(e.value) == wanted) return e.key;
+    if (bareEmoji(e.value) == wanted) return e.key;
   }
   return null;
 }
