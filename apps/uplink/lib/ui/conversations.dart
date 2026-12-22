@@ -16,6 +16,7 @@ import '../circles/circles.dart';
 import '../claude/claude_network.dart';
 import '../chat/chat.dart';
 import '../files/drive.dart' show Drive;
+import '../friends/buddies.dart' show Buddies;
 import '../friends/file_card.dart';
 import '../friends/groups.dart';
 import '../inbox/chat_links.dart';
@@ -438,8 +439,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // A summary made comes into its row; who is in a voice channel comes into its.
     Summaries.instance.addListener(_summed);
     // Who is in a voice channel comes into its row, and what is said in a space into the space's: only where a row here
-    // shows it (a message in a circle's space is nothing of this list's, and drew all of it again).
-    Voice.instance.people.addListener(_summed);
+    // shows it (a message in a circle's space is nothing of this list's, and drew all of it again). Who is merely in a
+    // space is in no row: heard too, every coming, going and greeting in any space of any circle drew the whole list
+    // again (the sixth performance audit, list31).
+    Voice.instance.shape.addListener(_summed);
     _spoken = Look(Voice.instance, _spokenNow, _summed);
     Snoozed.instance.addListener(_summed);
     // A snooze that ends is said here where the device has no notification for it (GMFB-36).
@@ -559,19 +562,36 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     if (mounted) setState(() {});
   }
 
-  /// What this list shows of what is said in the spaces: the newest message and the counts of each space of one's own,
-  /// and in the Circles tab of every circle's, whose row says the newest of them all.
+  /// What this list shows of the spaces: the newest message, the counts and how many are in the call of each space of
+  /// one's own, and whether it waits for the relay; the call of each group of friends, whose row is its conversation's;
+  /// and in the Circles tab every circle's spaces, whose row says the newest of them all. Off the rail that tab's
+  /// button counts the circles anyone is talking in. A relay lost empties the calls and tells only the rooms.
+  ///
+  /// And what tells nothing here, which any word of a space drew: the day, by which every row says its time, and what
+  /// friends are called and look like.
   late final Look _spoken;
   List<Object?> _spokenNow() {
-    final v = Voice.instance;
+    final v = Voice.instance, tab = _section == circlesTab;
     return [
-      for (final c in [...v.channels, if (_section == circlesTab) for (final c in Circles.instance.all) ...c.channels])
-        if (c.hangout && (c.circle == null || _section == circlesTab)) ...[
+      ListHold.clock().day,
+      // By their ids: whoever was heard from last is put at the end of the friends.
+      for (final b in [...Buddies.instance.all]..sort((a, b) => a.id.compareTo(b.id))) (b.id, b.state, b.name, b.username, b.picture),
+      ...Groups.instance.all,
+      if (!_railed) for (final c in Circles.instance.all) Circles.instance.liveSpaces(c).isNotEmpty,
+      for (final c in [...v.channels, if (tab) for (final c in Circles.instance.all) ...c.channels])
+        if (!c.hangout) ...[
           c.seed,
+          _inCall(c),
+        ] else if (c.circle == null || tab) ...[
+          c.seed,
+          if (c.circle == null) ...[_inCall(c), v.heldHangout(c)?.historyUnavailable] else ...v.inChannel(c),
           if (v.loadingHistory(c)) true else ...[v.lastMessage(c), v.unreadIn(c), v.mentionsIn(c)],
         ],
     ];
   }
+
+  /// Whether the list was last drawn beside the rail, which has the circles in place of a tab here.
+  bool _railed = false;
 
   void _snoozeBack(String title) {
     if (mounted) toast(context, '$title is back from snooze');
@@ -600,7 +620,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   void dispose() {
     if (identical(ConversationsScreen.live, this)) ConversationsScreen.live = null;
     Summaries.instance.removeListener(_summed);
-    Voice.instance.people.removeListener(_summed);
+    Voice.instance.shape.removeListener(_summed);
     _spoken.dispose();
     Snoozed.instance.removeListener(_summed);
     if (Snoozed.back == _snoozeBack) Snoozed.back = null;
@@ -1652,8 +1672,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         // same time as the list and the controls above it change.
         child: Semantics(container: true, child: _listPage(context)),
       );
-      // What the networks say now is what is drawn ([_heard]).
+      // What the networks and the spaces say now is what is drawn ([_heard], [_spoken]).
       _heard.drawn();
+      _spoken.drawn();
       return page;
     } finally {
       _tabChats = null;
@@ -1681,7 +1702,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final network = widget.archived ? null : inboxOfTab(_section);
     final inbox = network != null && (t.graphite ? _hasNetworkTab(network) : network.state == InboxState.ready) ? network : null;
     // Under the rail there is no Circles tab: what was on it is the rail's, and its invites are atop Messages.
-    final railed = AppShell.railOf(context);
+    final railed = _railed = AppShell.railOf(context);
     final graphite = railed && t.graphite;
     if (!sorted.has(_section) && !(_section == ListPlugins.hiddenView && _plugins.hiddenCount > 0) && !(_section == circlesTab && !widget.archived && !railed) && inbox == null) _section = null;
     if (!widget.archived && ConversationsScreen.shownTab.value != _section) {

@@ -483,6 +483,7 @@ void main() {
         final goes = await _hears(tester, () => unawaited(sam.close()));
         _perf('list31', 'times the list was built when someone left a space, the list $where', goes.list, 'builds');
         _perf('list31', 'widgets built in the list for that leaving, the list $where', goes.widgets, 'widgets');
+        expect([for (final b in [greets, comes, goes]) ...[b.list, b.widgets]], everyElement(0), reason: 'no row says who is in a space');
         await settle(tester);
       }
       _scroll().jumpTo(0);
@@ -498,6 +499,7 @@ void main() {
       }
       _perf('list31', 'times the list was built when one member came online in five spaces, a frame apart', waves, 'builds');
       _perf('list31', 'widgets built in the list for that member', widgets, 'widgets');
+      expect((waves, widgets), (0, 0));
       expect(tester.takeException(), isNull);
       await _shut(tester);
     });
@@ -583,6 +585,12 @@ void main() {
       Buddies.instance.all = [const Buddy(username: 'pal', id: 'pal', key: '')];
       expect((await _hears(tester, () => maya.last.sayMe())).list, 1);
       expect(face(), findsNothing);
+      // A new friend, and one heard from again, who is put last among them and is as they were.
+      const ada = Buddy(username: 'ada', id: 'ada', key: '');
+      Buddies.instance.all = [ada, ...Buddies.instance.all];
+      expect((await _hears(tester, () => maya.last.sayMe())).list, 1);
+      Buddies.instance.all = [Buddies.instance.all.last, ada.copyWith(status: 'Out')];
+      expect((await _hears(tester, () => maya.last.sayMe())).list, 0);
 
       // And the first word of a new day, by which every row says its time.
       ListHold.clock = () => DateTime.now().add(const Duration(days: 1));
