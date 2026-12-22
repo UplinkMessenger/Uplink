@@ -119,6 +119,8 @@ void main() {
     });
     late final String left;
     final asked = Stopwatch();
+    // Linux and Windows attach none of their own, and the quit of the test before this one is over.
+    MacQuit([]).attach();
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() async {
       // First asked for in here: made in the test's own time, its part of a quit would never be over.
