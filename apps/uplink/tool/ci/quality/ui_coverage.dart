@@ -125,6 +125,18 @@ bool passes(Map<String, dynamic> data, {bool requireMethods = false, bool strict
       (data['files'] as Map).values.every((f) => f['declarationsOnly'] == true || f['lines'] > 0 && f['hit'] == f['lines']);
 }
 
+/// What [passes] refuses, a line each. The summary goes to the run's page, which a job's log doesn't show.
+List<String> refused(Map<String, dynamic> data, {bool requireMethods = false, bool strict = false}) => [
+  for (final key in data['regressions'] as List) 'Render method not reached again: $key',
+  if (strict || requireMethods)
+    for (final m in (data['methods'] as Map).entries)
+      if (m.value['hit'] == 0) 'Render method not reached: ${m.key}',
+  if (strict)
+    for (final f in (data['files'] as Map).entries)
+      if (f.value['declarationsOnly'] != true)
+        if (f.value['lines'] == 0) 'No line data: ${f.key}' else if ((f.value['missed'] as List).isNotEmpty) 'Lines not run: ${f.key}:${(f.value['missed'] as List).join(',')}',
+];
+
 void main(List<String> args) {
   final inventory = args.length == 2 && args.first == '--inventory';
   final strict = args.contains('--strict');
@@ -158,5 +170,8 @@ void main(List<String> args) {
   }
   output.writeAsStringSync(jsonEncode(data));
   stdout.writeln(summary(data));
-  if (!passes(data, requireMethods: requireMethods, strict: strict)) exitCode = 1;
+  if (!passes(data, requireMethods: requireMethods, strict: strict)) {
+    refused(data, requireMethods: requireMethods, strict: strict).forEach(stderr.writeln);
+    exitCode = 1;
+  }
 }
