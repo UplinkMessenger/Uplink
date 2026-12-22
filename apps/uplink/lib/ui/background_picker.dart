@@ -5,6 +5,7 @@ import 'boned.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../appearance/backgrounds.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/graphite.dart';
 import '../kit/settings_kit.dart';
 import '../sms.dart';
@@ -397,7 +398,7 @@ class _Swatch extends StatelessWidget {
           Container(
             width: side,
             height: side,
-            decoration: BoxDecoration(
+            decoration: GradientBox(
               borderRadius: BorderRadius.circular(t.lenOf('0.9rem')),
               gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [top, bottom]),
               border: Border.all(color: chosen ? settingsHue(t) : t.color(state.hovered ? 'app-ink-3' : 'app-rule'), width: chosen ? 2.5 : 1),

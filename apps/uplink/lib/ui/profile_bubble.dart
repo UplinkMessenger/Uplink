@@ -19,6 +19,7 @@ import '../art/app_icon.dart';
 import '../friends/buddies.dart';
 import '../island_notice.dart';
 import '../app_state.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/graphite.dart';
 import '../kit/settings_type.dart';
@@ -470,7 +471,7 @@ class _PeekState extends State<_Peek> {
                 child: CosmeticBanner(
                   id: dress.banner,
                   picture: me.banner,
-                  fallback: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [hues.start, hues.end]))),
+                  fallback: GradientFill(LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [hues.start, hues.end])),
                 ),
               ),
               PositionedDirectional(
@@ -689,7 +690,7 @@ extension on _PeekState {
                 child: CosmeticBanner(
                   id: id,
                   // None: the band in your own colour, as the card draws it then.
-                  fallback: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [hues.start, hues.end]))),
+                  fallback: GradientFill(LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [hues.start, hues.end])),
                 ),
               ),
             ),

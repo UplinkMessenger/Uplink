@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../appearance/backgrounds.dart' show lookCorner;
+import '../../kit/gradient_fill.dart';
 import '../../l10n/words.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
 
@@ -237,7 +238,7 @@ class _RenderBone extends RenderBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     final shape = RRect.fromRectAndRadius(offset & size, Radius.circular(_corner));
-    context.canvas.drawRRect(shape, boneLight(at: _clock?.value ?? 0, window: _window, rest: _rest, light: _light, shift: offset - localToGlobal(Offset.zero)));
+    context.canvas.pourRRect(shape, boneLight(at: _clock?.value ?? 0, window: _window, rest: _rest, light: _light, shift: offset - localToGlobal(Offset.zero)));
   }
 }
 

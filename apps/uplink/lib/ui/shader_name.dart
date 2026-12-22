@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../kit/gradient_fill.dart';
 import 'ion_name.dart' show IonClock;
 import 'name_raster_cache.dart';
 
@@ -206,7 +207,7 @@ class _ShaderNamePainter extends CustomPainter {
       ..setFloat(9, time)
       ..setFloat(10, light ? 1 : 0)
       ..setImageSampler(0, name.image);
-    canvas.drawRect(box, Paint()..shader = s);
+    canvas.pourRect(box, Paint()..shader = s);
   }
 
   @override

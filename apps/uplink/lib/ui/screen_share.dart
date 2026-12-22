@@ -21,6 +21,7 @@ import 'boned.dart';
 import '../art/app_icon.dart';
 import '../desktop/platform.dart' show MacPlatform;
 import '../inbox/discord_voice.dart' show DiscordVoiceRoute, isDiscordVoice;
+import '../kit/gradient_fill.dart';
 import '../kit/settings_type.dart';
 import '../platform_info.dart';
 import '../sms.dart';
@@ -645,7 +646,7 @@ class _ScreenStageState extends State<ScreenStage> {
                     key: const ValueKey('stage-bar-wash'),
                     opacity: _barUp ? 1 : 0,
                     duration: const Duration(milliseconds: 220),
-                    child: const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xB3000000), Color(0x00000000)]))),
+                    child: const GradientFill(LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xB3000000), Color(0x00000000)])),
                   ),
                 ),
               ),

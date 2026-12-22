@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../kit/gradient_fill.dart';
 import '../kit/settings_kit.dart' show PaneRow, SettingRow;
 import 'dialup/bevel.dart' show isBevelChrome;
 import 'common/skeleton.dart';
@@ -322,7 +323,7 @@ class RenderBoned extends RenderProxyBox {
         painter.dispose();
         canvas.restore();
       } else {
-        canvas.drawRRect(s.translated!, bone);
+        canvas.pourRRect(s.translated!, bone);
       }
     }
     canvas.restore();

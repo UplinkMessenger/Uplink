@@ -6,6 +6,7 @@ import 'package:glacier/glacier.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../desktop/ui/desk_title_bar.dart' show DeskTitleBar;
+import '../kit/gradient_fill.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
 import 'common.dart';
@@ -134,7 +135,7 @@ class _UpdateCardState extends State<UpdateCard> {
                 // As wide as the search field and the cards under it.
                 padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(2), 0),
                 child: DecoratedBox(
-                  decoration: BoxDecoration(
+                  decoration: GradientBox(
                     // Indigo to violet to pink: the one thing on the page that is not the page's own colours.
                     gradient: updateGradient,
                     borderRadius: BorderRadius.circular(t.radius('xl')),
@@ -255,7 +256,7 @@ class _UpdateUnderState extends State<UpdateUnder> {
     final narrow = box.maxWidth < t.lenOf('30rem');
     return DecoratedBox(
       key: const ValueKey('update-banner'),
-      decoration: const BoxDecoration(gradient: updateGradient),
+      decoration: const GradientBox(gradient: updateGradient),
       child: Stack(children: [
         Padding(
           padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),

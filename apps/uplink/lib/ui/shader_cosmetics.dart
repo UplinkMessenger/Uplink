@@ -17,6 +17,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
+import '../kit/gradient_fill.dart';
 import '../me/cosmetics.dart';
 import 'fx_cache.dart';
 import 'ion_name.dart' show IonClock;
@@ -190,7 +191,7 @@ class _ShaderCosmeticPainter extends CustomPainter {
       // Kept small: a GPU's floats lose digits on big numbers (lib/ui/ion_name.dart).
       ..setFloat(4, moving ? now % 1000 : 1.5)
       ..setFloat(5, c);
-    canvas.drawRect(Offset.zero & size, Paint()..shader = s);
+    canvas.pourRect(Offset.zero & size, Paint()..shader = s);
   }
 
   @override

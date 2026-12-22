@@ -13,6 +13,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../kit/gradient_fill.dart';
 import '../../kit/graphite.dart';
 import '../boned.dart';
 import '../skeleton.dart' show SkeletonPicture;
@@ -84,7 +85,7 @@ class WorkspaceFace extends StatelessWidget {
     final icon = workspace.icon;
     final radius = BorderRadius.circular(size * 0.26);
     Widget letters() => DecoratedBox(
-          decoration: BoxDecoration(
+          decoration: GradientBox(
             borderRadius: radius,
             gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [workspaceInk(t, workspace.network), Color.lerp(workspaceInk(t, workspace.network), const Color(0xFF000000), 0.25)!]),
           ),
@@ -637,11 +638,7 @@ class _WorkspaceBanner extends StatelessWidget {
       padding: EdgeInsets.all(t.space(2)),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(t.radius('lg')),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [hue.withValues(alpha: 0.42), hue.withValues(alpha: 0.1)]),
-          ),
-        ),
+        child: GradientFill(LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [hue.withValues(alpha: 0.42), hue.withValues(alpha: 0.1)])),
       ),
     );
   }

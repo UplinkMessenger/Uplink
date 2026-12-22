@@ -24,6 +24,7 @@ import '../../drop/screen.dart';
 import '../../vault/host.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
+import '../../kit/gradient_fill.dart';
 import '../../kit/settings_kit.dart';
 import '../../plugins/pack/pack.dart' show PluginPack, packLabels, pngInfo, sha256Hex;
 import '../../plugins/catalog.dart';
@@ -438,7 +439,7 @@ class PluginDetail extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: DecoratedBox(
-        decoration: BoxDecoration(gradient: c.gradient),
+        decoration: GradientBox(gradient: c.gradient),
         child: Stack(
           children: [
             Positioned.fill(child: hueGlow(c, radius: radius)),
