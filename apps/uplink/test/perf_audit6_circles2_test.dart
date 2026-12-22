@@ -1321,7 +1321,7 @@ void _spacesLeft() {
     }
 
     test('left, and what of them is still gone through at each change of any circle', () async {
-      // Those of the circles that the tests before were in, which were looked at for good.
+      // Those of the circles that the tests before were in, which were looked at for good: none now.
       final others = await looks();
       final here = circles.join(await circle(1)), left = circles.join(await circle(5));
       await _turns();
@@ -1331,8 +1331,10 @@ void _spacesLeft() {
       await circles.leave(left);
       await _turns();
       expect(rooms.where((r) => r.opened), isEmpty, reason: 'none is listened to any more');
-      _perf('circles26', 'spaces of a left circle, of its five, whose chats are still held', left.channels.where((c) => voice.heldHangout(c) != null).length, 'spaces');
-      _perf('circles26', 'times a left circle\'s five spaces have their rules looked at again at each change of any circle', await looks() - others - 1, 'times');
+      final still = left.channels.where((c) => voice.heldHangout(c) != null).length, again = await looks() - others - 1;
+      _perf('circles26', 'spaces of a left circle, of its five, whose chats are still held', still, 'spaces');
+      _perf('circles26', 'times a left circle\'s five spaces have their rules looked at again at each change of any circle', again, 'times');
+      expect((others, still, again), (0, 0, 0));
       expect(voice.heldHangout(here.channels.single)!.opened, isTrue);
     });
 
@@ -1374,6 +1376,53 @@ void _spacesLeft() {
       expect(room!.opened, isTrue);
       await voice.release(space);
       expect(room.opened, isFalse);
+      expect(voice.heldHangout(space), isNull);
+      // A page opened and closed on a space this device is still in lets go of nothing.
+      final d = circles.join(await circle(1));
+      await _turns();
+      final kept = await voice.hold(d.channels.single);
+      await voice.release(d.channels.single);
+      expect(voice.heldHangout(d.channels.single), same(kept));
+      expect(kept!.opened, isTrue);
+      // Nor does one shown once more after it is closed: a space nobody was let go of stays, as ever.
+      final own = VoiceChannel(seed: '6f' * 32, name: 'Mine', kind: SpaceKind.text);
+      final shown = await voice.hold(own);
+      await voice.release(own);
+      expect(shown!.opened, isFalse);
+      expect(voice.heldHangout(own), same(shown));
+    });
+
+    test('left while a page is open and joined again, it is held as any space is', () async {
+      final c = await circle(1), space = c.channels.single;
+      circles.join(c);
+      await _turns();
+      final room = await voice.hold(space);
+      await circles.leave(c);
+      await _turns();
+      circles.join(c);
+      await _turns();
+      await voice.release(space);
+      expect(voice.heldHangout(space), same(room));
+      expect(room!.opened, isTrue);
+    });
+
+    test('a space of two circles is kept until both are left', () async {
+      final a = await circle(1);
+      final m = CircleManifest(owner: ownerKey, version: 1, name: 'The other', spaces: a.manifest.spaces);
+      final b = Circle(seed: '7b' * 32, owner: ownerKey, manifest: await m.signedBy(owner.id, owner.public, (x) async => NetCrypto.sign(owner, x)));
+      circles.join(a);
+      circles.join(b);
+      await _turns();
+      final space = a.channels.single, room = voice.heldHangout(space);
+      expect(room!.opened, isTrue);
+      await circles.leave(a);
+      await _turns();
+      expect(voice.heldHangout(space), same(room));
+      expect(room.opened, isTrue);
+      await circles.leave(b);
+      await _turns();
+      expect(room.opened, isFalse);
+      expect(voice.heldHangout(space), isNull);
     });
 
     test('a change of a circle\'s rules reaches each of its spaces, and what they held back is shown', () async {
