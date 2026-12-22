@@ -7,6 +7,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:ghost_messaging/circles/blend.dart' show BlendKeys;
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/net/lan/lan_ground_io.dart';
@@ -189,9 +190,14 @@ class _DiscordRoom extends _Room implements SessionRoute {
 /// A real call, the app's own from the words said in it to the levels its faces ripple with: only the relay's room, the
 /// microphone and each connection are stood in for. Everyone is through, and nobody has said they are muted.
 class _Call {
-  _Call(int others, {bool discord = false}) {
+  _Call(int others, {bool discord = false, bool blend = false}) {
     ids = [for (var i = 0; i < others; i++) 'p$i'.padRight(4, '-')];
     room = discord ? _DiscordRoom(ids) : _Room(ids);
+    if (blend) {
+      channel = VoiceChannel(seed: channel.seed, name: channel.name, blend: true);
+      [mine, theirs].forEach(newKey);
+      _now(() => session.blendKeys = mine);
+    }
     // Whose connection is made is said the moment before (RtcMedia.peerWith).
     var links = media.links.value;
     late String making;
@@ -213,7 +219,10 @@ class _Call {
 
   static final calls = <_Call>[];
   final time = FakeAsync();
-  final channel = VoiceChannel.make('Lounge');
+  var channel = VoiceChannel.make('Lounge');
+
+  /// The keys a blend's call is sealed under (lib/circles/blend.dart): those this device holds, and the others'.
+  final mine = BlendKeys(), theirs = BlendKeys();
   final media = RtcMedia();
   late final List<String> ids;
   late final _Room room;
@@ -242,7 +251,17 @@ class _Call {
     state(id, RTCPeerConnectionState.RTCPeerConnectionStateConnected);
   }
 
-  void say(String id, Map<String, Object?> what) => _now(() => room.said.add((room: channel.room, from: id, bytes: NetCrypto.seal(channel.key, utf8.encode(jsonEncode(what))))));
+  void say(String id, Map<String, Object?> what) {
+    final clear = utf8.encode(jsonEncode(what));
+    final bytes = channel.blend ? theirs.seal(channel.seed, channel.key, 'call', clear)! : NetCrypto.seal(channel.key, clear);
+    _now(() => room.said.add((room: channel.room, from: id, bytes: bytes)));
+  }
+
+  /// The blend's next key comes to whoever holds [keys].
+  void newKey(BlendKeys keys) {
+    final epoch = keys.newest(channel.seed) + 1;
+    _now(() => keys.take(channel.seed, epoch, List.filled(32, epoch)));
+  }
 
   /// [id]'s app says their microphone is off, or on.
   void muted(String id, bool on) => say(id, {'t': 'me', 'n': id, 'm': on, 'v': false});
@@ -601,6 +620,29 @@ void main() {
       c.far[ann]!.level = 0.5;
       c.readings(5);
       expect(c.level(ann), closeTo(0.5, 0.02));
+    });
+
+    test('while a key of the call\'s is awaited, whoever was muted is still read: they may have unmuted, unread', () {
+      final c = _Call(3, blend: true)..stopped = Duration.zero, ann = c.ids.first;
+      c.muted(ann, true);
+      c.readings(1);
+      expect(c.during(RtcMedia.levelEvery * 5), isNot(contains(ann)));
+      // The key changes, and the others are handed the new one first: what they say under it can't be opened here.
+      c.newKey(c.theirs);
+      c.muted(ann, false);
+      c.far[ann]!.level = 0.5;
+      c.readings(5);
+      expect(c.session.members[ann]!.muted, isTrue);
+      expect(c.level(ann), closeTo(0.5, 0.02));
+      // It comes: everyone's connection is made again, and each says how they are.
+      c.newKey(c.mine);
+      c.ids.forEach(c.through);
+      c.muted(ann, false);
+      c.far[ann]!.level = 0.5;
+      c.readings(5);
+      expect(c.level(ann), closeTo(0.5, 0.02));
+      c.muted(ann, true);
+      expect(c.during(RtcMedia.levelEvery * 5), isNot(contains(ann)));
     });
 
     test('in a Discord voice channel everyone is read: a music bot that is only deafened is said to be muted, and plays on', () {
