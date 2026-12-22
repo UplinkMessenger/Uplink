@@ -23,10 +23,11 @@ import 'package:ghost_messaging/stardust/stardust_bridge_api.dart' show Stardust
 import 'package:ghost_messaging/stardust/stardust_v2.dart' show StardustV2;
 import 'package:ghost_messaging/stardust/tips.dart' show TipBook, tipHashInChat;
 import 'package:ghost_messaging/ui/chat_rows.dart' show ChatListView, SendBubble;
-import 'package:ghost_messaging/ui/common.dart' show IconTap;
+import 'package:ghost_messaging/ui/common.dart' show IconTap, messageWhen;
 import 'package:ghost_messaging/ui/message_hover_bar.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/thread.dart';
+import 'package:ghost_messaging/ui/watched.dart' show DrawnFor;
 
 import 'support/list_harness.dart';
 import 'support/profile_actions.dart';
@@ -344,9 +345,11 @@ class _Page {
   /// [what] happens ([act]), and the page draws what it draws of it: after which every row holds, and looks, just what it
   /// does when all of them are drawn anew (a choice nobody reads, written: the page and each bubble hear of it). [shows]
   /// and [hides]: what the rows say with it, and no longer do. [still]: its pixels are looked at too; [film]: they are the
-  /// same at any time of day.
-  Future<_Cost> happens(String what, FutureOr<void> Function() act, {List<String> shows = const [], List<String> hides = const [], bool still = true, bool film = true}) async {
+  /// same at any time of day. [most]: how many of the messages that were there it may draw again, those that say something
+  /// else with it.
+  Future<_Cost> happens(String what, FutureOr<void> Function() act, {List<String> shows = const [], List<String> hides = const [], int? most, bool still = true, bool film = true}) async {
     await settle(tester);
+    final had = bubbles;
     _Cost c;
     try {
       c = await cost(act, film: film ? what : null);
@@ -356,6 +359,8 @@ class _Page {
     }
     final thrown = tester.takeException();
     holds('$what: $thrown', thrown == null);
+    final again = [for (final k in c.bubbles.keys) if (had.contains(k)) k];
+    if (most != null) holds('$what: $again were drawn again, $most of them at most', again.length <= most);
     // A picture is unpacked in real time.
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     for (var i = 0; i < 3; i++) {
@@ -388,6 +393,23 @@ class _Page {
     // ignore: avoid_print
     print('DREW|$chat|$what|${c.pages} pages|${c.all} widgets|${c.drawn} bubbles|${c.bubbles}|${bubbles.length} rows|${stale.isEmpty && alike ? 'all as they are' : 'OUT OF DATE'}');
     return c;
+  }
+
+  /// The day turns with nobody told, and with it what a time is written as ("3:59 AM", then "Dec 2 · 3:59 AM"): each
+  /// time a bubble shows is among what its row is compared by, so that the first build in the new day draws it.
+  void times() {
+    var shown = 0;
+    for (final row in _rows) {
+      for (final held in collectAllElementsFrom(row, skipOffstage: false).where((e) => e.widget is DrawnFor).toList()) {
+        final inside = collectAllElementsFrom(held, skipOffstage: false).map((e) => e.widget).toList();
+        final when = messageWhen(_of(inside.firstWhere(_isBubble)).date);
+        for (final said in inside.whereType<RichText>().map((w) => w.text.toPlainText()).where((s) => s.contains(when))) {
+          shown++;
+          holds('${_keyOf(row)} says "$said", which it is not compared by', (held.widget as DrawnFor).of.contains(said));
+        }
+      }
+    }
+    holds('no bubble shows a time', shown > 2);
   }
 
   /// The bar over the message that says [words], what each of its buttons does.
@@ -561,8 +583,82 @@ void main() {
         await event('read again with nothing new in it', () => Sms.instance.changes.add(thread));
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
         await event('back at the window with nothing new', () => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+
+        // The message's own row, and of the others only those that say something else with it: the one whose run it goes
+        // on with, the one that was the last of yours. Every row near the screen was drawn for each of these.
+        final over = [
+          for (final (what, most) in const [
+            ('a message comes', 1),
+            ('ours is kept, on its way', 2),
+            ('ours is sent', 1),
+            ('ours is delivered', 1),
+            // Drawn as it is kept and as it is sent, and the one that was the last of yours.
+            ('ours is sent from the box, all its steps', 3),
+            ('read again with nothing new in it', 0),
+            ('back at the window with nothing new', 0),
+          ])
+            if (costs[what]!.drawn > most) '$what: ${costs[what]!.drawn} bubbles drawn, $most at most: ${costs[what]!.bubbles}',
+        ];
+        expect(over, isEmpty, reason: over.join('\n'));
       });
     }
+  });
+
+  group('dm1: what a message is compared by', () {
+    test('every field of a message, of what came with it, and of how picture messages stand, is compared', () {
+      final source = File('lib/sms.dart').readAsStringSync();
+      for (final (name, least) in const [('Attachment', 3), ('Message', 17), ('MmsStatus', 8), ('MmsAttempt', 3)]) {
+        final from = source.indexOf('class $name {');
+        final body = source.substring(from, source.indexOf('\n}\n', from));
+        final fields = [for (final m in RegExp(r'^  final [^;=]+ (\w+);', multiLine: true).allMatches(body)) m.group(1)!];
+        expect(fields.length, greaterThanOrEqualTo(least), reason: name);
+        final compared = body.substring(body.indexOf('bool same('), body.indexOf(';', body.indexOf('bool same(')));
+        for (final field in fields) {
+          expect(compared, contains(RegExp('other\\.$field\\b')), reason: '$name.same leaves out $field');
+        }
+      }
+    });
+
+    test('a message is the same while all it says is, and another as soon as one thing is', () {
+      const part = {'id': 7, 'type': 'image/png', 'name': 'a.png'};
+      const said = <String, Object?>{
+        'id': 1, 'kind': 'mms', 'address': '+1', 'body': 'a', 'date': 1000, 'outgoing': true, 'state': 'sent', 'parts': [part], //
+        'edited': false, 'original': 'b', 'encrypted': false, 'notice': 'key', 'why': 'c', 'missing': 'Picture', 'via': 'net', 'read': true, 'reactions': ['🦊'],
+      };
+      final m = Message.from(said);
+      expect(m.same(Message.from({...said, 'parts': [{...part}], 'reactions': [...said['reactions']! as List]})), isTrue);
+      final others = <String, List<Object?>>{
+        'id': [2], 'kind': ['sms'], 'address': ['+2'], 'body': ['b'], 'date': [2000], 'outgoing': [false], 'state': ['delivered'], //
+        'parts': [<Object>[], [part, part], [{...part, 'id': 8}], [{...part, 'type': 'image/gif'}], [{...part, 'name': null}]],
+        'edited': [true], 'original': [null], 'encrypted': [true], 'notice': [null], 'why': [null, 'd'], 'missing': [null], 'via': [null], 'read': [false], 'reactions': [<Object>[], ['🦆']],
+      };
+      expect(others.keys, said.keys);
+      for (final MapEntry(:key, :value) in others.entries) {
+        for (final other in value) {
+          expect(m.same(Message.from({...said, key: other})), isFalse, reason: '$key: $other');
+          expect(Message.from({...said, key: other}).same(m), isFalse, reason: '$key: $other');
+        }
+      }
+    });
+
+    test('how picture messages stand is the same while all of it is', () {
+      const tried = {'at': 1000, 'ok': true, 'detail': 'a'};
+      const said = <String, Object?>{'dataOn': true, 'carrier': 'A', 'sim': true, 'allowed': true, 'maxBytes': 1, 'lastSend': tried, 'lastDownload': tried, 'waiting': 0};
+      final s = MmsStatus.from(said);
+      expect(s.same(MmsStatus.from({...said, 'lastSend': {...tried}, 'lastDownload': {...tried}})), isTrue);
+      expect(MmsStatus.from(const {}).same(MmsStatus.from(const {})), isTrue);
+      final attempts = [null, {...tried, 'at': 2000}, {...tried, 'ok': false}, {...tried, 'detail': 'b'}];
+      final others = <String, List<Object?>>{
+        'dataOn': [false, null], 'carrier': ['B', null], 'sim': [false], 'allowed': [false, null], 'maxBytes': [2, null], 'lastSend': attempts, 'lastDownload': attempts, 'waiting': [1],
+      };
+      expect(others.keys, said.keys);
+      for (final MapEntry(:key, :value) in others.entries) {
+        for (final other in value) {
+          expect(s.same(MmsStatus.from({...said, key: other})), isFalse, reason: '$key: $other');
+          expect(MmsStatus.from({...said, key: other}).same(s), isFalse, reason: '$key: $other');
+        }
+      }
+    });
   });
 
   group('dm1: whatever changes, no row is left as it was', () {
@@ -575,16 +671,17 @@ void main() {
       void again() => Sms.instance.changes.add(thread);
       late int id, theirs, lost;
 
-      await page.happens('a message comes', () => chats.textIn('@maya', 'Are you there?', later(8)), shows: ['"Are you there?"']);
-      await page.happens('another comes a minute after', () => chats.textIn('@maya', 'Hello again', later(1)), shows: ['"Hello again"']);
+      await page.happens('a message comes', () => chats.textIn('@maya', 'Are you there?', later(8)), shows: ['"Are you there?"'], most: 0);
+      await page.happens('another comes a minute after', () => chats.textIn('@maya', 'Hello again', later(1)), shows: ['"Hello again"'], most: 1);
       theirs = chats.threads[thread]!.rows.last.id;
-      await page.happens('ours is kept, on its way', () => id = chats.textOut('@maya', 'On my way', at: later(8)), shows: ['"On my way"', 'label: "sending"']);
-      await page.happens('it is sent', () => chats.textState(id, 'sent'), shows: ['label: "sent"', '"Sent · '], hides: ['label: "sending"']);
-      await page.happens('it is delivered', () => chats.textState(id, 'delivered'), shows: ['label: "delivered"', '"Delivered · '], hides: ['label: "sent"']);
-      await page.happens('she reacts to it', () => chats.textIn('@maya', 'Loved “On my way”', later(1)), shows: ['"❤️"']);
-      await page.happens('she takes it back', () => chats.textIn('@maya', 'Removed a heart from “On my way”', later(1)), hides: ['"❤️"', 'Loved']);
-      await page.happens('we react to hers', () => chats.textOut('@maya', 'Liked “Hello again”', at: later(1), state: 'sent'), shows: ['"👍"']);
-      await page.happens('one of ours does not go', () => chats.textState(lost = chats.textOut('@maya', 'This is lost', at: later(8)), 'failed'), shows: ['"Not sent. Tap to try again."']);
+      await page.happens('ours is kept, on its way', () => id = chats.textOut('@maya', 'On my way', at: later(8)), shows: ['"On my way"', 'label: "sending"'], most: 1);
+      await page.happens('it is sent', () => chats.textState(id, 'sent'), shows: ['label: "sent"', '"Sent · '], hides: ['label: "sending"'], most: 1);
+      await page.happens('it is delivered', () => chats.textState(id, 'delivered'), shows: ['label: "delivered"', '"Delivered · '], hides: ['label: "sent"'], most: 1);
+      page.times();
+      await page.happens('she reacts to it', () => chats.textIn('@maya', 'Loved “On my way”', later(1)), shows: ['"❤️"'], most: 1);
+      await page.happens('she takes it back', () => chats.textIn('@maya', 'Removed a heart from “On my way”', later(1)), hides: ['"❤️"', 'Loved'], most: 1);
+      await page.happens('we react to hers', () => chats.textOut('@maya', 'Liked “Hello again”', at: later(1), state: 'sent'), shows: ['"👍"'], most: 1);
+      await page.happens('one of ours does not go', () => chats.textState(lost = chats.textOut('@maya', 'This is lost', at: later(8)), 'failed'), shows: ['"Not sent. Tap to try again."'], most: 1);
       await page.happens('what can be done from here is less', () {
         own.caps = const {};
         Sms.instance.changes.add(-1);
@@ -593,7 +690,7 @@ void main() {
         own.caps = const {'editMessage', 'deleteMessage'};
         Sms.instance.changes.add(-1);
       }, shows: ['Tap to try again', 'edit true']);
-      await page.happens('the lost one is deleted', () => chats.deleteRow(lost), hides: ['This is lost']);
+      await page.happens('the lost one is deleted', () => chats.deleteRow(lost), hides: ['This is lost'], most: 1);
       page.holds('her face is not her picture', page.says(_picture(_red)));
       await page.happens('her picture is another, and nobody says', () {
         buddies.all = [for (final b in buddies.all) b.copyWith(picture: _clear)];
@@ -608,9 +705,9 @@ void main() {
         again();
       }, shows: [_picture(_red)]);
       await page.happens('the reactions offered first are others', () => ReactionUsage.note(page.app, '🦆'), shows: ['offers [🦆']);
-      await page.happens('an answer to hers is begun', () => page.barOf('Hello again').onReply!());
+      await page.happens('an answer to hers is begun', () => page.barOf('Hello again').onReply!(), most: 0);
       page.holds('no answer is begun', find.byKey(const ValueKey('thread-replying')).evaluate().isNotEmpty);
-      await page.happens('and is given up', () => tester.tap(find.byKey(const ValueKey('thread-replying-stop'))));
+      await page.happens('and is given up', () => tester.tap(find.byKey(const ValueKey('thread-replying-stop'))), most: 0);
       page.holds('the answer is not given up', find.byKey(const ValueKey('thread-replying')).evaluate().isEmpty);
       friends.sends = (address, words) async {
         id = chats.textOut(address, words);
@@ -619,21 +716,21 @@ void main() {
         return true;
       };
       await writes(tester, 'Written in the box');
-      await page.happens('ours is sent from the box', () => sends(tester), shows: ['"Written in the box"', 'label: "sent"'], film: false);
+      await page.happens('ours is sent from the box', () => sends(tester), shows: ['"Written in the box"', 'label: "sent"'], film: false, most: 1);
       friends.sends = (_, _) async => false;
       await writes(tester, 'Not to be');
       await page.happens('one from the box does not go, and is taken back', () => sends(tester), hides: ['Not to be'], still: false, film: false);
       await tester.pump(const Duration(seconds: 20));
       await writes(tester, '');
-      await page.happens('read again with nothing new in it', again, film: false);
+      await page.happens('read again with nothing new in it', again, film: false, most: 0);
       await page.happens('the window is made narrower', () => tester.view.physicalSize = const Size(700, 900) * 2, film: false);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      await page.happens('back at the window with nothing new', () => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed), film: false);
+      await page.happens('back at the window with nothing new', () => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed), film: false, most: 0);
       final list = tester.state<ScrollableState>(find.descendant(of: find.byType(ChatListView), matching: find.byType(Scrollable)).first).position;
       await page.happens('read back to the oldest held, and more are read', () => list.jumpTo(list.maxScrollExtent - 300), still: false, film: false);
       await page.happens('a message comes meanwhile', () => chats.textIn('@maya', 'While you read back', DateTime.now().millisecondsSinceEpoch), still: false, film: false);
       await page.happens('and back at the newest', () => list.jumpTo(0), shows: ['While you read back'], still: false, film: false);
-      await page.happens('hers is deleted', () => chats.deleteRow(theirs), hides: ['"Hello again"'], film: false);
+      await page.happens('hers is deleted', () => chats.deleteRow(theirs), hides: ['"Hello again"'], film: false, most: 1);
       page.ends();
     });
 
@@ -644,34 +741,35 @@ void main() {
       DateTime later(int minutes) => clock = clock.add(Duration(minutes: minutes));
       late int id;
 
-      await page.happens('a message comes', () => texts.adds('Are you there?', later(8)), shows: ['"Are you there?"']);
-      await page.happens('another comes a minute after', () => texts.adds('Hello again', later(1)), shows: ['"Hello again"']);
-      await page.happens('ours is kept, on its way', () => id = texts.adds('On my way', later(8), mine: true), shows: ['label: "sending"']);
-      await page.happens('it is sent', () => texts.becomes(id, {'state': 'sent'}), shows: ['label: "sent"', '"Sent · '], hides: ['label: "sending"']);
-      await page.happens('it is delivered', () => texts.becomes(id, {'state': 'delivered'}), shows: ['"Delivered · '], hides: ['label: "sent"']);
-      await page.happens('she reacts to it', () => texts.adds('Loved “On my way”', later(1)), shows: ['"❤️"']);
-      await page.happens('she takes it back', () => texts.adds('Removed a heart from “On my way”', later(1)), hides: ['"❤️"', 'Loved']);
-      await page.happens('it is changed on this phone', () => texts.becomes(id, {'body': 'On my way now', 'edited': true, 'original': 'On my way'}), shows: ['"On my way now"', '"Edited"']);
-      await page.happens('and the change is sent', () => texts.adds('Correction: On my way now', later(1), mine: true, state: 'sent'), shows: ['"Edited · correction sent"']);
+      await page.happens('a message comes', () => texts.adds('Are you there?', later(8)), shows: ['"Are you there?"'], most: 0);
+      await page.happens('another comes a minute after', () => texts.adds('Hello again', later(1)), shows: ['"Hello again"'], most: 1);
+      await page.happens('ours is kept, on its way', () => id = texts.adds('On my way', later(8), mine: true), shows: ['label: "sending"'], most: 1);
+      await page.happens('it is sent', () => texts.becomes(id, {'state': 'sent'}), shows: ['label: "sent"', '"Sent · '], hides: ['label: "sending"'], most: 1);
+      await page.happens('it is delivered', () => texts.becomes(id, {'state': 'delivered'}), shows: ['"Delivered · '], hides: ['label: "sent"'], most: 1);
+      page.times();
+      await page.happens('she reacts to it', () => texts.adds('Loved “On my way”', later(1)), shows: ['"❤️"'], most: 1);
+      await page.happens('she takes it back', () => texts.adds('Removed a heart from “On my way”', later(1)), hides: ['"❤️"', 'Loved'], most: 1);
+      await page.happens('it is changed on this phone', () => texts.becomes(id, {'body': 'On my way now', 'edited': true, 'original': 'On my way'}), shows: ['"On my way now"', '"Edited"'], most: 1);
+      await page.happens('and the change is sent', () => texts.adds('Correction: On my way now', later(1), mine: true, state: 'sent'), shows: ['"Edited · correction sent"'], most: 1);
       await page.happens('it is being changed in the box', () => page.barOf('On my way now').onEdit!());
       page.holds('it is not being changed', find.text('Editing message').evaluate().isNotEmpty);
       await page.happens('and that is given up', () => tester.tap(_button('Stop editing')));
       page.holds('it is still being changed', find.text('Editing message').evaluate().isEmpty);
-      await page.happens('one of ours does not go', () => id = texts.adds('This is lost', later(8), mine: true, state: 'failed'), shows: ['"Not sent. Tap to try again."']);
-      await page.happens('and it is said why', () => texts.becomes(id, {'why': 'No service'}), shows: ['"Not sent: No service. Tap to try again."']);
-      await page.happens('hidden words come', () => texts.adds('Meet at nine (sent with Invisible Ink)', later(8)), shows: ['"Tap to reveal"']);
+      await page.happens('one of ours does not go', () => id = texts.adds('This is lost', later(8), mine: true, state: 'failed'), shows: ['"Not sent. Tap to try again."'], most: 1);
+      await page.happens('and it is said why', () => texts.becomes(id, {'why': 'No service'}), shows: ['"Not sent: No service. Tap to try again."'], most: 1);
+      await page.happens('hidden words come', () => texts.adds('Meet at nine (sent with Invisible Ink)', later(8)), shows: ['"Tap to reveal"'], most: 0);
       await page.happens('and are tapped open', () => tester.tap(find.text('Tap to reveal')), shows: ['"Meet at nine"'], hides: ['Tap to reveal']);
-      await page.happens('words that slam come', () => texts.adds('Loudly (sent with Slam)', later(8)), shows: ['"Loudly"']);
-      await page.happens('emoji alone come', () => texts.adds('🦊🦊', later(8)), shows: ['"🦊🦊"']);
-      await page.happens('words that can\'t be opened come', () => texts.adds('ghost:e1:abc', later(8), also: {'notice': 'undecryptable', 'encrypted': true}), shows: ['can\'t be opened on this phone']);
-      await page.happens('a key comes a minute after', () => texts.adds('ghost:k1:abc', later(1), also: {'notice': 'key'}), shows: ['sent an encryption key']);
+      await page.happens('words that slam come', () => texts.adds('Loudly (sent with Slam)', later(8)), shows: ['"Loudly"'], most: 1);
+      await page.happens('emoji alone come', () => texts.adds('🦊🦊', later(8)), shows: ['"🦊🦊"'], most: 1);
+      await page.happens('words that can\'t be opened come', () => texts.adds('ghost:e1:abc', later(8), also: {'notice': 'undecryptable', 'encrypted': true}), shows: ['can\'t be opened on this phone'], most: 0);
+      await page.happens('a key comes a minute after', () => texts.adds('ghost:k1:abc', later(1), also: {'notice': 'key'}), shows: ['sent an encryption key'], most: 0);
       // A picture announced, brought down, and not there yet when it is first asked for.
-      await page.happens('a picture can\'t be brought down', () => id = texts.adds('', later(8), state: 'pending_download', also: {'kind': 'mms'}), shows: ['"Try again"']);
-      await page.happens('it is being brought down', () => texts.becomes(id, {'state': 'downloading'}), shows: ['key: picture-downloading'], hides: ['"Try again"'], still: false, film: false);
-      await page.happens('it is here, its bytes are not', () => texts.becomes(id, {'state': 'received', 'parts': [{'id': 77, 'type': 'image/png', 'name': 'a.png'}]}), hides: ['key: picture-downloading'], still: false, film: false);
+      await page.happens('a picture can\'t be brought down', () => id = texts.adds('', later(8), state: 'pending_download', also: {'kind': 'mms'}), shows: ['"Try again"'], most: 0);
+      await page.happens('it is being brought down', () => texts.becomes(id, {'state': 'downloading'}), shows: ['key: picture-downloading'], hides: ['"Try again"'], still: false, film: false, most: 1);
+      await page.happens('it is here, its bytes are not', () => texts.becomes(id, {'state': 'received', 'parts': [{'id': 77, 'type': 'image/png', 'name': 'a.png'}]}), hides: ['key: picture-downloading'], still: false, film: false, most: 1);
       final asked = texts.partsAsked.length;
       texts.parts[77] = pictureBytes(_red)!;
-      await page.happens('read again with nothing new in it', () => Sms.instance.changes.add(_Phone.thread), shows: [_picture(_red)], still: false, film: false);
+      await page.happens('read again with nothing new in it', () => Sms.instance.changes.add(_Phone.thread), shows: [_picture(_red)], still: false, film: false, most: 1);
       page.holds('a picture that was not there is not asked for again as the page is built', texts.partsAsked.length > asked);
       page.ends();
     });
@@ -684,15 +782,15 @@ void main() {
       page.holds('no line over the first new one', page.says('key: new-messages'));
       var clock = _at(119);
       DateTime later(int minutes) => clock = clock.add(Duration(minutes: minutes));
-      await page.happens('Ann writes', () => texts.adds('Shall we?', later(8), from: _ann.address), shows: ['"Shall we?"', '"Ann Lee"']);
-      await page.happens('and again', () => texts.adds('Tonight', later(1), from: _ann.address), shows: ['"Tonight"']);
-      await page.happens('Ben writes right after', () => texts.adds('I can', later(1), from: _ben.address), shows: ['"Ben Ito"']);
-      await page.happens('someone new writes', () => texts.adds('Who is this?', later(1), from: '+15559990000'), shows: ['"+15559990000"']);
-      await page.happens('Ben reacts to Ann', () => texts.adds('Loved “Tonight”', later(1), from: _ben.address), shows: ['"❤️"']);
+      await page.happens('Ann writes', () => texts.adds('Shall we?', later(8), from: _ann.address), shows: ['"Shall we?"', '"Ann Lee"'], most: 0);
+      await page.happens('and again', () => texts.adds('Tonight', later(1), from: _ann.address), shows: ['"Tonight"'], most: 1);
+      await page.happens('Ben writes right after', () => texts.adds('I can', later(1), from: _ben.address), shows: ['"Ben Ito"'], most: 0);
+      await page.happens('someone new writes', () => texts.adds('Who is this?', later(1), from: '+15559990000'), shows: ['"+15559990000"'], most: 0);
+      await page.happens('Ben reacts to Ann', () => texts.adds('Loved “Tonight”', later(1), from: _ben.address), shows: ['"❤️"'], most: 1);
       page.holds('its pictures can\'t be sent already', find.textContaining('Mobile data is off').evaluate().isEmpty);
       texts.mms = const {'dataOn': false};
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      await page.happens('back at the app, its mobile data off', () => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+      await page.happens('back at the app, its mobile data off', () => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed), most: 0);
       page.holds('it does not say why pictures can\'t be sent', find.textContaining('Mobile data is off').evaluate().isNotEmpty);
       page.ends();
     });
@@ -709,7 +807,7 @@ void main() {
       final page = await open(tester, 'plugin', const ThreadScreen(thread: _Phone.thread, people: [_number]));
       void again() => Sms.instance.changes.add(_Phone.thread);
       await page.happens('a message comes', () => texts.adds('Hello there', _at(33)), shows: ['HELLO THERE'], hides: ['Hello there']);
-      await page.happens('and another', () => texts.adds('Hello again', _at(36)), shows: ['HELLO AGAIN'], hides: ['Hello again']);
+      await page.happens('and another', () => texts.adds('Hello again', _at(36)), shows: ['HELLO AGAIN'], hides: ['Hello again'], most: 1);
       await page.happens('the plugin is switched off', () {
         loud.on = false;
         again();
@@ -756,8 +854,8 @@ void main() {
       chats.textOut('@maya', 'On my way', at: later(8), state: 'sent');
       chats.textIn('@maya', 'See you there', later(8));
       paid(one, _myId, _friendId, 25);
-      await page.happens('we tip hers', () => chats.textOut('@maya', 'Tipped ✦25 to “See you there” · tip $one', at: later(1), state: 'sent'), shows: ['"25"'], hides: ['Tipped']);
-      await page.happens('she tips ours', () => chats.textIn('@maya', 'Tipped ✦5 to “On my way” · tip $other', later(1)), hides: ['Tipped', '"5"']);
+      await page.happens('we tip hers', () => chats.textOut('@maya', 'Tipped ✦25 to “See you there” · tip $one', at: later(1), state: 'sent'), shows: ['"25"'], hides: ['Tipped'], most: 0);
+      await page.happens('she tips ours', () => chats.textIn('@maya', 'Tipped ✦5 to “On my way” · tip $other', later(1)), hides: ['Tipped', '"5"'], most: 0);
       await page.happens('and the relay says it was paid', () => paid(other, _friendId, _myId, 5), shows: ['"5"', '"25"']);
       page.ends();
     });
