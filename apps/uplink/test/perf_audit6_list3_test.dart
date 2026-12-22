@@ -219,6 +219,34 @@ class _Net extends InboxNetwork {
   void tell() => notifyListeners();
 }
 
+/// One that makes its messages of what it keeps, as Signal, WhatsApp, Matrix and the helpers do ([keptMessages]), and
+/// has every file on this device already: found as it is first asked for, which nobody is told of ([touchFile]).
+class _Maker extends _Net {
+  _Maker(super.id, super.name, super.held, super.said);
+  final _here = <int, String>{};
+
+  /// How many messages it has made.
+  int made = 0;
+
+  @override
+  List<InboxMessage> messagesOf(String chatId) => keptMessages(chatId, () {
+        final all = said[chatId] ?? const <InboxMessage>[];
+        made += all.length;
+        return [
+          for (final m in all)
+            InboxMessage(id: m.id, text: m.text, date: m.date, mine: m.mine, media: [
+              for (final f in m.media) InboxMedia(kind: f.kind, fileId: f.fileId, path: _here[f.fileId]),
+            ]),
+        ];
+      });
+
+  @override
+  void wantFile(int fileId) {
+    touchFile(fileId);
+    _here[fileId] = '/here/$fileId.png';
+  }
+}
+
 DateTime _ago(int minutes) => DateTime.now().subtract(Duration(minutes: minutes));
 
 List<InboxChat> _chats(String network, int n, {int from = 1, int unread = 0}) => [
@@ -1259,6 +1287,52 @@ void main() {
       expect(find.text('kevo says 199'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await _shut(tester);
+    });
+
+    test('a picture found on this device, of which nobody is told, is there at the next word of its network', () {
+      List<InboxMessage> talk(String who, int n, {int? picture}) => [
+            for (var i = 0; i < n; i++)
+              InboxMessage(id: '$who$i', text: '$i', date: _ago(n - i), mine: false, media: [
+                if (picture != null && i == n - 1) InboxMedia(kind: 'photo', fileId: picture),
+              ]),
+          ];
+      for (final (why, others, kevs, n) in [
+        ('few held', 3, ['kev'], 400),
+        ('as many held as may be', 25, ['kev'], 400),
+        ('two of its chats, together more than it may hold', 3, ['kev', 'kev-too'], 4100),
+      ]) {
+        final signal = _Maker('signal', 'Signal', [
+          for (final id in [...kevs, for (var i = 0; i < others; i++) 'o$i']) InboxChat(network: 'signal', id: id, title: id, date: _ago(1), snippet: 'x'),
+        ], {
+          for (final (i, id) in kevs.indexed) id: talk(id, n, picture: 7 + i),
+          for (var i = 0; i < others; i++) 'o$i': talk('o$i', 400),
+        })
+          ..listStore = app;
+        Inbox.instance = Inbox.of([signal, discord]);
+        MergedChats.reset();
+        final merged = MergedChats.instance;
+        // Every other chat read, as a week's summary or a search does.
+        for (var i = 0; i < others; i++) {
+          signal.messagesOf('o$i');
+        }
+        final kevin = [for (final id in kevs) ChatLinks.instance.link('discord:d-kev', 'signal:$id')].last;
+        List<String?> pictures() => [for (final m in merged.messagesOf(kevin)) for (final f in m.media) f.path];
+        expect(pictures(), [for (final _ in kevs) null], reason: why);
+        for (final m in merged.messagesOf(kevin)) {
+          for (final f in m.media) {
+            merged.wantFile(f.fileId);
+          }
+        }
+        signal.notifyChat('o1');
+        expect(pictures(), unorderedEquals([for (var i = 0; i < kevs.length; i++) '/here/${7 + i}.png']), reason: why);
+        // And nothing more is made of it: for a word in another chat, or, of two chats there, as long as none comes.
+        MergedChats.copies = signal.made = 0;
+        for (var i = 0; i < 5; i++) {
+          if (kevs.length == 1) signal.notifyChat('o1');
+          pictures();
+        }
+        expect((MergedChats.copies, signal.made), (0, 0), reason: why);
+      }
     });
 
     test('a person\'s chat is found by their id as it is in the list', () {
