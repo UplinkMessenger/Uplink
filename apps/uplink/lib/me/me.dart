@@ -865,10 +865,6 @@ class Me extends ChangeNotifier {
   // reads the current credentials and derives its own purpose-specific key.
   ({List<String> words, Future<Uint8List> work})? _deriving;
 
-  /// Whether the words are stretched on another isolate here, which only a Mac does: a test says no, to count what every
-  /// other platform's screens wait for.
-  static bool stretchesAside = PlatformInfo.isMacOS;
-
   static Future<Uint8List> _readSeed(List<String> words) =>
       runAside(() => macAccountSeed(words) ?? AccountCrypto.seedOf(words));
 
@@ -900,10 +896,11 @@ class Me extends ChangeNotifier {
     if (!AccountCrypto.validWords(words)) return null;
     // Forgotten while the words were being read ([forgetCurlKey]): they are of before, and nothing is made of them.
     if (reads != _curlKeyReads) return null;
-    if (!stretchesAside) return _curlKeyCache = curlKeyOf(words);
     final seed = await _accountSeed(words);
+    // Or while they were stretched.
     if (reads != _curlKeyReads) return null;
-    return _curlKeyCache = _curlFromSeed(seed);
+    // Made meanwhile by another who asked: one is kept, and every asker given it.
+    return _curlKeyCache ??= _curlFromSeed(seed);
   }
 
   /// The account blob's key for the account words [words] (tidied and valid): the one [_curlKey] keeps, on its own for
@@ -931,7 +928,6 @@ class Me extends ChangeNotifier {
       final words = AccountCrypto.tidyWords(typed);
       if (!AccountCrypto.validWords(words)) return null;
       if (reads != _curlKeyReads) return null;
-      if (!stretchesAside) return mineKeyOf(words);
       final seed = await _accountSeed(words);
       return reads == _curlKeyReads ? _mineFromSeed(seed) : null;
     } catch (_) {

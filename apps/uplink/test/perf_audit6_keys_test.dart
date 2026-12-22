@@ -30,6 +30,8 @@ import 'folder_sync_test.dart' show FakeDrive;
 //   at each start, on every platform but a Mac; (b) a circle's invite word (60,000 rounds) in place on every platform,
 //   half a minute after every start for each circle with one, and at each look-up.
 // - keys2: the same words again for My files, the command palette and folder sync, on every platform but a Mac.
+// The account's are made aside now, everywhere but in a browser, which has no isolates (lib/aside.dart). So the app goes
+// on while they are, and what happens meanwhile (a sign-out, a new password) is tried here too.
 //
 // The counters are statics, and statics are an isolate's own: read here, they count what the screens' isolate did.
 // Each measurement prints `PERF|<finding>|<what>|<number>|<unit>`. Counts are exact; the "ms" lines are timings on a
@@ -73,11 +75,45 @@ Future<int> _stall(Future<void> Function() work) async {
 
 int _median(List<int> of) => ([...of]..sort())[of.length ~/ 2];
 
+/// Long enough for what was just asked for to be under way on another isolate, and far too short for it to be done.
+Future<void> _begun() => Future<void>.delayed(Duration.zero);
+
 /// An install that takes in what the account's kept copy has (Account.takeIn).
 class _Install extends Device implements AccountTakesIn {
   _Install(super.relayAccounts, super.handles) : super(hasFriends: true);
   @override
   Future<void> takeIn(AccountBackup kept) async {}
+
+  /// What was asked of the relay, by `dir`.
+  final asked = <Object?>[];
+
+  /// Whether the relay says it lists this device under another name on the hub (Account.check lists it again).
+  bool otherHub = false;
+  @override
+  Future<Map<String, dynamic>> ask(Map<String, Object?> what) async {
+    asked.add(what['dir']);
+    if (otherHub && what['dir'] == 'acct-hello') return {'dir': 'acct-hello', 'known': true, 'account': true, 'hm': false};
+    return super.ask(what);
+  }
+}
+
+/// The relay's accounts, where the answer to [dir] waits for [answer].
+class _Slow implements Accounts {
+  _Slow(this.real, this.dir);
+  final Accounts real;
+  final String dir;
+  final asked = Completer<void>(), answer = Completer<void>();
+  @override
+  Future<void> said(String id, Map said, void Function(Map<String, Object?>) tell, {String device = '', String place = ''}) async {
+    if (said['dir'] == dir && !asked.isCompleted) {
+      asked.complete();
+      await answer.future;
+    }
+    return real.said(id, said, tell, device: device, place: place);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
 /// The relay's words for one install: kept by hash, as services/relay/lib/invite_words.dart does.
@@ -109,13 +145,8 @@ void main() {
   setUp(() {
     secrets = {};
     messenger.setMockMethodCallHandler(sms, (call) async => call.method == 'secretRead' ? secrets['${(call.arguments as Map)['name']}'] : null);
-    // As an iPhone, Android, Windows and Linux do it.
-    Me.stretchesAside = false;
   });
-  tearDown(() {
-    Me.stretchesAside = Platform.isMacOS;
-    messenger.setMockMethodCallHandler(sms, null);
-  });
+  tearDown(() => messenger.setMockMethodCallHandler(sms, null));
 
   HubCarrier unreached() => HubCarrier(url: 'ws://127.0.0.1:9/hub', signer: KeysSigner(NetKeys.generate()));
 
@@ -170,8 +201,100 @@ void main() {
         _perf('keys1', 'words stretched on the screens\' isolate off a Mac: ${e.key}', e.value, 'times');
       }
       _perf('keys1', 'words stretched on the screens\' isolate off a Mac: all of those', each.values.fold<int>(0, (n, x) => n + x), 'times');
-      _perf('keys1', 'words stretched on the screens\' isolate, a Mac too: the day\'s backup sealed and the devices listed',
-          each['the day\'s backup sealed']! + await _stretches(() async => expect((await install.account.devices()).single.here, isTrue)), 'times');
+      final listed = await _stretches(() async => expect((await install.account.devices()).single.here, isTrue));
+      _perf('keys1', 'words stretched on the screens\' isolate, a Mac too: the day\'s backup sealed and the devices listed', each['the day\'s backup sealed']! + listed, 'times');
+      // 3, 1, 1, 1 and 1 off a Mac before, and the devices 1 on every platform.
+      expect(each.values, everyElement(0));
+      expect(listed, 0);
+    });
+
+    // On a Mac the counts above were all but nothing before too: whoever makes these keys in place again for the other
+    // platforms is found out here.
+    test('no platform is told apart where they are made', () {
+      String body(String file, String from) {
+        final source = File(file).readAsStringSync(), at = source.indexOf(from);
+        expect(at, isNonNegative, reason: '$from in $file');
+        return source.substring(at, source.indexOf('\n  }\n', at));
+      }
+
+      for (final (file, from) in [
+        ('lib/me/me.dart', 'Future<Uint8List?> _curlKey() async {'),
+        ('lib/me/me.dart', 'Future<Uint8List?> mineKey() async {'),
+        ('lib/account/account.dart', 'Future<bool> takeIn({bool force = false}) async {'),
+        ('lib/account/account.dart', 'Future<bool> refresh({bool force = false}) async {'),
+        ('lib/account/account.dart', 'Future<({Uint8List seed, Uint8List key, String address})> _keys() async {'),
+      ]) {
+        final made = body(file, from);
+        expect(made, matches(RegExp(r'await (_accountSeed|_readSyncKeys)\(words\)')), reason: from);
+        expect(made, isNot(contains('PlatformInfo')), reason: from);
+      }
+    });
+
+    // The app goes on while they are made, so the person may sign out before they are there.
+    test('signed out while the day\'s backup is being sealed: nothing is sealed, said or kept as the account', () async {
+      await signedIn();
+      final sealing = install.account.refresh(force: true);
+      await _begun();
+      await install.account.signOut();
+      final asked = [...install.asked];
+      expect(await sealing, isFalse);
+      expect(install.asked, asked);
+      expect(install.account.signedIn, isFalse);
+      expect(install.store.choice('acct_sealed', ''), isEmpty);
+      expect(install.store.choice('acct_refreshed', ''), isEmpty);
+    });
+
+    test('a new password chosen while the day\'s backup is being sealed: it is sealed under the new one', () async {
+      await signedIn();
+      final next = await PasswordKey.make('a newer horse battery');
+      final sealing = install.account.refresh(force: true);
+      await _begun();
+      // As Account.changePassword keeps it.
+      install.secrets['account_pwkey'] = next.toJson();
+      expect(await sealing, isTrue);
+      expect(AccountCrypto.openWithPasswordKey(install.store.choice('acct_sealed', ''), next, install.account.address!), isNotNull);
+    });
+
+    test('signed out while the relay answers about the backup: the old account\'s copy is not kept here again', () async {
+      await signedIn();
+      final relay = install.relayAccounts;
+      install.relayAccounts = _Slow(relay, 'acct-put');
+      final sealing = install.account.refresh(force: true);
+      await (install.relayAccounts as _Slow).asked.future;
+      await install.account.signOut();
+      (install.relayAccounts as _Slow).answer.complete();
+      expect(await sealing, isFalse);
+      expect(install.store.choice('acct_sealed', ''), isEmpty);
+      expect(install.store.choice('acct_refreshed', ''), isEmpty);
+    });
+
+    test('signed out while the kept copy is about to be read, or the devices listed: neither is asked', () async {
+      await signedIn();
+      final reading = install.account.takeIn(force: true);
+      final listing = expectLater(install.account.devices(), throwsA(isA<AccountError>()));
+      await _begun();
+      await install.account.signOut();
+      final asked = [...install.asked];
+      expect(await reading, isFalse);
+      await listing;
+      expect(install.asked, asked);
+    });
+
+    test('a device listed under another hub name is listed again, and not once it is signed out', () async {
+      await signedIn();
+      install.otherHub = true;
+      install.asked.clear();
+      await install.account.check();
+      expect(install.asked.take(2), ['acct-hello', 'acct-devices']);
+
+      install.asked.clear();
+      final checking = install.account.check();
+      await _begun();
+      expect(install.asked, ['acct-hello']);
+      await install.account.signOut();
+      final asked = [...install.asked];
+      await checking;
+      expect(install.asked, asked);
     });
   });
 
@@ -208,9 +331,33 @@ void main() {
         expect(await Future.wait([me.curlReady(), me.curlReady(), me.curlReady()]), everyElement(isTrue));
       });
       _perf('keys2', 'words stretched on the screens\' isolate off a Mac: My files\' key three times and three askers of the synced list\'s at once', n, 'times');
+      // 6 before.
+      expect(n, 0);
 
       final stood = [for (var i = 0; i < 5; i++) await _stall(me.mineKey)];
       _perf('keys2', 'longest the screens\' isolate stood still while My files\' key was made, off a Mac (rough, the middle of five)', _median(stood), 'ms');
+    });
+
+    test('forgotten while they are stretched: nothing is made of them, and the next account\'s are its own', () async {
+      final before = AccountCrypto.wordsOf(List.filled(16, 7)), after = AccountCrypto.wordsOf(List.filled(16, 9));
+      secrets['account_words'] = before.join(' ');
+      final me = Me.forTest();
+      await me.start(MemoryMeStore(), ValueNotifier(0), unreached);
+      final mine = me.mineKey(), ready = me.curlReady();
+      await _begun();
+      // Signed out (Account._forgetHere), and in to another account at once.
+      me.forgetCurlKey();
+      secrets['account_words'] = after.join(' ');
+      final next = me.mineKey(), nextReady = me.curlReady();
+      expect(await mine, isNull);
+      expect(await ready, isFalse);
+      expect(await next, Me.mineKeyOf(after));
+      expect(await nextReady, isTrue);
+      // Out of it, with no word kept.
+      me.forgetCurlKey();
+      secrets.clear();
+      expect(await me.mineKey(), isNull);
+      expect(await me.curlReady(), isFalse);
     });
 
     test('My files opened three times: the key pair that owns it', () async {
