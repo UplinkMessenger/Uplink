@@ -1613,6 +1613,8 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
     store.set('me_display', b.displayName);
     store.set('me_bio', b.bio);
     if (b.keptKey.length == 64) store.set('kept_key', b.keptKey);
+    // A list heard a moment ago is written before these, not over them after.
+    Circles.instance.writeLate();
     store.set('circles', jsonEncode(b.circles));
     store.set('circles_gone', '[]');
     await Sms.instance.buddiesKeep(jsonEncode(b.friends));

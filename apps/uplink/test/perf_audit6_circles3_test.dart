@@ -514,6 +514,8 @@ void main() {
       _perf('circles32', 'times a paired phone was sent the whole circle for them', kept.told.where((w) => w['op'] == 'circle').length, 'calls');
       _perf('circles32', 'times who draws the circles was told for them', others.length, 'Circles notifications');
       expect(told.last, versions);
+      // Once for the first, and once for all that came in each quarter of a second: a few, and on a slow machine a few more.
+      expect([told.length, others.length, kept.calls('circles'), kept.told.where((w) => w['op'] == 'circle').length], everyElement(lessThan(versions ~/ 2)));
 
       // The same at the end, here, on the disk, in the room and on the phone.
       expect(lee.held(c).manifest.raw, newest.raw);
