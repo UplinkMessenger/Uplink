@@ -35,6 +35,7 @@ import 'package:ghost_messaging/ui/claude_settings.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart' show addInboxSettings, inboxSettingsSections;
 import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/ui/shell.dart' show AppShellState;
+import 'package:ghost_messaging/wallet/wallet.dart' show Wallet, WalletVault;
 
 import 'inbox_account_helper_test.dart' show FakeHelper;
 import 'inbox_account_helper_test.dart' as helper show settle;
@@ -220,6 +221,15 @@ class _Quiet extends _Calls implements OwnNetworkCalls {
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async => null;
 }
 
+/// A keychain that says what it holds when the test lets it.
+class _Vault implements WalletVault {
+  final held = Completer<String?>();
+  @override
+  Future<String?> read() => held.future;
+  @override
+  Future<void> write(String value) async {}
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -362,6 +372,52 @@ void main() {
       expect(_hits(tester), isNot(contains(('Sign in', 'Discord'))));
       await says(tester, link, {'ev': 'unlinked'});
       expect(_hits(tester), contains(('Sign in', 'Discord')), reason: 'signed out there');
+      await down(tester, n);
+    });
+
+    testWidgets('a row nobody tells of is right at the next news, and the ages are after a minute', (tester) async {
+      var words = 'One thing';
+      List<SettingsSection> source() => [
+            SettingsSection(id: 'kept', label: 'Kept here', icon: const SizedBox(), hue: 'slate', group: 'app', summary: (_) => words, page: (_, _) => const []),
+          ];
+      SettingsSources.add(source);
+      addTearDown(() => SettingsSources.remove(source));
+      final (n, link) = await discord(tester, {'100': 'Book Club'});
+      await _draw(tester, 'about-app', app);
+      final model = _model(tester);
+      var i = 0;
+      Future<int> next() => _told(model, () => says(tester, link, message(i++)));
+      expect(await next(), 0);
+      words = 'Two things';
+      expect(await next(), 1);
+      expect(_row(tester, 'kept'), 'Kept here | Two things');
+      expect(await next(), 0);
+      words = 'Three things';
+      Summaries.instance.notifyListeners();
+      await _frame(tester);
+      expect(_row(tester, 'kept'), 'Kept here | Three things');
+      // A minute on, an age on a page is another ("5 min ago"), though nothing it is worked out from is.
+      await tester.pump(const Duration(minutes: 1));
+      expect(await next(), 1);
+      expect(await next(), 0);
+      await down(tester, n);
+    });
+
+    testWidgets('the wallet\'s row is out of its bones at the next message once the wallet has been read', (tester) async {
+      final before = Wallet.instance, vault = _Vault();
+      Wallet.instance = Wallet(vault: vault);
+      addTearDown(() => Wallet.instance = before);
+      final (n, link) = await discord(tester, {'100': 'Book Club'});
+      await _draw(tester, 'you', app);
+      final bones = find.descendant(of: keyed('settings-part-wallet'), matching: find.byType(BonedText));
+      expect(bones, findsOneWidget);
+      vault.held.complete(null);
+      await _frame(tester);
+      await _frame(tester);
+      expect(Wallet.instance.loaded, isTrue);
+      await says(tester, link, message(1));
+      expect(bones, findsNothing);
+      expect(_row(tester, 'wallet'), 'Wallet | None connected yet.');
       await down(tester, n);
     });
 

@@ -145,7 +145,7 @@ class SettingsModel extends ChangeNotifier {
     for (final w in _watching) {
       w.addListener(_say);
     }
-    _look = Look(Listenable.merge(compared), _facts, _say);
+    _look = Look(Listenable.merge(compared), () => [..._facts(), _aged], _say);
     if (readPhone) _startPhone();
   }
 
@@ -188,10 +188,10 @@ class SettingsModel extends ChangeNotifier {
   @override
   void notifyListeners() {
     _used = _usedNow;
-    _look?.drawn();
     _shown = _shows;
     _said.clear();
     _toldAt = clock.now();
+    _look?.drawn();
     super.notifyListeners();
   }
 
@@ -210,12 +210,15 @@ class SettingsModel extends ChangeNotifier {
   final Map<String, (SettingsSection, String?)> _said = {};
 
   /// What [s]'s row says beside its name, for a row, a page or the search that shows it. Nobody tells of some of it (what
-  /// is kept on a computer, the wallet's line), so it is asked again when the phone is.
+  /// is kept on a computer, the wallet's line), so it is asked again when the phone is, and at the news of what is
+  /// [compared]: a computer without its phone may hear no other.
   String? said(SettingsSection s) => (_said[s.id] = (s, s.summary?.call(this))).$2;
 
-  /// Whether the pages would be drawn otherwise now. After a minute they are taken to be, for the ages on them.
-  bool get _otherwise =>
-      !_sameAnswer(_shows, _shown) || _said.values.any((row) => row.$1.summary?.call(this) != row.$2) || clock.now().difference(_toldAt).abs() >= const Duration(minutes: 1);
+  /// Whether the pages would be drawn otherwise now.
+  bool get _otherwise => !_sameAnswer(_shows, _shown) || _aged;
+
+  /// Whether a row says something else than it was drawn with. After a minute the pages are taken to, for the ages on them.
+  bool get _aged => _said.values.any((row) => row.$1.summary?.call(this) != row.$2) || clock.now().difference(_toldAt).abs() >= const Duration(minutes: 1);
 
   /// What is being read for the first time, by [waiting]'s names.
   final Set<String> _unread = {};
