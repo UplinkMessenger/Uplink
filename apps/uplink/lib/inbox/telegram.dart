@@ -285,6 +285,7 @@ class Telegram extends InboxNetwork {
     _users.clear();
     _messages.clear();
     _raw.clear();
+    _forAll.clear();
     _exhausted.clear();
     _chats = const [];
     _archived = const [];
@@ -685,7 +686,7 @@ class Telegram extends InboxNetwork {
         final msg = (m['message'] as Map).cast<String, Object?>();
         final chat = '${msg['chat_id']}';
         final old = '${m['old_message_id']}';
-        _raw.remove('$chat/$old');
+        _gone('$chat/$old');
         _messages[chat] = [for (final x in messagesOf(chat)) if (x.id != old) x];
         _add(chat, [_message(msg)]);
       case 'updateMessageSendFailed':
@@ -714,7 +715,7 @@ class Telegram extends InboxNetwork {
         if (m['is_permanent'] == true) {
           final chat = '${m['chat_id']}';
           final gone = {for (final i in (m['message_ids'] as List? ?? const [])) '$i'};
-          gone.map((id) => '$chat/$id').forEach(_raw.remove);
+          gone.map((id) => '$chat/$id').forEach(_gone);
           if (!messagesOf(chat).any((x) => gone.contains(x.id))) break;
           _messages[chat] = [for (final x in messagesOf(chat)) if (!gone.contains(x.id)) x];
           notifyChat(chat);
@@ -908,6 +909,7 @@ class Telegram extends InboxNetwork {
       _archOrder.remove(id);
       _messages.remove(chatId);
       _raw.removeWhere((key, _) => key.startsWith('$chatId/'));
+      _forAll.removeWhere((key) => key.startsWith('$chatId/'));
       _rebuild();
     }
     notifyListeners();
@@ -915,6 +917,12 @@ class Telegram extends InboxNetwork {
 
   /// The messages Telegram says can be deleted for everyone.
   final Set<String> _forAll = {};
+
+  /// A message ("chat/id") deleted, or sent and here under its real id: what is kept beside it goes with it.
+  void _gone(String key) {
+    _raw.remove(key);
+    _forAll.remove(key);
+  }
 
   @override
   bool canDeleteForEveryone(String chatId, InboxMessage message) => _forAll.contains('$chatId/${message.id}');
@@ -925,6 +933,7 @@ class Telegram extends InboxNetwork {
     if (r['@type'] == 'error') {
       _error = _plain(r);
     } else {
+      _gone('$chatId/$messageId');
       _messages[chatId] = [for (final x in messagesOf(chatId)) if (x.id != messageId) x];
     }
     notifyChat(chatId);

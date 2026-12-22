@@ -619,6 +619,7 @@ void main() {
         await tg.deleteMessage('$_group', '${10 + i}', forEveryone: true);
       }
       perf('tele22', 'messages of TDLib\'s still kept once 10 are deleted here, before TDLib says so too', kept(all.take(10)), 'messages');
+      expect((kept(all.take(10)), noted(all.take(10))), (0, 0));
       for (var i = 0; i < 20; i++) {
         td.say({'@type': 'updateDeleteMessages', 'chat_id': _group, 'message_ids': [10 + i], 'is_permanent': true, 'from_cache': false});
       }
@@ -629,8 +630,8 @@ void main() {
       td.say({'@type': 'updateDeleteMessages', 'chat_id': _group, 'message_ids': [49], 'is_permanent': false, 'from_cache': true});
       await settle();
       final gone = all.take(30);
-      expect(kept(gone), 0);
       perf('tele22', 'messages gone, of 30 deleted or sent under their real id, still noted as ones to delete for everyone', noted(gone), 'messages');
+      expect((kept(gone), noted(gone)), (0, 0));
       final still = [...tg.messagesOf('$_group')];
       expect((still.length, noted(still), kept(still)), (20, 20, 20), reason: 'those that are here have all they had');
 
@@ -639,15 +640,15 @@ void main() {
       td.say(_comes(message(10, chat: like)));
       await settle();
       await tg.deleteChat('$_group');
-      expect((tg.messagesOf('$_group').length, kept([...all, ...still])), (0, 0));
       perf('tele22', 'messages gone with their chat, of 20, still noted as ones to delete for everyone', noted(still), 'messages');
+      expect((tg.messagesOf('$_group').length, kept([...all, ...still]), noted([...all, ...still])), (0, 0, 0));
       expect((tg.canDeleteForEveryone('$like', tg.messagesOf('$like').single), tg.debugRaw.keys.join()), (true, '$like/10'));
 
       final again = await come();
       expect((noted(again), kept(again)), (40, 40), reason: 'the chat back, and its messages');
       await tg.signOut();
-      expect(tg.debugRaw, isEmpty);
       perf('tele22', 'messages of an account signed out of, of 40, still noted as ones to delete for everyone', noted(again), 'messages');
+      expect((tg.debugRaw.length, noted(again)), (0, 0));
     });
 
     test('not sent, or not to be deleted: here, so with all it had', () async {
