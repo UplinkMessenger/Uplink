@@ -170,7 +170,6 @@ class _Beneath extends SingleChildRenderObjectWidget {
 
   @override
   void updateRenderObject(BuildContext context, _RenderBeneath renderObject) => renderObject
-    ..trip = trip
     ..axis = axis
     ..over = over;
 }
@@ -182,13 +181,7 @@ class _RenderBeneath extends RenderProxyBox {
 
   Axis axis;
   bool over;
-  _Trip _trip;
-  set trip(_Trip value) {
-    if (identical(value, _trip)) return;
-    if (attached) _trip.removeListener(markNeedsPaint);
-    _trip = value..ground = this;
-    if (attached) _trip.addListener(markNeedsPaint);
-  }
+  final _Trip _trip;
 
   @override
   void attach(PipelineOwner owner) {

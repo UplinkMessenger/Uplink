@@ -259,13 +259,9 @@ class _LevelsState extends State<_Levels> with SingleTickerProviderStateMixin {
   void didUpdateWidget(_Levels old) {
     super.didUpdateWidget(old);
     if (widget.count == old.count) return;
-    if (Pace.still(context)) {
-      _step.value = 1;
-    } else {
-      _step
-        ..duration = widget.beat
-        ..forward(from: 0);
-    }
+    _step
+      ..duration = Pace.still(context) ? Duration.zero : widget.beat
+      ..forward(from: 0);
   }
 
   @override

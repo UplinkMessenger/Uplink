@@ -7,12 +7,11 @@ import 'motion.dart';
 /// What a [TraceBorder] is saying.
 enum Trace { none, busy, done }
 
-/// **Trace.** A thin line of light along the edge of something at work: it runs while [state] is [Trace.busy], or
-/// stands at [progress] when that is known, closes round the whole edge at [Trace.done] and lets go.
+/// **Trace.** A thin line of light along the edge of something at work: it runs while [state] is [Trace.busy], and
+/// closes round the whole edge at [Trace.done] and lets go.
 class TraceBorder extends StatefulWidget {
-  const TraceBorder({super.key, required this.state, required this.child, required this.color, this.progress, this.radius = 999, this.width = 1.5, this.inset = 0});
+  const TraceBorder({super.key, required this.state, required this.child, required this.color, this.radius = 999, this.width = 1.5, this.inset = 0});
   final Trace state;
-  final double? progress;
   final Widget child;
   final Color color;
   final double radius, width, inset;
@@ -76,18 +75,17 @@ class _TraceBorderState extends State<TraceBorder> with TickerProviderStateMixin
     return CustomPaint(
       foregroundPainter: widget.state == Trace.none || (run == null && !(still && widget.state == Trace.busy))
           ? null
-          : _Edge(run, close, widget.state, widget.progress, widget.color, widget.radius, widget.width, widget.inset, still),
+          : _Edge(run, close, widget.state, widget.color, widget.radius, widget.width, widget.inset, still),
       child: widget.child,
     );
   }
 }
 
 class _Edge extends CustomPainter {
-  _Edge(this.run, this.close, this.state, this.progress, this.color, this.radius, this.width, this.inset, this.still)
+  _Edge(this.run, this.close, this.state, this.color, this.radius, this.width, this.inset, this.still)
     : super(repaint: Listenable.merge([run, close]));
   final AnimationController? run, close;
   final Trace state;
-  final double? progress;
   final Color color;
   final double radius, width, inset;
   final bool still;
@@ -109,11 +107,6 @@ class _Edge extends CustomPainter {
       return;
     }
     final head = run?.value ?? 0;
-    if (state == Trace.busy && progress != null) {
-      canvas.drawPath(edge, pen..color = color.withValues(alpha: .14));
-      canvas.drawPath(path.extractPath(0, path.length * progress!.clamp(0.0, 1.0)), pen..color = color);
-      return;
-    }
     if (state == Trace.busy) return _comet(canvas, path, pen, head, .3, 1);
     final c = close;
     if (c == null || !c.isAnimating) return;
@@ -158,7 +151,7 @@ class _Edge extends CustomPainter {
     ..close();
 
   @override
-  bool shouldRepaint(_Edge old) => old.state != state || old.progress != progress || old.color != color || old.run != run || old.close != close;
+  bool shouldRepaint(_Edge old) => old.state != state || old.color != color || old.run != run || old.close != close;
 }
 
 /// A tick drawn in one stroke. [value] from 0 to 1.

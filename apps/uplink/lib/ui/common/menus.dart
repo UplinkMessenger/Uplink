@@ -595,8 +595,7 @@ class _OutOfOrigin extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final opening = context.dependOnInheritedWidgetOfExactType<_MenuOpening>();
-    if (opening == null) return child;
+    final opening = context.dependOnInheritedWidgetOfExactType<_MenuOpening>()!;
     return AnimatedBuilder(
       animation: opening.by,
       child: child,

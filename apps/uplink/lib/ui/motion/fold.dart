@@ -238,12 +238,4 @@ class RenderFold extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
     if (!_going) super.visitChildrenForSemantics(visitor);
   }
-
-  @override
-  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
-    super.debugFillProperties(properties);
-    properties
-      ..add(DoubleProperty('shown', shown))
-      ..add(FlagProperty('going', value: _going, ifTrue: 'going'));
-  }
 }

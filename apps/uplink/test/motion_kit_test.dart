@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/motion/motion.dart';
+import 'package:ghost_messaging/ui/motion/ticks.dart' show MessageTicks;
+import 'package:glacier/glacier.dart' show GlacierTheme;
 
 import 'support/list_harness.dart';
 
@@ -124,6 +126,69 @@ void main() {
       still();
     });
 
+    testWidgets('Roll: a sum in parts turns only the figures that change ($motion)', (tester) async {
+      num held = 9.5;
+      const strong = TextStyle(fontSize: 20, color: Color(0xffffffff)), quiet = TextStyle(fontSize: 20, color: Color(0x99ffffff));
+      List<(String, TextStyle)> parts(num v) {
+        final said = v.toStringAsFixed(2), dot = said.indexOf('.');
+        return [(said.substring(0, dot), strong), (said.substring(dot), quiet), (' MON', const TextStyle(fontSize: 11))];
+      }
+
+      final reel = find.byWidgetPredicate((w) => w is CustomPaint && w.foregroundPainter != null && w.child is Opacity);
+      final set = await stage(tester, () => RollFigure(parts: parts(held), value: held), motion: motion);
+      expect(reel, findsNothing);
+      // More, by a figure longer; less; and less again before that one has landed.
+      for (final next in [10.5, 7.25]) {
+        set(() => held = next);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
+        expect(reel, moves ? findsOneWidget : findsNothing);
+        expect(find.text('${next.toStringAsFixed(2)} MON', findRichText: true), findsOneWidget, reason: 'read whole from the first frame');
+        set(() {});
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await settle(tester);
+      expect(reel, findsNothing, reason: 'at rest it is its words and nothing more');
+      still();
+    });
+
+    testWidgets('Trace: ticks are drawn as a message gets on, and never undrawn ($motion)', (tester) async {
+      var state = 'sending';
+      final set = await stage(tester, () => MessageTicks(state: state, size: 16, stroke: 1.5, ink: const Color(0xffa9b0b8), read: const Color(0xff86edc5)), motion: motion);
+      for (final (next, draws) in [('sent', true), ('delivered', true), ('read', true), ('sent', false), ('read', true)]) {
+        set(() => state = next);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(SchedulerBinding.instance.hasScheduledFrame, moves && draws, reason: next);
+        set(() {});
+        await tester.pump(const Duration(milliseconds: 30));
+        await settle(tester);
+        still();
+      }
+    });
+
+    testWidgets('Light: another look washes over the page from where it was pressed ($motion)', (tester) async {
+      var theme = 'dark';
+      final sheet = await loadSheet(tester);
+      final set = await stage(tester, () => GlacierTheme(
+            sheet: sheet,
+            attrs: {'theme': theme, 'platform': 'mobile'},
+            child: const ThemeWash(child: ColoredBox(color: Color(0xff101214), child: SizedBox(width: 200, height: 120))),
+          ), motion: motion);
+      // Two looks close together are somebody dragging a colour about, and are shown as they go: wait that out.
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 750)));
+      await tester.tapAt(tester.getCenter(find.byType(ThemeWash)));
+      set(() => theme = 'light');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(SchedulerBinding.instance.hasScheduledFrame, moves);
+      set(() {});
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(tester.takeException(), isNull);
+      await settle(tester);
+      still();
+    });
+
     testWidgets('Light, a page and a drawn tick end by themselves ($motion)', (tester) async {
       var place = 0, value = 0;
       final set = await stage(tester, () => Passage(
@@ -209,6 +274,81 @@ void main() {
     expect(find.byKey(const ValueKey('in')).hitTestable(), findsNothing);
     await settle(tester);
     expect(tester.getSize(find.byKey(const ValueKey('unfold'))).height, 0);
+  });
+
+  testWidgets('Travel: a mark carried to another list is that list\'s from then on', (tester) async {
+    final key = GlobalKey();
+    var right = false;
+    Widget mark() => TravelMark(key: key, on: true, color: const Color(0xff303136), child: const SizedBox(width: 80, height: 40));
+    final set = await stage(tester, () => Row(mainAxisSize: MainAxisSize.min, children: [
+          TravelScope(child: SizedBox(width: 90, height: 50, child: right ? null : mark())),
+          TravelScope(child: SizedBox(width: 90, height: 50, child: right ? mark() : null)),
+        ]));
+    set(() => right = true);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await settle(tester);
+    still();
+  });
+
+  testWidgets('Trace: an edge half drawn is drawn again as more of it is there', (tester) async {
+    var drawn = .3;
+    final set = await stage(tester, () => CustomPaint(
+          key: const ValueKey('edge'),
+          size: const Size(200, 100),
+          painter: EdgeDrawn(drawn, line: const Color(0xffffffff), ground: const Color(0xff101214), radius: 12),
+        ));
+    final edge = tester.renderObject(find.byKey(const ValueKey('edge')));
+    set(() {});
+    await tester.pump();
+    set(() => drawn = .8);
+    await tester.pump(Duration.zero, EnginePhase.layout);
+    expect(edge.debugNeedsPaint, isTrue);
+    await tester.pump();
+    still();
+  });
+
+  testWidgets('Fold: measured as its child, at rest and with only part of its room', (tester) async {
+    final here = AnimationController(vsync: tester, value: 1), other = AnimationController(vsync: tester, value: 1);
+    addTearDown(here.dispose);
+    addTearDown(other.dispose);
+    var clock = here;
+    var whole = true;
+    const words = Text('Hello', style: TextStyle(fontSize: 20));
+    final set = await stage(tester, () => Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+          const Text('Hello', key: ValueKey('plain'), style: TextStyle(fontSize: 20)),
+          Fold(key: const ValueKey('fold'), clock: clock, room: true, child: whole ? words : null),
+        ]));
+    final fold = tester.renderObject<RenderFold>(find.byKey(const ValueKey('fold')));
+    final plain = tester.renderObject<RenderBox>(find.byKey(const ValueKey('plain')));
+    const loose = BoxConstraints();
+    void same(double part) {
+      expect(fold.size.height, moreOrLessEquals(plain.size.height * part, epsilon: .01));
+      expect(fold.getDryLayout(loose).height, moreOrLessEquals(plain.size.height * part, epsilon: .01));
+      expect(fold.getMinIntrinsicWidth(double.infinity), plain.getMinIntrinsicWidth(double.infinity));
+      expect(fold.getMaxIntrinsicWidth(double.infinity), plain.getMaxIntrinsicWidth(double.infinity));
+      expect(fold.getMinIntrinsicHeight(200), moreOrLessEquals(plain.getMinIntrinsicHeight(200) * part, epsilon: .01));
+      expect(fold.getMaxIntrinsicHeight(200), moreOrLessEquals(plain.getMaxIntrinsicHeight(200) * part, epsilon: .01));
+    }
+
+    same(1);
+    expect(fold.getDryBaseline(loose, TextBaseline.alphabetic), plain.getDryBaseline(loose, TextBaseline.alphabetic));
+    expect(tester.getTopLeft(find.byKey(const ValueKey('fold'))).dy, tester.getTopLeft(find.byKey(const ValueKey('plain'))).dy, reason: 'on the same line of writing');
+    // It goes by the clock it is given now, and lets the old one be.
+    set(() => clock = other);
+    await tester.pump();
+    here.value = .2;
+    await tester.pump();
+    same(1);
+    other.value = .1;
+    await tester.pump();
+    expect(fold.shown, inExclusiveRange(0, 1));
+    same(fold.shown);
+    set(() => whole = false);
+    await tester.pump();
+    expect(fold.size, Size.zero);
+    expect(fold.getDryBaseline(loose, TextBaseline.alphabetic), isNull);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('stillness asked for halfway is given at once', (tester) async {
