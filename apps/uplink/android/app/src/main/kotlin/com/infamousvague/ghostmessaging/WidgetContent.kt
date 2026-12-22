@@ -11,6 +11,16 @@ internal fun widgetSize(w: Float, h: Float): WidgetSize = when {
     else -> WidgetSize.COMPACT
 }
 
+/** A launcher can offer any aspect ratio. Keep the layout grid aligned to the
+ * native tap regions, but undo the grid's stretch for type, icons and photos. */
+internal class WidgetFit(width: Float, height: Float, gridWidth: Float, gridHeight: Float) {
+    private val sx = width / gridWidth
+    private val sy = height / gridHeight
+    private val unit = minOf(kotlin.math.sqrt(sx * sy), minOf(sx, sy) * 1.10f)
+    val x = unit / sx
+    val y = unit / sy
+}
+
 internal data class WidgetAction(val target: String, val description: String)
 
 internal fun JSONObject.rows(kind: String): List<JSONObject> {

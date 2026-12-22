@@ -585,19 +585,18 @@ void _remind(BuildContext context, DashboardMessage m) {
   );
 }
 
+Iterable<TldrCard> _favoriteCards(Iterable<TldrCard> cards, DashboardFilter filter) => cards.where(filter.accepts).where(
+  (c) =>
+      filter.options.sources.isNotEmpty ||
+      switch (c.opens) {
+        final Conversation chat => chat.pinned,
+        final InboxChat chat => c.network?.isPinned(chat) ?? chat.pinned,
+        _ => false,
+      },
+);
+
 Widget _favoritesPanel(TldrDay day, DashboardFilter filter, TldrOptions o, VoidCallback configure) {
-  final cards = day.conversations
-      .where(filter.accepts)
-      .where(
-        (c) =>
-            o.sources.isNotEmpty ||
-            switch (c.opens) {
-              final Conversation chat => chat.pinned,
-              final InboxChat chat => c.network?.isPinned(chat) ?? chat.pinned,
-              _ => false,
-            },
-      )
-      .toList();
+  final cards = _favoriteCards(day.conversations, filter).toList();
   return _Panel(
     id: TldrWidget.favorites,
     trailing: (_) => IconTap(icon: Lucide.settings, label: 'Choose favorites'.t, onPressed: configure, size: 16, box: 36),

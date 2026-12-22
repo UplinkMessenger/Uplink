@@ -342,10 +342,10 @@ class _WidgetSheet {
     final all = day.conversations.toList()
       ..sort((a, b) => b.last.compareTo(a.last));
     final unread = all.where((c) => c.missed).toList();
-    final recent = all.where((c) => c.last.millisecondsSinceEpoch > 0);
     if (kinds.contains('unread')) {
+      final included = all.where(filter(TldrWidget.unread).accepts).toList();
       data['localUnread'] = [
-        for (final c in all)
+        for (final c in included)
           if (c.opens case final Conversation thread)
             {
               'thread': thread.id,
@@ -368,30 +368,23 @@ class _WidgetSheet {
               }
               _showMessages(context, 'Unread'.t, items, const TldrOptions());
             }),
-            count: unread.where((c) => c.kind == k).length,
+            count: included.where((c) => c.kind == k && c.missed).length,
           ),
       ];
     }
     if (kinds.contains('chats')) {
-      data['chats'] = recent.take(12).map(chat).toList();
-    }
-    if (kinds.contains('people')) {
-      final favorites = filter(TldrWidget.favorites);
-      final pinned = all
-          .where(favorites.accepts)
-          .where(
-            (c) =>
-                favorites.options.sources.isNotEmpty ||
-                switch (c.opens) {
-                  final Conversation t => t.pinned,
-                  final InboxChat t => c.network?.isPinned(t) ?? t.pinned,
-                  _ => false,
-                },
-          );
-      data['people'] = (pinned.isEmpty ? recent : pinned)
-          .take(5)
+      data['chats'] = all
+          .where(filter(TldrWidget.recent).accepts)
+          .where((c) => c.last.millisecondsSinceEpoch > 0)
+          .take(12)
           .map(chat)
           .toList();
+    }
+    if (kinds.contains('people')) {
+      data['people'] = _favoriteCards(
+        all,
+        filter(TldrWidget.favorites),
+      ).take(5).map(chat).toList();
     }
     if (kinds.contains('brief')) {
       final cards = day.cards

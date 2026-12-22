@@ -1007,8 +1007,10 @@ class Sms {
     } catch (_) {}
   }
 
-  /// The person's choices were changed from Android's side (a chat background someone shared): read them again.
+  /// Android added, removed or resized a launcher widget.
   final widgetsChanged = StreamController<void>.broadcast();
+
+  /// The person's choices were changed from Android's side (a chat background someone shared): read them again.
   final prefsChanged = StreamController<void>.broadcast();
 
   /// Something about the computers paired with this phone changed: one connected, a pairing moved on.

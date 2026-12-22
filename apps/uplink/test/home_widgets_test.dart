@@ -238,6 +238,29 @@ void main() {
           containsAll(['Projects', 'Studio']),
         );
         expect(rows('map'), hasLength(3));
+        // Removing a favorite must never replace it with a different recent chat.
+        final roomsOnly = _Day(app, day.cards.skip(1).toList());
+        expect(
+          (await HomeWidgets.snapshot(roomsOnly, {'people'}))['people'],
+          isEmpty,
+        );
+        roomsOnly.dispose();
+        app.set(
+          TldrLayout.preference,
+          '[["favorites",0,0,6,5,{"sources":["text:91"]}],'
+          '["unread",6,0,6,5,{"networks":["uplink"]}],'
+          '["recent",0,5,12,5,{"networks":["text"]}]]',
+        );
+        final filtered = await HomeWidgets.snapshot(day, {
+          'people',
+          'unread',
+          'chats',
+        });
+        expect(filtered['people'], isEmpty);
+        expect(filtered['localUnread'], isEmpty);
+        expect((filtered['unread'] as List).first['count'], isNull);
+        expect((filtered['chats'] as List).single['name'], 'Jo');
+        app.set(TldrLayout.preference, '');
         await pumpScreen(t, sheet, const Center(child: Text('Launcher')), app);
         final context = t.element(find.text('Launcher'));
         void tap(Map item) => actions[item['tap']]!(context);

@@ -30,6 +30,7 @@ internal class WidgetArt(
     private val narrow = size == WidgetSize.COMPACT
     private val w = if (wide) 350f else 169f
     private val h = if (tall) 192f else 90f
+    private val fit = WidgetFit(width, height, w, h)
     private val pad = if (wide) 18f else 14f
     private val scale = min(2.6f,sqrt(380000f / (variants*w*h)))
     private val image = Bitmap.createBitmap((w*scale).roundToInt(),(h*scale).roundToInt(),Bitmap.Config.ARGB_8888)
@@ -69,6 +70,13 @@ internal class WidgetArt(
             .setFontVariationSettings("'wght' $weight").build()
     }.getOrNull() ?: Typeface.create(Typeface.DEFAULT,weight,false) }
 
+    private inline fun fixedShape(x: Float, y: Float, draw: () -> Unit) {
+        canvas.save()
+        canvas.scale(fit.x, fit.y, x, y)
+        draw()
+        canvas.restore()
+    }
+
     private fun drawText(value: String,x: Float,y: Float,max: Float,sp: Float=14f,color: Int=fg,
                          strong: Boolean=false,lines: Int=1,center: Boolean=false) {
         if (value.isBlank() || max<=0) return
@@ -77,29 +85,35 @@ internal class WidgetArt(
             textSize=sp*context.resources.configuration.fontScale.coerceIn(.92f,1.10f)
             this.color=color
         }
-        val layout=StaticLayout.Builder.obtain(value,0,value.length,letters,max.toInt().coerceAtLeast(1))
+        val width = (max / fit.x).toInt().coerceAtLeast(1)
+        val layout=StaticLayout.Builder.obtain(value,0,value.length,letters,width)
             .setIncludePad(false).setMaxLines(lines).setEllipsize(TextUtils.TruncateAt.END)
             .setAlignment(if(center) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL).build()
-        canvas.save()
-        canvas.translate(if(center)x-max/2 else x,y-layout.height/2f)
-        layout.draw(canvas)
-        canvas.restore()
+        fixedShape(x, y) {
+            canvas.translate(if (center) x-width/2f else x, y-layout.height/2f)
+            layout.draw(canvas)
+        }
     }
 
     private fun dot(x:Float,y:Float,r:Float,color:Int) {
         paint.color=color
-        canvas.drawCircle(x,y,r,paint)
+        fixedShape(x, y) { canvas.drawCircle(x,y,r,paint) }
     }
 
     private fun box(x:Float,y:Float,width:Float,height:Float,radius:Float,color:Int) {
         paint.color=color
-        canvas.drawRoundRect(x,y,x+width,y+height,radius,radius,paint)
+        if (width == height) {
+            fixedShape(x+width/2, y+height/2) { canvas.drawRoundRect(x,y,x+width,y+height,radius,radius,paint) }
+        } else {
+            canvas.drawRoundRect(x,y,x+width,y+height,radius*fit.x,radius*fit.y,paint)
+        }
     }
 
     private fun mark(name:String,x:Float,y:Float,side:Float,color:Int=purple,fill:Boolean=false) {
         val d=marks.optJSONObject(name)?.optString("d")?:return
         val path=runCatching { PathParser.createPathFromPathData(d) }.getOrNull()?:return
         canvas.save()
+        canvas.scale(fit.x, fit.y, x, y)
         canvas.translate(x-side/2,y-side/2)
         canvas.scale(side/24,side/24)
         paint.apply {
@@ -122,7 +136,7 @@ internal class WidgetArt(
         val r=(side*.83f).roundToInt()
         drawable.setTint(fg)
         drawable.setBounds(x.toInt()-r,y.toInt()-r,x.toInt()+r,y.toInt()+r)
-        drawable.draw(canvas)
+        fixedShape(x, y) { drawable.draw(canvas) }
     }
 
     private fun brand(id:String,x:Float,y:Float,r:Float) {
@@ -149,10 +163,10 @@ internal class WidgetArt(
             val side=min(face.height,face.width)
             val l=(face.width-side)/2
             val t=(face.height-side)/2
-            canvas.save()
-            canvas.clipPath(Path().apply { addCircle(x,y,r,Path.Direction.CW) })
-            canvas.drawBitmap(face,Rect(l,t,l+side,t+side),RectF(x-r,y-r,x+r,y+r),paint)
-            canvas.restore()
+            fixedShape(x, y) {
+                canvas.clipPath(Path().apply { addCircle(x,y,r,Path.Direction.CW) })
+                canvas.drawBitmap(face,Rect(l,t,l+side,t+side),RectF(x-r,y-r,x+r,y+r),paint)
+            }
         }else{
             val tone=palette[Math.floorMod(row.name.hashCode(),palette.size)]
             dot(x,y,r,(tone and 0xffffff) or 0x33000000)
@@ -162,8 +176,10 @@ internal class WidgetArt(
             drawText(initials.uppercase(),x,y,r*1.9f,r*.72f,tone,true,center=true)
         }
         if(badge && row.network !in listOf("","uplink","text")){
-            dot(x+r*.75f,y+r*.7f,r*.46f+1,base)
-            brand(row.network,x+r*.75f,y+r*.7f,r*.4f)
+            val bx = x + r*.75f*fit.x
+            val by = y + r*.7f*fit.y
+            dot(bx,by,r*.46f+1,base)
+            brand(row.network,bx,by,r*.4f)
         }
     }
 
@@ -186,7 +202,7 @@ internal class WidgetArt(
             else->base
         }
         paint.shader=LinearGradient(w,0f,w*.4f,h,glow,base,Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(0f,0f,w,h,25f,25f,paint)
+        canvas.drawRoundRect(0f,0f,w,h,25f*fit.x,25f*fit.y,paint)
         paint.shader=null
         if (!visible || rows.isEmpty()) empty() else when(kind.key){
             "brief"->brief()
@@ -221,6 +237,7 @@ internal class WidgetArt(
 
     private fun empty() {
         val detail=if(!visible)"Previews hidden" else if(!ready)"Open Uplink to sync" else when(kind.key){
+            "people"->"Choose favorites"
             "drafts"->"No saved drafts"
             "followups"->"No reminders"
             "next"->"No upcoming plans"
@@ -277,6 +294,8 @@ internal class WidgetArt(
         paint.strokeWidth=8f
         paint.strokeCap=Paint.Cap.ROUND
         paint.color=0xff38383d.toInt()
+        canvas.save()
+        canvas.scale(fit.x, fit.y, x, y)
         if(total==0)canvas.drawOval(box,paint)
         var angle=-90f
         for((i,row) in rows.take(3).withIndex()){
@@ -285,6 +304,7 @@ internal class WidgetArt(
             if(row.count>0)canvas.drawArc(box,angle+min(sweep/2,7f),if(row.count==total)360f else max(0.2f,sweep-14f),false,paint)
             angle+=sweep
         }
+        canvas.restore()
         paint.style=Paint.Style.FILL
         drawText(total.toString(),x,y-7,78f,if(total>99)23f else 31f,fg,true,center=true)
         drawText("chats",x,y+19,70f,12f,grey,center=true)

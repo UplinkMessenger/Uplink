@@ -19,6 +19,14 @@ class WidgetContentTest {
         assertEquals(WidgetSize.FULL, widgetSize(350f, 192f))
     }
 
+    @Test fun iconsAndTextKeepTheirAspectRatioOnDifferentLauncherGrids() {
+        for ((w,h) in listOf(320f to 65f, 350f to 90f, 290f to 105f, 425f to 73f)) {
+            val fit = WidgetFit(w, h, 350f, 90f)
+            assertEquals(w/350f * fit.x, h/90f * fit.y, 0.0001f)
+            assertTrue(fit.x <= 1.101f && fit.y <= 1.101f)
+        }
+    }
+
     @Test fun aRemovedPinNeverFallsBackToADifferentConversation() {
         for (kind in listOf("space","lounge","map")) {
             val data = feed(kind)
