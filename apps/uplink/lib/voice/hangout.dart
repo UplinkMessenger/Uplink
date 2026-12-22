@@ -35,6 +35,7 @@ import 'initial_replay.dart';
 import 'space_moderation.dart';
 import '../agents/agents.dart' show AgentAttribution, AgentRevocation, AgentsManager;
 import '../analytics/analytics.dart';
+import '../app_seen.dart';
 import '../chat/typing.dart';
 import '../automod/automod.dart';
 import '../automod/automod_signed.dart';
@@ -3404,8 +3405,22 @@ class HangoutRoom extends ChangeNotifier {
   /// or put out of the circle since they asked, nor to a page once the space is closed to websites.
   bool _mayGoOn(_Answer a) => !_dropped && (!a.web || channel.webOpen) && !roster.banned.contains(a.to) && !(shut?.call(a.to) ?? false);
 
-  /// Says more of [a]: a packet, and more while they are under [most] bytes in all. False once there is no more.
+  /// Whether this is a browser's page that nobody is looking at: it is given a turn a second, and after some minutes
+  /// one a minute, so whoever came in would wait that long for each packet; and nothing is drawn there to hold up.
+  static bool get _pageAway {
+    if (!(pageForTest ?? PlatformInfo.isWeb)) return false;
+    AppSeen.follow();
+    return !AppSeen.now.value;
+  }
+
+  /// For a test: whether this is a browser's page.
+  @visibleForTesting
+  static bool? pageForTest;
+
+  /// Says more of [a]: a packet, and more while they are under [most] bytes in all; all there is in a page nobody is
+  /// looking at ([_pageAway]). False once there is no more.
   bool _sayMore(_Answer a, [int most = 0]) {
+    final all = _pageAway;
     _answeringWeb = a.web;
     try {
       var said = 0;
@@ -3414,7 +3429,7 @@ class HangoutRoom extends ChangeNotifier {
         final what = a.packets.current, words = utf8.encode(jsonEncode(what));
         _say(what, to: a.to, words: words);
         said += words.length;
-      } while (said < most);
+      } while (all || said < most);
       return true;
     } finally {
       _answeringWeb = false;

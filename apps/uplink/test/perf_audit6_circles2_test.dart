@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/agents/agent.dart' show AgentRevocation;
 import 'package:ghost_messaging/agents/agents.dart' show AgentsManager;
+import 'package:ghost_messaging/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/automod/automod.dart';
 import 'package:ghost_messaging/automod/automod_signed.dart';
@@ -932,6 +933,41 @@ void _answers() {
       final all = f.hub.said.length;
       await quiet(f.hub);
       expect(f.hub.said, hasLength(all));
+    });
+
+    test('in a browser\'s page that nobody is looking at, all of an answer goes in the turn they ask', () async {
+      await revoked();
+      AppSeen.follow();
+      addTearDown(() {
+        HangoutRoom.pageForTest = null;
+        AppSeen.set(true);
+      });
+      final f = await scene(ordinary, await kept(ordinary));
+      Future<List<({String word, String? to, int turn, List<int> clear})>> answer({void Function()? begun}) async {
+        f.hub.said.clear();
+        f.asker.send(ordinary.chatRoom, NetCrypto.seal(ordinary.key, utf8.encode(jsonEncode(lacksAll()))));
+        if (begun != null) {
+          await _turns(1);
+          begun();
+        }
+        await quiet(f.hub);
+        return said(f.hub, ordinary);
+      }
+
+      // The app put away has its turns as ever.
+      AppSeen.set(false);
+      same('nothing held', await answer());
+      // A page is given one a second then, and after some minutes one a minute.
+      HangoutRoom.pageForTest = true;
+      final away = await answer();
+      same('nothing held', away, atOnce: true);
+      expect([for (final g in away) g.turn], everyElement(0));
+      // One that is looked at says a packet a turn; put behind another halfway, the rest at the next turn it is given.
+      AppSeen.set(true);
+      same('nothing held', await answer());
+      final halfway = await answer(begun: () => AppSeen.set(false));
+      same('nothing held', halfway, atOnce: true);
+      expect({for (final g in halfway) g.turn}, hasLength(2));
     });
 
     for (final (what, space) in [('this device falls out of the room', ordinary), ('they are banned', ordinary), ('they are put out of the circle', ordinary), ('the space is closed to websites, to a page', open)]) {
