@@ -527,7 +527,7 @@ class _Spotlight extends StatelessWidget {
                   excludeFromSemantics: true,
                 ),
                 const DecoratedBox(
-                  decoration: BoxDecoration(
+                  decoration: GradientBox(
                     gradient: LinearGradient(
                       begin: AlignmentDirectional.centerStart,
                       end: AlignmentDirectional.centerEnd,
@@ -759,7 +759,7 @@ class _ShopCard extends StatelessWidget {
                   semanticLabel: '${selected ? 'Remove'.t : 'Try on'.t} ${c.label}, ${c.kind.label.t}',
                   onPressed: onTry,
                   builder: (context, state) => DecoratedBox(
-                    decoration: BoxDecoration(
+                    decoration: GradientBox(
                       gradient: RadialGradient(
                         center: const Alignment(-.15, -.15),
                         radius: .88,
