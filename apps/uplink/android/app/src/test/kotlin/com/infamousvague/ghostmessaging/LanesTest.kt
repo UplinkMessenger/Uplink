@@ -194,6 +194,23 @@ class LanesTest {
     }
 
     @Test
+    fun wordsPutAwayAsTheyAreSentStayUntilItIsTheirTurn() {
+        // What was kept of them as they were typed, and a friend's that are taken back to go as a text: an app that ends while
+        // something before them is going, or the chat it is in is read after it, would have them nowhere.
+        for (away in listOf("setDraft", "netTextDrop")) for ((method, thread) in sends) {
+            val going = Held(method, thread)
+            ask("messages", 7)
+            lanes.run(away, null) { lanes.allSent(); done += away }   // as MainActivity does it, where there are words to put away
+            ask("send", 9)
+            settle(going)
+            assertEquals("$away during $method", emptyList<String>(), done.toList())
+            going.letGo(); finish()
+            assertEquals(listOf("$method${thread ?: ""}", "messages7", away, "send9"), done.toList())
+            done.clear()
+        }
+    }
+
+    @Test
     fun aSendThatFailsLetsGoWhatWaitedForIt() {
         // What a call could not do is caught before it comes here (answerOnce). An Error is not, and ends its thread.
         val before = Thread.getDefaultUncaughtExceptionHandler()

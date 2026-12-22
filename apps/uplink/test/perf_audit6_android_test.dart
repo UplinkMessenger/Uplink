@@ -79,6 +79,14 @@ void main() {
       expect('Voice.stop()'.allMatches(send), hasLength(1));
     });
 
+    test('words put away as they are sent stay until what is sent before them has gone', () {
+      // The rest is LanesTest.kt's. Words still being typed, and a draft with nothing in it, wait for nothing.
+      final draft = calls['setDraft']!, drop = calls['netTextDrop']!;
+      final waits = draft.indexOf('if (text.isBlank() && store.hasDraft(t)) lanes.allSent()');
+      expect(waits, inExclusiveRange(draft.indexOf('bg {'), draft.indexOf('store.setDraft(')));
+      expect(drop.indexOf('lanes.allSent()'), inExclusiveRange(drop.indexOf('bg {'), drop.indexOf('Friends.dropRow(')));
+    });
+
     test('what is made ready for Dart on the thread the app is drawn on', () {
       final on = _between(_code('MainActivity.kt'), 'fun on(executor', 'fun bg(work');
       final packed = 'main.post { result.'.allMatches(on).length;

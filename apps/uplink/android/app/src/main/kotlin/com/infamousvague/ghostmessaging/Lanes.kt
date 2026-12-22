@@ -22,6 +22,9 @@ import java.util.concurrent.Executors
  * - What would take something from under it, or change what it says or whether it goes sealed ([HOLDS]), waits for it in
  *   its own place on [io], and what was asked after that waits too, as it did. Were a chat deleted later than it was
  *   asked to be, what its friend wrote in the meantime would go with it.
+ * - Words that are put away here because they are sent next stay until it is their turn ([allSent]): what was kept of them as
+ *   they were typed (setDraft), and a friend's that are taken back to go as a text instead (netTextDrop). An app that ended
+ *   while a picture before them was going would have them nowhere.
  *
  * So nothing that is sent may wait for [io].
  */
@@ -45,6 +48,16 @@ internal class Lanes(private val io: Executor) {
 
     /** The sends asked for and not over. */
     private val going = ArrayList<Send>()
+
+    /**
+     * Waits for every send asked for before, and for what is read after them. Only on [io], where nothing that was asked later
+     * can have got in front.
+     */
+    fun allSent() {
+        val through = CountDownLatch(1)
+        sending.execute { through.countDown() }
+        through.await()
+    }
 
     /** Answers [method] with [work]; [thread] is the conversation it names, where it names one. */
     fun run(method: String, thread: Long?, work: Runnable) {
