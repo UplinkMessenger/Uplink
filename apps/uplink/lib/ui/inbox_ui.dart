@@ -2250,8 +2250,9 @@ class InboxMediaView extends StatelessWidget {
     Widget picture(String? path, int id) => SizedBox(
         width: width,
         height: photoSize?.height ?? width / ratio,
-        child: _ComingPicture(network: network, fileId: id, path: path, picture: (context, path) => Image.file(File(path), fit: fit, frameBuilder: SkeletonPicture.frame,
-          cacheWidth: fillDecodeWidth(context, photoSize == null ? width * 2 : width).clamp(1, 2048), errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.image)))),
+        child: _ComingPicture(network: network, fileId: id, path: path, picture: (context, path) => Image(
+          image: fittedPicture(FileImage(File(path)), fillDecodeWidth(context, photoSize == null ? width * 2 : width).clamp(1, 2048), PhotoStack.decodeHeight(context, photoSize ?? Size.infinite, fit)),
+          fit: fit, frameBuilder: SkeletonPicture.frame, errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.image)))),
       );
 
     Widget file() => Row(mainAxisSize: MainAxisSize.min, children: [
