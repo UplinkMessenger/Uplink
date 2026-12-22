@@ -1343,6 +1343,7 @@ void main() {
       });
       _perf('tldr25', 'Six steps of the window\'s edge with a conversation open over Home: widgets built in the dashboard under it', dragged.inside, 'builds');
       _perf('tldr25', 'Six steps of the window\'s edge with a conversation open over Home: widgets built in all', dragged.built, 'builds');
+      expect(dragged.inside, lessThanOrEqualTo(6 * 3), reason: 'nothing of a covered dashboard is made again but what takes the room for a notch away');
 
       // Uncovered, it stands as one drawn at this size from the start.
       await settle(t);

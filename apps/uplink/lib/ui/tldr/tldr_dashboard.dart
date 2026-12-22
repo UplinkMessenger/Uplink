@@ -362,9 +362,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
               )),
             ),
           Expanded(
-            child: MediaQuery.removePadding(
-              context: context,
-              removeTop: true,
+            child: _NoTopPadding(
               child: SingleChildScrollView(
                 key: const ValueKey('tldr-scroll'),
                 padding: EdgeInsets.fromLTRB(pad, editing ? 8 : 16, pad, pad + MediaQuery.paddingOf(context).bottom),
@@ -626,6 +624,16 @@ class _TldrDashboardState extends State<TldrDashboard> {
       ],
     );
   }
+}
+
+/// The page below the room kept for a notch. From a context of its own: taking the room away follows every measure of
+/// the window, and the whole dashboard would be made again at each step of its edge, under an open conversation too.
+class _NoTopPadding extends StatelessWidget {
+  const _NoTopPadding({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MediaQuery.removePadding(context: context, removeTop: true, child: child);
 }
 
 Color _accent(Tokens t, TldrKind kind) => switch (kind) {
