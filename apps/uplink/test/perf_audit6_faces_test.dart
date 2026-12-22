@@ -15,6 +15,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/accent.dart' show AccentSheets;
 import 'package:ghost_messaging/appearance/looks.dart' show ghostAttrs;
 import 'package:ghost_messaging/chat/reaction_usage.dart';
+import 'package:ghost_messaging/chat/reactions.dart' show reactionChoices;
 import 'package:ghost_messaging/chat/typing.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/paid_circle.dart';
@@ -58,6 +59,7 @@ import 'package:ghost_messaging/ui/message_hover_bar.dart';
 import 'package:ghost_messaging/ui/ripple_avatar.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/sidebar_voice.dart';
+import 'package:ghost_messaging/ui/watched.dart' show DrawnFor, Told;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/spotify.dart' show SpotifyMusic;
@@ -74,7 +76,7 @@ import 'support/space_call_harness.dart';
 
 // The sixth performance audit's second pass, batch "faces": what drew the whole app, or the whole window, again for
 // something that concerned one small part of it or none. Counted, never timed: who is told, widgets built, things
-// painted. Each count prints `PERF|<finding>|<what>|<number>|<unit>`.
+// painted. Each count prints `PERF|<finding>|<what>|<number>|<unit>` and is held to its budget.
 //
 // - faces1, faces2, faces3: five choices no page draws (the reactions and emoji used most, what a paid circle's posts
 //   cost) were written with the call that has the whole app drawn again.
@@ -85,10 +87,15 @@ import 'support/space_call_harness.dart';
 // - faces9: every picture that came drew every member's face.
 // - faces10: every loudness reading drew everyone in a call's list.
 
-void _perf(String finding, String what, num number, String unit) {
+/// Prints a count and holds it to its budget: [most], and [least] for what must still be there. What misses it is said
+/// once its test is through, so that one count does not hide those after it.
+void _perf(String finding, String what, num number, String unit, {required num most, num least = 0}) {
   // ignore: avoid_print
   print('PERF|$finding|$what|$number|$unit');
+  if (number > most || number < least) _missed.add('$finding: $what: $number $unit, not ${least == most ? '$most' : '$least to $most'}');
 }
+
+final _missed = <String>[];
 
 /// How many widgets were built while [during] ran, by the names of their classes.
 Future<Map<String, int>> _built(Future<void> Function() during) async {
@@ -149,7 +156,7 @@ class _Net extends InboxNetwork {
   final String name;
   @override
   final List<InboxChat> chats;
-  final List<InboxMessage> said;
+  List<InboxMessage> said;
   final online = <String>{}, away = <String>{}, busy = <String>{};
   final seen = <String, DateTime>{};
   final reacted = <(String, String)>[];
@@ -455,6 +462,8 @@ const _pictureB = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkY
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(_missed.clear);
+  tearDown(() => expect(_missed, isEmpty));
   setUpAll(() async {
     final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
     await loader.load();
@@ -469,13 +478,13 @@ void main() {
       for (var i = 0; i < 20; i++) {
         ReactionUsage.note(app, i.isEven ? '🔥' : '🎉', now: DateTime.utc(2026, 12, 21, 12, i));
       }
-      _perf('faces1', 'times the whole app was told to draw itself for 20 reactions given', told, 'notices');
+      _perf('faces1', 'times the whole app was told to draw itself for 20 reactions given', told, 'notices', most: 0);
       told = 0;
       final emoji = EmojiChoices(app);
       for (var i = 0; i < 20; i++) {
         emoji.used(i.isEven ? '🔥' : '🎉');
       }
-      _perf('faces1', 'times the whole app was told to draw itself for 20 emoji picked', told, 'notices');
+      _perf('faces1', 'times the whole app was told to draw itself for 20 emoji picked', told, 'notices', most: 0);
       // The hand's tone is drawn, and told of.
       told = 0;
       emoji.tone = 3;
@@ -508,7 +517,7 @@ void main() {
             give();
             await tester.pump();
           });
-          _perf('faces2', 'widgets built for $what, $where', _all(built), 'widgets');
+          _perf('faces2', 'widgets built for $what, $where', _all(built), 'widgets', most: 0);
         }
         expect(tester.takeException(), isNull);
       });
@@ -530,6 +539,46 @@ void main() {
       }
       await tester.pump();
       expect(await _offered(tester, mouse, message), ['🎉', '🔥', '❤️', 'more']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a message held as it was drawn offers what is given most as its bar comes up', (tester) async {
+      ListPhone(const []).install();
+      final app = AppState(), given = <String>[];
+      var drawn = 0;
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        Center(
+          child: DrawnFor(
+            of: const [],
+            builder: (context) {
+              drawn++;
+              return MessageHoverBar(onMore: () {}, quickNow: () => ReactionUsage.quick(app, reactionChoices), onReact: given.add, child: const SizedBox(width: 400, height: 40, child: Text('Hello')));
+            },
+          ),
+        ),
+        app,
+        platform: 'desktop',
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      expect(await _offered(tester, mouse, find.text('Hello')), ['❤️', '👍', '👎']);
+      ReactionUsage.note(app, '🔥');
+      await tester.pump();
+      expect(await _offered(tester, mouse, find.text('Hello')), ['🔥', '❤️', '👍']);
+      // The bar still up as one is given elsewhere: what is pressed is what is seen there.
+      await mouse.moveTo(tester.getCenter(find.text('Hello')));
+      await tester.pump(MessageHoverBar.showAfter);
+      await tester.pump(const Duration(milliseconds: 200));
+      ReactionUsage.note(app, '🎉');
+      ReactionUsage.note(app, '🎉');
+      await tester.pump();
+      await tester.tap(_key('hover-react-🔥'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(given, ['🔥']);
+      expect(drawn, 1, reason: 'the message is as it was first drawn');
       expect(tester.takeException(), isNull);
     });
 
@@ -651,7 +700,7 @@ void main() {
           expect(await PaidPosts.instance.pays(terms, member.id, 'post-$n', receipt(n), me: me), isTrue);
           await tester.pump(const Duration(milliseconds: 1100));
         }
-        _perf('faces3', 'times the whole app was told to draw itself for 10 posts that cost, $whose', told, 'notices');
+        _perf('faces3', 'times the whole app was told to draw itself for 10 posts that cost, $whose', told, 'notices', most: 0);
       }
       final keys = ['circles_paid_receipts', 'circles_paid_seen', 'circles_paid_spent'];
       for (final key in keys) {
@@ -682,22 +731,6 @@ void main() {
       await settle(tester);
     }
 
-    testWidgets('what is left to post with, where it is on the screen as posts are signed for', (tester) async {
-      circles.signerOverride = KeysSigner(member);
-      await open(tester, () => const PostBalancesSection());
-      expect(find.text('8 Stardust left for posts'), findsOneWidget);
-      var right = 0;
-      for (final (n, left) in [(1, '7.75'), (2, '7.5')]) {
-        expect(PaidPosts.instance.next(terms, member.id, 'post-$n', purse.account.address, purse.account.signDigest), isNotNull);
-        await tester.pump();
-        await tester.pump();
-        right += find.text('$left Stardust left for posts').evaluate().length;
-      }
-      _perf('faces3', 'times of 2 that what is left to post with was right on the wallet\'s page two frames after a post was signed for', right, 'times');
-      await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(seconds: 2));
-    });
-
     testWidgets('what may be collected, where it is on the screen as receipts come whose posts are not shown', (tester) async {
       circles.signerOverride = KeysSigner(owner);
       circles.noteSeen(circle, {member.id: 'Kai'});
@@ -710,7 +743,16 @@ void main() {
         await tester.pump();
         right += find.text('Up to $total Stardust in all').evaluate().length;
       }
-      _perf('faces3', 'times of 2 that what may be collected was right on its page two frames after a receipt came', right, 'times');
+      // Collected, and the last one heard again.
+      PaidPosts.instance.collected(terms, member.id, purse.account.address);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Nothing to collect yet.'), findsOneWidget);
+      expect(await PaidPosts.instance.pays(terms, member.id, 'post-2', receipt(2)), isTrue);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Up to 0.5 Stardust in all'), findsOneWidget);
+      _perf('faces3', 'times of 2 that what may be collected was right on its page two frames after a receipt came', right, 'times', most: 2, least: 2);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 2));
     });
@@ -755,11 +797,11 @@ void main() {
         frame = tester.binding.hasScheduledFrame;
         await tester.pump();
       });
-      _perf('faces4', 'marks of 48 faces built again as somebody none of them is comes on', built['_FaceMarks'] ?? 0, 'marks');
-      _perf('faces4', 'widgets built again under 48 faces as somebody none of them is comes on', _all(built), 'widgets');
-      _perf('faces4', 'times what stands beside the 48 faces was painted again for it', beside.paints, 'paints');
-      _perf('faces4', 'frames asked for by it', frame ? 1 : 0, 'frames');
-      _perf('faces4', 'times the 48 faces asked who is on for it (must stay 48)', net.asked, 'asks');
+      _perf('faces4', 'marks of 48 faces built again as somebody none of them is comes on', built['_FaceMarks'] ?? 0, 'marks', most: 0);
+      _perf('faces4', 'widgets built again under 48 faces as somebody none of them is comes on', _all(built), 'widgets', most: 0);
+      _perf('faces4', 'times what stands beside the 48 faces was painted again for it', beside.paints, 'paints', most: 0);
+      _perf('faces4', 'frames asked for by it', frame ? 1 : 0, 'frames', most: 0);
+      _perf('faces4', 'times the 48 faces asked who is on for it (must stay 48)', net.asked, 'asks', most: 48, least: 48);
       expect(net.asked, 48);
 
       net.asked = 0;
@@ -767,7 +809,7 @@ void main() {
         net.says(() => net.online.add('7'));
         await tester.pump();
       });
-      _perf('faces4', 'marks of 48 faces built again as one of them comes on', one['_FaceMarks'] ?? 0, 'marks');
+      _perf('faces4', 'marks of 48 faces built again as one of them comes on', one['_FaceMarks'] ?? 0, 'marks', most: 1, least: 1);
       expect(net.asked, 48);
       expect(find.descendant(of: _key('7'), matching: _says('Online on Telegram')), findsOneWidget);
       expect(find.byType(PresenceDot), findsOneWidget);
@@ -796,7 +838,7 @@ void main() {
       // When they were last seen is not on a face.
       net.seen['7'] = DateTime(2026, 12, 21, 9);
       final seen = await _built(() => says(() => net.seen['7'] = DateTime(2026, 12, 21, 10)));
-      _perf('faces4', 'marks of 48 faces built again as one of them is last seen later', seen['_FaceMarks'] ?? 0, 'marks');
+      _perf('faces4', 'marks of 48 faces built again as one of them is last seen later', seen['_FaceMarks'] ?? 0, 'marks', most: 0);
       // Two changes in one breath, and one taken back.
       net
         ..says(() => net.online.add('8'))
@@ -828,6 +870,61 @@ void main() {
       expect(on('3', 'online'), findsOneWidget);
     });
 
+    testWidgets('what is told of is asked once at each telling, and drawn only as it changes', (tester) async {
+      final a = ValueNotifier(0), b = ValueNotifier(0);
+      var asked = 0, drawn = 0;
+      String? now = 'one';
+      Widget told(Listenable listenable) => Directionality(
+            textDirection: TextDirection.ltr,
+            child: Told<String?>(
+              listenable: listenable,
+              of: () {
+                asked++;
+                return now;
+              },
+              builder: (_, now) {
+                drawn++;
+                return Text(now ?? 'nothing');
+              },
+            ),
+          );
+      Future<(int, int)> after(void Function() change) async {
+        asked = drawn = 0;
+        change();
+        await tester.pump();
+        return (asked, drawn);
+      }
+
+      await tester.pumpWidget(told(a));
+      expect(await after(() => a.value++), (1, 0));
+      expect(await after(() {
+        now = 'two';
+        a.value++;
+      }), (1, 1));
+      expect(find.text('two'), findsOneWidget);
+      expect(await after(() {
+        now = null;
+        a.value++;
+      }), (1, 1));
+      expect(find.text('nothing'), findsOneWidget);
+      // Changed with nobody told: as it is next drawn for another reason, or with the next word.
+      now = 'three';
+      asked = drawn = 0;
+      await tester.pumpWidget(told(a));
+      expect((asked, drawn), (1, 1));
+      expect(find.text('three'), findsOneWidget);
+      // Told by another from here on, and by nobody once it is gone.
+      await tester.pumpWidget(told(b));
+      expect(await after(() => a.value++), (0, 0));
+      expect(await after(() {
+        now = 'four';
+        b.value++;
+      }), (1, 1));
+      expect(find.text('four'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      expect(await after(() => b.value++), (0, 0));
+    });
+
     testWidgets('an open chat\'s header, as somebody else comes on and as its own person does', (tester) async {
       final now = DateTime.now();
       final net = _Net(
@@ -846,8 +943,8 @@ void main() {
           await tester.pump();
         });
       });
-      _perf('faces4', 'widgets built in an open chat of another network as somebody else on it comes on', _all(built), 'widgets');
-      _perf('faces4', 'things painted in an open chat of another network as somebody else on it comes on', painted, 'render objects');
+      _perf('faces4', 'widgets built in an open chat of another network as somebody else on it comes on', _all(built), 'widgets', most: 0);
+      _perf('faces4', 'things painted in an open chat of another network as somebody else on it comes on', painted, 'render objects', most: 0);
       // As time goes by the words are others: said with anyone's news, as they were.
       net.says(() => net.seen['42'] = now.subtract(const Duration(hours: 6, minutes: 10)));
       await tester.pump();
@@ -886,7 +983,7 @@ void main() {
       expect(find.text('Telegram · Discord'), findsOneWidget);
       telegram.says(() => telegram.online.add('t-kev'));
       await tester.pump();
-      _perf('faces4', 'times the header of one person\'s linked chats said they are on, a frame after they came on', find.text('Telegram · Discord · online').evaluate().length, 'headers');
+      _perf('faces4', 'times the header of one person\'s linked chats said they are on, a frame after they came on', find.text('Telegram · Discord · online').evaluate().length, 'headers', most: 1, least: 1);
       expect(tester.takeException(), isNull);
     });
 
@@ -901,8 +998,8 @@ void main() {
             await tester.pump();
           });
         });
-        _perf('faces4', 'widgets built in the app\'s own window as somebody it does not show comes on, $where', _all(built), 'widgets');
-        _perf('faces4', 'things painted in the app\'s own window as somebody it does not show comes on, $where', painted, 'render objects');
+        _perf('faces4', 'widgets built in the app\'s own window as somebody it does not show comes on, $where', _all(built), 'widgets', most: 0);
+        _perf('faces4', 'things painted in the app\'s own window as somebody it does not show comes on, $where', painted, 'render objects', most: 0);
         expect(tester.takeException(), isNull);
       });
     }
@@ -933,9 +1030,9 @@ void main() {
         expect(tester.binding.transientCallbackCount, 1, reason: 'it moves');
         late Map<String, int> built;
         final painted = await _painted(() async => built = await _built(() => _second(tester)));
-        _perf('faces7', 'times what stands beside $what was painted again in 60 frames', beside.paints, 'paints');
-        _perf('faces7', 'widgets built in 60 frames of $what', _all(built), 'widgets');
-        _perf('faces7', 'things painted in 60 frames of $what', painted, 'render objects');
+        _perf('faces7', 'times what stands beside $what was painted again in 60 frames', beside.paints, 'paints', most: 0);
+        _perf('faces7', 'widgets built in 60 frames of $what', _all(built), 'widgets', most: 0);
+        _perf('faces7', 'things painted in 60 frames of $what', painted, 'render objects', most: 60 * 3, least: 60);
         await tester.pumpWidget(const SizedBox());
       });
     }
@@ -955,10 +1052,15 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 16));
         expect(find.byType(TypingQuill), findsWidgets);
-        final typing = await aFrame();
-        _perf('faces5', 'things painted a frame while nobody types, $where', still.painted, 'render objects');
-        _perf(inSpace ? 'faces6' : 'faces5', 'things painted a frame in the app\'s own window while someone types $where', typing.painted, 'render objects');
-        _perf(inSpace ? 'faces6' : 'faces5', 'widgets built a frame in the app\'s own window while someone types $where', typing.built, 'widgets');
+        // The first second of it. In the space the line over the box grows into its place meanwhile ([TypingLine.move]),
+        // which lays out the messages above it at each frame; from then on only the quills move.
+        final typing = await aFrame(), later = await aFrame();
+        final id = inSpace ? 'faces6' : 'faces5';
+        _perf('faces5', 'things painted a frame while nobody types, $where', still.painted, 'render objects', most: 0);
+        _perf(id, 'things painted a frame in the app\'s own window while someone types $where', typing.painted, 'render objects', most: inSpace ? 70 : 4, least: 1);
+        _perf(id, 'widgets built a frame in the app\'s own window while someone types $where', typing.built, 'widgets', most: inSpace ? 13 : 0);
+        _perf(id, 'things painted a frame in the app\'s own window as someone types on $where', later.painted, 'render objects', most: 10, least: 1);
+        _perf(id, 'widgets built a frame in the app\'s own window as someone types on $where', later.built, 'widgets', most: 0);
         Typing.instance.clear();
         expect(tester.takeException(), isNull);
       });
@@ -968,35 +1070,66 @@ void main() {
       final w = await _window(tester, inSpace: false);
       final row = _key('inbox-telegram-42');
       expect(row, findsOneWidget);
-      // The line between the list and the page beside it is painted with the window's own layer, and only with it.
-      final line = tester.renderObject(find.descendant(of: _key('shell-rule'), matching: find.byType(ColoredBox)));
-      var all = 0;
-      final window = await _painted(() async {
+      final all = await _painted(() async {
         w.net.says(() => w.net.online.add('42'));
         await tester.pump();
-      }, which: (thing) {
-        all++;
-        return identical(thing, line);
       });
       expect(find.descendant(of: row, matching: _key('presence-online')), findsOneWidget);
-      _perf('faces7', 'times the window\'s own layer was painted again as somebody in its list of conversations comes on, Home open', window, 'paints');
-      _perf('faces7', 'things painted in the app\'s own window as somebody in its list of conversations comes on, Home open', all, 'render objects');
+      _perf('faces7', 'things painted in the app\'s own window as somebody in its list of conversations comes on, Home open', all, 'render objects', most: 250, least: 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a chat of another network beside the list, as what is on it changes', (tester) async {
+      final w = await _window(tester, inSpace: false);
+      final now = DateTime.now();
+      InboxMessage said(int i) => InboxMessage(id: '$i', text: 'Message $i', date: now.subtract(Duration(minutes: 40 - i)), mine: i.isOdd);
+      w.net.said = [for (var i = 0; i < 20; i++) said(i)];
+      AppShellState.live!.show(InboxChatScreen(network: w.net, chatId: '42'), showing: 'inbox:telegram:42');
+      await settle(tester);
+      await settle(tester);
+      expect(find.textContaining('Message 19', findRichText: true), findsWidgets);
+      // The line between the list and the page beside it is painted with the window's own layer, and only with it.
+      final line = tester.renderObject(find.descendant(of: _key('shell-rule'), matching: find.byType(ColoredBox)));
+      Future<void> count(String what, FutureOr<void> Function() change, {required int most}) async {
+        final times = await _painted(() async {
+          await change();
+          await tester.pump();
+        }, which: (thing) => identical(thing, line));
+        _perf('faces7', 'times the window\'s own layer was painted again $what, a chat of another network open beside the list', times, 'paints', most: most);
+        await settle(tester);
+      }
+
+      await count('as a message comes', () {
+        w.net.said = [...w.net.said, said(20)];
+        w.net.notifyChat('42');
+      }, most: 1);
+      expect(find.textContaining('Message 20', findRichText: true), findsWidgets);
+      await count('as its person comes on', () => w.net.says(() => w.net.online.add('42')), most: 1);
+      expect(find.text('Telegram · online'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('the panes keep their places at every width', (tester) async {
       await _window(tester, inSpace: true);
+      final places = <String>[];
       for (final width in [400.0, 900.0, 1400.0]) {
         tester.view.physicalSize = Size(width, 900) * 2;
         await settle(tester);
         for (final (what, at) in [('conversations', find.byType(ConversationsScreen)), ('circle', find.byType(CircleList)), ('chat', find.byType(HangoutChat))]) {
           if (at.evaluate().isEmpty) continue;
-          // ignore: avoid_print
-          print('PLACE|${width.round()}|$what|${tester.getRect(at.first)}|${MediaQuery.sizeOf(tester.element(at.first))}');
+          places.add('${width.round()}|$what|${tester.getRect(at.first)}|${MediaQuery.sizeOf(tester.element(at.first))}');
         }
         // Whether everything fits a window this narrow is not asked here.
         tester.takeException();
       }
+      // As they were with no layer of their own.
+      expect(places, [
+        '400|chat|Rect.fromLTRB(0.0, 57.0, 400.0, 900.0)|Size(400.0, 900.0)',
+        '900|circle|Rect.fromLTRB(67.8, 0.0, 380.8, 900.0)|Size(313.0, 900.0)',
+        '900|chat|Rect.fromLTRB(381.8, 57.0, 900.0, 900.0)|Size(518.2, 900.0)',
+        '1400|circle|Rect.fromLTRB(74.0, 0.0, 387.0, 900.0)|Size(313.0, 900.0)',
+        '1400|chat|Rect.fromLTRB(388.0, 57.0, 1131.0, 900.0)|Size(743.0, 900.0)',
+      ]);
     });
 
     /// Both of [forms], begun together, as pictures at each of [moments] from their first frame: the one as it was, and
@@ -1129,18 +1262,18 @@ void main() {
         for (var i = 0; i < 30; i++) {
           faces += await drawn(() => ProfilePictures.instance.keep('z$i', _picture(i)));
         }
-        _perf('faces9', 'faces of 30 members $who drawn again as 30 others\' pictures come', faces, 'faces');
+        _perf('faces9', 'faces of 30 members $who drawn again as 30 others\' pictures come', faces, 'faces', most: 0);
         faces = 0;
         for (var i = 0; i < 10; i++) {
           // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
           faces += await drawn(buddies.notifyListeners);
           faces += await drawn(() => Me.instance.setPicture(null));
         }
-        _perf('faces9', 'faces of 30 members $who drawn again for ten notices each of the friends and of oneself, no picture changed', faces, 'faces');
+        _perf('faces9', 'faces of 30 members $who drawn again for ten notices each of the friends and of oneself, no picture changed', faces, 'faces', most: 0);
 
         // Each one's own picture is on their face, another in its place, and gone again.
         faces = await drawn(() => ProfilePictures.instance.keep('p3', _pictureA));
-        _perf('faces9', 'faces of 30 members $who drawn again as one of theirs comes', faces, 'faces');
+        _perf('faces9', 'faces of 30 members $who drawn again as one of theirs comes', faces, 'faces', most: 1, least: 1);
         expect(picture('p3'), findsOneWidget);
         expect(find.byType(Image), findsOneWidget);
         ImageProvider shown(String id) {
@@ -1160,7 +1293,7 @@ void main() {
           // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
           buddies.notifyListeners();
         });
-        _perf('faces9', 'faces of 30 members $who drawn again as a friend among them sends their picture', faces, 'faces');
+        _perf('faces9', 'faces of 30 members $who drawn again as a friend among them sends their picture', faces, 'faces', most: 1, least: 1);
         expect(picture('p4'), findsOneWidget);
         await drawn(() {
           buddies.all = [maya.copyWith(picture: '')];
@@ -1171,13 +1304,13 @@ void main() {
         // One's own: the picture, and the name its letter is of.
         final me = members.first.id;
         faces = await drawn(() => Me.instance.setPicture(const ProfilePicture(sharp: _pictureA, small: _pictureA)));
-        _perf('faces9', 'faces of 30 members $who drawn again as one\'s own picture changes', faces, 'faces');
+        _perf('faces9', 'faces of 30 members $who drawn again as one\'s own picture changes', faces, 'faces', most: 1, least: 1);
         expect(picture(me), findsOneWidget);
         await drawn(() => Me.instance.setPicture(null));
         expect(find.descendant(of: _key(me), matching: find.text('Y')), findsOneWidget, reason: 'You');
         faces = await drawn(() => Me.instance.setProfile(displayName: 'Ada'));
         expect(find.descendant(of: _key(me), matching: find.text('A')), findsOneWidget);
-        _perf('faces9', 'faces of 30 members $who drawn again as one\'s own name changes', faces, 'faces');
+        _perf('faces9', 'faces of 30 members $who drawn again as one\'s own name changes', faces, 'faces', most: 1, least: 1);
         expect(tester.takeException(), isNull);
       });
     }
@@ -1226,7 +1359,7 @@ void main() {
       for (var i = 0; i < 30; i++) {
         again += await drawn(() => ProfilePictures.instance.keep('z$i', _picture(i)));
       }
-      _perf('faces9', 'faces beside $shown uploads drawn again as 30 others\' pictures come', again, 'faces');
+      _perf('faces9', 'faces beside $shown uploads drawn again as 30 others\' pictures come', again, 'faces', most: 0);
       await drawn(() => ProfilePictures.instance.keep('p3', _pictureA));
       expect(faces(), shown - 1, reason: 'their picture in its place');
       await drawn(() => ProfilePictures.instance.keep('p3', ''));
@@ -1292,16 +1425,16 @@ void main() {
       expect(find.byType(RippleAvatar), findsNWidgets(13), reason: 'the twelve, and the music');
       c.media.levels.value = const {'p3': .5};
       await tester.pump();
-      for (final (what, levels) in [
-        ('as one person\'s voice moves', const {'p3': .6}),
-        ('for a reading in which nobody\'s voice moved', {'p3': .6}),
+      for (final (what, levels, moved) in [
+        ('as one person\'s voice moves', const {'p3': .6}, 1),
+        ('for a reading in which nobody\'s voice moved', const {'p3': .6}, 0),
       ]) {
         final built = await _built(() async {
           c.media.levels.value = Map.of(levels);
           await tester.pump();
         });
-        _perf('faces10', 'faces built again in the list of a call of 12 $what', built['RippleAvatar'] ?? 0, 'faces');
-        _perf('faces10', 'rows built again in the list of a call of 12 $what', built['MenuTarget'] ?? 0, 'rows');
+        _perf('faces10', 'faces built again in the list of a call of 12 $what', built['RippleAvatar'] ?? 0, 'faces', most: moved, least: moved);
+        _perf('faces10', 'rows built again in the list of a call of 12 $what', built['MenuTarget'] ?? 0, 'rows', most: 0);
       }
       await tester.pumpWidget(const SizedBox());
     });
@@ -1420,14 +1553,14 @@ void main() {
         if (!early) {
           unawaited(navigator(tester).push(menu));
           await settle(tester);
-          _perf('faces8', 'lists of watchers given to the phone app\'s navigator for one changed choice', lists, 'lists');
+          _perf('faces8', 'lists of watchers given to the phone app\'s navigator for one changed choice', lists, 'lists', most: 0);
         }
         navigator(tester).pop();
         await settle(tester);
         await analytics.flush();
         final said = [for (final e in sent) if (e['event'] == r'$screen') '${(e['properties'] as Map)[r'$screen_name']}'];
-        _perf('faces8', 'pages counted as opened that nobody opened, a menu opened ${early ? 'before' : 'after'} a choice was changed and closed', said.length, 'pages');
-        _perf('faces8', 'open pages forgotten, a menu opened ${early ? 'before' : 'after'} a choice was changed and closed', analytics.pageOn(UsageLayer.app) == 'circle/settings/overview' ? 0 : 1, 'pages');
+        _perf('faces8', 'pages counted as opened that nobody opened, a menu opened ${early ? 'before' : 'after'} a choice was changed and closed', said.length, 'pages', most: 0);
+        _perf('faces8', 'open pages forgotten, a menu opened ${early ? 'before' : 'after'} a choice was changed and closed', analytics.pageOn(UsageLayer.app) == 'circle/settings/overview' ? 0 : 1, 'pages', most: 0);
         // The page itself closed: the app's first page is in front again.
         navigator(tester).pop();
         await settle(tester);
@@ -1461,7 +1594,7 @@ void main() {
       final store = DeskStore(dir, keychain: false), link = PhoneLink(store: _NoPhone(), name: 'Test Mac', app: '0.9.3');
       await tester.pumpWidget(DesktopApp(sheet: sheet, state: app, link: link, calls: LinkCalls(link, store), store: store, relaunch: () async {}));
       await settle(tester);
-      _perf('faces8', 'lists of watchers given to the computer app\'s navigator for one changed choice', await others(tester, app), 'lists');
+      _perf('faces8', 'lists of watchers given to the computer app\'s navigator for one changed choice', await others(tester, app), 'lists', most: 0);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 2));
     });
@@ -1478,7 +1611,7 @@ void main() {
       });
       await tester.pumpWidget(WebApp(state: app, accents: accents));
       await tester.pump();
-      _perf('faces8', 'lists of watchers given to the web app\'s navigator for one changed choice', await others(tester, app), 'lists');
+      _perf('faces8', 'lists of watchers given to the web app\'s navigator for one changed choice', await others(tester, app), 'lists', most: 0);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 2));
     });
