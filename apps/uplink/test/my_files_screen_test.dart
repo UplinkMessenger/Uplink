@@ -36,6 +36,9 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import 'package:glacier/glacier.dart' show GlacierContext;
+
+import 'support/hover.dart';
 import 'support/list_harness.dart';
 
 Finder _key(String k) => find.byKey(ValueKey(k));
@@ -195,6 +198,9 @@ void main() {
       expect(_key('crumb-Work/Bills'), findsOneWidget);
       expect(find.text('receipt.pdf'), findsWidgets);
       expect(find.text('travel.zip'), findsNothing);
+      final held = tester.element(sidebar).tokens.color('app-paper-3');
+      expect(fills(_key('drive-type-archive')), isNot(contains(held)));
+      expect(await heldFills(tester, _key('drive-type-archive')), contains(held));
       await tester.tap(_key('drive-type-archive'));
       await settle(tester);
       for (final mode in ['Grid', 'Activity', 'Column']) {

@@ -56,11 +56,11 @@ class HoverShape extends StatelessWidget implements HoverShaped {
 }
 
 /// A widget that says what shape a [HoverGround] round it has: see [HoverShape].
-abstract interface class HoverShaped {
+abstract mixin class HoverShaped {
   /// Null for none at all.
   double? get hoverRadius;
-  EdgeInsets get hoverInset;
-  Color? get hoverGround;
+  EdgeInsets get hoverInset => EdgeInsets.zero;
+  Color? get hoverGround => null;
 }
 
 class _HoverGroundState extends State<HoverGround> with TickerProviderStateMixin {

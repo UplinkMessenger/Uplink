@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/analytics/analytics.dart' show UsagePage;
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/invites/invite_relay.dart' show InviteRelayError;
@@ -23,7 +24,7 @@ import 'package:ghost_messaging/ui/circles/circle_settings.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/ui/soundboard_screen.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:glacier/glacier.dart' show GlacierSwitch;
+import 'package:glacier/glacier.dart' show GlacierSwitch, GlacierContext;
 
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
@@ -133,11 +134,23 @@ void main() {
     final cell = key('grant-circle-role-${members.id}-w');
     expect(cell, findsOneWidget);
     expect(key('grant-circle-role-${members.id}-f'), findsNothing);
+    // Before there is a mouse: with one, a phone's is this mode already, and nothing is told of it.
+    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
+    addTearDown(() => FocusManager.instance.highlightStrategy = FocusHighlightStrategy.automatic);
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
     addTearDown(mouse.removePointer);
     await mouse.moveTo(tester.getCenter(cell));
     await settle(tester);
+    // Come to by the keyboard, it is ringed.
+    Iterable<Border> rings() => [
+          for (final e in find.descendant(of: cell, matching: find.byType(DecoratedBox)).evaluate())
+            if ((e.widget as DecoratedBox).decoration case BoxDecoration(border: final Border border)) border,
+        ];
+    expect(rings(), isEmpty);
+    Focus.of(tester.element(find.descendant(of: cell, matching: find.byType(AppIcon)))).requestFocus();
+    await settle(tester);
+    expect(rings().single.top.color, tester.element(cell).tokens.color('app-accent'));
     await tap(tester, cell);
     expect(find.textContaining('Other roles, @everyone'), findsOneWidget);
     await tap(tester, find.text('Cancel').first);
