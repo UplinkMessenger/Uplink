@@ -9,6 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/backgrounds.dart';
 import 'package:ghost_messaging/main.dart' show GhostMessagingApp, phoneMain;
 import 'package:ghost_messaging/packs/resource_pack.dart';
+import 'package:ghost_messaging/pictures_away.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/overlay.dart';
@@ -86,6 +87,8 @@ void main() {
         await overlaySetup(file: File('${dir.path}/username_chats.json'));
         await phoneMain(startServices: starts.add);
       });
+      expect(PicturesAway.started, isTrue);
+      PicturesAway.stop();
       FlutterError.onError!(details);
       expect(PlatformDispatcher.instance.onError!(Exception('Test failure'), StackTrace.fromString('#0 native\n#1 bridge')), isFalse);
     } finally {
