@@ -10,6 +10,12 @@ class SpaceHistory {
 
   List<Object?>? rows(String room) => null;
 
+  Future<void> readAhead<M>(List<M> Function(List<Object?> rows) decode) async {}
+
+  List<M>? ahead<M>(String room) => null;
+
+  void dropAhead() {}
+
   String? read(String room) => null;
 
   void write(String room, String json) {}

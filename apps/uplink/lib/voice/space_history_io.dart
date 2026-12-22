@@ -59,6 +59,7 @@ class SpaceHistory {
     _going.clear();
     _failed.clear();
     _tails.clear();
+    _ahead = null;
   }
 
   static final _name = RegExp(r'^[0-9a-f]{1,128}$');
@@ -117,6 +118,42 @@ class SpaceHistory {
     }
   }
 
+  /// What [readAhead] made of the spaces' files, by space; null for one that has had something to be written since. None
+  /// before it was asked for, nor after [dropAhead].
+  Map<String, _Ahead?>? _ahead;
+
+  /// The files [readAhead] reads: none left as it is for longer than a space's month (no file is ever deleted, so those
+  /// of spaces left long ago are here too), and no more than this in all, the newest first.
+  static const aheadFor = Duration(days: 40), aheadMost = 8 << 20;
+
+  /// Has the spaces' messages read, and made with [decode], aside, before they are asked for ([ahead]): the relay
+  /// coming up joins every space in one turn, and each was read and made in it, where the app draws
+  /// (test/perf_audit6_start2_test.dart). Nothing waits for this: a space asked for before it is done, and any it
+  /// couldn't read, is read as ever ([rows]). [decode] goes to the other isolate: a function of what it is given alone.
+  Future<void> readAhead<M>(List<M> Function(List<Object?> rows) decode) async {
+    final dir = _dir;
+    if (dir == null || _ahead != null) return;
+    final into = _ahead = {};
+    try {
+      final found = await _readAside(dir.path, decode);
+      // Not where it was let go of meanwhile; and a space that had something to be written meanwhile stays null.
+      if (identical(_ahead, into)) found.forEach((room, made) => into.putIfAbsent(room, () => made));
+    } catch (_) {}
+  }
+
+  /// [room]'s messages as [readAhead] made them, while they are what [rows] would read: null where anything of the
+  /// space waits to be written, or its file or its tail is another than was read. The same list however often it is
+  /// asked for.
+  List<M>? ahead<M>(String room) {
+    final made = _ahead?[room], f = _file(room);
+    if (made == null || f == null || _waiting.containsKey(room) || _going.containsKey(room) || made.mark != _markOf(f)) return null;
+    final messages = made.messages;
+    return messages is List<M> ? messages : null;
+  }
+
+  /// Lets go of what [readAhead] made, or is still making: the spaces have been joined.
+  void dropAhead() => _ahead = null;
+
   /// [rows] as JSON.
   @visibleForTesting
   String? read(String room) {
@@ -140,6 +177,7 @@ class SpaceHistory {
 
   void _keep(String room, _Due due) {
     if (_file(room) == null) return;
+    _ahead?[room] = null;
     final had = _waiting[room];
     had == null ? _waiting[room] = due : had.add(due);
     _timer ??= Timer(settle, () {
@@ -274,6 +312,42 @@ class SpaceHistory {
 
   static Future<int> _foldedAside(File f) => runAside(() => _folded(f));
 
+  static Future<Map<String, _Ahead>> _readAside<M>(String dir, List<M> Function(List<Object?> rows) decode) => runAside(() => _aheadOf(dir, decode));
+
+  /// What of [dir] is read ahead ([aheadFor], [aheadMost]), each space's messages as [decode] makes them. A file that
+  /// can't be made out is left to [rows], and what that comes to.
+  static Map<String, _Ahead> _aheadOf<M>(String dir, List<M> Function(List<Object?> rows) decode) {
+    final since = DateTime.now().subtract(aheadFor);
+    final files = <({File file, String room, _Mark mark, DateTime at})>[];
+    for (final file in Directory(dir).listSync().whereType<File>()) {
+      final name = file.uri.pathSegments.last;
+      if (!name.endsWith('.json')) continue;
+      final room = name.substring(0, name.length - 5);
+      if (!_name.hasMatch(room)) continue;
+      // Taken before it is read: one that changes meanwhile is another than this says.
+      final mark = _markOf(file), at = mark.tailWritten.isAfter(mark.written) ? mark.tailWritten : mark.written;
+      if (at.isAfter(since)) files.add((file: file, room: room, mark: mark, at: at));
+    }
+    files.sort((a, b) => b.at.compareTo(a.at));
+    final out = <String, _Ahead>{};
+    var left = aheadMost;
+    for (final (:file, :room, :mark, at: _) in files) {
+      final bytes = mark.size + math.max<int>(0, mark.tailSize);
+      if (bytes > left) continue;
+      left -= bytes;
+      try {
+        final (base, tail) = _both(file);
+        if (base != null) out[room] = _Ahead(mark, decode(_laid(base, tail)));
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  static _Mark _markOf(File f) {
+    final base = f.statSync(), tail = _tailOf(f).statSync();
+    return (size: base.size, written: base.modified, changed: base.changed, tailSize: tail.size, tailWritten: tail.modified, tailChanged: tail.changed);
+  }
+
   /// Has [json] for all of [f], and its tail, which is in it, gone. The bytes written.
   static Future<int> _whole(File f, String json) async {
     final bytes = utf8.encode(json), tmp = File('${f.path}.new'), tail = _tailOf(f);
@@ -379,6 +453,17 @@ class SpaceHistory {
     final by = at(a).compareTo(at(b));
     return by != 0 ? by : id(a).compareTo(id(b));
   }
+}
+
+/// What tells a space's file and its tail from what they were: how long each is (-1 where there is none), when it was
+/// written, and when anything of it last changed.
+typedef _Mark = ({int size, DateTime written, DateTime changed, int tailSize, DateTime tailWritten, DateTime tailChanged});
+
+/// A space's messages as they were made ahead ([SpaceHistory.readAhead]), and the mark of what they were read from.
+class _Ahead {
+  const _Ahead(this.mark, this.messages);
+  final _Mark mark;
+  final List<Object?> messages;
 }
 
 /// What is still to be written of a space.

@@ -17,11 +17,13 @@ import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/market/team_protocol.dart';
 import 'package:ghost_messaging/market/team_uplink.dart';
 import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/ui/settings_panes.dart' show appVersion;
-import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/channels.dart' show AppHangoutStore, Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/voice/space_seals.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -34,7 +36,8 @@ import 'support/open_space_fakes.dart';
 // its first page waits for, and what it holds in memory meanwhile.
 //
 // - start21: every space's kept messages were read from the disk and made into messages in the one turn that joins the
-//   spaces as the relay comes up, and the signatures of their descriptions and pins checked in it (lib/voice/).
+//   spaces as the relay comes up, and the signatures of their descriptions and pins checked in it (lib/voice/). Now they
+//   are read and made on another isolate as the app starts, and a signature is checked when something first asks.
 // - start22: with one withdrawal signed by a wallet kept, the first page waited for an answer from the chain at every
 //   start, on a device with no plugin from the Marketplace too (lib/plugins/pack/installed.dart).
 // - start23: on Windows and Linux each linked network's helper went through Dart's own SHA-256 before every start of it
@@ -131,7 +134,7 @@ void main() {
     }
 
     /// What the app's start does about them before the relay is up (lib/main.dart, lib/desktop/main.dart).
-    Future<void> started() async {}
+    Future<void> started() => AppHangoutStore.readAhead();
 
     /// The relay comes up, and the spaces are joined: what that one turn read, made and checked.
     ({int reads, int parsed, int checks}) join(List<VoiceChannel> all) {
@@ -150,8 +153,10 @@ void main() {
       perf('start21', 'the turn that joins 40 spaces of 250 kept messages: files read on the isolate that draws', turn.reads, 'files');
       perf('start21', 'the turn that joins 40 spaces of 250 kept messages: messages made from JSON on the isolate that draws', turn.parsed, 'messages');
       perf('start21', 'the turn that joins 40 spaces, 5 with a description and a pin: signatures checked in it', turn.checks, 'signatures');
+      expect(turn, (reads: 0, parsed: 0, checks: 0));
       await turns();
       perf('start21', 'those signatures checked once every space is joined', NetCrypto.verifications - before, 'signatures');
+      expect(NetCrypto.verifications - before, 2 * described);
       for (final (s, c) in all.indexed) {
         final room = voice.heldHangout(c)!;
         expect(room.reached, isTrue);
@@ -167,6 +172,7 @@ void main() {
       final turn = join(all);
       perf('start21', 'the turn that joins 40 spaces of 250 kept messages for the first time: files read on the isolate that draws', turn.reads, 'files');
       perf('start21', 'the turn that joins 40 spaces of 250 kept messages for the first time: messages made from JSON on the isolate that draws', turn.parsed, 'messages');
+      expect((turn.reads, turn.parsed), (0, 0));
       for (final c in all) {
         expect(voice.readMarks[c.seed], from + (each - 1) * 60000);
         expect(voice.unreadIn(c), 0);
@@ -176,19 +182,120 @@ void main() {
     test('how long that turn is', () async {
       final all = await kept(with_: 0);
       read(all);
-      final took = <int>[];
-      for (var round = 0; round < 12; round++) {
+      final took = <int>[], ahead = <int>[];
+      for (var round = 0; round < 24; round++) {
+        if (round.isOdd) await started();
         final clock = Stopwatch()..start();
         join(all);
         clock.stop();
         // The first few are the compiler's.
-        if (round >= 3) took.add(clock.elapsedMicroseconds);
+        if (round >= 6) (round.isOdd ? ahead : took).add(clock.elapsedMicroseconds);
         await turns();
         voice.setCircled(const []);
         await turns();
         voice.clearHangouts();
       }
-      perf('start21', 'the turn that joins 40 spaces of 250 kept messages, median of ${took.length} (noisy, not a release build)', median(took), 'ms');
+      perf('start21', 'the turn that joins 40 spaces of 250 kept messages, none read ahead, median of ${took.length} (noisy, not a release build)', median(took), 'ms');
+      perf('start21', 'the turn that joins 40 spaces of 250 kept messages, median of ${ahead.length} (noisy, not a release build)', median(ahead), 'ms');
+    });
+
+    String stored(List<HangoutMessage> messages) => jsonEncode([for (final m in messages) m.toStored()]);
+
+    test('a space is read as it is now, whatever was read ahead of it', () async {
+      final store = AppHangoutStore(app);
+      final rooms = [for (var i = 0; i < 8; i++) '$i' * 32];
+      File base(int i) => File('${dir.path}/${rooms[i]}.json');
+      List<HangoutMessage> of(int space, int many) => [for (var i = 0; i < many; i++) message(space, i)];
+      String now(int i) => stored(store.messages(rooms[i]));
+      for (var i = 0; i < rooms.length; i++) {
+        base(i).writeAsStringSync(i == 7 ? '{' : stored(of(i, 3)));
+      }
+
+      // Asked for before it has come, it is read as ever; what is said meanwhile is the newest.
+      final coming = AppHangoutStore.readAhead();
+      final reads = SpaceHistory.reads;
+      expect(now(0), stored(of(0, 3)));
+      expect(SpaceHistory.reads - reads, 1);
+      store.keepMessages(rooms[1], of(1, 4));
+      await coming;
+      expect(now(0), stored(of(0, 3)));
+      expect(SpaceHistory.reads - reads, 1);
+      expect(identical(store.messages(rooms[0]), store.messages(rooms[0])), isTrue, reason: 'however often it is asked for');
+      expect(now(1), stored(of(1, 4)));
+
+      // Said here since, before it is written and after.
+      store.keepChanges(rooms[2], of(2, 5), changed: of(2, 5).sublist(3));
+      expect(now(2), stored(of(2, 5)));
+      await history.flush();
+      expect(File('${dir.path}/${rooms[2]}.tail').existsSync(), isTrue);
+      expect([now(1), now(2)], [stored(of(1, 4)), stored(of(2, 5))]);
+
+      // Written since by another (a conversation's bubble has an engine beside the app's): longer, just as long, more at
+      // the end of its tail, and gone.
+      base(3).writeAsStringSync(stored(of(3, 6)));
+      expect(base(4).lengthSync(), stored(of(9, 3)).length);
+      base(4).writeAsStringSync(stored(of(9, 3)));
+      File('${dir.path}/${rooms[5]}.tail').writeAsStringSync('\n${jsonEncode({'on': base(5).lengthSync()})}\n${jsonEncode(message(5, 3).toStored())}\n');
+      base(6).deleteSync();
+      expect([now(3), now(4), now(5), now(6)], [stored(of(3, 6)), stored(of(9, 3)), stored(of(5, 4)), '[]']);
+      expect(now(7), '[]', reason: 'one that can\'t be made out is nothing kept, as ever');
+
+      // The spaces joined, it is let go of; and so is what comes only then.
+      final kept = SpaceHistory.reads;
+      history.dropAhead();
+      expect(now(0), stored(of(0, 3)));
+      final late = AppHangoutStore.readAhead();
+      voice.setCircled(const []);
+      await late;
+      expect(now(0), stored(of(0, 3)));
+      expect(SpaceHistory.reads - kept, 2);
+    });
+
+    test('none is read ahead that was left long ago, nor more than eight megabytes, the newest first', () async {
+      final now = DateTime.now(), text = stored([HangoutMessage(id: 'one', from: ann.id, name: 'Ann', text: 'x' * 1500000, at: from)]);
+      String room(int i) => '$i' * 32;
+      void write(int i, String words, Duration ago) => File('${dir.path}/${room(i)}.json')
+        ..writeAsStringSync(words)
+        ..setLastModifiedSync(now.subtract(ago));
+      for (var i = 0; i < 6; i++) {
+        write(i, text, Duration(hours: i));
+      }
+      write(6, '[]', const Duration(days: 39));
+      write(7, '[]', const Duration(days: 41));
+      File('${dir.path}/notes.json').writeAsStringSync('[]');
+      await AppHangoutStore.readAhead();
+      expect([for (var i = 0; i < 8; i++) if (history.ahead<HangoutMessage>(room(i)) != null) i], [0, 1, 2, 3, 4, 6]);
+      expect(AppHangoutStore(app).messages(room(5)).single.id, 'one');
+    });
+
+    test('a description and a pin are checked when first asked for, by the roster they were kept under', () async {
+      final hub = FakeHub(), owner = NetKeys.generate(), bob = NetKeys.generate();
+      final c = VoiceChannel.make('Book club', owner: NetCrypto.hex(owner.public), kind: SpaceKind.text);
+      HangoutRoom room(NetKeys by, HangoutStore store) => HangoutRoom(channel: c, route: FakeRoute(hub, by.id), name: 'x', signer: KeysSigner(by), store: store);
+      final owners = room(owner, MemoryHangoutStore());
+      await owners.open();
+      expect(await owners.setRole(bob.id, Role.admin), isTrue);
+
+      // As an earlier run of the app left them: Bob an admin, and his the description and the pin.
+      final store = MemoryHangoutStore()..keepRoster(c.chatRoom, owners.roster);
+      Future<Uint8List> sign(List<int> m) async => NetCrypto.sign(bob, m);
+      store
+        ..keepAbout(c.chatRoom, jsonEncode((await SpaceAbout.sign(c.chatRoom, 'Fiction on Fridays', 4, bob.id, bob.public, sign)).toJson()))
+        ..keepPin(c.chatRoom, jsonEncode((await SpacePin.sign(c.chatRoom, 'the list', 2, bob.id, bob.public, sign)).toJson()));
+      final before = NetCrypto.verifications;
+      final asked = room(ann, store), unasked = room(owner, store);
+      expect(NetCrypto.verifications - before, 0);
+      expect(asked.about, 'Fiction on Fridays');
+      expect(NetCrypto.verifications - before, 1);
+      expect([asked.about, asked.pinned], ['Fiction on Fridays', 'the list']);
+      expect(NetCrypto.verifications - before, 2);
+
+      // He is no admin any more before anything asked: they go, and are back once he is one again.
+      expect(await unasked.setRole(bob.id, Role.member), isTrue);
+      expect([unasked.about, unasked.pinned], [isNull, isNull]);
+      expect(await unasked.setRole(bob.id, Role.admin), isTrue);
+      expect([unasked.about, unasked.pinned], ['Fiction on Fridays', 'the list']);
+      await owners.close();
     });
   });
 
