@@ -7,11 +7,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/dev/test_status.dart';
 import 'package:ghost_messaging/emoji/emoji_sets.dart';
+import 'package:ghost_messaging/kit/fold.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
+import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/packet.dart';
 import 'package:ghost_messaging/ui/settings.dart';
+import 'package:ghost_messaging/ui/settings_panes.dart' show settingsSections;
 
 import 'support/direct_world.dart' show PlainCarrier;
 import 'support/fake_p2p.dart';
@@ -49,6 +52,7 @@ class _Probe {
         },
         page: (context, model) {
           pages++;
+          Directionality.of(context); // As the app's own pages read the look, the language's direction, the text's size.
           return [
             PaneSection(title: 'Kept here', children: [SettingRow(label: words)]),
           ];
@@ -76,6 +80,41 @@ Future<void> _type(WidgetTester tester, String text) async {
 
 /// The rows the search shows, by name.
 List<String> _hits(WidgetTester tester) => [for (final r in tester.widgetList<SettingsSectionRow>(find.byType(SettingsSectionRow))) r.label];
+
+/// What the search found before it kept an index: every page read ([entriesOf]), and every line's words split, for one
+/// [query].
+List<(String, String?)> _asItWas(SettingsModel model, List<SettingsSection> sections, List<(String, String)> Function(SettingsSection) entriesOf, String query, {int limit = 40}) {
+  final found = <(SettingsSection, String?)>[], settings = <(SettingsSection, String?)>[];
+  final seen = <String>{};
+  final folded = {for (final s in sections) ?s.inside};
+  final destinations = {for (final s in sections) s.id: s};
+  const shortcuts = {'background', 'emoji-effects', 'emoji', 'effects', 'plugin-quiet', 'android-alerts', 'message-marks', 'rcs'};
+  final direct = {for (final s in sections) if (shortcuts.contains(s.id)) s.label};
+  for (final s in sections) {
+    if (s.id.startsWith('inbox-') && destinations.containsKey('plugin-net${s.id.substring(6)}')) continue;
+    final alias = switch (s.id) {
+      'voice' => 'voice and video',
+      'friends-joining' => 'Friends joining'.t,
+      'about' || 'mac-about' || 'browser-about' => 'About Uplink'.t,
+      _ => '',
+    };
+    final duplicate = !s.apart && destinations[s.inside]?.label == s.label;
+    if (settingsMatch(query, '${s.label} $alias ${s.summary?.call(model) ?? ''}') && !(duplicate && settingsMatch(query, s.label))) found.add((s, null));
+    if (s.id == 'emoji-effects' || (folded.contains(s.id) && s.id != 'developer' && s.id != 'voice')) continue;
+    for (final (label, detail) in entriesOf(s)) {
+      if (label == s.label || (s.inside != null && direct.contains(label)) || !seen.add('${s.id}|$label')) continue;
+      if (settingsMatch(query, '$label $detail ${s.label}')) settings.add((s, label));
+    }
+  }
+  final ranked = List.generate(4, (_) => <(String, String?)>[]);
+  final needle = fold(query.trim());
+  for (final (section, setting) in [...found, ...settings]) {
+    final label = fold(setting ?? section.label);
+    final rank = label == needle ? 0 : label.startsWith(needle) ? 1 : settingsMatch(query, label) ? 2 : 3;
+    ranked[rank].add((section.id, setting));
+  }
+  return ranked.expand((group) => group).take(limit).toList();
+}
 
 /// How many widgets were built while [during] ran.
 Future<int> _built(Future<void> Function() during) async {
@@ -114,6 +153,7 @@ void main() {
       _perf('settings1', 'emoji fonts asked for by the first letter typed', asked.length, 'fonts');
       _perf('settings1', 'bytes of the emoji fonts asked for by the first letter typed', bytes(asked.toSet()), 'bytes');
       _perf('settings1', 'of those, beyond the set a browser has fetched as it started', bytes(asked.toSet()..remove(browserEmojiFamily)), 'bytes');
+      expect(asked, isEmpty);
 
       // The page itself asks for every set it shows a sample of, as it is opened.
       asked.clear();
@@ -141,6 +181,9 @@ void main() {
       await settle(tester);
       expect(_hits(tester), isNotEmpty);
       _perf('settings1', 'CI fetches started by the first letter typed, in developer mode', asked, 'fetches');
+      expect(asked, 0);
+      await _type(tester, 'last runs');
+      expect(_hits(tester), contains('Last runs'), reason: 'the card that asks as it is drawn is found all the same');
 
       // The page asks once, as it is opened, and not again as it is drawn again.
       TestStatusStore.instance.seed(TestStatus.none);
@@ -168,6 +211,104 @@ void main() {
       _perf('settings1', 'times each page is read to type a five-letter word', probe.pages, 'reads');
       _perf('settings1', 'times words are split for the first letter typed', splits.first, 'splits');
       _perf('settings1', 'times words are split for the fifth letter typed', splits.last, 'splits');
+      expect(probe.pages, 1);
+      expect(splits.first, lessThan(800));
+      expect(splits.skip(1), everyElement(lessThan(20)), reason: 'what is typed, and here and there a name not ranked before');
+    });
+
+    for (final language in ['en', 'tr']) {
+      testWidgets('finds what it found before, in the same order, whatever is typed ($language)', (tester) async {
+        if (language != 'en') {
+          final en = Words.parseArb(File('assets/l10n/app_en.arb').readAsStringSync()), there = Words.parseArb(File('assets/l10n/app_$language.arb').readAsStringSync());
+          Words.instance.setForTest(language, {for (final e in there.entries) ?en[e.key]: e.value});
+          addTearDown(() => Words.instance.setForTest('en', const {}));
+        }
+        final app = AppState()..setFlag('dev_mode', true);
+        late BuildContext context;
+        await drawSettings(tester, Builder(builder: (c) {
+          context = c;
+          return const SizedBox();
+        }), app: app);
+        final model = SettingsModel(app);
+        addTearDown(model.dispose);
+        final sections = [for (final s in settingsSections) if (settingsHere(s, model)) s];
+        final pages = {for (final s in sections) s.id: pageEntries(s.page(context, model))};
+        final names = {for (final s in sections) s.label, for (final page in pages.values) for (final (label, detail) in page) ...[label, detail]};
+        final queries = <String>{'', ' ', '…', '“', 'e2e & ', 'NOTIFICATIONS ', 'voice and video', 'preview notifications'};
+        for (final name in names) {
+          final words = name.split(' ').where((w) => w.length > 1).toList();
+          if (words.isEmpty) continue;
+          queries.addAll([name, words.first.substring(0, 2), words.last, if (words.length > 1) '${words.last} ${words.first.substring(0, 1)}']);
+        }
+        final some = queries.toList();
+        final step = (some.length / 100).ceil();
+        final index = settingsIndex(context, model, sections);
+        var hits = 0;
+        for (var i = 0; i < some.length; i += i < 8 ? 1 : step) {
+          for (final limit in [40, 1000]) {
+            final was = _asItWas(model, sections, (s) => pages[s.id]!, some[i], limit: limit);
+            expect([for (final h in index.search(some[i], limit: limit)) (h.section.id, h.setting)], was, reason: '"${some[i]}"');
+            hits += was.length;
+          }
+          if (i < 8) expect([for (final h in searchSettings(context, model, sections, some[i])) (h.section.id, h.setting)], _asItWas(model, sections, (s) => pages[s.id]!, some[i]));
+        }
+        expect(hits, greaterThan(500), reason: 'and most of them found something');
+      });
+    }
+
+    testWidgets('what is found follows what the pages say as they change', (tester) async {
+      final probe = _probe();
+      final app = AppState();
+      final way = ValueNotifier(TextDirection.ltr);
+      await drawSettings(
+        tester,
+        ValueListenableBuilder(valueListenable: way, child: const SettingsScreen(), builder: (context, way, child) => Directionality(textDirection: way, child: child!)),
+        app: app,
+      );
+      await _type(tester, 'board');
+      expect(_hits(tester), ['Notice board']);
+      // Something Settings is told of (a choice; what its model alone hears, a route or an answer from the phone): what is
+      // typed finds the new words.
+      probe.words = 'Message board';
+      app.set('anything', 'x');
+      await tester.pump();
+      expect(_hits(tester), ['Message board']);
+      probe.words = 'Switch board';
+      Net.instance.direct.value++;
+      await tester.pump();
+      expect(_hits(tester), ['Switch board']);
+      // Nothing said: the next time something is looked for.
+      probe.words = 'Score board';
+      await _type(tester, '');
+      expect(find.byType(SettingsList), findsOneWidget);
+      await _type(tester, 'board');
+      expect(_hits(tester), ['Score board']);
+      // The app round the page changed.
+      probe.words = 'Chess board';
+      way.value = TextDirection.rtl;
+      await tester.pump();
+      expect(_hits(tester), ['Chess board']);
+      way.value = TextDirection.ltr;
+      // The language.
+      Words.instance.setForTest('de', const {'Chess board': 'Schachbrett'});
+      addTearDown(() => Words.instance.setForTest('en', const {}));
+      await tester.pump();
+      expect(_hits(tester), isEmpty);
+      await _type(tester, 'schach');
+      expect(_hits(tester), ['Schachbrett']);
+      Words.instance.setForTest('en', const {});
+      await tester.pump();
+      expect(_hits(tester), isEmpty);
+      // A section that comes or goes with nothing said of it.
+      await _type(tester, 'chess');
+      expect(_hits(tester), ['Chess board']);
+      SettingsSources.remove(probe.source);
+      await _type(tester, 'chess b');
+      expect(_hits(tester), isEmpty);
+      SettingsSources.add(probe.source);
+      await _type(tester, 'chess bo');
+      expect(_hits(tester), ['Chess board']);
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('how long a further letter takes (noisy)', (tester) async {
@@ -181,6 +322,26 @@ void main() {
       }
       took.sort();
       _perf('settings1', 'a further letter typed, and the frame that shows what it finds (median of 60, noisy)', took[30], 'us');
+
+      // The search alone, each way in turn, so whatever else the machine is doing slows both.
+      final context = tester.element(find.byType(SettingsScreen)), model = SettingsModel(AppState());
+      addTearDown(model.dispose);
+      final sections = [for (final s in settingsSections) if (settingsHere(s, model)) s];
+      final index = settingsIndex(context, model, sections)..search('noti');
+      final before = <int>[], after = <int>[];
+      for (var i = 0; i < 60; i++) {
+        final query = i.isEven ? 'notif' : 'noti';
+        final watch = Stopwatch()..start();
+        _asItWas(model, sections, (s) => pageEntries(s.page(context, model)), query);
+        before.add(watch.elapsedMicroseconds);
+        watch.reset();
+        index.search(query);
+        after.add(watch.elapsedMicroseconds);
+      }
+      before.sort();
+      after.sort();
+      _perf('settings1', 'searching for a further letter as it was, every page read again (median of 60, noisy)', before[30], 'us');
+      _perf('settings1', 'searching for a further letter over the index kept (median of 60, noisy)', after[30], 'us');
     });
   });
 

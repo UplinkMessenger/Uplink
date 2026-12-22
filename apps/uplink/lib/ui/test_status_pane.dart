@@ -25,7 +25,7 @@ import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
 import 'common.dart';
-import 'settings.dart' show SettingsModel, settingsWaiting;
+import 'settings.dart' show SettingsModel, pageEntries, settingsWaiting;
 
 /// The section's colour, which the pages it opens keep (settings_panes.dart).
 const testStatusHue = 'green';
@@ -44,14 +44,35 @@ String testStatusSummary(SettingsModel m) {
 /// The page's cards: the last runs, then the end-to-end suite's areas and the unit tests'. Each is drawn again once the
 /// results are read.
 List<Widget> testStatusPane(BuildContext context, SettingsModel m) {
-  final store = TestStatusStore.instance
-    ..load()
-    ..checkOnce();
+  final store = TestStatusStore.instance..load();
   return [
-    PaneLive(listenable: store, cards: () => _lastRuns(store)),
+    _AsksCi(PaneLive(listenable: store, cards: () => _lastRuns(store))),
     PaneLive(listenable: store, cards: () => _suiteCard(store.status?.e2e, 'End-to-end tests')),
     PaneLive(listenable: store, cards: () => _suiteCard(store.status?.unit, 'Unit tests')),
   ];
+}
+
+/// Asks CI once as the page is first drawn, and never for a page only read through, as Settings' search reads it.
+class _AsksCi extends StatefulWidget implements PaneFindable {
+  const _AsksCi(this.child);
+  final Widget child;
+
+  @override
+  List<(String, String)> get findable => pageEntries([child]);
+
+  @override
+  State<_AsksCi> createState() => _AsksCiState();
+}
+
+class _AsksCiState extends State<_AsksCi> {
+  @override
+  void initState() {
+    super.initState();
+    TestStatusStore.instance.checkOnce();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 Widget _lastRuns(TestStatusStore store) {
