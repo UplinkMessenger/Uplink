@@ -31,13 +31,16 @@ They are in `apps/uplink/lib/ui/motion/`, beside the control effects in `lib/ui/
 | Block | Use it for |
 | --- | --- |
 | `TravelScope`, `TravelMark` | A list or row where one thing is chosen. Put the scope round the list and a mark round each item. |
-| `GlideScope`, `GlideRow` | A list whose rows change order or gain one. |
-| `SeatScope`, `Seat` | People or cards placed in both directions, who move up and change size when the plan changes. |
+| `GlideScope`, `GlideRow` | A list whose rows change order or gain one. Say `whole` for a sort, where every row goes the whole way and none is news. |
+| `SeatScope`, `Seat` | People or cards placed in both directions, who move up and change size when the plan changes. `outOf` is the place a new one opens from, such as a shared screen out of the tile of whoever shares it. |
 | `Unfold` | Something that comes and goes. Give it a child, or null, and it does both ways. |
 | `Comings` | A short column or row that gains and loses parts, such as the rows of a settings section. |
 | `Fold` | The one render object under `Unfold` and an arriving message. Use it when you already hold the clock. |
-| `Passage`, `Arrived` | A page that replaces another, going deeper or back; a page that only arrives. |
+| `Passage`, `Arrived` | A page that replaces another, going deeper or back; a page that only arrives. `toward` closes what leaves toward the side that took it, as the voice recorder does toward Send or the bin (`VoiceRoom`). |
 | `TraceBorder`, `DrawnTick`, `DrawnSeal` | Work under way round an edge, and the mark it ends in. |
+| `ShareRing`, `CountBars` | How much of a whole there is, as a ring; so many of so many, as bars. Both go on from where they stood. |
+| `IconChange` | An icon that becomes another: mute and unmute, play and pause. Between an icon and the same one struck out, the line is drawn. `from` has it arrive as one icon and turn into the next. |
+| `PictureIn` | A picture that had to be waited for. One that was there at once is simply there. |
 | `PickTick`, `PickMark` | A choice being made: the tick of a chosen colour, person or answer. |
 | `CopyAnswer`, `CopyMark` | A Copy that says it was done. Copy buttons and Copy rows have it already. |
 | `RollText`, `RollFigure`, `RailCount` | A count, an amount of money, a badge. |

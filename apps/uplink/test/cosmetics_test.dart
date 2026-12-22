@@ -19,6 +19,7 @@ import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/profile.dart';
 import 'package:ghost_messaging/ui/shop/shop_page.dart' show ShopCta, ShopPage;
 import 'package:ghost_messaging/net/net.dart';
+import 'package:ghost_messaging/ui/motion/motion.dart' show RollText;
 
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
@@ -365,7 +366,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(Me.instance.cosmetics.nameplate, 'galaxy-2-prismatic-uplink', reason: 'worn at the level it has');
       expect(find.byKey(const ValueKey('level-panel-galaxy')), findsOneWidget);
-      expect(tester.widget<Text>(find.byKey(const ValueKey('level-of-galaxy'))).data, 'Level 2 of 5');
+      expect(tester.widget<RollText>(find.byKey(const ValueKey('level-of-galaxy'))).text, 'Level 2 of 5');
       expect(find.byKey(const ValueKey('choice-galaxy-wings-moonfae')), findsNothing, reason: 'no wings to choose before level 3');
       await tester.tap(find.byKey(const ValueKey('choice-galaxy-frame-filigree')));
       await tester.pump(const Duration(milliseconds: 100));

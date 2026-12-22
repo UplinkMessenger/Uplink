@@ -10,6 +10,7 @@ import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/ui/app_lock_ui.dart' show PinSetScreen;
 import 'package:ghost_messaging/ui/hide_from_relay.dart';
 import 'package:ghost_messaging/ui/ip_mask.dart';
+import 'package:ghost_messaging/ui/motion/motion.dart' show RollText;
 import 'package:ghost_messaging/ui/security_page.dart';
 import 'package:ghost_messaging/ui/tor_chip.dart';
 import 'package:glacier/glacier.dart';
@@ -110,7 +111,7 @@ void main() {
       children: securityPage(context, net: account, open: (id, {seek}) => fail('unexpected route $id')),
     )));
     Finder toggle(String name) => find.descendant(of: find.byKey(ValueKey('security-$name')), matching: find.byType(GlacierSwitch));
-    int enabled() => int.parse(t.widget<Text>(find.byKey(const ValueKey('security-count'))).data!.split(' ').first);
+    int enabled() => int.parse(t.widget<RollText>(find.byKey(const ValueKey('security-count'))).text.split(' ').first);
     final before = enabled();
     expect(find.text('On, from another of your devices'), findsOneWidget);
     expect(account.postQuantum, isFalse);
@@ -442,11 +443,11 @@ void main() {
   testWidgets('Security\'s Tor switch goes through Tor and back, and the shield counts it', (tester) async {
     await show(tester, Builder(builder: (context) => Column(children: securityPage(context, open: (id, {seek}) {}))));
     expect(find.byKey(const ValueKey('security-count')), findsOneWidget);
-    final before = (tester.widget<Text>(find.byKey(const ValueKey('security-count')))).data;
+    final before = (tester.widget<RollText>(find.byKey(const ValueKey('security-count')))).text;
     await press(tester, find.descendant(of: find.byKey(const ValueKey('security-tor')), matching: find.byType(GlacierSwitch)));
     expect(Tunnel.instance.way, TunnelWay.tor);
     expect(find.text('Connected through Tor'), findsOneWidget, reason: 'the row says how it stands');
-    expect(tester.widget<Text>(find.byKey(const ValueKey('security-count'))).data, isNot(before), reason: 'one more on: hidden from the relay, and so masked');
+    expect(tester.widget<RollText>(find.byKey(const ValueKey('security-count'))).text, isNot(before), reason: 'one more on: hidden from the relay, and so masked');
     await press(tester, find.descendant(of: find.byKey(const ValueKey('security-tor')), matching: find.byType(GlacierSwitch)));
     expect(Tunnel.instance.on, isFalse);
     await tester.pump(const Duration(seconds: 5));
