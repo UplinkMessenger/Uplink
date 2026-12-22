@@ -571,8 +571,10 @@ class _CircleRing extends StatelessWidget {
                     duration: fast,
                     curve: ease,
                     child: RepaintBoundary(
-                      child: CircleFace.of(circle, size: ring, selected: open, ringed: false,
-                          playAnimation: state.hovered || state.pressed),
+                      child: Lands(
+                        id: Places.circle(circle.seed),
+                        child: CircleFace.of(circle, size: ring, selected: open, ringed: false, playAnimation: state.hovered || state.pressed),
+                      ),
                     ),
                   ),
                 ),

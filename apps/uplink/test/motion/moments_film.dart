@@ -5,6 +5,8 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
+import 'package:ghost_messaging/circles/circle.dart';
+import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/standalone/welcome.dart';
 import 'package:ghost_messaging/me/me.dart';
@@ -179,6 +181,35 @@ void main() {
       await f.click(find.text('Send 20 stardust').last, ms: 340);
       await f.real(120);
       await f.roll(3400);
+    });
+  }, () => data);
+
+  film('circle-joined', 'A circle carried from its invite to its place on the rail, and what it holds coming up', (f) async {
+    await f.open();
+    final circle = Circle(
+      seed: 'c7' * 32,
+      owner: data.circle.owner,
+      manifest: CircleManifest(
+        owner: data.circle.owner,
+        version: 1,
+        name: 'Harbour Studio',
+        hue: 'teal',
+        icon: 'compass',
+        spaces: [
+          for (final (i, n) in const ['Welcome', 'Announcements', 'Moodboards', 'Critique', 'Type nerds', 'Work in progress', 'Studio floor', 'Late shift'].indexed)
+            CircleSpace(seed: 'c$i' * 32, name: n, kind: i > 5 ? SpaceKind.voice : SpaceKind.text, order: i, section: i < 2 ? 'Start here' : i < 6 ? 'Work' : 'Voice'),
+        ],
+      ),
+    );
+    addTearDown(() => Circles.instance.leave(circle));
+    f.place(const Offset(820, 330));
+    await f.shoot('circle-joined', const Rect.fromLTWH(0, 0, 1180, 760), () async {
+      await f.roll(200);
+      Circles.instance.offer(circle, from: 'Maya Chen');
+      await f.roll(1100);
+      await f.click(find.byKey(const ValueKey('circle-invite-banner-join')), ms: 420);
+      await f.real(120);
+      await f.roll(2600);
     });
   }, () => data);
 }

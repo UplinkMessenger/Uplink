@@ -24,6 +24,28 @@ abstract final class Places {
   static const sending = 'sending';
   static Object money(String id) => (money: id);
 
+  /// A circle on its invite, by its seed; and where it lives once it is joined: on the rail, or at the head of its own
+  /// page where there is none.
+  static Object invite(String seed) => (invite: seed);
+  static Object circle(String seed) => (circle: seed);
+
+  /// What is on its way to a place ([sendOver]), and when each last set out for one: the frame's own time.
+  static final coming = ValueNotifier<Set<Object>>(const {});
+  static final _setOut = <Object, Duration>{};
+
+  static void expect(Object id) {
+    _setOut[id] = SchedulerBinding.instance.currentSystemFrameTimeStamp;
+    coming.value = {...coming.value, id};
+  }
+
+  static void here(Object id) => coming.value = {...coming.value}..remove(id);
+
+  /// Whether [id] is on its way or has only just come: what it brings with it comes in too ([Rises.after]).
+  static bool newly(Object id) {
+    final at = _setOut[id];
+    return at != null && SchedulerBinding.instance.currentSystemFrameTimeStamp - at < const Duration(seconds: 3);
+  }
+
   /// Where [id] stands now, measured now; null where it is on no page.
   static Rect? standing(Object id) {
     final at = _here[id]?.last;
@@ -203,7 +225,10 @@ class _RenderCarriedIn extends RenderProxyBox with Layered, Carried {
 /// **Settle**, for one part of a page that has just opened: it comes up into its place once whatever leads has set out,
 /// [wait] milliseconds in. Later parts wait longer.
 class Rises extends StatefulWidget {
-  const Rises({super.key, this.wait = 0, this.far = 14, this.ms = Pace.large, required this.child});
+  const Rises({super.key, this.after, this.wait = 0, this.far = 14, this.ms = Pace.large, required this.child});
+
+  /// Only where this has just come ([Places.newly]) as the part is first there; at any time where null.
+  final Object? after;
   final int wait, ms;
   final double far;
   final Widget child;
@@ -222,6 +247,7 @@ class _RisesState extends State<Rises> with SingleTickerProviderStateMixin {
     final time = Pace.time(context, widget.wait + widget.ms);
     if (_asked) return;
     _asked = true;
+    if (widget.after != null && !Places.newly(widget.after!)) return;
     if (time > Duration.zero) _clock = AnimationController(vsync: this, duration: time)..forward();
   }
 

@@ -376,6 +376,7 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
     if (!mounted) return;
     setState(() => _making = false);
     toast(context, friends.isEmpty ? '${c.name} made' : '${c.name} made and shared with ${friends.length - missed.length}${missed.isEmpty ? '' : '; couldn\'t reach ${missed.map((f) => f.shown).join(', ')}'}');
+    sendOver(context, from: Places.sending, to: Places.circle(c.seed), hue: c.hue, child: CircleFace.of(c, size: 76, selected: true, ringed: false));
     if (shell != null) {
       shell.close();
       shell.openCircle(c);
@@ -423,7 +424,7 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
             final friends = _buddies.roomFriends;
             return _form([
                 // The circle as it will look: its face, name and first spaces.
-                Center(child: CircleFace(key: const ValueKey('new-circle-face'), hue: _hue, icon: _icon, picture: _picture, size: 76, selected: _picture == null).controlMotion(context, ControlEffect.identity, value: (_hue, _icon))),
+                Center(child: Leaving(id: Places.sending, child: CircleFace(key: const ValueKey('new-circle-face'), hue: _hue, icon: _icon, picture: _picture, size: 76, selected: _picture == null).controlMotion(context, ControlEffect.identity, value: (_hue, _icon)))),
                 SizedBox(height: t.space(2)),
                 Text(name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xl'), weight: 'bold')),
                 SizedBox(height: t.space(2)),

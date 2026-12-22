@@ -350,7 +350,12 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.byKey(jewel), findsOneWidget);
-        await tester.pump(const Duration(milliseconds: 500));
+        // It goes out where it is.
+        await tester.pump(const Duration(milliseconds: 420));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.widget<FadeTransition>(find.ancestor(of: find.byKey(jewel), matching: find.byType(FadeTransition)).first).opacity.value, inExclusiveRange(0, 1));
+        await tester.pump(const Duration(milliseconds: 300));
         await tester.pump();
         expect(find.byKey(jewel), findsNothing);
       }
@@ -383,6 +388,63 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       await tester.pump(const Duration(milliseconds: 100));
       expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    testWidgets('what it comes down in place of is kept back until it has, and what it brings comes in with it', (tester) async {
+      final home = Places.circle('c7');
+      Widget page(bool joined) => _page(Overlay.wrap(child: Builder(builder: (c) {
+        context = c;
+        return Stack(children: [
+          if (!joined)
+            Positioned.fromRect(rect: const Rect.fromLTWH(400, 40, 52, 52), child: Leaving(id: Places.invite('c7'), child: const SizedBox()))
+          else ...[
+            Positioned.fromRect(rect: const Rect.fromLTWH(10, 300, 40, 40), child: Lands(id: home, child: const ColoredBox(key: _face, color: _black))),
+            for (var i = 0; i < 3; i++)
+              Positioned(left: 80, top: 100.0 + 30 * i, child: Rises(after: home, wait: 100 * i, child: SizedBox.square(key: ValueKey(i), dimension: 20))),
+          ],
+        ]);
+      })));
+      double seen() => tester.widget<Opacity>(find.ancestor(of: find.byKey(_face), matching: find.byType(Opacity)).first).opacity;
+      double top(int i) => tester.getTopLeft(find.byKey(ValueKey(i))).dy;
+
+      await tester.pumpWidget(page(false));
+      sendOver(context, from: Places.invite('c7'), to: home, color: gold, child: const SizedBox.square(key: jewel, dimension: 64));
+      await tester.pumpWidget(page(true));
+      await tester.pump();
+      expect(seen(), 0);
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(top(0), inExclusiveRange(100, 114));
+      expect(top(2), greaterThan(160 + 13));
+      await tester.pump(const Duration(milliseconds: 280));
+      // Across the window: the bow is upward, and stays inside it.
+      final at = tester.getCenter(find.byKey(jewel));
+      expect(at.dy, lessThan(66 + (426 - at.dx) / 396 * 254 - 20));
+      expect(at.dy, greaterThan(0));
+      await tester.pump(const Duration(milliseconds: 420));
+      await tester.pump();
+      expect(seen(), 1);
+      expect([for (var i = 0; i < 3; i++) top(i)], [100, 130, 160]);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(tester.hasRunningAnimations, isFalse);
+
+      // The page opened again a while after: all of it is simply there.
+      await tester.pumpWidget(_page(const SizedBox()));
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpWidget(page(true));
+      expect(top(2), 160);
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    testWidgets('sent to where it is already, it only lands', (tester) async {
+      await tester.pumpWidget(chat(at: button));
+      send();
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.getCenter(find.byKey(jewel)), button.center);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 2));
     });
   });
 }
