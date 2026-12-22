@@ -27,6 +27,7 @@ import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/net/packet.dart';
 import 'package:ghost_messaging/net/relay_choice.dart';
+import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/relay_pill.dart';
 import 'package:ghost_messaging/voice/channels.dart';
@@ -118,6 +119,27 @@ class _Port implements BuddiesPort {
   Stream<({String from, Envelope envelope})> get received => sealed.stream;
   @override
   Stream<({String from, Envelope envelope})> get greetings => hellos.stream;
+}
+
+/// This device's address hidden or not, as the pill reads it.
+class _Tunnel extends Fake with ChangeNotifier implements Tunnel {
+  @override
+  bool on = false;
+  @override
+  TunnelWay get way => on ? TunnelWay.hop : TunnelWay.off;
+  @override
+  String get hop => 'hop.example.com';
+  @override
+  bool get torOffered => false;
+  @override
+  bool get ready => on;
+  @override
+  String? get trouble => null;
+
+  void turned(bool hidden) {
+    on = hidden;
+    notifyListeners();
+  }
 }
 
 /// Writes to the files a paired computer keeps beside its identity, counted by their names.
@@ -278,9 +300,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   /// The title bar's relay pill, drawn as the strip draws it.
-  Future<void> pill(WidgetTester tester, OfficialRelays relays, {AppState? app, AddedRelays? added}) async {
+  Future<void> pill(WidgetTester tester, OfficialRelays relays, {AppState? app, AddedRelays? added, RelayChoices? net, _Tunnel? tunnel}) async {
     ListPhone([]).install();
-    final state = app ?? AppState();
+    final state = app ?? AppState(), choices = net ?? RelayChoices();
     await pumpScreen(
       tester,
       await loadSheet(tester),
@@ -292,7 +314,7 @@ void main() {
             // The strip above it is made again by a changed choice, and by the window's size (lib/desktop/main.dart,
             // lib/desktop/ui/desk_title_bar.dart).
             MediaQuery.sizeOf(context);
-            return RelayPill(under: () => null, relays: relays, added: added, app: state, net: RelayChoices());
+            return RelayPill(under: () => null, relays: relays, added: added, app: state, net: choices, tunnel: tunnel);
           },
         ),
       ),
@@ -909,12 +931,77 @@ void main() {
         await tester.pump();
       }
       _perf('background5', 'the relay in use asked, the pill drawn and then fifty choices changed', relays.probes.length, 'asks');
+      expect(relays.probes, hasLength(1));
       relays.probes.clear();
       for (var i = 0; i < 60; i++) {
         tester.view.physicalSize = Size(900.0 + i * 8, 700.0 + i * 4) * 2.0;
         await tester.pump();
       }
       _perf('background5', 'the relay in use asked while the window goes through sixty sizes', relays.probes.length, 'asks');
+      expect(relays.probes, isEmpty);
+      // At its own pace, as ever.
+      await tester.pump(const Duration(minutes: 2));
+      expect(relays.probes, hasLength(1));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a relay just moved to, and another way out, are asked at once', (tester) async {
+      final net = RelayChoices(), tunnel = _Tunnel(), relays = _Relays(), greeted = <String>[];
+      final added = AddedRelays(
+        read: () => jsonEncode(['wss://one.example.com/hub']),
+        write: (_) {},
+        check: (u) async {
+          greeted.add(u);
+          return const RelayCheck.answered(Duration(milliseconds: 20));
+        },
+      );
+      addTearDown(relays.dispose);
+      addTearDown(added.dispose);
+      relays.current = () => officialRelayAt(net.hubUrl);
+      await pill(tester, relays, net: net, tunnel: tunnel, added: added);
+      relays.probes.clear();
+      greeted.clear();
+      final other = officialRelays[3];
+      await net.useRelay(other.hub);
+      await tester.pump();
+      expect(relays.probes, [other.code]);
+      await tester.pump();
+      tunnel.turned(true);
+      await tester.pump();
+      expect(relays.probes, [other.code, other.code]);
+      expect(greeted, isEmpty);
+      // One added by hand, which the pill draws while it is the one in use.
+      await tester.pump();
+      await net.useRelay('wss://one.example.com/hub');
+      await tester.pump();
+      expect(greeted, ['wss://one.example.com/hub']);
+      expect(relays.probes, hasLength(2));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('what draws the relays goes on hearing them through its rebuilds, and follows another source', (tester) async {
+      final first = _Relays(), second = _Relays();
+      addTearDown(first.dispose);
+      addTearDown(second.dispose);
+      var drawn = 0;
+      Future<void> draw(OfficialRelays r) => tester.pumpWidget(RelaySources(sources: [r], builder: (_, _) {
+            drawn++;
+            return const SizedBox();
+          }));
+      for (var i = 0; i < 10; i++) {
+        await draw(first);
+      }
+      expect(first.probes, hasLength(1));
+      await tester.pump();
+      drawn = 0;
+      first.askInUse();
+      // Its answer comes after the first frame.
+      await tester.pump();
+      await tester.pump();
+      expect(drawn, 1, reason: 'the answer heard');
+      await draw(second);
+      await tester.pump(const Duration(minutes: 2));
+      expect((first.probes.length, second.probes.length), (2, 2), reason: 'the first let go of; the second asked at once, and two minutes later');
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -941,8 +1028,22 @@ void main() {
         await tester.pump(const Duration(seconds: 30));
       }
       _perf('background5', 'added relays greeted while the window is hidden for ten minutes, three added', greeted.length, 'greetings');
+      expect(greeted, isEmpty);
       goes([AppLifecycleState.inactive, AppLifecycleState.resumed]);
       await tester.pump();
+      expect(greeted, hasLength(3), reason: 'all asked as the window is seen again');
+      greeted.clear();
+      // Out of sight for less than their half minute: nothing was missed.
+      goes([AppLifecycleState.inactive, AppLifecycleState.hidden]);
+      await tester.pump(const Duration(seconds: 5));
+      goes([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+      await tester.pump();
+      expect(greeted, isEmpty);
+      // In sight they are asked as often as ever.
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(seconds: 30));
+      }
+      expect(greeted, hasLength(12));
       added.removeListener(heard);
     });
   });
