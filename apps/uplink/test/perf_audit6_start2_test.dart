@@ -426,6 +426,20 @@ void main() {
       expect(chain.asked, 1);
     });
 
+    test('a withdrawal by a review key that comes while those kept wait for the chain is taken before what is asked for after it', () async {
+      keep([await reviewer.revoke(pack.id, '0' * 64, 'An older copy')]);
+      final chain = _Chain(team), plugins = on(chain, keys: [reviewKey]), approval = await approvalOf(pack);
+      await plugins.load(AppState(), appVersion: appVersion);
+      expect(plugins.withdrawalsDue, isNotNull);
+      final heard = withdraw(plugins, pack, 'Replaced');
+      await turns();
+      final adding = plugins.installReviewed(bytes, approval);
+      chain.answers();
+      expect((await adding).code, 'revoked');
+      await heard;
+      expect(Directory('${root.path}/store').existsSync(), isFalse);
+    });
+
     test('with no answer from the chain nothing is held up for longer, and it is asked again as it always was', () async {
       final withdrawal = await reviewer.revoke(pack.id, sha, 'Replaced');
       keep([withdrawal]);

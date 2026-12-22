@@ -1403,8 +1403,9 @@ class InstalledPlugins extends ChangeNotifier {
     if (json is! Map) return 0;
     final revs = json['revoked'] is List ? (json['revoked'] as List).take(revocationsTaken).toList() : const <Object?>[];
     final rets = json['retired'] is List ? (json['retired'] as List).take(retirementsTaken).toList() : const <Object?>[];
-    // Those the start left are checked first, so that none is checked twice; the queue would wait for them here too.
-    if (withdrawalsDue case final due?) await due;
+    // Those the start left are checked first, so that none is checked twice; the queue would wait for them here too. A
+    // list with none signed by a wallet has none of those: held up here, it came after an Add asked for since.
+    if (withdrawalsDue case final due? when revs.any(_byWallet)) await due;
     final held = await _check(revs, rets);
     return _serial(() async {
       _merge(held);
