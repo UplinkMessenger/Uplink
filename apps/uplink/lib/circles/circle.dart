@@ -630,14 +630,19 @@ class CircleManifest {
   /// a paid circle should be made once builds with this are about.
   CirclePay? get pay {
     final p = payClaimed;
-    return p != null && p.here && p.signedBy(owner) ? p : null;
+    return p != null && p.here && _payOwned ? p : null;
   }
 
   /// The terms as written, whoever signed them: [pay] only where they are the owner's own and on the CirclePass this
   /// build pays through (review M-3). Terms written but not those ([payBroken]: an admin's, or the owner's from before
   /// they moved to new keys) leave the circle paid with no way to pay: only those who read it free do, until the owner
   /// sets them again.
-  CirclePay? get payClaimed => CirclePay.fromJson(extra['pay']);
+  late final CirclePay? payClaimed = CirclePay.fromJson(extra['pay']);
+
+  /// Whether [payClaimed] are the owner's own: asked of every message in a paid circle's space, and as each is drawn,
+  /// so found once. Whether they are [CirclePay.here] is asked each time: which CirclePass this build pays through can
+  /// change under a manifest.
+  late final bool _payOwned = payClaimed?.signedBy(owner) ?? false;
 
   bool get payBroken => extra['pay'] != null && pay == null;
 

@@ -257,7 +257,7 @@ class AutomodAssistant extends ChangeNotifier {
   void watch(HangoutRoom room) => room.addListener(() => _act(room));
 
   void _act(HangoutRoom room) {
-    if (room.automod.ai != AutomodAi.act || _asks == null || !room.mayReview) return;
+    if (_asks == null || room.automod.ai != AutomodAi.act || !room.mayReview) return;
     for (final h in room.reviewable) {
       if (_opinions[h.message] != null || asking(h)) continue;
       unawaited(ask(h).then((a) {

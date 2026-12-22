@@ -79,7 +79,7 @@ class CirclePay {
     final g = sig;
     if (g == null || ownerKey.isEmpty) return false;
     try {
-      return NetCrypto.verify(NetCrypto.unhex(ownerKey), signedText, NetCrypto.unhex(g));
+      return NetCrypto.verifyOnce(NetCrypto.unhex(ownerKey), signedText, NetCrypto.unhex(g));
     } catch (_) {
       return false;
     }

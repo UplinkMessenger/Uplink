@@ -1042,6 +1042,13 @@ class HangoutRoom extends ChangeNotifier {
     // Another room over the same store reads them as it is made.
     _flushJournals();
     if (!opened) return;
+    // The answers begun are said to the end while this device is still in the room.
+    _nextAnswer?.cancel();
+    _nextAnswer = null;
+    for (final a in [..._answering]) {
+      while (_mayGoOn(a) && _sayMore(a)) {}
+    }
+    _answering.clear();
     opened = false;
     _retryKept?.cancel();
     _retryKept = null;
@@ -1758,24 +1765,22 @@ class HangoutRoom extends ChangeNotifier {
   /// The most of a message's sealed words that go in one of the hub's packets (60 KB), with room for the sealing.
   static const wireMost = 52 * 1024;
 
-  /// [messages] as they go in a `hist` answer, in lots that each go in one packet.
-  static List<List<Map<String, Object>>> histLots(Iterable<HangoutMessage> messages) {
-    final lots = <List<Map<String, Object>>>[];
+  /// [messages] as they go in a `hist` answer, in lots that each go in one packet: each made as it is come to.
+  static Iterable<List<Map<String, Object>>> histLots(Iterable<HangoutMessage> messages) sync* {
     var lot = <Map<String, Object>>[];
     var bytes = 0;
     for (final x in messages) {
       final j = x.toJson()..['f'] = x.from;
       final n = utf8.encode(jsonEncode(j)).length + 1;
       if (lot.isNotEmpty && bytes + n > wireMost - 128) {
-        lots.add(lot);
+        yield lot;
         lot = [];
         bytes = 0;
       }
       lot.add(j);
       bytes += n;
     }
-    if (lot.isNotEmpty) lots.add(lot);
-    return lots;
+    if (lot.isNotEmpty) yield lot;
   }
 
   /// [m], its files' small pictures let go of, the biggest first, until it goes in one packet ([wireMost]).
@@ -2386,12 +2391,17 @@ class HangoutRoom extends ChangeNotifier {
   /// The rules in force may have changed (the space's own, or its circle's list): what is held is looked at again, and
   /// what they let through now is shown.
   void automodChanged() {
+    assert(++rulesLookedAt > 0);
     if (!_moderation.markRulesChanged(automod)) return;
     for (final h in [..._moderation.heldValues]) {
       _reheld(h.message);
     }
     notifyListeners();
   }
+
+  /// How many times any room's rules were looked at again, for a test to count (test/perf_audit6_circles2_test.dart).
+  @visibleForTesting
+  static int rulesLookedAt = 0;
 
   // Kept under keys of their own beside the description's (`hangout_<room>_am<part>`): the rules (`r`), what is held
   // (`h`) and the approvals (`a`), so a review list and what was let through outlast a restart.
@@ -2867,8 +2877,9 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Says [what] to everyone in the chat room. [keep]: the hub keeps it for whoever comes in later (a message, a
   /// deletion, the roster, the description), so a phone that was closed when it was said still has it.
-  /// [to]: one in the room, who alone is handed it where the relay can do that ([OneRoute]); never kept.
-  void _say(Map<String, Object?> what, {bool keep = false, String? to, bool signed = false, bool retry = false}) {
+  /// [to]: one in the room, who alone is handed it where the relay can do that ([OneRoute]); never kept. [words]: [what]
+  /// as it is sealed, where that is made already.
+  void _say(Map<String, Object?> what, {bool keep = false, String? to, bool signed = false, bool retry = false, List<int>? words}) {
     if (outOfBlend) return;
     if (!opened) {
       // Kept for everyone: it goes when the room is next joined ([_unsent]). Anything else is of the moment.
@@ -2876,7 +2887,7 @@ class HangoutRoom extends ChangeNotifier {
       return;
     }
     try {
-      final sealed = _seal(utf8.encode(jsonEncode(what)), inside: _inside(what));
+      final sealed = _seal(words ?? utf8.encode(jsonEncode(what)), inside: _inside(what));
       if (sealed == null) {
         if (!retry) _wait(what, keep: keep);
         return;
@@ -3045,9 +3056,8 @@ class HangoutRoom extends ChangeNotifier {
 
   /// [all] (a `votes` or `reacts` answer's: by poll or message, then by person) in as many as go in a packet each
   /// ([wireMost]), with the seals that go beside them: a poll with hundreds of voters, each vote with its seal, is more
-  /// than one packet holds.
-  static List<Map<String, Object>> _lots(Map<String, Object> all) {
-    final lots = <Map<String, Object>>[];
+  /// than one packet holds. Each is made as it is come to.
+  static Iterable<Map<String, Object>> _lots(Map<String, Object> all) sync* {
     var lot = <String, Map<String, Object?>>{};
     var bytes = 0;
     for (final e in all.entries) {
@@ -3057,7 +3067,7 @@ class HangoutRoom extends ChangeNotifier {
         // Its own size, and a seal's (140 bytes) for each it says, beside it.
         final n = utf8.encode(jsonEncode({'${p.key}': p.value})).length + 48 + 150 * (p.value is Map ? (p.value as Map).length : 1);
         if (lot.isNotEmpty && bytes + n > wireMost - 512) {
-          lots.add(lot);
+          yield lot;
           lot = {};
           bytes = 0;
         }
@@ -3065,9 +3075,15 @@ class HangoutRoom extends ChangeNotifier {
         bytes += n;
       }
     }
-    if (lot.isNotEmpty) lots.add(lot);
-    return lots;
+    if (lot.isNotEmpty) yield lot;
   }
+
+  /// Those of [seals] (a `vs` or `rs`: by poll or message, then by person) that go beside [lot]. Taken with the words
+  /// they are on: whoever says another thing before their lot goes has no new seal put beside the old word.
+  static Map<String, Object> _sealsBeside(Map<String, Object> lot, Map<String, Object> seals) => {
+        for (final e in lot.entries)
+          if (seals[e.key] case final Map of) e.key: {for (final p in of.entries) if ((e.value as Map).containsKey(p.key)) p.key: p.value},
+      };
 
   /// Asks the one here who answers for what this device lacks: everything newer than its newest message (as a build from
   /// before reads it), and, for a build that reads them, the ids it holds from its oldest on, so a message missed
@@ -3360,16 +3376,65 @@ class HangoutRoom extends ChangeNotifier {
     }
   }
 
-  /// Hands [from] what they lack of what is held here, by what they asked ('sync?').
+  /// How much of an answer is said in the turn it is asked for ([_answerSync]), in bytes: all of most answers.
+  static const _answerAtOnce = 16 * 1024;
+
+  /// The answers there is more to say of, the one that has waited longest first, and what says more of it.
+  final List<_Answer> _answering = [];
+  Timer? _nextAnswer;
+
+  /// Hands [from] what they lack of what is held here, by what they asked ('sync?'): them alone, where the relay can
+  /// ([OneRoute]). A little of it goes at once; the rest of a longer one a packet a turn. A busy space's is dozens of
+  /// packets, each to be made, sealed and sent, and until all of them were nothing was drawn or heard here.
   void _answerSync(String from, Map<String, dynamic> m) {
-    final told = _answeringWeb ? [for (final x in messages) if (!_circlesOwn({'t': 'msg', ...x.toJson()})) x] : messages;
-    if (_answeringWeb) {
+    final a = (to: from, web: _answeringWeb, packets: _answerTo(from, m, web: _answeringWeb).iterator);
+    if (!_sayMore(a, _answerAtOnce)) return;
+    _answering.add(a);
+    _nextAnswer ??= Timer(Duration.zero, _sayNext);
+  }
+
+  /// A packet more of the answer that has waited longest.
+  void _sayNext() {
+    _nextAnswer = null;
+    final a = _answering.removeAt(0);
+    if (_mayGoOn(a) && _sayMore(a)) _answering.add(a);
+    if (_answering.isNotEmpty) _nextAnswer = Timer(Duration.zero, _sayNext);
+  }
+
+  /// Whether the rest of [a] is still to be said: not once this device has fallen out of the room, nor to someone banned
+  /// or put out of the circle since they asked, nor to a page once the space is closed to websites.
+  bool _mayGoOn(_Answer a) => !_dropped && (!a.web || channel.webOpen) && !roster.banned.contains(a.to) && !(shut?.call(a.to) ?? false);
+
+  /// Says more of [a]: a packet, and more while they are under [most] bytes in all. False once there is no more.
+  bool _sayMore(_Answer a, [int most = 0]) {
+    _answeringWeb = a.web;
+    try {
+      var said = 0;
+      do {
+        if (!a.packets.moveNext()) return false;
+        final what = a.packets.current, words = utf8.encode(jsonEncode(what));
+        _say(what, to: a.to, words: words);
+        said += words.length;
+      } while (said < most);
+      return true;
+    } finally {
+      _answeringWeb = false;
+    }
+  }
+
+  /// What [from] lacks of what is held here, by what they asked ([m]), in the packets it goes in; [web]: only what a
+  /// page may read. Which messages those are is settled as they ask, and each packet made as it is come to.
+  Iterable<Map<String, Object?>> _answerTo(String from, Map<String, dynamic> m, {required bool web}) sync* {
+    final held = messages, answers = _answers(from);
+    final told = web ? [for (final x in held) if (!_circlesOwn({'t': 'msg', ...x.toJson()})) x] : held;
+    if (web) {
       _loadWebRoster();
       final r = _webRoster, e = m['e'] is int ? m['e'] as int : 0, v = m['v'] is int ? m['v'] as int : 0;
-      if (r != null && (r.epoch > e || (r.epoch == e && r.version > v))) _say({'t': 'roster', 'to': from, 'r': r.json});
+      if (r != null && (r.epoch > e || (r.epoch == e && r.version > v))) yield {'t': 'roster', 'to': from, 'r': r.json};
     }
-    if (_answers(from)) {
-      final members = channel.webOpen && !_answeringWeb ? {for (final x in told) if (fromCircle(x)) x.id} : const <String>{};
+    if (answers) {
+      final marked = channel.webOpen && !web;
+      final members = marked ? {for (final x in told) if (fromCircle(x)) x.id} : const <String>{};
       // What can be handed on: this device's own person's, as ever, and anyone else's that came signed whole. Anyone
       // else's unsigned would be passed over by
       // whoever got it (and by 0.13.61, which takes only the answerer's own).
@@ -3378,63 +3443,68 @@ class HangoutRoom extends ChangeNotifier {
       // pictures, so what was missed all in one could be too big to go at all.
       // The newest it can keep, where it lacks more.
       for (final lot in histLots(missed.length > answerMost ? missed.sublist(missed.length - answerMost) : missed)) {
-        _say({'t': 'hist', 'to': from, 'm': channel.webOpen && !_answeringWeb ? [for (final x in lot) _insideIds.contains(x['id']) ? x : {...x, 'pu': 1, if (members.contains(x['id'])) 'mb': 1}] : lot});
+        // But not what was taken away, or found to be a forgery, since they asked.
+        final still = identical(messages, held) ? lot : [for (final x in lot) if (_gone[x['id']] != x['f'] && !_refused.contains('${x['id']}|${x['f']}')) x];
+        if (still.isEmpty) continue;
+        yield {'t': 'hist', 'to': from, 'm': marked ? [for (final x in still) _insideIds.contains(x['id']) ? x : {...x, 'pu': 1, if (members.contains(x['id'])) 'mb': 1}] : still};
       }
       // Every vote in the polls it has, after them, with their seals beside them (`vs`): an older build has no case
       // for `votes` and passes over it.
-      for (final lot in _lots(_votesOf(told))) {
-        _say({'t': 'votes', 'to': from, 'v': lot, 'vs': _voteSealsOf(lot)});
+      final votes = _votesOf(told), voteSeals = _voteSealsOf(votes);
+      for (final lot in _lots(votes)) {
+        yield {'t': 'votes', 'to': from, 'v': lot, 'vs': _sealsBeside(lot, voteSeals)};
       }
       // And the reactions on what it has, the same way (`rs`): an older build has no case for `reacts`.
       final ids = {for (final x in told) x.id};
-      for (final lot in _lots(reactions.toJson(ids, (person, seal) => samePerson(person, me) || seal != null))) {
-        _say({'t': 'reacts', 'to': from, 'r': lot, 'rs': reactions.sealsJson(lot)});
+      final reacted = reactions.toJson(ids, (person, seal) => samePerson(person, me) || seal != null), reactionSeals = reactions.sealsJson(reacted);
+      for (final lot in _lots(reacted)) {
+        yield {'t': 'reacts', 'to': from, 'r': lot, 'rs': _sealsBeside(lot, reactionSeals)};
       }
       // And the signed deletions of what it says it holds, so that what was taken away while it was gone goes
       // (an older build has no case for `dels`).
       final have = m['have'];
       if (have is List && _tombs.isNotEmpty) {
         final marks = {for (final h in have) '$h'};
-        final dels = [for (final t in _tombs) if (t.seal case final seal? when marks.contains(syncMark(t.id)) && !(_answeringWeb && _insideIds.contains(t.id))) {'id': t.id, 'by': t.by, 'sl': seal}];
+        final dels = [for (final t in _tombs) if (t.seal case final seal? when marks.contains(syncMark(t.id)) && !(web && _insideIds.contains(t.id))) {'id': t.id, 'by': t.by, 'sl': seal}];
         for (var i = 0; i < dels.length; i += 200) {
-          _say({'t': 'dels', 'to': from, 'd': dels.sublist(i, math.min(i + 200, dels.length))});
+          yield {'t': 'dels', 'to': from, 'd': dels.sublist(i, math.min(i + 200, dels.length))};
         }
       }
-      if (!_answeringWeb) {
+      if (!web) {
         final revs = AgentsManager.instance.revocations;
         if (revs.isNotEmpty) {
-          _say({'t': 'agrevs', 'to': from, 'r': [for (final rev in revs.take(100)) rev.toJson()]});
+          yield {'t': 'agrevs', 'to': from, 'r': [for (final rev in revs.take(100)) rev.toJson()]};
         }
       }
     }
     // Its description, its pin and its own roster are the circle's: none of them to a page.
-    if (!_answeringWeb) _answerCard(from, m);
+    if (!web) yield* _answerCard(from, m);
     // The automod's: its rules where newer, and every approval held (each signed by its moderator, whoever passes it on),
     // for the messages the relay hands a newcomer. An older build has no case for either and passes over them.
     final am = _moderation.ownAutomod;
     final ame = m['ame'] is int ? m['ame'] as int : 0, amv = m['amv'] is int ? m['amv'] as int : 0;
-    if (am != null && (am.epoch > ame || (am.epoch == ame && am.version > amv))) _say({'t': 'automod', 'to': from, 'a': am.toJson()});
-    if (_answers(from) && _moderation.hasApprovals) {
+    if (am != null && (am.epoch > ame || (am.epoch == ame && am.version > amv))) yield {'t': 'automod', 'to': from, 'a': am.toJson()};
+    if (answers && _moderation.hasApprovals) {
       // To a page, those of what it is handed alone: an approval names its message, and holds a hash of its words.
-      final ids = _answeringWeb ? {for (final x in told) x.id} : null;
+      final ids = web ? {for (final x in told) x.id} : null;
       for (final batch in _moderation.approvalSyncBatches(onlyMessageIds: ids)) {
-        _say({'t': 'amoks', 'to': from, 'a': batch});
+        yield {'t': 'amoks', 'to': from, 'a': batch};
       }
     }
   }
 
   /// The space's roster, description and pin, where [from] has older ones.
-  void _answerCard(String from, Map<String, dynamic> m) {
+  Iterable<Map<String, Object?>> _answerCard(String from, Map<String, dynamic> m) sync* {
     // The roster comes from everyone who has a newer one, not the one answerer: it is small, and checked by its
     // signature whoever sends it.
-    if (roster.sig != null && (m['v'] is! int || roster.version > (m['v'] as int))) _say({'t': 'roster', 'to': from, 'r': roster.toJson()});
+    if (roster.sig != null && (m['v'] is! int || roster.version > (m['v'] as int))) yield {'t': 'roster', 'to': from, 'r': roster.toJson()};
     // The description the same way, after the roster that trusts its writer. An older build's sync? has no `av`
     // and gets it anyway; it has no case for `about` and passes over it (this switch has no default).
     final a = _about;
-    if (a != null && (m['av'] is! int || a.version > (m['av'] as int))) _say({'t': 'about', 'to': from, 'a': a.toJson()});
+    if (a != null && (m['av'] is! int || a.version > (m['av'] as int))) yield {'t': 'about', 'to': from, 'a': a.toJson()};
     // And the pin (GMFB-134): an older build has no case for `pin` and passes over it.
     final p = _pin;
-    if (p != null && (m['pv'] is! int || p.version > (m['pv'] as int))) _say({'t': 'pin', 'to': from, 'p': p.toJson()});
+    if (p != null && (m['pv'] is! int || p.version > (m['pv'] as int))) yield {'t': 'pin', 'to': from, 'p': p.toJson()};
   }
 
   /// Gone: a post whose receipt is still being checked is not added after.
@@ -3448,6 +3518,10 @@ class HangoutRoom extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// What someone who came in is still to be told ([HangoutRoom._answerSync]): whom, whether they are a website's page,
+/// and what is left of it.
+typedef _Answer = ({String to, bool web, Iterator<Map<String, Object?>> packets});
 
 /// Someone in a hangout's chat room, as they said they are.
 @immutable
