@@ -110,39 +110,27 @@ class _GlacierProgressBarState extends State<GlacierProgressBar> with SingleTick
         heightFactor: 1,
         child: DecoratedBox(decoration: BoxDecoration(color: color, borderRadius: radius)),
       );
-    } else if (t.reducedMotion) {
-      // `indeterminatePulse`: 0.3 at either end and 0.7 halfway, each half on the plain `ease-in-out`.
-      final ease = evalCurve('ease-in-out');
-      fill = AnimatedBuilder(
-        animation: _loop,
-        builder: (context, child) {
-          final there = _loop.value < 0.5 ? _loop.value * 2 : (1 - _loop.value) * 2;
-          final opacity = 0.3 + 0.4 * ease.transform(there);
-          return SizedBox.expand(
-            child: DecoratedBox(decoration: BoxDecoration(color: color.withValues(alpha: color.a * opacity), borderRadius: radius)),
-          );
-        },
-      );
     } else {
-      // `sweep`: the fill is 40% of the track, and its start edge runs from -40% to 100% of it.
-      final ease = t.curve('glacier-ease-in-out');
-      final rtl = Directionality.maybeOf(context) == TextDirection.rtl;
-      fill = FractionallySizedBox(
-        alignment: AlignmentDirectional.centerStart,
-        widthFactor: 0.4,
-        heightFactor: 1,
-        child: AnimatedBuilder(
-          animation: _loop,
-          builder: (context, child) {
-            final start = -0.4 + 1.4 * ease.transform(_loop.value);
-            // A fractional translation is in the fill's own widths, and the fill is 0.4 of the track.
-            return FractionalTranslation(translation: Offset((rtl ? -1 : 1) * start / 0.4, 0), child: child);
-          },
-          child: DecoratedBox(decoration: BoxDecoration(color: color, borderRadius: radius)),
+      final pulse = t.reducedMotion;
+      fill = CustomPaint(
+        painter: _UnknownFill(
+          _loop,
+          color: color,
+          radius: radius,
+          ease: pulse ? evalCurve('ease-in-out') : t.curve('glacier-ease-in-out'),
+          rtl: Directionality.maybeOf(context) == TextDirection.rtl,
+          pulse: pulse,
         ),
       );
     }
 
+    final track = Container(
+      width: double.infinity,
+      height: t.lenOf(widget.size == GlacierProgressBarSize.sm ? '0.375rem' : '0.625rem'),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: t.color('glacier-segment-track'), borderRadius: radius),
+      child: fill,
+    );
     return Semantics(
       container: true,
       role: unknown ? SemanticsRole.loadingSpinner : SemanticsRole.progressBar,
@@ -150,13 +138,41 @@ class _GlacierProgressBarState extends State<GlacierProgressBar> with SingleTick
       value: unknown ? null : _number(clamped),
       minValue: unknown ? null : '0',
       maxValue: unknown ? null : _number(widget.max),
-      child: Container(
-        width: double.infinity,
-        height: t.lenOf(widget.size == GlacierProgressBarSize.sm ? '0.375rem' : '0.625rem'),
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(color: t.color('glacier-segment-track'), borderRadius: radius),
-        child: fill,
-      ),
+      // On a layer of its own while it moves, so nothing round it is painted again with it.
+      child: unknown ? RepaintBoundary(child: track) : track,
     );
   }
+}
+
+/// The fill of a bar of unknown length, painted at every tick of [loop] with no widget built for it: under a
+/// `LayoutBuilder` each one built had all round the bar laid out again, a whole list for a bar in a message.
+class _UnknownFill extends CustomPainter {
+  _UnknownFill(this.loop, {required this.color, required this.radius, required this.ease, required this.rtl, required this.pulse}) : super(repaint: loop);
+
+  final Animation<double> loop;
+  final Color color;
+  final BorderRadius radius;
+  final Curve ease;
+
+  /// The sweep runs from the right edge; under reduced motion the fill pulses instead.
+  final bool rtl, pulse;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (pulse) {
+      // `indeterminatePulse`: 0.3 at either end and 0.7 halfway, each half on the plain `ease-in-out`.
+      final there = loop.value < 0.5 ? loop.value * 2 : (1 - loop.value) * 2;
+      final opacity = 0.3 + 0.4 * ease.transform(there);
+      canvas.drawRRect(radius.toRRect(Offset.zero & size), Paint()..color = color.withValues(alpha: color.a * opacity));
+      return;
+    }
+    // `sweep`: the fill is 40% of the track, and its start edge runs from -40% to 100% of it.
+    final width = size.width * 0.4;
+    final start = size.width * (-0.4 + 1.4 * ease.transform(loop.value));
+    canvas.drawRRect(radius.toRRect(Rect.fromLTWH(rtl ? size.width - width - start : start, 0, width, size.height)), Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_UnknownFill old) =>
+      old.loop != loop || old.color != color || old.radius != radius || old.ease != ease || old.rtl != rtl || old.pulse != pulse;
 }
