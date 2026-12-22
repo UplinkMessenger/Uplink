@@ -724,6 +724,7 @@ void main() {
       look(over: true);
       _perf('dm25', 'composers made from a chat opened to a first letter typed and taken back', made.length, 'composers');
       expect(places, hasLength(1), reason: 'it stands in the same place with and without them');
+      expect(made, hasLength(1));
       // ignore: avoid_print
       print('PLACE|${places.single}');
       await _close(t);
@@ -739,6 +740,7 @@ void main() {
       await settle(t);
       expect(t.widget<EditableText>(find.byType(EditableText)).controller.text, link);
       _perf('dm25', 'offers of the GitHub plugin over a link to it pasted under a message of theirs', find.byKey(const ValueKey('github-suggestion')).evaluate().length, 'offers');
+      expect(find.byKey(const ValueKey('github-suggestion')), findsOneWidget);
       await _close(t);
     });
 
@@ -761,6 +763,7 @@ void main() {
       await _said(t, 'Are you close?');
       expect(replies, findsOneWidget);
       _perf('dm25', 'seconds on the clock of a recording three seconds long as a message of theirs arrives', seconds(), 'seconds');
+      expect(seconds(), greaterThanOrEqualTo(3));
       await t.tap(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Discard the recording'));
       await settle(t);
       await _close(t);

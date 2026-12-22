@@ -2127,8 +2127,12 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                         count: _folded.messages.length,
                         newestFirst: _folded.messages.where((m) => !_isLine(m)),
                       );
-                if (above.isEmpty) return _composer(t);
-                return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [...above, _composer(t)]);
+                // The same column with and without them: a composer moved in and out of one as they came and went was
+                // thrown away and made again, and with it a recording's clock and the offer over a link just pasted.
+                return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  ...above,
+                  KeyedSubtree(key: const ValueKey('composer'), child: _composer(t)),
+                ]);
               },
             ),
     )));
