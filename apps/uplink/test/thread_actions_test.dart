@@ -43,6 +43,8 @@ import 'package:glacier/glacier.dart' show TokenSheet, GlacierPressable;
 
 import 'support/chat_group.dart';
 import 'support/chat_vault.dart';
+import 'package:ghost_messaging/ui/mcp_image_panel.dart';
+import 'support/mcp_images.dart';
 import 'support/list_harness.dart';
 
 const _maya = Person(address: _mayaAddress, name: 'Maya Chen');
@@ -752,6 +754,35 @@ void main() {
     expect(target.messages.map((m) => m.text), ['Before', 'Report this', 'After']);
     expect(target.messages.singleWhere((m) => m.reported).text, 'Report this');
     expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('image plugin offers carrier pictures and opens a reaction draft without sending', (t) async {
+    pictureDirectory();
+    await open(t,app: chatWithImagePlugin(),lines: [_line('Good news', mine:false,id:1)]);
+    await tap(t,_key('plus'));
+    await tap(t,find.text('Create with Art Room'));
+    expect(t.widget<McpImagePanel>(find.byType(McpImagePanel)).notice,contains('MMS'));
+    await finishImage(t,McpImageKind.image,cancel:true);
+    await t.longPress(find.text('Good news'));
+    await settle(t);
+    await tap(t,_press('More reactions'));
+    await tap(t,find.text('Create a reaction image'));
+    await finishImage(t,McpImageKind.reaction);
+    expect(phone.args('sendPictures'),isEmpty);
+    await close(t);
+  });
+
+  testWidgets('image plugin offers stickers from carrier picker', (t) async {
+    pictureDirectory();
+    await t.runAsync(stickerPacks);
+    await open(t,app:chatWithImagePlugin());
+    await tap(t, _key('stickers'));
+    await t.runAsync(stickerPacks);
+    await settle(t);
+    await tap(t, find.text('Create with Art Room'));
+    await finishImage(t,McpImageKind.sticker);
+    expect(phone.args('sendPictures'),isEmpty);
     await close(t);
   });
 

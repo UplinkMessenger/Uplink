@@ -4,6 +4,8 @@ import 'package:flutter/gestures.dart' show kSecondaryButton, PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ui/mcp_image_panel.dart';
+import 'support/mcp_images.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/mentions.dart' show Mention;
 import 'package:ghost_messaging/inbox/account_helper.dart';
@@ -16,6 +18,12 @@ import 'package:ghost_messaging/ui/inbox_ui.dart';
 
 import 'inbox_account_helper_test.dart' as bridge show FakeHelper, msg, settle;
 import 'support/list_harness.dart';
+
+class _QuoteWorkspace extends AccountHelper {
+  _QuoteWorkspace(_DeliveryHelper helper, String folder) : super(slackService, link: () async => helper, folder: folder);
+  @override
+  bool get replyIsThread => false;
+}
 
 // Let the test type the next message before the helper answers the first.
 class _DeliveryHelper extends bridge.FakeHelper {
@@ -412,6 +420,26 @@ void main() {
     await settle(t);
     expect(find.text('Change the topic'), findsOneWidget);
     expect(find.text('Leave #logistics'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('image plugin creates a reaction draft from a workspace message', (t) async {
+    final dir = pictureDirectory();
+    state = chatWithImagePlugin();
+    network = _QuoteWorkspace(helper, folder.path);
+    Inbox.instance = Inbox.of([network]);
+    addTearDown(network.dispose);
+    await connect(t);
+    await open(t);
+    await t.longPress(find.text('Meet here').first);
+    await settle(t);
+    await tap(t, find.bySemanticsLabel('More reactions').first);
+    await tap(t, find.text('Create a reaction image'));
+    await finishImage(t, McpImageKind.reaction);
+    expect(requests('send_media'), isEmpty);
+    expect(dir.listSync(), hasLength(1));
+    await tap(t, find.bySemanticsLabel(RegExp('Take off .*png')).first);
+    expect(find.bySemanticsLabel(RegExp('Take off .*png')), findsNothing);
     await close(t);
   });
 

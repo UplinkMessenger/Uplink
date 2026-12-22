@@ -35,6 +35,34 @@ class _Network extends FakeNetwork {
 }
 
 void main() {
+  testWidgets('image plugin drops the previous draft when the destination changes', (t) async {
+    ListPhone([]).install();
+    final dir = pictureDirectory();
+    final room = _Network();
+    addTearDown(room.dispose);
+    final app = chatWithImagePlugin();
+    final sheet = await loadSheet(t);
+    Future<void> show(String id) => pumpScreen(
+      t,
+      sheet,
+      Align(
+        alignment: Alignment.bottomCenter,
+        child: InboxComposer(network: room, chatId: id, title: 'Notes'),
+      ),
+      app,
+    );
+    await show('42');
+    await t.tap(find.byKey(const ValueKey('composer-plus')));
+    await settle(t);
+    await t.tap(find.text('Create with Art Room'));
+    await finishImage(t, McpImageKind.image);
+    expect(dir.listSync(), hasLength(1));
+    await show('43');
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    expect(dir.listSync(), isEmpty);
+    expect(room.uploads, isEmpty);
+  });
+
   testWidgets('a generated sticker remains a draft and cannot follow an account change', (t) async {
     ListPhone([]).install();
     final room = _Network();
@@ -58,6 +86,10 @@ void main() {
       ),
       app,
     );
+    await t.tap(find.byKey(const ValueKey('composer-stickers')));
+    await settle(t);
+    await t.tap(find.text('Create with Art Room'));
+    await finishImage(t, McpImageKind.sticker, cancel: true);
     await t.tap(find.byKey(const ValueKey('composer-plus')));
     await settle(t);
     await t.tap(find.text('Create with Art Room'));

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 import 'dart:typed_data';
 
 import 'package:ghost_messaging/mcp_images/provider.dart';
@@ -20,6 +21,26 @@ import 'package:http/testing.dart' show MockClient;
 import 'support/list_harness.dart';
 import 'support/mcp_images.dart';
 import 'support/space_call_harness.dart';
+
+class _FullDisk implements File {
+  _FullDisk(this.path);
+  @override
+  final String path;
+  bool cleanupAttempted = false;
+  @override
+  Future<File> create({bool recursive = false, bool exclusive = false}) async => this;
+  @override
+  Future<File> writeAsBytes(List<int> bytes, {FileMode mode = FileMode.write, bool flush = false}) async =>
+      throw const FileSystemException('full');
+  @override
+  Future<File> delete({bool recursive = false}) async {
+    cleanupAttempted = true;
+    throw const FileSystemException('gone');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _Session extends McpImageSession {
   _Session([McpImageProvider? service]) : super(service ?? fixtureProvider, 'test', () => true);
@@ -54,6 +75,17 @@ class _Session extends McpImageSession {
 }
 
 void main() {
+  test('image plugin cleans up a failed write even when the partial file has disappeared', () async {
+    pictureDirectory();
+    late _FullDisk disk;
+    final media = McpImageMedia(McpImageKind.image, Uint8List(5));
+    await expectLater(
+      IOOverrides.runZoned(media.save, createFile: (path) => disk = _FullDisk(path)),
+      throwsA(isA<FileSystemException>().having((e) => e.message, 'original error', 'full')),
+    );
+    expect(disk.cleanupAttempted, isTrue);
+  });
+
   testWidgets('marketplace preview shows the destination and never offers a connection', (t) async {
     ListPhone([]).install();
     final plugin = imagePack().pack;
@@ -84,6 +116,64 @@ void main() {
     expect(find.text('Create image'), findsOneWidget);
     await pumpScreen(t, sheet, entry(false), AppState());
     expect(find.text('Create image'), findsNothing);
+  });
+
+  testWidgets('a second installed service can be chosen before preparing a draft', (t) async {
+    ListPhone([]).install();
+    final dir = pictureDirectory();
+    final app = chatWithImagePlugin();
+    final second = imagePack(id: 'studio', name: 'Studio', domain: 'example.com');
+    PluginRegistry.instance = PluginRegistry([imagePack(), second]);
+    app.set(PluginRegistry.switchKey(second), 'on');
+    var attempts = 0;
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      Builder(
+        builder: (ctx) => GestureDetector(
+          onTap: () => attachMcpImage(
+            ctx,
+            attach: (path, kind) {
+              attempts++;
+              if (attempts == 2) throw StateError('draft discarded');
+              return false;
+            },
+          ),
+          child: const Center(child: Text('Choose provider')),
+        ),
+      ),
+      app,
+    );
+    for (var i = 0; i < 2; i++) {
+      await t.tap(find.text('Choose provider'));
+      await settle(t);
+      await t.tap(find.text('Studio'));
+      await settle(t);
+      expect(t.widget<McpImagePanel>(find.byType(McpImagePanel)).session.provider.title, 'Studio');
+      await finishImage(t, McpImageKind.image);
+      expect(attempts, i + 1);
+      expect(dir.listSync(), isEmpty);
+      await t.pump(const Duration(seconds: 5));
+    }
+  });
+
+  testWidgets('a narrow service panel has room for the credit note and a close control', (t) async {
+    ListPhone([]).install();
+    final session = _Session();
+    addTearDown(session.close);
+    await pumpScreen(t, await loadSheet(t), McpImagePanel(session: session), AppState(), size: const Size(244, 640));
+    expect(find.text('Uses Art Room credits'), findsOneWidget);
+    expect(t.getBottomLeft(find.text('Uses Art Room credits')).dy, lessThan(t.getTopLeft(find.text('Generate image')).dy));
+    final field = find.byType(EditableText).first;
+    final editable = t.widget<EditableText>(field);
+    expect(editable.contextMenuBuilder!(t.element(field), t.state<EditableTextState>(field)), isA<Widget>());
+    final bad = StateError('malformed image');
+    for (final key in ['mcp-image-cover', 'mcp-image-logo-artroom']) {
+      final image = find.byKey(ValueKey(key));
+      expect(t.widget<Image>(image).errorBuilder!(t.element(image), bad, null), isA<Widget>());
+    }
+    await t.tap(find.bySemanticsLabel('Close').first);
+    await settle(t);
   });
 
   for (final desktop in [true, false]) {
@@ -129,6 +219,7 @@ void main() {
       if (autoUpdateGoldenFiles) {
         final context = t.element(find.text('Launch'));
         await t.runAsync(() => precacheImage(MemoryImage(session.provider.cover!), context));
+        await t.runAsync(() => precacheImage(MemoryImage(session.provider.icon), context));
       }
       await t.tap(find.text('Launch'));
       await settle(t);
@@ -163,6 +254,11 @@ void main() {
         );
       }
       await t.enterText(find.descendant(of: prompt, matching: find.byType(EditableText)), 'an excited cat');
+      final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: t.getCenter(row.first));
+      await mouse.moveTo(t.getCenter(row.first));
+      await t.pump();
+      await mouse.removePointer();
       await t.tap(find.byKey(const ValueKey('mcp-image-reaction')));
       await settle(t);
       expect(find.text('an excited cat'), findsOneWidget);
@@ -222,6 +318,15 @@ void main() {
       }
       await settle(t);
       expect(session.signedIn, text == 'accepted');
+    }
+    await t.tap(find.text('Disconnect'));
+    await settle(t);
+    final codex = find.byKey(const ValueKey('mcp-image-codex'));
+    if (codex.evaluate().isNotEmpty) {
+      await t.ensureVisible(codex);
+      await t.tap(codex);
+      await settle(t);
+      expect(session.signedIn, isTrue);
     }
     expect(session.calls, isEmpty);
     expect(t.takeException(), isNull);

@@ -2902,7 +2902,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     if (!mounted || !_canCreate) return;
     final destination = _mediaDestination;
     final quote = reaction != null && _replying == null && _files.isEmpty && widget.thread == null &&
-        _n.canReply && _n is AccountHelper && (_n as AccountHelper).workspaceMessaging && !_n.replyIsThread;
+        _n.canReply && _n is AccountHelper && (_n as AccountHelper).workspaceMessaging && (!_n.threadsIn(widget.chatId) || !_n.replyIsThread);
     await attachMcpImage(context, initial: initial, attach: (path, kind) {
       if (!mounted || destination != _mediaDestination || !_canCreate) return false;
       if (quote && kind == McpImageKind.reaction && _files.isEmpty) _startReply(reaction);

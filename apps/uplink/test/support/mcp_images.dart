@@ -1,4 +1,13 @@
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ui/mcp_image_panel.dart';
+import 'package:http/testing.dart' show MockClient;
+// ignore: depend_on_referenced_packages
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+import 'list_harness.dart' show settle;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/mcp_images/provider.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
@@ -46,4 +55,37 @@ AppState chatWithImagePlugin() {
   final plugin = imagePack();
   PluginRegistry.instance = PluginRegistry([plugin]);
   return AppState()..set(PluginRegistry.switchKey(plugin), 'on');
+}
+
+class _Temp extends PathProviderPlatform {
+  _Temp(this.directory);
+  final Directory directory;
+  @override
+  Future<String> getTemporaryPath() async => directory.path;
+}
+
+Directory pictureDirectory() {
+  final original = PathProviderPlatform.instance;
+  final dir = Directory.systemTemp.createTempSync('plugin-image');
+  PathProviderPlatform.instance = _Temp(dir);
+  addTearDown(() {
+    PathProviderPlatform.instance = original;
+    dir.deleteSync(recursive: true);
+  });
+  return dir;
+}
+
+Future<void> finishImage(WidgetTester t, McpImageKind kind, {bool cancel = false}) async {
+  await settle(t);
+  final panel = find.byType(McpImagePanel);
+  expect(t.widget<McpImagePanel>(panel).initial, kind);
+  final nav = Navigator.of(t.element(panel));
+  await t.runAsync(() async {
+    nav.pop(cancel ? null : McpImageMedia(kind, MockClient.pngResponse().bodyBytes));
+  });
+  for (var i = 0; i < 16 && !cancel; i++) {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    await t.pump(const Duration(milliseconds: 30));
+  }
+  await settle(t);
 }

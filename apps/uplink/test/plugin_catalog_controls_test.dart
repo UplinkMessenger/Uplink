@@ -28,6 +28,8 @@ import 'package:ghost_messaging/ui/settings.dart';
 import 'package:glacier/glacier.dart' show TokenSheet;
 import 'package:uplink_plugin_kit/sdk.dart' show starterBoard;
 
+import 'package:ghost_messaging/ui/mcp_image_panel.dart';
+import 'support/mcp_images.dart';
 import 'support/list_harness.dart';
 import 'support/market_fakes.dart' show approvalOf;
 import 'support/plugin_modules.dart' show collectionModule, coreBytes;
@@ -231,6 +233,27 @@ void main() {
     expect(find.textContaining('pins'), findsOneWidget);
     await tap(t, find.text(pack.name));
     expect(t.widget<PortableToolPage>(find.byType(PortableToolPage)).pack, same(pack));
+    await close(t);
+  });
+
+  testWidgets('image plugin detail opens its own connection settings', (t) async {
+    final plugin = imagePack();
+    final original = PluginRegistry.instance;
+    addTearDown(() => PluginRegistry.instance = original);
+    PluginRegistry.instance = PluginRegistry([plugin]);
+    app.set(PluginRegistry.switchKey(plugin), 'on');
+    await open(
+      t,
+      PluginDetail(
+        plugin: plugin,
+        added: true,
+        onSwitch: (_) {},
+        here: 'desktop',
+        pack: PackPage(kind: PackKind.store, pack: plugin.pack),
+      ),
+    );
+    await tap(t, find.text('Art Room account').last);
+    expect(t.widget<McpImagePanel>(find.byType(McpImagePanel)).settings, isTrue);
     await close(t);
   });
 

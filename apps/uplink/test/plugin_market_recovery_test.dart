@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ui/mcp_image_panel.dart';
+import 'support/mcp_images.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/market/market_api.dart';
@@ -291,6 +293,18 @@ void main() {
     final version = t.widget<EditableText>(field('market-submit-version')).controller.text;
     expect(version, '1.0.1');
     expect(market.draftOf(pack.id)!.version, version);
+  });
+
+  testWidgets('image plugin account is managed from the marketplace settings', (t) async {
+    final old = PluginRegistry.instance;
+    addTearDown(() => PluginRegistry.instance = old);
+    final plugin = imagePack();
+    PluginRegistry.instance = PluginRegistry([plugin]);
+    app.set(PluginRegistry.switchKey(plugin), 'on');
+    await show(t, const MarketplaceScreen());
+    await tap(t, key('market-tools'));
+    await tap(t, find.text('Art Room account'));
+    expect(t.widget<McpImagePanel>(find.byType(McpImagePanel)).settings, isTrue);
   });
 
   testWidgets('Submission codes are copied only after the server returns a valid one', (t) async {

@@ -2203,21 +2203,21 @@ class _Message extends StatelessWidget {
       ]);
     }
 
-    return _hover(context, menu, react, _flat(context, shown, menu, reacted, react));
+    return _hover(context, menu, react, more, _flat(context, shown, menu, reacted, react));
   }
 }
 
 extension on _Message {
   /// [child] with the bar a computer's mouse brings up at its top corner (GMFB-127; lib/ui/message_hover_bar.dart): three
   /// quick reactions, Reply, Reply in thread, and … for [menu].
-  Widget _hover(BuildContext context, VoidCallback menu, ValueChanged<String> react, Widget child) {
+  Widget _hover(BuildContext context, VoidCallback menu, ValueChanged<String> react, VoidCallback more, Widget child) {
     final m = message;
     final app = room.mayReact ? AppState.of(context) : null;
     return MessageHoverBar(
       onMore: menu,
       quickNow: app == null ? null : () => ReactionUsage.quick(app, reactionChoices),
       onReact: room.mayReact ? react : null,
-      onMoreReactions: room.mayReact ? () => pickReaction(context, onPick: react, onCreate: onCreateReaction) : null,
+      onMoreReactions: room.mayReact ? more : null,
       onReply: room.mayWrite ? onReply : null,
       onEdit: room.canEdit(m) && onEdit != null ? onEdit : null,
       onThread: m.thread == null && !inThread && room.mayWriteIn(m.id) ? () => onThread != null ? onThread!() : openThread(context, room, m) : null,
