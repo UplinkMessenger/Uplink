@@ -107,13 +107,14 @@ class _NoMedia implements VoiceMedia {
   void setPeerMuted(String id, bool muted) {}
 }
 
-/// A device's circle keys, which count how often a circle was looked at for a new one.
+/// A device's circle keys, which count how often a circle was looked at for a new one, and the devices seen in them all.
 class _Looked extends CircleKeys {
   _Looked() : super(secrets: MemoryFsStore());
-  int looked = 0;
+  int looked = 0, counted = 0;
   @override
   bool renewDue(String seed, {required int devices, Duration wait = Duration.zero}) {
     looked++;
+    counted += devices;
     return super.renewDue(seed, devices: devices, wait: wait);
   }
 }
@@ -1196,14 +1197,19 @@ void main() {
         expect(sams(room.inboxes), unorderedEquals([first, named(second), named(forgedKem)]));
       });
 
-      test('a key changed the moment she is made an admin waits for the checks, and goes to everyone who may have it', () async {
+      test('a key changed the moment she is made an admin waits for no check, and goes to everyone who may have it', () async {
         final forged = await inboxOfSams();
         forged['sig'] = bent(forged['sig']);
         say(forged);
         await _until(() => sams(hers.roomOf(c)!.unchecked).length == 2);
         expect(sams(hers.roomOf(c)!.unchecked), hasLength(2));
         late Future<bool> changed;
-        await asMade(() => changed = hers.rotateKey(hers.bySeed(c.seed)!));
+        late int left;
+        await asMade(() {
+          changed = hers.rotateKey(hers.bySeed(c.seed)!);
+          left = hers.roomOf(c)!.unchecked.length;
+        });
+        expect(left, 0, reason: 'the rest checked there and then: closed or signed out of meanwhile, she would leave the old key in use, or this one behind');
         expect(await changed, isTrue);
         await _until(() => his.keys!.current(c.seed) != null);
         expect(his.keys!.current(c.seed)!.epoch, 1);
@@ -1212,31 +1218,34 @@ void main() {
         expect(boxed(asked: false), boxed(), reason: 'with the change, as he might have been away: not only once he asked');
       });
 
-      test('changes of the key asked for while they are checked are one, not each its own under the same number', () async {
-        late Future<List<bool>> changed;
-        await asMade(() => changed = Future.wait([for (var i = 0; i < 2; i++) hers.rotateKey(hers.bySeed(c.seed)!)]));
-        expect(await changed, [true, true]);
-        await _until(() => [his, mine].every((x) => x.keys!.current(c.seed) != null));
-        await _settle();
-        for (final x in [hers, his, mine]) {
-          expect(x.keys!.current(c.seed)!.epoch, 1);
-          expect(x.keys!.split(c.seed), isFalse);
-        }
-      });
-
-      test('the week\'s look the moment she is made an admin counts and seals once all are checked', () async {
+      test('the week\'s look the moment she is made an admin seals to all there and then, and a ban in that moment makes the next key, not another of the same number', () async {
         hers.keys!.noteSaid(c.seed);
         final later = DateTime.now().add(const Duration(days: 9)).millisecondsSinceEpoch;
         hers.keys!.clock = () => later;
-        late int begun;
-        await asMade(() => begun = hers.lookRenewKeys());
-        expect(begun, 0, reason: 'not before they are checked');
-        await _until(() => his.keys!.current(c.seed) != null);
-        expect(his.keys!.current(c.seed)!.epoch, 1);
-        expect(hers.keys!.newest(c.seed)!.epoch, 1, reason: 'one key');
+        late int begun, left;
+        late Future<bool> banned;
+        await asMade(() {
+          begun = hers.lookRenewKeys();
+          left = hers.roomOf(c)!.unchecked.length;
+          banned = hers.removeMember(hers.bySeed(c.seed)!, sam.id);
+        });
+        expect((begun, left), (1, 0), reason: 'begun with all of them checked, not looked at again after');
+        expect(await banned, isTrue);
+        await _until(() => mine.keys!.current(c.seed)?.epoch == 2);
+        await _settle();
+        for (final x in [hers, mine]) {
+          expect((x.keys!.newest(c.seed)!.epoch, x.keys!.split(c.seed)), (2, false));
+        }
+        // What each key was sealed to, by its number: Sam's device in the look's, in none since.
+        final sealed = {
+          for (final b in ear.heard[c.room] ?? const <Uint8List>[])
+            if (NetCrypto.open(c.key, b) case final clear?)
+              if (jsonDecode(utf8.decode(clear)) case {'t': 'rk', 'h': final Map h, 'x': final List to}) h['e']: {for (final x in to.cast<Map>()) x['i']},
+        };
+        expect(sealed, {1: {owner.id, sam.id}, 2: {owner.id}});
       });
 
-      test('the look at many circles that are all being checked looks at each once more, not once for every other', () async {
+      test('the look at many circles that are all being checked looks at each once, and counts all it heard before', () async {
         // Made on a device that says nothing, so that she is an admin of them all in one breath.
         final quiet = Circles.forTest(signer: KeysSigner(owner));
         final keys = _Looked();
@@ -1259,10 +1268,9 @@ void main() {
         }
         expect(rooms.every((r) => r.unchecked.isNotEmpty), isTrue, reason: 'still being checked');
         expect(tablet.lookRenewKeys(), 0);
-        expect(keys.looked, 0, reason: 'none before it is checked');
-        await _until(() => rooms.every((r) => r.unchecked.isEmpty) && keys.looked > 0);
+        expect((keys.looked, keys.counted), (many.length, many.length), reason: 'one device heard in each');
         await _settle();
-        expect(rooms.every((r) => sams(r.inboxes).length == 1), isTrue);
+        expect(rooms.every((r) => r.unchecked.isEmpty && sams(r.inboxes).length == 1), isTrue);
         expect(keys.looked, many.length);
       });
 

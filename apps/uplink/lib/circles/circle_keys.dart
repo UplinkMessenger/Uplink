@@ -524,13 +524,19 @@ class CircleKeys {
   /// same, boxed on P-256 alone.
   static CircleInbox? inboxOf(String seed, String from, Object? said) {
     final i = inboxHeard(from, said);
-    if (i == null || !NetCrypto.verifyOnce(i._by, inboxMessage(seed, i.device, i._key), i._sig)) return null;
+    return i == null ? null : inboxChecked(seed, i);
+  }
+
+  /// [i], heard in [seed]'s circle's room, as [inboxOf] would have answered for it: null where its signature doesn't
+  /// hold.
+  static CircleInbox? inboxChecked(String seed, SaidInbox i) {
+    if (!NetCrypto.verifyOnce(i._by, inboxMessage(seed, i.device, i._key), i._sig)) return null;
     final kem = i._kem;
     return i._checked(kem: kem != null && NetCrypto.verifyOnce(i._by, inboxPqMessage(seed, i.device, i._key, kem), i._kemSig!));
   }
 
-  /// Each of [said] in [seed]'s circle's room as [inboxOf] would have answered for it, null where its signature doesn't
-  /// hold: a circle's many at once, off the screens' isolate, as a space's seals are ([checkSeals]).
+  /// Each of [said] in [seed]'s circle's room as [inboxChecked] answers for one: a circle's many at once, off the
+  /// screens' isolate, as a space's seals are ([checkSeals]).
   static Future<List<CircleInbox?>> checkInboxes(String seed, List<SaidInbox> said) async {
     final holds = await checkSeals(<SealJob>[
       for (final i in said) ...[
@@ -812,8 +818,8 @@ class CircleInbox {
 
 /// An inbox as a device said it, its signatures not checked: what a device that can't change its circle's key keeps of
 /// those it hears, since it seals to none ([CircleRoom.unchecked]). Nothing can be sealed to one of these: a box is made for
-/// a [CircleInbox], and one is made of this only by [CircleKeys.inboxOf] and [CircleKeys.checkInboxes], once its signature
-/// holds.
+/// a [CircleInbox], and one is made of this only by [CircleKeys.inboxChecked] and [CircleKeys.checkInboxes], once its
+/// signature holds.
 class SaidInbox {
   const SaidInbox._(this.id, this.device, this._by, this._key, this._sig, this._kem, this._kemSig);
   final String id;
