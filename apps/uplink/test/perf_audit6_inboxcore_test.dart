@@ -878,6 +878,31 @@ void main() {
       expect(media().path, path);
     });
 
+    // A picture asks for its file as it is drawn, and is drawn again only for a message made anew (lib/ui/inbox_ui.dart).
+    test('files: one that could not be had is asked for again when its chat is next drawn', () async {
+      Object? refused(Map<String, Object?> r) => r['op'] == 'download' ? throw StateError('refused') : null;
+      final slack = FakeHelper()..linked = true..answer = refused, signal = sig.FakeHelper()..linked = true..answer = refused, whatsapp = wa.FakeHelper()..linked = true..answer = refused;
+      final matrix = mx.FakeHelper()..status = mx.signedIn..answer = (r) => r['op'] == 'rooms' ? [mx.dm()] : refused(r);
+      Map<String, Object?> picture(String chat, Map<String, Object?> pointer) =>
+          {'ev': 'message', 'chat': chat, 'group': false, 'id': 'p1', 'from': chat, 'mine': false, 'ts': _t0, 'text': '', 'media': [{'pointer': pointer, 'mime': 'image/png', 'name': 'p.png'}]};
+      for (final (n, chat, comes) in <(InboxNetwork, String, void Function())>[
+        (AccountHelper(messengerService, link: () async => slack, folder: '${dir.path}/messenger'), 'jo', () => slack.event(picture('jo', {'url': 'u1'}))),
+        (Signal(link: () async => signal, folder: '${dir.path}/signal'), 'aci-jo', () => signal.event(picture('aci-jo', {'key': 'k1'}))),
+        (WhatsApp(link: () async => whatsapp, folder: '${dir.path}/whatsapp'), wa.jo, () => whatsapp.event(picture(wa.jo, {'kind': 'image'}))),
+        (Matrix(link: () async => matrix, folder: '${dir.path}/matrix'), '!dm:matrix.org', () => matrix.event(mx.msg('!dm:matrix.org', r'$p', text: '', ts: _t0, media: [{'mxc': 'mxc://s/a', 'mime': 'image/png', 'name': 'p.png'}]))),
+      ]) {
+        addTearDown(n.dispose);
+        await n.start(AppState());
+        await settle();
+        comes();
+        await settle();
+        final was = n.messagesOf(chat).single;
+        expect(n.messagesOf(chat).single, same(was), reason: '${n.id}: nothing has changed');
+        expect(await n.fileOf(was.media.single.fileId), isNull);
+        expect(n.messagesOf(chat).single, isNot(same(was)), reason: n.id);
+      }
+    });
+
     test('counts: a message in, read here and there, a reply in a thread read, and a mute that runs out', () async {
       final (n, helper) = await _slack(dir, chats: 3, held: 1);
       addTearDown(n.dispose);

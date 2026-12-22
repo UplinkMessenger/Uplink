@@ -376,6 +376,8 @@ abstract class InboxNetwork extends ChangeNotifier {
   }
 
   /// The file [fileId] is on this device after all, and nobody is told: what was kept of the messages showing it goes.
+  /// Or it could not be had: a picture asks for its file as it is drawn (lib/ui/inbox_ui.dart), so with the messages made
+  /// anew it is asked for again when the chat is next drawn, not only once something in the chat changes.
   @protected
   void touchFile(int fileId) => _keptMessages.showing(fileId).forEach(touch);
 

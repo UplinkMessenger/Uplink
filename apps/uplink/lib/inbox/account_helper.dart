@@ -3082,6 +3082,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       return path;
     } catch (e) {
       _error = _words(e);
+      touchFile(fileId);
       return null;
     }
   }

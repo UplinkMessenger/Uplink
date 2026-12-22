@@ -1011,6 +1011,7 @@ class Matrix extends InboxNetwork with HelperWatch {
       return path;
     } catch (e) {
       _error = '$e';
+      touchFile(fileId);
       return null;
     }
   }
