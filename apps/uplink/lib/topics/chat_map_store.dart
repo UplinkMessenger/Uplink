@@ -5,6 +5,7 @@ library;
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../ai/qwen.dart';
 import '../ai/summary_language.dart';
@@ -13,10 +14,18 @@ import '../app_state.dart';
 abstract final class ChatMapStore {
   // Hash the exact input instead of keeping a second copy of the transcript.
   // A new prompt or summarization format can invalidate this version.
-  static String _key(String chat, String lines) => sha256.convert(utf8.encode(jsonEncode([
-    'chatMap-v3', Qwen.instance.summaryModel?.name ?? 'system', chat, lines,
-    if (Qwen.instance.usingOllama) 'ollama', if (SummaryLanguage.code.isNotEmpty) SummaryLanguage.code,
-  ]))).toString();
+  static String _key(String chat, String lines) {
+    debugHashes++;
+    return sha256.convert(utf8.encode(jsonEncode([
+      'chatMap-v3', Qwen.instance.summaryModel?.name ?? 'system', chat, lines,
+      if (Qwen.instance.usingOllama) 'ollama', if (SummaryLanguage.code.isNotEmpty) SummaryLanguage.code,
+    ]))).toString();
+  }
+
+  /// How many sections have been hashed for their key, and how many buckets read out of their string, for a test to
+  /// count.
+  @visibleForTesting
+  static int debugHashes = 0, debugDecodes = 0;
 
   // Keep at most 512 answers across 16 small preference values. Writing one
   // answer never requires sending the entire cache over the platform channel.
@@ -25,6 +34,7 @@ abstract final class ChatMapStore {
   static Map<String, String> _answers(AppState app, String key) {
     final raw = app.choice(_bucket(key), '');
     if (raw.isEmpty) return {};
+    debugDecodes++;
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) {

@@ -100,10 +100,17 @@ class SummarySync extends ChangeNotifier {
 
   // Some devices use different local thread ids, even for the same texts.
   // The kind and exact speaker-labelled input must both agree.
-  static String key(SummaryKind kind, String lines) => sha256.convert(utf8.encode(jsonEncode([
-    'recap-v1', kind.name, lines,
-    if (kind != SummaryKind.actions && SummaryLanguage.code.isNotEmpty) SummaryLanguage.code,
-  ]))).toString();
+  static String key(SummaryKind kind, String lines) {
+    debugKeys++;
+    return sha256.convert(utf8.encode(jsonEncode([
+      'recap-v1', kind.name, lines,
+      if (kind != SummaryKind.actions && SummaryLanguage.code.isNotEmpty) SummaryLanguage.code,
+    ]))).toString();
+  }
+
+  /// How many inputs have been hashed ([key]), for a test to count.
+  @visibleForTesting
+  static int debugKeys = 0;
 
   void start(AppState app) {
     if (identical(_app, app) || PlatformInfo.isWeb) return;

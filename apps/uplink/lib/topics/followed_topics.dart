@@ -29,7 +29,10 @@ import '../voice/recorder.dart' show CallRecorder, Recording;
 import '../voice/scribe.dart' show CallScribe, SaidLine, Transcript;
 import '../voice/voice.dart' show VoiceChannel;
 
-String _digest(List<Object?> values) => sha256.convert(utf8.encode(jsonEncode(values))).toString();
+String _digest(List<Object?> values) {
+  FollowedTopics.debugDigests++;
+  return sha256.convert(utf8.encode(jsonEncode(values))).toString();
+}
 
 /// The durable part of a source. No copy of its words, quoted reply, display
 /// names, recipient address, network credentials or generated summary.
@@ -269,6 +272,10 @@ class TopicSource {
 /// write into the next account, even when both have the same thread ids.
 class FollowedTopics {
   FollowedTopics(this.app) : _owner = owner;
+
+  /// How many hashes sources, owners and their revisions have been named by, for a test to count.
+  @visibleForTesting
+  static int debugDigests = 0;
   final AppState app;
   final String? _owner;
   static String? get owner {

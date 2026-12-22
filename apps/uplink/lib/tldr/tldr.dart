@@ -774,6 +774,7 @@ class TldrDay extends ChangeNotifier {
   }
 
   Iterable<TldrCard> _conversations(InboxNetwork n, InboxChat c, DateTime from, {required bool direct, required int mentions}) sync* {
+    debugChats++;
     final all = [
       for (final m in n.shownMessages(c.id))
         if (!m.event) m,
@@ -956,8 +957,14 @@ class TldrDay extends ChangeNotifier {
     return out;
   }
 
+  /// How many times a space's messages, and another network's chat's, have been gone through for a card, for a test to
+  /// count.
+  @visibleForTesting
+  static int debugSpaces = 0, debugChats = 0;
+
   /// What was said in the space [v]: its messages of the day, or its unread ones where none came in the day.
   ({List<TldrLine> lines, List<TldrEvent> events, int count, int unread, TldrLine? mention, DateTime? last}) _space(VoiceChannel v, DateTime from) {
+    debugSpaces++;
     final voice = Voice.instance;
     bool blocked(String from) => Buddies.instance.isBlocked(from);
     final all = [for (final m in voice.messagesIn(v)) if (!blocked(m.from)) m];
