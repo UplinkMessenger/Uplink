@@ -23,7 +23,27 @@ Uplink moves so a person can tell where something came from, where it went and w
 - **Paint, not layout, in long lists.** Rows take their final size on the first frame and only their paint moves.
 - **Reduce motion means none.** The system setting and Settings › Appearance both cut every movement to its last frame. Dial-Up stays still.
 
-The building blocks are in `apps/uplink/lib/ui/motion/`. They sit beside the control effects in `lib/ui/control_motion.dart`.
+## Building blocks
+
+They are in `apps/uplink/lib/ui/motion/`, beside the control effects in `lib/ui/control_motion.dart`. Use one of these before writing a new controller.
+
+| Block | Use it for |
+| --- | --- |
+| `TravelScope`, `TravelMark` | A list or row where one thing is chosen. Put the scope round the list and a mark round each item. |
+| `GlideScope`, `GlideRow` | A list whose rows change order or gain one. |
+| `Unfold` | Something that comes and goes. Give it a child, or null, and it does both ways. |
+| `Fold` | The one render object under `Unfold` and an arriving message. Use it when you already hold the clock. |
+| `Passage`, `Arrived` | A page that replaces another, going deeper or back; a page that only arrives. |
+| `TraceBorder`, `DrawnTick`, `DrawnSeal` | Work under way round an edge, and the mark it ends in. |
+| `RollText`, `RollFigure`, `RailCount` | A count, an amount of money, a badge. |
+| `MessageTicks` | Sent and delivered. |
+| `LightPass` | Pointing at a message somebody jumped to. |
+| `ThemeWash` | A change of theme, from where it was pressed. |
+
+Two things to keep in mind:
+
+- What is on its way out cannot be pressed, focused or read by a screen reader. Tests that check something is gone need to let the leaving finish first.
+- A mark or row can be taken out of the tree in the middle of a movement. Measure it while it stands, not as it goes.
 
 ## Filming a movement
 
