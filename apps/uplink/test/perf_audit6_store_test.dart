@@ -12,6 +12,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent
 import 'package:ghost_messaging/net/packet.dart' show Envelope;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chat_notice.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/overlay.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/standalone/store.dart';
@@ -386,6 +387,45 @@ void main() {
       await calls.flushed();
       expect(jsonDecode(file.readAsStringSync())['threads'], hasLength(2), reason: 'a new friend\'s chat is kept');
     });
+
+    // Written every time, a chat opened or left kept what a full disk had refused a moment before. It still does.
+    final touched = <String, Future<void> Function(SmsCalls calls, int thread)>{
+      'left with nothing typed': (calls, thread) => calls.invokeMethod<void>('setDraft', {'thread': thread, 'text': ''}),
+      'opened from her card': (calls, thread) => calls.invokeMethod<int>('threadFor', {'addresses': ['@bee']}),
+    };
+    for (final MapEntry(key: how, value: touch) in touched.entries) {
+      /// Bee's second message comes while [record] can't be written, and her chat is [touch]ed once it can.
+      Future<void> refused(SmsCalls calls, UsernameChats chats, File record, Future<void> Function() flushed) async {
+        await calls.invokeMethod<void>('netTextIn', {'address': '@bee', 'body': 'first', 'at': 9000});
+        await flushed();
+        final inTheWay = Directory('${record.path}.new')..createSync();
+        await calls.invokeMethod<void>('netTextIn', {'address': '@bee', 'body': 'second', 'at': 10000});
+        await expectLater(flushed(), throwsA(isA<FileSystemException>()));
+        final thread = chats.threadWith('@bee').id;
+        await touch(calls, thread);
+        await expectLater(flushed(), throwsA(isA<FileSystemException>()), reason: 'still refused, and said so');
+        inTheWay.deleteSync();
+        await touch(calls, thread);
+        await flushed();
+        expect(record.readAsStringSync(), contains('second'));
+        record.deleteSync();
+        await touch(calls, thread);
+        await flushed();
+        expect(record.existsSync(), isFalse, reason: 'kept, so nothing is written again');
+      }
+
+      test('a message a computer of its own could not keep is kept as the chat is $how', () async {
+        final calls = await open(StandaloneFiles(root, keychain: false));
+        await calls.invokeMethod<void>('buddiesKeep', {'json': _bees});
+        await refused(calls, calls.chats, File('${root.path}/standalone.json'), calls.flushed);
+      });
+
+      test('a message that could not be kept beside a phone\'s is kept as the chat is $how', () async {
+        final calls = OverlayCalls(_Phone(), File('${root.path}/chats.json'));
+        await calls.load();
+        await refused(calls, calls.chats, calls.file, calls.flushed);
+      });
+    }
   });
 
   group('store4: a setting changed, in a long record', () {
