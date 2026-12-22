@@ -12,6 +12,9 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/sms.dart' show Sms;
+import 'package:ghost_messaging/tldr/tldr.dart';
+import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
+
 import 'package:ghost_messaging/ui/chat_rail.dart' show ChatRail;
 import 'package:ghost_messaging/ui/common/buttons.dart' show IconTap;
 import 'package:ghost_messaging/ui/followed_topics.dart';
@@ -626,6 +629,103 @@ void main() {
     expect(topics.all.single.refs.single.provider, 'signal');
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('launcher plan changes require both original messages and open the confirmed topic', (tester) async {
+    await confirm(signal.source!.ref, telegram.source!.ref);
+    final room = VoiceChannel.make('The band');
+    Voice.instance.own = [room];
+    final store = MemoryHangoutStore()
+      ..keepMessages(room.chatRoom, [
+        HangoutMessage(id: 'space-message', from: 'ava', name: 'Ava', text: 'See you there', at: _now.millisecondsSinceEpoch),
+      ]);
+    Voice.instance.putHangout(HangoutRoom(channel: room, route: FakeRoute(FakeHub(), 'me'), name: 'Me', store: store));
+    final day = TldrDay(app: app, cacheOnly: true, clock: () => _now.add(const Duration(hours: 1)))..start();
+    try {
+      await pumpScreen(tester, await loadSheet(tester), const Center(child: Text('Open change')), app);
+      await settle(tester);
+      final actions = <String, ValueChanged<BuildContext>>{};
+      final data = await HomeWidgets.snapshot(day, {'changes'}, actions: actions);
+      final change = (data['changes'] as List).single as Map;
+      expect(change['name'], _name);
+      expect(change['before'], _before);
+      expect(change['text'], _after);
+      actions[change['tap']]!(tester.element(find.text('Open change')));
+      await settle(tester);
+      expect(find.text(_name), findsWidgets);
+      telegram.blocked = true;
+      expect((await HomeWidgets.snapshot(day, {'changes'}))['changes'], isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 4));
+    } finally {
+      day.dispose();
+      Voice.instance.own = [];
+      Voice.instance.clearHangouts();
+    }
+  });
+
+  testWidgets('launcher rewind uses a saved marker and opens playback at the matching line', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('widget-call-');
+    CallRecorder.folderForTest = dir;
+    final room = VoiceChannel.make('The band');
+    Voice.instance.own = [room];
+    final day = TldrDay(app: app, cacheOnly: true);
+    final recordings = [
+      for (final i in [0, 1, 2])
+        Recording(
+          id: 'rewind-$i',
+          path: '${dir.path}/clip$i.mp4',
+          space: room.name,
+          seed: room.seed,
+          at: _now.add(Duration(minutes: i)),
+          seconds: 120,
+          people: ['Maya'],
+          markers: i == 2
+              ? [48]
+              : i == 1
+              ? [10]
+              : [],
+        ),
+    ];
+    const line = SaidLine(who: 'Maya', start: Duration(seconds: 47), end: Duration(seconds: 50), text: 'Bring the speakers');
+    const last = SaidLine(who: 'Maya', start: Duration(seconds: 80), end: Duration(seconds: 83), text: 'Bye!');
+    final actions = <String, ValueChanged<BuildContext>>{};
+    Future<List> read() async {
+      final data = await tester.runAsync(() => HomeWidgets.snapshot(day, {'rewind'}, actions: actions));
+      return data!['rewind'] as List;
+    }
+
+    try {
+      await pumpScreen(tester, await loadSheet(tester), const Center(child: Text('Rewind')), app);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('ghost/scribe'),
+        (_) async => throw PlatformException(code: 'No decoder'),
+      );
+      expect(await read(), isEmpty);
+      for (final (i, r) in recordings.indexed) {
+        File(r.path).createSync();
+        File('${dir.path}/clip$i.transcript.json').writeAsStringSync(jsonEncode(const Transcript(lines: [line, last])));
+        CallRecorder.instance.keep(r);
+        final row = (await read()).single as Map;
+        expect(row['offset'], i == 2 ? 47 : 80);
+        expect(row['levels'], hasLength(40));
+        if (i == 2) {
+          actions[row['tap']]!(tester.element(find.text('Rewind')));
+        }
+      }
+      await settle(tester);
+      expect(tester.widget<RecordingPlaybackDrawer>(find.byType(RecordingPlaybackDrawer)).start, line.start);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 4));
+    } finally {
+      day.dispose();
+      Voice.instance.own = [];
+      for (final recording in recordings) {
+        CallRecorder.instance.delete(recording);
+      }
+      CallRecorder.folderForTest = null;
+      dir.deleteSync(recursive: true);
+    }
   });
 
   testWidgets('a followed call opens at the selected transcript line and expires when its file disappears', (tester) async {

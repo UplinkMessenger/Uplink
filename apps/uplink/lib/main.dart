@@ -602,14 +602,20 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     setState(() => _isDefault = allowed);
     // Android can restore the default SMS app while the RCS page is open.
     // A resume can be our first usable status, or race the page's own check.
-    if (!allowed) _widgets?.clear();
-    if (allowed && !_started) {
+    // Only the local Android phone owns a launcher. Detach its listeners
+    // during setup so that a placement change cannot restore old previews.
+    if (!Sms.remote && !Sms.standalone) _widgets ??= HomeWidgets(app);
+    if (!allowed) {
+      _widgets?.dispose();
+      _widgets = null;
+      return;
+    }
+    if (!_started) {
       _started = true;
       // The app's own updates: a look at most twice a day, as it opens. Never in the App Store build, nor as the app
       // is started with no screen, which is nobody opening it ([_screenCame] looks once someone does).
       if (!StoreBuild.on && !Sms.noScreen) Sms.instance.updateBackground();
       (widget.startServices ?? startPhoneServices)(app);
-      if (PlatformInfo.isAndroid) _widgets = HomeWidgets(app);
       // Android's questions need a screen to be asked on: owed until there is one.
       if (!s.contacts || !s.notifications) {
         if (Sms.noScreen) {
@@ -622,6 +628,8 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
       final req = await Sms.instance.openRequest();
       // A notification tapped while permissions were being requested takes precedence.
       if (mounted && req != null && _openVersion == 0) _open(req);
+    } else {
+      await _widgets?.refresh();
     }
   }
 

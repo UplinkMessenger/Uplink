@@ -10,6 +10,7 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/plugins/plugin_sync.dart';
 import 'package:ghost_messaging/plugins/portable_sync.dart';
 import 'package:ghost_messaging/tldr/tldr_layout.dart';
+import 'package:ghost_messaging/tldr/tldr.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/plugins_page/plugin_sync_row.dart';
 import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
@@ -158,6 +159,21 @@ void main() {
     await pumpScreen(t, sheet, const TldrDashboard(), app, size: const Size(1000, 880));
     await settle(t);
     expect(find.text('My reply'), findsOneWidget);
+    final day = TldrDay(app: app, cacheOnly: true)..start();
+    try {
+      await settle(t);
+      final actions = <String, ValueChanged<BuildContext>>{};
+      final snapshot = await HomeWidgets.snapshot(day, {'drafts'}, actions: actions);
+      final drafts = (snapshot['drafts'] as List).cast<Map>();
+      expect(drafts.map((r) => r['text']), containsAll(['Garden reply', 'Bring a tent']));
+      for (final (words, key) in [('Garden reply', 'space:${room.seed}'), ('Bring a tent', 'text:2')]) {
+        final tap = drafts.firstWhere((r) => r['text'] == words)['tap'];
+        actions[tap]!(t.element(find.byType(TldrDashboard)));
+        expect(ComposerHandoff.take(key), words);
+      }
+    } finally {
+      day.dispose();
+    }
     await choose('Bring a tent');
     expect(ComposerHandoff.take('text:2'), 'Bring a tent');
     expect(sync.draftsFor(group).single.text, 'Bring a tent');

@@ -16,10 +16,12 @@ class HomeWidgets with WidgetsBindingObserver {
   @visibleForTesting
   static Future<Map<String, Object>> snapshot(
     TldrDay day,
-    Set<String> kinds,
-  ) async {
+    Set<String> kinds, {
+    Map<String, ValueChanged<BuildContext>>? actions,
+  }) async {
     final sheet = _WidgetSheet(day, kinds);
     await sheet.collect();
+    actions?.addAll(sheet.actions);
     return sheet.data;
   }
 
@@ -49,7 +51,6 @@ class HomeWidgets with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(refresh());
     if (state == AppLifecycleState.paused && _day != null) {
       _schedule(immediate: true);
     }
@@ -700,7 +701,8 @@ class _WidgetSheet {
   }
 
   Future<List<Map<String, Object>>> _rewind() async {
-    if (owner == null || !CallRecorder.supported) return [];
+    // Playback of an existing transcript does not require recording support.
+    if (owner == null) return [];
     final kept =
         CallRecorder.instance.kept
             .where(
