@@ -1007,11 +1007,16 @@ void main() {
       perf('rail4', 'buckets of kept summaries decoded that first time', asks.first.$2, 'decodes');
       perf('rail4', 'sections hashed over the next four times', asks.skip(1).fold(0, (n, a) => n + a.$1), 'hashes');
       perf('rail4', 'buckets decoded over the next four times', asks.skip(1).fold(0, (n, a) => n + a.$2), 'decodes');
+      expect(asks.first.$1, lessThanOrEqualTo(30));
+      expect(asks.first.$2, lessThanOrEqualTo(16), reason: 'there are sixteen');
+      expect(asks.skip(1), everyElement((0, 0)));
       // One message more: the last section alone is another.
       ChatMapStore.debugHashes = ChatMapStore.debugDecodes = 0;
       ChatTopics.instance.ask('dm', const [], chunks: [...chunks.take(29), sections(30, tag: ' and one more').last], app: app);
       perf('rail4', 'sections hashed when a message comes into the last of the 30', ChatMapStore.debugHashes, 'hashes');
       perf('rail4', 'buckets decoded when a message comes into the last of the 30', ChatMapStore.debugDecodes, 'decodes');
+      expect(ChatMapStore.debugHashes, 1);
+      expect(ChatMapStore.debugDecodes, lessThanOrEqualTo(1));
       ChatTopics.instance.debugReset();
     });
 
@@ -1058,7 +1063,28 @@ void main() {
       expect(ChatMapStore.summary(app, 'dm', chunks[2].lines), 'Le bateau part à dix heures');
       app.set(SummaryLanguage.key, SummaryLanguage.original);
       expect(ChatMapStore.summary(app, 'dm', chunks[2].lines), 'Mended');
+      // So it is with another model, and back with the first.
+      addTearDown(Qwen.instance.debugReset);
+      Qwen.instance.debugReset(state: QwenState.ready, model: QwenModel.qwen25);
+      expect(ChatMapStore.summary(app, 'dm', chunks[2].lines), isNull);
+      Qwen.instance.debugReset();
+      expect(ChatMapStore.summary(app, 'dm', chunks[2].lines), 'Mended');
       topics.debugReset();
+    });
+
+    test('what a summary is sent under is what it always was', () {
+      final app = AppState();
+      SummaryLanguage.bind(app);
+      addTearDown(() => app.set(SummaryLanguage.key, SummaryLanguage.original));
+      for (final language in [SummaryLanguage.original, 'fr', 'de', 'fr', SummaryLanguage.original]) {
+        app.set(SummaryLanguage.key, language);
+        for (final kind in SummaryKind.values) {
+          for (final lines in ['Sam: Lunch at noon?', 'Sam: Lunch at one?', 'Sam: Lunch at noon?']) {
+            final input = ['recap-v1', kind.name, lines, if (kind != SummaryKind.actions && SummaryLanguage.code.isNotEmpty) SummaryLanguage.code];
+            expect(SummarySync.key(kind, lines), sha256.convert(utf8.encode(jsonEncode(input))).toString(), reason: '$language ${kind.name}');
+          }
+        }
+      }
     });
 
     testWidgets('a phone showing its computer\'s summaries of thirty sections', (tester) async {
@@ -1088,6 +1114,7 @@ void main() {
         counts.add(SummarySync.debugKeys);
       }
       perf('rail4', 'phone: sections hashed (SHA-256) each time the map\'s 30 names are looked up', counts.last, 'hashes');
+      expect(counts.last, 0);
       // Another comes for the next one: shown, though the first look for it found none.
       desk.setFlag(SummarySync.sendKey, true);
       computer.publish(SummaryKind.chatMap, chunks[4].lines, 'The van is full');
