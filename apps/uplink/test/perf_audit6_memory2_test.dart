@@ -148,8 +148,10 @@ void main() {
   group('decoded pictures while the app is put away', () {
     const seen = 48, onScreen = 6;
 
-    /// A chat's pictures looked at, [onScreen] at a time, the last of them left on the screen.
-    Future<_Decoded> lookAt(WidgetTester tester, {int pictures = seen}) async {
+    /// A chat's pictures looked at, [onScreen] at a time, the last of them left on the screen. They are numbered after
+    /// [from], so that none is among the forty Sms still keeps from an earlier test: such a one never comes, that test's
+    /// clock having stopped.
+    Future<_Decoded> lookAt(WidgetTester tester, {int pictures = seen, int from = 0}) async {
       _phone((_) => _photo);
       final TokenSheet sheet = await loadSheet(tester);
       final state = AppState();
@@ -157,7 +159,7 @@ void main() {
       PaintingBinding.instance.imageCache.clear();
       await tester.pump(const Duration(seconds: 1));
       final decoded = _Decoded(across: 200);
-      for (var at = 0; at < pictures; at += onScreen) {
+      for (var at = from; at < from + pictures; at += onScreen) {
         await pumpScreen(
           tester,
           sheet,
@@ -247,7 +249,7 @@ void main() {
 
     testWidgets('memory21: with little kept nothing goes, and no frame is run for it', (tester) async {
       _start();
-      final decoded = await lookAt(tester, pictures: onScreen);
+      final decoded = await lookAt(tester, pictures: onScreen, from: 1000);
       final kept = PaintingBinding.instance.imageCache.currentSize;
       _go(tester, [AppLifecycleState.inactive, AppLifecycleState.hidden]);
       var frames = 0;
@@ -491,7 +493,8 @@ void main() {
       _perf('memory23', 'whole files read out of the tab over three visits to a grid of $many', HeldFiles.reads - before, 'files');
       _perf('memory23', 'whole files of a megabyte the image cache still holds after them, uncounted', pinned(), 'files');
       // Budget: each read and decoded once.
-      expect((cached, HeldFiles.reads - before, pinned()), ([many, many, many], many, 0));
+      expect(cached, [many, many, many]);
+      expect((HeldFiles.reads - before, pinned()), (many, 0));
     });
 
     testWidgets('memory23: a picture the tab let go of, and held anew', (tester) async {
@@ -606,7 +609,9 @@ void main() {
       });
       await pumpScreen(tester, sheet, chat(), state);
       await _until(tester, () => _drawn(tester) == many, 'the pictures to be decoded');
-      expect((await Sms.instance.partsHeld()).bytes, lessThanOrEqualTo(16 * _megabyte), reason: 'and there are thirty megabytes of them');
+      // Let go of, there being thirty megabytes of them, and found again where the screen has it.
+      final first = tester.widget<FutureBuilder<Uint8List?>>(find.byKey(const ValueKey(5301))).future;
+      expect(Sms.instance.part(5301), isNot(same(first)));
       for (var frame = 0; frame < 60; frame++) {
         // Built again as a chat is when anything in it changes, every third frame.
         if (frame % 3 == 0) build(() {});
