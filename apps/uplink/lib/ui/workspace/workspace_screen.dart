@@ -221,6 +221,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       for (final list in const ['archived', 'deleted', 'blocked']) n.localList(list),
       ws,
       ws?.mutedNow,
+      ..._mutedChats(),
       PluginRegistry.instance.version,
       if (n is AccountHelper && ws != null) n.sources.forOwner(n.id, ws.me, ws.id).isNotEmpty,
       if (voice != null && ws != null) ...[
@@ -230,6 +231,25 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       ],
     ];
   }
+
+  /// The chats muted as of the network's last word, for a mute for a while runs out by itself and shows with the next
+  /// one, as it does in [_listNow]. Those left out of the chats shown are among them: a channel the service lists is a
+  /// row though it is archived in Uplink.
+  List<String> _mutedChats() {
+    final n = _n, at = (n, n.stamp);
+    if (_mutedAt == at) return _muted;
+    _mutedAt = at;
+    return _muted = [
+      for (final c in n.shownChats)
+        if (c.muted) c.id,
+      for (final left in [n.heldIds, for (final list in const ['archived', 'deleted', 'blocked']) n.localList(list)])
+        for (final id in left)
+          if (n.chatById(id)?.muted ?? false) id,
+    ];
+  }
+
+  List<String> _muted = const [];
+  (InboxNetwork, int)? _mutedAt;
 
   @override
   Widget build(BuildContext context) {

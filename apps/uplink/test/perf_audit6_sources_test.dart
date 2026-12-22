@@ -1224,6 +1224,21 @@ void main() {
         expect(muted, findsNothing);
       }
 
+      // A channel muted for a while, then one archived in Uplink, which Discord lists all the same: the next word of the
+      // network shows that the mute has run out, someone typing in another channel as well.
+      n.setLocal('archived', id(4), true);
+      for (final i in [3, 4]) {
+        link.event(said(i, {'muted': true, 'muted_until': DateTime.now().add(const Duration(milliseconds: 1500)).millisecondsSinceEpoch}));
+        await heard(tester);
+        expect(row(i).muted, isTrue);
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1600)));
+        other.notifyListeners();
+        await tester.pump(const Duration(milliseconds: 16));
+        link.event({'ev': 'typing', 'chat': id(i + 5), 'from': '42'});
+        await heard(tester);
+        expect(row(i).muted, isFalse, reason: 'channel $i');
+      }
+
       // Another account's network on the same page: what it says from now on is heard.
       final (second, said2) = (await tester.runAsync(() => guild('two')))!;
       Inbox.instance = Inbox.of([n, other, second]);
