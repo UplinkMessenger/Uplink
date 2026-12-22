@@ -11,12 +11,14 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const app = path.join(root, 'apps/uplink')
 const out = path.join(root, 'build/motion')
-const raw = path.join(out, 'raw')
+const only = process.argv.includes('--encode-only')
+// Its own folder for each run, so two can film at once.
+const raw = path.join(out, only ? 'raw' : `raw-${process.pid}`)
 const names = process.argv.slice(2).filter((a) => !a.startsWith('--'))
 
 mkdirSync(raw, { recursive: true })
-for (const f of readdirSync(raw)) rmSync(path.join(raw, f))
-if (!process.argv.includes('--encode-only')) {
+let failed = 0
+if (!only) {
   const files = readdirSync(path.join(app, 'test/motion')).filter((f) => f.endsWith('_film.dart'))
     // A film is asked for by the name it is declared with, so only the files that declare one are compiled.
     .filter((f) => !names.length || names.some((n) => readFileSync(path.join(app, 'test/motion', f), 'utf8').includes(`'${n}'`)))
@@ -24,7 +26,10 @@ if (!process.argv.includes('--encode-only')) {
   const run = spawnSync('flutter', ['test', '--no-pub', ...files.map((f) => `test/motion/${f}`)], {
     cwd: app, stdio: 'inherit', env: { ...process.env, MOTION_FILM: raw, MOTION_ONLY: names.join(',') },
   })
-  if (run.status) process.exit(run.status)
+  // The sample accounts write a folder each beside the app.
+  for (const d of ['studio-slack', 'studio-discord']) rmSync(path.join(app, d), { recursive: true, force: true })
+  // One that broke does not cost the others their film.
+  failed = run.status ?? 1
 }
 
 const slow = 4
@@ -46,5 +51,12 @@ for (const f of readdirSync(raw).filter((f) => f.endsWith('.json'))) {
   execFileSync('ffmpeg', ['-y', '-v', 'error', ...input, '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264', '-crf', '19',
     '-preset', 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4])
   rmSync(reel)
+  // Six moments side by side, to check a film without playing it.
+  if (process.argv.includes('--strip')) {
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', mp4, '-vf', `select='not(mod(n,${Math.max(1, Math.floor(frames / 12))}))',scale=360:-2,tile=6x2:padding=6`,
+      '-fps_mode', 'vfr', '-frames:v', '1', path.join(out, `${name}.png`)])
+  }
   console.log(`${name}: ${frames} frames, gif ${(statSync(gif).size / 1024).toFixed(0)} KB, mp4 ${(statSync(mp4).size / 1024).toFixed(0)} KB`)
 }
+if (!only) rmSync(raw, { recursive: true, force: true })
+process.exit(failed)

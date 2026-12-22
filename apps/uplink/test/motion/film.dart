@@ -9,7 +9,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -133,6 +132,12 @@ class Film {
       await settle(tester);
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
     }
+    // On a busy computer a face can take a while to decode, and a film of grey rounds is no use.
+    for (var i = 0, still = 0; i < 40 && still < 2; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+      await tester.pump(const Duration(milliseconds: 50));
+      still = PaintingBinding.instance.imageCache.pendingImageCount == 0 ? still + 1 : 0;
+    }
     await tester.pump(const Duration(milliseconds: 400));
   }
 
@@ -194,8 +199,11 @@ class Film {
   /// Moves the pointer to [to] over [ms], as a hand does: quick away, slow in.
   Future<void> moveTo(Offset to, {int ms = 420}) async {
     final from = _pointer.value ?? to + const Offset(60, 90);
-    final mouse = _mouse ??= await tester.createGesture(kind: PointerDeviceKind.mouse);
-    if (_pointer.value == null) await mouse.addPointer(location: from);
+    if (_mouse == null) {
+      _mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await _mouse!.addPointer(location: from);
+    }
+    final mouse = _mouse!;
     final steps = ms ~/ step.inMilliseconds;
     for (var i = 1; i <= steps; i++) {
       final at = Offset.lerp(from, to, Curves.easeInOutCubic.transform(i / steps))!;
@@ -218,6 +226,9 @@ class Film {
     await moveTo(tester.getCenter(what.first), ms: ms);
     await press();
   }
+
+  /// Puts the pointer somewhere before the camera rolls.
+  void place(Offset at) => _pointer.value = at;
 
   /// Takes the pointer off the stage without a frame of it leaving.
   void hideHand() => _pointer.value = null;
