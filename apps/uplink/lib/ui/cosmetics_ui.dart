@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 
 import '../kit/picture_decode.dart';
+import '../app_seen.dart';
 import '../me/cosmetics.dart';
 import 'crystal_valley.dart';
 import 'ion_name.dart';
@@ -63,7 +64,7 @@ class DressedFace extends StatelessWidget {
           // Art that plays is on a layer of its own, as the coded decorations are: its frames (24 a second) repaint it
           // alone, not the message or card it is on. So while it is held still, too, or it would be taken out and put
           // back as its motion stops and starts. Art that only stands still needs none.
-          if (file != null && art.artOf(d, moving: true) == d.animated) around = RepaintBoundary(child: around);
+          if (file != null && art.artOf(d, moving: true) == d.animated) around = RepaintBoundary(child: MovesInFront(child: around));
         }
         return SizedBox.square(
           dimension: size,
@@ -264,6 +265,9 @@ class NameEffectText extends StatefulWidget {
 class _NameEffectTextState extends State<NameEffectText> with SingleTickerProviderStateMixin {
   /// Made the first time an effect has to move: a plain name, and an effect that stands still, have none.
   AnimationController? _move;
+
+  /// Whether the effect drawn now moves, and motion is welcome.
+  bool _moves = false;
   final _texture = _CosmeticImage();
 
   Cosmetic? get _piece => CosmeticCatalog.find(CosmeticKind.name, widget.id);
@@ -288,10 +292,24 @@ class _NameEffectTextState extends State<NameEffectText> with SingleTickerProvid
     // The art first: another piece lets the old picture go, and what moves is decided on what is drawn now.
     _texture.use(p != null && p.style == NameStyle.texture ? p.asset : null, _arrived);
     final moves = p != null && (p.style == NameStyle.shimmer || p.style == NameStyle.rainbow || (p.style == NameStyle.texture && _texture.image != null));
-    if (moves && !MediaQuery.disableAnimationsOf(context)) {
-      (_move ??= AnimationController(vsync: this, duration: const Duration(seconds: 4))).repeat();
-    } else {
-      _move?.stop();
+    _moves = moves && !MediaQuery.disableAnimationsOf(context);
+    if (_moves && _move == null) {
+      _move = AnimationController(vsync: this, duration: const Duration(seconds: 4));
+      AppSeen.follow();
+      AppSeen.front.addListener(_run);
+    }
+    _run();
+  }
+
+  /// Runs while the app is in front, as the pieces on [IonClock] do: behind another window the name holds the picture
+  /// it had, and goes on from it.
+  void _run() {
+    final move = _move;
+    if (move == null) return;
+    if (!_moves || !AppSeen.front.value) {
+      move.stop();
+    } else if (!move.isAnimating) {
+      move.repeat();
     }
   }
 
@@ -305,6 +323,7 @@ class _NameEffectTextState extends State<NameEffectText> with SingleTickerProvid
   @override
   void dispose() {
     _texture.clear();
+    AppSeen.front.removeListener(_run);
     _move?.dispose();
     super.dispose();
   }
@@ -360,7 +379,7 @@ class _NameEffectTextState extends State<NameEffectText> with SingleTickerProvid
         );
     final letters = Text(widget.text, maxLines: widget.maxLines, overflow: TextOverflow.ellipsis, style: widget.style.copyWith(color: const Color(0xFFFFFFFF)));
     // Standing still (a gradient, a texture with no art, reduced motion): the one picture, built again by nothing.
-    if (move == null || !move.isAnimating) return masked(letters, key: ValueKey('name-${p.id}'));
+    if (move == null || !_moves) return masked(letters, key: ValueKey('name-${p.id}'));
     // Moving, on a layer of its own (as the Ion and shader names are): each frame repaints the name alone, not the
     // message or card it is on.
     return RepaintBoundary(
