@@ -684,7 +684,9 @@ class Circles extends ChangeNotifier {
         // The word it has by then: it may be changed or taken away while another is being claimed.
         await _oneWord(() async {
           final c = bySeed(had.seed), word = c?.inviteWord;
-          if (c != null && word != null && can(c, CirclePerm.circle)) await w.claim(word, c.link);
+          if (c == null || word == null || !can(c, CirclePerm.circle)) return;
+          // And its word still once the key is made: taken away on another device, or the circle left, meanwhile.
+          await w.claim(word, c.link, still: () => bySeed(c.seed)?.inviteWord == word);
         });
       } catch (_) {}
     }
