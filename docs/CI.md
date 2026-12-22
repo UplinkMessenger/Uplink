@@ -175,7 +175,7 @@ the previous executable and stops the rollout. Healthy unchanged nodes stay conn
 For provisioning or changing the primary's configuration, use `node tool/release/deploy-relay.mjs --gzip` and its existing
 `--env` option. A restart disconnects active clients.
 
-Run `node --test tool/ci/release*.test.mjs tool/ci/site_delta.test.mjs` to exercise the local release checks.
+Run `node --test tool/ci/release*.test.mjs tool/ci/site_delta.test.mjs tool/ci/web_early.test.mjs` to exercise the local release checks.
 
 ## Validating workflow changes locally
 
