@@ -1214,6 +1214,8 @@ class _HangoutChatState extends State<HangoutChat> {
     ]..sort((a, b) => a.at.compareTo(b.at));
     final list = entries.reversed.toList();
     final going = room.outgoing.reversed.where((o) => o.thread == null).toList();
+    // Where each message is now: its line keeps its place in the tree, and what it holds, as others come in under it.
+    late final places = {for (final (i, x) in list.indexed) if (x.m case final m?) m.id: going.length + i};
     // Who is blocked, asked of the friends once for all the map's marks and not for each message.
     final blocked = entries.any((e) => e.m != null && e.m!.from != room.me) ? ChatMapData.blockedIds() : null;
     bool sameDay(int a, int b) {
@@ -1237,6 +1239,7 @@ class _HangoutChatState extends State<HangoutChat> {
             else RailMark(at: entry.at, who: '', mine: false, quiet: true),
         ],
         itemCount: going.length + list.length + 1,
+        findChildIndexCallback: (key) => key is ValueKey<String> && key.value.startsWith('row-') ? places[key.value.substring(4)] : null,
         itemBuilder: (context, at) {
           // The well's own colours (a look may write its chat on another ground than its pages': `.parchment`).
           final c = DialupColors.of(context.tokens);
@@ -1313,8 +1316,8 @@ class _HangoutChatState extends State<HangoutChat> {
               )),
             );
           }
-          if (!newDay) return line;
-          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [HostLine.day(DateTime.fromMillisecondsSinceEpoch(x.at)), line]);
+          final row = !newDay ? line : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [HostLine.day(DateTime.fromMillisecondsSinceEpoch(x.at)), line]);
+          return m == null ? row : KeyedSubtree(key: ValueKey('row-${m.id}'), child: row);
         },
       ),
     ));

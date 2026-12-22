@@ -292,6 +292,7 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
         final unnamed = chat == null || chat.group ? null : chat.title;
         final inset = MediaQuery.viewInsetsOf(context).bottom;
         Widget line(InboxMessage m, {required bool first}) => ColoredBox(
+          key: ValueKey(('thread-row', m.rowId)),
           color: widget.target == m.id ? t.color('app-accent').withValues(alpha: .12) : const Color(0x00000000),
           child: MessageMenuScope(
             open: () => _menu(m),

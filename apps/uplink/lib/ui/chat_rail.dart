@@ -122,6 +122,7 @@ class ChatRail extends StatefulWidget {
     required int itemCount, required IndexedWidgetBuilder itemBuilder,
     int lead = 0, bool turns = false, EdgeInsets padding = const EdgeInsets.symmetric(vertical: 4),
     ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior,
+    ChildIndexGetter? findChildIndexCallback,
   }) => ChatRail(
     controller: controller, chat: chat, marks: marks, lead: lead, turns: turns,
     child: ChatListView.builder(
@@ -130,6 +131,7 @@ class ChatRail extends StatefulWidget {
       padding: marks.length < fewest ? padding : padding.copyWith(right: gutter),
       itemCount: itemCount,
       idOf: (i) => i >= lead && i - lead < marks.length ? marks[i - lead].identity : null,
+      findChildIndexCallback: findChildIndexCallback,
       itemBuilder: itemBuilder,
     ),
   );
