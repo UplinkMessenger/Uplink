@@ -808,15 +808,33 @@ void main() {
       final (c, _) = club([[_said('1', 'ann1', 'Ann', 1), _said('2', 'ann1', 'Anna', 2)]]);
       final name = named(c, 'ann1');
       _perf('circles34', 'a member away who wrote as Ann and then as Anna is listed as Ann', name == 'Ann' ? 1 : 0, 'wrong name');
-      expect(name, anyOf('Ann', 'Anna'));
+      expect(name, 'Anna');
+    });
+
+    test('the newest of every space\'s, whichever space is gone through first', () async {
+      for (final (first, second, newest) in [
+        ([_said('1', 'ann1', 'Ann', 1), _said('2', 'ann1', 'Annie', 5)], [_said('3', 'ann1', 'Anna', 9)], 'Anna'),
+        ([_said('1', 'ann1', 'Anna', 9)], [_said('2', 'ann1', 'Ann', 1), _said('3', 'ann1', 'Annie', 5)], 'Anna'),
+        ([_said('1', 'ann1', 'Anna', 9), _said('2', 'ann1', '', 10)], [_said('3', 'ann1', 'Ann', 1)], 'Anna'),
+      ]) {
+        final (c, _) = club([first, second]);
+        expect(named(c, 'ann1'), newest);
+        Voice.instance.clearHangouts();
+        await Circles.instance.clear();
+      }
     });
 
     test('an assistant\'s answers name nobody but the assistant', () {
       final (c, _) = club([
-        [_said('1', 'ann1', 'Anna', 1), _said('2', 'ann1', 'Claude', 2, note: answer), _said('3', 'claude-id', 'Claude', 3, note: answer)],
+        // Ann hosts the assistant on her own identity: its answers go under its name with her id.
+        [_said('1', 'ann1', 'Ann', 1), _said('2', 'ann1', 'Anna', 2), _said('3', 'ann1', 'Claude', 3, note: answer), _said('4', 'claude-id', 'Claude', 4, note: answer)],
+        [_said('5', 'ann1', 'Claude', 5, note: answer), _said('6', 'ben1', 'Claude', 6, note: answer), _said('7', 'ben1', 'Ben', 7), _said('8', 'cy1', 'Claude', 8, note: answer)],
+        [_said('9', 'cy1', 'Cy', 1)],
       ]);
       expect(named(c, 'ann1'), 'Anna');
-      expect(named(c, 'claude-id'), 'Claude');
+      expect(named(c, 'claude-id'), 'Claude', reason: 'one with an identity of its own wrote nothing else');
+      expect(named(c, 'ben1'), 'Ben', reason: 'his own words, after an answer');
+      expect(named(c, 'cy1'), 'Cy', reason: 'his own words, in another space, from before the answer');
     });
 
     test('someone here goes by the name they say, whatever they wrote', () {
@@ -1186,6 +1204,7 @@ void main() {
       room.present.clear();
       circlePeople(c);
       _perf('circles34', 'times the record of everyone seen in every circle was written as a member who had changed their name came and went once', kept.calls('circles_seen'), 'writes');
+      expect(kept.calls('circles_seen'), 0);
     });
 
     /// A circle entered by its link on the app's own [Circles], with two versions of its list and some joins just heard.

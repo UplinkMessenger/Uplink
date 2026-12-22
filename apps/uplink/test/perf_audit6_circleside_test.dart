@@ -1143,7 +1143,8 @@ List<SpaceThreadEntry> _everyThread(List<HangoutMessage> messages) {
 }
 
 /// circlePeople as it went through every message held of a circle each time (until performance audit 6): the roster it
-/// must still give. Copied as it was.
+/// must still give. Copied as it was, but for whoever is away and changed their name: they went by the oldest name they
+/// wrote under, and go by the newest (circles34).
 List<CirclePerson> _everyMessage(Circle c, {bool includeVoice = false}) {
   final voice = Voice.instance;
   final me = Circles.instance.signer?.id ?? voice.me;
@@ -1152,6 +1153,8 @@ List<CirclePerson> _everyMessage(Circle c, {bool includeVoice = false}) {
   final ids = <String>{if (ownerNow.isNotEmpty) ownerNow, for (final id in m.adminGrants.keys) if (m.granted(id)) id};
   final here = <String>{...Circles.instance.presentIn(c)};
   final names = <String, String>{};
+  // When what a name is from was written, where it is not one said by someone here.
+  final wrote = <String, int>{};
   final saying = <String, String>{};
   final roomOf = <String, HangoutRoom>{};
   final plates = <String, String>{};
@@ -1189,7 +1192,10 @@ List<CirclePerson> _everyMessage(Circle c, {bool includeVoice = false}) {
       here.add(p.id);
       roomOf.putIfAbsent(p.id, () => room);
       if (p.cosmetics.nameplate.isNotEmpty) plates.putIfAbsent(p.id, () => p.cosmetics.nameplate);
-      if (p.name.isNotEmpty) names[p.id] = p.name;
+      if (p.name.isNotEmpty) {
+        names[p.id] = p.name;
+        wrote.remove(p.id);
+      }
       final says = p.status.isNotEmpty ? p.status : (p.game?.name.isNotEmpty == true ? '${p.game!.music ? 'Listening to' : 'Playing'} ${p.game!.name}' : '');
       if (says.isNotEmpty) saying.putIfAbsent(p.id, () => says);
     }
@@ -1203,7 +1209,10 @@ List<CirclePerson> _everyMessage(Circle c, {bool includeVoice = false}) {
       } else {
         ids.add(msg.from);
       }
-      if (msg.name.isNotEmpty) names.putIfAbsent(msg.from, () => msg.name);
+      if (msg.name.isNotEmpty && (wrote.containsKey(msg.from) ? msg.at > wrote[msg.from]! : !names.containsKey(msg.from))) {
+        names[msg.from] = msg.name;
+        wrote[msg.from] = msg.at;
+      }
     }
   }
   final files = FilesStore.instance;
