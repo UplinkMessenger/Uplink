@@ -17,12 +17,12 @@ import 'support/list_harness.dart';
 /// Home's logo under a pointer and a press ([LogoSignal]): a line up both its sides, and the line sent out.
 void main() {
   final logo = find.byKey(const ValueKey('nav-logo'));
-  var pressed = 0;
+  var pressed = 0, open = true;
 
   Future<StateSetter> stage(WidgetTester tester, {String motion = 'subtle', String theme = 'dark', bool pill = false, bool shown = true}) async {
     late StateSetter set;
     pressed = 0;
-    var open = shown;
+    open = shown;
     const home = NavItem(id: 'home', icon: uplinkLogoIcon, label: 'Home', logo: true);
     await pumpScreen(tester, await loadSheet(tester), ColoredBox(color: Color(theme == 'dark' ? 0xFF090909 : 0xFFEAEAEA), child: Center(child: StatefulBuilder(builder: (_, s) {
       set = s;
@@ -147,6 +147,31 @@ void main() {
     final after = await round(tester);
     expect([after.left, after.right, after.top], everyElement(lessThan(1)));
     expect(pressed, 1);
+  });
+
+  testWidgets('the page changing under a held line gives the line the new ink', (tester) async {
+    final set = await stage(tester);
+    rest = await picture(tester);
+    final mouse = await hand(tester), box = tester.getRect(logo);
+    await mouse.moveTo(box.center);
+    await settle(tester);
+    final white = await picture(tester);
+    set(() => open = false);
+    await tester.pump();
+    final grey = await picture(tester), scale = white.width / 800;
+    int light(({int width, List<int> dots}) p) {
+      var most = 0;
+      for (var y = box.top; y < box.bottom; y += 1 / scale) {
+        for (var x = box.left - 4; x < box.left; x += 1 / scale) {
+          most = math.max(most, p.dots[(y * scale).round() * p.width + (x * scale).round()]);
+        }
+      }
+      return most;
+    }
+
+    expect(light(white), greaterThan(200));
+    expect(light(grey), inExclusiveRange(60, light(white)));
+    await settle(tester);
   });
 
   testWidgets('in the pill it stays inside the pill', (tester) async {

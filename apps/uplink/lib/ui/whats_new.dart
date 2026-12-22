@@ -69,6 +69,10 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['point at the uplink logo'], Lucide.waves),
+  (['a busy chat does far less work'], Lucide.gauge),
+  (['long member lists'], Lucide.users),
+  (['connections it gave up on'], Lucide.wifi),
   (['one soft highlight'], Lucide.palette),
   (['more of uplink moves'], Lucide.feather),
   (['the animations from 0.15.18'], Lucide.gauge),

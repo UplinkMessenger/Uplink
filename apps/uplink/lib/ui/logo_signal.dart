@@ -179,8 +179,5 @@ class _Lines extends CustomPainter {
   }
 
   @override
-  bool? hitTest(Offset position) => false;
-
-  @override
   bool shouldRepaint(_Lines old) => old.line != line || old.out != out || old.had != had || old.far != far || old.color != color;
 }
