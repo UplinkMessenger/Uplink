@@ -17,6 +17,7 @@ import 'package:ghost_messaging/files/folder_sync.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_relay/files.dart';
 import 'package:ghost_relay/relay.dart';
 
@@ -482,26 +483,49 @@ void main() {
   });
 
   group('foldersync3: a long run of uploads', () {
-    test('goes no quicker than the relay takes it', () async {
-      final relay = Relay(files: Files(dir: Directory('${tmp.path}/relay')));
-      final line = _Line(Duration.zero);
-      final store = FilesStore.forTest(base: Uri.parse('http://127.0.0.1:${await relay.start(port: 0)}/files'), signer: KeysSigner(NetKeys.generate()), data: Directory('${tmp.path}/store'), http: () => line);
+    late Relay relay;
+    late _Line line;
+    late FilesStore store;
+    final mine = Drive.channelOf(Me.mineKeyOf(AccountCrypto.newWords()));
+    setUp(() async {
+      relay = Relay(files: Files(dir: Directory('${tmp.path}/relay')));
+      line = _Line(Duration.zero);
+      store = FilesStore.forTest(base: Uri.parse('http://127.0.0.1:${await relay.start(port: 0)}/files'), signer: KeysSigner(NetKeys.generate()), data: Directory('${tmp.path}/store'), http: () => line);
       await store.start();
-      final sync = StoreDrive(store, Drive.channelOf(Me.mineKeyOf(AccountCrypto.newWords())));
-      final all = Stopwatch()..start();
-      for (var i = 0; i < 60; i++) {
-        await sync.upload((File('$root/$i.txt')..writeAsStringSync('$i')).path, null, '$i.txt');
-      }
-      all.stop();
+    });
+    tearDown(() async {
+      await store.clear();
+      await relay.stop();
+    });
+
+    /// A store with no relay to be reached: what it is to send fails at once, and is counted all the same. So a run of
+    /// it takes as long as its turns do, however slow the machine.
+    FilesStore cutOff() => FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: tmp.createTempSync('away'));
+
+    /// Sends [n] files to each of [channels] from such a store, one after another, and to all of them at once.
+    Future<void> sent(List<VoiceChannel> channels, int n) async {
+      final away = cutOff(), file = File('${tmp.path}/sent.txt')..writeAsStringSync('sent');
+      await Future.wait([
+        for (final c in channels)
+          () async {
+            for (var i = 0; i < n; i++) {
+              await expectLater(StoreDrive(away, c).upload(file.path, null, 'sent.txt'), throwsA(isA<SyncStop>()));
+            }
+          }(),
+      ]);
+      await away.clear();
+    }
+
+    test('goes no quicker than the relay takes it', () async {
       // Of the 600 writes in a minute that the relay takes under one key, a small file is three: a blob begun, its one
       // piece, and its line in the log.
       expect(const FilesConfig().writesPerMinute, 600);
-      expect(line.asked.where((r) => RegExp(r'^(POST blobs|PUT blobs/\w+|POST log)$').hasMatch(r)), hasLength(60 * 3));
-      // So 405 ms each, but for 18 seconds in all, and with those no more than 580 in a minute: from below, it holds on
-      // any machine.
-      expect(all.elapsedMilliseconds, greaterThanOrEqualTo(60 * 405 - 18000 - 1));
-      await store.clear();
-      await relay.stop();
+      await StoreDrive(store, mine).upload((File('$root/small.txt')..writeAsStringSync('small')).path, null, 'small.txt');
+      expect(line.asked.where((r) => RegExp(r'^(POST blobs|PUT blobs/\w+|POST log)$').hasMatch(r)), hasLength(3));
+      final all = Stopwatch()..start();
+      await sent([mine], 30);
+      // So 330 ms each, but for 4 seconds in all, and with those no more than 585 in a minute.
+      expect(all.elapsedMilliseconds, greaterThanOrEqualTo(30 * 330 - 4000 - 1));
     });
   });
 

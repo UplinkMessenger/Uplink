@@ -878,9 +878,10 @@ class StoreDrive implements SyncDrive {
 
   /// What each write to the relay has of the minute, and how far ahead of that a run of them may get. It takes 600 a
   /// minute signed by one key and refuses the rest (FilesConfig.writesPerMinute), and a small file is three of them. So
-  /// dozens go up as quickly as it answers and then each has its turn: sent all as quickly, a folder of thousands would
-  /// mostly be refused, and left for the next pass.
-  static const _write = Duration(milliseconds: 135), _ahead = Duration(seconds: 18);
+  /// a dozen go up as quickly as it answers and then each has its turn: sent all as quickly, a folder of thousands would
+  /// mostly be refused, and left for the next pass. Further ahead would make the turns longer, and it is the long run
+  /// that takes minutes.
+  static const _write = Duration(milliseconds: 110), _ahead = Duration(seconds: 4);
 
   /// When the turn of the last write counted is over, whichever folder it was for, by [_clock].
   static Duration _turn = Duration.zero;
