@@ -33,6 +33,7 @@ import '../inbox/inbox.dart';
 import '../inbox/workspaces.dart';
 import '../invites/invite_relay.dart' show InviteRelayError;
 import '../keys.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
@@ -95,6 +96,7 @@ import 'swipe_back.dart';
 import 'tldr/tldr_dashboard.dart' show TldrDashboard, TldrPane, TldrSwitch;
 import 'username_prompt.dart' show maybePromptUsername;
 import 'voice_screen.dart';
+import 'watched.dart' show Look;
 import 'wallet/wallet_home.dart' show WalletHome;
 import 'whats_new.dart' show showWhatsNewIfUpdated;
 import 'window_chrome.dart';
@@ -206,11 +208,15 @@ class AppShell extends StatefulWidget {
   static AppShellState? maybeOf(BuildContext context) => context.getInheritedWidgetOfExactType<_ShellScope>()?.shell;
 
   /// Whether the list and the pane are side by side. The page asking is built again when that changes.
-  static bool wideOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>()?.wide ?? false;
+  static bool wideOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.wide)?.wide ?? false;
+
+  /// Whether the list can be put away or brought back now ([AppShellState.canToggleSide]): for a page that shows the
+  /// way to. The page asking is built again when that changes.
+  static bool canToggleSideOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.toggle)?.canToggle ?? false;
 
   /// The sidebar belonging to the current My files route. Null on a phone or when the sidebar is hidden.
   static ValueNotifier<Widget?>? filesSidebarOf(BuildContext context) {
-    final scope = context.dependOnInheritedWidgetOfExactType<_ShellScope>();
+    final scope = context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.filesSidebar);
     return scope != null && ModalRoute.of(context) == scope.shell._open ? scope.filesSidebar : null;
   }
 
@@ -231,16 +237,16 @@ class AppShell extends StatefulWidget {
 
   /// What is in the aside at the window's end, by its [ShellAside.id] (a thread's: lib/ui/thread_aside.dart); null
   /// with nothing there or no shell. The page asking is built again when that changes.
-  static String? asideOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>()?.aside;
+  static String? asideOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.aside)?.aside;
 
   /// Whether the pill stands up at the window's right, not along the list's foot: a wide phone's window, tall
   /// enough for it. The page asking is built again when that changes.
-  static bool railOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>()?.rail ?? false;
+  static bool railOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.rail)?.rail ?? false;
 
   /// How much of its end a list in the list's place leaves clear for the pill: the pill's own height and room
   /// where it floats there, a step where it stands at the window's right instead.
   static double pillRoom(BuildContext context) {
-    final scope = context.dependOnInheritedWidgetOfExactType<_ShellScope>();
+    final scope = context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.pillRoom);
     final t = context.tokens;
     // Dial-Up's taskbar stands under the list rather than floating over it: the list's own well ends above it. With
     // the rail there is no taskbar, and the well runs to the window's foot as the pane beside it does.
@@ -257,20 +263,38 @@ class AppShell extends StatefulWidget {
 
   /// Whether the pill stands up in the corner of a phone's narrow screen (a folding phone folded), floating over
   /// the list's end as Ghost.md's dock floats over its page. The page asking is built again when that changes.
-  static bool dockedOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>()?.docked ?? false;
+  static bool dockedOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.docked)?.docked ?? false;
 
   /// The conversation open in the pane, or null. The page asking is built again when that changes.
-  static int? threadOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>()?.thread;
+  static int? threadOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.thread)?.thread;
 
   /// What else is open in the pane by its name (a Signal or Telegram chat: `inbox:<network>:<chat>`), or null. The
   /// page asking is built again when that changes.
-  static String? showingOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>()?.showing;
+  static String? showingOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.showing)?.showing;
 
-  /// What is kept under the list's search field ([status]), or null.
-  static Widget? statusOf(BuildContext context) => context.getInheritedWidgetOfExactType<_ShellScope>()?.shell.widget.status;
+  /// What is kept under the list's search field ([status]), or null. The widget asking is built again when that changes:
+  /// one of its own round the line, not the whole list, since a computer makes the line anew at each word of its link.
+  static Widget? statusOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.status)?.status;
 
   @override
   State<AppShell> createState() => AppShellState();
+}
+
+/// A page's animation on its curves: easing out as it comes, easing in as it goes, by which way [parent] is going as
+/// it is read. What a curved animation made anew at each frame gave (AppShellState._slid), a page turned back half way
+/// included, with nothing of its own listening to [parent], so nothing to dispose.
+class _SlideCurve extends Animation<double> with AnimationWithParentMixin<double> {
+  _SlideCurve(this.parent);
+
+  @override
+  final Animation<double> parent;
+
+  @override
+  double get value {
+    final t = parent.value;
+    if (t == 0.0 || t == 1.0) return t;
+    return (parent.status == AnimationStatus.reverse ? Curves.easeInCubic : Curves.easeOutCubic).transform(t);
+  }
 }
 
 /// How large the pill is once the list under it is scrolled down, of its own size: Ghost.md's dock's
@@ -289,6 +313,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // A choice or the look changed: the pages are made again with it, some told of it no other way.
+    _sidePages = _panePages = null;
+    _membersAside = null;
     final app = AppState.of(context);
     // Follow new arrivals even while TL;DR is closed.
     if (!identical(_topics?.app, app)) {
@@ -357,6 +384,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// The frame's two navigators: the pane's pages, and what stands in the list's place.
   final _pane = GlobalKey<NavigatorState>();
   final _side = GlobalKey<NavigatorState>();
+
+  /// Both as the frame last made them, and the members beside the chat, handed to it again as they are until a choice
+  /// or the look changes ([didChangeDependencies]). A navigator given anew makes every page in it again, so each draw
+  /// of the frame (a page opened, the window dragged wider) made a circle's whole list and walked every message of
+  /// its spaces for the members (the sixth performance audit, shell21). What a page takes from the frame it asks for
+  /// itself ([AppShell.wideOf] and the rest), and is told as that changes.
+  Widget? _sidePages, _panePages;
+  CircleMembersAside? _membersAside;
 
   /// Which page is open, for usage events (lib/analytics): the list's and the pane's Navigators are the frame's own,
   /// so the app's watch on its root Navigator never saw a conversation, a circle or Settings open (found 2026-11-30:
@@ -623,6 +658,17 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// What is in the aside by its [ShellAside.id]; null with nothing there.
   String? get asideOpen => _asideNow?.id;
 
+  /// [asideOpen], for a chat to listen to: only one of its messages is drawn otherwise beside its thread, and told as
+  /// whoever asks the frame is ([AppShell.asideOf]), it drew them all.
+  final asideShown = ValueNotifier<String?>(null);
+
+  /// Nothing is put in the aside or taken out of it, nor the page it is beside opened or closed, but in here.
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    asideShown.value = asideOpen;
+  }
+
   /// Puts [aside] in the aside at the window's end, in place of whatever is there. False, and nothing done, where the
   /// pane is empty: an aside is beside something, and whoever asked shows it some other way.
   bool openAside(ShellAside aside) {
@@ -683,7 +729,40 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   }
 
   /// The number on the Archive ring: archived conversations with something unread, texts and networks' alike.
-  int get _archiveBadge => archivedUnread.value + Inbox.instance.ready.fold<int>(0, (n, net) => n + net.archivedChats.where((c) => c.unread > 0).length);
+  int get _archiveBadge => archivedUnread.value + _archivedElsewhere;
+
+  /// The networks' share of [_archiveBadge].
+  int get _archivedElsewhere => Inbox.instance.ready.fold<int>(0, (n, net) => n + net.archivedChats.where((c) => c.unread > 0).length);
+
+  /// Goes up when what the rail and the pill draw from the linked networks is another ([_networkFacts]), and only then.
+  /// The networks tell of every message, receipt, typing and presence in every chat of every server, and the whole
+  /// rail was built again for each of them, on a phone under a page that covers it too (the sixth performance audit,
+  /// shell1).
+  final _networkNews = ValueNotifier<int>(0);
+  Look? _networkLook;
+  Listenable? _networksLooked;
+
+  /// Everything the navigation drawn now takes from the linked networks. A pill: how many archived chats are unread,
+  /// the number on its Archive ring. The rail, which has no such ring ([_archiveRing]): each workspace on it with its
+  /// network, its counts and whether it is muted now.
+  List<Object?> _networkFacts() => _archiveRing
+      ? [_archivedElsewhere]
+      : [
+          for (final (n, ws, counts) in railWorkspaceCounts()) ...[n, ws, ws.domain, ws.url, ws.me, ws.myName, ws.mutedNow, counts],
+        ];
+
+  /// [_networkNews], following the networks the app has now: asked for as the navigation is built, so other networks
+  /// or another helper store put in their place (a test's) are followed from the frame's next build, as they were. The
+  /// rail and the pill say what they have drawn as they are built (Look.drawn), whatever built them.
+  Listenable get _networksDrawn {
+    final changes = Inbox.instance.changes;
+    if (!identical(changes, _networksLooked)) {
+      _networkLook?.dispose();
+      _networksLooked = changes;
+      _networkLook = Look(changes, _networkFacts, () => _networkNews.value++);
+    }
+    return _networkNews;
+  }
 
   /// The same number, for the Archived row at the foot of Messages, which is the way to the archive beside the rail
   /// (lib/ui/conversations.dart): the rail has no Archive ring.
@@ -731,9 +810,13 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// frame is built.
   bool _membersBeside = false;
 
-  /// Whether Android's back has something to close in the pane, and something to go back from in the list.
-  bool _paneBack = false;
-  bool _sideBack = false;
+  /// Whether a page covers the list, as the frame was last drawn.
+  bool _covered = false;
+
+  /// Whether Android's back has something to close in the pane, and something to go back from in the list. Only the
+  /// frame's PopScope follows them: as the frame's own state, a page opened into an empty pane drew it all once more.
+  final _paneBack = ValueNotifier<bool>(false), _sideBack = ValueNotifier<bool>(false);
+  late final Listenable _backs = Listenable.merge([_paneBack, _sideBack]);
 
   /// Told each time the pane's page closes or gives way to another: the list reads its conversations again, as it
   /// did on a phone whenever a conversation was come back from.
@@ -1081,7 +1164,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   Future<void> _ringAction(String what) async {
     final v = Voice.instance;
     final r = v.ringing;
-    if (r == null || r.call == null) return;
+    if (r == null || r.callId == null) return;
     if (what == 'decline') return v.dismissRing();
     try {
       await v.join(r.channel, video: r.video);
@@ -1112,6 +1195,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     final was = history;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (identical(NavHistory.live.value, was)) NavHistory.live.value = null;
+      // Left as it was, the same channel opened first in the next shell would be no news to its workspace's list, which
+      // marks it.
+      AppShell.paneShown.value = live?.paneShowing;
     });
     Voice.instance.shape.removeListener(_voiceChanged);
     Circles.instance.removedFrom.removeListener(_removed);
@@ -1125,10 +1211,15 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     closed.dispose();
     archived.dispose();
     _badgeListenable?.removeListener(_updateBadge);
+    _networkLook?.dispose();
+    _networkNews.dispose();
     if (PlatformInfo.isMacOS) unawaited(MacPlatform.setBadge(0));
     archivedUnread.dispose();
     messagesUnread.dispose();
     settingsSection.dispose();
+    _paneBack.dispose();
+    _sideBack.dispose();
+    asideShown.dispose();
     super.dispose();
   }
 
@@ -1145,17 +1236,24 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// Whether a page is over the list, where a finger can pull it off (SwipeBackRoute), rather than beside it.
   static bool _overList(BuildContext context) => !AppShell.wideOf(context);
 
-  /// [a] on its curves as a page comes and goes; straight while a finger is pulling it, so it stays under the finger,
-  /// and on until it settles (SwipeBackRoute.swiping).
-  static Animation<double> _slid(BuildContext context, Animation<double> a) {
+  /// Where a page is as [a] goes, on its curves as it comes and goes; straight while a finger is pulling it, so it stays
+  /// under the finger, and on until it settles (SwipeBackRoute.swiping).
+  ///
+  /// One of each for a route's animation, kept with it: a route's transition is built again at every frame of its own
+  /// slide and of any page's over it, and each time a new curved animation was made, listening to the route's animation
+  /// until the route went, never disposed (the sixth performance audit, shell5).
+  static Animation<Offset> _slid(BuildContext context, Animation<double> a) {
     final route = ModalRoute.of(context);
-    if (route is SwipeBackRoute && route.swiping) return a;
-    return CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+    if (route is SwipeBackRoute && route.swiping) return _straight[a] ??= _fromEnd.animate(a);
+    return _curved[a] ??= _fromEnd.animate(_SlideCurve(a));
   }
+
+  static final _fromEnd = Tween(begin: const Offset(1, 0), end: Offset.zero);
+  static final _curved = Expando<Animation<Offset>>(), _straight = Expando<Animation<Offset>>();
 
   /// A page slid in from the window's end, as a phone's pages are.
   static Widget _slide(BuildContext context, Animation<double> a, Animation<double> _, Widget child) => SlideTransition(
-        position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(_slid(context, a)),
+        position: _slid(context, a),
         child: child,
       );
 
@@ -1205,9 +1303,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     // kept with the conversations.
     if (showing != 'settings' && settingsOpen) home();
     nav.pushAndRemoveUntil(route, (r) => r.isFirst);
-    // The list under a page that covers it is not drawn, and is drawn again as the page starts to leave.
-    route.animation?.addStatusListener((_) {
-      if (mounted && _open == route) setState(() {});
+    // The list under a page that covers it is not drawn, and is drawn again as the page starts to leave. Beside the
+    // list a page covers nothing, and there is nothing to draw again.
+    route.animation?.addStatusListener((status) {
+      if (mounted && _open == route && _covered != (!_wide && status == AnimationStatus.completed)) setState(() {});
     });
     route.popped.then((_) {
       if (!mounted || _open != route) return;
@@ -1418,7 +1517,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       swipeable: _overList,
       transitionDuration: atOnce ? Duration.zero : const Duration(milliseconds: 200),
       reverseTransitionDuration: _wide ? Duration.zero : const Duration(milliseconds: 160),
-      pageBuilder: (context, _, _) => WorkspaceScreen(key: ValueKey('workspace-${ws.key}'), network: network, workspace: ws.id, onBack: _wide ? null : () => _side.currentState?.maybePop()),
+      pageBuilder: (context, _, _) => WorkspaceScreen(key: ValueKey('workspace-${ws.key}'), network: network, workspace: ws.id, onBack: AppShell.wideOf(context) ? null : () => _side.currentState?.maybePop()),
       transitionsBuilder: _slide,
     );
     setState(() {
@@ -1744,6 +1843,31 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// How the app is got round, as chosen in Settings › Developer (lib/ui/nav_style.dart).
   NavStyle get _style => NavStyle.of(AppState.of(context));
 
+  /// How many merged listenables the navigation (the rail, the pill, the profile panel) has been given so far: each
+  /// one made is every one of its notifiers left and listened to again. Counted for test/perf_audit6_shell_test.dart.
+  @visibleForTesting
+  static int navMerges = 0;
+
+  /// [all] as one listenable for [what] of the navigation: the same object from one build of the frame to the next
+  /// while [all] are the same notifiers. One made anew at each build (a window dragged wider, a page opened, a choice
+  /// written) made whatever listened leave every one of them and listen again (the sixth performance audit, shell4).
+  Listenable _merged(String what, List<Listenable> all) {
+    final had = _merges[what];
+    if (had != null && had.$1.length == all.length) {
+      var same = true;
+      for (var i = 0; same && i < all.length; i++) {
+        same = identical(had.$1[i], all[i]);
+      }
+      if (same) return had.$2;
+    }
+    navMerges++;
+    final made = Listenable.merge(all);
+    _merges[what] = (all, made);
+    return made;
+  }
+
+  final _merges = <String, (List<Listenable>, Listenable)>{};
+
   /// The rings the app's own navigation has, in the pill's order: New, Messages, Contacts, Archive and Settings.
   List<NavItem> _appRings(int archivedCount) => [
         // A plain plus that says New: it starts a chat, a group or a space.
@@ -1773,8 +1897,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         valueListenable: archivedUnread,
         builder: (context, _, _) => ListenableBuilder(
           // Not what is said in the spaces: each circle's ring follows its own counts (lib/ui/nav_rail.dart).
-          listenable: Listenable.merge([Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, Inbox.instance.changes, messagesUnread, Account.instance]),
+          listenable: _merged('rail', [Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread, Account.instance]),
           builder: (context, _) {
+            _networkLook?.drawn();
             final rings = _appRings(_archiveBadge);
             final files = _railFiles;
             return NavRail(
@@ -1806,11 +1931,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               onCircleMenu: (c, folders) => showCircleMenu(context, c, folders: folders),
               // The networks' workspaces after the circles (lib/inbox/workspaces.dart).
               workspaces: [
-                for (final (n, ws) in railWorkspaces())
-                  () {
-                    final counts = workspaceCounts(n, ws);
-                    return RailWorkspace(network: n, workspace: ws, unread: counts.unread, mentions: counts.mentions);
-                  }(),
+                for (final (n, ws, counts) in railWorkspaceCounts())
+                  RailWorkspace(network: n, workspace: ws, unread: counts.unread, mentions: counts.mentions),
               ],
               openWorkspace: _workspace != null ? _workspaceKey : null,
               onWorkspace: _railWorkspace,
@@ -1859,7 +1981,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// (lib/ui/profile_bubble.dart). [call] is the call you
   /// are in, for the island that panel now is to hold (lib/ui/profile_island.dart), while its bar would be shown.
   Widget _profilePanel({Widget? call}) => ListenableBuilder(
-        listenable: Listenable.merge([Me.instance, MarketState.instance]),
+        listenable: _merged('panel', [Me.instance, MarketState.instance]),
         builder: (context, _) => ProfilePanel(
           key: const ValueKey('shell-profile-panel'),
           call: call,
@@ -1970,8 +2092,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         valueListenable: archivedUnread,
         builder: (context, _, _) => ListenableBuilder(
           // What is said in the spaces changes nothing here: the Messages ring's count is [messagesUnread].
-          listenable: Listenable.merge([Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, Inbox.instance.changes, messagesUnread]),
+          listenable: _merged('pill', [Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread]),
           builder: (context, _) {
+            _networkLook?.drawn();
             // A circle in the list's place: its own dock, Home first (lib/ui/circles/circle_dock.dart).
             // Not where every page has the same navigation (NavStyle.unified): the app's own rings stay.
             final circle = circleOpen && _circleSeed != null && !_style.unified ? Circles.instance.bySeed(_circleSeed!) : null;
@@ -2008,10 +2131,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   static Widget _lightsIf(bool on, Widget child) => on ? TopBarLights(child: child) : child;
 
-  /// [child] told its own box is the screen's size, so the list and the pane each lay out for their share.
-  Widget _sized(Widget child) => LayoutBuilder(
-        // The screens measure themselves against the screen they are on: here that is their share of the window.
-        builder: (context, box) => MediaQuery(data: MediaQuery.of(context).copyWith(size: Size(box.maxWidth, box.maxHeight)), child: child),
+  /// [child] told its own box is the screen's size, so the list and the pane each lay out for their share. On a layer of
+  /// its own, round the [LayoutBuilder]: anything built below one lays it out again, and that paints the layer it is in,
+  /// which was the whole window's.
+  Widget _sized(Widget child) => RepaintBoundary(
+        child: LayoutBuilder(
+          // The screens measure themselves against the screen they are on: here that is their share of the window.
+          builder: (context, box) => MediaQuery(data: MediaQuery.of(context).copyWith(size: Size(box.maxWidth, box.maxHeight)), child: child),
+        ),
       );
 
   @override
@@ -2022,6 +2149,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       _wide = wide;
       // The circle whose members are in the aside, while it is still one of this device's.
       final membersOf = _membersOf == null ? null : Circles.instance.bySeed(_membersOf!);
+      if (_membersAside?.seed != membersOf?.seed) _membersAside = null;
       // Beside the chat on a window wide enough for three columns, which gives it its width; over the page's end on a
       // phone or a folding phone opened out.
       _dragged ??= PaneWidth.of(AppState.of(context), 'list');
@@ -2086,7 +2214,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       final card = railed && !dialup && (UnderStrip.of(context) || edges.top > 0);
       final docked = !railed && !dialup && !wide && !Sms.computer && box.maxHeight - edges.vertical >= NavPill.railHeight(t, _rings) + t.lenOf('8rem');
       // A page that has finished sliding over the list covers all of it.
-      final covered = !wide && _open != null && _open!.animation?.status == AnimationStatus.completed;
+      final covered = _covered = !wide && _open != null && _open!.animation?.status == AnimationStatus.completed;
       // Your profile and Settings in a panel over the foot of the rail and the list, as Discord's (ProfilePanel): beside
       // the rail with the list there, and a profile to show (not a computer that only follows its phone). With the list
       // put away the rail keeps them at its own foot.
@@ -2144,26 +2272,33 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         openingCircle: _landing != null,
         filesSidebar: filesSidebar,
         wide: wide,
+        canToggle: canHide,
         rail: rail,
         panel: panel,
         docked: docked,
+        open: _open != null,
         thread: _open == null ? null : _thread,
         showing: _open == null ? null : _showing,
         aside: aside?.id,
         rings: _dockRings,
-        child: PopScope(
-          canPop: !(_paneBack || _sideBack || (!membersBeside && membersOf != null) || asideOver),
-          onPopInvokedWithResult: (didPop, _) {
-            if (didPop) return;
-            // Over a phone's page the members aside is what back puts away first.
-            if (!membersBeside && membersOf != null) return closeCircleMembers();
-            // A thread standing in its page's place likewise.
-            if (asideOver) return closeAside();
-            // Beside Settings' list its page is all there is to go back from: back leaves Settings whole.
-            if (wide && settingsOpen && _showing == 'settings' && (_open?.isCurrent ?? false)) return go('messages');
-            // What is open closes first; then the list goes back from Archived or Settings, or stops choosing.
-            (_paneBack ? _pane : _side).currentState?.maybePop();
-          },
+        status: widget.status,
+        child: ListenableBuilder(
+          listenable: _backs,
+          builder: (_, frame) => PopScope(
+            canPop: !(_paneBack.value || _sideBack.value || (!membersBeside && membersOf != null) || asideOver),
+            onPopInvokedWithResult: (didPop, _) {
+              if (didPop) return;
+              // Over a phone's page the members aside is what back puts away first.
+              if (!membersBeside && membersOf != null) return closeCircleMembers();
+              // A thread standing in its page's place likewise.
+              if (asideOver) return closeAside();
+              // Beside Settings' list its page is all there is to go back from: back leaves Settings whole.
+              if (wide && settingsOpen && _showing == 'settings' && (_open?.isCurrent ?? false)) return go('messages');
+              // What is open closes first; then the list goes back from Archived or Settings, or stops choosing.
+              (_paneBack.value ? _pane : _side).currentState?.maybePop();
+            },
+            child: frame!,
+          ),
           // A mouse's side buttons go back and forward, as they do in a browser.
           child: Listener(
             onPointerDown: (e) {
@@ -2211,14 +2346,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                         Positioned.fill(
                           child: NotificationListener<NavigationNotification>(
                             onNotification: (n) {
-                              if (n.canHandlePop != _sideBack) setState(() => _sideBack = n.canHandlePop);
+                              _sideBack.value = n.canHandlePop;
                               return false;
                             },
                             child: _WithFilesSidebar(
                               sidebar: filesSidebar,
                               child: NotificationListener<ScrollNotification>(
                                 onNotification: _pillHeard,
-                                child: AppShell._apart(Navigator(
+                                child: _sidePages ??= AppShell._apart(Navigator(
                                   key: _side,
                                   observers: _sideObservers,
                                   onGenerateRoute: (_) => PageRouteBuilder<void>(pageBuilder: (context, _, _) => const ConversationsScreen()),
@@ -2309,7 +2444,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                         // looking at another space.
                         // Not where your profile is an island at the sidebar's foot, which holds the call itself
                         // (below): only the bevelled chrome's square panel keeps the bar above it.
-                        if (!(panel && !dialup) && _showing != 'voice' && !(!wide && (settingsOpen || _open != null)) && !(wide && (_paneShowsCall || OpenSpaces.isCall(Voice.instance.session))))
+                        // And not in a list put away or under a page over the whole window, where nobody sees it: its
+                        // faces had the window drawn at the screen's rate while anyone talked (the sixth performance
+                        // audit, shell23). It is made as the call then is when the list comes back.
+                        if (!hidden && !(panel && !dialup) && _showing != 'voice' && !(!wide && (settingsOpen || _open != null)) && !(wide && (_paneShowsCall || OpenSpaces.isCall(Voice.instance.session))))
                           PositionedDirectional(
                             start: t.space(3),
                             end: docked ? edges.right + NavPill.railWidth(t) : t.space(3),
@@ -2378,10 +2516,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   ignoring: !wide && _open == null,
                   child: _sized(NotificationListener<NavigationNotification>(
                     onNotification: (n) {
-                      if (n.canHandlePop != _paneBack) setState(() => _paneBack = n.canHandlePop);
+                      _paneBack.value = n.canHandlePop;
                       return false;
                     },
-                    child: AppShell._apart(Navigator(
+                    child: _panePages ??= AppShell._apart(Navigator(
                       key: _pane,
                       observers: _paneObservers,
                       onGenerateRoute: (_) => PageRouteBuilder<void>(opaque: false, pageBuilder: (context, _, _) => const _Base()),
@@ -2418,7 +2556,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   room: false,
                   from: Alignment(Directionality.of(context) == TextDirection.rtl ? -1 : 1, 0),
                   rise: 28,
-                  child: membersOf == null ? null : CircleMembersAside(
+                  child: membersOf == null ? null : (_membersAside ??= CircleMembersAside(
                     key: ValueKey('members-aside-${membersOf.seed}'),
                     seed: membersOf.seed,
                     onClose: closeCircleMembers,
@@ -2428,7 +2566,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                       final c = Circles.instance.bySeed(membersOf.seed);
                       if (c != null) unawaited(showCircleInvite(_side.currentContext ?? context, c));
                     },
-                  ),
+                  )),
                 ),
               ),
               // A thread in the aside (lib/ui/thread_aside.dart): at the window's end beside the page, a line between
@@ -2614,10 +2752,15 @@ class _WithFilesSidebar extends StatelessWidget {
   }
 }
 
-/// What the frame tells the pages under it, and tells again only when one of these changes: found by [AppShell]'s
-/// static lookups.
-class _ShellScope extends InheritedWidget {
-  const _ShellScope({this.filesSidebar, this.dashboard, required this.shell, required this.wide, required this.openingCircle, required this.rail, this.panel = false, required this.docked, required this.thread, this.showing, this.aside, this.rings = 5, required super.child});
+/// What a page asks of the frame, one for each of [AppShell]'s static lookups.
+enum _Ask { wide, toggle, filesSidebar, aside, rail, pillRoom, docked, thread, showing, status }
+
+/// What the frame tells the pages under it: found by [AppShell]'s static lookups, each of which is told again only
+/// when what it asked of changes. Told of everything, the chat being left drew every message on the screen again for
+/// the page opened in its place (the sixth performance audit, shell22). A lookup of the scope itself, with no [_Ask],
+/// is still told of everything.
+class _ShellScope extends InheritedModel<_Ask> {
+  const _ShellScope({this.filesSidebar, this.dashboard, required this.shell, required this.wide, required this.canToggle, required this.openingCircle, required this.rail, this.panel = false, required this.docked, required this.open, required this.thread, this.showing, this.aside, this.rings = 5, this.status, required super.child});
   final bool openingCircle;
   final TldrScope? dashboard;
 
@@ -2628,21 +2771,46 @@ class _ShellScope extends InheritedWidget {
   /// How many rings the pill stood up has, its circle's face among them: what a list leaves room for under it.
   final int rings;
 
+  /// What is kept under the list's search field, as this frame has it ([AppShell.status]). Asked of the [shell], the
+  /// frame before would answer with this one's.
+  final Widget? status;
+
   /// What else is open in the pane, by its name ([AppShell.show]'s `showing`): a Signal or Telegram chat is
   /// `inbox:<network>:<chat>`.
   final String? showing;
   final ValueNotifier<Widget?>? filesSidebar;
   final AppShellState shell;
   final bool wide;
+  final bool canToggle;
   final bool rail;
 
   /// Your profile panel is laid over the list's foot (ProfilePanel): a list leaves its room ([AppShell.pillRoom]).
   final bool panel;
   final bool docked;
+
+  /// Whether anything is open in the pane, a page with neither a [thread] nor a name ([showing]) among them: a row that
+  /// marks the pane's own dashboard asks the shell (`pageOpen`), and must be told.
+  final bool open;
   final int? thread;
 
   @override
-  bool updateShouldNotify(_ShellScope old) => old.dashboard != dashboard || old.openingCircle != openingCircle || old.filesSidebar != filesSidebar || old.wide != wide || old.rail != rail || old.panel != panel || old.docked != docked || old.thread != thread || old.showing != showing || old.aside != aside || old.rings != rings;
+  bool updateShouldNotify(_ShellScope old) => old.dashboard != dashboard || old.open != open || old.openingCircle != openingCircle || old.filesSidebar != filesSidebar || old.wide != wide || old.canToggle != canToggle || old.rail != rail || old.panel != panel || old.docked != docked || old.thread != thread || old.showing != showing || old.aside != aside || old.rings != rings || old.status != status;
+
+  @override
+  bool updateShouldNotifyDependent(_ShellScope old, Set<_Ask> asked) => asked.any((ask) => switch (ask) {
+        _Ask.wide => old.wide != wide,
+        _Ask.toggle => old.canToggle != canToggle,
+        // Whether the page asking is the one open is part of the answer.
+        _Ask.filesSidebar => old.filesSidebar != filesSidebar || old.showing != showing || old.open != open,
+        _Ask.aside => old.aside != aside,
+        _Ask.rail => old.rail != rail,
+        // All that the pill's and the profile panel's places are worked out from.
+        _Ask.pillRoom => old.rail != rail || old.panel != panel || old.docked != docked || old.rings != rings,
+        _Ask.docked => old.docked != docked,
+        _Ask.thread => old.thread != thread,
+        _Ask.showing => old.showing != showing || old.open != open,
+        _Ask.status => old.status != status,
+      });
 }
 
 /// A page open in the pane: it draws its way back only while the list is not beside it.
@@ -2812,20 +2980,26 @@ class _ProfileFade extends StatelessWidget {
     final ground = context.tokens.color('glacier-bg');
     return Column(children: [
       Expanded(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              // Eased, not straight: no hard line where the fade starts.
-              colors: [for (final a in const [0.0, 0.18, 0.5, 0.82, 1.0]) ground.withValues(alpha: ground.a * a)],
-              stops: const [0.0, 0.3, 0.6, 0.85, 1.0],
-            ),
+        child: GradientFill(
+          LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            // Eased, not straight: no hard line where the fade starts.
+            colors: [for (final a in const [0.0, 0.18, 0.5, 0.82, 1.0]) ground.withValues(alpha: ground.a * a)],
+            stops: const [0.0, 0.3, 0.6, 0.85, 1.0],
           ),
           child: const SizedBox.expand(),
         ),
       ),
-      SizedBox(height: math.max(0.0, solid), child: ColoredBox(color: ground, child: const SizedBox.expand())),
+      SizedBox(
+        height: math.max(0.0, solid),
+        child: DecoratedBox(
+          // Where the fade is poured (GradientShapes) this is put in place of what is beneath it, not over it: the same
+          // picture, its edge smoothed as the fade's is, so where the two meet no line of the list shows through.
+          decoration: BoxDecoration(color: ground, backgroundBlendMode: GradientShapes.here && ground.a == 1 ? BlendMode.src : null),
+          child: const SizedBox.expand(),
+        ),
+      ),
     ]);
   }
 }

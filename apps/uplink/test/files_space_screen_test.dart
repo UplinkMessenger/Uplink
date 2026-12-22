@@ -22,6 +22,7 @@ import 'package:ghost_messaging/ui/circles/circle_screen.dart' show circleSpaceP
 import 'package:ghost_messaging/ui/common.dart' show GhostPage, HeaderEnd, IconTap;
 import 'package:ghost_messaging/ui/files_space/file_preview.dart' show FilePreviewScreen, InspectorPicture;
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/ui/files_space/held_picture.dart';
 import 'package:ghost_messaging/ui/files_space/tile_picture.dart';
 import 'package:ghost_messaging/ui/space_chat_files.dart' show autoFetchMost;
 import 'package:ghost_messaging/voice/voice.dart';
@@ -67,6 +68,8 @@ class _PictureStore extends Fake implements FilesStore {
 
   @override
   String? cached(SpaceFile f) => null;
+  @override
+  String? cachedSeen(SpaceFile f) => cached(f);
 
   @override
   Future<String> fetch(VoiceChannel c, SpaceFile f) => (requests[f.id] = Completer<String>()).future;
@@ -666,8 +669,8 @@ void main() {
             second.requests[f.id]!.complete(path);
             await settle(t);
             final provider = (t.widget<Image>(image).image as ResizeImage).imageProvider;
-            expect(provider, isA<MemoryImage>());
-            expect((provider as MemoryImage).bytes, small);
+            expect(provider, HeldPicture(path));
+            expect(await HeldFiles.bytes(path), small);
           },
         );
       }

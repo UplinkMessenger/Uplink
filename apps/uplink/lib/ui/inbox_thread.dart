@@ -10,6 +10,7 @@ import '../inbox/account_helper.dart';
 import '../inbox/alerts.dart';
 import '../app_seen.dart';
 import 'workspace/workspace_pages.dart' show workspaceCanWrite, WorkspaceButton;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -18,9 +19,10 @@ import '../claude/claude_network.dart';
 import '../inbox/inbox.dart';
 import '../inbox/threads.dart';
 import 'common.dart';
-import 'composer_box.dart' show composerFootPadding;
+import 'composer_box.dart' show KeyboardFoot;
 import 'inbox_ui.dart';
 import 'thread_aside.dart';
+import 'watched.dart' show DrawnFor;
 
 /// What the thread of [chatId] on [network] that hangs from [root] is called in the shell's aside (ShellAside.id).
 /// With '' for [root], what every thread of the chat's starts with.
@@ -149,15 +151,25 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
 
   /// The thread's replies, oldest first: those the chat keeps under the message ([InboxThreads]), or, where the
   /// message itself is not held (the thread was opened from one of its replies), every message that names it.
-  List<InboxMessage> _replies() {
-    final all = _messages();
-    final under = InboxThreads.of(all).repliesOf(widget.root.id);
-    if (under.isNotEmpty) return under;
-    return [
-      for (final m in all)
-        if (m.thread == widget.root.id) m,
-    ]..sort((a, b) => a.date.compareTo(b.date));
+  ///
+  /// Looked for once for an event, which is heard here ([_changed]) and then drawn: kept with the messages they were
+  /// found among (a copy of that list: a network may change its own in place), and looked for again where one of those
+  /// is another.
+  List<InboxMessage> _replies([List<InboxMessage>? held]) {
+    final all = held ?? _messages(), root = widget.root.id;
+    if (_found case final had? when had.root == root && listEquals(had.among, all)) return had.replies;
+    var replies = InboxThreads.of(all).repliesOf(root);
+    if (replies.isEmpty) {
+      replies = [
+        for (final m in all)
+          if (m.thread == root) m,
+      ]..sort((a, b) => a.date.compareTo(b.date));
+    }
+    _found = (root: root, among: List.of(all, growable: false), replies: replies);
+    return replies;
   }
+
+  ({String root, List<InboxMessage> among, List<InboxMessage> replies})? _found;
 
   final _composer = GlobalKey<InboxComposerState>();
   bool _loading = false, _failed = false;
@@ -280,7 +292,7 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
         final all = _messages();
         // The message as the network holds it now (edited since, reacted to), or as the thread was opened.
         final root = all.where((m) => m.id == widget.root.id).firstOrNull ?? widget.root;
-        final full = _replies();
+        final full = _replies(all);
         final replies = _shown(full);
         final deleted = _n is AccountHelper && (_n as AccountHelper).messageDeleted(widget.chatId, widget.root.id);
         final myId =
@@ -290,8 +302,8 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
         // With one person, the one the network gives no name is the chat's.
         final chat = _n.chatById(widget.chatId);
         final unnamed = chat == null || chat.group ? null : chat.title;
-        final inset = MediaQuery.viewInsetsOf(context).bottom;
         Widget line(InboxMessage m, {required bool first}) => ColoredBox(
+          key: ValueKey(('thread-row', m.rowId)),
           color: widget.target == m.id ? t.color('app-accent').withValues(alpha: .12) : const Color(0x00000000),
           child: MessageMenuScope(
             open: () => _menu(m),
@@ -299,18 +311,34 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
               focusable: true,
               mouse: false,
               open: () => _menu(m),
-              child: InboxLine(
-                key: ValueKey(m.rowId),
-                network: _n,
-                chatId: widget.chatId,
-                message: m,
-                first: first,
-                myId: myId,
-                inThread: true,
-                unnamed: unnamed,
-                onMenu: () => _menu(m),
-                onReact: (emoji) => inboxReact(context, _n, widget.chatId, m, emoji),
-                onEditedTap: () => showInboxOriginal(context, _n, m),
+              // Drawn again only where it says something else, as in the chat.
+              child: DrawnFor(
+                of: [
+                  _n,
+                  widget.chatId,
+                  InboxSaid(m),
+                  first,
+                  myId,
+                  unnamed,
+                  t,
+                  _n.account,
+                  _n.canReact,
+                  _n.hasProfiles,
+                  if (first) ...inboxRunOf(_n, widget.chatId, m, myId),
+                ],
+                builder: (_) => InboxLine(
+                  key: ValueKey(m.rowId),
+                  network: _n,
+                  chatId: widget.chatId,
+                  message: m,
+                  first: first,
+                  myId: myId,
+                  inThread: true,
+                  unnamed: unnamed,
+                  onMenu: () => _menu(m),
+                  onReact: (emoji) => inboxReact(context, _n, widget.chatId, m, emoji),
+                  onEditedTap: () => showInboxOriginal(context, _n, m),
+                ),
               ),
             ),
           ),
@@ -356,10 +384,9 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
                 ),
               ),
             if (_n.state == InboxState.ready && workspaceCanWrite(_n, widget.chatId))
-              Padding(
-                // The chat's own foot (composerFootPadding), over the keyboard while it is up: on a phone the thread is
-                // a page's body, which the page leaves under the keyboard.
-                padding: composerFootPadding(t, bottom: inset > 0 ? inset : MediaQuery.paddingOf(context).bottom),
+              KeyboardFoot(
+                // The chat's own foot, over the keyboard while it is up: on a phone the thread is a page's body, which
+                // the page leaves under the keyboard.
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,

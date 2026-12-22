@@ -48,7 +48,9 @@
  *      mathematics, …) beside the page, as fallback-fonts/, where tool/web/fallback-fonts.mjs --fetch has brought them
  *      here; says so where it hasn't, and such letters are drawn as boxes.
  *   6. Names main.dart.js by what is in it (main.dart.<hash>.js) and has the loader ask for that name: the relay
- *      lets a browser keep such a file for a year, and asks again for everything else.
+ *      lets a browser keep such a file for a year, and asks again for everything else. The page asks for it too, and
+ *      the loader for the fonts, the stylesheets and the lists the app starts from, so that none of them waits for
+ *      another to come (tool/lib/web_early.mjs, web/flutter_bootstrap.js).
  *   7. Packs every file a browser would unpack (.js, .wasm, .json, fonts) beside itself as .br and .gz, which the
  *      relay sends in the file's place to a browser that reads them.
  *   8. Says what a first visit fetches, and how big.
@@ -62,6 +64,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { earlyFiles, loaderAsking, pageAsking } from '../lib/web_early.mjs';
 import { packWeb } from '../lib/web_pack.mjs';
 import { APP_HUB, connectFor, goodHub, pageWithHub, policyOf } from '../lib/web_site.mjs';
 import { posthogDefine } from '../telegram-defines.mjs';
@@ -191,7 +194,13 @@ const bootstrapPath = join(out, 'flutter_bootstrap.js');
 const bootstrap = readFileSync(bootstrapPath, 'utf8');
 if (bootstrap.split('"mainJsPath":"main.dart.js"').length !== 2) fail('flutter_bootstrap.js does not name main.dart.js once, as it did: Flutter\'s loader has changed.');
 if (bootstrap.includes('gstatic.com') && !bootstrap.includes('"useLocalCanvasKit":true')) fail('flutter_bootstrap.js would fetch the engine from Google.');
-writeFileSync(bootstrapPath, bootstrap.replace('"mainJsPath":"main.dart.js"', `"mainJsPath":"${named}"`));
+// And what the app starts from, asked for before it is running. Read from the lists as they are now, the emoji sets off.
+const early = earlyFiles(JSON.parse(readFileSync(manifestPath, 'utf8')));
+for (const file of early) {
+  if (!existsSync(join(out, file))) fail(`the build has no ${file}, which the app starts from: tool/lib/web_early.mjs must follow what it reads.`);
+}
+writeFileSync(bootstrapPath, loaderAsking(bootstrap.replace('"mainJsPath":"main.dart.js"', `"mainJsPath":"${named}"`), early));
+writeFileSync(join(out, 'index.html'), pageAsking(readFileSync(join(out, 'index.html'), 'utf8'), named));
 // Source maps of a profile build name the file they belong to; a release build has none.
 if (existsSync(`${mainPath}.map`)) renameSync(`${mainPath}.map`, join(out, `${named}.map`));
 

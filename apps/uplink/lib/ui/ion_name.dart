@@ -4,13 +4,17 @@
 /// layout for baseline alignment and accessibility.
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../kit/resting_ticker.dart';
+import '../kit/gradient_fill.dart';
 import 'fx_cache.dart' show FxProgram;
 import 'name_raster_cache.dart';
 
@@ -21,6 +25,20 @@ import 'name_raster_cache.dart';
 /// window, and one nameplate left on screen kept Uplink at most of a processor core for as long as it was open,
 /// behind other windows too (the performance audit of 2026-12-11, finding 4; Matt's 0.13.62). In the background the
 /// pieces hold the picture they had, and go on from it when the app is in front again.
+///
+/// Nor does it run while none of them is on the screen. A list builds its rows up to 250 points past its edge and paints
+/// none of those, and one moving plate among them had the whole window drawn thirty times a second with nothing in it
+/// changed. So the clock goes by who asks it the time while painting ([seconds]): after two ticks that nobody did, it
+/// stands. Those two have left every piece due to be painted, so one that comes into view is, in that very frame, and
+/// the clock goes on from where it stood.
+///
+/// Between two ticks it asks for no frame. A ticker left running asks for one at every refresh of the screen, 60 or
+/// 120 a second, and each is a whole scene sent to be drawn though only 30 differ; so after a tick the ticker is muted
+/// until only the refresh the next one comes with is ahead.
+///
+/// What moves in a call and in a recording ([OnIonClock]: the rings round a face, the banner's beat, a meter's bars)
+/// goes by its ticks too, so that all that moves on a page is drawn in the same frames. Those are not held behind other
+/// windows, as they never were: the clock then runs for them alone, and the names' own time ([seconds]) stands.
 class IonClock extends ChangeNotifier {
   IonClock._();
   static final instance = IonClock._();
@@ -34,13 +52,46 @@ class IonClock extends ChangeNotifier {
       !(MediaQuery.maybeDisableAnimationsOf(context) ?? false) &&
       !context.tokens.reducedMotion;
 
+  /// How far short of its moment, in seconds, a tick is still taken. At 60 or 120 refreshes a second every other or
+  /// fourth one falls on a tick's own moment, a few microseconds to one side or the other: one that came those few
+  /// microseconds too soon was drawn for nothing, and its tick made a whole refresh late.
+  static const _near = 0.002;
+
   Ticker? _ticker;
+  Timer? _wake;
+
+  /// Those told of its ticks who do not go by its time ([OnIonClock]).
+  final _pieces = _Pieces();
+
+  /// Whether the names' time ([seconds]) goes on with the ticks; and the clock's own at the last tick, ahead of theirs
+  /// once it has run for [_pieces] alone.
+  bool _names = false;
+  double _ticked = 0;
+
+  /// When the refresh comes that the clock is resting for, on its own seconds; and how many ticks it has still to make
+  /// without a rest, having come too late for one.
+  double _awaited = double.infinity;
+  int _restless = 0;
   int _users = 0;
   double _offset = 0, _seconds = 0;
   int _lastFrame = -1;
 
-  /// The time, in seconds, that the effects are drawn at.
-  double get seconds => _seconds;
+  /// How many ticks it has told since a piece was last painted.
+  int _unseen = 0;
+
+  /// The time, in seconds, that the effects are drawn at. To be asked for in a piece's paint: that keeps the clock going.
+  double get seconds {
+    _look();
+    return _seconds;
+  }
+
+  /// Someone is looking, where it is a paint that asks. (A piece being put on or taken off asks too, out of sight or not.)
+  void _look() {
+    if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) return;
+    final stood = _unseen > 1;
+    _unseen = 0;
+    if (stood) _run();
+  }
 
   /// How many names are using it, for a test.
   @visibleForTesting
@@ -54,10 +105,14 @@ class IonClock extends ChangeNotifier {
 
   void attach() {
     _users++;
-    if (_users == 1) {
-      _front ??= AppLifecycleListener(onStateChange: (_) => _run());
-      _run();
-    }
+    _front ??= AppLifecycleListener(onStateChange: (_) => _begin());
+    _begin();
+  }
+
+  /// Runs where it may, for two ticks at the least: a piece on the screen is painted in the first of them.
+  void _begin() {
+    _unseen = 0;
+    _run();
   }
 
   void detach() {
@@ -70,33 +125,188 @@ class IonClock extends ChangeNotifier {
     }
   }
 
-  /// In front: the window has the keyboard. Where the platform has not said (a test, the first moment), it is.
-  static bool get _inFront {
+  /// In front: the window has the keyboard, and a piece is on the screen. Where the platform has not said (a test, the
+  /// first moment), it has.
+  bool get _inFront {
     final state = SchedulerBinding.instance.lifecycleState;
-    return state == null || state == AppLifecycleState.resumed;
+    return _unseen < 2 && (state == null || state == AppLifecycleState.resumed);
   }
 
-  /// Ticking while something uses it and the app is in front; stopped otherwise, the time kept for the next start.
+  /// Counted as it is told, so not while something keeps the clock going that does not ask it the time.
+  @override
+  void notifyListeners() {
+    _unseen++;
+    super.notifyListeners();
+  }
+
+  /// [onTick] at every tick, whether or not the app is in front, until [removePiece].
+  void addPiece(VoidCallback onTick) {
+    _pieces.addListener(onTick);
+    _run();
+  }
+
+  void removePiece(VoidCallback onTick) {
+    _pieces.removeListener(onTick);
+    _run();
+  }
+
+  /// Ticking while something uses it and the app is in front, or a piece goes by it; stopped otherwise, the time kept
+  /// for the next start.
   void _run() {
-    final on = _users > 0 && _inFront;
+    final names = _users > 0 && _inFront;
+    // Begun anew where it ran for the pieces alone: the names' time goes on from where it stood, however long it did.
+    if (names && !_names && running) _stop();
+    _names = names;
+    final on = names || _pieces.any;
     if (on == running) return;
     if (on) {
       (_ticker ??= Ticker(_tick, debugLabel: 'IonClock')).start();
     } else {
-      _offset = _seconds;
-      _lastFrame = -1;
-      _ticker?.stop();
+      _stop();
     }
+  }
+
+  void _stop() {
+    _offset = _seconds;
+    _lastFrame = -1;
+    _awaited = double.infinity;
+    _wake?.cancel();
+    _wake = null;
+    // Unmuted once stopped: a ticker stays muted through a stop, and one started muted would never tick.
+    _ticker
+      ?..stop()
+      ..muted = false;
   }
 
   void _tick(Duration elapsed) {
     final s = _offset + elapsed.inMicroseconds / 1e6;
-    final frame = (s * fps).floor();
+    if (s > _awaited + 0.01) _restless = fps;
+    _awaited = double.infinity;
+    final frame = ((s + _near) * fps).floor();
     if (frame == _lastFrame) return;
+    if (_unseen > 1) {
+      _run();
+      if (!running) return;
+    }
+    RestingTicker.stepped();
     _lastFrame = frame;
-    _seconds = s;
-    notifyListeners();
+    _ticked = s;
+    if (_names) {
+      _seconds = s;
+      notifyListeners();
+    }
+    if (_pieces.any) {
+      _pieces.tick();
+      // The last of them may have gone in it.
+      if (!_pieces.any) _run();
+    }
+    if (_restless > 0) {
+      _restless--;
+    } else {
+      _rest((frame + 1) / fps - s);
+    }
   }
+
+  /// Asks for no frame before the one the next tick comes with, that tick due in [left] seconds. The ticker stays
+  /// active (so [running] holds and its time goes on), only unscheduled.
+  ///
+  /// It wakes a quarter of a refresh after the refresh before that one, not just before the tick is due: a timer is
+  /// some milliseconds late, more on a busy computer, and one that misses its refresh makes the tick late by another.
+  /// Where one comes over 10 ms late all the same the clock goes a second without a rest, so the pieces move as evenly
+  /// as they did (at 120 refreshes a second or more a single one missed is less than that, and is let be).
+  /// With several screens it goes by the slowest, soon enough for the others; where one does not say how fast it is
+  /// there is no rest.
+  void _rest(double left) {
+    final ticker = _ticker;
+    if (ticker == null || !ticker.isActive) return;
+    final rates = [for (final screen in SchedulerBinding.instance.platformDispatcher.displays) screen.refreshRate];
+    final rate = rates.isEmpty ? 0.0 : rates.reduce(math.min);
+    // On a Mac the engine divides by the display link's period, which can be 0: a rate that is no number. Counted with
+    // below it would throw, and the ticker, thrown out of its tick, never ask for a frame again.
+    if (!rate.isFinite) return;
+    // How many refreshes away the tick is; the fewer, where it falls between two.
+    final away = ((left - _near) * rate - 0.1).ceil();
+    if (away < 2) return;
+    _awaited = _ticked + away / rate;
+    ticker.muted = true;
+    _wake?.cancel();
+    _wake = Timer(Duration(microseconds: ((away - 0.75) / rate * 1e6).round()), () {
+      _wake = null;
+      ticker.muted = false;
+    });
+  }
+}
+
+/// The clock's other audience ([IonClock.addPiece]).
+class _Pieces extends ChangeNotifier {
+  bool get any => hasListeners;
+  void tick() => notifyListeners();
+}
+
+/// Moves with [IonClock]'s ticks while it is [moving] and on the page in front (its [TickerMode]), and asks for no
+/// frame otherwise: for what moves in a call or a recording, each of which had a ticker of its own until 2026-12-22 and
+/// drew the whole window again at every refresh of the screen, 120 times a second on many. Unlike a name it goes on
+/// behind other windows and under reduced motion, as it did.
+mixin OnIonClock<T extends StatefulWidget> on State<T> {
+  ValueListenable<TickerModeData>? _mode;
+  bool _ticking = false;
+
+  /// Moves it to where it is in the frame that came at [now].
+  @protected
+  void tick(Duration now);
+
+  @protected
+  bool get moving => _mode != null;
+  @protected
+  set moving(bool on) {
+    if (on != moving) _follow(on);
+  }
+
+  /// When the frame being made came, as [tick] is told it. Null between two frames: what begins to move there does so
+  /// with its first tick, as a [Ticker] does.
+  @protected
+  Duration? get frame => switch (SchedulerBinding.instance.schedulerPhase) {
+    SchedulerPhase.idle || SchedulerPhase.postFrameCallbacks => null,
+    _ => SchedulerBinding.instance.currentFrameTimeStamp,
+  };
+
+  void _follow(bool on) {
+    final mode = on ? TickerMode.getValuesNotifier(context) : null;
+    if (!identical(mode, _mode)) {
+      _mode?.removeListener(_join);
+      _mode = mode?..addListener(_join);
+    }
+    _join();
+  }
+
+  void _join() {
+    final on = _mode?.value.enabled ?? false;
+    if (on == _ticking) return;
+    _ticking = on;
+    on ? IonClock.instance.addPiece(_ticked) : IonClock.instance.removePiece(_ticked);
+  }
+
+  void _ticked() => tick(SchedulerBinding.instance.currentFrameTimeStamp);
+
+  @override
+  void activate() {
+    super.activate();
+    // Put elsewhere, under another [TickerMode] perhaps.
+    if (moving) _follow(true);
+  }
+
+  @override
+  void dispose() {
+    _follow(false);
+    super.dispose();
+  }
+}
+
+/// Where a beat is that goes from 0 to 1 and back for ever, [way] long each way, once [gone] has passed since it was at
+/// [from] going up: what an AnimationController repeating in reverse says.
+double thereAndBack(double from, Duration gone, Duration way) {
+  final at = (from + gone.inMicroseconds / way.inMicroseconds) % 2;
+  return at <= 1 ? at : 2 - at;
 }
 
 /// What is under it moves only while [moving], and stands still otherwise, as it does under reduced motion: that is
@@ -270,7 +480,7 @@ class _IonPainter extends CustomPainter {
         ..setFloat(7, fs)
         ..setFloat(8, moving ? 1 : 0)
         ..setImageSampler(0, name.image);
-      canvas.drawRect(Offset.zero & drawn, Paint()..shader = s);
+      canvas.pourRect(Offset.zero & drawn, Paint()..shader = s);
       return;
     }
     // Without the shader: the name, lit, and a plain plume.

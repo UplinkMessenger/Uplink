@@ -205,6 +205,15 @@ class AppMeStore implements MeStore {
   void setFlag(String key, bool on) => app.setFlag(key, on);
 }
 
+/// A store's own bookkeeping, kept without telling the whole app where the store is the app's own preferences
+/// ([AppState.keep]): for what no screen draws from the choices, whose owner tells its own listeners.
+extension MeStoreKeep on MeStore {
+  void keep(String key, String value) {
+    final store = this;
+    store is AppMeStore ? store.app.keep(key, value) : store.set(key, value);
+  }
+}
+
 /// A [MeStore] in a map, for a test: nothing is written anywhere.
 class MemoryMeStore implements MeStore {
   final Map<String, String> kept = {};
@@ -896,10 +905,11 @@ class Me extends ChangeNotifier {
     if (!AccountCrypto.validWords(words)) return null;
     // Forgotten while the words were being read ([forgetCurlKey]): they are of before, and nothing is made of them.
     if (reads != _curlKeyReads) return null;
-    if (!PlatformInfo.isMacOS) return _curlKeyCache = curlKeyOf(words);
     final seed = await _accountSeed(words);
+    // Or while they were stretched.
     if (reads != _curlKeyReads) return null;
-    return _curlKeyCache = _curlFromSeed(seed);
+    // Made meanwhile by another who asked: one is kept, and every asker given it.
+    return _curlKeyCache ??= _curlFromSeed(seed);
   }
 
   /// The account blob's key for the account words [words] (tidied and valid): the one [_curlKey] keeps, on its own for
@@ -927,7 +937,6 @@ class Me extends ChangeNotifier {
       final words = AccountCrypto.tidyWords(typed);
       if (!AccountCrypto.validWords(words)) return null;
       if (reads != _curlKeyReads) return null;
-      if (!PlatformInfo.isMacOS) return mineKeyOf(words);
       final seed = await _accountSeed(words);
       return reads == _curlKeyReads ? _mineFromSeed(seed) : null;
     } catch (_) {
@@ -980,10 +989,12 @@ class Me extends ChangeNotifier {
   /// server) nothing is kept yet, and that is true.
   static String curlSeenAtName(List<int> key) => '${curlSeenName(key)}_at';
 
+  /// Kept without telling the whole app ([MeStoreKeep.keep]): the number goes up at every write of the account's record,
+  /// this device's or another's, and only this file reads it (the sixth performance audit, lens-state4).
   void _curlSaw(List<int> key, int n) {
-    if (n > _curlSeen(key)) _app?.set(curlSeenName(key), '$n');
+    if (n > _curlSeen(key)) _app?.keep(curlSeenName(key), '$n');
     final at = _hub?.roomsAt ?? _hub?.url ?? '';
-    if (at.isNotEmpty && _app?.choice(curlSeenAtName(key), '') != at) _app?.set(curlSeenAtName(key), at);
+    if (at.isNotEmpty && _app?.choice(curlSeenAtName(key), '') != at) _app?.keep(curlSeenAtName(key), at);
   }
 
   /// The relay in use answers that nothing is kept for the account, where this device has seen a numbered copy: no

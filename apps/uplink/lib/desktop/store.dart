@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode;
+import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode, visibleForTesting;
 import '../platform_info.dart';
 
+import '../aside.dart';
+import '../standalone/bookkeeping.dart';
 import 'link/link.dart';
 import 'platform.dart';
 import 'private_files.dart';
@@ -84,63 +85,57 @@ class DeskStore implements LinkStore {
     return next;
   }
 
-  // The large snapshot rarely changes. A single atomic overlay holds only
-  // activity changed since that snapshot. Never split one save across files.
-  // A new snapshot invalidates the old overlay *at the rename*, even if
-  // the process dies before the obsolete file can be unlinked.
+  // The large snapshot rarely changes. Two atomic overlays hold only what
+  // changed since that snapshot: one the long lists of activity, one the small
+  // marks that nearly every message moves (Bookkeeping). Apart, a mark doesn't
+  // write the lists again, and a version from before the marks' file starts:
+  // it refuses a key it doesn't know in the other.
+  // A new snapshot invalidates the old overlays *at the rename*, even if
+  // the process dies before the obsolete files can be unlinked.
   static const _revisionKey = '__uplink_activity_base_v1';
-  File get _activity => File('${dir.path}/prefs.activity.json');
+  File _overlay(String name) => File('${dir.path}/prefs.$name.json');
+  File get _activity => _overlay('activity');
+  File get _marks => _overlay('marks');
   String? _revision;
   Map<String, String>? _snapshot;
   Map<String, String>? _committed;
   Map<String, String>? _writing;
 
-  static bool _frequent(String key) =>
-      key == 'fs_seen' || key.startsWith('seen_env_') ||
-      key.startsWith('map_summaries_') || key.startsWith('tldr_summaries_') ||
-      key.startsWith('tldr_week_') || key.startsWith('summary_outbox_') ||
-      key.startsWith('summary_inbox_') || _unread.hasMatch(key);
+  // How long the snapshot is; whether marks are kept beside it; and whether
+  // the last overlays were not all written, so that the next save writes the
+  // snapshot, whatever it changes.
+  int _size = 0;
+  bool _marked = false, _torn = false;
 
-  static final _unread = RegExp(r'^summary_[0-9]+$');
-
-  // A small change to a relay cursor can require a full checkpoint. Reuse the
-  // UTF-8 for large unchanged values from the last successful checkpoint.
-  // Keep the same JSON and key order, with both keys and values escaped by
-  // the standard encoder. Never retain more than 4 MiB across writes.
-  Map<String, List<int>> _encoded = const {};
+  // A long snapshot is made into bytes by a worker: made here, it held the
+  // screen. A short one is made sooner than a worker starts. The JSON and its
+  // key order are the same, and so is its turn among the writes.
   static final _jsonBytes = JsonUtf8Encoder();
 
-  Uint8List _checkpoint(Map<String, String> values, Map<String, List<int>> keep) {
-    final out = BytesBuilder(copy: false);
-    final small = StringBuffer('{');
-    var budget = 4 * 1024 * 1024;
-    var first = true;
-    for (final entry in values.entries) {
-      if (!first) small.write(',');
-      first = false;
-      final key = entry.key, value = entry.value;
-      small..write(jsonEncode(key))..write(':');
-      if (value.length < 4096) {
-        small.write(jsonEncode(value));
-        continue;
-      }
-      out.add(utf8.encode(small.toString()));
-      small.clear();
-      final prior = _snapshot?[key] == value ? _encoded[key] : null;
-      final bytes = prior ?? _jsonBytes.convert(value);
-      if (bytes.length <= budget) {
-        budget -= bytes.length;
-        keep[key] = bytes;
-      }
-      out.add(bytes);
-    }
-    small.write('}');
-    out.add(utf8.encode(small.toString()));
-    return out.takeBytes();
+  static Future<List<int>> _checkpoint(Map<String, String> values) async {
+    final length = values.values.fold(0, (n, value) => n + value.length);
+    if (length >= 256 * 1024) return runAside(() => _jsonBytes.convert(values));
+    assert(() {
+      encoded += values.keys.fold(length, (n, key) => n + key.length);
+      return true;
+    }());
+    return _jsonBytes.convert(values);
   }
 
+  /// For a test: the files put in place since this was last cleared, by name, how many times and with how many bytes.
+  @visibleForTesting
+  static final written = <String, ({int times, int bytes})>{};
+
+  /// For a test: how many characters were made into JSON and UTF-8 on this isolate for a snapshot.
+  @visibleForTesting
+  static int encoded = 0;
+
   Future<void> _replace(File target, List<int> bytes) async {
-    await closeFolder();
+    assert(() {
+      final name = target.uri.pathSegments.last, had = written[name];
+      written[name] = (times: (had?.times ?? 0) + 1, bytes: (had?.bytes ?? 0) + bytes.length);
+      return true;
+    }());
     final tmp = File('${target.path}.$pid.${_writes++}.tmp');
     await tmp.create(exclusive: true);
     try {
@@ -154,53 +149,55 @@ class DeskStore implements LinkStore {
     }
   }
 
-  Future<void> _persist(Map<String, String> value) async {
+  /// [fold]: marks go into the snapshot itself, as a version from before their overlay keeps them.
+  Future<void> _persist(Map<String, String> value, {bool fold = false}) async {
     final previous = _committed;
-    if (previous != null && previous.length == value.length &&
+    if (!_torn && !(fold && _marked) && previous != null && previous.length == value.length &&
         value.keys.every((key) => previous[key] == value[key])) {
       return;
     }
+    await closeFolder();
 
     final base = _snapshot;
     final revision = _revision;
     // Deletions and settings changes checkpoint the complete, newest map.
-    if (base != null && revision != null && base.keys.every(value.containsKey) &&
-        previous != null && previous.keys.every(value.containsKey)) {
-      final delta = <String, String>{};
-      var onlyActivity = true;
-      for (final entry in value.entries) {
-        if (base[entry.key] == entry.value) continue;
-        if (!_frequent(entry.key)) {
-          onlyActivity = false;
-          break;
+    if (!_torn && base != null && revision != null && previous != null) {
+      final beside = Bookkeeping.beside(base: base, kept: previous, now: value);
+      final overlays = beside?.map((name, changes) => MapEntry(name, _jsonBytes.convert({'base': revision, 'changes': changes})));
+      final marks = overlays?['marks'];
+      if (overlays != null && !(fold && (_marked || marks != null)) && !Bookkeeping.tooLong(marks?.length ?? 0, _size)) {
+        _torn = true;
+        for (final MapEntry(key: name, value: bytes) in overlays.entries) {
+          await _replace(_overlay(name), bytes);
+          if (name == 'marks') _marked = true;
         }
-        delta[entry.key] = entry.value;
-      }
-      if (onlyActivity) {
-        await _replace(_activity, _jsonBytes.convert({'base': revision, 'changes': delta}));
+        _torn = false;
         _committed = value;
         return;
       }
     }
 
-    final next = value.keys.any(_frequent) ? '${DateTime.now().microsecondsSinceEpoch}-$pid-$_writes' : null;
-    final encoded = <String, List<int>>{};
-    await _replace(_prefs, _checkpoint({...value, _revisionKey: ?next}, encoded));
-    _encoded = encoded;
+    final next = value.keys.any((key) => Bookkeeping.activity(key) || !fold && Bookkeeping.mark(key))
+        ? '${DateTime.now().microsecondsSinceEpoch}-$pid-$_writes'
+        : null;
+    final bytes = await _checkpoint({...value, _revisionKey: ?next});
+    await _replace(_prefs, bytes);
     _revision = next;
     _snapshot = _committed = value;
-    if (revision != null) {
+    _size = bytes.length;
+    _marked = _torn = false;
+    for (final overlay in [if (revision != null) _activity, _marks]) {
       try {
-        await _activity.delete();
+        await overlay.delete();
       } on FileSystemException {
         // No overlay yet, or a stale one that the new revision already excludes.
       }
     }
   }
 
-  Future<void> _writePrefs(Map<String, String> value) {
+  Future<void> _writePrefs(Map<String, String> value, {bool fold = false}) {
     _writing = value;
-    final next = _prefsOp.then((_) => _persist(value)).whenComplete(() {
+    final next = _prefsOp.then((_) => _persist(value, fold: fold)).whenComplete(() {
       if (identical(_writing, value)) _writing = null;
     });
     _prefsOp = next.then<void>((_) {}, onError: (_) {});
@@ -399,10 +396,13 @@ class DeskStore implements LinkStore {
     final latest = _prefsNext ?? _writing ?? _committed;
     if (latest != null) return Map.of(latest);
     final base = <String, String>{};
+    final int size;
     try {
       if (!await _prefs.exists()) return {};
-      final raw = jsonDecode(await _prefs.readAsString()) as Map;
+      final text = await _prefs.readAsString();
+      final raw = jsonDecode(text) as Map;
       base.addAll({for (final e in raw.entries) '${e.key}': '${e.value}'});
+      size = text.length;
     } catch (_) {
       return {};
     }
@@ -413,19 +413,31 @@ class DeskStore implements LinkStore {
       if (patch is! Map || patch['base'] is! String) throw const FormatException('Invalid activity snapshot');
       if (patch['base'] == revision) {
         final changes = Map<String, String>.from(patch['changes'] as Map);
-        if (!changes.keys.every(_frequent)) throw const FormatException('Invalid activity keys');
+        if (!changes.keys.every(Bookkeeping.activity)) throw const FormatException('Invalid activity keys');
         merged.addAll(changes);
       }
     }
+    // Marks that can't be read are only older ones: the app starts without them.
+    Map<String, String>? marks;
+    if (revision != null) {
+      try {
+        marks = Bookkeeping.read(await _marks.readAsString(), revision, Bookkeeping.mark);
+      } on FileSystemException {
+        // None are kept beside this snapshot.
+      }
+    }
+    merged.addAll(marks ?? const {});
     final newer = _prefsNext ?? _writing ?? _committed;
     if (newer != null) return Map.of(newer);
     _revision = revision;
     _snapshot = base;
     _committed = merged;
+    _size = size;
+    _marked = marks != null;
     return Map.of(merged);
   }
 
-  void _commitBatch() {
+  void _commitBatch({bool fold = false}) {
     _ordinary?.cancel();
     _bookkeepingDeadline?.cancel();
     _ordinary = _bookkeepingDeadline = null;
@@ -433,17 +445,21 @@ class DeskStore implements LinkStore {
     final next = _prefsNext!;
     _batch = null;
     _prefsNext = null;
-    batch.complete(_writePrefs(next));
+    batch.complete(_writePrefs(next, fold: fold));
   }
 
-  /// Normal Quit should not have to wait for a bookkeeping deadline.
+  /// Normal Quit should not have to wait for a bookkeeping deadline. It leaves the marks in the snapshot, where a
+  /// version from before their overlay finds them too.
   Future<void> flushPrefs() async {
     final pending = _batch;
     if (pending != null) {
-      _commitBatch();
+      _commitBatch(fold: true);
       await pending.future;
     }
     await _prefsOp;
+    if (!_marked) return;
+    // Nothing is lost where this fails: they are kept beside it.
+    await (_prefsOp = _prefsOp.then((_) => _marked ? _persist(_committed!, fold: true) : null).catchError((_) {}));
   }
 
   /// Keep a snapshot at call time. An ordinary edit in a batch of cursors

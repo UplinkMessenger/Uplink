@@ -219,6 +219,10 @@ class InboxFilter {
   final int count;
 }
 
+/// [m] with its keys as strings: itself where it is that already, as anything read from JSON is. Cast, each look into it
+/// would go through a wrapper.
+Map<String, Object?> stringMap(Map m) => m is Map<String, Object?> ? m : m.cast<String, Object?>();
+
 abstract class InboxNetwork extends ChangeNotifier {
   // Some adapters show a failed bubble instead of throwing. Scope that result to this one
   // async operation, including when a merged chat delegates to another adapter.
@@ -325,14 +329,74 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Goes up each time this network tells its listeners anything: what was worked out from it is worked out again.
   int stamp = 0;
 
-  // Record only histories a reader is caching. Eviction is conservative:
-  // the next lookup returns the current network stamp and may reread once.
-  final _historyStamps = <String, int>{};
-  int stampFor(String chatId) {
-    if (_historyStamps.length >= 32 && !_historyStamps.containsKey(chatId)) {
-      _historyStamps.remove(_historyStamps.keys.first);
+  // When each chat last changed by itself, and when anything last did that may show in every one ([touch]).
+  final _own = <String, int>{};
+  int _wide = 0, _changes = 0;
+
+  /// Moves when [chatId]'s messages or its row may read otherwise than they did.
+  int stampFor(String chatId) => _own[chatId] ?? _wide;
+
+  /// Goes up each time a message or a row of this network may read otherwise than it did: with all it tells its
+  /// listeners but what it tells them aside (someone typing), and with each [touch].
+  int get changeCount => _changes;
+
+  final _keptMessages = _KeptMessages();
+  final _keptRows = <String, InboxChat>{};
+
+  /// How many finished messages are held to be handed out again, for a test.
+  @visibleForTesting
+  int get debugKeptMessages => _keptMessages.count;
+
+  /// [chatId]'s messages as [make] makes them: made once, and the same list handed to every reader until [touch].
+  @protected
+  List<InboxMessage> keptMessages(String chatId, List<InboxMessage> Function() make) => _keptMessages.of(chatId, make);
+
+  /// [chatId]'s row as [make] makes it, kept as [keptMessages] are, for as long as it still [holds].
+  @protected
+  InboxChat keptRow(String chatId, InboxChat Function() make, {bool Function(InboxChat row)? holds}) {
+    final had = _keptRows[chatId];
+    return had != null && (holds == null || holds(had)) ? had : _keptRows[chatId] = make();
+  }
+
+  /// Something [chatId]'s messages or its row are made from changed; or, with no chat named, something that may show in
+  /// any of them (a name learned, a file brought down): what was kept of them goes, and [stampFor] moves.
+  ///
+  /// Every notification does this by itself. An adapter that keeps what it makes ([keptMessages], [keptRow]) also does
+  /// it at each change its listeners are not told of before anyone can read again: one followed by a wait, one that
+  /// tells nobody, or one that names a single chat and may show in others.
+  @protected
+  void touch([String? chatId]) {
+    _changes++;
+    if (chatId == null) {
+      _own.clear();
+      _wide = _changes;
+      _keptMessages.clear();
+      _keptRows.clear();
+    } else {
+      _own[chatId] = _changes;
+      _keptMessages.drop(chatId);
+      _keptRows.remove(chatId);
     }
-    return _historyStamps.putIfAbsent(chatId, () => stamp);
+  }
+
+  /// The file [fileId] is on this device after all, and nobody is told: what was kept of the messages showing it goes.
+  /// Or it could not be had: a picture asks for its file as it is drawn (lib/ui/inbox_ui.dart), so with the messages made
+  /// anew it is asked for again when the chat is next drawn, not only once something in the chat changes.
+  @protected
+  void touchFile(int fileId) => _keptMessages.showing(fileId).forEach(touch);
+
+  bool _aside = false;
+
+  /// Lets [tell] notify of what is in no message and no row (someone typing), or of what has been [touch]ed already:
+  /// everyone is told, and what is kept of the rest stays.
+  @protected
+  void tellAside(void Function() tell) {
+    _aside = true;
+    try {
+      tell();
+    } finally {
+      _aside = false;
+    }
   }
 
   // List and merged-chat listeners still see every event. Open timelines
@@ -355,11 +419,8 @@ abstract class InboxNetwork extends ChangeNotifier {
     final previous = _notifyingChat;
     _notifyingChat = _nextChat;
     _nextChat = null;
-    if (_notifyingChat == null) {
-      _historyStamps.clear();
-    } else {
-      _historyStamps.remove(_notifyingChat);
-    }
+    if (!_aside) touch(_notifyingChat);
+    _aside = false;
     try {
       super.notifyListeners();
     } finally {
@@ -426,6 +487,13 @@ abstract class InboxNetwork extends ChangeNotifier {
 
   /// This account's own contacts on the network, once signed in; none where it keeps none.
   List<InboxContact> get contacts => const [];
+
+  /// Whether the person of [chatId] is among [contacts]. A network with contacts answers without making that list, by
+  /// the test the list itself is filtered with: the Human check goes by this ([HumanCheck.candidate]).
+  bool hasContact(String chatId) => contacts.any((k) => k.id == chatId);
+
+  /// How often a network has made that whole list, counted in a test (test/perf_audit6_inbox4_test.dart).
+  static int debugContactLists = 0;
 
   /// People we can message. Keep this separate from [contacts], which also
   /// determines whether an incoming message is from a stranger.
@@ -515,6 +583,13 @@ abstract class InboxNetwork extends ChangeNotifier {
 
   /// Asks for [fileId] to be brought down without waiting: a picture as its bubble is first drawn.
   void wantFile(int fileId) {}
+
+  /// As [wantFile], for a picture that waits to be told: where its file is once the asking has ended, null in it where
+  /// it can't be had. No future at all from a network that does not say how the asking ends.
+  Future<String?>? bring(int fileId) {
+    wantFile(fileId);
+    return null;
+  }
 
   /// Pins [chatId] at the top, or unpins it: the network's own pin where it has one, else Uplink's list.
   Future<void> pin(String chatId, bool pinned) async {
@@ -787,8 +862,10 @@ class Inbox {
     return null;
   }
 
-  /// Told whenever anyone's presence changes on any network.
-  Listenable get presenceChanges => Listenable.merge([for (final n in networks) n.presenceChanges, ClaudeNetwork.presence]);
+  /// Told whenever anyone's presence changes on any network. One thing for as long as these are the networks (they
+  /// are the same from when this is made): a new one at each asking had every face leave and join every network's
+  /// presence each time it was built.
+  late final Listenable presenceChanges = Listenable.merge([for (final n in networks) n.presenceChanges, ClaudeNetwork.presence]);
 
   /// The presence of whoever [address] names: `<network>:<id>` (a chat or person on that network), or a phone number,
   /// looked for on every network signed in. Online anywhere wins; else the latest seen.
@@ -798,7 +875,7 @@ class Inbox {
       final n = named(address.substring(0, colon));
       if (n != null) return n.state == InboxState.ready ? n.presenceOf(address.substring(colon + 1)) : null;
     }
-    final digits = address.replaceAll(RegExp(r'\D'), '');
+    final digits = address.replaceAll(_notDigit, '');
     if (digits.length < 7) return null;
     InboxPresence? best;
     for (final n in ready) {
@@ -810,11 +887,25 @@ class Inbox {
     return best;
   }
 
+  static final _notDigit = RegExp(r'\D');
+
   /// The networks signed in, whose chats the list shows.
   List<InboxNetwork> get ready => [for (final n in networks) if (!n.soon && n.state == InboxState.ready) n];
 
-  /// Told whenever any network changes.
-  Listenable get changes => Listenable.merge([...networks, HelperStore.instance]);
+  /// Told whenever any network changes. The same object each time it is asked for, so what listens to it from a
+  /// build is not made to leave every network and listen again at each one (the sixth performance audit, shell4); made
+  /// anew only where the helper store is another, as a test's is.
+  Listenable get changes {
+    final store = HelperStore.instance;
+    if (!identical(store, _changesWith)) {
+      _changesWith = store;
+      _changes = Listenable.merge([...networks, store]);
+    }
+    return _changes!;
+  }
+
+  Listenable? _changes;
+  HelperStore? _changesWith;
 
   /// Starts every network that is to start. Each has its choices from the first moment and starts on its own: a
   /// network slow to start (no connection, a helper that doesn't answer) once held up every one after it, and until
@@ -933,6 +1024,47 @@ class Inbox {
   /// Official networks, then plugins the person switched on.
   List<InboxNetwork> get official => [for (final n in networks) if (n.official) n];
   List<InboxNetwork> get plugins => [for (final n in networks) if (!n.official) n];
+}
+
+/// The finished messages of the chats being read, handed out again until [InboxNetwork.touch] drops them.
+///
+/// At most [_most] messages, so an account's whole history is not held a second time. Once that many are held, one more
+/// chat is made anew at each reading and those held stay: a reader that goes over more chats than fit finds the ones
+/// that did each time round, where dropping the one read longest ago for the next would leave it none. A chat read
+/// twice running (the one that is open) is held whatever has to go for it.
+class _KeptMessages {
+  static const _most = 8000;
+
+  // By chat, the one read longest ago first.
+  final _lists = <String, List<InboxMessage>>{};
+  int count = 0;
+  String? _last;
+
+  List<InboxMessage> of(String chat, List<InboxMessage> Function() make) {
+    final again = chat == _last;
+    _last = chat;
+    final had = _lists.remove(chat);
+    if (had != null) return _lists[chat] = had;
+    final made = List<InboxMessage>.unmodifiable(make());
+    if (made.isEmpty || (!again && count + made.length > _most)) return made;
+    while (_lists.isNotEmpty && count + made.length > _most) {
+      drop(_lists.keys.first);
+    }
+    count += made.length;
+    return _lists[chat] = made;
+  }
+
+  void drop(String chat) => count -= _lists.remove(chat)?.length ?? 0;
+
+  List<String> showing(int fileId) => [
+    for (final e in _lists.entries)
+      if (e.value.any((m) => m.media.any((a) => a.fileId == fileId))) e.key,
+  ];
+
+  void clear() {
+    _lists.clear();
+    count = 0;
+  }
 }
 
 class _ChatChanges extends ChangeNotifier {

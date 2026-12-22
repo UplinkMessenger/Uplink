@@ -27,6 +27,7 @@ import '../inbox/inbox.dart';
 import '../inbox/people.dart';
 import '../invites/invite_seal.dart';
 import '../invites/text_invites.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
@@ -596,17 +597,18 @@ class _FadedFoot extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final ground = isBevelChrome(t) ? DialupColors.of(t).chrome : t.color('app-paper-2');
-    return Stack(children: [
+    final fade = height(t);
+    return Stack(clipBehavior: Clip.none, children: [
       child,
       PositionedDirectional(
         start: 0,
         end: 0,
-        bottom: 0,
-        height: height(t),
+        // A point past the list, which ends between two pixels as often as not: a fade that ended there too covered its
+        // last row of them in part, and a slice of what is scrolled under it showed.
+        bottom: -1,
+        height: fade + 1,
         child: IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [ground.withValues(alpha: 0), ground])),
-          ),
+          child: GradientFill(LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [ground.withValues(alpha: 0), ground, ground], stops: [0, fade / (fade + 1), 1])),
         ),
       ),
     ]);

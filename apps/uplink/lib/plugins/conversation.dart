@@ -4,6 +4,8 @@
 /// `late final _plugins = ConversationPlugins(thread: widget.thread, people: () => _people, write: …)`.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -67,9 +69,26 @@ class ConversationPlugins {
   final _tagged = <String, (String, TagSet)>{};
   static const _kept = 500;
 
+  /// [PluginRegistry.switches], worked out once for all that ask in one turn: every message near the screen does at
+  /// each build, and it goes through every plugin there is. Let go as the turn ends, since a plugin with a switch of
+  /// its own (a network signed in, a pack allowed its effects) changes it with no choice written and nobody told.
+  String _switchesNow(PluginStore store) {
+    final at = (store is AppStore ? store.app : store, store.stamp, registry.version, SmsFacts.contactsReadable);
+    if (at != _switchesAt) {
+      if (_switchesAt == null) scheduleMicrotask(() => _switchesAt = null);
+      _switchesAt = at;
+      _switches = registry.switches(store);
+    }
+    return _switches;
+  }
+
+  /// What [_switches] was worked out from this turn; null where it has not been.
+  (Object, int, int, bool)? _switchesAt;
+  String _switches = '';
+
   /// The tags of the message kept under [key], classified again only when its words or the plugins' switches change.
   TagSet _tagsOf(String key, MessageFacts facts, PluginStore store) {
-    final mark = '${registry.switches(store)}\u0000${facts.text}';
+    final mark = '${_switchesNow(store)}\u0000${facts.text}';
     final had = _tagged[key];
     if (had != null && had.$1 == mark) return had.$2;
     final tags = registry.classify(facts, store);

@@ -15,6 +15,7 @@ import '../skeleton.dart' show SkeletonPicture;
 import '../space_chat_files.dart' show autoFetchMost;
 import 'file_badge.dart';
 import 'file_preview.dart' show browserShowsHere;
+import 'held_picture.dart';
 
 /// [file]'s own copy where it is on this device, else brought down once through the store's ordinary download while its
 /// tile is drawn, as a chat's pictures are: none over [autoFetchMost] (in a browser, [browserShowsHere]), which wait to
@@ -60,8 +61,9 @@ class _TilePictureState extends State<TilePicture> {
       _picture = null;
       _coming = _shown = false;
       _find(ask: true);
-    } else if (!_coming && (_picture == null || old.file.name != widget.file.name)) {
-      // Opened or saved meanwhile, or its copy renamed with it: only looked for, never asked for again by a rebuild.
+    } else if (!_coming && (_picture == null || widget.store.browser || old.file.name != widget.file.name)) {
+      // Opened or saved meanwhile, or its copy renamed with it (or, in a browser, held anew elsewhere in the tab): only
+      // looked for, never asked for again by a rebuild.
       _find(ask: false);
     }
   }
@@ -74,13 +76,17 @@ class _TilePictureState extends State<TilePicture> {
 
   void _find({required bool ask}) {
     final f = widget.file, store = widget.store;
-    final path = store.cached(f);
+    final path = ask ? store.cached(f) : store.cachedSeen(f);
     if (path != null && !store.browser) {
       _picture = FileImage(File(path));
       return;
     }
-    if (path == null && (!ask || f.size > autoFetchMost ||
-        (_gone[store]?.contains((widget.channel.seed, f.id)) ?? false) || (store.browser && !browserShowsHere(f)))) {
+    if (path != null) {
+      _picture = HeldPicture(path);
+      return;
+    }
+    if (!ask || f.size > autoFetchMost ||
+        (_gone[store]?.contains((widget.channel.seed, f.id)) ?? false) || (store.browser && !browserShowsHere(f))) {
       return;
     }
     _coming = true;
@@ -108,8 +114,7 @@ class _TilePictureState extends State<TilePicture> {
       final path = await store.fetch(channel, f);
       if (!mounted || generation != _generation) return;
       if (store.browser) {
-        final bytes = await HeldFiles.bytes(path);
-        if (bytes != null) picture = MemoryImage(bytes);
+        picture = HeldPicture(path);
       } else {
         // By the name it has now, in case it was renamed on its way.
         picture = FileImage(File(store.cached(widget.file) ?? path));

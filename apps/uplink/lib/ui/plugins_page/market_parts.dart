@@ -72,7 +72,9 @@ class MarketGrid extends StatelessWidget {
                   children: [
                     for (var i = 0; i < n; i++) ...[
                       if (i > 0) SizedBox(width: gap),
-                      Expanded(child: row * n + i < children.length ? children[row * n + i] : const SizedBox.shrink()),
+                      // Each card its own layer: a pointer over one, or a press of it, draws that one again and not the
+                      // whole page. Outside the card, so what it draws past its own edges (the focus ring, the lift) is in it.
+                      Expanded(child: row * n + i < children.length ? RepaintBoundary(child: children[row * n + i]) : const SizedBox.shrink()),
                     ],
                   ],
                 ),

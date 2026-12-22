@@ -39,6 +39,17 @@ class Envelope {
         _ => false,
       };
 
+  /// Says only how something stands this moment, and is said again or lapses by itself: "typing", a receipt, a test of
+  /// a route, that a computer is ready for an assistant's tasks (`here`) and what it is doing in one, how a call on
+  /// another of the account's devices stands (`rcs`) and the asking after one (`rcq`). That it came is remembered as
+  /// ever, only written minutes later (SaveTimer.later). What has something done isn't one: an assistant's `ask`, a word
+  /// to a call (`rcc`).
+  bool get passing => switch (kind) {
+        'typing' || 'ack' || 'ping' => true,
+        'voice' => const {'rcs', 'rcq'}.contains(body['t']),
+        _ => kind.endsWith('-dm-live') || (kind.endsWith('-dm') && body.length == 1 && body.containsKey('here')),
+      };
+
   /// This envelope with [bundle] as its [fs], the same in every other way.
   Envelope withFs(Map<String, dynamic>? bundle) => Envelope(id: id, kind: kind, body: body, at: at, ack: ack, fs: bundle);
 

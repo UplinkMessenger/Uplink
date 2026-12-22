@@ -2,18 +2,23 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as digests;
 import 'package:pointycastle/export.dart';
 import 'fast_gcm.dart';
+import 'p256_check.dart';
 
 /// A key pair on P-256: who an install is to the others it talks to (lib/net). On a phone the app's own pair is
 /// the one its encryption already has (android/.../E2e.kt), kept by Android; this is the same thing in Dart, for
 /// a computer, for the tests, and for checking the two agree.
 class NetKeys {
-  NetKeys._(this._private, this.public);
+  NetKeys._(this._private, [this._public]);
   final ECPrivateKey _private;
 
-  /// The public half as 33 bytes: 02 or 03 for y's parity, then x. What E2eCrypto.publicBytes makes.
-  final Uint8List public;
+  /// The public half as 33 bytes: 02 or 03 for y's parity, then x. What E2eCrypto.publicBytes makes. Of a pair made
+  /// [fromScalar] it is worked out when it is first asked for, and kept: up to 150 prekeys are read back at every start,
+  /// and only the newest one's public half is ever used.
+  Uint8List get public => _public ??= _publicOf(_private);
+  Uint8List? _public;
 
   /// The name the others know this install by (NetCrypto.idOf).
   String get id => NetCrypto.idOf(public);
@@ -30,8 +35,19 @@ class NetKeys {
 
   static NetKeys fromScalar(List<int> scalar) {
     final d = BigInt.parse(NetCrypto.hex(scalar), radix: 16);
-    return NetKeys._(ECPrivateKey(d, NetCrypto.curve), (NetCrypto.curve.G * d)!.getEncoded(true));
+    // No bytes give one: refused here, not when the public half is asked for.
+    if (d.isNegative) throw ArgumentError('a scalar below nothing');
+    return NetKeys._(ECPrivateKey(d, NetCrypto.curve));
   }
+
+  static Uint8List _publicOf(ECPrivateKey private) {
+    assert(++multiplications > 0);
+    return (NetCrypto.curve.G * private.d)!.getEncoded(true);
+  }
+
+  /// How many public halves have been worked out from a private one (a P-256 multiplication, some milliseconds in Dart),
+  /// for a test that counts them.
+  static int multiplications = 0;
 }
 
 /// The cryptography of the app's routes (lib/net): names from keys, the key two installs share, sealing a packet
@@ -72,13 +88,12 @@ class NetCrypto {
       return false;
     }
   }
-  static Uint8List sha256(List<int> data) => SHA256Digest().process(Uint8List.fromList(data));
+  // By package:crypto, as is [hmac]: the same bytes as pointycastle's, which makes a view for each four bytes it hashes,
+  // several times faster.
+  static Uint8List sha256(List<int> data) => Uint8List.fromList(digests.sha256.convert(data).bytes);
 
   /// HMAC-SHA256 of [data] under [key].
-  static Uint8List hmac(List<int> key, List<int> data) {
-    final mac = HMac(SHA256Digest(), 64)..init(KeyParameter(Uint8List.fromList(key)));
-    return mac.process(Uint8List.fromList(data));
-  }
+  static Uint8List hmac(List<int> key, List<int> data) => Uint8List.fromList(digests.Hmac(digests.sha256, key).convert(data).bytes);
 
   /// The name an install is known by: the first 16 bytes of the SHA-256 of its public key, in hex. Nothing of the
   /// key can be worked back from it, and a hub or a stranger learns no number or name from it.
@@ -129,19 +144,32 @@ class NetCrypto {
   /// [clear] sealed with [key]: twelve random bytes, then AES-256-GCM's output and its tag.
   static Uint8List seal(List<int> key, List<int> clear) {
     final nonce = randomBytes(12);
-    // FastGcm: pointycastle's GCM bytes, about ten times faster (lib/net/fast_gcm.dart).
-    return Uint8List.fromList([...nonce, ...FastGcm(key).seal(nonce, _aad, Uint8List.fromList(clear))]);
+    // FastGcm: pointycastle's GCM bytes, many times faster (lib/net/fast_gcm.dart).
+    return _after(nonce, FastGcm(key).seal(nonce, _aad, Uint8List.fromList(clear)));
   }
+
+  /// [nonce], then what was [sealed] under it.
+  static Uint8List _after(Uint8List nonce, Uint8List sealed) => Uint8List(nonce.length + sealed.length)
+    ..setRange(0, nonce.length, nonce)
+    ..setRange(nonce.length, nonce.length + sealed.length, sealed);
 
   /// What was sealed, or null when [sealed] was changed, cut short, or made under another key.
   static Uint8List? open(List<int> key, List<int> sealed) {
     if (sealed.length < 12 + 16) return null;
+    assert(++openings > 0);
     try {
       return FastGcm(key).open(Uint8List.fromList(sealed.sublist(0, 12)), _aad, Uint8List.fromList(sealed.sublist(12)));
     } catch (_) {
       return null;
     }
   }
+
+  /// How often [open] has been asked, for a test that counts it; only where asserts run.
+  static int openings = 0;
+
+  /// [sealed] in its parts, for a browser to open as [open] does (SealAsync.openEach); null where it is too short.
+  static GcmBox? boxOf(Uint8List key, Uint8List sealed) =>
+      sealed.length < 12 + 16 ? null : (key: key, nonce: Uint8List.sublistView(sealed, 0, 12), aad: _aad, sealed: Uint8List.sublistView(sealed, 12));
 
   // What a packet sealed for one direction is bound to, and what its key is made with.
   static final Uint8List _aad2 = Uint8List.fromList(utf8.encode('ghost-net-v2'));
@@ -158,7 +186,7 @@ class NetCrypto {
   static Uint8List sealFrom(List<int> key, List<int> clear, {required String from, required String to}) {
     if (from == to) throw ArgumentError('a direction has two ends');
     final nonce = randomBytes(12);
-    return Uint8List.fromList([...nonce, ...FastGcm(directedKey(key, from: from, to: to)).seal(nonce, Uint8List.fromList([..._aad2, ...unhex(from), ...unhex(to)]), Uint8List.fromList(clear))]);
+    return _after(nonce, FastGcm(directedKey(key, from: from, to: to)).seal(nonce, Uint8List.fromList([..._aad2, ...unhex(from), ...unhex(to)]), Uint8List.fromList(clear)));
   }
 
   /// What [from] sealed for [to] with [sealFrom], or null: changed, cut short, under another key, or sealed the other
@@ -204,19 +232,19 @@ class NetCrypto {
   /// How many signatures have been checked in full, for a test that counts them.
   static int verifications = 0;
 
-  /// Whether [signature] is the holder of [publicKey]'s over [message].
+  /// Whether [signature] is the holder of [publicKey]'s over [message]. By [P256], which gives pointycastle's answers in
+  /// about a third of the time; signing and [agree], which hold a private key, stay with pointycastle.
   static bool verify(List<int> publicKey, List<int> message, List<int> signature) {
     verifications++;
     if (signature.length != 64 || publicKey.length != 33) return false;
     try {
-      final point = curve.curve.decodePoint(publicKey);
-      if (point == null || point.isInfinity) return false;
-      final verifier = ECDSASigner(SHA256Digest())..init(false, PublicKeyParameter<ECPublicKey>(ECPublicKey(point, curve)));
-      final r = BigInt.parse(hex(signature.sublist(0, 32)), radix: 16);
-      final s = BigInt.parse(hex(signature.sublist(32)), radix: 16);
-      return verifier.verifySignature(Uint8List.fromList(message), ECSignature(r, s));
+      return P256.verify(publicKey, message, signature);
     } catch (_) {
       return false;
     }
   }
 }
+
+/// Something sealed with AES-256-GCM, in its parts: the key, the nonce, what it is bound to, and the sealed bytes with
+/// their tag after them.
+typedef GcmBox = ({Uint8List key, Uint8List nonce, Uint8List aad, Uint8List sealed});

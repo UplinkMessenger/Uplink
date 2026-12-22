@@ -86,6 +86,19 @@ List<Map<String, Object?>> _said(String network) => [
       {'ev': 'message', 'chat': 'jo', 'room': '!a:x', 'group': false, 'id': 'M1', 'from': 'jo', 'name': 'Jo Park', 'mine': false, 'ts': 1763200200000, 'text': 'hello', 'kind': 'm.text', 'media': const []},
     ];
 
+/// What [network] keeps of 40 chats of 50 messages: enough for it to be read on another isolate as the network starts
+/// ([KeptAhead]).
+String _manyKept(String network) {
+  final matrix = network == 'Matrix';
+  return jsonEncode({
+    matrix ? 'rooms' : 'chats': {for (var c = 0; c < 40; c++) 'c$c': matrix ? {'id': 'c$c', 'title': 'Jo Park', 'is_direct': true, 'unread': 0, 'ts': c} : {'unread': 0, 'last': c}},
+    'messages': {
+      for (var c = 0; c < 40; c++) 'c$c': [for (var m = 0; m < 50; m++) {'id': 'M$c-$m', 'ts': c * 100 + m, 'from': 'c$c', 'name': 'Jo Park', 'mine': false, 'text': 'hello', 'media': const <Object?>[], 'state': 'received'}],
+    },
+    'names': {for (var c = 0; c < 40; c++) 'c$c': 'Jo Park'},
+  });
+}
+
 /// A helper that ends is started again (lib/inbox/helper_watch.dart; the second audit of the bridges, 2026-12-12).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -319,6 +332,50 @@ void main() {
         expect(File('${dir.path}/chats.json').readAsStringSync(), isNot(anyOf(contains('Jo Park'), contains('hello'))));
       });
 
+      test('signed out of as it starts, its helper still being found: the many chats kept here go, and don\'t come back', () async {
+        final kept = File('${dir.path}/chats.json')..writeAsStringSync(_manyKept(name));
+        expect(kept.lengthSync(), greaterThan(KeptAhead.least));
+        final asked = Completer<void>(), found = Completer<void>();
+        final n = again(() async {
+          asked.complete();
+          await found.future;
+          return start();
+        });
+        addTearDown(n.dispose);
+        final going = n.start(AppState()..set('inbox_on_${n.id}', 'on'));
+        await asked.future;
+        await n.signOut();
+        found.complete();
+        await going;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(n.chats, isEmpty);
+        expect([for (var c = 0; c < 40; c++) ...n.messagesOf('c$c')], isEmpty);
+        switch (n) {
+          case AccountHelper a: a.flush();
+          case Signal s: s.flush();
+          case WhatsApp w: w.flush();
+          case Matrix m: m.flush();
+        }
+        expect(kept.readAsStringSync(), isNot(anyOf(contains('Jo Park'), contains('hello'))));
+      });
+
+      test('what its helper says first is heard, however many chats are kept here', () async {
+        // Nobody is signed in, so nothing it is asked changes what was kept.
+        session.clear();
+        File('${dir.path}/chats.json').writeAsStringSync(_manyKept(name));
+        final n = again(() async {
+          final h = await start();
+          // At the next turn, whoever hears it by then.
+          Timer.run(() => _said(name).forEach(h.event));
+          return h;
+        });
+        addTearDown(n.dispose);
+        await n.start(AppState()..set('inbox_on_${n.id}', 'on'));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(n.messagesOf(name == 'Matrix' ? '!a:x' : 'jo').single.text, 'hello');
+        expect(n.chats, hasLength(41));
+      });
+
       test('a write under way as it is signed out of doesn\'t bring it back', () async {
         final n = make();
         addTearDown(n.dispose);
@@ -529,6 +586,21 @@ done
       await _until(() => n.state == InboxState.ready && n.error == null);
       expect(File('${own.path}/owned').existsSync(), isFalse);
       expect(fetched, 3, reason: 'the changed one went, and was fetched again');
+    });
+
+    test('Signal\'s is started once the many chats kept here have been read elsewhere, and they are there', () async {
+      HelperStore.instance = store('signal');
+      HelperWatch.wait = (_) => const Duration(milliseconds: 5);
+      final own = Directory('${dir.path}/signal')..createSync();
+      File('${own.path}/chats.json').writeAsStringSync(_manyKept('Signal'));
+      final n = Signal(folder: own.path);
+      addTearDown(n.dispose);
+      debugKeptRead = 0;
+      await n.start(AppState()..set('inbox_on_signal', 'on'));
+      expect(n.chats, hasLength(40));
+      expect(debugKeptRead, 0);
+      await _until(() => runs(own) == 3 && n.state == InboxState.ready && n.error == null);
+      expect(n.chats, hasLength(40));
     });
 
     test('Google Messages\' too, where it starts itself again', () async {

@@ -7,6 +7,7 @@ import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
 import '../appearance/backgrounds.dart';
+import '../kit/picture_decode.dart' show wholeDecodeHeight;
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import 'common.dart' show IconTap;
@@ -38,7 +39,17 @@ class PhotoStack extends StatefulWidget {
 
   static double maxAcross(BuildContext context) => math.min(context.tokens.lenOf('46rem'), MediaQuery.sizeOf(context).width * .86);
 
-  static double maxHeight(BuildContext context) => math.min(context.tokens.lenOf('30rem'), MediaQuery.sizeOf(context).height * .48);
+  static double maxHeight(BuildContext context) => math.min(_tallest(context), MediaQuery.sizeOf(context).height * .48);
+
+  static double _tallest(BuildContext context) => context.tokens.lenOf('30rem');
+
+  /// How tall to unpack a picture drawn in a slot of [size] with [fit] ([fittedPicture]); null where it is cropped to
+  /// fill it, which takes all of its width. For the tallest the slot can be with the window as wide as it is, not for
+  /// its height now: a window made taller or shorter would unpack every picture in it again. An album's slot is never
+  /// taller than it is wide. One that is taller has a single picture whose size is known, as wide as its height makes it
+  /// but for a strip, which is given 96 points however tall it is.
+  static int? decodeHeight(BuildContext context, Size size, [BoxFit fit = BoxFit.contain]) =>
+      fit == BoxFit.contain ? wholeDecodeHeight(context, size.height > size.width ? _tallest(context) : math.min(_tallest(context), size.width)) : null;
 
   @override
   State<PhotoStack> createState() => _PhotoStackState();

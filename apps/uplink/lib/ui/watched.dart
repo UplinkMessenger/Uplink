@@ -86,6 +86,67 @@ class _WatchedState extends State<Watched> {
   }
 }
 
+/// [builder], given what [of] says now, and drawn again only when that is something else as [listenable] tells: a word
+/// about anyone reaches every face on the screen, and most have nothing to change for it. Asked once at each telling, in
+/// the same breath, so what changed is in the very next frame; and once each time it is drawn for another reason. What
+/// [of] gives is compared with `==`, so it is a value and holds everything that is drawn from it. Nothing is kept past
+/// the next asking: one that is no longer so without anyone telling is put right by the next word of anything.
+/// Whoever tells has everything in place before: it is not asked again in the frame, as a [ListenableBuilder] would be.
+class Told<T> extends StatefulWidget {
+  const Told({super.key, required this.listenable, required this.of, required this.builder});
+  final Listenable listenable;
+  final T Function() of;
+  final Widget Function(BuildContext context, T now) builder;
+
+  @override
+  State<Told<T>> createState() => _ToldState<T>();
+}
+
+class _ToldState<T> extends State<Told<T>> {
+  /// What [Told.of] last gave, none until it is first asked; and whether it came with a word just now, when the build
+  /// that draws it does not ask again.
+  (T,)? _now;
+  bool _heard = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.listenable.addListener(_told);
+  }
+
+  @override
+  void didUpdateWidget(Told<T> old) {
+    super.didUpdateWidget(old);
+    _heard = false;
+    if (identical(old.listenable, widget.listenable)) return;
+    old.listenable.removeListener(_told);
+    widget.listenable.addListener(_told);
+  }
+
+  @override
+  void dispose() {
+    widget.listenable.removeListener(_told);
+    super.dispose();
+  }
+
+  void _told() {
+    final now = (widget.of(),);
+    if (now == _now) return;
+    setState(() {
+      _now = now;
+      _heard = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = _heard ? _now! : (widget.of(),);
+    _now = now;
+    _heard = false;
+    return widget.builder(context, now.$1);
+  }
+}
+
 /// [builder]'s widget kept, and not built again, while [of] is the same: for a row of a list whose other rows change.
 /// [of] is everything the row draws or its presses go by that its parent hands it; what the row reads through its own
 /// context (the theme, the choices) it is drawn again for as ever.

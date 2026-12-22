@@ -388,7 +388,8 @@ class Ledger extends ChangeNotifier implements SendLog {
   }
 
   /// A message put down as missing came after all: counted for its relay's day as made up (and as lost to a restart
-  /// where it was), and where what was put down is a wrong, put down against that relay now.
+  /// where it was), and where what was put down is a wrong, put down against that relay now. Told of, as whatever else
+  /// changes what was found of a relay ([relays]).
   void _cameStraight(String account, LedgerMissing m) {
     if (m.relay.isEmpty || _wiped || _gone) return;
     final r = _relays[m.relay] ??= RelayRecord(m.relay);
@@ -408,6 +409,7 @@ class Ledger extends ChangeNotifier implements SendLog {
     }
     _relayDirty = true;
     _saveSoon();
+    notifyListeners();
   }
 
   @override
@@ -449,11 +451,11 @@ class Ledger extends ChangeNotifier implements SendLog {
     _changed(account);
   }
 
-  /// [account]'s book changed: it is written soon, and whoever listens is told.
+  /// [account]'s book changed: it is written soon. Nobody is told: what listens draws what was found of the relays
+  /// ([relays]), which a message listed, answered or matched does not change.
   void _changed(String account) {
     _dirty.add(account);
     _saveSoon();
-    if (!_gone) notifyListeners();
   }
 
   // --- what the comparing asks -------------------------------------------------------------------------------------

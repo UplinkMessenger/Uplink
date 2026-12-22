@@ -11,6 +11,7 @@ import 'package:glacier/glacier.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
+import '../../kit/gradient_fill.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../me/cosmetics.dart';

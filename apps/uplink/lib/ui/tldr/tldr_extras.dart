@@ -30,6 +30,11 @@ void _openEvent(BuildContext context, DashboardMessage m, {String? draft}) {
 
 typedef _LiveRoom = ({String id, String title, List<String> people, bool streaming, ValueChanged<BuildContext> join});
 
+/// All that is drawn of [rooms].
+List<Object?> _drawnOf(List<_LiveRoom> rooms) => [
+  for (final r in rooms) ...[r.id, r.title, r.streaming, r.people.length, ...r.people],
+];
+
 Iterable<({AccountHelper helper, String id, String name})> _voiceServers(TldrDay day) sync* {
   if (day.scope?.isCircle == true) return;
   for (final helper in Inbox.instance.ready.whereType<AccountHelper>()) {
@@ -114,23 +119,36 @@ class _Live extends StatefulWidget {
 class _LiveState extends State<_Live> {
   final requested = <String>{};
   final updates = Listenable.merge([Voice.instance, Inbox.instance.changes, Circles.instance, Buddies.instance, Snoozed.instance]);
+  static final _quiet = Listenable.merge(const []);
+
+  /// The rooms as they last were. Every message of every space and network tells of itself above, and the rooms are
+  /// drawn again only where one, or who is in it, is another.
+  List<_LiveRoom> _rooms = const [];
+
+  /// Joins [room] as it is now, though nothing drawn of it has changed since.
+  void _join(BuildContext context, _LiveRoom room) => (_rooms.where((r) => r.id == room.id).firstOrNull ?? room).join(context);
 
   @override
   Widget build(BuildContext context) {
     final slot = _WidgetStyle.of(context);
     final o = slot.options;
-    final active = TickerMode.valuesOf(context).enabled && !widget.editing;
-    return ListenableBuilder(
-      listenable: updates,
-      builder: (context, _) {
+    // Nothing is listened to under an open conversation: it is all looked at again as the dashboard is uncovered.
+    final shown = TickerMode.valuesOf(context).enabled, active = shown && !widget.editing;
+    return Watched(
+      listenable: shown ? updates : _quiet,
+      of: () {
         // AccountHelper sends changes after the first read, including joins and leaves.
         if (active) {
           for (final server in _voiceServers(widget.day)) {
             if (requested.add('${server.helper.id}:${server.id}')) unawaited(server.helper.readVoiceChannels(server.id));
           }
         }
-        final rooms = _liveRooms(widget.day).where((r) => o.sources.isEmpty || o.sources.contains(r.id)).toList();
-        if (slot.id == TldrWidget.seatingChart) return _seatingChart(context, rooms);
+        _rooms = _liveRooms(widget.day).where((r) => o.sources.isEmpty || o.sources.contains(r.id)).toList();
+        return _drawnOf(_rooms);
+      },
+      builder: (context) {
+        final rooms = _rooms;
+        if (slot.id == TldrWidget.seatingChart) return _seatingChart(context, rooms, _join);
         final total = rooms.fold<int>(0, (n, r) => n + r.people.length);
         Widget list(bool large, {BuildContext? drawer}) => ListView.builder(
           primary: false,
@@ -140,7 +158,7 @@ class _LiveState extends State<_Live> {
             final r = rooms[i];
             void join() {
               if (drawer != null) Navigator.of(drawer).pop();
-              if (context.mounted) r.join(context);
+              if (context.mounted) _join(context, r);
             }
 
             return _Entry(

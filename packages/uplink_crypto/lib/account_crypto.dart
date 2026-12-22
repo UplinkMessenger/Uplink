@@ -77,10 +77,18 @@ class AccountCrypto {
   /// Whether [words] are recovery words whose checksum adds up ([entropyOf]).
   static bool validWords(List<String> words) => entropyOf(words) != null;
 
+  /// How many times words were stretched into their seed on this isolate, by [seedOf] or a Mac's own (the app's
+  /// lib/account/apple_seed_io.dart), for a test that counts them; only where asserts run.
+  static int stretches = 0;
+
   /// BIP-39's seed: PBKDF2-HMAC-SHA512 of the words joined by spaces, salted "mnemonic" and [passphrase], 2048 rounds,
   /// 64 bytes. Uplink never asks for a passphrase; it is here for the BIP's own test vectors. The words are the list's,
   /// all ASCII, so NFKD changes nothing.
   static Uint8List seedOf(List<String> words, {String passphrase = ''}) {
+    assert(() {
+      stretches++;
+      return true;
+    }());
     final kdf = PBKDF2KeyDerivator(HMac(SHA512Digest(), 128))..init(Pbkdf2Parameters(Uint8List.fromList(utf8.encode('mnemonic$passphrase')), 2048, 64));
     return kdf.process(Uint8List.fromList(utf8.encode(words.join(' '))));
   }

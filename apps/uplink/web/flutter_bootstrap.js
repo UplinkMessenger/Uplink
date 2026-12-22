@@ -26,3 +26,31 @@ _flutter.loader.load({
     fontFallbackBaseUrl: 'fallback-fonts/',
   },
 });
+
+// What the app asks for as it starts: the list of its fonts, each of them, its stylesheets and the list of its assets,
+// a few at a time, once its own JavaScript has come and run. They are asked for here, with the engine and that script
+// (load has just asked for both), and each answer is handed over the first time the app asks for the file, as Flutter
+// does with window.fetch and the address alone. An answer that never came, or said no, is not kept: the app asks
+// again. tool/build/build-web.mjs writes the list in, from what it built; where it is empty nothing is changed.
+const early = [];
+if (early.length) {
+  const fetch = window.fetch;
+  const address = (url) => {
+    try {
+      return new URL(url, document.baseURI).href;
+    } catch {
+      return null;
+    }
+  };
+  const answers = new Map(early.map((url) => [address(url), fetch.call(window, url)]));
+  for (const answer of answers.values()) answer.catch(() => {});
+  window.fetch = (...request) => {
+    const url = request.length === 1 && typeof request[0] === 'string' ? address(request[0]) : null;
+    const answer = answers.get(url);
+    if (!answer) return fetch.apply(window, request);
+    answers.delete(url);
+    if (!answers.size) window.fetch = fetch;
+    const again = () => fetch.apply(window, request);
+    return answer.then((response) => (response.ok ? response : again()), again);
+  };
+}

@@ -25,7 +25,8 @@ class PluginSpotlight extends StatelessWidget {
     builder: (context, box) {
       final scale = _scale(context);
       final width = box.maxWidth / scale;
-      final lead = _feature(context, cards.first, compact: width < 490, stacked: width < 245);
+      // Each card its own layer, as MarketGrid has them: one that moves draws itself again, not the page.
+      final lead = RepaintBoundary(child: _feature(context, cards.first, compact: width < 490, stacked: width < 245));
       final others = [for (final (i, card) in cards.skip(1).indexed) _smallCard(context.tokens, card, order: i + 1)];
       if (others.isEmpty) return lead;
       if (width >= 860) {
@@ -40,7 +41,7 @@ class PluginSpotlight extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 12,
-                  children: [for (final row in others) Expanded(child: row)],
+                  children: [for (final row in others) Expanded(child: RepaintBoundary(child: row))],
                 ),
               ),
             ],
@@ -157,7 +158,7 @@ class SpotlightGrid extends StatelessWidget {
       final t = context.tokens;
       final min = 253 * _scale(context);
       if (box.maxWidth < min * 2 + 12) {
-        return Column(spacing: 10, crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final card in cards) _smallCard(t, card)]);
+        return Column(spacing: 10, crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final card in cards) RepaintBoundary(child: _smallCard(t, card))]);
       }
       return MarketGrid(minWidth: min, gap: 12, children: [for (final card in cards) _tile(t, card)]);
     },

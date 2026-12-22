@@ -21,6 +21,10 @@ class LocalThumbs {
   final Map<String, Uint8List?> _made = {};
   final _waiting = Queue<({SpaceFile file, File kept, String? source})>();
   final _pending = <String, Completer<Uint8List?>>{};
+
+  /// Files with no preview kept and no copy here to make one from, as the disk last said. Only [_make] keeps one, and
+  /// only from a copy, so there is nothing to look for until there is a copy.
+  final _absent = <String>{};
   int _running = 0;
 
   /// Embedded and previously generated pictures are available synchronously.
@@ -33,11 +37,16 @@ class LocalThumbs {
     final pending = _pending[f.id];
     if (pending != null) return pending.future;
     if (FilesStore.instance.browser) return null;
+    // Asked at each build of a row or tile, so not of the disk each time.
+    if (_absent.contains(f.id) && FilesStore.instance.cachedSeen(f) == null) return null;
     final kept = _keptFile(f);
     if (kept == null) return null;
     final onDisk = kept.existsSync();
     final source = onDisk ? null : FilesStore.instance.cached(f);
-    if (!onDisk && source == null) return null;
+    if (!onDisk && source == null) {
+      _absent.add(f.id);
+      return null;
+    }
     final job = _pending[f.id] = Completer<Uint8List?>();
     _waiting.add((file: f, kept: kept, source: source));
     _next();
@@ -98,6 +107,7 @@ class LocalThumbs {
   @visibleForTesting
   void reset() {
     _made.clear();
+    _absent.clear();
     _waiting.clear();
     for (final job in _pending.values) {
       job.complete(null);

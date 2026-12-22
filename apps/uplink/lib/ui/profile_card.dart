@@ -15,6 +15,7 @@ import '../games/game_activity.dart';
 import '../friends/buddies.dart';
 import '../inbox/inbox.dart';
 import '../inbox/merged_chats.dart' show MergedChats;
+import '../kit/gradient_fill.dart';
 import '../kit/graphite.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
@@ -711,7 +712,7 @@ class _ProfileCardState extends State<_ProfileCard> {
               id: dress.banner,
               // Their own picture as the banner, where they set one (a friend's, or this person's own).
               picture: g == null ? '' : (g.me ? Me.instance.banner : (g.buddy?.banner ?? '')),
-              fallback: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [hues.start, hues.end]))),
+              fallback: GradientFill(LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [hues.start, hues.end])),
             ),
           ),
           PositionedDirectional(

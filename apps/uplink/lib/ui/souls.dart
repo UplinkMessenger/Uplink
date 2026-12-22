@@ -12,6 +12,7 @@ import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../me/locked_souls.dart';
@@ -125,7 +126,7 @@ class _SoulFlameState extends State<SoulFlame> with SingleTickerProviderStateMix
                 height: size * (1.2 + v * 0.2),
                 child: IgnorePointer(
                   child: DecoratedBox(
-                    decoration: BoxDecoration(
+                    decoration: GradientBox(
                       shape: BoxShape.circle,
                       gradient: RadialGradient(colors: [gold.withValues(alpha: glow), gold.withValues(alpha: glow * 0.35), gold.withValues(alpha: 0)], stops: const [0, 0.45, 1]),
                     ),

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/update_chunks.dart';
 import 'package:ghost_messaging/desktop/updates.dart';
 import 'package:ghost_messaging/desktop/update_native.dart';
+import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:pointycastle/digests/sha256.dart';
 
@@ -79,6 +80,37 @@ void main() {
     expect(flags, List.filled(map.chunks.length, 1));
     expect(await nativeUpdateDigest(partial.path), map.fileSha256);
     expect(await stageUpdate(paths, map.encode(), map.chunks.length), isNull, reason: 'never overwrite an existing file');
+  }, skip: !const bool.hasEnvironment('UPLINK_UPDATE_TEST_LIBRARY'));
+
+  test('a network\'s helper is checked by the native engine on Windows and Linux before every start', () async {
+    final root = Directory.systemTemp.createTempSync('helper-native');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final helper = _deterministicBytes(3 << 20), sha = NetCrypto.hex(SHA256Digest().process(helper));
+    var fetched = 0;
+    HelperStore on(String platform) => HelperStore(
+          pins: {'$platform/discord': HelperPin(file: 'discord-sidecar', version: 'abc1234', sha256: sha, bytes: helper.length)},
+          root: Directory('${root.path}/$platform'),
+          platform: platform,
+          fetch: (url, path, {most, required got, required stop}) async {
+            fetched++;
+            (File('$path.part')..parent.createSync(recursive: true)).writeAsBytesSync(helper);
+          },
+        );
+    final before = HelperStore.hashedInDart;
+    for (final platform in ['linux-x64', 'windows-arm64']) {
+      final store = on(platform);
+      fetched = 0;
+      final path = (await store.ensure('discord'))!;
+      expect(await store.ensure('discord'), path);
+      expect(fetched, 1);
+      File(path).writeAsBytesSync(Uint8List.fromList(helper)..[helper.length ~/ 2] ^= 1);
+      expect(await store.ensure('discord'), path);
+      expect(fetched, 2, reason: 'changed, it is thrown away and fetched again');
+      expect(listEquals(File(path).readAsBytesSync(), helper), isTrue);
+    }
+    expect(HelperStore.hashedInDart, before);
+    expect(await on('android-arm64').ensure('discord'), isNotNull);
+    expect(HelperStore.hashedInDart, before + 1, reason: 'a phone has no such library to ask yet');
   }, skip: !const bool.hasEnvironment('UPLINK_UPDATE_TEST_LIBRARY'));
 
   test('ChunkMapRef.tryParse enforces same-origin, size bounds, and hex digest', () {

@@ -9,6 +9,8 @@ import 'package:glacier/glacier.dart';
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
+import '../../circles/circles.dart';
+import '../../friends/buddies.dart';
 import '../../kit/settings_type.dart';
 import '../../sms.dart';
 import '../../voice/call_sound.dart';
@@ -21,6 +23,7 @@ import '../../voice/roles.dart';
 import '../../voice/spotify.dart';
 import '../../voice/voice.dart';
 import '../call_float.dart' show CallPageMark, CallPictures, FloatWords, popOutCall;
+import '../call_layouts.dart' show VoiceLevelBuilder;
 import '../common.dart';
 import '../connecting_banner.dart';
 import '../flat_line.dart' show pictureOfSpace;
@@ -128,7 +131,8 @@ class SpacePerson {
 }
 
 /// Everything the page needs to draw a space's call, and do what its buttons say. Made from the call there is
-/// ([SpaceCall.live]); a test makes one of its own ([SpaceCall.new]) with no WebRTC underneath.
+/// ([SpaceCall.live]); a test makes one of its own ([SpaceCall.new]) with no WebRTC underneath. What holds one names
+/// the field `spaceCall`, not `call`, which would cost a browser hundreds of functions (test/source_guards_test.dart).
 class SpaceCall {
   SpaceCall({
     required this.channel,
@@ -217,11 +221,19 @@ class SpaceCall {
     return SpacePerson(id: 'music', name: 'Spotify', tag: 'Music', cover: now.song.coverUrl, doing: m.state!.playing ? 'playing ${now.song.shown}' : 'paused');
   }
 
+  /// How many times the call has been read afresh ([live]): for a test to count (test/perf_audit6_calls_test.dart).
+  @visibleForTesting
+  static int reads = 0;
+
   /// The call [Voice] is in, as it stands now; null when there is none. [minimize] puts the page away.
   static SpaceCall? live({VoidCallback? minimize, bool chatBelow = false, bool chatShown = true, VoidCallback? onChatBelow}) {
     final v = Voice.instance;
     final s = v.session;
     if (s == null) return null;
+    assert(() {
+      reads++;
+      return true;
+    }());
     final media = v.media;
     final room = v.hangoutFor(s.channel);
     final roster = room?.roster;
@@ -267,8 +279,11 @@ class SpaceCall {
       people: people,
       whispers: s.whispers,
       levels: callLevels(s),
-      // The ways through and the microphone too: what the call is waiting for follows them ([wait]).
-      changes: Listenable.merge([v, s, ?room, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?media?.links, ?media?.micLive, CallRecorder.instance, SpotifyMusic.instance, VideoShapes.changes, CallPin.who]),
+      // Who is in the spaces and what they say of themselves, and never a word written in them: a busy space had the
+      // call's page built again for every message. The call's own room by itself too, which Voice says nothing of while
+      // its history comes in. The ways through and the microphone too: what the call is waiting for follows them
+      // ([wait]). And what no call says: its plugins, and the name of a friend who said none here (Voice.nameOf).
+      changes: Listenable.merge([v.people, s, ?room?.shape, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?media?.links, ?media?.micLive, CallRecorder.instance, SpotifyMusic.instance.shown, VideoShapes.changes, CallPin.who, CallPlugins.changes, Buddies.instance]),
       chatBelow: chatBelow,
       chatShown: chatShown,
       onChatBelow: onChatBelow,
@@ -342,8 +357,8 @@ class SpaceCall {
   /// waves. Changes several times a second; listen to it where the picture should move.
   final ValueListenable<Map<String, double>> levels;
 
-  /// Anything else in the call changing (who is in it, mute, video, the chat): build the page again from
-  /// [SpaceCall.live] when it fires (SpaceCallPage does).
+  /// Anything else in the call changing (who is in it, mute, video, its plugins), and nothing for what is written in the
+  /// chat, which follows its room itself: build the page again from [SpaceCall.live] when it fires (SpaceCallPage does).
   final Listenable changes;
 
   /// The space's chat and roles; null for a group's channel.
@@ -470,29 +485,30 @@ class _NoChat extends StatelessWidget {
 
 /// A face that ripples while they talk, from [SpaceCall.levels]: the app's RippleAvatar, kept moving on its own.
 class SpaceFace extends StatelessWidget {
-  const SpaceFace({super.key, required this.call, required this.person, this.size = 44, this.ringed = false});
-  final SpaceCall call;
+  const SpaceFace({super.key, required SpaceCall call, required this.person, this.size = 44, this.ringed = false}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final SpacePerson person;
   final double size;
   final bool ringed;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<Map<String, double>>(
-        valueListenable: call.levels,
+  Widget build(BuildContext context) => VoiceLevelBuilder(
+        levels: spaceCall.levels,
+        id: person.id,
         // With how this device's connection to them stands, where it isn't simply through (GMFB-4).
-        builder: (context, now, _) => person.music
-            ? RippleAvatar(name: person.name, level: now[person.id] ?? 0, size: size, ringed: ringed, child: SongCover(url: person.cover, size: size))
+        builder: (context, level) => person.music
+            ? RippleAvatar(name: person.name, level: level, size: size, ringed: ringed, isolate: true, child: SongCover(url: person.cover, size: size))
             : LinkBadge(
           id: person.id,
           size: size,
-          child: _face(context, now),
+          child: _face(context, level),
         ),
       );
 
   /// Their picture where the space's own room knows it, as the sidebar shows it, and their initial where it does not.
-  Widget _face(BuildContext context, Map<String, double> now) {
-    Widget face(Widget? picture) => RippleAvatar(name: person.me ? (person.name.isEmpty ? 'You' : person.name) : person.name, level: person.muted ? 0 : (now[person.id] ?? 0), muted: person.muted, size: size, ringed: ringed, child: picture);
-    final room = call.room;
+  Widget _face(BuildContext context, double level) {
+    Widget face(Widget? picture) => RippleAvatar(name: person.me ? (person.name.isEmpty ? 'You' : person.name) : person.name, level: person.muted ? 0 : level, muted: person.muted, size: size, ringed: ringed, isolate: true, child: picture);
+    final room = spaceCall.room;
     if (room == null) return face(null);
     return SpacePicture(room: room, id: person.me ? room.me : person.id, builder: (context, picture) => face(pictureOfSpace(context, picture, size)));
   }
@@ -501,11 +517,11 @@ class SpaceFace extends StatelessWidget {
 /// Someone's picture where their video is on and has arrived; else [fallback] (or their face on a dark ground), so a
 /// tile is never empty.
 class SpaceVideo extends StatelessWidget {
-  const SpaceVideo({super.key, required this.call, required this.person, this.fallback, this.faceSize = 64, this.whole = false});
+  const SpaceVideo({super.key, required SpaceCall call, required this.person, this.fallback, this.faceSize = 64, this.whole = false}) : spaceCall = call;
 
   /// The camera's picture drawn whole, as a shared screen's always is, where the tile has its shape (GMFB-71).
   final bool whole;
-  final SpaceCall call;
+  final SpaceCall spaceCall;
   final SpacePerson person;
   final Widget? fallback;
   final double faceSize;
@@ -518,7 +534,7 @@ class SpaceVideo extends StatelessWidget {
       final view = StreamView(key: ObjectKey(stream), stream: stream, mirror: person.me && !person.screen && !person.back, contain: person.screen || whole);
       return person.screen ? ColoredBox(color: const Color(0xFF000000), child: view) : view;
     }
-    return fallback ?? ColoredBox(color: const Color(0xFF1C1C1F), child: Center(child: SpaceFace(call: call, person: person, size: faceSize)));
+    return fallback ?? ColoredBox(color: const Color(0xFF1C1C1F), child: Center(child: SpaceFace(call: spaceCall, person: person, size: faceSize)));
   }
 }
 
@@ -569,7 +585,12 @@ class _SpaceCallPageState extends State<SpaceCallPage> {
   /// Whose shared screen was put away with Back to call (GMFB-27): theirs stays a line over the call, with View,
   /// until they share again or someone else does.
   String? _putAway;
-  Timer? _tick;
+
+  /// The next look at what nothing says of itself ([_arm]).
+  Timer? _again;
+
+  /// The circle's list as last read here: the plugins it holds and its roles' colours are on this page.
+  CircleManifest? _circle;
 
   @override
   void initState() {
@@ -579,15 +600,48 @@ class _SpaceCallPageState extends State<SpaceCallPage> {
       _held = s.channel;
       unawaited(Voice.instance.hold(s.channel));
     }
-    // The clock in a call's header, a second at a time.
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
-    Voice.instance.addListener(_changed);
+    _circle = _circleNow;
+    Circles.instance.addListener(_circleChanged);
+    Voice.instance.shape.addListener(_changed);
+    _arm();
+  }
+
+  /// Looks again by the clock only where nothing will say when: once the microphone has had long enough, for "Connecting…"
+  /// goes then (CallWait.micPatience, as ConnectingBanner looks), and each second once the call is over, until this
+  /// page, which a sheet may stand over ([_close]), has gone too. All else it shows is in [SpaceCall.changes]: until
+  /// 2026-12-21 it was built again every second, for a clock its header no longer has.
+  void _arm() {
+    _again?.cancel();
+    _again = null;
+    final v = Voice.instance, s = v.session;
+    if (s == null) {
+      _again = Timer(const Duration(seconds: 1), () {
+        setState(() {});
+        _changed();
+      });
+      return;
+    }
+    final since = s.since;
+    if (since == null || !s.joined || (v.media?.micLive.value ?? true)) return;
+    final left = CallWait.micPatience - DateTime.now().difference(since);
+    if (left > Duration.zero) _again = Timer(left + const Duration(milliseconds: 50), _changed);
+  }
+
+  CircleManifest? get _circleNow {
+    final s = Voice.instance.session;
+    return s == null ? null : Circles.instance.circleOf(s.channel)?.manifest;
+  }
+
+  void _circleChanged() {
+    final now = _circleNow;
+    if (identical(now, _circle)) return;
+    _circle = now;
+    _changed();
   }
 
   void _changed() {
     if (!mounted) return;
+    _arm();
     if (Voice.instance.session == null) {
       if (!widget.inline && !widget.chatBelow) _close();
       return;
@@ -607,8 +661,9 @@ class _SpaceCallPageState extends State<SpaceCallPage> {
 
   @override
   void dispose() {
-    _tick?.cancel();
-    Voice.instance.removeListener(_changed);
+    _again?.cancel();
+    Voice.instance.shape.removeListener(_changed);
+    Circles.instance.removeListener(_circleChanged);
     final held = _held;
     if (held != null) unawaited(Voice.instance.release(held));
     super.dispose();
@@ -725,8 +780,19 @@ class MergedLevels implements ValueListenable<Map<String, double>> {
   @override
   int get hashCode => Object.hash(a, b);
 
+  /// The two maps [value] was last made of, and it. Each side sets a new map at every reading and never changes one it
+  /// has set, and everyone in the call reads this at each.
+  Map<String, double>? _a, _b;
+  Map<String, double> _merged = const {};
+
   @override
-  Map<String, double> get value => {...a.value, ...b.value};
+  Map<String, double> get value {
+    final a = this.a.value, b = this.b.value;
+    if (identical(a, _a) && identical(b, _b)) return _merged;
+    _a = a;
+    _b = b;
+    return _merged = {...a, ...b};
+  }
 
   @override
   void addListener(VoidCallback listener) {

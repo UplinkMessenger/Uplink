@@ -27,7 +27,7 @@ import 'package:glacier/glacier.dart' show GlacierProgressBar, TokenSheet;
 import 'support/list_harness.dart';
 import 'support/open_space_fakes.dart' show FakeHub, FakeRoute;
 
-class _Downloads extends Fake implements FilesStore {
+class _Downloads extends Fake with ChangeNotifier implements FilesStore {
   _Downloads(this.current);
   Transfer? current;
   @override
@@ -35,6 +35,9 @@ class _Downloads extends Fake implements FilesStore {
 
   @override
   String? cached(SpaceFile f) => current == null ? 'cache/${f.name}' : null;
+
+  @override
+  String? cachedSeen(SpaceFile f) => cached(f);
 }
 
 class _LostCache extends ChangeNotifier implements FilesStore {

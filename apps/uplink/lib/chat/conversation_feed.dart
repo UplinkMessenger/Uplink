@@ -23,13 +23,17 @@ import '../sms.dart';
 /// - [patch], [patchAll] and [remove] change what is held at once, before the phone has answered: a row changes as
 ///   the finger lets go, not when the reading that follows comes back.
 class ConversationFeed extends ChangeNotifier {
-  ConversationFeed({this.archived = false, this.onRead});
+  ConversationFeed({this.archived = false, this.onRead, this.stale});
 
   /// The archived conversations alone, which are few: asked for by name, all at once.
   final bool archived;
 
   /// Told of each lot as it is read, before it is shown: the plugins sort what is new (lib/plugins).
   final void Function(List<Conversation> lot)? onRead;
+
+  /// Whether the list as it was last drawn is behind in something the conversations do not say themselves. Asked where a
+  /// reading found nothing new in them, which is told all the same then.
+  final bool Function()? stale;
 
   /// The first lot: what fills the screen a few times over. And each lot after it.
   static const first = 40;
@@ -90,8 +94,17 @@ class ConversationFeed extends ChangeNotifier {
   }
 
   void _say() {
+    _saidOn = clock().day;
     if (!_gone) notifyListeners();
   }
+
+  /// The day anything was last said. A row says its time by the day ("Yesterday") and nothing tells of midnight, so the
+  /// first reading of a new day is said though nothing in it is new.
+  int _saidOn = 0;
+
+  /// What time it is: the device's clock, but for a test of a new day.
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
 
   /// Whether [id] is among the conversations held.
   bool has(int id) => _items?.any((c) => c.id == id) ?? false;
@@ -225,6 +238,7 @@ class ConversationFeed extends ChangeNotifier {
     // Nothing held yet, the archive (asked for all at once), or more changed than is worth reading one by one.
     if (archived || _items == null || _wanted.length > mostAlone) return load();
     final read = _reads;
+    final more = _more;
     final newest = _wantNewest;
     final wanted = _wanted.toSet();
     _wantNewest = false;
@@ -256,6 +270,10 @@ class ConversationFeed extends ChangeNotifier {
           next = mergeConversations(next, [c]);
         }
       }
+      // Read again and nothing in it is new, as at most openings and closings of a page: nobody is told, and the list
+      // held stays the very one it was. Held against what is shown now, which a finger may have changed since the reading
+      // began ([patch], [remove]).
+      if (_error == null && _more == more && _saidOn == clock().day && sameConversations(_items!, next) && !(stale?.call() ?? false)) return;
       _items = next;
       _error = null;
       _say();

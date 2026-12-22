@@ -408,6 +408,8 @@ class HeadlessRelay extends ManagedRelay {
     if (traffic == null) return RelayStats(connections: hub.connected);
     final files = _files;
     traffic.roomsKeep({...hub.keptByRoom(), ...?files?.usedBySpace()});
+    // Asked for by a dashboard, which asks again every few seconds: the drive's room as fresh as it draws it.
+    unawaited(traffic.lookIfOld());
     final u = traffic.usage, l = traffic.limits, k = traffic.kinds, d = traffic.drive;
     final (up, down) = traffic.rate;
     return RelayStats(

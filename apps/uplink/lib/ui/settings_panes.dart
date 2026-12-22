@@ -957,18 +957,12 @@ List<Widget> _emoji(BuildContext context, SettingsModel m) {
   final t = context.tokens;
   final app = m.app;
   final selected = emojiSetInUse(app.emoji);
-  // A browser fetches the samples' fonts on demand. On devices with bundled
-  // fonts the loader does nothing. The system set has no font to request.
-  final sets = offeredEmojiSets;
-  for (final set in sets) {
-    if (set.family case final family?) unawaited(ensureEmojiFont(family));
-  }
   return [
     PaneSection(
       title: 'Emoji set',
       footer: const Tr('How emoji are drawn in this app. What the other person sees is drawn by their own phone.'),
       children: [
-        for (final set in sets)
+        for (final set in offeredEmojiSets)
           SettingRow(
             label: set.name,
             hint: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -976,13 +970,13 @@ List<Widget> _emoji(BuildContext context, SettingsModel m) {
               SizedBox(height: t.space(1)),
               // Each row in its own set, whichever is chosen: no fallback but the set's (or the phone's). Onto a second
               // line where a narrow page has no room for them all (Dial-Up at 360 wide).
-              Wrap(children: [
+              _EmojiFont(set.family, child: Wrap(children: [
                 for (final e in emojiSample)
                   Padding(
                     padding: EdgeInsetsDirectional.only(end: t.space(2)),
                     child: Text(e, style: TextStyle(inherit: false, fontFamily: set.family, fontFamilyFallback: const [], fontSize: t.lenOf('1.35rem'), height: 1.3, color: t.color('app-ink'))),
                   ),
-              ]),
+              ])),
             ]),
             control: Pick(checked: selected.id == set.id, label: 'Use ${set.name} emoji', onPress: () => app.setEmoji(set.id)),
           ),
@@ -998,6 +992,21 @@ List<Widget> _emoji(BuildContext context, SettingsModel m) {
 
     ]),
   ];
+}
+
+/// Asks for [family]'s font as [child], drawn in it, is built. A browser fetches it then, and never for a page only read
+/// through, as the search reads every one: the four are eleven megabytes. On devices with bundled fonts the loader
+/// does nothing. The system set has no font to request.
+class _EmojiFont extends StatelessWidget {
+  const _EmojiFont(this.family, {required this.child});
+  final String? family;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (family case final family?) unawaited(ensureEmojiFont(family));
+    return child;
+  }
 }
 
 // --- Effects ----------------------------------------------------------------------------------------------------------
@@ -1097,15 +1106,8 @@ List<Widget> _sounds(BuildContext context, SettingsModel m) {
 /// whether reaction texts are hung on their messages.
 List<Widget> _messages(BuildContext context, SettingsModel m) {
   final app = m.app;
-  final q = Qwen.instance;
-  final status = q.summaryReady ? 'available' : Summaries.instance.status;
-  final desktop = SummarySync.instance.desktop;
-  // A paired client cannot sync on its own, even if a preference was kept
-  // from before pairing. Use the same capability for the status and switch.
-  final canSync = !PlatformInfo.isWeb && Sms.ownNetwork;
-  final send = canSync && desktop && app.flag(SummarySync.sendKey, fallback: false);
-  final receive = canSync && !desktop && app.flag(SummarySync.receiveKey);
-  final canSummarize = receive || const {'available', 'downloading', 'downloadable', 'unknown'}.contains(status);
+  // They tell of each summary made and each step of a download: these cards are drawn again, not the whole of Settings.
+  final makers = Listenable.merge([Summaries.instance, Qwen.instance]);
   return [
     PaneSection(title: 'Writing', children: [
       SettingRow(
@@ -1128,99 +1130,122 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
         control: GlacierSwitch(checked: app.flag('delete_ask', fallback: true), onCheckedChange: (v) => app.setFlag('delete_ask', v), ariaLabel: 'Confirm swipe to delete'),
       ),
     ]),
-    PaneSection(
-      title: 'Summaries',
-      footer: Text(switch (status) {
-        'available' when q.summaryReady => '{name} runs on this device for unread summaries, TL;DR, and the chat map.'.tf({'name': q.summaryModel?.label ?? 'Qwen'}),
-        'available' when send || receive => 'Summaries are generated on your devices.'.t,
-        'downloading' || 'downloadable' when send || receive => 'This device is preparing its local model.'.t,
-        // A Mac's or an iPhone's are Apple Intelligence's (lib/local_ai.dart, macos/Runner/LocalAi.swift).
-        'available' => 'Several unread texts in a row, or one long one, are summed up in a line in the list, marked with a brain icon. They are made on this ${Sms.remote ? 'device by Apple Intelligence' : 'phone by Android\'s own model'}; nothing is sent anywhere.',
-        'downloading' || 'downloadable' => Sms.remote ? 'Apple Intelligence is still fetching its model. Summaries begin once it is here; nothing is sent anywhere.' : 'Android is fetching its on-phone model for this, over Wi-Fi. Summaries begin once it is here; nothing is sent anywhere.',
-        'unknown' => 'Looking for this device\'s own model.',
-        _ when receive => 'This phone can display matching desktop summaries without a local model.'.t,
-        _ when Qwen.deviceRunsIt => 'Choose Lightweight under Summary quality to download Qwen2.5 1.5B for summaries.'.t,
-        _ => Sms.remote ? 'Summaries are made by Apple Intelligence on a Mac or an iPhone that has it switched on, or by Android\'s own model on your phone.' : 'This phone has no on-phone model for summaries (Android\'s Gemini Nano, on newer phones). The list shows the texts as they came.',
-      }),
-      children: [
-        SettingRow(
-          label: 'Summarize unread conversations',
-          disabledReason: canSummarize ? null : Qwen.deviceRunsIt ? 'Choose Lightweight under Summary quality' : Sms.remote ? 'Not on this device' : 'Not on this phone',
-          control: GlacierSwitch(checked: Summaries.chosen(app), onCheckedChange: (v) => app.setFlag('summaries', v), ariaLabel: 'Summarize unread conversations'),
-        ),
-        _summaryLanguageRow(context, app),
-        SettingRow(
-          key: const ValueKey('summary-pacing'),
-          icon: _icon(Lucide.gauge),
-          label: 'Pace summaries',
-          hint: Qwen.deviceRunsIt
-              ? const Tr('Pause between automatic summaries to keep the app responsive. Qwen uses smaller batches and up to two CPU threads, including for replies that share the model.')
-              : const Tr('Pause between automatic summaries to keep the app responsive.'),
-          control: GlacierSwitch(checked: app.flag(SummaryPacer.key, fallback: true), onCheckedChange: (v) => app.setFlag(SummaryPacer.key, v), ariaLabel: 'Pace summaries'),
-        ),
-        // The map can show excerpts even when summaries are switched off.
-        SettingRow(
-          key: const ValueKey('settings-map-summaries'),
-          icon: _icon(Lucide.listTree),
-          label: 'Summaries on the chat map',
-          hint: const Tr('Prepare topic summaries on this device before you open recent chats and channels.'),
-          disabledReason: Summaries.chosen(app) && canSummarize ? null : 'Needs summaries on',
-          control: GlacierSwitch(checked: Summaries.chosen(app) && Summaries.mapChosen(app), onCheckedChange: (v) => app.setFlag('chat_map_summaries', v), ariaLabel: 'Summaries on the chat map'),
-        ),
-        if (Qwen.deviceRunsIt)
-          SettingRow(
-            key: const ValueKey('summary-quality'),
-            label: 'Summary quality',
-            icon: _icon(Lucide.brain),
-            hint: Text(q.summaryFailure?.t ?? _summaryHint(q)),
-            value: Text(_qualityName(q.summaryOverride)),
-            disabled: q.busy || q.state == QwenState.unsupported,
-            onPress: () => _chooseQuality(context),
-          ),
-        if (desktop && Qwen.deviceRunsIt)
-          for (final model in QwenModel.values)
-            if (model.summaryOnly && (q.stateOf(model) != QwenState.absent || q.partialBytes(model) > 0))
-              _modelRow(context, model),
-        if (canSync && desktop)
-          SettingRow(
-            key: const ValueKey('summary-send'),
-            label: 'Send summaries to phone',
-            icon: _icon(Lucide.smartphone),
-            hint: const Tr('Send encrypted summaries through Uplink relays. Your phone can be on another network. Only matching chats use them.'),
-            disabledReason: Summaries.chosen(app) ? null : 'Needs summaries on',
-            control: GlacierSwitch(checked: send && Summaries.chosen(app), onCheckedChange: (v) => app.setFlag(SummarySync.sendKey, v), ariaLabel: 'Send summaries to phone'),
-          ),
-        if (canSync && !desktop)
-          SettingRow(
-            key: const ValueKey('summary-receive'),
-            label: 'Use desktop summaries',
-            icon: _icon(Lucide.laptop),
-            hint: const Tr('Wait briefly for matching summaries from a computer on this account. Your phone uses its built-in AI for the rest when available.'),
-            control: GlacierSwitch(checked: receive, onCheckedChange: (v) => app.setFlag(SummarySync.receiveKey, v), ariaLabel: 'Use desktop summaries'),
-          ),
-      ],
-    ),
-    if (Qwen.deviceRunsIt)
-      PaneSection(
-        key: const ValueKey('settings-qwen'),
-        title: 'On-device model',
-        description: const Tr('Choose a model for suggested replies here. Summary quality controls summaries separately.'),
-        footer: const Tr('Models process messages on this device. Larger models use more memory and may take longer to respond.'),
-        children: [for (final model in QwenModel.values) if (!model.summaryOnly) _modelRow(context, model)],
-      )
-    else if (Qwen.canManageFiles && QwenModel.values.any((m) => q.stateOf(m) == QwenState.ready || q.partialBytes(m) > 0))
-      PaneSection(
-        title: 'Previous downloads',
-        description: PlatformInfo.isMacOS
-            ? const Tr('Apple Intelligence handles summaries and suggested replies. You can remove these unused downloads.')
-            : const Tr('This phone now uses built-in AI. You can remove these unused models to free space.'),
-        children: [for (final model in QwenModel.values) if (q.stateOf(model) == QwenState.ready || q.partialBytes(model) > 0) _modelRow(context, model)],
-      ),
+    PaneLive(listenable: makers, cards: () => _summaries(context, app)),
+    if (Qwen.deviceRunsIt || oldModelsKept) PaneLive(listenable: makers, cards: () => _models(context)),
     if (!Sms.remote && !StoreBuild.on)
       PaneSection(children: [
         SettingRow(label: 'Phone messaging', icon: _icon(Lucide.smartphone), value: const Text('RCS'), onPress: () => _openSection(context, m, 'rcs')),
       ]),
   ];
+}
+
+/// Messages' card for summaries of unread conversations: what makes them here, and what of.
+PaneSection _summaries(BuildContext context, AppState app) {
+  final q = Qwen.instance;
+  final status = q.summaryReady ? 'available' : Summaries.instance.status;
+  final desktop = SummarySync.instance.desktop;
+  // A paired client cannot sync on its own, even if a preference was kept
+  // from before pairing. Use the same capability for the status and switch.
+  final canSync = !PlatformInfo.isWeb && Sms.ownNetwork;
+  final send = canSync && desktop && app.flag(SummarySync.sendKey, fallback: false);
+  final receive = canSync && !desktop && app.flag(SummarySync.receiveKey);
+  final canSummarize = receive || const {'available', 'downloading', 'downloadable', 'unknown'}.contains(status);
+  return PaneSection(
+    title: 'Summaries',
+    footer: Text(switch (status) {
+      'available' when q.summaryReady => '{name} runs on this device for unread summaries, TL;DR, and the chat map.'.tf({'name': q.summaryModel?.label ?? 'Qwen'}),
+      'available' when send || receive => 'Summaries are generated on your devices.'.t,
+      'downloading' || 'downloadable' when send || receive => 'This device is preparing its local model.'.t,
+      // A Mac's or an iPhone's are Apple Intelligence's (lib/local_ai.dart, macos/Runner/LocalAi.swift).
+      'available' => 'Several unread texts in a row, or one long one, are summed up in a line in the list, marked with a brain icon. They are made on this ${Sms.remote ? 'device by Apple Intelligence' : 'phone by Android\'s own model'}; nothing is sent anywhere.',
+      'downloading' || 'downloadable' => Sms.remote ? 'Apple Intelligence is still fetching its model. Summaries begin once it is here; nothing is sent anywhere.' : 'Android is fetching its on-phone model for this, over Wi-Fi. Summaries begin once it is here; nothing is sent anywhere.',
+      'unknown' => 'Looking for this device\'s own model.',
+      _ when receive => 'This phone can display matching desktop summaries without a local model.'.t,
+      _ when Qwen.deviceRunsIt => 'Choose Lightweight under Summary quality to download Qwen2.5 1.5B for summaries.'.t,
+      _ => Sms.remote ? 'Summaries are made by Apple Intelligence on a Mac or an iPhone that has it switched on, or by Android\'s own model on your phone.' : 'This phone has no on-phone model for summaries (Android\'s Gemini Nano, on newer phones). The list shows the texts as they came.',
+    }),
+    children: [
+      SettingRow(
+        label: 'Summarize unread conversations',
+        disabledReason: canSummarize ? null : Qwen.deviceRunsIt ? 'Choose Lightweight under Summary quality' : Sms.remote ? 'Not on this device' : 'Not on this phone',
+        control: GlacierSwitch(checked: Summaries.chosen(app), onCheckedChange: (v) => app.setFlag('summaries', v), ariaLabel: 'Summarize unread conversations'),
+      ),
+      _summaryLanguageRow(context, app),
+      SettingRow(
+        key: const ValueKey('summary-pacing'),
+        icon: _icon(Lucide.gauge),
+        label: 'Pace summaries',
+        hint: Qwen.deviceRunsIt
+            ? const Tr('Pause between automatic summaries to keep the app responsive. Qwen uses smaller batches and up to two CPU threads, including for replies that share the model.')
+            : const Tr('Pause between automatic summaries to keep the app responsive.'),
+        control: GlacierSwitch(checked: app.flag(SummaryPacer.key, fallback: true), onCheckedChange: (v) => app.setFlag(SummaryPacer.key, v), ariaLabel: 'Pace summaries'),
+      ),
+      // The map can show excerpts even when summaries are switched off.
+      SettingRow(
+        key: const ValueKey('settings-map-summaries'),
+        icon: _icon(Lucide.listTree),
+        label: 'Summaries on the chat map',
+        hint: const Tr('Prepare topic summaries on this device before you open recent chats and channels.'),
+        disabledReason: Summaries.chosen(app) && canSummarize ? null : 'Needs summaries on',
+        control: GlacierSwitch(checked: Summaries.chosen(app) && Summaries.mapChosen(app), onCheckedChange: (v) => app.setFlag('chat_map_summaries', v), ariaLabel: 'Summaries on the chat map'),
+      ),
+      if (Qwen.deviceRunsIt)
+        SettingRow(
+          key: const ValueKey('summary-quality'),
+          label: 'Summary quality',
+          icon: _icon(Lucide.brain),
+          hint: Text(q.summaryFailure?.t ?? _summaryHint(q)),
+          value: Text(_qualityName(q.summaryOverride)),
+          disabled: q.busy || q.state == QwenState.unsupported,
+          onPress: () => _chooseQuality(context),
+        ),
+      if (desktop && Qwen.deviceRunsIt)
+        for (final model in QwenModel.values)
+          if (model.summaryOnly && (q.stateOf(model) != QwenState.absent || q.partialBytes(model) > 0))
+            _modelRow(context, model),
+      if (canSync && desktop)
+        SettingRow(
+          key: const ValueKey('summary-send'),
+          label: 'Send summaries to phone',
+          icon: _icon(Lucide.smartphone),
+          hint: const Tr('Send encrypted summaries through Uplink relays. Your phone can be on another network. Only matching chats use them.'),
+          disabledReason: Summaries.chosen(app) ? null : 'Needs summaries on',
+          control: GlacierSwitch(checked: send && Summaries.chosen(app), onCheckedChange: (v) => app.setFlag(SummarySync.sendKey, v), ariaLabel: 'Send summaries to phone'),
+        ),
+      if (canSync && !desktop)
+        SettingRow(
+          key: const ValueKey('summary-receive'),
+          label: 'Use desktop summaries',
+          icon: _icon(Lucide.laptop),
+          hint: const Tr('Wait briefly for matching summaries from a computer on this account. Your phone uses its built-in AI for the rest when available.'),
+          control: GlacierSwitch(checked: receive, onCheckedChange: (v) => app.setFlag(SummarySync.receiveKey, v), ariaLabel: 'Use desktop summaries'),
+        ),
+    ],
+  );
+}
+
+/// Whether a device that needs no model of its own still keeps some from before: Messages has a card to remove them.
+bool get oldModelsKept => !Qwen.deviceRunsIt && Qwen.canManageFiles && QwenModel.values.any(_modelKept);
+bool _modelKept(QwenModel m) => Qwen.instance.stateOf(m) == QwenState.ready || Qwen.instance.partialBytes(m) > 0;
+
+/// Messages' card for the models that run on this device, or for those it still keeps ([oldModelsKept]).
+PaneSection _models(BuildContext context) {
+  if (Qwen.deviceRunsIt) {
+    return PaneSection(
+      key: const ValueKey('settings-qwen'),
+      title: 'On-device model',
+      description: const Tr('Choose a model for suggested replies here. Summary quality controls summaries separately.'),
+      footer: const Tr('Models process messages on this device. Larger models use more memory and may take longer to respond.'),
+      children: [for (final model in QwenModel.values) if (!model.summaryOnly) _modelRow(context, model)],
+    );
+  }
+  return PaneSection(
+    title: 'Previous downloads',
+    description: PlatformInfo.isMacOS
+        ? const Tr('Apple Intelligence handles summaries and suggested replies. You can remove these unused downloads.')
+        : const Tr('This phone now uses built-in AI. You can remove these unused models to free space.'),
+    children: [for (final model in QwenModel.values) if (_modelKept(model)) _modelRow(context, model)],
+  );
 }
 
 String _qualityName(QwenModel? model) => switch (model) {

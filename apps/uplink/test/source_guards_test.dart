@@ -7,11 +7,14 @@ import 'package:ghost_messaging/plugins/plugin.dart' show MessageFacts;
 import 'package:ghost_messaging/plugins/spam.dart' show isNetworkChat;
 import 'package:ghost_messaging/standalone/overlay.dart' show UsernameOverlay;
 
+import 'support/named_call.dart';
+
 /// What the source keeps for every build, read before a release builds anything (tool/lib/guards.mjs, run by
 /// tool/release/release.mjs and tool/release/release-mac.mjs): each half of a file split for the browser reached only through the
-/// file that chooses it, the right way round; dart:ffi named only by the halves a browser's build leaves out; and no
-/// shift by 32 bits or more, which keeps 32 bits in a browser. With test/platform_info_test.dart (no raw `Platform.`)
-/// and test/aside_test.dart (no `Isolate.run`). Nothing here reads the web page, its policy or the extension's pins:
+/// file that chooses it, the right way round; dart:ffi named only by the halves a browser's build leaves out; no
+/// shift by 32 bits or more, which keeps 32 bits in a browser; and no field named `call`, which costs a browser some 850
+/// functions. With test/platform_info_test.dart (no raw `Platform.`) and test/aside_test.dart (no `Isolate.run`).
+/// Nothing here reads the web page, its policy or the extension's pins:
 /// those are the web build's own (test/web_build_test.dart, run by tool/build/build-web.mjs), so a phone's or a computer's
 /// release never waits on them.
 void main() {
@@ -243,6 +246,14 @@ void main() {
     expect(ListPlugins.chatThread('a'), greaterThan(-1099511627776 - 0x40000000));
     expect(isNetworkChat(MessageFacts(thread: ListPlugins.chatThread('a'), senders: const [], text: '', contact: false)), isTrue);
     expect(isNetworkChat(const MessageFacts(thread: 7, senders: [], text: '', contact: false)), isFalse);
+  });
+
+  // dart2js lets whatever has a getter named `call` be called like a function, so its class gets a function for every
+  // shape of call there is anywhere in the app, each only handing the call on to that getter: 846 of them, 54 KB of the
+  // web app's script. 26 classes and a record had one until 2026-12-21, none of them ever called: 9% of the script,
+  // which a browser reads and sets up before the first frame.
+  test('no object has a field or a getter named call', () {
+    expect(gettersNamedCall(), isEmpty, reason: 'Name it something else: in a browser each costs its class some 850 functions. (A parameter, a local, a static and a method may be named call.)');
   });
 }
 

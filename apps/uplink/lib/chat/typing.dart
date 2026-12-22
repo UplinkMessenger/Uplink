@@ -16,6 +16,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../kit/resting_ticker.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 
@@ -292,7 +293,7 @@ class TypingQuill extends StatefulWidget {
   State<TypingQuill> createState() => _TypingQuillState();
 }
 
-class _TypingQuillState extends State<TypingQuill> with SingleTickerProviderStateMixin {
+class _TypingQuillState extends State<TypingQuill> with RestingTicker {
   late final AnimationController _beat = AnimationController(vsync: this, duration: TypingQuill.beat);
 
   @override
@@ -316,14 +317,12 @@ class _TypingQuillState extends State<TypingQuill> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) {
     final rtl = Directionality.of(context) == TextDirection.rtl;
+    // Painted at each frame, and never built: a build would have the pane it is in laid out and painted with it.
     return RepaintBoundary(
       child: SizedBox(
         width: TypingQuill.width,
         height: context.tokens.fontSize('xs'),
-        child: AnimatedBuilder(
-          animation: _beat,
-          builder: (context, _) => CustomPaint(painter: QuillPainter(progress: _beat.value, color: widget.color, rtl: rtl)),
-        ),
+        child: CustomPaint(painter: QuillPainter.beating(_beat, color: widget.color, rtl: rtl)),
       ),
     );
   }
@@ -332,8 +331,13 @@ class _TypingQuillState extends State<TypingQuill> with SingleTickerProviderStat
 /// Draws [TypingQuill] at [progress] through its beat: the stroke written as far as the nib has come, the quill leaning
 /// back over it toward the line's end, all turned about where [rtl].
 class QuillPainter extends CustomPainter {
-  const QuillPainter({required this.progress, required this.color, required this.rtl});
-  final double progress;
+  const QuillPainter({required double progress, required this.color, required this.rtl}) : _progress = progress, _beat = null;
+
+  /// Painted again as [beat] goes on, with nothing built for it.
+  const QuillPainter.beating(Animation<double> beat, {required this.color, required this.rtl}) : _progress = 0, _beat = beat, super(repaint: beat);
+  final Animation<double>? _beat;
+  final double _progress;
+  double get progress => _beat?.value ?? _progress;
   final Color color;
   final bool rtl;
 
@@ -431,5 +435,5 @@ class QuillPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(QuillPainter old) => old.progress != progress || old.color != color || old.rtl != rtl;
+  bool shouldRepaint(QuillPainter old) => old._beat != _beat || old._progress != _progress || old.color != color || old.rtl != rtl;
 }

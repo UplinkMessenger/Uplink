@@ -29,6 +29,9 @@ class Person {
   /// contacts, so what is sorted and hushed for someone unknown is for it too.
   final String? business;
 
+  /// Whether [other] says everything this does: every field above.
+  bool same(Person other) => address == other.address && name == other.name && photo == other.photo && business == other.business && gmGroup == other.gmGroup;
+
   /// What they are called on the screen: their name in the contacts, else a business's name, else the number.
   String get label => (name != null && name!.isNotEmpty) ? name! : (business != null && business!.isNotEmpty) ? business! : address;
 
@@ -123,6 +126,27 @@ class Conversation {
   /// The group of friends this conversation is (lib/friends/groups.dart), by its id; null for any other.
   final String? groupId;
 
+  /// Whether [o] is this conversation with nothing in it changed: every field above, and everyone in it. What a list read
+  /// again is held against ([sameConversations]), so a field left out here would be one the list never hears change:
+  /// test/perf_audit6_list2_test.dart reads the fields from this file.
+  bool same(Conversation o) =>
+      id == o.id &&
+      date == o.date &&
+      snippet == o.snippet &&
+      unread == o.unread &&
+      error == o.error &&
+      archived == o.archived &&
+      pinned == o.pinned &&
+      muted == o.muted &&
+      heard == o.heard &&
+      blocked == o.blocked &&
+      draft == o.draft &&
+      encrypted == o.encrypted &&
+      name == o.name &&
+      groupId == o.groupId &&
+      people.length == o.people.length &&
+      people.indexed.every((p) => p.$2.same(o.people[p.$1]));
+
   /// What the conversation is called: its name where it was given one, else its people.
   String get title => name ?? (people.length == 1 && gmGroupOf(people) != null ? 'Group chat' : peopleTitle(people));
 
@@ -195,6 +219,10 @@ class Attachment {
 
   /// One of Uplink's stickers (android Sender.sendSticker names them so): drawn small, on the page.
   bool get isSticker => isImage && (name ?? '').split('/').last.startsWith('ghost-sticker');
+
+  /// Whether [other] says everything this does: each field is here, and a new one belongs here too
+  /// (test/perf_audit6_dm_test.dart fails until it is).
+  bool same(Attachment other) => id == other.id && type == other.type && name == other.name;
 }
 
 /// A lot of conversations, and the row of Android's list the next lot starts at: null at the end.
@@ -219,6 +247,15 @@ List<Conversation> mergeConversations(List<Conversation>? old, List<Conversation
     return byDate != 0 ? byDate : b.id.compareTo(a.id);
   });
   return all;
+}
+
+/// Whether [a] and [b] are the same conversations in the same order, with nothing in any of them changed.
+bool sameConversations(List<Conversation> a, List<Conversation> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!identical(a[i], b[i]) && !a[i].same(b[i])) return false;
+  }
+  return true;
 }
 
 /// sending, sent, delivered, failed, received, and for a picture message the carrier has announced that is not here:
@@ -288,6 +325,29 @@ class Message {
   /// What the message is known by across the kinds.
   String get key => '$kind:$id';
 
+  /// Whether [other] says everything this does: a conversation read again keeps the messages it had, so that only the
+  /// rows of those that changed are drawn (lib/ui/thread.dart). Each field is here, and a new one belongs here too
+  /// (test/perf_audit6_dm_test.dart fails until it is).
+  bool same(Message other) =>
+      id == other.id &&
+      kind == other.kind &&
+      address == other.address &&
+      body == other.body &&
+      date == other.date &&
+      outgoing == other.outgoing &&
+      state == other.state &&
+      attachments.length == other.attachments.length &&
+      attachments.indexed.every((a) => a.$2.same(other.attachments[a.$1])) &&
+      edited == other.edited &&
+      original == other.original &&
+      encrypted == other.encrypted &&
+      notice == other.notice &&
+      why == other.why &&
+      missing == other.missing &&
+      via == other.via &&
+      read == other.read &&
+      listEquals(reactions, other.reactions);
+
   factory Message.from(Map m) => Message(
         id: (m['id'] as num).toInt(),
         kind: m['kind'] as String,
@@ -341,6 +401,18 @@ class MmsStatus {
         waiting: (m['waiting'] as num?)?.toInt() ?? 0,
       );
 
+  /// Whether [other] says everything this does: each field is here, and a new one belongs here too
+  /// (test/perf_audit6_dm_test.dart fails until it is).
+  bool same(MmsStatus other) =>
+      dataOn == other.dataOn &&
+      carrier == other.carrier &&
+      sim == other.sim &&
+      allowed == other.allowed &&
+      maxBytes == other.maxBytes &&
+      (lastSend?.same(other.lastSend) ?? other.lastSend == null) &&
+      (lastDownload?.same(other.lastDownload) ?? other.lastDownload == null) &&
+      waiting == other.waiting;
+
   /// What would stop one going, in a line; null where nothing is seen to.
   String? get obstacle => !sim
       ? 'There is no SIM for texts'
@@ -370,6 +442,10 @@ class MmsAttempt {
   final DateTime at;
   final bool ok;
   final String detail;
+
+  /// Whether [other] says everything this does.
+  bool same(MmsAttempt? other) => other != null && at == other.at && ok == other.ok && detail == other.detail;
+
   factory MmsAttempt.from(Map m) => MmsAttempt(at: DateTime.fromMillisecondsSinceEpoch((m['at'] as num).toInt()), ok: m['ok'] == true, detail: (m['detail'] as String?) ?? '');
   /// The attempt in a line, with its time to the minute.
   String get line => '${ok ? 'worked' : 'failed'}: $detail (${at.toIso8601String().substring(0, 16).replaceFirst('T', ' ')})';
@@ -435,6 +511,20 @@ class SmsStatus {
   /// The app can run: the default, or beside Google Messages.
   bool get usable => isDefault || beside;
 
+  /// Whether [other] says everything this does: each field is here, and a new one belongs here too, as in the other
+  /// answers that Settings compares with the last ones (test/perf_audit6_settings2_test.dart fails until it is).
+  bool same(SmsStatus other) =>
+      battery == other.battery &&
+      isDefault == other.isDefault &&
+      contacts == other.contacts &&
+      notifications == other.notifications &&
+      phone == other.phone &&
+      gmInstalled == other.gmInstalled &&
+      bridge == other.bridge &&
+      sms == other.sms &&
+      gmDefault == other.gmDefault &&
+      bubbles == other.bubbles;
+
   factory SmsStatus.from(Map m) => SmsStatus(
         isDefault: m['isDefault'] == true,
         contacts: m['contacts'] == true,
@@ -470,6 +560,22 @@ class E2eState {
 
   /// The same record with [friend] changed, and everything else as it is.
   E2eState withFriend(String friend) => E2eState(address: address, state: state, verified: verified, changed: changed, safety: safety, person: person, hasGhost: hasGhost, declined: declined, plain: plain, friend: friend, id: id, otherIds: otherIds);
+
+  /// Whether [other] says everything this does: each field is here, and a new one belongs here too
+  /// (test/perf_audit6_thread_test.dart fails until it is).
+  bool same(E2eState other) =>
+      address == other.address &&
+      state == other.state &&
+      verified == other.verified &&
+      changed == other.changed &&
+      safety == other.safety &&
+      (person == null ? other.person == null : other.person != null && person!.same(other.person!)) &&
+      hasGhost == other.hasGhost &&
+      declined == other.declined &&
+      plain == other.plain &&
+      friend == other.friend &&
+      id == other.id &&
+      listEquals(otherIds, other.otherIds);
 
   /// A different key arrived from someone already exchanged with.
   final bool changed;
@@ -554,6 +660,20 @@ class Arriving {
   /// RCS is worth talking about: the app being left keeps RCS chats, and is still on the phone.
   bool get rcsLikely => oldHasRcs && oldInstalled;
 
+  /// Whether [other] says everything this does ([SmsStatus.same]).
+  bool same(Arriving other) =>
+      old == other.old &&
+      oldLabel == other.oldLabel &&
+      oldInstalled == other.oldInstalled &&
+      oldHasRcs == other.oldHasRcs &&
+      texts == other.texts &&
+      recentTexts == other.recentTexts &&
+      pictures == other.pictures &&
+      lastReceived == other.lastReceived &&
+      samsungChats == other.samsungChats &&
+      sideloaded == other.sideloaded &&
+      android == other.android;
+
   factory Arriving.from(Map m) => Arriving(
         old: m['old'] as String?,
         oldLabel: m['oldLabel'] as String?,
@@ -584,6 +704,18 @@ class UpdateState {
 
   /// The oldest version still let on, where apk.json names one its own release meets (lib/net/required_version.dart).
   final String? required;
+
+  /// Whether [other] says everything this does ([SmsStatus.same]).
+  bool same(UpdateState other) =>
+      phase == other.phase &&
+      current == other.current &&
+      available == other.available &&
+      progress == other.progress &&
+      error == other.error &&
+      auto == other.auto &&
+      canInstall == other.canInstall &&
+      source == other.source &&
+      required == other.required;
 
   factory UpdateState.from(Map m) => UpdateState(
         phase: (m['phase'] as String?) ?? 'idle',
@@ -679,6 +811,9 @@ class Computer {
 
   /// How it is connected now: local, relay, or null when it is not.
   final String? via;
+
+  /// Whether [other] says everything this does ([SmsStatus.same]).
+  bool same(Computer other) => id == other.id && name == other.name && mode == other.mode && relay == other.relay && since == other.since && seen == other.seen && via == other.via;
 
   factory Computer.from(Map m) => Computer(
         id: (m['id'] as String?) ?? '',
@@ -1077,10 +1212,12 @@ class Sms {
   }
 
   /// Friends by username (lib/friends/buddies.dart): the list, kept where the phone works out each one's sealing key
-  /// (android Buddies.kt). Nothing on a computer, which speaks through its phone.
-  Future<void> buddiesKeep(String json) async {
+  /// (android Buddies.kt). Nothing on a computer, which speaks through its phone. [quiet]: whoever keeps it has the
+  /// routes read again and the screens told itself, so the choices aren't said to have changed ([prefsChanged]) too,
+  /// which did both a second time.
+  Future<void> buddiesKeep(String json, {bool quiet = false}) async {
     if (!ownNetwork) return;
-    await _calls.invokeMethod('buddiesKeep', {'json': json});
+    await _calls.invokeMethod('buddiesKeep', {'json': json, if (quiet) 'quiet': true});
   }
 
   /// The list [buddiesKeep] kept, as JSON; an empty list on a computer that speaks through its phone.
@@ -1382,8 +1519,16 @@ class Sms {
   Future<void> retryDownload(Message m) => _calls.invokeMethod('retryDownload', {'id': m.id});
   // Deleted beside Google Messages, a conversation or text may be one Uplink only leaves out: that list is kept on the
   // account too (lib/kept_lists.dart).
-  Future<void> deleteThread(int thread) => _calls.invokeMethod('deleteThread', {'thread': thread}).then((_) => KeptLists.instance.changed());
-  Future<void> deleteThreads(List<int> threads) => _calls.invokeMethod('deleteThreads', {'threads': threads}).then((_) => KeptLists.instance.changed());
+  Future<void> deleteThread(int thread) => _calls.invokeMethod('deleteThread', {'thread': thread}).then(_wentAway);
+  Future<void> deleteThreads(List<int> threads) => _calls.invokeMethod('deleteThreads', {'threads': threads}).then(_wentAway);
+
+  /// Moves as texts or conversations were deleted from here, which a phone's own store says nothing of on [changes]: the
+  /// page they were on draws itself again, and what was made of them elsewhere is made again (lib/topics/topic_suggestions.dart).
+  final deletions = ValueNotifier<int>(0);
+  void _wentAway(Object? _) {
+    deletions.value++;
+    KeptLists.instance.changed();
+  }
 
   /// Coming from another texting app: what can be seen (null where Android will not say), and the ways out.
   Future<Arriving> arriving() async {
@@ -1401,7 +1546,7 @@ class Sms {
   Future<void> openAppInfo() => _calls.invokeMethod('openAppInfo');
   Future<void> openDefaultApps() => _calls.invokeMethod('openDefaultApps');
   Future<void> openRcsOff() => _calls.invokeMethod('openRcsOff');
-  Future<void> deleteMessage(Message m) => _calls.invokeMethod('deleteMessage', {'kind': m.kind, 'id': m.id}).then((_) => KeptLists.instance.changed());
+  Future<void> deleteMessage(Message m) => _calls.invokeMethod('deleteMessage', {'kind': m.kind, 'id': m.id}).then(_wentAway);
   Future<void> editMessage(Message m, String body) => _calls.invokeMethod('editMessage', {'kind': m.kind, 'id': m.id, 'body': body});
   /// Archives [thread], or brings it back out, then says so on [changes], as a change to its flags is said: Android's
   /// own store says nothing of it (MainActivity's `archive`), and Messages, the archive and the conversation's settings
@@ -1621,16 +1766,102 @@ class Sms {
   final _photos = <String, Future<Uint8List?>>{};
   Future<Uint8List?> photo(String uri) => _photos[uri] ??= _calls.invokeMethod<Uint8List>('photo', {'uri': uri});
 
+  /// Lets go of the picture at [uri], which [photo] read for a message being written: the whole file is held until
+  /// then. Answers what was read of it. Never for a contact's face, which is drawn all over the app.
+  Future<Uint8List?>? dropPhoto(String uri) => _photos.remove(uri);
+
+  /// The files of messages drawn while they are being sent (lib/ui/thread.dart), by the numbers their rows know them
+  /// by: where each is, and whether its name says it is no picture. No more than that stays of one once its row goes.
+  final _drafts = <int, ({String uri, bool notPicture})>{};
+
+  /// What [partToDraw] read the start of, by the same numbers.
+  final _heads = <int, Future<Uint8List?>>{};
+
+  /// The file at [uri], of a message drawn before the phone has it: what the composer read of it ([holdPart]), and
+  /// otherwise read only as [part] or [partToDraw] is asked for it, since a document's row draws nothing of it and it
+  /// may be a gigabyte. Kept until [dropPart].
+  void holdDraft(int id, String uri, {bool notPicture = false}) {
+    _drafts[id] = (uri: uri, notPicture: notPicture);
+    if (_photos[uri] case final read?) holdPart(id, read);
+  }
+
+  bool isDraft(int id) => _drafts.containsKey(id);
+
+  /// A draft's file, read from where it is; none for any other number.
+  Future<Uint8List?>? _readDraft(int id) {
+    final draft = _drafts[id];
+    return draft == null ? null : _calls.invokeMethod<Uint8List>('photo', {'uri': draft.uri});
+  }
+
+  /// The bytes to draw the picture [id] from: [part]'s. Of a draft whose name says it is no picture, its first ones
+  /// alone, unless they begin a picture after all: they are refused as the whole file would be, and the row shows its
+  /// name in the picture's place.
+  Future<Uint8List?> partToDraw(int id) {
+    final draft = _drafts[id];
+    if (draft == null || !draft.notPicture) return part(id);
+    return _heads[id] ??= _calls.invokeMethod<Uint8List>('photo', {'uri': draft.uri, 'head': 64}).then((b) => b != null && beginsPicture(b) ? part(id) : b);
+  }
+
+  /// Whether [partToDraw] may give the start of [id] alone, so what is opened or saved is to be asked of [part].
+  bool drewStart(int id) => _drafts[id]?.notPicture ?? false;
+
+  /// Lets go of what was read of a draft's file, its row gone; asked for once more ([part]: a menu that was open on the
+  /// row), it is read again. Answers what its row was drawn from.
+  Future<Uint8List?>? dropPart(int id) {
+    final whole = _parts.remove(id);
+    return _heads.remove(id) ?? whole;
+  }
+
+  /// What a picture's file starts with, and where: JPEG, PNG, GIF, WebP, BMP, an icon, HEIC or AVIF, and TIFF. The kinds
+  /// Flutter reads itself, and the common ones the system's reader takes from it.
+  static const _pictures = [
+    (0, [0xFF, 0xD8]),
+    (0, [0x89, 0x50, 0x4E, 0x47]),
+    (0, [0x47, 0x49, 0x46, 0x38]),
+    (8, [0x57, 0x45, 0x42, 0x50]),
+    (0, [0x42, 0x4D]),
+    (0, [0x00, 0x00, 0x01, 0x00]),
+    (4, [0x66, 0x74, 0x79, 0x70]),
+    (0, [0x49, 0x49]),
+    (0, [0x4D, 0x4D]),
+  ];
+
+  @visibleForTesting
+  static bool beginsPicture(Uint8List head) =>
+      _pictures.any((p) => head.length >= p.$1 + p.$2.length && p.$2.indexed.every((b) => head[p.$1 + b.$1] == b.$2));
+
+  /// What is held in memory by [photo], [part] and [partToDraw], each file counted once, for a test to count
+  /// (test/perf_audit6_pics2_test.dart). Those an earlier test read never answer in a later one, and are left out.
+  @visibleForTesting
+  Future<({int files, int bytes})> heldForTest() async {
+    final held = Set<Uint8List>.identity();
+    for (final read in [..._photos.values, ..._parts.values, ..._heads.values]) {
+      unawaited(read.then((b) => b == null ? null : held.add(b), onError: (_) => null));
+    }
+    await null;
+    return (files: held.length, bytes: held.fold(0, (n, b) => n + b.length));
+  }
+
   /// A picture's bytes, kept while it is among the last [_partsKept] asked for: a long conversation's pictures are
   /// read again when scrolled back to, where they once stayed in memory for as long as the app ran.
   final _parts = <int, Future<Uint8List?>>{};
   static const _partsKept = 40;
+
+  /// And no more than this many bytes of them on the phone, which reads one again from its own store at once (a computer
+  /// would have to ask its phone for it): forty photos can be a hundred megabytes.
+  static const _partBytesKept = 16 << 20;
+
+  /// Those read, for as long as anything has them. One no longer kept but still on the screen, or decoded in the image
+  /// cache, is taken from here: read anew it would be another picture to them, decoded again and blinking.
+  final _partFiles = <int, WeakReference<Uint8List>>{};
+
   Future<Uint8List?> part(int id) {
+    if (_partFiles[id]?.target case final still?) _parts[id] ??= Future.value(still);
     final had = _parts.remove(id);
     // An empty file is not there yet either: a picture you send is written as a part first and its bytes after, and
     // read in between it came back empty, was kept, and the message drew as nothing but "Delivered" for as long as
     // the app was open.
-    final bytes = had ?? _calls.invokeMethod<Uint8List>('part', {'id': id}).then((b) => b == null || b.isEmpty ? null : b);
+    final bytes = had ?? _readDraft(id) ?? _calls.invokeMethod<Uint8List>('part', {'id': id}).then((b) => b == null || b.isEmpty ? null : b);
     _parts[id] = bytes;
     while (_parts.length > _partsKept) {
       _parts.remove(_parts.keys.first);
@@ -1639,14 +1870,41 @@ class Sms {
     // message before the phone has kept its copy), and was then blank for as long as the app was open.
     bytes.then((b) {
       if (b == null && identical(_parts[id], bytes)) _parts.remove(id);
+      // Not of one being sent (its number is below nothing), which the phone does not have yet.
+      if (b != null && id > 0 && !remote) _weighParts(id, b);
     }, onError: (_) {
       if (identical(_parts[id], bytes)) _parts.remove(id);
     });
     return bytes;
   }
 
+  /// The part [id] is here, in [bytes]: those asked for longest ago go where there is now more than [_partBytesKept].
+  /// The last of them stays however large it is, and one still being read is left alone.
+  void _weighParts(int id, Uint8List bytes) {
+    _partFiles[id] = WeakReference(bytes);
+    var held = 0;
+    for (final part in _parts.keys.toList().reversed) {
+      final size = _partFiles[part]?.target?.length;
+      if (size == null) continue;
+      if (held > 0 && held + size > _partBytesKept) {
+        _parts.remove(part);
+      } else {
+        held += size;
+      }
+    }
+    _partFiles.removeWhere((_, file) => file.target == null);
+  }
+
   /// A picture held here before the phone has it: a message drawn while it is sending (lib/ui/thread.dart).
   void holdPart(int id, Future<Uint8List?> bytes) => _parts[id] = bytes;
+
+  /// How many of [part]'s pictures are kept, and their files' bytes in all, for a test to count
+  /// (test/perf_audit6_memory2_test.dart).
+  @visibleForTesting
+  Future<({int pictures, int bytes})> partsHeld() async {
+    final held = [for (final read in [..._parts.values]) (await read)?.length ?? 0];
+    return (pictures: held.length, bytes: held.fold(0, (sum, bytes) => sum + bytes));
+  }
 
   // --- voice messages (android/.../Voice.kt) -------------------------------------------------------------------
 

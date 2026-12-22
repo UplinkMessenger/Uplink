@@ -16,8 +16,22 @@ import 'net/net.dart';
 class Presence {
   Presence._();
 
-  /// Told whenever anyone's presence changes, on our own system or another network.
-  static Listenable get changes => Listenable.merge([Net.instance.presence, Inbox.instance.presenceChanges]);
+  /// Told whenever anyone's presence changes, on our own system or another network, and whenever the friends do: whom a
+  /// username names is theirs to say ([ghostIdOf]), and someone who is no friend any more is seen no more. One thing from
+  /// one asking to the next, so a face built again goes on listening as it was (lib/ui/common/avatar.dart): made anew
+  /// only when the networks or the friends are others ([Inbox.instance], [Buddies.instance] replaced, as tests do), never
+  /// kept past them.
+  static Listenable get changes {
+    final of = (Inbox.instance, Buddies.instance);
+    if (of != _changesOf) {
+      _changes = Listenable.merge([Net.instance.presence, of.$1.presenceChanges, of.$2]);
+      _changesOf = of;
+    }
+    return _changes!;
+  }
+
+  static (Inbox, Buddies)? _changesOf;
+  static Listenable? _changes;
 
   /// The install name on our own system of whoever [address] names: a friend by username (`@name`), the one that
   /// username stands for (Buddies.standingFor: never a request not yet answered, or someone blocked, that gave the same

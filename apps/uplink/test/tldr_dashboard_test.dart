@@ -276,8 +276,8 @@ final _dashboard = find.byKey(const ValueKey('tldr-dashboard'));
 final _switch = find.byKey(const ValueKey('tldr-switch'));
 Finder _card(String key) => find.byKey(ValueKey('tldr-card-$key'));
 
-/// The cards' keys in the order they are laid out.
-List<String> _order(WidgetTester tester) => [for (final e in find.byType(TldrCardView).evaluate()) (e.widget as TldrCardView).card.key];
+/// The cards' keys in the order they are laid out, those just below the panel's edge too.
+List<String> _order(WidgetTester tester) => [for (final e in find.byType(TldrCardView, skipOffstage: false).evaluate()) (e.widget as TldrCardView).card.key];
 
 Finder _spot(String key) => find.byKey(ValueKey('tldr-spotlight-$key'));
 Finder _tile(String kind) => find.byKey(ValueKey('tldr-tile-$kind'));
@@ -562,6 +562,8 @@ void main() {
         final face = find.byKey(const ValueKey('tldr-brief-face'));
         final decoration = tester.widget<DecoratedBox>(face).decoration as BoxDecoration;
         expect(decoration.gradient, isA<LinearGradient>());
+        // As see-through as the cards are, where Custom CSS has made them so.
+        expect(decoration.color, tester.element(face).tokens.color('app-paper-2'));
         expect(decoration.image, isNull);
         expect(
           find.descendant(of: extra('brief'), matching: find.byWidgetPredicate((w) => w is Image && w.image is AssetImage)),
@@ -1221,8 +1223,12 @@ void main() {
       if (direction == TextDirection.ltr) {
         (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/dashboard-narrow.png');
       }
-      await tester.ensureVisible(_card('text:1'));
-      await settle(tester);
+      // The threads are scrolled to the card first, and the page by where it stood before that: the second time it is
+      // where it is.
+      for (var i = 0; i < 2; i++) {
+        await tester.ensureVisible(_card('text:1'));
+        await settle(tester);
+      }
       await tester.tap(_card('text:1'));
       await settle(tester);
       expect(_spot('text:1'), findsOneWidget);
@@ -2094,7 +2100,7 @@ void main() {
     await open(tester, choices: {tldrChoice: 'on'});
     final hang = 'space:${Voice.instance.own.single.seed}', circle = 'circle:${_circle.seed}';
     expect(_order(tester), containsAll(['text:6', hang, circle, 'net:discord:general']));
-    Iterable<String> who(String key) => tester.widgetList<TldrCardView>(find.byType(TldrCardView)).firstWhere((v) => v.card.key == key).card.writers;
+    Iterable<String> who(String key) => tester.widgetList<TldrCardView>(find.byType(TldrCardView, skipOffstage: false)).firstWhere((v) => v.card.key == key).card.writers;
     expect(who(hang), ['Sam Rivera']);
 
     // Kit, Maya (all of #general's) and Sam blocked; on Discord, Cy.
@@ -2112,7 +2118,7 @@ void main() {
     expect(_card(circle), findsNothing, reason: 'nobody else wrote in it');
     expect(who(hang), isEmpty, reason: 'only the person\'s own words are left');
     expect(who('net:discord:general'), ['Bo']);
-    final general = tester.widgetList<TldrCardView>(find.byType(TldrCardView)).firstWhere((v) => v.card.key == 'net:discord:general').card;
+    final general = tester.widgetList<TldrCardView>(find.byType(TldrCardView, skipOffstage: false)).firstWhere((v) => v.card.key == 'net:discord:general').card;
     expect((general.count, general.unread), (1, 1));
     expect(tester.takeException(), isNull);
   });

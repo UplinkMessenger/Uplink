@@ -15,6 +15,7 @@ import '../../agents/agent.dart' show SpaceAgentMode;
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
+import '../../claude/assistant.dart' show Assistant;
 import '../../me/me.dart';
 import '../../circles/sms_space.dart';
 import '../../files/files_store.dart';
@@ -22,7 +23,7 @@ import '../../friends/buddies.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../voice/channels.dart';
-import '../../voice/hangout.dart' show HangoutRoom;
+import '../../voice/hangout.dart' show HangoutMessage, HangoutRoom;
 import '../../voice/voice.dart';
 import '../common.dart';
 import '../common/agent_badge.dart' show spaceAgentModeIcon;
@@ -686,12 +687,62 @@ class CirclePerson {
   final String nameplate;
 
   String get role => owner ? 'Owner' : (admin ? 'Admin' : 'Member');
+
+  // Every field, their call by its room and name: each roster is made of new ones, and a row is drawn again only for
+  // someone of whom something changed.
+  Record get _facts => (id, name, owner, admin, guest, here, me, hue, roleName, roleId, status, room, nameplate, voice?.id, voice?.channel.room, voice?.channel.name);
+
+  @override
+  bool operator ==(Object other) => other is CirclePerson && other._facts == _facts;
+
+  @override
+  int get hashCode => _facts.hashCode;
+
+  /// How many rosters [circlePeople] made and how many messages it read for them (test/perf_audit6_circleside_test.dart).
+  @visibleForTesting
+  static int rosters = 0, messagesRead = 0;
 }
+
+/// Who wrote [HangoutRoom.messages], for [circlePeople]: gone through once for each list of them. A room makes a new list
+/// for every change of its messages, so what was read stays right while it holds the same one; somebody arriving,
+/// leaving or saying hi anywhere read every message of the circle again.
+class _Writers {
+  _Writers(List<HangoutMessage> messages) : length = messages.length {
+    CirclePerson.messagesRead += length;
+    final had = <(String, String?)>{};
+    for (final m in messages) {
+      if (had.add((m.from, m.circle?.id))) said.add((from: m.from, circle: m.circle));
+      if (m.name.isEmpty) continue;
+      final own = !Assistant.hosted.any((a) => a.name == m.note?.plugin);
+      // Oldest first, so the last of someone's own is their newest.
+      if (own || !names.containsKey(m.from)) names[m.from] = (name: m.name, at: m.at, own: own);
+    }
+  }
+
+  static final _of = Expando<_Writers>();
+  static _Writers of(List<HangoutMessage> messages) {
+    final kept = _of[messages];
+    return kept != null && kept.length == messages.length ? kept : _of[messages] = _Writers(messages);
+  }
+
+  final int length;
+
+  /// Each of them once for every circle of a blend they wrote from, and the name each last gave, with when, in the
+  /// order they first wrote: people who are otherwise alike are listed in the order they were found. An assistant's
+  /// answer may be sent by the member who hosts it, under the assistant's name ([_WroteAs.own] false): it names only
+  /// whoever wrote nothing else.
+  final said = <({String from, BlendTag? circle})>[];
+  final names = <String, _WroteAs>{};
+}
+
+/// The name someone wrote under, when, and whether the words were their own rather than an assistant's answer.
+typedef _WroteAs = ({String name, int at, bool own});
 
 /// Everyone [c] knows of: its owner and admins, whoever is in its room or one of its spaces now, and whoever has
 /// written in its spaces; each by the name they last gave, owner first, then admins, then the rest by name. A circle
 /// keeps no list of members (holding its link is being in it), so this is who has been seen.
 List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
+  CirclePerson.rosters++;
   final voice = Voice.instance;
   final me = Circles.instance.signer?.id ?? voice.me;
   final m = c.manifest;
@@ -699,6 +750,8 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
   final ids = <String>{if (ownerNow.isNotEmpty) ownerNow, for (final id in m.adminGrants.keys) if (m.granted(id)) id};
   final here = <String>{...Circles.instance.presentIn(c)};
   final names = <String, String>{};
+  // Those of the names that are from what someone wrote, not from someone here saying theirs.
+  final wrote = <String, _WroteAs>{};
   // What each one present says of themselves: their status, else their game.
   final saying = <String, String>{};
   // A space each one present is in, to ask for their picture.
@@ -746,7 +799,10 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
       here.add(p.id);
       roomOf.putIfAbsent(p.id, () => room);
       if (p.cosmetics.nameplate.isNotEmpty) plates.putIfAbsent(p.id, () => p.cosmetics.nameplate);
-      if (p.name.isNotEmpty) names[p.id] = p.name;
+      if (p.name.isNotEmpty) {
+        names[p.id] = p.name;
+        wrote.remove(p.id);
+      }
       final says = p.status.isNotEmpty ? p.status : (p.game?.name.isNotEmpty == true ? '${p.game!.music ? 'Listening to' : 'Playing'} ${p.game!.name}' : '');
       if (says.isNotEmpty) saying.putIfAbsent(p.id, () => says);
     }
@@ -757,14 +813,22 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
     // The live roster is also drawn when an older roster is already
     // cached. Add historical authors together when the room settles.
     if (includeVoice && room.receivingHistory) continue;
-    for (final msg in room.messages) {
-      if (another(msg.circle ?? (ch.blend ? room.blendTags[msg.from] : null), own)) {
-        (ch.blend ? guests : strangers).add(msg.from);
+    final writers = _Writers.of(room.messages);
+    for (final w in writers.said) {
+      if (another(w.circle ?? (ch.blend ? room.blendTags[w.from] : null), own)) {
+        (ch.blend ? guests : strangers).add(w.from);
       } else {
-        ids.add(msg.from);
+        ids.add(w.from);
       }
-      if (msg.name.isNotEmpty) names.putIfAbsent(msg.from, () => msg.name);
     }
+    writers.names.forEach((from, said) {
+      final had = wrote[from];
+      // The newest of all the spaces; an answer's name takes no one's place.
+      final newer = had != null && said.own && (!had.own || said.at > had.at);
+      if (!newer && names.containsKey(from)) return;
+      names[from] = said.name;
+      wrote[from] = said;
+    });
   }
   // Whoever added a file to one of its Files spaces, as far as this device has the list.
   final files = FilesStore.instance;

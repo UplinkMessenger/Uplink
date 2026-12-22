@@ -27,7 +27,16 @@ class TeamRoster extends ChangeNotifier {
 
   List<String> get admins => _age.isRunning && _age.elapsed < const Duration(minutes: 1) ? _admins : const [];
 
+  /// What [ask] asked, until it ends.
+  Future<void>? _early;
+
+  /// Asks before anything needs the answer, when the network may not be up yet. Who needs it before it has come waits
+  /// for this and, where it comes to nothing, asks anew ([refresh]): joined as any other is, its end was their answer
+  /// too, and a plugin withdrawn by a wallet ran, or one approved by a wallet didn't (test/perf_audit6_start2_test.dart).
+  void ask() => _early ??= refresh().whenComplete(() => _early = null);
+
   Future<void> refresh({bool force = false}) {
+    if (_early case final early?) return early.then((_) => refresh());
     if (!force && _age.isRunning && _age.elapsed < const Duration(seconds: 30)) return Future.value();
     return _reading ??= _refresh().whenComplete(() => _reading = null);
   }

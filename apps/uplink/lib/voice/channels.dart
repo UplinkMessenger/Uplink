@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../app_seen.dart';
 import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart' show Friends;
@@ -51,14 +52,14 @@ import '../analytics/analytics.dart';
 /// Someone calling a group: its channel, and who. Or, with [invite], a friend who invited this phone into a space.
 @immutable
 class VoiceRing {
-  const VoiceRing(this.channel, this.from, this.at, {this.invite = false, this.offer = false, this.call, this.video = false, this.caller});
+  const VoiceRing(this.channel, this.from, this.at, {this.invite = false, this.offer = false, String? call, this.video = false, this.caller}) : callId = call;
   final VoiceChannel channel;
   final String from;
   final DateTime at;
 
   /// A friend calling this device alone (lib/voice/friend_calls.dart, GMFB-28): the call's id, whether it is a video
   /// call, and the caller's install name.
-  final String? call;
+  final String? callId;
   final bool video;
   final String? caller;
 
@@ -160,10 +161,17 @@ class Voice extends ChangeNotifier {
     // A space made read-only or opened again, or its circle's admins changed: its chat follows (into the room bound to
     // the owner's key, or out of it; lib/circles/welcome.dart).
     for (final c in spaces) {
-      final held = _hangouts[c.seed];
+      final held = _made(c.seed);
       if (held != null) unawaited(held.setReadOnly(Circles.instance.readOnlyRoomFor(c)));
     }
+    // The spaces are all joined now, or there are none: what was read ahead for it is let go (AppHangoutStore.readAhead).
+    // Where the relay isn't there yet, once it is ([_listenAll]).
+    _circledSaid = true;
+    if (_route != null || channels.isEmpty) SpaceHistory.instance.dropAhead();
   }
+
+  /// Whether the circles have said their spaces since the app started ([setCircled]).
+  bool _circledSaid = false;
 
   /// What this device's spaces stand on, once the relay is connected: the circles' rooms go through it too.
   VoiceRoute? get route => _route;
@@ -267,6 +275,8 @@ class Voice extends ChangeNotifier {
     media?.setPeerVolume(id, _volumes[id]!);
     session?.whispers.check();
     _keepPeople();
+    // Only the person's own page draws a loudness, and it hears Voice itself.
+    _roomSaid();
   }
 
   /// Silences [id] for this device alone, or hears them again.
@@ -276,12 +286,13 @@ class Voice extends ChangeNotifier {
     // And what the hangout's roster says on top (someone muted for everyone stays silent).
     _enforce();
     _keepPeople();
-  }
-
-  void _keepPeople() {
-    _app?.set('voice_people', jsonEncode({'v': _volumes, 'm': _silenced.toList()}));
     notifyListeners();
   }
+
+  /// Kept without telling the whole app (AppState.keep): nothing reads these from the choices but [start], and
+  /// whatever draws a loudness or a mute hears Voice. A volume slider dragged built every screen again at each step of
+  /// it (the sixth performance audit, shell2).
+  void _keepPeople() => _app?.keep('voice_people', jsonEncode({'v': _volumes, 'm': _silenced.toList()}));
 
   /// When each channel (by room) last had someone in it, as this device saw: what the list sorts channels by among
   /// conversations.
@@ -329,12 +340,8 @@ class Voice extends ChangeNotifier {
     // The relay its phone last said it uses, on a computer paired with one.
     if (Sms.paired) _phoneHub = hubFromPhone(app.choice(phoneHubName, ''));
     Net.instance.addListener(_follow);
-    // A computer paired with a phone asks it for its spaces now and every 8 seconds.
-    if (Sms.paired) {
-      unawaited(Circles.instance.readInitialList(syncNow));
-      _sync?.cancel();
-      _sync = Timer.periodic(const Duration(seconds: 8), (_) => syncNow());
-    }
+    // A computer paired with a phone asks it for its spaces now and, while its window can be seen, every 8 seconds.
+    if (Sms.paired) askPhone();
     Groups.instance.addListener(_look);
     Net.instance.listen(_received);
     _follow();
@@ -386,7 +393,8 @@ class Voice extends ChangeNotifier {
         return Circles.instance.answerDesk(what);
       default:
         final me = Me.instance;
-        // In a word where the computer has all of this already ([stampedFor]): it asks every eight seconds.
+        // In a word where the computer has all of this already ([stampedFor]): it asks every eight seconds while its
+        // window can be seen.
         return stampedFor(what['have'], {
           // A circle's spaces go with their circle ('circles'), not one by one.
           'channels': [
@@ -406,26 +414,82 @@ class Voice extends ChangeNotifier {
     }
   }
 
-  /// On a computer: the mark the phone gave its list last ([stampedFor]), said back so that an unchanged list comes as
-  /// a word; and when the whole list was last had. Null: from a phone that gives no marks, asked in full each time.
-  String? _phoneStamp;
-  DateTime? _phoneFullAt;
+  /// On a computer: the phone's list as it last came whole, when, and the mark the phone gave it ([stampedFor]), said
+  /// back so that an unchanged list comes as a word. Null: from a phone that gives no marks, asked in full each time.
+  ({String stamp, Map<String, dynamic> list, DateTime at})? _phoneSaid;
+  DateTime? _phoneTaken;
 
-  /// The whole list is asked for at least this often whatever the mark says: taking it in is also what hands the
-  /// phone a channel made here that it never heard of, and tells it again of one removed here while it was away.
+  /// The phone's list is taken in at least this often whatever the mark says: that is also what hands the phone a
+  /// channel made here that it never heard of, and tells it again of one removed here while it was away. Where the
+  /// phone says nothing changed it is the list held already: it was sent whole for this, every circle's picture with it.
   static const deskFullEvery = Duration(minutes: 2);
 
-  /// On a computer: asks the phone for its channels now, and every few seconds while the app is open.
-  Future<void> syncNow() async {
+  /// And sent whole this often: the mark is short, so another list could one day have the same.
+  static const deskWholeEvery = Duration(hours: 1);
+
+  /// What [syncNow] reads the time from: the device's clock, or a test's.
+  @visibleForTesting
+  DateTime Function() deskClock = DateTime.now;
+
+  /// Whether the last asking failed; and how many turns have gone by without one since ([_turn]).
+  bool _askFailed = false;
+  int _turnsMissed = 0;
+
+  /// While an answer is taken in that came after turns gone by: the first of them. What was said since in a space the
+  /// answer is the first to tell of is news here ([_listenAll]), as if the phone had been asked then; read up to now, it
+  /// would never be notified, and be read on the phone too as that next caught up (Friends.readKind).
+  DateTime? _newsFrom;
+
+  /// On a computer: asks the phone for its channels now, and from here on every eight seconds where that is due ([_turn]).
+  @visibleForTesting
+  void askPhone() {
+    unawaited(Circles.instance.readInitialList(syncNow));
+    stopAsking();
+    _sync = Timer.periodic(const Duration(seconds: 8), (_) => _turn());
+    AppSeen.follow();
+    AppSeen.now.addListener(_windowSeen);
+  }
+
+  /// Ends what [askPhone] began.
+  @visibleForTesting
+  void stopAsking() {
+    _sync?.cancel();
+    AppSeen.now.removeListener(_windowSeen);
+  }
+
+  /// Asks the phone where that is due. With the window hidden, one that answered is let be for [deskFullEvery]: each
+  /// asking wakes its radio, nearly always to say that nothing changed, and they came every eight seconds all day. Not in
+  /// a call, which is left here once its space is removed on the phone.
+  void _turn() {
+    final taken = _phoneTaken;
+    // abs: a clock set back since is not waited for.
+    final due = AppSeen.now.value || session != null || _askFailed || taken == null || deskClock().difference(taken).abs() >= deskFullEvery;
+    if (due) unawaited(syncNow(missed: _turnsMissed));
+    _turnsMissed = due ? 0 : _turnsMissed + 1;
+  }
+
+  /// The window is seen again: asked at once where a turn was missed, as if none had been.
+  void _windowSeen() {
+    if (_turnsMissed > 0) _turn();
+  }
+
+  /// On a computer: asks the phone for its channels now, [missed] turns having gone by without that.
+  Future<void> syncNow({int missed = 0}) async {
     if (!Sms.paired) return;
     try {
-      final now = DateTime.now();
-      final full = _phoneStamp == null || _phoneFullAt == null || now.difference(_phoneFullAt!) >= deskFullEvery;
-      final got = await Sms.instance.voiceSync({'op': 'list', if (!full) 'have': _phoneStamp});
-      // Nothing has changed on the phone since the list this computer has.
-      if (got['same'] == 1) return;
-      _phoneStamp = got['stamp'] is String ? got['stamp'] as String : null;
-      _phoneFullAt = now;
+      final now = deskClock();
+      final said = _phoneSaid;
+      var got = await Sms.instance.voiceSync({'op': 'list', if (said != null && now.difference(said.at) < deskWholeEvery) 'have': said.stamp});
+      _askFailed = false;
+      if (missed > 0) _newsFrom = now.subtract(Duration(seconds: 8 * missed));
+      if (got['same'] == 1) {
+        // Nothing has changed on the phone since the list this computer has (unless another came meanwhile).
+        if (said == null || said.stamp != _phoneSaid?.stamp || now.difference(_phoneTaken!) < deskFullEvery) return;
+        got = said.list;
+      } else {
+        _phoneSaid = got['stamp'] is String ? (stamp: got['stamp'] as String, list: got, at: now) : null;
+      }
+      _phoneTaken = now;
       // Removed on the phone: removed here too, and never handed back to it.
       final phoneGone = (got['gone'] as List? ?? const []).whereType<String>().toSet();
       var dropped = false;
@@ -464,7 +528,10 @@ class Voice extends ChangeNotifier {
       Circles.instance.fromPhone(got);
       if (changed) _look();
     } catch (_) {
-      // The phone is away or older: the computer keeps what it last heard.
+      // The phone is away or older: the computer keeps what it last heard, and asks again at the next turn.
+      _askFailed = true;
+    } finally {
+      _newsFrom = null;
     }
   }
 
@@ -574,17 +641,28 @@ class Voice extends ChangeNotifier {
     final route = _route = HubVoiceRoute(hub);
     // Every chat made already, on the new relay too: kept for as long as the app runs ([hangoutFor]), each held the
     // route it was made with, over a relay left behind.
-    for (final room in _hangouts.values) {
+    for (final room in [..._hangouts.values, ..._left.values]) {
       unawaited(room.useRoute(route));
     }
-    _subs.add(route.looks.listen((l) {
-      _in[l.room] = l.members;
-      movedAway.looked(l.room, l.members);
-      if (l.members.isNotEmpty) _saw(l.room);
-      notifyListeners();
-    }));
+    _subs.add(route.looks.listen((l) => lookAnswered(l.room, l.members, signedInAt: route.hub.signedInAt)));
     _look();
   }
+
+  /// Who is in [room]'s call now, as the hub says, which this device signed in to at [signedInAt]. That a call is
+  /// empty as it was is no news: as it signs in the hub answers for every space there is, and most are. But the first
+  /// answer since is told whatever it says, to those who wait for the relay to be back (FilesStore).
+  @visibleForTesting
+  void lookAnswered(String room, List<String> members, {int signedInAt = 0}) {
+    final was = _in[room], first = _looksSince != signedInAt;
+    _in[room] = members;
+    _looksSince = signedInAt;
+    movedAway.looked(room, members);
+    if (members.isNotEmpty) _saw(room);
+    if (first || members.isNotEmpty || (was?.isNotEmpty ?? false)) notifyListeners();
+  }
+
+  /// When this device had signed in to the hub as it last answered who is in a call.
+  int _looksSince = -1;
 
   /// A paired computer's key of its own for the hub while it has no identity to speak as ([separateKey]), kept with its
   /// choices (and kept after, for [carryOver]).
@@ -692,21 +770,27 @@ class Voice extends ChangeNotifier {
       if (want.containsKey(seed)) continue;
       _listening.remove(seed);
       final room = _hangouts[seed];
-      if (room != null) unawaited(release(room.channel));
+      if (room == null) continue;
+      _letGo.add(seed);
+      unawaited(release(room.channel));
     }
     for (final c in want.values) {
       // A circle's space made another kind (or renamed): its room, held already, follows, so its roles and its
       // call match what it now is (HangoutRoom.updateChannel).
-      final held = _hangouts[c.seed];
+      final held = _made(c.seed);
       if (held != null && (held.channel.kind != c.kind || held.channel.name != c.name || held.channel.blend != c.blend || held.channel.owner != c.owner || held.channel.web != c.web)) held.updateChannel(c);
       if (!_listening.add(c.seed)) continue;
+      _letGo.remove(c.seed);
       // A space first listened to starts read: what was said in it before is not news.
       if (!_readAt.containsKey(c.seed)) {
-        _readAt[c.seed] = _newestAt(c) ?? DateTime.now().millisecondsSinceEpoch;
+        _readAt[c.seed] = _newestAt(c) ?? (_newsFrom ?? DateTime.now()).millisecondsSinceEpoch;
         _app?.keep('voice_read', jsonEncode(_readAt));
       }
       unawaited(hold(c).catchError((_) => null));
     }
+    // All are joined. The circles' are among them where they were said before the relay was there: a computer that took
+    // on its phone's identity starts its circles beside its routes (lib/desktop/main.dart).
+    if (_circledSaid) SpaceHistory.instance.dropAhead();
   }
 
   /// The newest message in [c]'s chat this device has; null where none (or a group's channel, whose chat is its texts).
@@ -749,6 +833,20 @@ class Voice extends ChangeNotifier {
   /// newest first. A thread whose first message isn't held here is left out, having nothing to be named by.
   List<SpaceThreadEntry> threadsIn(VoiceChannel c) {
     final messages = _messagesOf(c);
+    if (_hangouts[c.seed] == null) return _findThreads(messages);
+    final kept = _threads[messages];
+    if (kept != null && kept.length == messages.length) return kept.threads;
+    final threads = List<SpaceThreadEntry>.unmodifiable(_findThreads(messages));
+    _threads[messages] = (length: messages.length, threads: threads);
+    return threads;
+  }
+
+  /// The threads found in each room's messages, by the list of them it holds: it makes a new list for every change. A
+  /// circle's list asks for every space's at each word said anywhere, and went through all their messages for it.
+  static final _threads = Expando<({int length, List<SpaceThreadEntry> threads})>();
+
+  static List<SpaceThreadEntry> _findThreads(List<HangoutMessage> messages) {
+    threadMessagesVisited += messages.length;
     final byId = {for (final m in messages) m.id: m};
     final out = <String, SpaceThreadEntry>{};
     for (final m in messages) {
@@ -760,19 +858,49 @@ class Voice extends ChangeNotifier {
     return out.values.toList()..sort((a, b) => b.lastAt.compareTo(a.lastAt));
   }
 
+  /// How many messages [threadsIn] went through (test/perf_audit6_circleside_test.dart).
+  @visibleForTesting
+  static int threadMessagesVisited = 0;
+
+  /// How many messages [unreadIn] and [mentionsIn] went through (test/perf_audit6_circles3_test.dart).
+  @visibleForTesting
+  static int unreadMessagesVisited = 0;
+
   /// How many of [c]'s messages from others came after this device last read it; those from someone [but] names are
   /// not counted.
   int unreadIn(VoiceChannel c, {bool Function(String from)? but}) {
     final room = _hangouts[c.seed];
-    return room == null ? 0 : _since(c, room).where((m) => m.from != room.me && !(but?.call(m.from) ?? false)).length;
+    if (room == null) return 0;
+    return but == null ? _unreadOf(c, room).count : _since(c, room).where((m) => m.from != room.me && !but(m.from)).length;
   }
 
+  /// [room]'s unread messages from others, counted once for each list of its messages (it makes a new one for every
+  /// change), read mark and [HangoutRoom.me]: every circle's ring, every folder and the Mac's dock icon ask at each word
+  /// said anywhere, and went through all that is unread for it.
+  _Unread _unreadOf(VoiceChannel c, HangoutRoom room) {
+    final all = room.messages, since = _readAt[c.seed] ?? 0, me = room.me;
+    // Not kept: one empty list may be several rooms'.
+    if (all.isEmpty) return (length: 0, since: since, me: me, count: 0, naming: const []);
+    final kept = _unread[all];
+    if (kept != null && kept.length == all.length && kept.since == since && kept.me == me) return kept;
+    var count = 0;
+    final naming = <HangoutMessage>[];
+    for (final m in _since(c, room)) {
+      if (m.from == me) continue;
+      count++;
+      if (m.mentions.isNotEmpty) naming.add(m);
+    }
+    return _unread[all] = (length: all.length, since: since, me: me, count: count, naming: naming);
+  }
+
+  static final _unread = Expando<_Unread>();
+
   /// [room]'s messages since this device last read it, the newest first: from the end of what it holds (oldest first)
-  /// back to the first already read, and not the month behind it. Counted for every circle's ring and every space's row
-  /// at each message that comes.
+  /// back to the first already read, and not the month behind it.
   Iterable<HangoutMessage> _since(VoiceChannel c, HangoutRoom room) sync* {
     final since = _readAt[c.seed] ?? 0, all = room.messages;
     for (var i = all.length - 1; i >= 0 && all[i].at > since; i--) {
+      assert(++unreadMessagesVisited > 0);
       yield all[i];
     }
   }
@@ -780,7 +908,10 @@ class Voice extends ChangeNotifier {
   /// How many of [c]'s unread messages ([unreadIn]) mention this device: what an "@" on its unread mark counts.
   int mentionsIn(VoiceChannel c, {bool Function(String from)? but}) {
     final room = _hangouts[c.seed];
-    return room == null ? 0 : _since(c, room).where((m) => m.from != room.me && room.mentionsMe(m) && !(but?.call(m.from) ?? false)).length;
+    if (room == null) return 0;
+    // Asked of those that mention anyone each time: the usernames it hangs on are learned as they are said.
+    if (but == null) return _unreadOf(c, room).naming.where(room.mentionsMe).length;
+    return _since(c, room).where((m) => m.from != room.me && room.mentionsMe(m) && !but(m.from)).length;
   }
 
   /// [c]'s chat is read to its newest message, its threads' replies with it ([_newestAt]), and this account's other
@@ -808,8 +939,9 @@ class Voice extends ChangeNotifier {
     _app?.keep('voice_read', jsonEncode(_readAt));
     // A mention it notified here is read with it, where nothing newer is unread.
     if (unreadIn(c) == 0) MentionAlerts.instance?.read(c);
+    // News of a room, as being read here is ([markRead]).
     _messageChanges.say();
-    notifyListeners();
+    _roomSaid();
     return true;
   }
 
@@ -926,7 +1058,7 @@ class Voice extends ChangeNotifier {
       case 'rcs' || 'rcc' || 'rcq':
         // A call on another of this account's devices, worked from here, or this one's worked from there (GMFB-67;
         // lib/voice/remote_call.dart).
-        RemoteCall.instance.received(b, mine: r.peer.id == Net.instance.id);
+        RemoteCall.instance.received(b, mine: r.peer.id == Net.instance.id, at: r.envelope.at);
       case 'call' || 'cancel' || 'decline' || 'answered':
         // Calling one friend (lib/voice/friend_calls.dart, GMFB-28). Not rung where a call can't be answered: a page
         // in a browser, which has no calls yet (Sms.callsHere); the account's other devices ring as they did.
@@ -979,7 +1111,7 @@ class Voice extends ChangeNotifier {
     final r = ringing;
     if (r != null && r.offer) _putOff.add(r.channel.seed);
     // A friend's call: Decline, and the caller is told (GMFB-28).
-    if (r != null && r.call != null) {
+    if (r != null && r.callId != null) {
       FriendCalls.instance.decline(r);
       unawaited(Sms.instance.ringEnded().catchError((_) {}));
     }
@@ -996,6 +1128,23 @@ class Voice extends ChangeNotifier {
 
   /// How many holders each space's chat room has ([hold], [release]): it closes when the last lets go.
   final Map<String, int> _holds = {};
+
+  /// The spaces this device is no longer in (their circle left, or taken away), by seed: the chat room of each is set
+  /// aside ([_left]) once its last holder has let go ([release]).
+  final Set<String> _letGo = {};
+
+  /// Those rooms, closed, by seed: no longer among the ones looked at at each change ([_hangouts]), and back there as
+  /// they were if this device joins the space again ([_made]). What was under way in one as it was left (a file going
+  /// up, words waiting for the relay, a post being checked) ends in it: a second room over the same store wouldn't have
+  /// it, and each of the two would write over what the other kept.
+  final Map<String, HangoutRoom> _left = {};
+
+  /// The chat room the space with [seed] has, back from where it was set aside; null where none is made yet.
+  HangoutRoom? _made(String seed) {
+    final left = _left.remove(seed);
+    if (left != null) _hangouts.putIfAbsent(seed, () => left);
+    return _hangouts[seed];
+  }
 
   /// Says who this device is again in every space's chat it holds: its game began or ended (lib/games/game_activity.dart).
   void sayMeEverywhere() {
@@ -1015,7 +1164,7 @@ class Voice extends ChangeNotifier {
   /// with the device's choices between runs). Null for a group's channel, or before the relay is connected.
   HangoutRoom? hangoutFor(VoiceChannel c) {
     if (!c.hangout) return null;
-    final have = _hangouts[c.seed];
+    final have = _made(c.seed);
     if (have != null) {
       // A blend more than one circle of this device's is in: its room is held as the circle it speaks from has it (the
       // one whose list it was last opened from, or chosen beside the composer; CircleBlends.channelAs), whichever
@@ -1053,11 +1202,10 @@ class Voice extends ChangeNotifier {
         return circle == null ? AutomodRules.defaults : Circles.instance.automodOf(circle);
       };
       room.moderates = (id) => Circles.instance.moderatesIn(room.channel, id);
-      Circles.instance.addListener(room.automodChanged);
-      // Open to websites: the circle's bans and rules said in the space too, in the signed words a page reads.
-      Circles.instance.addListener(() {
-        if (identical(_hangouts[c.seed], room)) _mirrorToWeb(room);
-      });
+      if (!_hearsCircles) {
+        _hearsCircles = true;
+        Circles.instance.addListener(_circlesChanged);
+      }
     }
     // A moderator's model, where they chose one: a second look at what is held (lib/automod/automod_ai.dart).
     AutomodAssistant.instance.watch(room);
@@ -1114,6 +1262,19 @@ class Voice extends ChangeNotifier {
     return _hangouts[c.seed] = room;
   }
 
+  /// Whether [_circlesChanged] is told of the circles' changes: from the first of their spaces on.
+  bool _hearsCircles = false;
+
+  /// A circle's list may have changed: in each space of a circle its rules are looked at again and, where the space is
+  /// open to websites, its bans and rules said there too, in the signed words a page reads.
+  void _circlesChanged() {
+    for (final room in [..._hangouts.values]) {
+      if (room.circleAutomod == null) continue;
+      room.automodChanged();
+      _mirrorToWeb(room);
+    }
+  }
+
   void _mirrorToWeb(HangoutRoom room) {
     if (!room.channel.webOpen) return;
     final m = Circles.instance.circleOf(room.channel)?.manifest;
@@ -1141,7 +1302,10 @@ class Voice extends ChangeNotifier {
   void putHangout(HangoutRoom room) => _hangouts[room.channel.seed] = room;
 
   @visibleForTesting
-  void clearHangouts() => _hangouts.clear();
+  void clearHangouts() {
+    _hangouts.clear();
+    _left.clear();
+  }
 
   /// For a test: the way to the relay that joining asks ([join]), as if connected; null for none.
   @visibleForTesting
@@ -1181,7 +1345,12 @@ class Voice extends ChangeNotifier {
       return;
     }
     _holds.remove(c.seed);
-    await _hangouts[c.seed]?.close();
+    final room = _hangouts[c.seed];
+    await room?.close();
+    // The room of a space this device is no longer in is set aside, unless it is back in it or still in its call.
+    if (room == null || _holds.containsKey(c.seed) || session?.channel.seed == c.seed || !identical(_hangouts[c.seed], room) || !_letGo.remove(c.seed)) return;
+    _hangouts.remove(c.seed);
+    _left[c.seed] = room;
   }
 
   String get _myName => _deskName != null ? bareName(_deskName!) : Me.instance.shownName;
@@ -1295,7 +1464,7 @@ class Voice extends ChangeNotifier {
     if (ringing?.channel.room == c.room) {
       // A friend's call answered here: this account's other devices stop ringing (GMFB-28).
       final r = ringing!;
-      if (r.call != null) {
+      if (r.callId != null) {
         FriendCalls.instance.answered(r);
         unawaited(Sms.instance.ringEnded().catchError((_) {}));
       }
@@ -1601,7 +1770,7 @@ class MovedAway extends ValueNotifier<MovedCall?> {
 }
 
 /// A hangout's chat and roster kept with the device's choices (`hangout_<room>_m`, `hangout_<room>_r`).
-class AppHangoutStore implements HangoutStore, HangoutVotesStore {
+class AppHangoutStore implements HangoutStore, HangoutChangesStore, HangoutVotesStore {
   AppHangoutStore(this.app);
   final AppState app;
 
@@ -1621,8 +1790,10 @@ class AppHangoutStore implements HangoutStore, HangoutVotesStore {
     final files = SpaceHistory.instance;
     final key = 'hangout_${room}_m';
     if (files.on) {
-      final kept = files.read(room);
-      if (kept != null) return _parse(kept);
+      final ahead = files.ahead<HangoutMessage>(room);
+      if (ahead != null) return ahead;
+      final kept = files.rows(room);
+      if (kept != null) return _read(kept);
       final old = app.choice(key, '');
       if (old.isEmpty || old == '[]') return const [];
       files.write(room, old);
@@ -1632,25 +1803,45 @@ class AppHangoutStore implements HangoutStore, HangoutVotesStore {
     return _parse(app.choice(key, '[]'));
   }
 
+  /// Has every space's messages read and made aside as the app starts (SpaceHistory.readAhead), for when the relay
+  /// comes up and joins them all.
+  static Future<void> readAhead() => SpaceHistory.instance.readAhead(_read);
+
   static List<HangoutMessage> _parse(String json) {
     try {
-      final list = jsonDecode(json) as List;
-      return [for (final j in list) if (j is Map && j['f'] is String) ?HangoutMessage.fromJson(j.cast<String, dynamic>(), j['f'] as String)];
+      return _read(jsonDecode(json) as List);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static List<HangoutMessage> _read(List<Object?> rows) {
+    try {
+      return [for (final j in rows) if (j is Map && j['f'] is String) ?HangoutMessage.fromJson(j.cast<String, dynamic>(), j['f'] as String)];
     } catch (_) {
       return const [];
     }
   }
 
   @override
-  void keepMessages(String room, List<HangoutMessage> messages) {
+  void keepMessages(String room, List<HangoutMessage> messages) => _keep(room, messages, null);
+
+  @override
+  void keepChanges(String room, List<HangoutMessage> messages, {Iterable<HangoutMessage> changed = const [], Iterable<String> gone = const [], bool now = false}) =>
+      _keep(room, messages, {for (final m in changed) m.id: m.toStored, for (final id in gone) id: null}, now: now);
+
+  void _keep(String room, List<HangoutMessage> messages, Map<String, Object Function()?>? changes, {bool now = false}) {
     final files = SpaceHistory.instance;
     if (!files.on) return app.keep('hangout_${room}_m', jsonEncode([for (final m in messages) m.toStored()]));
     // Made into JSON when the file is written, a moment after the last change, not at each message: the list as it
     // stands now, whatever becomes of the room's own.
-    final held = List<HangoutMessage>.of(messages, growable: false);
-    files.writeLater(room, () => jsonEncode([for (final m in held) m.toStored()]));
+    final make = _maker(List.of(messages, growable: false));
+    changes == null ? files.writeLater(room, make, rows: messages.length) : files.writeChanges(room, changes, make, rows: messages.length, now: now);
     if (app.choice('hangout_${room}_m', '').isNotEmpty) app.keep('hangout_${room}_m', '');
   }
+
+  /// What makes [held] into JSON, with nothing else about it: many are made aside (SpaceHistory.asideRows).
+  static String Function() _maker(List<HangoutMessage> held) => () => jsonEncode([for (final m in held) m.toStored()]);
 
   @override
   Roster? roster(String room) {
@@ -1675,6 +1866,10 @@ class SpaceThreadEntry {
 
   String get id => root.id;
 }
+
+/// What of a space's messages, [length] of them read up to [since] by [me], is unread and from others: how many, and
+/// those that mention anyone ([Voice.unreadIn], [Voice.mentionsIn]).
+typedef _Unread = ({int length, int since, String me, int count, List<HangoutMessage> naming});
 
 /// [Voice.shape]'s teller, and [Voice.people]'s.
 class _Said extends ChangeNotifier {

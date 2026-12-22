@@ -55,6 +55,7 @@ import 'kit/settings_css.dart';
 import 'net/net.dart';
 import 'net/p2p/node_factory.dart';
 import 'people.dart';
+import 'pictures_away.dart';
 import 'plugins/notify_hush.dart' show NotifyHush;
 import 'plugins/pack/pack.dart' show InstalledPlugins;
 import 'plugins/plugin.dart' show SmsFacts;
@@ -191,6 +192,7 @@ Future<void> startAppInbox(
 /// the same service boundary as [GhostMessagingApp] once permissions are ready.
 Future<void> phoneMain({void Function(AppState)? startServices}) async {
   WidgetsFlutterBinding.ensureInitialized();
+  PicturesAway.start();
   // Started with no screen (android MainActivity.startScreenless): a closed phone found something held for it at the
   // relay, and the app runs to take it and say who wrote and what. Known before anything below counts an opening.
   Sms.noScreen = !await Sms.instance.hasScreen();
@@ -220,6 +222,9 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   // is read; the app goes under it at the end of this, and the splash comes off as soon as the app has drawn under
   // it.
   final launch = LaunchGate.show();
+  // The stylesheets wait on nothing that is read below: asked for now, and waited for beside the person's choices,
+  // where what went wrong with them is said.
+  final accentsReady = AccentSheets.load()..ignore();
   CallRecorder.reconcileWork();
   if (iphone) {
     if (!await openStandalonePhone(StandaloneCalls.defaultDir())) return;
@@ -232,14 +237,15 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   final state = AppState();
   KeptLists.instance.app = state;
   CurlSync.instance.app = state;
-  // The stylesheets, the person's choices and the wallpaper's colours (for a chat background and bubbles that follow
-  // the phone) are asked for together: none waits on another.
+  // The person's choices and the wallpaper's colours (for a chat background and bubbles that follow the phone) are
+  // asked for together, and waited for with the stylesheets: none waits on another.
   final loaded = await Future.wait<Object?>([
-    AccentSheets.load(),
+    accentsReady,
     state.load(),
     PhonePalette.load(),
-    // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart).
-    SpaceHistory.instance.ready(),
+    // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart); then what is
+    // there is read ahead of the relay, aside, and nothing waits for it.
+    SpaceHistory.instance.ready().then((_) => unawaited(AppHangoutStore.readAhead())),
   ]);
   // Asked for together, none waiting on another:
   //  - the language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32);
@@ -436,7 +442,7 @@ GlacierTypography _typography(String emoji) {
 
 /// The phone's app: the choices over everything ([AppScope]), then the theme made from them (stylesheet, look,
 /// emoji set), then [_Home]. Built again whenever a choice changes.
-class GhostMessagingApp extends StatelessWidget {
+class GhostMessagingApp extends StatefulWidget {
   const GhostMessagingApp({super.key, required this.sheet, required this.state, this.accents, this.home, this.startServices});
   final TokenSheet sheet;
   final AppState state;
@@ -454,7 +460,19 @@ class GhostMessagingApp extends StatelessWidget {
   final AccentSheets? accents;
 
   @override
+  State<GhostMessagingApp> createState() => _GhostMessagingAppState();
+}
+
+class _GhostMessagingAppState extends State<GhostMessagingApp> {
+  /// Told of the pages opened and closed on the app's navigator: the same ones for as long as the app is drawn. Made
+  /// anew in a build, as they were at every changed choice, they know nothing of the pages already open.
+  /// Each page that opens asks for a look for a newer version (lib/ui/update_banner.dart); never in the App Store build,
+  /// which the App Store updates.
+  final _observers = <NavigatorObserver>[if (!StoreBuild.on) UpdateWatch(), AnalyticsWatch()];
+
+  @override
   Widget build(BuildContext context) {
+    final GhostMessagingApp(:sheet, :state, :accents, :home, :startServices) = widget;
     return AppScale(child: AppScope(
       state: state,
       child: ListenableBuilder(
@@ -462,9 +480,7 @@ class GhostMessagingApp extends StatelessWidget {
         builder: (context, _) => WidgetsApp(
           title: 'Uplink',
           navigatorKey: _navigator,
-          // Each page that opens asks for a look for a newer version (lib/ui/update_banner.dart); never in the App
-          // Store build, which the App Store updates.
-          navigatorObservers: [if (!StoreBuild.on) UpdateWatch(), AnalyticsWatch()],
+          navigatorObservers: _observers,
           color: const Color(0xFF4F5BD5),
           debugShowCheckedModeBanner: false,
           pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) =>

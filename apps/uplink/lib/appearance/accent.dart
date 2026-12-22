@@ -16,28 +16,39 @@ import '../packs/resource_pack.dart';
 /// `--app-accent` and `--app-on-accent` (the words on it), which are the page's ink and paper unless a bubble
 /// colour says otherwise. A conversation's own colour (`bubble_<thread>`) is its bubbles' alone.
 ///
-/// The kit draws from its stylesheets, so the accent is a rule laid over them: the stylesheets are kept as they
-/// were read and parsed again with it whenever the colour changes ([AccentSheets.of]).
+/// The kit draws from its stylesheets, so the accent is a rule laid over them: the stylesheets' own rules are kept as
+/// they were read, and only the accent's are read when the colour changes ([AccentSheets.of]).
 ///
 /// Where the bubble colour would not be seen against the page it stands on (white or silver on the light page) the
 /// accent stays the page's ink on that theme: a white Send on white paper is no button.
 class AccentSheets {
-  AccentSheets(this._sources) : base = TokenSheet.parseAll(_sources) {
+  AccentSheets(List<String> sources) : this._(_parse(sources));
+
+  AccentSheets._(this.base) : _plain = List.unmodifiable(base.rules) {
     // The properties there are to set, for Settings › Appearance › Custom CSS's list (lib/appearance/custom_css.dart).
     CustomCss.known = ({for (final rule in base.rules) ...rule.declarations.keys}.toList()..sort());
   }
 
-  /// The kit's stylesheet and the app's, read as [loadTokenSheet] reads them.
-  static Future<AccentSheets> load({List<String> more = const ['assets/css/ink.css', 'assets/css/app.css']}) async {
-    final sources = <String>[];
-    for (final asset in [glacierTokensAsset, ...more]) {
-      sources.add(await rootBundle.loadString(asset));
-    }
-    return AccentSheets(sources);
-  }
+  /// The kit's stylesheet and the app's, in the order [loadTokenSheet] reads them, asked for all at once (in a browser
+  /// each is a request of its own). Their text is let go once read.
+  static Future<AccentSheets> load({List<String> more = const ['assets/css/ink.css', 'assets/css/app.css']}) async =>
+      AccentSheets(await Future.wait([for (final asset in [glacierTokensAsset, ...more]) rootBundle.loadString(asset, cache: false)]));
 
-  /// The stylesheets' own text, kept so a sheet can be made again with an accent's rule after them.
-  final List<String> _sources;
+  /// The stylesheets' rules alone, for a sheet made again with an accent's after them: [base] is given Settings' own as
+  /// the app starts ([installSettingsStyles]), which come after an accent's.
+  final List<TokenRule> _plain;
+
+  /// How many characters of CSS have been read here so far, for the test that counts them
+  /// (test/perf_audit6_startup_test.dart).
+  @visibleForTesting
+  static int parsedChars = 0;
+
+  static TokenSheet _parse(List<String> sheets) {
+    for (final css in sheets) {
+      parsedChars += css.length;
+    }
+    return TokenSheet.parseAll(sheets);
+  }
 
   /// The sheet with no accent of a bubble's: the page's ink.
   final TokenSheet base;
@@ -108,10 +119,21 @@ class AccentSheets {
       _css = css;
       // With Settings' own rules added, as the app adds them to [base] as it starts (each section's colour, its
       // chip's wash): a sheet made without them drew every section grey.
-      _sheet = TokenSheet.parseAll([..._sources, css]);
+      _sheet = _over(css);
       installSettingsStyles(_sheet!);
     }
     return _sheet!;
+  }
+
+  /// The stylesheets with [css] after them, rule for rule what reading them all again would give: each of its rules
+  /// comes after every one of theirs, and stands by how specific it is and then by that.
+  TokenSheet _over(String css) {
+    final rules = [
+      ..._plain,
+      for (final r in _parse([css]).rules)
+        TokenRule(conditions: r.conditions, declarations: r.declarations, specificity: r.specificity, order: _plain.length + r.order, reducedMotion: r.reducedMotion, subject: r.subject),
+    ];
+    return TokenSheet.kept(rules..sort((a, b) => a.specificity != b.specificity ? a.specificity.compareTo(b.specificity) : a.order.compareTo(b.order)));
   }
 }
 

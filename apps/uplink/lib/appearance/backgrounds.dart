@@ -7,6 +7,7 @@ import '../app_state.dart';
 import '../art/app_icon.dart';
 import 'looks.dart';
 import '../sms.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/graphite.dart';
 import '../kit/picture_decode.dart';
 
@@ -218,7 +219,7 @@ class ChatBackgroundLayer extends StatelessWidget {
     }
     final colors = b.colors(t.isDark);
     if (colors == null) return const SizedBox.shrink();
-    return DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [colors.$1, colors.$2])));
+    return GradientFill(LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [colors.$1, colors.$2]));
   }
 }
 

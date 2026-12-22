@@ -38,6 +38,7 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -47,6 +48,7 @@ import 'package:flutter/foundation.dart';
 
 import '../desktop/store.dart' show DeskStore;
 import '../analytics/analytics.dart';
+import '../aside.dart';
 import '../net/file_seal.dart';
 import '../platform_info.dart';
 import '../voice/channels.dart' show Voice;
@@ -119,33 +121,150 @@ class SyncEntry {
   }
 }
 
-/// The state file of one synced folder, in the app's own folder (never inside the synced one).
+/// A state's entries, which keep the paths changed since the last save, since [SyncState.save] writes those alone: every
+/// change is made through here, one to an entry in place by setting it again.
+class _Entries extends MapBase<String, SyncEntry> {
+  _Entries(this._all);
+  final Map<String, SyncEntry> _all;
+  final Set<String> changed = {};
+
+  @override
+  Iterable<String> get keys => _all.keys;
+  @override
+  SyncEntry? operator [](Object? path) => _all[path];
+  @override
+  void operator []=(String path, SyncEntry e) {
+    _all[path] = e;
+    changed.add(path);
+  }
+
+  @override
+  SyncEntry? remove(Object? path) {
+    final had = _all.remove(path);
+    if (had != null) changed.add('$path');
+    return had;
+  }
+
+  @override
+  void clear() {
+    changed.addAll(_all.keys);
+    _all.clear();
+  }
+}
+
+/// What [SyncState.read] found: the entries; the record's mark, where a journal can go on from that record; and whether a
+/// pass is to write the record though it changes nothing (there is no good one, or a journal lies beside it).
+typedef SyncKept = ({Map<String, SyncEntry> entries, String? mark, bool due});
+
+/// The state of one synced folder, in the app's own folder (never inside the synced one): the record ([file]), which is
+/// every path with its entry, and while a pass moves files the [journal] beside it, which is what has changed since the
+/// record was written, a line for each save.
+///
+/// Each save is on the disk before the pass takes its next step, and is there whole or not at all, so wherever the app
+/// stops the state is what one of the saves made it. (Each wrote the whole record until 2026-12-21: 1,001 times, 97 MB,
+/// for a first sync of 1,000 files.) A pass that changed anything ends with the record written whole and no journal
+/// ([end]); the journal of one that was stopped is read with its record by the next.
+///
+/// The record says a mark, a new one each time it is written, and a journal begins with the mark of the record it goes on
+/// from. Beside any other record it says nothing: the record has taken it in already and it couldn't be deleted, or an
+/// older build, which knows of no journal, has written the record since. (To such a build, opened right after a stop, the
+/// files that pass moved are as never synced: the same on both sides, and so in step.)
 class SyncState {
   SyncState(this.file);
   final File file;
-  final Map<String, SyncEntry> entries = {};
+  File get journal => File('${file.path}.log');
 
-  void load() {
-    entries.clear();
+  Map<String, SyncEntry> get entries => _entries;
+  _Entries _entries = _Entries({});
+
+  /// The mark of the record on the disk; null where the next save writes the record itself.
+  String? _mark;
+
+  /// Whether the journal has a line of this pass, and whether the record is to be written at its end.
+  bool _begun = false, _due = true;
+
+  /// What is on the disk for the state at [path], as the last save that reached it left it.
+  static SyncKept read(String path) {
     try {
-      if (!file.existsSync()) return;
-      final j = jsonDecode(file.readAsStringSync());
-      final files = j is Map ? j['files'] : null;
-      if (files is! Map) return;
-      for (final e in files.entries) {
-        final v = SyncEntry.fromJson(e.value);
-        if (v != null) entries['${e.key}'] = v;
+      final file = File(path), journal = File('$path.log');
+      final j = file.existsSync() ? jsonDecode(file.readAsStringSync()) : null;
+      if (j is! Map || j['files'] is! Map) return (entries: {}, mark: null, due: true);
+      final entries = <String, SyncEntry>{};
+      void set(Object? path, Object? kept) {
+        final e = SyncEntry.fromJson(kept);
+        e == null ? entries.remove(path) : entries['$path'] = e;
       }
+
+      (j['files'] as Map).forEach(set);
+      final mark = j['n'] is String ? j['n'] as String : null;
+      if (!journal.existsSync()) return (entries: entries, mark: mark, due: false);
+      // What a stop cut short has no end of line.
+      final lines = utf8.decode(journal.readAsBytesSync(), allowMalformed: true).split('\n')..removeLast();
+      if (mark != null && lines.firstOrNull == mark) {
+        for (var i = 1; i < lines.length; i++) {
+          final Map changed;
+          try {
+            changed = jsonDecode(lines[i]) as Map;
+          } catch (_) {
+            // Nor is the last whole where the power went as it was written. No stop leaves a bad one before it.
+            if (i == lines.length - 1) break;
+            rethrow;
+          }
+          changed.forEach(set);
+        }
+      }
+      return (entries: entries, mark: null, due: true);
     } catch (_) {
       // Unreadable: as a folder never synced, where nothing is replaced and what differs is kept twice.
-      entries.clear();
+      return (entries: {}, mark: null, due: true);
     }
   }
 
+  @visibleForTesting
+  void load() => _take(read(file.path));
+
+  void _take(SyncKept kept) {
+    _entries = _Entries(kept.entries);
+    _mark = kept.mark;
+    _due = kept.due;
+    _begun = false;
+  }
+
+  /// What has changed since the last save, on the disk before this returns.
   void save(String root) {
+    final changed = _entries.changed;
+    if (changed.isEmpty) return;
+    if (_mark == null) return _write(root);
+    final line = jsonEncode({for (final p in changed) p: _entries[p]?.toJson()});
+    try {
+      journal.writeAsStringSync(_begun ? '$line\n' : '$_mark\n$line\n', mode: _begun ? FileMode.append : FileMode.write, flush: true);
+    } on FileSystemException {
+      // No journal to be had, or half a line of it: the record instead.
+      _mark = null;
+      return _write(root);
+    }
+    _begun = _due = true;
+    changed.clear();
+  }
+
+  /// The end of a pass: the record whole again, where anything changed or there was no good one.
+  void end(String root) {
+    if (_due || _entries.changed.isNotEmpty) _write(root);
+  }
+
+  void _write(String root) {
     file.parent.createSync(recursive: true);
-    final tmp = File('${file.path}.tmp')..writeAsStringSync(jsonEncode({'v': 1, 'root': root, 'files': {for (final e in entries.entries) e.key: e.value.toJson()}}), flush: true);
+    final mark = '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}-${math.Random().nextInt(1 << 30).toRadixString(36)}';
+    final tmp = File('${file.path}.tmp')..writeAsStringSync(jsonEncode({'v': 1, 'root': root, 'n': mark, 'files': {for (final e in _entries._all.entries) e.key: e.value.toJson()}}), flush: true);
     tmp.renameSync(file.path);
+    _mark = mark;
+    _begun = _due = false;
+    _entries.changed.clear();
+    try {
+      if (journal.existsSync()) journal.deleteSync();
+    } on FileSystemException {
+      // Its mark is no longer the record's.
+    }
   }
 }
 
@@ -235,6 +354,10 @@ class FolderSyncEngine {
   /// The start of a temporary file's name: hidden, so no pass takes one for a file.
   static const partStart = '.ghost-sync-';
 
+  /// How many times a file's name here was compared with the drive's, for test/perf_audit6_foldersync_test.dart.
+  @visibleForTesting
+  static int debugNamesCompared = 0;
+
   static const _hiddenNames = {'desktop.ini', 'thumbs.db', 'ehthumbs.db', r'$recycle.bin', 'system volume information', 'icon\r'};
 
   /// Whether a file or folder of this name is left out as hidden.
@@ -288,10 +411,23 @@ class FolderSyncEngine {
     return null;
   }
 
-  /// The local files, by path with forward slashes: size and modified time.
-  Map<String, ({int size, int modified})> _walk(SyncReport r) {
+  /// What a pass reads before it plans, on another isolate, since a folder of thousands of files or one on a slow disk
+  /// held the window still each time: the state at [state]; the files here ([_walk]) and what was left out; and of the
+  /// drive's paths ([listed]) those that can't be written here ([_safe]), and those where there is something the walk
+  /// left out.
+  static Future<({SyncKept kept, Map<String, ({int size, int modified})> local, SyncReport walked, Set<String> unsafe, Set<String> taken})> _read(String state, String root, List<String> listed, {required int soon, required int walkMost, required String driveName}) =>
+      runAside(() {
+        final walked = SyncReport();
+        final local = _walk(walked, root, soon: soon, walkMost: walkMost, driveName: driveName);
+        final unsafe = {for (final p in listed) if (!_safe(p)) p};
+        final taken = {for (final p in listed) if (!local.containsKey(p) && !unsafe.contains(p) && FileSystemEntity.typeSync(_at(root, p), followLinks: false) != FileSystemEntityType.notFound) p};
+        return (kept: SyncState.read(state), local: local, walked: walked, unsafe: unsafe, taken: taken);
+      });
+
+  /// The local files, by path with forward slashes: size and modified time. One changed after [soon] is taken to be still
+  /// being written.
+  static Map<String, ({int size, int modified})> _walk(SyncReport r, String root, {required int soon, required int walkMost, required String driveName}) {
     final out = <String, ({int size, int modified})>{};
-    final soon = now().subtract(quiet).millisecondsSinceEpoch;
     void into(Directory d, String? rel, int depth) {
       List<FileSystemEntity> list;
       try {
@@ -345,7 +481,8 @@ class FolderSyncEngine {
     return out;
   }
 
-  String _local(String path) => '$root$_sep${path.replaceAll('/', _sep)}';
+  static String _at(String root, String path) => '$root$_sep${path.replaceAll('/', _sep)}';
+  String _local(String path) => _at(root, path);
 
   /// Whether [path] from the drive may be written in the folder: every name holdable and not hidden, none of dots.
   static bool _safe(String path) {
@@ -373,7 +510,9 @@ class FolderSyncEngine {
     return true;
   }
 
-  static Future<String> shaOf(String path) async => (await crypto.sha256.bind(File(path).openRead()).first).toString();
+  /// The SHA-256 of the file at [path]: worked out on another isolate, but for a small file, which takes no longer than
+  /// the isolate would.
+  static Future<String> shaOf(String path) async => (await File(path).length()) > 256 * 1024 ? shaOfFileAside(path) : (await crypto.sha256.bind(File(path).openRead()).first).toString();
 
   ({int size, int modified})? _stat(String path) {
     try {
@@ -474,12 +613,17 @@ class FolderSyncEngine {
     if (FileSystemEntity.typeSync(root, followLinks: false) != FileSystemEntityType.directory) throw const SyncStop('the folder isn\'t there any more.');
     final listed = await drive.list();
     if (listed == null) throw SyncStop('$driveName can\'t be reached right now.');
-    state.load();
+    final read = await _read(state.file.path, root, [for (final f in listed) f.path], soon: now().subtract(quiet).millisecondsSinceEpoch, walkMost: walkMost, driveName: driveName);
+    // Stop syncing, or out of the account, while it was read.
+    if (stopped?.call() ?? false) throw const SyncStop('stopped.');
+    state._take(read.kept);
     // Kept, as the person said: as never synced, so each goes up or comes down again.
     for (final p in forget) {
       state.entries.remove(p);
     }
-    final local = _walk(r);
+    final local = read.local;
+    r.skipped.addAll(read.walked.skipped);
+    r.capped = read.walked.capped;
     // A folder in it that couldn't be read: its files look gone, so nothing is removed from the drive this pass.
     final unread = r.skipped.containsKey('can\'t be read');
     final lower = {for (final p in local.keys) p.toLowerCase(): p};
@@ -488,7 +632,7 @@ class FolderSyncEngine {
     final byId = {for (final f in listed) f.id: f};
     for (final e in state.entries.entries) {
       final f = byId[e.value.id];
-      if (f != null && f.path == e.key) e.value.at = f.at;
+      if (f != null && f.path == e.key && e.value.at != f.at) state.entries[e.key] = e.value..at = f.at;
     }
 
     // The drive's newest file of each path; a path the folder can't hold, or that differs from another only by
@@ -498,7 +642,7 @@ class FolderSyncEngine {
     final refused = <String>{};
     final stale = <String>{};
     for (final f in listed) {
-      if (!_safe(f.path)) {
+      if (read.unsafe.contains(f.path)) {
         if (refused.add(f.path)) r.skip('with a name this computer can\'t hold');
         continue;
       }
@@ -512,8 +656,10 @@ class FolderSyncEngine {
     }
     final clash = <String>{};
     final seen = <String, String>{};
+    final remoteLower = <String>{};
     for (final p in remote.keys.toList()..sort()) {
       final l = p.toLowerCase();
+      remoteLower.add(l);
       final same = lower[l] ?? seen[l];
       if (same != null && same != p) {
         clash.add(p);
@@ -532,7 +678,12 @@ class FolderSyncEngine {
     for (final p in paths) {
       if (clash.contains(p)) continue;
       final l = local[p], d = remote[p], s = state.entries[p];
-      if (l != null && d == null && remote.keys.any((k) => k != p && k.toLowerCase() == p.toLowerCase())) continue;
+      if (l != null && d == null) {
+        assert(++debugNamesCompared > 0);
+        // Looked up in a set: this file's name was compared with every one in the drive, millions in one go for a
+        // folder of thousands.
+        if (remoteLower.contains(p.toLowerCase())) continue;
+      }
       final synced = s != null && s.id.isNotEmpty;
       final localChanged = l != null && (s == null || s.size != l.size || s.modified != l.modified);
       final driveChanged = d != null && (s == null || s.id != d.id);
@@ -545,7 +696,7 @@ class FolderSyncEngine {
         }
       } else if (l == null && d != null) {
         // Something there the walk left out (still being written, a folder, a link) is left alone.
-        if (FileSystemEntity.typeSync(_local(p), followLinks: false) != FileSystemEntityType.notFound) continue;
+        if (read.taken.contains(p)) continue;
         if (synced && !driveChanged) {
           // Gone from here and unchanged in the drive: removed there too; never where part of the folder couldn't be
           // read.
@@ -711,17 +862,38 @@ class FolderSyncEngine {
       }
       progress?.call(--left);
     }
-    state.save(root);
+    state.end(root);
   }
 }
 
 /// The app's drive behind [SyncDrive]: My files in the files store, or a Files space in it ([name] says which).
 class StoreDrive implements SyncDrive {
-  StoreDrive(this.store, this.channel, {this.tick = const Duration(milliseconds: 250), this.name = Drive.name});
+  StoreDrive(this.store, this.channel, {this.tick = const Duration(seconds: 5), this.name = Drive.name});
   final FilesStore store;
   final VoiceChannel channel;
   final String name;
+
+  /// How often an upload is looked at besides each time the store says something changed ([upload]).
   final Duration tick;
+
+  /// What each write to the relay has of the minute, and how far ahead of that a run of them may get. It takes 600 a
+  /// minute signed by one key and refuses the rest (FilesConfig.writesPerMinute), and a small file is three of them. So
+  /// a dozen go up as quickly as it answers and then each has its turn: sent all as quickly, a folder of thousands would
+  /// mostly be refused, and left for the next pass. Further ahead would make the turns longer, and it is the long run
+  /// that takes minutes.
+  static const _write = Duration(milliseconds: 110), _ahead = Duration(seconds: 4);
+
+  /// When the turn of the last write counted is over, by [_clock]: of each drive, which has a key of its own, by its id,
+  /// and of every space together, which this device signs for (FilesStore._signerOf).
+  static final Map<String, Duration> _turns = {};
+  static final Stopwatch _clock = Stopwatch()..start();
+
+  /// Counts [writes] more; what it gives is waited before they are made, where it is more than zero.
+  Duration _counted(int writes) {
+    final key = Drive.isDrive(channel) ? id : '', now = _clock.elapsed, turn = _turns[key] ?? now;
+    return (_turns[key] = (turn < now ? now : turn) + _write * writes) - now - _ahead;
+  }
+
   final Map<String, SpaceFile> _files = {};
 
   @override
@@ -761,6 +933,10 @@ class StoreDrive implements SyncDrive {
 
   @override
   Future<DriveFile?> upload(String local, String? folder, String name) async {
+    // Its turn is waited for first, and nothing once it has ended. What was put off is soon sent again by the store,
+    // and would be stopped half way as if it had failed; and a file changed after it was read would be kept twice.
+    final early = _counted(3);
+    if (early > Duration.zero) await Future<void>.delayed(early);
     // One already going up from before (the store keeps its queue over a restart) is waited for, not sent twice.
     var t = store.transfers.where((t) => t.up && !t.chat && t.path == local && t.space.seed == channel.seed && (t.state == TransferState.queued || t.state == TransferState.running)).firstOrNull;
     if (t == null) {
@@ -769,10 +945,19 @@ class StoreDrive implements SyncDrive {
       if (store.transfers.length == before) throw const SyncSkip('can\'t be read or written');
       t = store.transfers.last;
     }
-    // Taken off the store's list (stopped there, or the account left): it ends no other way.
-    while ((t.state == TransferState.queued || t.state == TransferState.running) && store.transfers.contains(t)) {
-      await Future<void>.delayed(tick);
+    // The store tells as it ends. Taken off the store's list (stopped there, or the account left): it ends no other way.
+    bool going() => (t!.state == TransferState.queued || t.state == TransferState.running) && store.transfers.contains(t);
+    final ended = Completer<void>();
+    void look() {
+      if (!going() && !ended.isCompleted) ended.complete();
     }
+
+    store.addListener(look);
+    final again = Timer.periodic(tick, (_) => look());
+    look();
+    await ended.future;
+    again.cancel();
+    store.removeListener(look);
     if (t.state != TransferState.done) {
       final why = t.error ?? '';
       final waiting = t.state == TransferState.waiting;
@@ -816,6 +1001,8 @@ class StoreDrive implements SyncDrive {
     // Gone already (removed elsewhere meanwhile): what was wanted.
     if (file == null || !store.of(channel).files.containsKey(f.id)) return true;
     if (!store.canChange(channel, file)) return false;
+    // Not waited for, so counted while there is room for it: an upload after a great many has its turn as soon as ever.
+    if (_counted(0) < Duration.zero) _counted(1);
     if (await store.delete(channel, file)) return true;
     throw SyncSkip('that couldn\'t be removed from $name right now');
   }

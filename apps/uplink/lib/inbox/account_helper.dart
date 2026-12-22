@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import '../platform_info.dart';
 import '../files/received_file.dart';
 
@@ -391,14 +392,18 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _app = app;
     if (soon) return;
     helperAsked();
-    final link = await (this.link ?? _process)();
+    // Read elsewhere while the helper is found, and waited for before it is started: from there to [_listen] nothing may
+    // be, or what it says first is heard by no one.
+    final ahead = KeptAhead.begin(_file), given = this.link;
+    if (ahead != null && given != null) await ahead.done;
+    final link = await (given ?? () => _process(ahead))();
     if (link == null) {
       _state = InboxState.unavailable;
       _error = HelperStore.instance.error(service.helper) ?? 'The ${service.name} helper isn\'t in this build.';
       notifyListeners();
       return;
     }
-    _read();
+    _read(ahead);
     _listen(link);
     _state = InboxState.signedOut;
     notifyListeners();
@@ -495,7 +500,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac, the program's
   /// folder on Windows and Linux), else fetched (lib/inbox/helper_store.dart), as it always is on Android.
-  Future<HelperLink?> _process() async {
+  /// [ahead] is waited for before it is started ([start]).
+  Future<HelperLink?> _process([KeptAhead? ahead]) async {
     String? binary;
     final h = service.helper;
     if (PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
@@ -507,6 +513,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     await Directory(_dir).create(recursive: true);
     try {
       _sealKey = await HelperSeal.keyFor(service.id, _dir);
+      if (ahead != null) await ahead.done;
       return _ProcessLink(await HelperSeal.start(binary, _dir, key: _sealKey), service.id);
     } catch (_) {
       return null;
@@ -712,6 +719,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// Drops everything held of the account in memory, on signing out.
   void _forget() {
     _accessEpoch++;
+    _saveGeneration++;
     sources.purge();
     _clearTyping();
     _chats.clear();
@@ -739,9 +747,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _channelList.clear();
     _voiceList.clear();
     _presence.clear();
+    _knownThen = 0;
     _typing.clear();
     _account = null;
     _me = null;
+    touch();
   }
 
   // --- what the helper says ---------------------------------------------------------------------------------------
@@ -765,9 +775,9 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (ev is String && ev.startsWith('voice_')) {
       if (_state == InboxState.ready && (ev == 'voice_avatar' || ev == 'voice_member')) {
         final person = ev == 'voice_avatar' ? m : m['person'];
-        if (person is Map && _keepVoiceFace(person['id'], person['avatar'])) {
+        if (person is Map && _keepFace(person['id'], person['avatar'])) {
           _save();
-          notifyListeners();
+          tellAside(notifyListeners);
         }
       }
       if (ev == 'voice_states') _voiceStatesChanged('${m['team'] ?? ''}');
@@ -810,11 +820,12 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       case 'chat':
         _takeChat(m);
         _save();
-        notifyListeners();
+        tellAside(notifyListeners);
       case 'name':
-        _takeName(m);
-        _save();
-        notifyListeners();
+        if (_takeName(m)) {
+          _save();
+          tellAside(notifyListeners);
+        }
       case 'message':
         if (_take(m)) {
           if ((service.threads || id == 'discord') && !sources.isEmpty) {
@@ -909,12 +920,17 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         final list = _messages[chat] ?? const <Map<String, Object?>>[];
         final upTo = (_find(chat, '${m['id'] ?? ''}')?['ts'] as int?) ?? (m['ts'] as num?)?.toInt();
         final kind = m['kind'] == 'read' ? 'read' : 'delivered';
+        var news = false;
         for (final x in list) {
-          if (x['mine'] != true || x['state'] == 'read' || x['state'] == 'sending' || x['state'] == 'failed') continue;
-          if (upTo == null ? x['id'] == '${m['id']}' : (x['ts'] as int) <= upTo) x['state'] = kind;
+          if (x['mine'] != true || x['state'] == kind || x['state'] == 'read' || x['state'] == 'sending' || x['state'] == 'failed') continue;
+          if (upTo == null ? x['id'] == '${m['id']}' : (x['ts'] as int) <= upTo) {
+            x['state'] = kind;
+            news = true;
+          }
         }
-        _save();
-        notifyChat(chat);
+        // Kept, and told to nobody: the screens are given one word, sent, for one brought and one read ([_inboxOf]).
+        // Whoever draws either tells the chat of it here (notifyChat).
+        if (news) _save();
       case 'deleted':
         final route = ('${m['chat']}', '${m['target']}');
         _deleted.add(route);
@@ -931,10 +947,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         _heardTyping('${m['chat'] ?? ''}', '${m['from'] ?? ''}');
       case 'presence':
         final who = '${m['id'] ?? ''}';
-        if (who.isNotEmpty) {
-          _presence[who] = '${m['presence'] ?? ''}';
-          notifyListeners();
-        }
+        if (who.isNotEmpty) _hearPresence({who: '${m['presence'] ?? ''}'});
       case 'thread_sync':
         if (id != 'discord') break;
         final team = '${m['team']}';
@@ -1240,30 +1253,70 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       final who = '${p['id'] ?? ''}';
       if (who.isEmpty) continue;
       final name = (p['name'] as String?)?.trim() ?? '';
-      if (name.isNotEmpty) _names[who] = name;
+      if (name.isNotEmpty && name != _names[who]) {
+        _names[who] = name;
+        touch();
+      }
       final handle = _handle(p['handle']);
       if (handle != null) _handles[who] = handle;
       members.add({'id': who, if (name.isNotEmpty) 'name': name, 'handle': ?handle});
     }
     if (members.isNotEmpty) c['members'] = members;
     if (service.workspaces && c['group'] != true && members.length == 1 && m['avatar'] is String && (m['avatar'] as String).isNotEmpty) {
-      _avatars['${members.single['id']}'] = m['avatar'] as String;
+      final who = '${members.single['id']}', face = m['avatar'] as String;
+      if (face != _avatars[who]) {
+        _avatars[who] = face;
+        touch();
+      }
     }
+    // Last: listeners told of a purge above may have read it half taken.
+    touch(chat);
   }
 
-  /// Someone's name, as the helper found it. An empty name never stands in for one.
-  void _takeName(Map m) {
+  /// Someone's name, as the helper found it; false where it says nothing new. An empty name never stands in for one.
+  bool _takeName(Map m) {
     final who = '${m['id'] ?? ''}';
-    if (who.isEmpty) return;
-    final name = (m['name'] as String?)?.trim() ?? '';
+    if (who.isEmpty) return false;
+    var name = (m['name'] as String?)?.trim() ?? '';
     final handle = _handle(m['handle']);
-    if (handle != null) _handles[who] = handle;
-    if (name.isNotEmpty) {
-      _names[who] = name;
-    } else if (handle != null) {
-      _names.putIfAbsent(who, () => handle);
+    var news = false;
+    if (handle != null) {
+      // In no message and no row by itself; it stands in where there is no name at all.
+      if (_handles[who] != handle) news = true;
+      _handles[who] = handle;
+      if (name.isEmpty && !_names.containsKey(who)) name = handle;
     }
-    if (m['avatar'] is String && (m['avatar'] as String).isNotEmpty) _avatars[who] = m['avatar'] as String;
+    if (name.isNotEmpty && _names[who] != name) {
+      _names[who] = name;
+      // It may show in any chat.
+      touch();
+      news = true;
+    }
+    return _keepFace(who, m['avatar']) || news;
+  }
+
+  /// Keeps [photo] as [who]'s face; false where it is none, or the one held. Of what is kept only the row of a chat of
+  /// two wears it ([_chatRow]): beside a message a face is asked for as it is drawn ([faceOf]).
+  bool _keepFace(Object? who, Object? photo) {
+    if (who is! String || who.isEmpty || photo is! String || photo.isEmpty || _avatars[who] == photo) return false;
+    _avatars[who] = photo;
+    for (final e in _chats.entries) {
+      if (_otherIn(e.value) == who) touch(e.key);
+    }
+    return true;
+  }
+
+  /// Who the chat [c] is with where it is one of two, as its service names the people in it.
+  static String? _otherIn(Map<String, Object?> c) {
+    final members = c['members'] as List? ?? const [];
+    return c['group'] != true && members.length == 1 && members.first is Map ? '${(members.first as Map)['id']}' : null;
+  }
+
+  /// Keeps [name] for [who], where none is held yet. It may show in any chat, and nobody is told of it.
+  void _learnName(String who, String name) {
+    if (_names.containsKey(who)) return;
+    _names[who] = name;
+    touch();
   }
 
   static int _byTime(Map a, Map b) => (a['ts'] as int).compareTo(b['ts'] as int);
@@ -1274,7 +1327,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (chat.isEmpty || accessRevoked(chat)) return false;
     final from = '${m['from'] ?? ''}';
     final name = (m['name'] as String?)?.trim() ?? '';
-    if (name.isNotEmpty && m['mine'] != true && from.isNotEmpty) _names.putIfAbsent(from, () => name);
+    if (name.isNotEmpty && m['mine'] != true && from.isNotEmpty) _learnName(from, name);
     final list = _messages.putIfAbsent(chat, () => []);
     final mid = '${m['id'] ?? ''}';
     final ts = (m['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
@@ -1375,7 +1428,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return true;
   }
 
-  Map<String, Object?>? _find(String chatId, String messageId) => (_messages[chatId] ?? const []).where((x) => x['id'] == messageId).firstOrNull;
+  Map<String, Object?>? _find(String chatId, String messageId) => (_messages[chatId] ?? const []).where((x) {
+    assert(() {
+      debugLooked++;
+      return true;
+    }());
+    return x['id'] == messageId;
+  }).firstOrNull;
 
   bool get _multiReact => workspaceMessaging;
 
@@ -1441,6 +1500,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             final p = await _ask('who', {'who': u, 'team': ?team});
             if (active() && p is Map && p['id'] == u && p['name'] is String) {
               people[u] = _names[u] = p['name'];
+              touch();
             }
           } catch (_) { /* Keep the other names. */ }
         }));
@@ -1643,7 +1703,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final r = await _ask('open', {'who': contact.id, 'team': ?team});
     final chat = r is Map ? '${r['id'] ?? ''}' : '';
     if (chat.isEmpty || _disposed || generation != _faceGeneration || _state != InboxState.ready || hiddenFromDirectory.contains(chat)) return null;
-    if (contact.name.isNotEmpty) _names.putIfAbsent(chat, () => contact.name);
+    if (contact.name.isNotEmpty) _learnName(chat, contact.name);
     return chat;
   }
 
@@ -1807,6 +1867,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       if (sending != null && identical(sending, _outgoing[chatId])) {
         sending.pending.remove(local);
         if (sending.pending.isEmpty) _outgoing.remove(chatId);
+        // What came back for it was left out until now; where it is given up on (above), nobody is told.
+        touch(chatId);
       }
     }
     _save();
@@ -1897,6 +1959,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
           _files[jsonEncode(pointer).hashCode & 0x3fffffff] = kept;
         }
         if (!service.threads || quote == null) _chats.putIfAbsent(chatId, () => {'unread': 0, 'last': 0})['last'] = ts;
+        touch(chatId);
         _error = null;
       } catch (e) {
         // The helper's own words: "Instagram files can't be sent from here yet".
@@ -1906,7 +1969,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       }
     }
     _save();
-    notifyListeners();
+    // In this chat alone ([touch], above).
+    tellAside(notifyListeners);
   }
 
   /// Copies a file that was sent into this network's folder; the path of the copy, or [path] itself if it could not be.
@@ -1944,10 +2008,27 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   InboxChat? chatById(String chatId) {
     final c = _chats[chatId];
     if (c == null || (service.workspaces && _off.contains(_teamOf(chatId, c)))) return null;
-    return _chatRow(chatId, c);
+    return _rowOf(chatId, c);
   }
 
+  /// [chatId]'s row, kept until something it is made from changes, or its mute runs out, which nothing tells of.
+  InboxChat _rowOf(String chatId, Map<String, Object?> c) =>
+      keptRow(chatId, () => _chatRow(chatId, c), holds: (row) => row.muted == _mutedThere(chatId, c));
+
+  /// How many chat rows have been made ([_chatRow]), counted in a test (test/perf_audit6_networks_test.dart).
+  @visibleForTesting
+  static int debugChatRows = 0;
+
+  /// How many kept messages have been made into the screens' own ([_inboxOf]), and how many were looked at to find one
+  /// by its id, counted in a test (test/perf_audit6_inboxcore_test.dart).
+  @visibleForTesting
+  static int debugMade = 0, debugLooked = 0;
+
   InboxChat _chatRow(String chatId, Map<String, Object?> c) {
+    assert(() {
+      debugChatRows++;
+      return true;
+    }());
     final msgs = _messages[chatId] ?? const <Map<String, Object?>>[];
     // Where the service keeps threads, the chat's row is its own messages: a reply in a thread is neither its newest
     // words nor its time. Its time is its newest message of its own, or the newest the service named.
@@ -1955,8 +2036,6 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     // The newest words: the last message kept, unless the service's own line for the chat is newer.
     final lastAt = (last?['ts'] as int?) ?? 0;
     final fromService = ((c['snippet_at'] as int?) ?? 0) > lastAt && '${c['snippet'] ?? ''}'.isNotEmpty;
-    final members = (c['members'] as List? ?? const []);
-    final one = members.length == 1 && members.first is Map ? '${(members.first as Map)['id']}' : null;
     return InboxChat(
       network: id,
       id: chatId,
@@ -1965,7 +2044,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       snippet: fromService ? '${c['snippet']}' : (last == null ? '${c['snippet'] ?? ''}' : _snippet(last)),
       unread: (c['unread'] as int? ?? 0) + _unreadReplies(chatId).length,
       group: c['group'] == true,
-      avatar: (one == null || c['group'] == true ? null : _avatars[one]) ?? (c['avatar'] as String?),
+      avatar: _avatars[_otherIn(c)] ?? (c['avatar'] as String?),
       lastFromMe: fromService || last == null ? c['snippet_mine'] == true : last['mine'] == true,
       // Muted in the service (a Discord channel, its category or its server muted there): no notification from
       // Uplink, nothing counted on the rail.
@@ -1979,7 +2058,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final off = service.workspaces ? _off : const <String>{};
     final out = <InboxChat>[
       for (final e in _chats.entries)
-        if (off.isEmpty || !off.contains(_teamOf(e.key, e.value))) _chatRow(e.key, e.value),
+        if (off.isEmpty || !off.contains(_teamOf(e.key, e.value))) _rowOf(e.key, e.value),
     ];
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
@@ -2025,12 +2104,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
           final result = await _ask('who', {'who': who, 'team': ?team});
           if (_disposed || _state != InboxState.ready || generation != _faceGeneration || _off.contains(team)) return;
           if (result is! Map || result['id'] != who || _avatars.containsKey(who)) return;
-          final picture = result['avatar'];
-          if (picture is! String || picture.isEmpty) return;
-          _avatars[who] = picture;
+          if (!_keepFace(who, result['avatar'])) return;
           _faceRetry.remove(who);
           _save();
-          notifyListeners();
+          tellAside(notifyListeners);
         } catch (_) {
           // Leave initials in place until a later attempt.
         } finally {
@@ -2052,13 +2129,24 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   @override
-  List<InboxMessage> messagesOf(String chatId) {
+  List<InboxMessage> messagesOf(String chatId) => keptMessages(chatId, () {
+    final held = _messages[chatId] ?? const <Map<String, Object?>>[];
     final echoes = _outgoing[chatId]?.echoes;
+    // By id, for what is quoted: made once for all of them, where one quotes another. The first of an id, as [_find].
+    Map<Object?, Map<String, Object?>>? byId;
+    Map<String, Object?>? find(String id) {
+      assert(() {
+        if (byId == null) debugLooked += held.length;
+        return true;
+      }());
+      return (byId ??= {for (final m in held.reversed) m['id']: m})[id];
+    }
+
     return [
-      for (final m in _messages[chatId] ?? const <Map<String, Object?>>[])
-        if (echoes?.contains(m['id']) != true) _inboxOf(chatId, m),
+      for (final m in held)
+        if (echoes?.contains(m['id']) != true) _inboxOf(chatId, m, find),
     ];
-  }
+  });
 
   Iterable<Map<String, Object?>> _unreadReplies(String chat) =>
       id != 'slack' ? const [] : (_messages[chat] ?? const <Map<String, Object?>>[]).where((m) => m['unread_reply'] == true);
@@ -2091,8 +2179,14 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return out;
   }
 
-  /// A message kept here as the screens have it.
-  InboxMessage _inboxOf(String chatId, Map<String, Object?> m) => InboxMessage(
+  /// A message kept here as the screens have it. [find] finds another of [chatId]'s by its id, where many are made.
+  InboxMessage _inboxOf(String chatId, Map<String, Object?> m, [Map<String, Object?>? Function(String id)? find]) {
+    assert(() {
+      debugMade++;
+      return true;
+    }());
+    final quoted = _quoted(chatId, m['quote'], find);
+    return InboxMessage(
             localId: m['local_id'] as String?,
             id: '${m['id']}',
             text: '${m['text'] ?? ''}',
@@ -2104,8 +2198,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             media: [for (final a in (m['media'] as List? ?? const [])) _media(a as Map)],
             reactions: _reactions(chatId, m),
             replyTo: (m['quote'] as Map?)?['id']?.toString(),
-            replyText: _quoted(chatId, m['quote'])?.text,
-            replySender: _quoted(chatId, m['quote'])?.sender,
+            replyText: quoted?.text,
+            replySender: quoted?.sender,
             edited: m['edited'] == true,
             pinned: m['pinned'] == true,
             broadcast: m['broadcast'] == true,
@@ -2121,12 +2215,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             cards: InboxCard.listOf(m['cards']),
             cardsOnly: m['cards_only'] == true,
           );
+  }
 
   /// A message as a helper's list gives it (`pins`, `search`, `thread`), as the screens have it, kept nowhere.
   InboxMessage _foundOf(String chatId, Map m) {
     final from = '${m['from'] ?? ''}';
     final name = (m['name'] as String?)?.trim() ?? '';
-    if (name.isNotEmpty && from.isNotEmpty) _names.putIfAbsent(from, () => name);
+    if (name.isNotEmpty && from.isNotEmpty) _learnName(from, name);
     return _inboxOf(chatId, {
       'id': '${m['id'] ?? ''}',
       'ts': (m['ts'] as num?)?.toInt() ?? 0,
@@ -2387,23 +2482,43 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     };
   }
 
+  /// How many listed channels have been gone through to find a channel by its id ([channelOf]), counted in a test
+  /// (test/perf_audit6_workspace_test.dart).
+  @visibleForTesting
+  static int debugListedRead = 0;
+
+  static bool _listedRead() {
+    debugListedRead++;
+    return true;
+  }
+
+  static final _listedById = Expando<({Map<String, WorkspaceChannel> first, Map<String, WorkspaceChannel> last})>();
+
+  /// The channels of a workspace's [list] by their chat's id: the first of an id and the last, the same map where none
+  /// is listed twice. Worked out at the first look into the list and kept with it: a list in [_channelList] is never
+  /// changed, only put in the place of another.
+  static ({Map<String, WorkspaceChannel> first, Map<String, WorkspaceChannel> last}) _byId(List<WorkspaceChannel> list) => _listedById[list] ??= () {
+        final last = <String, WorkspaceChannel>{};
+        for (final ch in list) {
+          assert(_listedRead());
+          last[ch.chatId] = ch;
+        }
+        return (first: last.length == list.length ? last : {for (final ch in list.reversed) ch.chatId: ch}, last: last);
+      }();
+
   @override
   WorkspaceChannel? channelOf(String chatId) {
     final kind = kindOf(chatId);
     if (kind != WorkspaceChatKind.channel && kind != WorkspaceChatKind.private) {
       // One listed but not yet said as a chat (not joined).
       for (final l in _channelList.values) {
-        for (final ch in l.list) {
-          if (ch.chatId == chatId) return ch;
-        }
+        if (_byId(l.list).first[chatId] case final ch?) return ch;
       }
       return null;
     }
     final c = _chats[chatId]!;
-    WorkspaceChannel? listed;
-    for (final ch in _channelList[_teamOf(chatId)]?.list ?? const <WorkspaceChannel>[]) {
-      if (ch.chatId == chatId) listed = ch;
-    }
+    final list = _channelList[_teamOf(chatId)]?.list;
+    final listed = list == null ? null : _byId(list).last[chatId];
     final title = '${c['title'] ?? ''}';
     int? number(String k) => (c[k] as num?)?.toInt();
     return WorkspaceChannel(
@@ -2489,12 +2604,6 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   final Map<String, Future<void>> _voiceReading = {};
   final Set<String> _voiceChanged = {};
 
-  bool _keepVoiceFace(Object? who, Object? photo) {
-    if (who is! String || who.isEmpty || photo is! String || photo.isEmpty || _avatars[who] == photo) return false;
-    _avatars[who] = photo;
-    return true;
-  }
-
   /// [workspace]'s voice channels as last read: none until [readVoiceChannels] has been, or where it has none.
   List<DiscordVoiceChannel> voiceChannels(String workspace) => _voiceList[workspace] ?? const [];
 
@@ -2511,11 +2620,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         var changed = false;
         for (final c in channels) {
           for (final p in c.people) {
-            if (_keepVoiceFace(p.id, p.avatar)) changed = true;
+            if (_keepFace(p.id, p.avatar)) changed = true;
           }
         }
         if (changed) _save();
-        notifyListeners();
+        tellAside(notifyListeners);
       } catch (e) {
         debugPrint('${service.id} voice_channels: $e');
       } finally {
@@ -2550,10 +2659,14 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   WorkspaceMember _member(Map p) {
+    final who = '${p['id'] ?? ''}', name = _names[who], face = _avatars[who], word = _presence[who];
     final m = WorkspaceMember.of(p);
+    if (m.name.isNotEmpty && m.name != _names[m.id] || m.avatar != null && m.avatar != _avatars[m.id]) touch();
     if (m.name.isNotEmpty) _names[m.id] = m.name;
     if (m.avatar != null) _avatars[m.id] = m.avatar!;
     if (m.presence.isNotEmpty) _presence[m.id] = m.presence;
+    if (_names[who] != name || _avatars[who] != face) _untold = true;
+    if (_presence[who] != word && !_disposed) memberPresenceChanges.changed();
     final avatar = m.avatar ?? _avatars[m.id];
     return avatar == m.avatar && m.presence.isNotEmpty ? m : WorkspaceMember.of({...p, 'avatar': avatar, 'presence': m.presence.isNotEmpty ? m.presence : (_presence[m.id] ?? '')});
   }
@@ -2569,13 +2682,41 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (who.isEmpty) return const {};
     final a = await _ask('presence', {'team': workspace, 'who': who.take(50).toList()}) as Map? ?? const {};
     final out = {for (final e in a.entries) '${e.key}': '${e.value}'};
-    _presence.addAll(out);
-    notifyListeners();
+    _hearPresence(out);
     return out;
   }
 
+  /// Keeps who is on, by id, as the service says it. The word already held is no news; a new one changes no chat's
+  /// row, so only who draws it is told ([memberPresenceChanges]).
+  void _hearPresence(Map<String, String> words) {
+    final news = words.entries.any((e) => _presence[e.key] != e.value);
+    _presence.addAll(words);
+    final known = _names.length + _avatars.length;
+    if (_untold || known != _knownThen) {
+      _untold = false;
+      _knownThen = known;
+      notifyListeners();
+    }
+    if (news && !_disposed) memberPresenceChanges.changed();
+  }
+
+  /// A name or a picture came with a list of people or a profile ([_member]) and nobody was told. Chats' rows and lines
+  /// show both, so the network is told with the next word of who is on ([_hearPresence]). Not at once: the box for
+  /// writing asks for people at each letter of a mention.
+  bool _untold = false;
+
+  /// How many names and faces were known at the last word of who is on. Some come where nobody is told: a name with a
+  /// search, with the pins or a page of history, with who reacted. Where more are known at the next word, the network is
+  /// told with it, as [_untold] says.
+  int _knownThen = 0;
+
   @override
   String memberPresence(String who) => _presence[who] ?? '';
+
+  /// Told when what [memberPresence] answers changes, for whoever draws it (the workspace's People page): no chat's
+  /// row has it, so the network's own listeners are not told. Its own, not [presenceChanges]: that one wakes every
+  /// face in the app, and none of them draws this.
+  final PresenceChanges memberPresenceChanges = PresenceChanges();
 
   @override
   Future<String?> directWith(String workspace, String who) async {
@@ -2700,7 +2841,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     names[who] = DateTime.now();
     if (already) return;
     _typingSweep ??= Timer.periodic(const Duration(seconds: 1), (_) => _sweepTyping());
-    notifyChat(chat);
+    tellAside(() => notifyChat(chat));
   }
 
   void _clearTyping() {
@@ -2723,8 +2864,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       _typingSweep?.cancel();
       _typingSweep = null;
     }
-    if (changed.length == 1) notifyChat(changed.single);
-    if (changed.length > 1) notifyListeners();
+    if (changed.length == 1) tellAside(() => notifyChat(changed.single));
+    if (changed.length > 1) tellAside(notifyListeners);
   }
 
   @override
@@ -2798,9 +2939,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// to a picture had no words to show, and no reply named anyone). Read from the message itself where it is kept
   /// here, as it reads now; else from what the helper sent along (`text`, `from` or `author`, `name`, and `mime` for
   /// one with no words), which is all there is for one older than what is loaded.
-  ({String? text, String? sender})? _quoted(String chatId, Object? quote) {
+  ({String? text, String? sender})? _quoted(String chatId, Object? quote, [Map<String, Object?>? Function(String id)? find]) {
     if (quote is! Map) return null;
-    final held = _find(chatId, '${quote['id'] ?? ''}');
+    final target = '${quote['id'] ?? ''}';
+    final held = find == null ? _find(chatId, target) : find(target);
     var text = '${quote['text'] ?? ''}'.trim();
     if (text.isEmpty && held != null) text = _snippet(held);
     final mime = '${quote['mime'] ?? ''}';
@@ -2817,7 +2959,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// remembered under that number for [fileOf] to bring down.
   InboxMedia _media(Map a) {
     final key = jsonEncode(a['pointer']).hashCode & 0x3fffffff;
-    _pointers[key] = a.cast<String, Object?>();
+    _pointers[key] = stringMap(a);
     final mime = '${a['mime'] ?? ''}';
     return InboxMedia(
       kind: InboxMedia.kindOf(mime, sticker: a['sticker'] == true),
@@ -2954,6 +3096,9 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   @override
   void wantFile(int fileId) => unawaited(fileOf(fileId));
 
+  @override
+  Future<String?>? bring(int fileId) => fileOf(fileId);
+
   /// Files being brought down now, by id: asked for again while one is coming (a picture asks each time it is drawn,
   /// lib/ui/inbox_ui.dart), the one download is waited for. Without it two downloads of one file ran at once into one
   /// path, the helper's `.part` file shared between them: the first renamed it into place and the second's rename found
@@ -2971,12 +3116,18 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     });
   }
 
+  /// The file [fileId] is on this device already, at [path]: whoever next reads a message showing it has it.
+  String _foundHere(int fileId, String path) {
+    touchFile(fileId);
+    return _files[fileId] = path;
+  }
+
   /// Brings the file [fileId] down through the helper; its path on this device, or null where it can't be had.
   Future<String?> _fetch(int fileId) async {
     final a = _pointers[fileId];
     if (a == null) return null;
     final local = a['local'] as String?;
-    if (local != null && File(local).existsSync()) return _files[fileId] = local;
+    if (local != null && File(local).existsSync()) return _foundHere(fileId, local);
     final pointer = a['pointer'];
     if (pointer is! Map || pointer.containsKey('local')) return null;
     final ext = switch ('${a['mime'] ?? ''}'.split(';').first) {
@@ -2993,17 +3144,18 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final path = '$_dir/files/$fileId$ext';
     if (File(path).existsSync()) {
       await markFoundFile(path);
-      return _files[fileId] = path;
+      return _foundHere(fileId, path);
     }
     try {
       await Directory('$_dir/files').create(recursive: true);
       await _ask('download', {'pointer': pointer, 'path': path});
       await markFetchedFile(path);
-      _files[fileId] = path;
-      notifyListeners();
+      _foundHere(fileId, path);
+      tellAside(notifyListeners);
       return path;
     } catch (e) {
       _error = _words(e);
+      touchFile(fileId);
       return null;
     }
   }
@@ -3182,19 +3334,20 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     await super.deleteChat(chatId);
     sources.purge(chat: chatId);
     _messages.remove(chatId);
+    touch(chatId);
     _save();
   }
 
   // --- keeping ------------------------------------------------------------------------------------------------------
 
   /// Reads what was kept ([_file]) as the helper starts, so the chats are there before it has connected.
-  void _read() {
+  void _read([KeptAhead? ahead]) {
     try {
-      if (!_file.existsSync()) return;
-      final all = jsonDecode(_file.readAsStringSync()) as Map;
+      final all = ahead?.take() ?? readKept(_file);
+      if (all == null) return;
       sources.restore(all['localSources'], id);
-      (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = (v as Map).cast<String, Object?>());
-      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) (m as Map).cast<String, Object?>()]);
+      (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = stringMap(v as Map));
+      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) stringMap(m as Map)]);
       (all['names'] as Map? ?? const {}).forEach((k, v) {
         if (v is String && v.trim().isNotEmpty) _names['$k'] = v;
       });
@@ -3211,18 +3364,91 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// What is kept: every chat, and the newest [_mostKept] messages of each (older ones are the service's to give
   /// again), so the file does not grow for ever (docs/performance-audit.md, finding 4).
   String _kept() => jsonEncode({
+        ..._beforeMessages(),
+        'messages': {for (final e in _messages.entries) e.key: _newest(e.value)},
+        ..._afterMessages(),
+      });
+
+  // All of it but the messages, as it stands around them in the file.
+  Map<String, Object?> _beforeMessages() => {
         'chats': _chats,
         if (!sources.isEmpty) 'localSources': sources.encode(),
         if (_workspaces.isNotEmpty) 'workspaces': [for (final w in _workspaces.values) _workspaceJson(w)],
-        'messages': {for (final e in _messages.entries) e.key: e.value.length > _mostKept ? e.value.sublist(e.value.length - _mostKept) : e.value},
+      };
+  Map<String, Object?> _afterMessages() => {
         'names': _names,
         'avatars': _avatars,
         if (_handles.isNotEmpty) 'handles': _handles,
-      });
+      };
+
+  static List<Map<String, Object?>> _newest(List<Map<String, Object?>> list) => list.length > _mostKept ? list.sublist(list.length - _mostKept) : list;
+
+  /// With fewer messages than this a timed write is made in one go.
+  static const _inOneGo = 1000;
+
+  /// About how much of the file is made in one turn of the event loop where there are more, in bytes: a millisecond's
+  /// work on a computer, a few on a phone.
+  static const _aTurn = 32 * 1024;
+
+  /// What [_kept] says, to the byte, made a few chats at a time: some megabytes in one go are several frames missed.
+  ///
+  /// Anything may change between two turns. In the last one, with the list of chats, a chat that has gone is left out,
+  /// and one that is new, or has other messages than when it was made, is made again: so none here is without its row,
+  /// and no row counts a message that is missing. Any other change asked to be saved, and is in the next write. Null
+  /// once [stopped].
+  Future<Uint8List?> _keptInTurns(bool Function() stopped) async {
+    final json = JsonUtf8Encoder();
+    final chats = <String, (int, Object?, List<int>)>{};
+    var made = 0;
+    List<int> chat(String id, List<Map<String, Object?>> list) {
+      final had = chats[id], last = list.lastOrNull;
+      if (had != null && had.$1 == list.length && identical(had.$2, last)) return had.$3;
+      final bytes = json.convert(_newest(list));
+      made += bytes.length;
+      chats[id] = (list.length, last, bytes);
+      return bytes;
+    }
+
+    // Twice: the second time only what came meanwhile is made, so that little of it is left for the last turn.
+    for (final id in [..._messages.keys, ..._messages.keys]) {
+      final list = _messages[id];
+      if (list == null) continue;
+      chat(id, list);
+      if (made < _aTurn) continue;
+      assert(_madeAtOnce(made));
+      made = 0;
+      await Future<void>.delayed(Duration.zero);
+      if (stopped()) return null;
+    }
+
+    final before = json.convert(_beforeMessages()), after = json.convert(_afterMessages());
+    final all = BytesBuilder(copy: false)
+      ..add(before.sublist(0, before.length - 1))
+      ..add(utf8.encode(',"messages":{'));
+    var between = '';
+    _messages.forEach((id, list) {
+      all
+        ..add(utf8.encode('$between${jsonEncode(id)}:'))
+        ..add(chat(id, list));
+      between = ',';
+    });
+    all
+      ..add(utf8.encode('},'))
+      ..add(after.sublist(1));
+    assert(_madeAtOnce(made + before.length + after.length));
+    return all.takeBytes();
+  }
 
   Timer? _saving;
   DateTime? _savingSince;
   Future<void> _writing = Future.value();
+
+  // Raised where what is kept is written at once ([flush]) or let go of ([_forget]): a timed write begun before that
+  // holds something older, and stops.
+  int _saveGeneration = 0;
+
+  // How many timed writes under way are made in turns: not all they are to say has been taken, so [flush] writes it.
+  int _savingInTurns = 0;
 
   /// How long after the last change the file is written, and the longest a first change waits while more keep coming
   /// (a test sets them shorter).
@@ -3231,38 +3457,67 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   @visibleForTesting
   static Duration saveWithin = const Duration(seconds: 10);
 
+  /// The most of the file that a timed save has made into JSON in one go, in bytes (characters, where all of it was),
+  /// for a test (test/perf_audit6_inbox4_test.dart).
+  @visibleForTesting
+  static int debugMadeAtOnce = 0;
+  static bool _madeAtOnce(int made) {
+    if (made > debugMadeAtOnce) debugMadeAtOnce = made;
+    return true;
+  }
+
   /// Written two seconds after the last change, off the frame: the file is written without waiting on it. And no
   /// later than ten seconds after the first, as KeptWriter does: in a busy account something changes more often than
   /// every two seconds, and a chat read was never written, so the app opened again with it unread.
   void _save() {
+    assert(() {
+      KeptWriter.debugSaves++;
+      return true;
+    }());
     final now = DateTime.now();
     _savingSince ??= now;
     final left = saveWithin - now.difference(_savingSince!);
     _saving?.cancel();
     _saving = Timer(left < saveAfter ? (left.isNegative ? Duration.zero : left) : saveAfter, () {
       _savingSince = null;
-      final text = _kept();
+      final generation = _saveGeneration;
+      bool stopped() => generation != _saveGeneration;
+      // Few messages are taken as they stand now; many are in turns, once the write before this one has ended.
+      final text = _messages.values.fold(0, (n, list) => n + list.length) < _inOneGo ? _kept() : null;
+      assert(text == null || _madeAtOnce(text.length));
+      if (text == null) _savingInTurns++;
       _writing = _writing.then((_) async {
-        await KeptWriter.holdForTest?.call();
         try {
+          final bytes = text != null ? utf8.encode(text) : stopped() ? null : await _keptInTurns(stopped);
+          await KeptWriter.holdForTest?.call();
+          if (bytes == null || stopped()) return;
           await _file.parent.create(recursive: true);
           final tmp = File('${_file.path}.tmp');
-          await tmp.writeAsString(text);
-          await tmp.rename(_file.path);
-        } catch (_) {}
+          await tmp.writeAsBytes(bytes);
+          // Asked in the turn that moves it into place, so it never lands on top of what was written at once meanwhile.
+          if (stopped()) {
+            tmp.deleteSync();
+          } else {
+            tmp.renameSync(_file.path);
+          }
+        } catch (_) {
+        } finally {
+          if (text == null) _savingInTurns--;
+        }
       });
     });
   }
 
   /// Writes what is kept now (a test's end, the app going).
   void flush() {
-    if (_saving?.isActive ?? false) {
-      _saving!.cancel();
+    if ((_saving?.isActive ?? false) || _savingInTurns > 0) {
+      _saving?.cancel();
       _saving = null;
       _savingSince = null;
       try {
         _file.parent.createSync(recursive: true);
         _file.writeAsStringSync(_kept());
+        _saveGeneration++;
       } catch (_) {}
     }
   }

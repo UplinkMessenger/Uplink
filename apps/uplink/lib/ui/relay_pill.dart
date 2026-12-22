@@ -15,6 +15,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -58,6 +59,32 @@ Color relayHue(Tokens t, RelayStatus? s) {
   if (s == null) return t.color('app-ink-3');
   if (!s.up) return t.danger;
   return (s.ms ?? 0) > 400 ? t.warn : t.online;
+}
+
+/// A [ListenableBuilder] over [sources], listened to for as long as they are the same ones, however often it is built
+/// again. A [Listenable.merge] made in a build is another at each: every source was let go of and taken up again, and
+/// the relays' ([OfficialRelays], [AddedRelays]), which ask as something begins to show them, asked at every choice
+/// changed and every size a window was dragged through.
+class RelaySources extends StatefulWidget {
+  const RelaySources({super.key, required this.sources, required this.builder});
+  final List<Listenable> sources;
+  final TransitionBuilder builder;
+
+  @override
+  State<RelaySources> createState() => _RelaySourcesState();
+}
+
+class _RelaySourcesState extends State<RelaySources> {
+  late Listenable _all = Listenable.merge(widget.sources);
+
+  @override
+  void didUpdateWidget(RelaySources old) {
+    super.didUpdateWidget(old);
+    if (!listEquals(old.sources, widget.sources)) _all = Listenable.merge(widget.sources);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(listenable: _all, builder: widget.builder);
 }
 
 /// One of Uplink's official relays by its city, in the language drawn now ([relayInUseWords]' own, which lib/net keeps
@@ -135,6 +162,21 @@ class _RelayPillState extends State<RelayPill> {
   CircleFallback get _fallback => widget.fallback ?? CircleFallback.instance;
   Tunnel get _tunnel => widget.tunnel ?? Tunnel.instance;
 
+  /// The relay in use and whether this device's address was hidden as the pill was last drawn.
+  (String, bool)? _way;
+
+  /// Drawn for [way]: a relay just moved to, or gone to another way, is asked now, not at the next turn.
+  void _drawnFor((String, bool) way) {
+    final was = _way;
+    _way = way;
+    if (was == null || was == way) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _relays.askInUse();
+      if (officialRelayAt(way.$1) == null) unawaited(_added.refresh());
+    });
+  }
+
   /// Tor turned on or off from the popunder: put away first, as turning it on may ask something of its own.
   Future<void> _tor(bool on) async {
     _hide();
@@ -192,13 +234,14 @@ class _RelayPillState extends State<RelayPill> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return ListenableBuilder(
-      listenable: Listenable.merge([_relays, _added, _net, _fallback, _tunnel]),
+    return RelaySources(
+      sources: [_relays.glance, _added, _net, _fallback, _tunnel],
       builder: (context, _) {
         final hub = _net.hubUrl;
         // The shield: checked while this device's address is hidden (masked, or through Tor or another relay that has
         // found its way), in the warning colour while a way out is still being found or can't be.
         final through = _tunnel.on;
+        _drawnFor((hub, through));
         final stuck = through && (!_tunnel.ready || _tunnel.trouble != null);
         final shielded = !stuck && (_net.masked || through);
         final shieldHue = stuck ? t.warn : shielded ? t.online : t.color('app-ink-3');
@@ -356,8 +399,8 @@ class RelayCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final head = pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'));
-    return ListenableBuilder(
-      listenable: Listenable.merge([relays, ?added]),
+    return RelaySources(
+      sources: [relays, ?added],
       builder: (context, _) => Container(
         key: const ValueKey('relay-card'),
         width: width,

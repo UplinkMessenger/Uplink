@@ -567,8 +567,8 @@ class _CallViewButtonState extends State<CallViewButton> {
 /// (the list is its page's own to draw). It listens to how loud everyone is only to know who spoke last, and is built
 /// again only when that changes who is shown or where (GMFB-6); each tile follows its own person's voice.
 class CallPeople extends StatefulWidget {
-  const CallPeople({super.key, required this.call, required this.layout, this.whole = false, this.stage, this.onEveryone, this.padding, this.now});
-  final SpaceCall call;
+  const CallPeople({super.key, required SpaceCall call, required this.layout, this.whole = false, this.stage, this.onEveryone, this.padding, this.now}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final CallLayout layout;
 
   /// A phone: a camera's picture is drawn whole, nothing cut off, and its tile is the picture's own shape (GMFB-71);
@@ -620,21 +620,21 @@ class _CallPeopleState extends State<CallPeople> {
   @override
   void initState() {
     super.initState();
-    widget.call.levels.addListener(_levels);
+    widget.spaceCall.levels.addListener(_levels);
   }
 
   @override
   void didUpdateWidget(CallPeople old) {
     super.didUpdateWidget(old);
-    if (old.call.levels != widget.call.levels) {
-      old.call.levels.removeListener(_levels);
-      widget.call.levels.addListener(_levels);
+    if (old.spaceCall.levels != widget.spaceCall.levels) {
+      old.spaceCall.levels.removeListener(_levels);
+      widget.spaceCall.levels.addListener(_levels);
     }
   }
 
   @override
   void dispose() {
-    widget.call.levels.removeListener(_levels);
+    widget.spaceCall.levels.removeListener(_levels);
     super.dispose();
   }
 
@@ -642,7 +642,7 @@ class _CallPeopleState extends State<CallPeople> {
   /// is shown large or who has a place.
   void _levels() {
     if (!mounted) return;
-    final call = widget.call, levels = call.levels.value, now = _now;
+    final call = widget.spaceCall, levels = call.levels.value, now = _now;
     for (final p in call.people) {
       if (!p.music && call.isTalking(p, levels)) _heard[p.id] = now;
     }
@@ -665,7 +665,7 @@ class _CallPeopleState extends State<CallPeople> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final call = widget.call;
+    final call = widget.spaceCall;
     final gap = t.space(2);
     final pad = widget.padding ?? EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(3), t.space(3));
     return Padding(
@@ -844,9 +844,12 @@ class _CallPeopleState extends State<CallPeople> {
 /// How loud one person is, for what is drawn of them: built again when their own level changes, not at every reading
 /// of the call's (GMFB-6: a panel of fifty was otherwise built again several times a second while anyone spoke).
 class VoiceLevelBuilder extends StatefulWidget {
-  const VoiceLevelBuilder({super.key, required this.levels, required this.id, required this.builder});
+  const VoiceLevelBuilder({super.key, required this.levels, required this.id, this.absent = 0, required this.builder});
   final ValueListenable<Map<String, double>> levels;
   final String id;
+
+  /// The level of someone the reading says nothing of.
+  final double absent;
   final Widget Function(BuildContext context, double level) builder;
 
   @override
@@ -854,12 +857,31 @@ class VoiceLevelBuilder extends StatefulWidget {
 }
 
 class _VoiceLevelBuilderState extends State<VoiceLevelBuilder> {
-  late double _level = widget.levels.value[widget.id] ?? 0;
+  late double _level = widget.levels.value[widget.id] ?? widget.absent;
+
+  /// Whether the page it is on is in front. Under another nobody sees how loud they are: nothing is built for it, and
+  /// it is read as that page goes.
+  ValueListenable<TickerModeData>? _front;
 
   @override
   void initState() {
     super.initState();
     widget.levels.addListener(_read);
+    _follow();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _follow();
+  }
+
+  void _follow() {
+    final front = TickerMode.getValuesNotifier(context);
+    if (identical(front, _front)) return;
+    _front?.removeListener(_read);
+    _front = front..addListener(_read);
+    _read();
   }
 
   @override
@@ -869,19 +891,20 @@ class _VoiceLevelBuilderState extends State<VoiceLevelBuilder> {
       old.levels.removeListener(_read);
       widget.levels.addListener(_read);
     }
-    _level = widget.levels.value[widget.id] ?? 0;
+    _level = widget.levels.value[widget.id] ?? widget.absent;
   }
 
   @override
   void dispose() {
     widget.levels.removeListener(_read);
+    _front?.removeListener(_read);
     super.dispose();
   }
 
   void _read() {
-    final next = widget.levels.value[widget.id] ?? 0;
+    final next = widget.levels.value[widget.id] ?? widget.absent;
     if ((next - _level).abs() < 0.01 && (next > SpaceCall.talking) == (_level > SpaceCall.talking)) return;
-    if (mounted) setState(() => _level = next);
+    if (mounted && _front!.value.enabled) setState(() => _level = next);
   }
 
   @override
@@ -891,20 +914,21 @@ class _VoiceLevelBuilderState extends State<VoiceLevelBuilder> {
 /// Someone's face with the app's rings going out from it while they talk: their picture as the space keeps it, or in
 /// a friend's call as they sent it (lib/ui/voice_screen.dart's callFace), and the music's cover.
 class _Face extends StatelessWidget {
-  const _Face({required this.call, required this.person, required this.size});
-  final SpaceCall call;
+  const _Face({required SpaceCall call, required this.person, required this.size}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final SpacePerson person;
   final double size;
 
   @override
   Widget build(BuildContext context) {
     final p = person;
+    final call = spaceCall;
     final name = p.me && p.name.isEmpty ? 'You' : p.name;
     return VoiceLevelBuilder(
       levels: call.levels,
       id: p.id,
       builder: (context, level) {
-        if (p.music) return RippleAvatar(name: p.name, level: level, size: size, child: SongCover(url: p.cover, size: size));
+        if (p.music) return RippleAvatar(name: p.name, level: level, size: size, isolate: true, child: SongCover(url: p.cover, size: size));
         final loud = p.muted ? 0.0 : level;
         final room = call.room;
         // How this device's connection to them stands, where it isn't simply through (GMFB-4).
@@ -912,8 +936,8 @@ class _Face extends StatelessWidget {
           id: p.id,
           size: size,
           child: room != null
-              ? SpacePicture(room: room, id: p.me ? room.me : p.id, builder: (context, picture) => RippleAvatar(name: name, level: loud, muted: p.muted, size: size, child: pictureOfSpace(context, picture, size)))
-              : callFace(context, call.channel, p.id, name: name, username: p.username, level: loud, muted: p.muted, size: size),
+              ? SpacePicture(room: room, id: p.me ? room.me : p.id, builder: (context, picture) => RippleAvatar(name: name, level: loud, muted: p.muted, size: size, isolate: true, child: pictureOfSpace(context, picture, size)))
+              : callFace(context, call.channel, p.id, name: name, username: p.username, level: loud, muted: p.muted, size: size, isolate: true),
         ).onActivation(context, ControlEffect.speaker, loud > SpaceCall.talking, onInsert: true);
       },
     );
@@ -929,8 +953,8 @@ Color _nameInk(Tokens t, SpaceCall call, SpacePerson p) => callNameInk(t, call, 
 /// with a picture in it is that picture's shape (GMFB-71). A press opens what can be done about them, as a press on
 /// their row does.
 class _PersonTile extends StatelessWidget {
-  const _PersonTile({super.key, required this.call, required this.person, this.whole = false, this.faceMost = 96});
-  final SpaceCall call;
+  const _PersonTile({super.key, required SpaceCall call, required this.person, this.whole = false, this.faceMost = 96}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final SpacePerson person;
   final bool whole;
 
@@ -940,6 +964,7 @@ class _PersonTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     final p = person;
     final green = t.online;
     // Over one's own camera's picture: the other camera (GMFB-70), or the choice of cameras (GMFB-68).
@@ -983,8 +1008,9 @@ class _PersonTile extends StatelessWidget {
                 color: green,
                 reach: small ? 8 : 14,
                 corner: corner,
+                isolate: true,
                 // The edge warms as they start and cools as they stop.
-                builder: (context, _) => AnimatedContainer(
+                child: AnimatedContainer(
                   duration: Pace.time(context, talking ? Pace.touch : Pace.medium),
                   curve: Pace.arrive,
                   decoration: BoxDecoration(
@@ -1055,14 +1081,15 @@ class _PersonTile extends StatelessWidget {
 /// Someone in the field of faces: their face, round, with the app's rings while they talk (their camera's picture in
 /// it where it is on), a red mark on it while they are not heard, and their name under it.
 class _FaceCell extends StatelessWidget {
-  const _FaceCell({super.key, required this.call, required this.person, required this.face});
-  final SpaceCall call;
+  const _FaceCell({super.key, required SpaceCall call, required this.person, required this.face}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final SpacePerson person;
   final double face;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     final p = person;
     final open = call.onPerson == null ? null : () => call.onPerson!(context, p);
     final stand = p.video ? CallPeople.debugPicture?.call(p) : null;
@@ -1088,7 +1115,8 @@ class _FaceCell extends StatelessWidget {
                     muted: p.muted,
                     color: t.online,
                     reach: face / 2 * 0.85,
-                    builder: (context, _) => Container(
+                    isolate: true,
+                    child: Container(
                       foregroundDecoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: talking ? t.online : t.color('app-rule'), width: talking ? 2.5 : 1)),
                       child: ClipOval(child: SizedBox.square(dimension: face, child: stand ?? SpaceVideo(call: call, person: p))),
                     ),
@@ -1170,12 +1198,12 @@ class _MoreTile extends StatelessWidget {
 
 /// Someone the relay server says is in the call and who is not here yet, as a tile in bones.
 class _ComingTile extends StatelessWidget {
-  const _ComingTile({super.key, required this.call});
-  final SpaceCall call;
+  const _ComingTile({super.key, required SpaceCall call}) : spaceCall = call;
+  final SpaceCall spaceCall;
 
   @override
   Widget build(BuildContext context) {
-    return Boned(label: '1 person in the call', child: _PersonTile(call: call, person: SpacePerson(id: 'bone', name: boneWords(9))));
+    return Boned(label: '1 person in the call', child: _PersonTile(call: spaceCall, person: SpacePerson(id: 'bone', name: boneWords(9))));
   }
 }
 
@@ -1192,14 +1220,15 @@ class _ComingFace extends StatelessWidget {
 /// way to bring people in. As much of that as the room holds, so nothing is cut and nothing scrolls: the picture
 /// shrinks first, then the line under the title goes, then the button, then the picture.
 class _Alone extends StatelessWidget {
-  const _Alone({required this.call, required this.room, required this.whole});
-  final SpaceCall call;
+  const _Alone({required SpaceCall call, required this.room, required this.whole}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final Size room;
   final bool whole;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final call = spaceCall;
     final me = call.me;
     final title = onceThrough(call, Text('Waiting for others to join', key: const ValueKey('call-waiting'), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))));
     final sub = onceThrough(call, Text('Invite people, and they\'ll show up here as they join.', textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))));

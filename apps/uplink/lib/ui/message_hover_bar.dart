@@ -22,7 +22,7 @@ import '../l10n/words.dart';
 /// than the row's far corner: at the top right of a message received and the top left of one sent, out beside the
 /// bubble where the row has room for it, over the bubble's corner where it has not.
 class MessageHoverBar extends StatefulWidget {
-  const MessageHoverBar({super.key, required this.child, required this.onMore, this.quick = const [], this.onReact, this.onMoreReactions, this.onReply, this.onThread, this.onEdit, this.enabled = true});
+  const MessageHoverBar({super.key, required this.child, required this.onMore, List<String> quick = const [], this.quickNow, this.onReact, this.onMoreReactions, this.onReply, this.onThread, this.onEdit, this.enabled = true}) : _quick = quick;
 
   final Widget child;
 
@@ -30,8 +30,13 @@ class MessageHoverBar extends StatefulWidget {
   final VoidCallback onMore;
 
   /// The emoji offered at once, and what pressing one does; none where [onReact] is null.
-  final List<String> quick;
+  List<String> get quick => quickNow?.call() ?? _quick;
+  final List<String> _quick;
   final ValueChanged<String>? onReact;
+
+  /// [quick] asked for as the bar comes up, for a row that changes with what is given anywhere: nothing draws a message
+  /// again for a reaction given on another.
+  final List<String> Function()? quickNow;
 
   /// The + after [quick]: the emoji picker, for any other reaction (GMFB-175). None where null, or where [onReact] is.
   final VoidCallback? onMoreReactions;
@@ -127,14 +132,14 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
 
   /// Prefer the outside corner of the bubble, then turn inward. If neither
   /// side fits, slide the bar inside the row and let its actions wrap.
-  ({bool bubble, Alignment target, Alignment follower, Offset offset, double width}) _placement(BuildContext context, Tokens t) {
+  ({bool bubble, Alignment target, Alignment follower, Offset offset, double width}) _placement(BuildContext context, Tokens t, int quick) {
     final row = _box(this.context);
     final bubble = _box(_bubble);
     final over = _box(Overlay.maybeOf(context)?.context);
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final right = (bubble == null || !_mine) != rtl;
     final inset = t.space(3);
-    final buttons = 1 + (widget.onReact == null ? 0 : widget.quick.length + (widget.onMoreReactions == null ? 0 : 1))
+    final buttons = 1 + (widget.onReact == null ? 0 : quick + (widget.onMoreReactions == null ? 0 : 1))
         + (widget.onReply == null ? 0 : 1) + (widget.onThread == null ? 0 : 1) + (widget.onEdit == null ? 0 : 1);
     final side = t.lenOf('1.75rem');
     final surround = t.space(1) + 2;
@@ -201,7 +206,8 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
     return OverlayPortal(
       controller: _portal,
       overlayChildBuilder: (context) {
-        final by = _placement(context, t);
+        final quick = widget.onReact == null ? const <String>[] : widget.quick;
+        final by = _placement(context, t, quick.length);
         final statusBar = MediaQuery.maybeViewPaddingOf(context)?.top ?? 0;
         return Positioned(
         left: 0,
@@ -233,7 +239,7 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
                 origin: by.follower,
                 child: _Bar(
                   width: by.width,
-                  quick: widget.onReact == null ? const [] : widget.quick,
+                  quick: quick,
                   onMoreReactions: widget.onReact == null || widget.onMoreReactions == null
                       ? null
                       : () {

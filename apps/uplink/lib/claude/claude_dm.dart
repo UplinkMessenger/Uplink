@@ -159,8 +159,9 @@ abstract class ClaudeDmPort {
   String read();
   void write(String json);
 
-  /// Sends [body] to the account's other devices, kept in the account's room for those away where [keep].
-  Future<bool> send(Map<String, Object?> body, {required bool keep});
+  /// Sends [body] to the account's other devices, kept in the account's room for those away where [keep]. With [live],
+  /// to those that are there now and kept nowhere, where that can be told: a line of what a task is doing now.
+  Future<bool> send(Map<String, Object?> body, {required bool keep, bool live = false});
   int now();
 }
 
@@ -334,8 +335,16 @@ class ClaudeDm extends ChangeNotifier {
     _states[s.task] = next;
     _seenAt[s.task] = _port.now();
     if (!live) _save();
-    _send({'s': next.toJson()}, owe: live ? null : 's:${s.task}');
+    _send({'s': next.toJson()}, owe: live ? null : 's:${s.task}', live: live);
     notifyListeners();
+  }
+
+  /// Says again, to the devices that are there, how the tasks this computer is at work on stand: one of them has come
+  /// back, and the lines said while it was away were kept for nobody.
+  void sayRunning() {
+    for (final s in _states.values.toList()) {
+      if (s.status == ClaudeTaskStatus.running && s.runner == _readyHere) _send({'s': s.toJson()}, live: true);
+    }
   }
 
   /// What was to be kept for the account's other devices and could not be sent (the connection down, this computer
@@ -352,11 +361,11 @@ class ClaudeDm extends ChangeNotifier {
 
   /// Sends [body]: kept for the devices away where it is what [owe] names, and kept here to send again where it could
   /// not be sent; something sent is a sign the connection is back, so what waits is sent then too.
-  void _send(Map<String, Object?> body, {String? owe}) {
+  void _send(Map<String, Object?> body, {String? owe, bool live = false}) {
     unawaited(() async {
       var ok = false;
       try {
-        ok = await _port.send(body, keep: owe != null);
+        ok = await _port.send(body, keep: owe != null, live: live);
       } catch (_) {}
       if (owe != null) {
         if (ok) {
@@ -396,11 +405,12 @@ class ClaudeDm extends ChangeNotifier {
 
   /// What another device said: a message or a task's state.
   void heard(Map<String, Object?> body) {
-    var changed = false;
+    // Something to draw, and something to keep: a line of what a task is doing now is the one and not the other.
+    var changed = false, keep = false;
     if (ClaudeMessage.fromJson(body['m']) case final m?) {
       if (!_messages.containsKey(m.id)) {
         _take(m);
-        changed = true;
+        changed = keep = true;
       }
     }
     if (ClaudeTaskState.fromJson(body['s']) case final s?) {
@@ -409,6 +419,7 @@ class ClaudeDm extends ChangeNotifier {
         _states[s.task] = s;
         _seenAt[s.task] = _port.now();
         changed = true;
+        if (had == null || !_onlyDoing(had, s)) keep = true;
       }
     }
     if (body['here'] case {'w': final String w} && final Map<Object?, Object?> here) {
@@ -424,14 +435,24 @@ class ClaudeDm extends ChangeNotifier {
     if (body['a'] case {'k': final String k, 'at': final int at} && final Map<Object?, Object?> a) {
       if (at > (_archived[k]?.at ?? 0)) {
         _archived[k] = (on: a['on'] == 1, at: at);
-        changed = true;
+        changed = keep = true;
       }
     }
     if (body['ask'] == 1) unawaited(_handOver());
-    if (changed) {
-      _save();
-      notifyListeners();
-    }
+    if (keep) _save();
+    if (changed) notifyListeners();
+  }
+
+  /// Whether [s] says no more of its task than [had] did but what it is doing now, and when: all else it says is the
+  /// same. Kept nowhere, on the device that hears it as on the one that says it ([say]'s `live`): each one kept wrote
+  /// the whole chat again, up to every 2.5 seconds of a task. It goes in with the next thing that is kept. Told by
+  /// what is said and never by what it came as: a device asked for what it has ([_handOver]) sends its tasks' states
+  /// as lines are sent.
+  static bool _onlyDoing(ClaudeTaskState had, ClaudeTaskState s) {
+    Map<String, Object?> rest(ClaudeTaskState x) => x.toJson()
+      ..remove('d')
+      ..remove('at');
+    return had.doing.isNotEmpty && s.doing.isNotEmpty && mapEquals(rest(had), rest(s));
   }
 
   /// Asks the account's other devices for what they have (a device that was away, or new).

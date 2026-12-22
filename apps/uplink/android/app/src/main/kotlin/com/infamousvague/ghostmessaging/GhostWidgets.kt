@@ -113,7 +113,7 @@ object GhostWidgets {
         val chats = data.rows("chats") + data.rows("people")
         val tracked = data.rows("localUnread")
         if (tracked.isEmpty() && chats.none { it.has("thread") }) return
-        val items = Store(context).conversationsPage(limit = 80)["items"] as? List<*> ?: return
+        val items = Store(context).conversationsPage(limit = 80, heard = false)["items"] as? List<*> ?: return
         val live = items.filterIsInstance<Map<*,*>>().associateBy { it["id"] }
         fun unread(thread: Long): Boolean? {
             val c = live[thread] ?: return null

@@ -36,6 +36,7 @@ import '../video_engine.dart';
 import '../video_screen.dart';
 import 'file_badge.dart';
 import 'files_screen.dart' show fileAction, fileWho, showFileMenu;
+import 'held_picture.dart';
 import '../skeleton.dart' show SkeletonPicture;
 
 /// Whether this device plays video in the app's own player (lib/ui/video_engine.dart): every one, Windows too since
@@ -91,8 +92,7 @@ class _InspectorPictureState extends State<InspectorPicture> {
       path = await store.fetch(widget.channel, file);
     }
     if (!store.browser) return FileImage(File(path));
-    final bytes = await HeldFiles.bytes(path);
-    return bytes == null ? null : MemoryImage(bytes);
+    return HeldFiles.has(path) ? HeldPicture(path) : null;
   }
 
   @override
@@ -221,10 +221,23 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
     }
   }
 
+  /// What Flutter's picture cache keeps this page's picture under, for each width it was decoded at ([_whole]).
+  final Set<Object> _wholes = {};
+
   @override
   void initState() {
     super.initState();
     _bring();
+  }
+
+  @override
+  void dispose() {
+    // Let go of with the page, where the cache would keep each, tens of megabytes, until 100 MB of newer pictures
+    // pushed it out. One a widget still draws stays that widget's.
+    for (final key in _wholes) {
+      PaintingBinding.instance.imageCache.evict(key, includeLive: false);
+    }
+    super.dispose();
   }
 
   /// Gets the file to show: the copy on this device where there is one, sound as a stream, and anything else brought
@@ -392,8 +405,8 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
               // Reading even a small file synchronously stalls the UI and used
               // to stat the file again on every transfer notification.
               child: Image(
-                image: ResizeImage.resizeIfNeeded(_decodeWidth(context), null,
-                  _bytes != null ? MemoryImage(_bytes!) : FileImage(File(path))),
+                image: _whole(ResizeImage.resizeIfNeeded(_decodeWidth(context), null,
+                  _bytes != null ? MemoryImage(_bytes!) : FileImage(File(path)))),
                 fit: BoxFit.contain,
                 frameBuilder: (_, child, frame, _) => frame == null
                     ? AspectRatio(aspectRatio: 4 / 3, child: f.thumb == null ? const SkeletonPicture() : FileTilePicture(file: f, fit: BoxFit.contain))
@@ -412,6 +425,13 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
       default:
         return _other(t, f, path);
     }
+  }
+
+  /// [picture] as this page draws it, noted for [dispose]: decoded this large for this page alone, at each width the
+  /// window had.
+  ImageProvider _whole(ImageProvider picture) {
+    unawaited(picture.obtainKey(ImageConfiguration.empty).then(_wholes.add));
+    return picture;
   }
 
   /// How wide a picture is decoded, in pixels: twice the screen's width, so zooming in stays sharp, and never the

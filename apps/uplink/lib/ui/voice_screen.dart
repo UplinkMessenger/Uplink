@@ -35,6 +35,7 @@ import 'call_mini.dart' show MiniWords, toggleCallMini;
 import '../desktop/mini_window.dart' show CallMini;
 import 'connecting_banner.dart';
 import 'headset_line.dart';
+import 'ion_name.dart' show OnIonClock, thereAndBack;
 import 'motion/motion.dart';
 import '../voice/rtc.dart';
 import 'shell.dart';
@@ -67,7 +68,8 @@ class VoiceScreen extends StatelessWidget implements UsagePage {
   Widget build(BuildContext context) {
     final v = Voice.instance;
     return ListenableBuilder(
-      listenable: v,
+      // The calls, the spaces and who is in them; what is written in a space is its own page's to follow.
+      listenable: v.people,
       builder: (context, _) {
         final s = v.session;
         // In a call this page is the call's: nothing floats over it while it is on the screen (GMFB-64).
@@ -250,7 +252,7 @@ class CallPanel extends StatelessWidget {
     // The levels are listened to by each face alone (GMFB-6): the whole panel, video tiles and all, rebuilt at every
     // reading while anyone spoke.
     return ListenableBuilder(
-      listenable: Listenable.merge([session, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?v.hangoutFor(session.channel), VideoShapes.changes]),
+      listenable: Listenable.merge([session, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?v.hangoutFor(session.channel)?.shape, VideoShapes.changes]),
       builder: (context, _) {
         // A shared screen in the camera's place (GMFB-27), this device's own included.
         // A hangout's: each person's role beside their name, where it is not the one everyone starts with.
@@ -313,7 +315,7 @@ class CallPanel extends StatelessWidget {
                           child: VoiceLevelBuilder(
                             levels: levels,
                             id: p.id,
-                            builder: (context, level) => callFace(context, session.channel, p.id, name: p.me ? (session.name.isEmpty ? 'You' : session.name) : p.name, username: session.members[p.id]?.username, level: level, muted: p.muted, size: Sms.computer ? 52 : 40),
+                            builder: (context, level) => callFace(context, session.channel, p.id, name: p.me ? (session.name.isEmpty ? 'You' : session.name) : p.name, username: session.members[p.id]?.username, level: level, muted: p.muted, size: Sms.computer ? 52 : 40, isolate: true),
                           ),
                         );
                         return p.me ? face : WhisperTarget(whispers: session.whispers, id: p.id, name: p.name, child: face);
@@ -984,7 +986,6 @@ class _NewChannelScreenState extends State<NewChannelScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final friends = Buddies.instance.roomFriends;
     return GhostPage(
       title: 'New space',
       body: SettingsPaneScope(
@@ -999,17 +1000,23 @@ class _NewChannelScreenState extends State<NewChannelScreen> {
               SizedBox(height: t.space(6)),
               SpaceKindCards(value: _kind, onChanged: (k) => setState(() => _kind = k)),
               SizedBox(height: t.space(6)),
-              PaneSection(
-                title: 'Share with',
-                description: Text(friends.isEmpty ? 'Add friends by username (Settings › Me › Friends) to share spaces with them.' : 'They can see who\'s in it and hop in any time.'),
-                children: [
-                  for (final f in friends)
-                    SettingRow(
-                      icon: AppIcon(Lucide.userRound, size: 18),
-                      label: f.shown,
-                      control: GlacierSwitch(checked: _with.contains(f.id), onCheckedChange: (on) => set(() => on ? _with.add(f.id) : _with.remove(f.id)), ariaLabel: f.shown),
-                    ),
-                ],
+              ListenableBuilder(
+                listenable: Buddies.instance,
+                builder: (context, _) {
+                  final friends = Buddies.instance.roomFriends;
+                  return PaneSection(
+                    title: 'Share with',
+                    description: Text(friends.isEmpty ? 'Add friends by username (Settings › Me › Friends) to share spaces with them.' : 'They can see who\'s in it and hop in any time.'),
+                    children: [
+                      for (final f in friends)
+                        SettingRow(
+                          icon: AppIcon(Lucide.userRound, size: 18),
+                          label: f.shown,
+                          control: GlacierSwitch(checked: _with.contains(f.id), onCheckedChange: (on) => set(() => on ? _with.add(f.id) : _with.remove(f.id)), ariaLabel: f.shown),
+                        ),
+                    ],
+                  );
+                },
               ),
               SizedBox(height: t.space(6)),
               PaneSection(children: [
@@ -1062,20 +1069,20 @@ class RingCard extends StatelessWidget {
                       SizedBox(width: t.space(3)),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                          Text(r.invite ? '${r.from} invited you to ${r.channel.name}' : (r.call != null ? r.from : r.channel.name), maxLines: r.invite ? 2 : 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'bold', color: t.color('app-paper'))),
+                          Text(r.invite ? '${r.from} invited you to ${r.channel.name}' : (r.callId != null ? r.from : r.channel.name), maxLines: r.invite ? 2 : 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'bold', color: t.color('app-paper'))),
                           // A waiting invite is not in the spaces until Join (Voice.offers): anyone who knows a number could leave one.
                           // A friend calling this device alone (GMFB-28): a phone's words.
-                          Text(r.call != null ? (r.video ? 'Video call' : 'Voice call') : (r.offer ? 'Join to add it to your spaces' : (r.invite ? 'Now in your spaces' : '${r.from} is calling the group')), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-paper'))),
+                          Text(r.callId != null ? (r.video ? 'Video call' : 'Voice call') : (r.offer ? 'Join to add it to your spaces' : (r.invite ? 'Now in your spaces' : '${r.from} is calling the group')), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-paper'))),
                         ]),
                       ),
-                      IconTap(key: const ValueKey('ring-decline'), icon: Lucide.x, label: r.call != null ? 'Decline' : 'Not now', color: t.color('app-paper'), onPressed: v.dismissRing),
+                      IconTap(key: const ValueKey('ring-decline'), icon: Lucide.x, label: r.callId != null ? 'Decline' : 'Not now', color: t.color('app-paper'), onPressed: v.dismissRing),
                       SizedBox(width: t.space(1)),
                       GlacierPressable(
                         onPressed: () async {
                           try {
                             await (r.offer ? v.acceptOffer(r) : v.join(r.channel, video: r.video));
                             // A friend's call answered: to the call (GMFB-28).
-                            if (r.call != null && context.mounted) {
+                            if (r.callId != null && context.mounted) {
                               final shell = AppShell.maybeOf(context);
                               if (shell != null) {
                                 shell.go('voice');
@@ -1087,12 +1094,12 @@ class RingCard extends StatelessWidget {
                             if (context.mounted) toast(context, 'Couldn\'t join: $e', tone: GlacierToastTone.danger);
                           }
                         },
-                        semanticLabel: r.call != null ? 'Answer' : 'Join',
+                        semanticLabel: r.callId != null ? 'Answer' : 'Join',
                         builder: (context, state) => Container(
                           padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
                           decoration: BoxDecoration(color: t.online.withValues(alpha: state.buttonOpacity()), borderRadius: BorderRadius.circular(t.radius('full'))),
                           key: const ValueKey('ring-answer'),
-                          child: Text(r.call != null ? 'Answer' : 'Join', style: pageText(t, t.fontSize('sm'), weight: 'bold', color: const Color(0xFFFFFFFF))),
+                          child: Text(r.callId != null ? 'Answer' : 'Join', style: pageText(t, t.fontSize('sm'), weight: 'bold', color: const Color(0xFFFFFFFF))),
                         ),
                       ),
                     ]),
@@ -1207,8 +1214,13 @@ class CallBanner extends StatefulWidget {
   State<CallBanner> createState() => _CallBannerState();
 }
 
-class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateMixin {
+class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateMixin, OnIonClock {
+  /// Moved by [tick] while someone is heard; its own ticker only settles it ([_rest]).
   late final AnimationController _beat = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
+
+  /// Where the beat was as it last began, and the frame that was in.
+  double _from = 0;
+  Duration? _began;
   Timer? _tick;
 
   /// How loud each voice in the call is, as the call says it, while there is one; and the moment after the last of
@@ -1259,20 +1271,22 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
     if (_speaking.isEmpty) return;
     _hush?.cancel();
     _hush = Timer(const Duration(milliseconds: 900), _rest);
-    if (!_beat.isAnimating || _beat.status == AnimationStatus.completed || _resting) {
-      _resting = false;
-      _beat.repeat(reverse: true);
-    }
+    if (moving) return;
+    _beat.stop();
+    _from = _beat.value;
+    _began = frame;
+    moving = true;
   }
 
-  bool _resting = false;
+  @override
+  void tick(Duration now) => _beat.value = thereAndBack(_from, now - (_began ??= now), _beat.duration!);
 
   /// Nobody is heard: the beat settles at its middle and stops there.
   void _rest() {
     _hush?.cancel();
     _hush = null;
-    if (_resting) return;
-    _resting = true;
+    if (!moving) return;
+    moving = false;
     if (mounted) _beat.animateTo(0.5, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
   }
 
@@ -1280,7 +1294,6 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
   void initState() {
     super.initState();
     _beat.value = 0.5;
-    _resting = true;
     Voice.instance.shape.addListener(_sync);
     _sync();
   }
@@ -1420,7 +1433,7 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
                           child: VoiceLevelBuilder(
                             levels: v.media?.levels ?? s.media.levels,
                             id: id,
-                            builder: (context, level) => callFace(context, s.channel, id, name: name, username: s.members[id]?.username, level: level, size: 26),
+                            builder: (context, level) => callFace(context, s.channel, id, name: name, username: s.members[id]?.username, level: level, size: 26, isolate: true),
                           ),
                         ),
                       SizedBox(width: t.space(2)),
@@ -1493,8 +1506,9 @@ class _CallBarsPainter extends CustomPainter {
 /// it, as the space's call page and the circle's list of who is in voice draw it; with no room (a call with a friend),
 /// your own picture for you and a friend's as they sent it, by their [username]; their initial where none is had.
 /// Until 2026-12-03 the call's bar, its list of people, a person's sheet and "in voice" drew everyone as an initial.
-Widget callFace(BuildContext context, VoiceChannel channel, String id, {required String name, String? username, double level = 0, double size = 44, bool muted = false}) {
-  Widget face(String? picture) => RippleAvatar(name: name, level: level, muted: muted, size: size, child: pictureOfSpace(context, picture, size));
+/// [isolate] where their voice is followed ([VoiceRipples.isolate]).
+Widget callFace(BuildContext context, VoiceChannel channel, String id, {required String name, String? username, double level = 0, double size = 44, bool muted = false, bool isolate = false}) {
+  Widget face(String? picture) => RippleAvatar(name: name, level: level, muted: muted, size: size, isolate: isolate, child: pictureOfSpace(context, picture, size));
   final room = Voice.instance.hangoutFor(channel);
   if (room != null) return SpacePicture(room: room, id: id == 'me' ? room.me : id, builder: (context, picture) => face(picture));
   if (id == 'me') return ListenableBuilder(listenable: Me.instance, builder: (context, _) => face(Me.instance.pictureSharp));
@@ -1504,7 +1518,7 @@ Widget callFace(BuildContext context, VoiceChannel channel, String id, {required
     final user = discordUserOf(id);
     if (helper is AccountHelper && user != null) {
       return ListenableBuilder(listenable: helper, builder: (context, _) => RippleAvatar(
-        name: name, level: level, muted: muted, size: size,
+        name: name, level: level, muted: muted, size: size, isolate: isolate,
         child: Avatar(people: [Person(address: id, name: name, photo: helper.faceOf(user) ?? route.people[id]?.avatar)], size: size, presence: false),
       ));
     }
@@ -1558,7 +1572,7 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
               child: ColoredBox(
                 color: t.color('app-paper-2'),
                 child: ListenableBuilder(
-                  listenable: Listenable.merge([v, session, CallPin.who]),
+                  listenable: Listenable.merge([v, session, CallPin.who, Buddies.instance]),
                   builder: (context, _) {
                     final me = id == 'me';
                     final m = session.members[id];

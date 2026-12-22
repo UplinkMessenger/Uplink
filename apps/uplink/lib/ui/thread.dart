@@ -32,6 +32,7 @@ import '../friends/friend_files.dart';
 import '../friends/friends.dart';
 import '../friends/groups.dart';
 import '../kit/graphite.dart';
+import '../kit/picture_decode.dart' show fittedPicture;
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
@@ -45,6 +46,9 @@ import '../chat/notes_to_self.dart';
 import '../platform_info.dart';
 import '../plugins/conversation.dart';
 import '../plugins/plugin.dart' show MessageFacts;
+import '../plugins/registry.dart' show AppStore;
+import '../plugins/shown_store.dart' show ShownStore;
+import '../presence.dart' show Presence;
 import '../chat/reaction_usage.dart';
 import '../chat/reactions.dart';
 import '../safety/abuse_report.dart' show ReportedMessage, withContext;
@@ -122,6 +126,7 @@ import 'voice.dart';
 import 'voice_screen.dart';
 import 'wallet/wallet_cards.dart';
 import 'wallet/wallet_panel.dart';
+import 'watched.dart' show DrawnFor;
 import 'window_title.dart';
 
 /// One conversation: its messages oldest at the top, newest by the composer.
@@ -143,6 +148,14 @@ class ThreadScreen extends StatefulWidget implements UsagePage {
   /// What usage events call this page (lib/analytics).
   @override
   String get usagePage => people.length > 1 ? 'conversation/group' : (people.isNotEmpty && UsernameChats.isUsername(people.first.address) ? 'conversation/friend' : 'conversation/text');
+
+  /// How many of the chat map's marks ([ChatRail.marks]) have been made (a test counts them).
+  @visibleForTesting
+  static int debugMarksMade = 0;
+
+  /// How many messages the Dial-Up transcript has made into a line's widgets (a test counts them).
+  @visibleForTesting
+  static int debugLinesMade = 0;
 
   @override
   State<ThreadScreen> createState() => _ThreadScreenState();
@@ -365,6 +378,28 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (mounted) setState(() {});
   }
 
+  /// How many times anything that is not told apart row by row may have changed what a message's row is: this page's own
+  /// state, the theme and the rest of what the page stands in (the app's choices, the window's size), the page itself.
+  /// Every row is drawn again then, as all of them were at each build. What goes by [_quietly] leaves it be, and draws
+  /// the rows that say something else than they did ([_row]).
+  int _around = 0;
+
+  @override
+  void setState(VoidCallback fn) {
+    _around++;
+    super.setState(fn);
+  }
+
+  /// [setState] for what no message's row reads (whether one is going, recorded or answered, how picture messages
+  /// stand), and for the messages and what was folded onto them, which each row is compared by.
+  void _quietly(VoidCallback fn) => super.setState(fn);
+
+  @override
+  void didUpdateWidget(ThreadScreen old) {
+    super.didUpdateWidget(old);
+    _around++;
+  }
+
   /// Where a message scheduled from Send goes (lib/ui/schedule_ui.dart): this group of friends, or these people by
   /// text (to a friend by the app's routes where one is up, as Send does); none in a group that can't be written to.
   ScheduleTarget? get _scheduleTarget {
@@ -424,6 +459,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   @override
   void initState() {
     super.initState();
+    _opened.add(this);
     WidgetsBinding.instance.addObserver(this);
     // Open in front of the person, what comes into it is read as it comes; behind another window or with the phone
     // put away it is not (lib/app_seen.dart), and is read on coming back ([didChangeAppLifecycleState]).
@@ -478,6 +514,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   @override
   void dispose() {
+    _opened.remove(this);
     WidgetsBinding.instance.removeObserver(this);
     Snoozed.instance.showRequests.removeListener(_revealRequested);
     final current = _currentThread;
@@ -503,6 +540,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     // Leaving the conversation: a recording under way is thrown away, and whatever is playing stops.
     if (_recordingLimit != null) Sms.instance.cancelVoice().catchError((_) {});
     Sms.instance.stopVoice().catchError((_) {});
+    _letPhotosGo(_attachments);
+    _pending.forEach(_letPartsGo);
     if (_editing == null && widget.validateDraft == null) Sms.instance.setDraft(widget.thread, _text.text);
     _typingOut.dispose();
     // The spot itself was kept by the arrow (JumpToLatest) as it went; how many messages it took to get there goes with it.
@@ -533,6 +572,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _around++;
     final fold = AppState.of(context).foldReactions;
     if (fold == _foldOn) return;
     _foldOn = fold;
@@ -564,14 +604,17 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// Reads the conversation's name, and with one person here where encryption stands with them: asked again each
   /// time the conversation changes, since a key arriving is a text like any other.
-  Future<void> _loadE2e() async {
+  /// [always]: the conversation is built again whatever the answer, since friends changing changes more here than it
+  /// says (Add friend, who can be called). Not as the messages are read: they build it themselves, and an answer that
+  /// says what the last one did, landing a frame ahead of them, built the whole of it twice.
+  Future<void> _loadE2e({bool always = true}) async {
     // A group has no encryption to read, and may have a name: read as the conversation opens, and again after its
     // settings close.
     _loadName();
     if (_group || _people.isEmpty) return;
     try {
       final s = await Sms.instance.e2e(_people.first.address);
-      if (mounted) setState(() => _e2e = s);
+      if (mounted && (always || !_e2e.same(s))) setState(() => _e2e = s);
       // Both have the app: whether friends can be offered is looked for, where it is not known yet.
       if (!Sms.paired && (s.on || s.offerable)) Friends.instance.look();
     } catch (_) {}
@@ -658,7 +701,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   Future<void> _loadMms() async {
     try {
       final s = await Sms.instance.mmsStatus();
-      if (mounted) setState(() => _mms = s);
+      if (mounted && !(_mms?.same(s) ?? false)) _quietly(() => _mms = s);
     } catch (_) {}
   }
 
@@ -819,7 +862,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Reads the newest [_limit] messages and folds them for drawing; run as the conversation opens and at every
   /// change to it. [markRead] also marks what came as read, once where the unread began has been noted.
   Future<void> _loadOnce({required bool markRead}) async {
-    _loadE2e();
+    _loadE2e(always: false);
     final asked = _limit;
     final list = await Sms.instance.messages(widget.thread, limit: asked);
     if (!mounted) return;
@@ -833,12 +876,12 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     // Tip lines first, onto the messages they name; only in a chat by username, where this app writes them.
     final tipped = _foldOn && _byName ? foldTips(edits.messages) : (messages: edits.messages, tips: const <String, List<TipSaid>>{});
     final folded = _foldOn ? foldReactions(tipped.messages) : Folded(messages: tipped.messages, reactions: const {});
-    setState(() {
+    _quietly(() {
       _settlePending(list);
       _messages = list;
       // As many as were asked for: there may be more behind them.
       _older = list.length >= asked;
-      final shown = _withMoveLines(_withDeviceLines(folded.messages, whole: !_older), whole: !_older);
+      final shown = _keptOf(_withMoveLines(_withDeviceLines(folded.messages, whole: !_older), whole: !_older), _folded.messages);
       _folded = _pending.isEmpty ? Folded(messages: shown, reactions: folded.reactions) : Folded(messages: [..._pending, ...shown], reactions: folded.reactions);
       _corrected = edits.corrected;
       _tips = tipped.tips;
@@ -867,6 +910,15 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
   }
 
+  /// [fresh], with the message held already in place of each that says no more than it did ([Message.same]), so its row
+  /// need not be drawn again; [had] itself where nothing is new.
+  static List<Message> _keptOf(List<Message> fresh, List<Message> had) {
+    if (had.isEmpty) return fresh;
+    final was = {for (final m in had) m.key: m};
+    final kept = [for (final m in fresh) if (was[m.key] case final old? when old.same(m)) old else m];
+    return listEquals(kept, had) ? had : kept;
+  }
+
   /// Whether two addresses are one person's: numbers by their last ten digits, anything without digits as written.
   static bool _same(String a, String b) {
     String d(String s) {
@@ -890,10 +942,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           !m.date.isBefore(p.date.subtract(const Duration(minutes: 1)))).firstOrNull;
       if (sent != null) {
         _confirmedRows[sent.key] = p.key;
+        _placedIn = null;
         fresh.remove(sent);
         _pending.remove(p);
+        _letPartsGo(p);
       } else if (now.difference(p.date) > Duration(minutes: p.attachments.isEmpty ? 2 : 5)) {
         _pending.remove(p);
+        _letPartsGo(p);
       }
     }
   }
@@ -906,19 +961,19 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     for (final (i, uri) in files.indexed) {
       final id = -(now.microsecondsSinceEpoch % 1000000000) * 10 - i;
       final name = _draftName(uri);
-      final mime = FileKind.mimeOf(name);
-      if (FileKind.of(name) == FileKind.video) {
+      final mime = FileKind.mimeOf(name), kind = FileKind.of(name);
+      if (kind == FileKind.video) {
         Sms.instance.holdVideoPreview(id, _draftVideo(uri));
         held.add(Attachment(id: id, type: mime.startsWith('video/') ? mime : 'video/*', name: name));
       } else {
-        Sms.instance.holdPart(id, Sms.instance.photo(uri));
+        Sms.instance.holdDraft(id, uri, notPicture: !uri.startsWith('content:') && kind != FileKind.image && kind != FileKind.other);
         final type = uri.startsWith('content:') || mime.startsWith('image/') || mime == 'application/octet-stream' ? 'image/jpeg' : mime;
         held.add(Attachment(id: id, type: type, name: name));
       }
     }
     _draftVideoPreviews.clear();
     final m = Message(id: -now.microsecondsSinceEpoch, kind: 'pending', address: '', body: body, date: now, outgoing: true, state: 'sending', attachments: held);
-    setState(() {
+    _quietly(() {
       _pending.insert(0, m);
       _folded = Folded(messages: [m, ..._folded.messages], reactions: _folded.reactions);
     });
@@ -928,8 +983,41 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Takes [m] back out of the messages drawn as sending (it failed, or was only ever held here).
   void _dropPending(Message m) {
     if (!_pending.remove(m)) return;
-    setState(() => _folded = Folded(messages: _folded.messages.where((x) => x.key != m.key).toList(), reactions: _folded.reactions));
+    _quietly(() => _folded = Folded(messages: _folded.messages.where((x) => x.key != m.key).toList(), reactions: _folded.reactions));
+    _letPartsGo(m);
   }
+
+  /// Does [go] once what the frame under way takes down is gone; now, where the conversation is closed already.
+  void _onceDown(VoidCallback go) => mounted ? WidgetsBinding.instance.addPostFrameCallback((_) => go()) : go();
+
+  /// The conversations open now: a picture sent from one may be over the next one's composer already.
+  static final _opened = <_ThreadScreenState>{};
+
+  /// Lets go of what [paths] were shown from over the composer, those that are over none now. Each picture attached was
+  /// held whole until the app quit, by [Sms.photo] and by its place in the picture cache.
+  void _letPhotosGo(List<String> paths) => _onceDown(() {
+        for (final path in paths) {
+          if (!_opened.any((s) => s._attachments.contains(path))) _forgetDrawn(Sms.instance.dropPhoto(path), const {(_tileDecode, null)});
+        }
+      });
+
+  /// Lets go of what [m] was drawn from while it was being sent, its row gone: the phone's own copy of it is asked for
+  /// by numbers of its own.
+  void _letPartsGo(Message m) => _onceDown(() {
+        for (final a in m.attachments) {
+          _forgetDrawn(Sms.instance.dropPart(a.id), _Picture._drawnAt.remove(a.id) ?? const {});
+        }
+      });
+
+  /// Takes what was decoded of [read] at [sizes] ([fittedPicture]'s) out of the picture cache, where each has the whole
+  /// file for its name. One still on the screen stays that widget's.
+  static void _forgetDrawn(Future<Uint8List?>? read, Set<(int, int?)> sizes) => read?.then((bytes) async {
+        if (bytes == null) return;
+        for (final (across, tall) in sizes) {
+          final source = await fittedPicture(MemoryImage(bytes), across, tall).obtainKey(ImageConfiguration.empty);
+          PaintingBinding.instance.imageCache.evict(source, includeLive: false);
+        }
+      }, onError: (_) {});
 
   /// Send separately so a secret never becomes a draft or joins a queued attachment.
   Future<void> _shareVault() async {
@@ -981,7 +1069,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     bool sameDestination() => thread == widget.thread && _gmGroup == googleGroup && sameFriend() &&
         listEquals(to, [for (final p in _people) p.address]);
     if (widget.validateDraft case final check?) {
-      setState(() => _sending = true);
+      _quietly(() => _sending = true);
       final bool valid;
       try {
         valid = await check();
@@ -989,7 +1077,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         if (mounted) toast(context, 'Couldn\'t check this update. Try again.', tone: GlacierToastTone.danger);
         return;
       } finally {
-        if (mounted) setState(() => _sending = false);
+        if (mounted) _quietly(() => _sending = false);
       }
       if (!mounted || typed != _text.text.trim() || !listEquals(files, _attachments)) return;
       if (!sameDestination()) {
@@ -1005,11 +1093,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     // An answer (GMFB-93) goes with the start of the message it answers quoted over it; words are needed to answer.
     final replying = _replying;
     final body = replying != null && typed.isNotEmpty ? dmReplyBody(sentWith(replying.body).text, typed) : typed;
-    if (googleGroup == null && replying != null) setState(() => _replying = null);
+    if (googleGroup == null && replying != null) _quietly(() => _replying = null);
     final usage = {'chat': 'thread', 'kind': widget.usagePage.split('/').last, 'files': files.length, 'reply': replying != null, 'acceptance': 'transport'};
     // Keep the draft and quote intact until the selected conversation accepts the reply.
     final pending = googleGroup != null || (body.isEmpty && files.isEmpty) ? null : _showPending(body, files: files);
-    setState(() => _sending = true);
+    _quietly(() => _sending = true);
     HapticFeedback.lightImpact();
     void clearDraft() {
       _text.clear();
@@ -1086,7 +1174,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     } finally {
       // Only failed sends restored to this draft need the private copies again.
       unawaited(_fileCopies.discard(files.where((path) => !_attachments.contains(path))));
-      if (mounted) setState(() => _sending = false);
+      if (mounted) _quietly(() => _sending = false);
+      // Only now: a send that fails has put them back over the composer.
+      _letPhotosGo(files);
       _load();
     }
   }
@@ -1097,7 +1187,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (to.isEmpty || _sending || _gmGroup != null) return;
     final asset = await pickSticker(context, encrypted: _e2e.on);
     if (asset == null || !mounted) return;
-    setState(() => _sending = true);
+    _quietly(() => _sending = true);
     HapticFeedback.lightImpact();
     try {
       final data = await rootBundle.load(asset);
@@ -1108,7 +1198,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send the sticker: $e', tone: GlacierToastTone.danger);
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted) _quietly(() => _sending = false);
       _load();
     }
   }
@@ -1131,10 +1221,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       // The phone throws the recording away if the app leaves the screen: the microphone is never left open.
       _voiceStopped ??= Sms.instance.voiceStopped.stream.listen((_) {
         if (!mounted || _recordingLimit == null) return;
-        setState(() => _recordingLimit = null);
+        _quietly(() => _recordingLimit = null);
         toast(context, 'The recording was thrown away when you left Uplink.');
       });
-      setState(() => _recordingLimit = limit);
+      _quietly(() => _recordingLimit = limit);
     } catch (e) {
       if (mounted) toast(context, voiceProblem(e), tone: GlacierToastTone.danger);
     } finally {
@@ -1144,14 +1234,14 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   void _discardVoice() {
     Sms.instance.cancelVoice().catchError((_) {});
-    setState(() => _recordingLimit = null);
+    _quietly(() => _recordingLimit = null);
   }
 
   /// Ends the recording and sends it: a picture message with the sound in it, which any phone can play.
   Future<void> _sendVoice() async {
     final to = _people.map((p) => p.address).toList();
     if (to.isEmpty || _sending || _gmGroup != null) return _discardVoice();
-    setState(() {
+    _quietly(() {
       _recordingLimit = null;
       _sending = true;
     });
@@ -1164,7 +1254,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send the voice message: ${voiceProblem(e)}', tone: GlacierToastTone.danger);
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted) _quietly(() => _sending = false);
       _load();
     }
   }
@@ -1179,12 +1269,16 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   });
 
   void _removeAttachment(String path) => setState(() {
+    _letPhotosGo([path]);
     _attachments.remove(path);
     if (!_attachments.contains(path)) {
       _draftVideoPreviews.remove(path);
       unawaited(_fileCopies.discard([path]));
     }
   });
+
+  /// How wide a tile's picture is decoded.
+  static const _tileDecode = 216;
 
   Widget _draftPreview(String path, Tokens t) {
     final name = _draftName(path);
@@ -1200,7 +1294,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       ),
     );
     Widget image(Uint8List bytes) => Image.memory(
-      bytes, width: 72, height: 72, fit: BoxFit.cover, cacheWidth: 216,
+      bytes, width: 72, height: 72, fit: BoxFit.cover, cacheWidth: _tileDecode,
       frameBuilder: SkeletonPicture.sized(72, 72), errorBuilder: (_, _, _) => fallback(),
     );
 
@@ -1308,11 +1402,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Makes the next message an answer to [m] (GMFB-93), in place of any edit under way, and puts the cursor in the box.
   void _startReply(Message m) {
     if (_editing != null) _cancelEdit();
-    setState(() => _replying = m);
+    _quietly(() => _replying = m);
     _focus.requestFocus();
   }
 
-  void _stopReplying() => setState(() => _replying = null);
+  void _stopReplying() => _quietly(() => _replying = null);
 
   /// Who wrote [m], as the box's "Replying to" names them.
   String _writerOf(Message m) => m.outgoing ? 'yourself' : (_senders[m.address]?.label ?? (_people.length == 1 ? _people.first.label : (m.address.isEmpty ? 'them' : m.address)));
@@ -1413,9 +1507,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   }
 
   /// The facts the plugins are asked [m]'s words by (a translation): its words as its bubble shows them, and none while
-  /// it is invisible ink not yet tapped open, whose words a card over it would give away.
-  MessageFacts? _wordsFacts(Message m) {
-    final sent = sentWith(m.body);
+  /// it is invisible ink not yet tapped open, whose words a card over it would give away. [sent]: [sentWith] of them.
+  MessageFacts? _wordsFacts(Message m, SentWith sent) {
     if (sent.bubble == BubbleEffect.invisibleInk && !_revealed.contains(m.key)) return null;
     return _plugins.words(m, sent.text);
   }
@@ -1559,10 +1652,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// lib/ui/message_hover_bar.dart): three quick reactions, Reply, and … for the menu a right click opens.
   Widget _hover(Message m, Widget child) {
     final canReact = _canInteract(m);
+    final app = canReact ? AppState.of(context) : null;
     return MessageHoverBar(
       enabled: m.kind != 'pending',
       onMore: () => _messageMenu(m),
-      quick: canReact ? ReactionUsage.quick(AppState.of(context), reactionChoices) : const [],
+      quickNow: app == null ? null : () => ReactionUsage.quick(app, reactionChoices),
       onReact: canReact ? (emoji) => _react(m, emoji) : null,
       onMoreReactions: canReact ? () => _moreReactions(m) : null,
       onReply: canReact && _people.isNotEmpty ? () => _startReply(m) : null,
@@ -1664,9 +1758,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     return Buddies.instance.shownFriends.where((b) => b.state == 'yes' && b.username.toLowerCase() == name).firstOrNull;
   }
 
-  /// What the composer's + offers in a chat with a friend by username: pictures, files where this device can choose
-  /// any, and souls. Where there are none the composer has no + rather than an empty sheet.
-  List<Choice> _friendChoices() {
+  /// What the composer's + offers in a chat with a friend by username ([friend], [_soulsFriend] as the caller read it):
+  /// pictures, files where this device can choose any, and souls. Where there are none the composer has no + rather than
+  /// an empty sheet.
+  List<Choice> _friendChoices(Buddy? friend) {
     final room = _attachments.length < FileCard.mostFiles;
     return [
       // An iPhone or iPad of its own picks from Photos itself (StandaloneCalls `pickImages`); they go as files do.
@@ -1676,21 +1771,22 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       // (lib/stardust/stardust_here.dart). Not to yourself, in Notes to self.
       if (!StoreBuild.on && StardustHere.spends && !_notes) Choice('Send stardust', Lucide.sparkles, _sendSouls, mark: const StardustIcon(), hint: 'A little stardust to say thanks'),
       // With the Wallet plugin added: coins from the person's own wallet, and their address for a friend to send to.
-      if (_walletFriend case final friend? when !_notes) ...walletChoices(context, friend),
-      if (_soulsFriend case final buddy? when !_notes && transferPlugin(AppState.of(context)) != null)
+      if (_walletFriendOf(friend) case final wallet? when !_notes) ...walletChoices(context, wallet),
+      if (friend case final buddy? when !_notes && transferPlugin(AppState.of(context)) != null)
         Choice('Drop', Lucide.send, () => openTransfer(context, friend: buddy), hint: 'Send text, photos or files'),
-      if (_soulsFriend case final buddy? when !_notes && vaultPlugin(AppState.of(context)) != null)
+      if (friend case final buddy? when !_notes && vaultPlugin(AppState.of(context)) != null)
         Choice('Share secret', Lucide.lockKeyhole, () => openVault(context, friend: buddy), hint: 'A locked card from Uplink Vault'),
     ];
   }
 
-  /// The composer's + in a chat with a friend by username ([_friendChoices]).
-  Future<void> _plusForFriend() => showChoices(context, stagger: true, choices: _friendChoices());
+  /// The composer's + in a chat with a friend by username ([_friendChoices]): for the friend as they are when it is
+  /// pressed.
+  Future<void> _plusForFriend() => showChoices(context, stagger: true, choices: _friendChoices(_soulsFriend));
 
   /// The friend the Wallet plugin's pages and cards are for here (lib/ui/wallet/wallet_cards.dart): the one souls can
   /// be sent to ([_soulsFriend]), with the way words are sent into this conversation.
-  WalletFriend? get _walletFriend {
-    final b = _soulsFriend;
+  WalletFriend? get _walletFriend => _walletFriendOf(_soulsFriend);
+  WalletFriend? _walletFriendOf(Buddy? b) {
     if (b == null) return null;
     final address = _people.first.address;
     return (
@@ -1770,10 +1866,22 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
   }
 
+  /// The cards of files read last, by their messages' keys: what each was read from, and null where that is no card
+  /// after all. Read again at every build, a card had its small pictures as new ones, so a video's went grey and the
+  /// sheets behind an album were bare until each was decoded again. The page's own, gone when it is closed: a card has
+  /// its files' keys.
+  final _fileCards = <String, ({String body, String by, int at, FileCard? card})>{};
+  static const _fileCardsKept = 100;
+
   /// [m] as a card of files a friend sent, or you sent them ([FileCard]); null for every other message.
   FileCard? _fileCardOf(Message m) {
     if (!_byName || m.notice != null || m.attachments.isNotEmpty || !m.body.trimLeft().startsWith('📎 ')) return null;
-    return FileCard.of(m.body, by: m.outgoing ? 'me' : m.address, at: m.date.millisecondsSinceEpoch);
+    final body = m.body, by = m.outgoing ? 'me' : m.address, at = m.date.millisecondsSinceEpoch;
+    var read = _fileCards.remove(m.key);
+    if (read == null || read.at != at || read.by != by || read.body != body) read = (body: body, by: by, at: at, card: FileCard.of(body, by: by, at: at));
+    _fileCards[m.key] = read;
+    if (_fileCards.length > _fileCardsKept) _fileCards.remove(_fileCards.keys.first);
+    return read.card;
   }
 
   /// A card's files as a space's chat draws a message's (lib/ui/space_chat_files.dart): pictures as pictures, a chip
@@ -2087,13 +2195,15 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                         count: _folded.messages.length,
                         newestFirst: _folded.messages.where((m) => !_isLine(m)),
                       );
-                // Written over, the replies go back behind the box and the chat comes down after them; it used to jump.
+                // Written over, the replies go back behind the box and the chat comes down after them; it used to jump. The
+                // same column with and without them: a composer moved in and out of one as they came and went was thrown
+                // away and made again, and with it a recording's clock and the offer over a link just pasted.
                 return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Unfold(
                     key: const ValueKey('thread-above'),
                     child: above.isEmpty ? null : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: above),
                   ),
-                  KeyedSubtree(key: const ValueKey('thread-composer'), child: _composer(t)),
+                  KeyedSubtree(key: const ValueKey('composer'), child: _composer(t)),
                 ]);
               },
             ),
@@ -2118,6 +2228,52 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     );
   }
 
+  /// Each message's place by its row's key ([_rowKey]), so a row keeps what it holds (a bubble leaving, words shown)
+  /// when a newer message moves it down the list. Kept for as long as the messages are the same list, any change to
+  /// them making a new one ([_folded]), and until a message on its way is confirmed ([_settlePending]).
+  Map<String, int> _placesOf(List<Message> msgs) {
+    if (!identical(msgs, _placedIn)) {
+      _placedIn = msgs;
+      _places = {for (var i = 0; i < msgs.length; i++) _rowKey(msgs[i]): i};
+    }
+    return _places;
+  }
+
+  List<Message>? _placedIn;
+  Map<String, int> _places = const {};
+
+  /// The chat map's marks of [msgs], the same list again while they would say the same, so the map has nothing to
+  /// compare: the messages are the ones they were made from, under the same names (whoever writes in a group for the
+  /// first time is known by name a moment after their message is read, with no build of its own), and nobody who
+  /// writes has been blocked or unblocked, which this screen is not told of and asks once for each at every build.
+  /// Someone with no address is called [nameless].
+  List<RailMark> _marksOf(List<Message> msgs, {String nameless = ''}) {
+    final one = _people.length == 1 ? _people.first.label : null;
+    List<RailMark> make(Map<String, bool> blocked) => [
+          for (final m in msgs)
+            ChatMapData.text(
+              m,
+              _senders[m.address]?.label ?? one ?? (m.address.isEmpty ? nameless : m.address),
+              blocked: m.outgoing ? null : (blocked[m.address] ??= Buddies.instance.isBlockedAddress(m.address)),
+            ),
+        ];
+    final from = (msgs, _senders.length, one, nameless);
+    if (from != _markedFrom || _markedBlocked.entries.any((e) => Buddies.instance.isBlockedAddress(e.key) != e.value)) {
+      ThreadScreen.debugMarksMade += msgs.length;
+      _markedFrom = from;
+      _marks = make(_markedBlocked = {});
+    }
+    assert(listEquals([for (final m in _marks) _markSays(m)], [for (final m in make({..._markedBlocked})) _markSays(m)]), 'the chat map\'s marks are out of date');
+    return _marks;
+  }
+
+  (List<Message>, int, String?, String)? _markedFrom;
+  Map<String, bool> _markedBlocked = const {};
+  List<RailMark> _marks = const [];
+
+  /// All that [m] says, for [_marksOf] to check what it kept against.
+  static Object _markSays(RailMark m) => (m.id, m.at, m.who, m.mine, m.name, m.text, m.attachment, m.quiet, m.summarize);
+
   Widget _list(Tokens t, ChatBackground background) {
     final msgs = _folded.messages;
     final busy = background.busy;
@@ -2137,9 +2293,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (_older)
         SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: _group || _flatChat, row: _bone),
     ];
-    // Each message's place by its key, so a row keeps what it holds (a bubble leaving, words shown) when a newer
-    // message moves it down the list.
-    final places = <String, int>{for (var i = 0; i < msgs.length; i++) _rowKey(msgs[i]): i};
+    final places = _placesOf(msgs);
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
         // Drawn bottom up, so what lies after is the older end.
@@ -2161,10 +2315,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           controller: _scroll,
           chat: _spot,
           follow: (id) => followTextChoice(context, widget.thread, msgs.where((m) => m.key == id).firstOrNull),
-          marks: [
-            for (final m in msgs)
-              ChatMapData.text(m, _senders[m.address]?.label ?? (_people.length == 1 ? _people.first.label : m.address)),
-          ],
+          marks: _marksOf(msgs),
           face: (who, name, mine, size) => Avatar(people: [mine ? const Person(address: '', name: 'You') : (_senders[who] ?? _people.where((p) => p.address == who).firstOrNull ?? (_people.length == 1 ? _people.first : Person(address: who)))], size: size, presence: false),
           // The list that can go straight to a row (lib/ui/chat_rows.dart): the map sends it to a message in one frame,
           // and it keeps someone reading far back where they are when a message comes.
@@ -2293,27 +2444,61 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           ),
         ));
       }
-      items.add(Poof(
+      final sent = sentWith(m.body);
+      final facts = _wordsFacts(m, sent);
+      final sender = _group && !m.outgoing && firstOfRun ? (_senders[m.address]?.label ?? m.address) : null;
+      final senderPerson = flat && !m.outgoing
+          ? (_senders[m.address] ?? (_people.length == 1 ? _people.first : Person(address: m.address)))
+          : (_group && !m.outgoing ? _senders[m.address] : null);
+      final status = _statusText(m, lastOutgoingKey, !flat && lastOfRun);
+      final reactions = _folded.reactions[m.key] ?? const <Reaction>[];
+      final edited = m.edited ? (_corrected.contains(m.key) ? 'Edited · correction sent' : 'Edited') : null;
+      final lit = _shown == m.key, highlighted = _editing?.key == m.key || (lit && Pace.still(context));
+      final concealed = !_revealed.contains(m.key);
+      final gone = _poofing.contains(m.key);
+      final play = _freshKey == m.key && AppState.of(context).effects;
+      // Drawn again only where something of its own changed, or anything round the messages ([_around]). All that the
+      // bubble, and what stands under it, reads that this page holds is here, by value; what they read through their own
+      // context they are drawn again for as ever. What the plugins put under it, and the lines over it, are drawn at each
+      // build: much of what they go by nobody tells.
+      items.add(DrawnFor(
+        key: ValueKey('held-${_rowKey(m)}'),
+        of: [
+          // A picture or a file whose bytes were not there is asked for again as its row is built (Sms.part).
+          if (m.attachments.isNotEmpty) Object(),
+          _around, t, m, flat, firstOfRun, lastOfRun, _group, !background.isNone, busy, sender, senderPerson, status, edited, highlighted, lit, concealed, gone,
+          // An effect plays as its bubble is first drawn.
+          if (sent.bubble != null) play,
+          // What nobody tells this page of, asked at each build as the bubble would: what can be done from here, what the
+          // plugins show the words as, the colour of your own bubbles (the wallpaper's), the day turning in the time over
+          // a run, and the faces.
+          _people.isNotEmpty, _canEdit(m) && Sms.can('editMessage'), m.state == 'pending_download' && Sms.can('retryDownload'), failed && _canRetry(m),
+          if (facts != null) ShownStore.instance.of(facts, AppStore(AppState.of(context))),
+          if (!flat && m.outgoing) myBubble(t, AppState.of(context), widget.thread),
+          if (flat && firstOfRun) ...[messageWhen(m.date), if (m.outgoing) Me.instance.pictureSharp],
+          if (!m.outgoing && (flat ? firstOfRun : _group && lastOfRun)) _faceNow(senderPerson),
+          for (final r in reactions) ...[r.emoji, r.by, _reactorName(r.by)],
+        ],
+        builder: (_) => Poof(
         key: ValueKey('poof-${_rowKey(m)}'),
-        gone: _poofing.contains(m.key),
+        gone: gone,
         side: m.outgoing && !flat ? AxisDirection.right : AxisDirection.left,
         onDone: () => _gone(m),
         // What the plugins show its words as (a translation, lib/plugins/translate.dart): drawn inline.
         child: _hover(m, ShownWords(
-        facts: _wordsFacts(m),
+        facts: facts,
         builder: (_, shown) => _Bubble(
         message: m,
+        sent: sent,
         shown: shown,
         flat: flat,
-        sender: _group && !m.outgoing && firstOfRun ? (_senders[m.address]?.label ?? m.address) : null,
-        senderPerson: flat && !m.outgoing
-            ? (_senders[m.address] ?? (_people.length == 1 ? _people.first : Person(address: m.address)))
-            : (_group && !m.outgoing ? _senders[m.address] : null),
+        sender: sender,
+        senderPerson: senderPerson,
         showFace: _group && !m.outgoing && lastOfRun,
         group: _group,
         top: firstOfRun,
         bottom: lastOfRun,
-        status: _statusText(m, lastOutgoingKey, !flat && lastOfRun),
+        status: status,
         onLongPress: (at) => _messageMenu(m, at),
         // A picture that could not be brought down: asked for again from here (the phone's to do, not a computer's).
         onRetryDownload: m.state == 'pending_download' && Sms.can('retryDownload')
@@ -2327,25 +2512,37 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               }
             : null,
         onTapFailed: failed && _canRetry(m) ? () => _retry(m) : null,
-        reactions: _folded.reactions[m.key] ?? const [],
+        reactions: reactions,
         reactorName: _reactorName,
         onReact: flat && _canInteract(m) ? (emoji) => _react(m, emoji) : null,
         onAddReaction: flat && _canInteract(m) ? () => _moreReactions(m) : null,
         onReactionsTap: () => _showReactions(_folded.reactions[m.key] ?? const []),
-        edited: m.edited ? (_corrected.contains(m.key) ? 'Edited · correction sent' : 'Edited') : null,
+        edited: edited,
         onEditedTap: m.edited ? () => _showOriginal(m) : null,
-        highlighted: _editing?.key == m.key || (_shown == m.key && Pace.still(context)),
-        lit: _shown == m.key,
-        playEntrance: _freshKey == m.key && AppState.of(context).effects,
-        concealed: !_revealed.contains(m.key),
+        highlighted: highlighted,
+        lit: lit,
+        playEntrance: play,
+        concealed: concealed,
         onReveal: () => setState(() => _revealed.add(m.key)),
         onBackground: !background.isNone,
         busy: busy,
         thread: widget.thread,
-      )))));
+      ))))));
       if (_group && m.key == _firstNewKey) items.add(Padding(key: const ValueKey('new-messages'), padding: EdgeInsets.symmetric(horizontal: t.space(3)), child: const NewMessagesDivider()));
       if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
     return items;
+  }
+
+  /// What [p]'s face is now that this page is not told of: a friend's picture, whose profile a press on it opens, and
+  /// the dot of how they are. The face hears of that itself, but not that a network was signed out of, or that a friend
+  /// is on another relay now ([Presence.of]).
+  static Object? _faceNow(Person? p) {
+    if (p == null) return null;
+    final photo = p.photo ?? '', who = subjectOfAddress(p.address), here = Presence.of(p.address);
+    return (
+      photo.startsWith(UsernameChats.photoPrefix) ? Buddies.instance.byId(photo.substring(UsernameChats.photoPrefix.length))?.picture : null,
+      who?.network, who?.id, who?.username, who?.name, here?.network, here?.online, here?.busy, here?.away,
+    );
   }
 
   /// [_list] as Dial-Up writes it: one transcript in a white well, each message a line, "Name: words", no faces and no
@@ -2363,12 +2560,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   Widget _linesIn(Tokens t, String title) {
     final c = DialupColors.of(t);
     final msgs = _folded.messages;
-    final items = <Widget>[];
     // A day heading belongs to its message, so the map always addresses
     // exactly one row per message across the transcript.
-    void finishDay(Message m, Message? older) {
-      if (older != null && _sameDay(older.date, m.date)) return;
-      items.last = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [HostLine.day(m.date), items.last]);
+    Widget dayOver(Message m, Message? older, Widget row) {
+      if (older != null && _sameDay(older.date, m.date)) return row;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [HostLine.day(m.date), row]);
     }
     final mediaWidth = math.min(MediaQuery.sizeOf(context).width * 0.7, 320.0);
     String? lastOutgoingKey;
@@ -2376,53 +2572,42 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (m.outgoing && !_isLine(m)) { lastOutgoingKey = m.key; break; }
     }
     String nameOf(Message m) => m.outgoing ? 'You' : (_senders[m.address]?.label ?? (_people.length == 1 ? _people.first.label : (m.address.isEmpty ? 'They' : m.address)));
-    for (var i = 0; i < msgs.length; i++) {
+    // One message as its row, made as it comes near the screen, as [_list]'s are: every message held was made its
+    // line's widgets at every build (120 at first, 300 more a page).
+    Widget lineAt(int i) {
+      ThreadScreen.debugLinesMade++;
       final m = msgs[i];
       final newer = i > 0 ? msgs[i - 1] : null;
       final older = i < msgs.length - 1 ? msgs[i + 1] : null;
       if (!_notes && m.body.startsWith('🔐 Shared login')) {
         final card = vaultMessage(context, m.body, _soulsFriend, m.outgoing);
-        if (card != null) {
-          items.add(card);
-          finishDay(m, older);
-          continue;
-        }
+        if (card != null) return dayOver(m, older, card);
       }
       // Pictures and files to or from a friend (lib/friends/file_card.dart), under the name of whoever sent them.
       final filed = _fileCardOf(m);
       if (filed != null) {
-        items.add(Padding(
+        return dayOver(m, older, Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(8, 4, 8, 4),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Text('${nameOf(m)}:', style: pageText(t, t.fontSize('sm'), weight: 'bold', color: m.outgoing ? c.nameMine : c.nameTheirs)),
             _fileCard(t, filed, m, maxWidth: PhotoStack.maxAcross(context), ground: c.chrome, ink: c.onChrome),
           ]),
         ));
-        finishDay(m, older);
-        continue;
       }
       // Souls sent, as the room's speaker says it (lib/ui/souls_send.dart; GMFB-39).
       final souls = _soulsCardOf(m);
       if (souls != null) {
-        items.add(_soulsCard(souls, msgs, i, line: (words) => HostLine(words, onLongPress: () => _messageMenu(m))));
-        finishDay(m, older);
-        continue;
+        return dayOver(m, older, _soulsCard(souls, msgs, i, line: (words) => HostLine(words, onLongPress: () => _messageMenu(m))));
       }
       // The Wallet plugin's cards, as the room's speaker says them (lib/ui/wallet/wallet_cards.dart).
       final coins = _walletCard(m, msgs, i, line: (words) => HostLine(words, onLongPress: () => _messageMenu(m)));
-      if (coins != null) {
-        items.add(coins);
-        finishDay(m, older);
-        continue;
-      }
+      if (coins != null) return dayOver(m, older, coins);
       if (_isLine(m)) {
         final who = nameOf(m);
-        items.add(HostLine(
+        return dayOver(m, older, HostLine(
           m.notice == 'group' || m.notice == 'call' ? m.body : (m.notice == 'key' ? (m.outgoing ? 'You sent your encryption key.' : '$who sent an encryption key.') : '$who changed the chat background.'),
           onLongPress: () => _messageMenu(m),
         ));
-        finishDay(m, older);
-        continue;
       }
       final failed = m.state == 'failed';
       // A time only where a run from one person ends, as under bubbles; most of the era's rooms showed none at all.
@@ -2464,13 +2649,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           ),
       ];
       final reactions = _folded.reactions[m.key] ?? const <Reaction>[];
-      items.add(Poof(
+      return dayOver(m, older, Poof(
         key: ValueKey('poof-${_rowKey(m)}'),
         gone: _poofing.contains(m.key),
         side: m.outgoing ? AxisDirection.right : AxisDirection.left,
         onDone: () => _gone(m),
         child: ShownWords(
-          facts: _wordsFacts(m),
+          facts: _wordsFacts(m, sent),
           builder: (_, shown) => MessageLine(
           name: nameOf(m),
           // Yours in your colour, the other person's in theirs; in a group each keeps one of six, picked by their address.
@@ -2495,15 +2680,16 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           onLongPress: (at) => _messageMenu(m, at),
         )),
       ));
-      finishDay(m, older);
     }
-    if (_older) {
-      items.add(SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: _group || _flatChat, row: _bone));
-    } else {
-      // The top of the conversation, where the era's room said who you had walked in on.
-      if (_e2e.on) items.add(const HostLine('Messages here are sealed end to end.'));
-      items.add(HostLine('*** You are in "$title". ***'));
-    }
+    final tail = <Widget>[
+      if (_older)
+        SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: _group || _flatChat, row: _bone)
+      else ...[
+        // The top of the conversation, where the era's room said who you had walked in on.
+        if (_e2e.on) const HostLine('Messages here are sealed end to end.'),
+        HostLine('*** You are in "$title". ***'),
+      ],
+    ];
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
         if (_older && !_readingOlder && n.metrics.axis == Axis.vertical && n.metrics.extentAfter < 900) _readOlder();
@@ -2518,11 +2704,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         child: ChatRail.timeline(
           controller: _scroll, chat: _spot,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          marks: [for (final m in msgs) ChatMapData.text(m, nameOf(m))],
-          itemCount: items.length,
-          itemBuilder: (_, i) => i < msgs.length && msgs[i].key == _shown
-              ? KeyedSubtree(key: _shownRow, child: items[i])
-              : items[i],
+          marks: _marksOf(msgs, nameless: 'They'),
+          itemCount: msgs.length + tail.length,
+          itemBuilder: (_, i) => i >= msgs.length
+              ? tail[i - msgs.length]
+              : msgs[i].key == _shown
+                  ? KeyedSubtree(key: _shownRow, child: lineAt(i))
+                  : lineAt(i),
         ),
       ),
     );
@@ -2752,7 +2940,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             final group = _gmGroup;
             final canAttach = group == null || (!Sms.remote && group.isNotEmpty && !group.startsWith('gm:'));
             final picker = canAttach && Sms.can('sendPictures') && !_isGhost && !_byName && !editing && _attachments.length < 5;
-            final more = !editing && (_soulsFriend != null || (_notes && Sms.ownNetwork)) && _friendChoices().isNotEmpty;
+            // Read once for all the buttons, which are made again at every letter: a pass over the friends each time.
+            final friend = _soulsFriend;
+            final more = !editing && (friend != null || (_notes && Sms.ownNetwork)) && _friendChoices(friend).isNotEmpty;
             final attach = picker ? _attach : more ? _plusForFriend : null;
             Future<void> emoji() async {
               await showEmojiPicker(context, onPick: (e) => insertEmoji(_text, e));
@@ -2843,11 +3033,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               onSendMenu: editing || _replying != null || _attachments.isNotEmpty || _scheduleTarget == null || _text.text.trim().isEmpty ? null : _sendMenu,
               // The Wallet plugin's wallet, in a chat with a friend: its panel of balances, Send and Request.
               onVault: !editing && !_notes && !_sending && _scheduleTarget != null &&
-                  (_isGhost || !_byName || _soulsFriend != null) && vaultPlugin(AppState.of(context)) != null ? _shareVault : null,
+                  (_isGhost || !_byName || friend != null) && vaultPlugin(AppState.of(context)) != null ? _shareVault : null,
               extra: [
-                if (_soulsFriend case final buddy? when !editing && !_notes && transferPlugin(AppState.of(context), location: true) != null)
+                if (friend case final buddy? when !editing && !_notes && transferPlugin(AppState.of(context), location: true) != null)
                   IconTap(key: const ValueKey('composer-share-location'), icon: Lucide.mapPin, label: 'Share Location', size: 19, box: composerButtonSize(t), color: t.color('app-ink-2'), onPressed: () => openTransfer(context, friend: buddy, pin: true)),
-                if (!editing && _walletFriend != null && walletOn(context))
+                if (!editing && friend != null && walletOn(context))
                   IconTap(key: const ValueKey('composer-wallet'), icon: LucideMore.wallet, label: 'Wallet', size: 19, box: composerButtonSize(t), color: t.color('app-ink-2'), onPressed: _openWallet),
               ],
             );
@@ -3008,9 +3198,13 @@ class _Bubble extends StatelessWidget {
     this.busy = false,
     this.thread,
     this.shown,
+    this.sent,
   });
 
   final Message message;
+
+  /// [sentWith] of its words, where whoever draws it has asked already.
+  final SentWith? sent;
   final bool flat;
 
   /// What a plugin shows its words as (lib/ui/translated_card.dart): the bubble says [ShownView.bubble].
@@ -3066,7 +3260,7 @@ class _Bubble extends StatelessWidget {
     final t = context.tokens;
     final m = message;
     // The words without an iPhone's "(sent with Slam)" at their end, which is played and not shown.
-    final sent = sentWith(m.body);
+    final sent = this.sent ?? sentWith(m.body);
     // Sealed, and the key that opens it is not on this phone (a reinstall, a new key since): said in its place.
     final unopened = m.notice == 'undecryptable';
     // An answer (GMFB-93): the start of the message it answers quoted over it, the answer in the bubble.
@@ -3491,6 +3685,18 @@ class _Picture extends StatelessWidget {
     }
   }
 
+  /// How large each picture of a message being sent was decoded ([fittedPicture]), by its number, to be let go with it.
+  static final _drawnAt = <int, Set<(int, int?)>>{};
+
+  /// The whole file, of which [drawn] is the start alone where its name says it is no picture ([Sms.partToDraw]); null
+  /// where it can't be read.
+  Future<Uint8List?> _whole(Uint8List drawn) async => Sms.instance.drewStart(id) ? Sms.instance.part(id) : drawn;
+
+  Future<void> _open(BuildContext context, Uint8List drawn) async {
+    final bytes = await _whole(drawn);
+    if (bytes != null && context.mounted) await showPictureOverlay(context, bytes: bytes, title: title, name: name);
+  }
+
   /// The room a picture takes before it is drawn: its own, where it was drawn before; else a square.
   Size get _room {
     if (fixed != null) return fixed!;
@@ -3511,17 +3717,23 @@ class _Picture extends StatelessWidget {
     Widget gone() => Container(key: const ValueKey('picture-gone'), width: _room.width, height: _room.height, decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: radius));
     return FutureBuilder<Uint8List?>(
       key: ValueKey(id),
-      future: Sms.instance.part(id),
+      future: Sms.instance.partToDraw(id),
       builder: (context, snap) {
         final bytes = snap.data;
         if (bytes == null) return snap.connectionState == ConnectionState.done ? gone() : waiting();
+        final across = (maxWidth * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048);
+        final tall = PhotoStack.decodeHeight(context, fixed ?? Size.square(maxWidth * 1.3), fit);
+        if (Sms.instance.isDraft(id)) (_drawnAt[id] ??= {}).add((across, tall));
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: onTap ?? () => unawaited(showPictureOverlay(context, bytes: bytes, title: title, name: name)),
+          onTap: onTap ?? () => unawaited(_open(context, bytes)),
           onSecondaryTap: () => mediaMenu(context,
             name: name ?? 'Picture.${pictureEnding(bytes)}', picture: true,
-            resolve: () => pictureFile(bytes),
-            open: () => showPictureOverlay(context, bytes: bytes, title: title, name: name),
+            resolve: () async {
+              final whole = await _whole(bytes);
+              return whole == null ? null : pictureFile(whole);
+            },
+            open: () => unawaited(_open(context, bytes)),
           ),
           child: ClipRRect(
             borderRadius: radius,
@@ -3530,10 +3742,9 @@ class _Picture extends StatelessWidget {
               // One that cannot be drawn is its file's row, which opens, saves and shares it ([otherwise]; its own
               // press wins over this one's); with none given it keeps its place as the grey of one coming: it drew as
               // nothing at all, and a picture message showed only its "Delivered".
-              child: Image.memory(
-                bytes,
+              child: Image(
+                image: fittedPicture(MemoryImage(bytes), across, tall),
                 width: fixed?.width, height: fixed?.height, fit: fit,
-                cacheWidth: (maxWidth * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048),
                 gaplessPlayback: true,
                 // Until its first frame is made an image has no size at all: the room it will take stands for it.
                 frameBuilder: (context, child, frame, _) {

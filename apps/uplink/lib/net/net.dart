@@ -681,9 +681,12 @@ class Net extends ChangeNotifier implements PeerBook {
     _lan?.setAway(away);
     // A phone's relay runs only while the app is in use (lib/relay_host).
     _host?.appAway(hostAway ?? away);
-    // Put away, the app may not come back: what the ledger listed is written now, and which route each person is on.
+    // Put away, the app may not come back: what the ledger listed is written now, which route each person is on, and
+    // which envelopes came, where any wait to be (SaveTimer).
     if (away) unawaited(_ledger?.flush());
     if (away) unawaited(_routesKept?.flush());
+    if (away) unawaited(_board?.fs?.save());
+    if (away) unawaited(_board?.seen?.save());
   }
 
   /// Watches these names too (friends by username, lib/friends/buddies.dart), beside those the phone has keys with.
@@ -978,6 +981,10 @@ class Net extends ChangeNotifier implements PeerBook {
     }
     notifyListeners();
   }
+
+  /// Where the routes keep what others offered and what has come before ([_ChoiceFsStore]).
+  @visibleForTesting
+  static FsStore listsStoreForTest(AppState app) => _ChoiceFsStore(app);
 
   /// The device this install took the place of, where it was restored from another's backup, and when: `<name>:<ms>`.
   static const replacedName = 'hub_device_was';
@@ -1445,6 +1452,12 @@ class Net extends ChangeNotifier implements PeerBook {
     try {
       await board?.dispose();
     } catch (_) {}
+    // Which envelopes came is written now, and nothing of it later: the next routes read the same lists.
+    for (final close in [board?.fs?.close, board?.seen?.close]) {
+      try {
+        await close?.call();
+      } catch (_) {}
+    }
     _peers.clear();
     _friendIds = {};
     recent.clear();
@@ -1824,8 +1837,20 @@ class _ChoiceFsStore implements FsStore {
   final AppState app;
   @override
   Future<String?> read(String name) async => app.choice(name, '');
+
+  /// A computer's store writes what changes often apart from the rest, all of it again with each change until the next
+  /// time it writes everything (lib/desktop/store.dart). So a long list of what came, written when its short one is
+  /// full, would go with every envelope after it: a count that isn't kept apart changes with it, and everything is
+  /// written, once.
   @override
-  Future<void> write(String name, String value) async => app.keep(name, value);
+  Future<void> write(String name, String value) async {
+    app.keep(name, value);
+    if (value.length > 16 * 1024 && (name == ForwardSecrecy.seenName || name.startsWith('${SeenEnvelopes.name}_'))) {
+      app.keep(_wholeName, '${(int.tryParse(app.choice(_wholeName, '')) ?? 0) + 1}');
+    }
+  }
+
+  static const _wholeName = 'seen_whole';
 }
 
 class _PhoneSigner implements NetSigner {

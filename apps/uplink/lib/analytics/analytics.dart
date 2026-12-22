@@ -971,7 +971,7 @@ class Analytics {
 
   Future<void> _loadWords(AssetBundle bundle) async {
     try {
-      _ownWords = Words.parseArb(await bundle.loadString('assets/l10n/app_en.arb')).values.toSet();
+      _ownWords = await Words.instance.englishWords(bundle);
     } catch (_) {
       // No names then: where a press was is still said.
     }

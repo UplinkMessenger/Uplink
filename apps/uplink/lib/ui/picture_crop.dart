@@ -33,7 +33,7 @@ Rect cropShares(Matrix4 transform, double side, Size drawn, {double? height}) {
 Future<Rect?> showPictureCrop(BuildContext context, Uint8List bytes, {double shape = 1}) async {
   final size = await pictureSizeOf(bytes);
   if (!context.mounted || size == null) return null;
-  return Navigator.of(context, rootNavigator: true).push<Rect>(PageRouteBuilder<Rect>(
+  final route = PageRouteBuilder<Rect>(
     opaque: false,
     barrierDismissible: true,
     barrierColor: context.tokens.sheetScrim,
@@ -41,7 +41,11 @@ Future<Rect?> showPictureCrop(BuildContext context, Uint8List bytes, {double sha
     reverseTransitionDuration: const Duration(milliseconds: 120),
     pageBuilder: (context, _, _) => PictureCrop(image: MemoryImage(bytes), size: size, shape: shape),
     transitionsBuilder: (context, a, _, child) => FadeTransition(opacity: a, child: child),
-  ));
+  );
+  // The picked picture was decoded whole for the card alone: let go of once the card has gone, where Flutter's cache
+  // would keep it, and the file's bytes with it, for the rest of the run.
+  unawaited(route.completed.then((_) => PaintingBinding.instance.imageCache.evict(MemoryImage(bytes), includeLive: false)));
+  return Navigator.of(context, rootNavigator: true).push<Rect>(route);
 }
 
 /// The card [showPictureCrop] shows: [image], which is [size] in its own pixels, under the window. Pops with the square

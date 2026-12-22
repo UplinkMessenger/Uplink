@@ -24,6 +24,7 @@ import '../net/carrier.dart' show CarrierState;
 import '../net/hub_carrier.dart' show HubCarrier;
 import '../net/net.dart';
 import '../people.dart';
+import '../pictures_away.dart';
 import '../sounds.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins;
 import '../plugins/registry.dart' show PluginRegistry, logPluginError;
@@ -64,6 +65,7 @@ import '../ui/motion/motion.dart' show ThemeWash;
 Future<void> webMain({Browser? browser, void Function(AppState, Browser) startServices = startBrowserServices}) async {
   Analytics.launchedAt = DateTime.now();
   WidgetsFlutterBinding.ensureInitialized();
+  PicturesAway.start();
   RightClick.watch();
   // A call's media (packages/uplink_voice) reads only while the page can be seen: told how to know that.
   AppSeen.lendToCalls();
@@ -159,6 +161,9 @@ Future<void> _lost(Browser b, BrowserStore kept) async {
 Future<void> _start(Browser b, void Function(AppState, Browser) startServices) async {
   // Why the page was loaded again with nothing (signed out, removed, a store lost), said on the welcome.
   final note = b.takeNote();
+  // The stylesheets wait on nothing the browser keeps: asked for now, and waited for beside the person's choices, where
+  // what went wrong with them is said.
+  final accentsReady = AccentSheets.load()..ignore();
   final BrowserStore kept;
   try {
     kept = await b.openStore();
@@ -216,7 +221,6 @@ Future<void> _start(Browser b, void Function(AppState, Browser) startServices) a
   InstalledPlugins.instance = InstalledPlugins(storeAllowed: false, devAllowed: false);
 
   final state = AppState();
-  final accentsReady = AccentSheets.load();
   final preferences = state.load();
   // Start the chosen font alongside the language and sheet. FontLoader
   // invalidates text layout when it arrives, including after first paint.
@@ -334,13 +338,24 @@ void Function() watchForRemoval(Browser b, {DateTime Function()? now, Net? route
 /// narrow one at a phone's ([Sms.browserWide]).
 final _webNavigator = GlobalKey<NavigatorState>();
 
-class WebApp extends StatelessWidget {
+class WebApp extends StatefulWidget {
   const WebApp({super.key, required this.state, required this.accents});
   final AppState state;
   final AccentSheets accents;
 
   @override
-  Widget build(BuildContext context) => AppScale(child: AppScope(
+  State<WebApp> createState() => _WebAppState();
+}
+
+class _WebAppState extends State<WebApp> {
+  /// Told of the pages opened and closed on the app's navigator: the same ones for as long as the app is drawn. Made
+  /// anew in a build, as they were at every changed choice, they know nothing of the pages already open.
+  final _observers = <NavigatorObserver>[AnalyticsWatch()];
+
+  @override
+  Widget build(BuildContext context) {
+    final WebApp(:state, :accents) = widget;
+    return AppScale(child: AppScope(
         state: state,
         child: ListenableBuilder(
           listenable: state,
@@ -350,7 +365,7 @@ class WebApp extends StatelessWidget {
             title: 'Uplink',
             color: const Color(0xFF4F5BD5),
             debugShowCheckedModeBanner: false,
-            navigatorObservers: [AnalyticsWatch()],
+            navigatorObservers: _observers,
             pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) => PageRouteBuilder<T>(settings: settings, pageBuilder: (context, _, _) => builder(context)),
             builder: (context, child) {
               final wide = MediaQuery.sizeOf(context).width >= AppShell.wideAt;
@@ -371,6 +386,7 @@ class WebApp extends StatelessWidget {
           ),
         ),
       ));
+  }
 }
 
 /// What the page opens on: a username and a password first (lib/standalone/welcome.dart), then the conversations.

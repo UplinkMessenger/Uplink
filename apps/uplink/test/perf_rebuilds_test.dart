@@ -260,8 +260,9 @@ void main() {
     testWidgets('asks for no frames with no call or a silent one, beats while a voice is heard, and is still again after', (tester) async {
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, CallBanner(onOpen: () {}), AppState());
-      int tickers() => SchedulerBinding.instance.transientCallbackCount;
-      expect(tickers(), 0, reason: 'no call: nothing animating');
+      // The beat goes by the moving names' clock, which has no frame asked for between two of its ticks.
+      bool moving() => SchedulerBinding.instance.transientCallbackCount > 0 || IonClock.instance.running;
+      expect(moving(), isFalse, reason: 'no call: nothing animating');
       expect(tester.binding.hasScheduledFrame, isFalse);
 
       final media = _NoMedia();
@@ -271,25 +272,25 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('Lounge'), findsOneWidget);
       // docs/performance-audit-2.md, finding 3: the beat ran for the whole of a call, sixty frames a second of silence.
-      expect(tickers(), 0, reason: 'in a call with nobody heard, nothing moves');
+      expect(moving(), isFalse, reason: 'in a call with nobody heard, nothing moves');
 
       media.levels.value = const {'a': 0.3};
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(tickers(), greaterThan(0), reason: 'someone is heard: the beat runs');
+      expect(moving(), isTrue, reason: 'someone is heard: the beat runs');
 
       media.levels.value = const {'a': 0.0};
       await tester.pump(const Duration(milliseconds: 950));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump();
-      expect(tickers(), 0, reason: 'a moment after the last voice it has settled and stopped');
+      expect(moving(), isFalse, reason: 'a moment after the last voice it has settled and stopped');
 
       Voice.instance.session = null;
       Voice.instance.putLook(channel.room, const []);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Lounge'), findsNothing);
-      expect(tickers(), 0, reason: 'the call over: the beat has stopped, where it ran for the app\'s life');
+      expect(moving(), isFalse, reason: 'the call over: the beat has stopped, where it ran for the app\'s life');
       expect(tester.binding.hasScheduledFrame, isFalse);
       // And no clock left ticking: the test would fail on a pending timer otherwise.
     });

@@ -10,6 +10,7 @@ import 'motion/motion.dart';
 import '../account/account.dart';
 import '../app_lock/app_lock.dart';
 import '../app_lock/totp.dart';
+import '../app_seen.dart';
 import '../art/app_icon.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
@@ -67,6 +68,11 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   late AppLock _heard;
   bool _was = false;
 
+  /// Locked while nobody could see the app: the lock screen waits until someone can, with only its ground drawn. It
+  /// asks for the fingerprint or face as it comes up, and only with the app in front: one that came up in a frame run
+  /// meanwhile (lib/pictures_away.dart) never asked.
+  bool _later = false;
+
   @override
   void initState() {
     super.initState();
@@ -96,13 +102,17 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   void _changed() {
     if (!mounted) return;
     // Locked a moment ago: whatever was being typed into lets go, so the keyboard closes and keys go to the lock.
-    if (_heard.locked && !_was) FocusManager.instance.primaryFocus?.unfocus();
+    if (_heard.locked && !_was) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      _later = !AppSeen.seenIn(WidgetsBinding.instance.lifecycleState);
+    }
     _was = _heard.locked;
     setState(() {});
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_later && AppSeen.seenIn(state)) setState(() => _later = false);
     final lock = _lock;
     switch (state) {
       case AppLifecycleState.resumed:
@@ -129,7 +139,12 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
           child: IgnorePointer(ignoring: locked, child: ExcludeSemantics(excluding: locked, child: widget.child)),
         ),
         // Locking covers the app in that frame. Unlocked, the cover lets go of it.
-        Positioned.fill(child: _Cover(locked: locked, child: AppLockScreen(lock: _lock, dragStrip: widget.dragStrip))),
+        Positioned.fill(
+          child: _Cover(
+            locked: locked,
+            child: _later ? ColoredBox(color: context.tokens.color('glacier-bg').withValues(alpha: 1)) : AppLockScreen(lock: _lock, dragStrip: widget.dragStrip),
+          ),
+        ),
       ],
     );
   }
@@ -768,7 +783,7 @@ class _CallStrip extends StatelessWidget {
       listenable: v,
       builder: (context, _) {
         final r = v.ringing;
-        final ring = r != null && r.call != null ? r : null;
+        final ring = r != null && r.callId != null ? r : null;
         final inCall = v.session != null;
         if (ring == null && !inCall) return const SizedBox.shrink();
         Widget button(String label, Color color, VoidCallback onPressed, Key key) => GlacierPressable(

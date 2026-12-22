@@ -23,6 +23,7 @@ import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../appearance/backgrounds.dart' show strongFill;
+import '../../circles/circles.dart' show Circles;
 import '../../files/browser_files.dart';
 import '../../files/drive.dart';
 import '../../files/file_platform.dart';
@@ -44,6 +45,7 @@ import '../circles/blend_ui.dart' show withBlendStrip;
 import '../circles/circle_face.dart' show TitleBarMark;
 import '../common.dart';
 import '../skeleton.dart';
+import '../watched.dart';
 import '../dialup/bevel.dart';
 import '../dialup/parts.dart' show DialupWell;
 import '../dialup/retro_button.dart';
@@ -417,7 +419,15 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
     final t = context.tokens;
     final app = AppState.maybeOf(context);
     return LayoutBuilder(builder: (context, box) => ListenableBuilder(
-      listenable: Listenable.merge([_store, Voice.instance, ?heldSpace, if (FilePlatform.canDrop) _over]),
+      // How far a transfer has got is drawn by its own row or bar alone ([_TransferRow], [_Coming]). Nothing here is
+      // made of what is written in a space, of which there can be several a second (a chat shown here follows its own
+      // room): of the spaces and this one's room, only the rest is listened to. What a circle allows is the circles' to
+      // tell. My files read none of them.
+      listenable: Listenable.merge([
+        _store.changes,
+        if (!_mine) ...[Voice.instance.shape, ?heldSpace?.shape, Circles.instance],
+        if (FilePlatform.canDrop) _over,
+      ]),
       builder: (context, _) {
         final room = heldSpace;
         final space = _store.of(_c);
@@ -560,7 +570,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
       content = _Empty(canUpload: canUpload, onUpload: _pick, drop: FilePlatform.canDrop, mine: _mine);
     } else {
       final transfers = [
-        for (final x in going) Unfold(key: ValueKey('transfer-${x.id}'), onInsert: !_found.contains(x.id), from: Alignment.topCenter, child: _TransferRow(transfer: x, onCancel: () => _store.cancel(x), onRetry: () => _store.retry(x))),
+        for (final x in going) Unfold(key: ValueKey('transfer-${x.id}'), onInsert: !_found.contains(x.id), from: Alignment.topCenter, child: _TransferRow(store: _store, transfer: x, onCancel: () => _store.cancel(x), onRetry: () => _store.retry(x))),
         for (final p in parts) _PartRow(key: ValueKey('part-${p.id}'), part: p, by: _store.unfinishedBy(_c, p), onRemove: _store.canRemoveUnfinished(_c, p) ? () => _removePart(p) : null),
       ];
       final body = switch (view) {
@@ -828,7 +838,7 @@ class FileRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final coming = store.downloading(file);
-    final here = coming == null && store.cached(file) != null;
+    final here = coming == null && store.cachedSeen(file) != null;
     final detail = '${file.kind.label} · ${fileSize(file.size)}';
     return _BrowserEntry(
       name: file.name,
@@ -837,7 +847,7 @@ class FileRow extends StatelessWidget {
       detail: selected == null ? detail : showFolder && file.folder != null ? folderWhere(file.folder!) : null,
       selected: selected,
       cached: here,
-      transfer: coming,
+      coming: coming == null ? null : _Coming(store: store, transfer: coming),
       onPressed: onPressed,
       onMenu: onMenu,
     );
@@ -919,14 +929,14 @@ class _FileRowActionState extends State<_FileRowAction> {
 class _BrowserEntry extends StatelessWidget {
   const _BrowserEntry({
     required this.name, required this.label, required this.face, required this.detail,
-    required this.onPressed, required this.onMenu, this.selected, this.folder = false, this.cached = false, this.transfer,
+    required this.onPressed, required this.onMenu, this.selected, this.folder = false, this.cached = false, this.coming,
   });
   final String name, label;
   final String? detail;
   final Widget face;
   final bool? selected;
   final bool folder, cached;
-  final Transfer? transfer;
+  final Widget? coming;
   final VoidCallback? onPressed, onMenu;
 
   @override
@@ -954,8 +964,8 @@ class _BrowserEntry extends StatelessWidget {
           SizedBox(width: t.space(2)),
           Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: active ? 'semibold' : 'medium')),
-            if (transfer != null)
-              Padding(padding: const EdgeInsets.only(top: 4), child: GlacierProgressBar(value: transfer!.progress * 100, size: GlacierProgressBarSize.sm, ariaLabel: 'Coming down'))
+            if (coming != null)
+              Padding(padding: const EdgeInsets.only(top: 4), child: coming)
             else if (detail != null)
               Text(detail!, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
           ])),
@@ -978,6 +988,20 @@ class _BrowserEntry extends StatelessWidget {
       ),
     );
   }
+}
+
+/// How far a file has got on its way down, drawn again by itself as it moves: its row or tile is not.
+class _Coming extends StatelessWidget {
+  const _Coming({required this.store, required this.transfer});
+  final FilesStore store;
+  final Transfer transfer;
+
+  @override
+  Widget build(BuildContext context) => Watched(
+        listenable: store,
+        of: () => [transfer.progress],
+        builder: (context) => GlacierProgressBar(value: transfer.progress * 100, size: GlacierProgressBarSize.sm, ariaLabel: 'Coming down'),
+      );
 }
 
 /// A file's tile in the grid: its picture or its kind's mark, its name and its size.
@@ -1015,8 +1039,8 @@ class FileTile extends StatelessWidget {
               else
                 FileTilePicture(file: file),
               if (coming != null)
-                PositionedDirectional(start: t.space(2), end: t.space(2), bottom: t.space(2), child: GlacierProgressBar(value: coming.progress * 100, size: GlacierProgressBarSize.sm, ariaLabel: 'Coming down')),
-              if (coming == null && store.cached(file) != null)
+                PositionedDirectional(start: t.space(2), end: t.space(2), bottom: t.space(2), child: _Coming(store: store, transfer: coming)),
+              if (coming == null && store.cachedSeen(file) != null)
                 PositionedDirectional(top: 6, end: 6, child: _Corner(child: Padding(padding: const EdgeInsets.all(3), child: AppIcon(Lucide.circleCheck, size: 14, color: t.color('app-ink-2'), wash: false, semanticLabel: 'On this device')))),
             ]),
           ),
@@ -1057,13 +1081,20 @@ class _Corner extends StatelessWidget {
 
 /// A file going up: its kind's mark, its name, how far it has got, and a way to stop it (or try again).
 class _TransferRow extends StatelessWidget {
-  const _TransferRow({required this.transfer, required this.onCancel, required this.onRetry});
+  const _TransferRow({required this.store, required this.transfer, required this.onCancel, required this.onRetry});
+  final FilesStore store;
   final Transfer transfer;
   final VoidCallback onCancel;
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Watched(
+        listenable: store,
+        of: () => [transfer.state, transfer.done, transfer.status, transfer.error, transfer.retryable],
+        builder: _draw,
+      );
+
+  Widget _draw(BuildContext context) {
     final t = context.tokens;
     final x = transfer;
     final failed = x.state == TransferState.failed;

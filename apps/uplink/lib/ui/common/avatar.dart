@@ -16,17 +16,42 @@ import '../../platform_info.dart';
 import '../../presence.dart';
 import '../../sms.dart';
 import '../../standalone/chats.dart' show UsernameChats;
+import '../watched.dart' show Watched;
 import '../boned.dart';
 import '../dialup/dialup.dart';
+import '../watched.dart' show Told;
 import 'assistant_badge.dart' show ClaudeFace;
 import 'skeleton.dart' show SkeletonPicture;
 
 /// The section colours of settings.css, one per person by their number, so a face keeps its colour everywhere.
 const _hues = ['blue', 'purple', 'coral', 'green', 'amber', 'indigo', 'orange', 'cyan', 'rose', 'mint', 'magenta', 'slate'];
 
+/// Counted in a debug build only, for a test that measures (test/perf_audit6_tokens_test.dart): how many times a
+/// colour's name and a face's letters were worked out from the words.
+@visibleForTesting
+int debugHuesWorked = 0;
+@visibleForTesting
+int debugInitialsWorked = 0;
+
 /// The colour's name for [address]: hashed from its last ten letters and digits, so a number written with or without
 /// its spaces or country code's punctuation gets the same one.
 String hueFor(String address) {
+  final had = _hueKept[address];
+  if (had != null) return had;
+  if (_hueKept.length >= _mostKept) _hueKept.clear();
+  return _hueKept[address] = _hueOf(address);
+}
+
+/// What [hueFor] and [initials] have answered, by the words they were asked: a face asks for both at every build, of
+/// the same few people. No more than [_mostKept] of each.
+final Map<String, String> _hueKept = <String, String>{}, _initialsKept = <String, String>{};
+const int _mostKept = 1024;
+
+String _hueOf(String address) {
+  assert(() {
+    debugHuesWorked++;
+    return true;
+  }());
   final digits = address.replaceAll(RegExp(r'[^0-9a-zA-Z]'), '');
   final key = digits.length > 10 ? digits.substring(digits.length - 10) : digits;
   var h = 0;
@@ -39,6 +64,17 @@ String hueFor(String address) {
 /// Up to two capitals for a face: the first letters of the first and last words that start with a letter. Empty for
 /// a bare number, which gets the person icon.
 String initials(String label) {
+  final had = _initialsKept[label];
+  if (had != null) return had;
+  if (_initialsKept.length >= _mostKept) _initialsKept.clear();
+  return _initialsKept[label] = _initialsOf(label);
+}
+
+String _initialsOf(String label) {
+  assert(() {
+    debugInitialsWorked++;
+    return true;
+  }());
   final words = label.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty && RegExp(r'[A-Za-z]').hasMatch(w[0])).toList();
   if (words.isEmpty) return '';
   if (words.length == 1) return words[0][0].toUpperCase();
@@ -104,16 +140,20 @@ class Avatar extends StatelessWidget {
       return badge == null ? face : _FaceMarks(size: size, face: face, badge: badge, ring: badgeRing, inSidebar: inSidebar);
     }
     final address = people.first.address;
-    return ListenableBuilder(
+    return Told(
       listenable: Presence.changes,
-      builder: (context, _) {
-        final p = Presence.of(address);
-        final shown = p != null && (p.online || p.busy || p.away);
-        if (!shown && badge == null) return face;
-        return _FaceMarks(size: size, face: face, presence: shown ? p : null, badge: badge, ring: badgeRing, inSidebar: inSidebar);
+      of: () => _markOf(Presence.of(address)),
+      builder: (context, mark) {
+        if (mark == null && badge == null) return face;
+        final shown = mark == null ? null : InboxPresence(network: mark.network, online: mark.online, busy: mark.busy, away: mark.away);
+        return _FaceMarks(size: size, face: face, presence: shown, badge: badge, ring: badgeRing, inSidebar: inSidebar);
       },
     );
   }
+
+  /// What is drawn of [p] on a face ([PresenceDot]): null for someone who is not here, whenever they last were.
+  static ({String network, bool online, bool busy, bool away})? _markOf(InboxPresence? p) =>
+      p != null && (p.online || p.busy || p.away) ? (network: p.network, online: p.online, busy: p.busy, away: p.away) : null;
 
   Widget _face(BuildContext context) {
     // Dial-Up: square, set into the page in a ring of the sunken bevel; a group is a picture of people in the first
@@ -266,9 +306,18 @@ class _Face extends StatelessWidget {
         }
         if (photo.startsWith('https://')) return display(NetworkImage(photo));
         if (photo.startsWith(UsernameChats.photoPrefix)) {
-          final picture = Buddies.instance.byId(photo.substring(UsernameChats.photoPrefix.length))?.picture ?? '';
-          final bytes = picture.isEmpty ? null : pictureBytes(picture);
-          return bytes == null ? fallback : display(MemoryImage(bytes));
+          final id = photo.substring(UsernameChats.photoPrefix.length);
+          String picture() => Buddies.instance.byId(id)?.picture ?? '';
+          // Another, or none any more, comes with a word of the friends' alone: [photo] stays as it is, and nobody else
+          // is told of it (lib/friends/buddies.dart, keep).
+          return Watched(
+            listenable: Buddies.instance,
+            of: () => [picture()],
+            builder: (context) {
+              final now = picture(), bytes = now.isEmpty ? null : pictureBytes(now);
+              return bytes == null ? fallback : display(MemoryImage(bytes));
+            },
+          );
         }
         return FutureBuilder<Uint8List?>(
           key: ValueKey(photo),

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../kit/gradient_fill.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/plugin.dart';
 import '../interaction_motion.dart';
@@ -66,8 +67,13 @@ class SpotlightBackdrop extends CustomPainter {
   final bool compact;
   final TextDirection direction;
 
+  /// How many times it has been drawn, counted in a test (test/perf_audit6_workspace_test.dart).
+  @visibleForTesting
+  static int debugPaints = 0;
+
   @override
   void paint(Canvas canvas, Size size) {
+    debugPaints++;
     final w = size.width, h = size.height;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
@@ -81,12 +87,12 @@ class SpotlightBackdrop extends CustomPainter {
       colors: [Color(0xff0c2737), Color(0xff0e4350), Color(0xff0a6565)],
     );
     final rect = Offset.zero & size;
-    canvas.drawRect(rect, Paint()..shader = gradient.createShader(rect));
+    canvas.pourRect(rect, Paint()..shader = gradient.createShader(rect));
     final center = Offset(w * .78, compact ? 54 : h / 2);
     final radius = math.min(w * .38, compact ? 128.0 : 280.0);
     final light = Rect.fromCircle(center: center, radius: radius);
     const glow = RadialGradient(colors: [Color(0x5511caae), Color(0x0011caae)]);
-    canvas.drawRect(rect, Paint()..shader = glow.createShader(light));
+    canvas.pourRect(rect, Paint()..shader = glow.createShader(light));
     canvas.translate(center.dx, center.dy);
     if (compact) canvas.scale(1, .7);
     final pen = Paint()
@@ -101,7 +107,7 @@ class SpotlightBackdrop extends CustomPainter {
       final f = i / (rings - 1);
       canvas.save();
       canvas.rotate(-.62 + f * .9);
-      canvas.drawOval(Rect.fromCenter(center: Offset.zero, width: radius * (.53 + f * 1.52), height: radius * (.41 + f * .85)), pen);
+      canvas.pourOval(Rect.fromCenter(center: Offset.zero, width: radius * (.53 + f * 1.52), height: radius * (.41 + f * .85)), pen);
       canvas.restore();
     }
     canvas.restore();

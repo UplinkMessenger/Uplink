@@ -26,7 +26,7 @@ import 'wallet.dart' show WalletError;
 /// A transfer the built-in wallet has worked out and not yet sent: what the approval sheet shows, and what is signed
 /// once it is approved.
 class OwnSendQuote {
-  const OwnSendQuote({required this.asset, required this.to, required this.value, required this.tx, required this.fee, required this.held, this.call});
+  const OwnSendQuote({required this.asset, required this.to, required this.value, required this.tx, required this.fee, required this.held, String? call}) : contractCall = call;
   final WalletAsset asset;
 
   /// The person's address it goes to (for a token, not the contract the transaction calls).
@@ -45,7 +45,7 @@ class OwnSendQuote {
 
   /// What a contract call does, where it is one other than a transfer ([OwnWallet.quoteCall]): 'withdraw' (a Stardust
   /// voucher claimed) or 'deposit' (Stardust sent into the app). Null for a transfer.
-  final String? call;
+  final String? contractCall;
 }
 
 class OwnWallet {

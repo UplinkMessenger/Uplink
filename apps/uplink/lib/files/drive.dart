@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../me/me.dart';
 import '../net/crypto.dart';
 import '../net/hub_carrier.dart' show KeysSigner, NetSigner;
@@ -33,9 +35,17 @@ class Drive {
   /// The drive's seed (64 hex digits) for the account whose devices share [mineKey].
   static String seedOf(List<int> mineKey) => NetCrypto.hex(NetCrypto.derive(mineKey, 'my files seed'));
 
+  /// How many key pairs were made ([keysOf]), for a test that counts them; only where asserts run.
+  @visibleForTesting
+  static int pairs = 0;
+
   /// The key pair every device of the account writes to the drive of [seed] with. A private key is a number from 1 to
   /// one under the curve's order: the 32 bytes made from the seed are brought into that range, never refused.
   static NetKeys keysOf(String seed) {
+    assert(() {
+      pairs++;
+      return true;
+    }());
     final raw = BigInt.parse(NetCrypto.hex(NetCrypto.derive(NetCrypto.unhex(seed), 'my files signer')), radix: 16);
     final d = raw % (NetCrypto.curve.n - BigInt.one) + BigInt.one;
     return NetKeys.fromScalar(NetCrypto.unhex(d.toRadixString(16).padLeft(64, '0')));
@@ -44,8 +54,11 @@ class Drive {
   /// The drive as a Files space, for the account whose devices share [mineKey]: owned by the key its seed makes.
   static VoiceChannel channelOf(List<int> mineKey) {
     final seed = seedOf(mineKey);
-    return VoiceChannel(seed: seed, name: name, mine: true, owner: NetCrypto.hex(keysOf(seed).public), kind: SpaceKind.files);
+    return VoiceChannel(seed: seed, name: name, mine: true, owner: _owners[seed] ??= NetCrypto.hex(keysOf(seed).public), kind: SpaceKind.files);
   }
+
+  // The owner each seed makes, which never changes: worked out once a seed a run, as [_signers] is.
+  static final Map<String, String> _owners = {};
 
   // What each Files space with an owner was found to be, by seed and owner: making the key pair is a multiplication on
   // the curve, done once a space a run.

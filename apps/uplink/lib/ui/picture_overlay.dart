@@ -149,6 +149,12 @@ class _PictureOverlayState extends State<PictureOverlay> {
 
   @override
   void dispose() {
+    // The picture at its own size was decoded for this page alone (a row draws its own, decoded at the row's width,
+    // which the cache keeps apart): let go of with the page, where Flutter's cache would keep it, some 49 MB for a
+    // phone's photo, until 100 MB of newer pictures pushed it out. One a widget still draws stays that widget's. Each
+    // of these sources is its own name in the cache.
+    final source = widget.bytes != null ? MemoryImage(widget.bytes!) : localPictureSource(_path);
+    if (source != null) PaintingBinding.instance.imageCache.evict(source, includeLive: false);
     _focus.dispose();
     super.dispose();
   }

@@ -26,7 +26,8 @@ cleared, a quarter of the PNG's weight) and cuts it into `assets/effects/<effect
 small pieces near a large one join it (a ghost and the dashes drawn round it), parts of a like size in one place of
 the sheet's four-by-three are one sprite (three sound waves), and a speck on its own is dropped. A neighbour's corner
 inside a sprite's box is masked out. `build/effect-sprites/<effect>.png` shows every cut, to look over after a run.
-With no folder named, the sheets already in `tool/art/effects/` are cut again.
+With no folder named, the sheets already in `tool/art/effects/` are cut again. A character that moves (below) gets no
+still: the app would never show it.
 
 ### The characters, moving
 
@@ -40,9 +41,9 @@ down, on a clear background. `r1c<n>` is the character's place on the effect's s
 finds each drawing by its shape (`effect_sprites.cut_grid`) and lays the six side by side as they stood in their
 places: `assets/effects/<effect>-a<n>.webp`, with a picture of each strip in `build/effect-anims/` to look over. As
 a character flies, the app shows the drawing its time has come to, eight a second (`EffectSprite`, `lib/effects.dart`),
-each character starting on a drawing of its own. A character with no sheet keeps its still: of the eighty, balloons'
-first and confetti's second are not drawn yet. 78 strips, 5.5 MB. The sheets themselves (a quarter of a gigabyte)
-are not kept in the repository.
+each character starting on a drawing of its own. Its still in `assets/effects/` is taken away. A character with no
+sheet keeps its still: of the eighty, balloons' first and confetti's second are not drawn yet. 78 strips, 5.5 MB. The
+sheets themselves (a quarter of a gigabyte) are not kept in the repository.
 
 The app finds an effect's pictures by name (`EffectSprites.of`, `lib/effects.dart`), decodes them the first time the
 effect plays and keeps the last three effects' decoded. `_spritePlans` says how each effect's move: how many props

@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 
+import '../kit/gradient_fill.dart';
+import '../kit/resting_ticker.dart';
 import '../kit/picture_decode.dart';
 import '../me/cosmetics.dart';
 import 'crystal_valley.dart';
@@ -60,6 +62,10 @@ class DressedFace extends StatelessWidget {
           around = file != null
               ? Image.asset(file, width: side, height: side, gaplessPlayback: true, key: ValueKey('decoration-${d.id}'))
               : _DecorationStandIn(key: ValueKey('decoration-${d.id}'), piece: d, size: size);
+          // Art that plays is on a layer of its own, as the coded decorations are: its frames (24 a second) repaint it
+          // alone, not the message or card it is on. So while it is held still, too, or it would be taken out and put
+          // back as its motion stops and starts. Art that only stands still needs none.
+          if (file != null && art.artOf(d, moving: true) == d.animated) around = RepaintBoundary(child: around);
         }
         return SizedBox.square(
           dimension: size,
@@ -89,7 +95,7 @@ class _RingStandIn extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = w
       ..shader = SweepGradient(colors: [piece.accent, piece.second ?? piece.accent.withValues(alpha: 0.55), piece.accent]).createShader(rect);
-    canvas.drawCircle(Offset(r, r), r - w / 2, paint);
+    canvas.pourCircle(Offset(r, r), r - w / 2, paint);
   }
 
   @override
@@ -124,19 +130,17 @@ class _DecorationStandInState extends State<_DecorationStandIn> with SingleTicke
   @override
   Widget build(BuildContext context) {
     final side = widget.size * 512 / 360;
-    return AnimatedBuilder(
-      animation: _turn,
-      builder: (context, _) => CustomPaint(size: Size.square(side), painter: _SparksPainter(widget.piece, widget.size, _turn.value)),
-    );
+    // On a layer of its own: the sparks turning repaint it alone, and build nothing.
+    return RepaintBoundary(child: CustomPaint(size: Size.square(side), painter: _SparksPainter(widget.piece, widget.size, _turn)));
   }
 }
 
 /// Paints the decoration's stand-in: the glow, and six sparks at [turn] (0 to 1) of the way round a face [face] wide.
 class _SparksPainter extends CustomPainter {
-  _SparksPainter(this.piece, this.face, this.turn);
+  _SparksPainter(this.piece, this.face, this.turn) : super(repaint: turn);
   final Cosmetic piece;
   final double face;
-  final double turn;
+  final Animation<double> turn;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -154,7 +158,7 @@ class _SparksPainter extends CustomPainter {
     final dot = Paint()..color = piece.accent;
     const n = 6;
     for (var i = 0; i < n; i++) {
-      final a = (i / n + turn) * 2 * math.pi;
+      final a = (i / n + turn.value) * 2 * math.pi;
       final lift = r + face * (0.13 + 0.04 * math.sin(a * 3));
       canvas.drawCircle(c + Offset(math.cos(a), math.sin(a)) * lift, face * (i.isEven ? 0.035 : 0.022), dot);
     }
@@ -185,7 +189,7 @@ class CosmeticBanner extends StatelessWidget {
               if (CosmeticArt.instance.has(piece)) return Image.asset(piece.asset, fit: BoxFit.cover, key: ValueKey('banner-${piece.id}'));
               return DecoratedBox(
                 key: ValueKey('banner-${piece.id}'),
-                decoration: BoxDecoration(gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [piece.accent, piece.second ?? piece.accent])),
+                decoration: GradientBox(gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [piece.accent, piece.second ?? piece.accent])),
               );
             },
           );
@@ -254,11 +258,15 @@ class NameEffectText extends StatefulWidget {
   State<NameEffectText> createState() => _NameEffectTextState();
 }
 
-class _NameEffectTextState extends State<NameEffectText> with SingleTickerProviderStateMixin {
-  late final AnimationController _move = AnimationController(vsync: this, duration: const Duration(seconds: 4));
+class _NameEffectTextState extends State<NameEffectText> with RestingTicker {
+  /// Made the first time an effect has to move: a plain name, and an effect that stands still, have none.
+  AnimationController? _move;
   final _texture = _CosmeticImage();
 
   Cosmetic? get _piece => CosmeticCatalog.find(CosmeticKind.name, widget.id);
+
+  @override
+  bool get standsUnseen => true;
 
   @override
   void didChangeDependencies() {
@@ -272,23 +280,32 @@ class _NameEffectTextState extends State<NameEffectText> with SingleTickerProvid
     if (old.id != widget.id) _animate();
   }
 
-  /// Runs the animation for an effect that moves (shimmer, rainbow, texture) unless reduced motion is asked for, and
-  /// loads a texture's art once for each piece.
+  /// Runs the animation for an effect whose picture changes with it (shimmer, rainbow, a texture whose art is here)
+  /// unless reduced motion is asked for, and loads a texture's art once for each piece. A texture whose art is not in
+  /// the build is drawn as its two colours, which never change: nothing runs for it.
   void _animate() {
     final p = _piece;
-    final moves = p != null && (p.style == NameStyle.shimmer || p.style == NameStyle.rainbow || p.style == NameStyle.texture);
+    // The art first: another piece lets the old picture go, and what moves is decided on what is drawn now.
+    _texture.use(p != null && p.style == NameStyle.texture ? p.asset : null, _arrived);
+    final moves = p != null && (p.style == NameStyle.shimmer || p.style == NameStyle.rainbow || (p.style == NameStyle.texture && _texture.image != null));
     if (moves && !MediaQuery.disableAnimationsOf(context)) {
-      _move.repeat();
+      (_move ??= AnimationController(vsync: this, duration: const Duration(seconds: 4))).repeat();
     } else {
-      _move.stop();
+      _move?.stop();
     }
-    _texture.use(p != null && p.style == NameStyle.texture ? p.asset : null, () => setState(() {}));
+  }
+
+  /// A texture's art has come: drawn, and sliding where motion is welcome.
+  void _arrived() {
+    if (!mounted) return;
+    _animate();
+    setState(() {});
   }
 
   @override
   void dispose() {
     _texture.clear();
-    _move.dispose();
+    _move?.dispose();
     super.dispose();
   }
 
@@ -311,40 +328,56 @@ class _NameEffectTextState extends State<NameEffectText> with SingleTickerProvid
         style: widget.style.copyWith(color: a, shadows: [Shadow(color: b, blurRadius: 10), Shadow(color: b.withValues(alpha: 0.6), blurRadius: 22)]),
       );
     }
-    return AnimatedBuilder(
-      key: ValueKey('name-${p.id}'),
-      animation: _move,
-      builder: (context, child) => ShaderMask(
-        blendMode: BlendMode.srcIn,
-        shaderCallback: (rect) {
-          final v = _move.value;
-          final tex = _texture.image;
-          if (p.style == NameStyle.texture && tex != null) {
-            // The texture slides slowly along the name, scaled to its height.
-            final scale = rect.height / tex.height;
-            final m = Matrix4.identity()
-              ..translateByDouble(-v * tex.width * scale, 0, 0, 1)
-              ..scaleByDouble(scale, scale, 1, 1);
-            return ImageShader(tex, TileMode.repeated, TileMode.repeated, m.storage);
-          }
-          return switch (p.style) {
-            NameStyle.shimmer => LinearGradient(
-                colors: [a, b, a],
-                stops: const [0.35, 0.5, 0.65],
-                begin: Alignment(-1 - 2 + 4 * v, 0),
-                end: Alignment(1 - 2 + 4 * v, 0),
-              ).createShader(rect),
-            NameStyle.rainbow => LinearGradient(
-                colors: [for (var i = 0; i <= 6; i++) HSVColor.fromAHSV(1, ((i / 6) * 360 + v * 360) % 360, 0.65, 1).toColor()],
-              ).createShader(rect),
-            _ => LinearGradient(colors: [a, b]).createShader(rect),
-          };
-        },
-        child: child,
-      ),
-      child: Text(widget.text, maxLines: widget.maxLines, overflow: TextOverflow.ellipsis, style: widget.style.copyWith(color: const Color(0xFFFFFFFF))),
-    );
+    final move = _move;
+    Widget masked(Widget? child, {Key? key}) => ShaderMask(
+          key: key,
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (rect) {
+            painted();
+            final v = move?.value ?? 0;
+            final tex = _texture.image;
+            if (p.style == NameStyle.texture && tex != null) {
+              // The texture slides slowly along the name, scaled to its height.
+              final scale = rect.height / tex.height;
+              final m = Matrix4.identity()
+                ..translateByDouble(-v * tex.width * scale, 0, 0, 1)
+                ..scaleByDouble(scale, scale, 1, 1);
+              return ImageShader(tex, TileMode.repeated, TileMode.repeated, m.storage);
+            }
+            return switch (p.style) {
+              NameStyle.shimmer => LinearGradient(
+                  colors: [a, b, a],
+                  stops: const [0.35, 0.5, 0.65],
+                  begin: Alignment(-1 - 2 + 4 * v, 0),
+                  end: Alignment(1 - 2 + 4 * v, 0),
+                ).createShader(rect),
+              NameStyle.rainbow => LinearGradient(
+                  colors: [for (var i = 0; i <= 6; i++) HSVColor.fromAHSV(1, ((i / 6) * 360 + v * 360) % 360, 0.65, 1).toColor()],
+                ).createShader(rect),
+              _ => LinearGradient(colors: [a, b]).createShader(rect),
+            };
+          },
+          child: child,
+        );
+    final letters = Text(widget.text, maxLines: widget.maxLines, overflow: TextOverflow.ellipsis, style: widget.style.copyWith(color: const Color(0xFFFFFFFF)));
+    // Standing still (a gradient, a texture with no art, reduced motion): the one picture, built again by nothing.
+    if (move == null || !move.isAnimating) return masked(letters, key: ValueKey('name-${p.id}'));
+    // Moving, on a layer of its own (as the Ion and shader names are): each frame repaints the name alone, not the
+    // message or card it is on, and builds nothing.
+    return RepaintBoundary(child: CustomPaint(painter: _Again(move), child: masked(letters, key: ValueKey('name-${p.id}'))));
   }
+}
+
+/// Draws nothing: has its child painted again at each step of [move].
+class _Again extends CustomPainter {
+  const _Again(this.move) : super(repaint: move);
+  final Animation<double> move;
+
+  @override
+  void paint(Canvas canvas, Size size) {}
+
+  @override
+  bool shouldRepaint(_Again old) => false;
 }
 
 /// A profile effect over a whole card: the art, else a few motes of its colours drifting in from the card's edges.

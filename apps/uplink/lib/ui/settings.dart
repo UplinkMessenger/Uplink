@@ -3,6 +3,8 @@ library;
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -23,6 +25,7 @@ import '../ai/qwen.dart';
 import '../summaries.dart';
 import '../appearance/backgrounds.dart' show lookCorner;
 import '../effects.dart';
+import '../friends/buddies.dart' show Buddies;
 import '../kit/fold.dart';
 import '../l10n/words.dart';
 import '../kit/settings_kit.dart';
@@ -34,19 +37,20 @@ import '../plugins/pack/pack.dart' show InstalledPlugins;
 import '../plugins/plugin.dart' show SmsFacts;
 import '../plugins/settings.dart' show pluginPagesGroup;
 import '../sms.dart';
-import 'common.dart';
+import 'common.dart' hide clock;
 import 'nav_bar.dart';
 import 'nav_style.dart';
 import 'settings_panes.dart';
 import 'shell.dart';
+import 'watched.dart';
 import '../store_build.dart';
 
 /// What Settings shows that is not a choice of the person's: what Android has allowed, this phone's number, where
 /// the app's update stands, who encryption is on with, the blocked numbers. Asked for as Settings opens and again
 /// after anything changes it; the choices themselves are [app].
 class SettingsModel extends ChangeNotifier {
-  SettingsModel(this.app) {
-    app.addListener(notifyListeners);
+  SettingsModel(this.app) : _developer = app.flag('dev_mode', fallback: false) {
+    app.addListener(_chosen);
   }
 
   final AppState app;
@@ -78,6 +82,7 @@ class SettingsModel extends ChangeNotifier {
   MmsStatus mms = const MmsStatus();
 
   /// The app's own log of what went wrong (Settings › Developer): its lines, the newest last, and the report whole.
+  /// Asked for once developer mode has been on, as that page is there only then.
   List<String> devLines = const [];
   String devReport = '';
 
@@ -112,6 +117,7 @@ class SettingsModel extends ChangeNotifier {
   StreamSubscription<int>? _changes;
   StreamSubscription<void>? _computers;
   List<Listenable> _watching = const [];
+  Look? _look;
   InstalledPlugins? _installed;
   MarketState? _market;
   bool _gone = false;
@@ -123,23 +129,32 @@ class SettingsModel extends ChangeNotifier {
     Net.instance.addListener(_say);
     // And as the direct route's devices and links change (Settings › Routes › Direct).
     Net.instance.direct.addListener(_say);
-    // And as the route that last carried something to or from someone changes (Settings › Routes › Which route each
-    // conversation is on).
-    Net.instance.routesUsed.addListener(_say);
+    // And as the first thing goes or comes by a route, and as what did is forgotten: Settings › Routes has its row for
+    // Lately in between.
+    _used = _usedNow;
+    Net.instance.routesUsed.addListener(_sayUsed);
     Me.instance.addListener(_say);
     // The packs on this device (lib/plugins/pack): Settings › Developer's Plugins in development lists them, and the
     // search reads their switches.
     _installed = InstalledPlugins.instance..addListener(_say);
     // And the Marketplace's catalog: Plugins' line says how many updates wait there (lib/plugins/settings.dart).
     _market = MarketState.instance..addListener(_say);
-    // And whatever the sections that come from outside are read from (a computer's link to its phone).
-    _watching = [...SettingsSources.watched, Summaries.instance, Qwen.instance];
+    // And whatever the sections that come from outside are read from (a computer's link to its phone); what tells of
+    // more than Settings shows, as what is shown of it changes.
+    _watching = SettingsSources.followed;
     if (Qwen.canManageFiles) unawaited(Qwen.instance.look());
     for (final w in _watching) {
       w.addListener(_say);
     }
+    _look = Look(Listenable.merge(compared), () => [..._facts(), _aged], _say);
     if (readPhone) _startPhone();
   }
+
+  /// What tells of more than Settings shows, and what it shows of it: the linked networks and the assistants, of each
+  /// message ([SettingsSources.add]'s `of`), and what makes summaries, of each one made and each step of a model's
+  /// download, whose cards in Settings › Messages draw themselves again.
+  static List<Listenable> get compared => [...SettingsSources.compared, Summaries.instance, Qwen.instance];
+  List<Object?> _facts() => [...SettingsSources.facts(this), oldModelsKept];
 
   // The same model can later be shared by the index or another section.
   void _startPhone() {
@@ -150,7 +165,7 @@ class SettingsModel extends ChangeNotifier {
       update = u;
       _say();
     });
-    _changes = Sms.instance.changes.stream.listen((_) => refresh());
+    _changes = Sms.instance.changes.stream.listen((_) => _changed());
     _computers = Sms.instance.computersChanged.stream.listen((_) {
       unawaited(_read('computers', Sms.instance.computers, (list) => computers = list, notify: true));
     });
@@ -161,6 +176,50 @@ class SettingsModel extends ChangeNotifier {
   void _say() {
     if (!_gone) notifyListeners();
   }
+
+  /// Whether anything had gone or come by a route when the pages were last told to draw again. That is all they show of
+  /// it: Lately, which shows what each message changes, draws itself again (routesLatelyPage).
+  bool _used = false;
+  static bool get _usedNow => Net.instance.board?.used.isNotEmpty ?? false;
+
+  void _sayUsed() {
+    if (_usedNow != _used) _say();
+  }
+
+  @override
+  void notifyListeners() {
+    _used = _usedNow;
+    _shown = _shows;
+    _said.clear();
+    _toldAt = clock.now();
+    _look?.drawn();
+    super.notifyListeners();
+  }
+
+  /// What the pages show that the phone is asked for, or that its changes are the only word of: how it is reached, what
+  /// it can do there, whether its texts are on, and the friends beside Me. With what is shown of the sources.
+  List<Object?> get _shows => [
+        status, ownNumber, update, e2e, myKey, blocked, archived, keyboardHere, arriving, computers, unrestricted, phoneAddresses, mms, devLines,
+        Sms.calls, switch (Sms.calls) { CapableCalls(:final caps) => caps.join(' '), _ => null }, Sms.standalone, Sms.phoneTexts, Sms.textsOff,
+        Buddies.instance.requests.length, Buddies.instance.shownFriends.length,
+        ..._facts(),
+      ];
+
+  // That as it stood when the pages were last told to draw again, when that was, and what the rows drawn since say.
+  List<Object?> _shown = const [];
+  DateTime _toldAt = clock.now();
+  final Map<String, (SettingsSection, String?)> _said = {};
+
+  /// What [s]'s row says beside its name, for a row, a page or the search that shows it. Nobody tells of some of it (what
+  /// is kept on a computer, the wallet's line), so it is asked again when the phone is, and at the news of what is
+  /// [compared]: a computer without its phone may hear no other.
+  String? said(SettingsSection s) => (_said[s.id] = (s, s.summary?.call(this))).$2;
+
+  /// Whether the pages would be drawn otherwise now.
+  bool get _otherwise => !_sameAnswer(_shows, _shown) || _aged;
+
+  /// Whether a row says something else than it was drawn with. After a minute the pages are taken to, for the ages on them.
+  bool get _aged => _said.values.any((row) => row.$1.summary?.call(this) != row.$2) || clock.now().difference(_toldAt).abs() >= const Duration(minutes: 1);
 
   /// What is being read for the first time, by [waiting]'s names.
   final Set<String> _unread = {};
@@ -189,8 +248,46 @@ class SettingsModel extends ChangeNotifier {
     }
   }
 
-  /// The first time, each field is shown as it comes, without waiting for the slowest.
-  Future<void> refresh() async {
+  /// Whether developer mode has been on while Settings was open: its page stays when it is switched off there. The log is
+  /// read as it is first switched on, in bones until it has been.
+  bool _developer;
+
+  void _chosen() {
+    if (!_developer && app.flag('dev_mode', fallback: false)) {
+      _developer = true;
+      if (_updates != null) {
+        _unread.add('log');
+        refresh(quietly: true);
+      }
+    }
+    notifyListeners();
+  }
+
+  /// When the phone was last asked for a change of its own, and the wait before it is asked for those since.
+  DateTime _askedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _next;
+
+  /// Something changed on the phone (a message, a receipt, a permission), and which of the answers it is in isn't said.
+  /// They are asked for at once, and once more after half a second for all that changed meanwhile, as in a lively chat.
+  void _changed() {
+    if (_next != null) return;
+    const apart = Duration(milliseconds: 500);
+    final now = clock.now(), since = now.difference(_askedAt).abs();
+    if (since < apart) {
+      _next = Timer(apart - since, () {
+        _next = null;
+        _changed();
+      });
+      return;
+    }
+    _askedAt = now;
+    refresh(quietly: true);
+  }
+
+  /// Asks the phone for all of it. The first time, each field is shown as it comes, without waiting for the slowest;
+  /// from then on the pages are drawn again at the end. [quietly], for a change of the phone's own, only where they
+  /// would be drawn otherwise: what was done here may be in none of the answers.
+  Future<void> refresh({bool quietly = false}) async {
     final first = !_readOnce;
     _readOnce = true;
     Future<void> ask<T>(String name, Future<T> Function() read, void Function(T) apply) {
@@ -212,13 +309,13 @@ class SettingsModel extends ChangeNotifier {
       ask('unrestricted', sms.unrestrictedBattery, (allowed) => unrestricted = allowed),
       ask('phoneAddresses', sms.phoneAddresses, (list) => phoneAddresses = list),
       ask('mms', sms.mmsStatus, (s) => mms = s),
-      ask('log', () => sms.devLogRead(appVersion), (log) {
+      if (_developer) ask('log', () => sms.devLogRead(appVersion), (log) {
         devLines = log.$1;
         devReport = log.$2;
       }),
       ask('archived', sms.archivedCount, (count) => archived = count),
     ]);
-    if (!first) _say();
+    if (!first && !_gone && (!quietly || _otherwise)) _say();
   }
 
   @override
@@ -226,20 +323,35 @@ class SettingsModel extends ChangeNotifier {
     _gone = true;
     Net.instance.removeListener(_say);
     Net.instance.direct.removeListener(_say);
-    Net.instance.routesUsed.removeListener(_say);
+    Net.instance.routesUsed.removeListener(_sayUsed);
     Me.instance.removeListener(_say);
     _installed?.removeListener(_say);
     _market?.removeListener(_say);
     for (final w in _watching) {
       w.removeListener(_say);
     }
-    app.removeListener(notifyListeners);
+    _look?.dispose();
+    app.removeListener(_chosen);
+    _next?.cancel();
     _updates?.cancel();
     _changes?.cancel();
     _computers?.cancel();
     super.dispose();
   }
 }
+
+/// Whether [a] and [b] say the same: the phone's answers, which are made anew each time it is asked, by their fields.
+bool _sameAnswer(Object? a, Object? b) => switch ((a, b)) {
+      (final List<Object?> a, final List<Object?> b) => a.length == b.length && a.indexed.every((x) => _sameAnswer(x.$2, b[x.$1])),
+      (final SmsStatus a, final SmsStatus b) => a.same(b),
+      (final UpdateState a, final UpdateState b) => a.same(b),
+      (final E2eState a, final E2eState b) => a.same(b),
+      (final Person a, final Person b) => a.same(b),
+      (final Arriving a, final Arriving b) => a.same(b),
+      (final Computer a, final Computer b) => a.same(b),
+      (final MmsStatus a, final MmsStatus b) => a.same(b),
+      _ => a == b,
+    };
 
 /// What a section's summary says while what it is told from is still being read: its row draws a bar there.
 const settingsWaiting = '\uE000';
@@ -255,14 +367,16 @@ enum SettingsWhere { everywhere, phone, computer }
 abstract final class SettingsSources {
   static final List<List<SettingsSection> Function()> _first = [];
   static final List<List<SettingsSection> Function()> _after = [];
-  static final Map<List<SettingsSection> Function(), List<Listenable>> _watch = {};
+  static final Map<List<SettingsSection> Function(), ({List<Listenable> watch, List<Object?> Function(SettingsModel model)? of})> _watch = {};
 
   /// Adds a source. Its sections follow the app's own, in the groups they name; [first] puts them before. Settings
-  /// is drawn again whenever one of [watch] changes: what the source's rows and pages say is read from them.
-  static void add(List<SettingsSection> Function() source, {bool first = false, List<Listenable> watch = const []}) {
+  /// is drawn again whenever one of [watch] changes: what the source's rows and pages say is read from them. Where they
+  /// tell of more than that (a network, of each message), [of] gives all that is read of them by a `when`, a `summary`
+  /// or a page that doesn't draw itself again, and Settings is drawn again only when some of it is another.
+  static void add(List<SettingsSection> Function() source, {bool first = false, List<Listenable> watch = const [], List<Object?> Function(SettingsModel model)? of}) {
     remove(source);
     (first ? _first : _after).add(source);
-    if (watch.isNotEmpty) _watch[source] = watch;
+    if (watch.isNotEmpty || of != null) _watch[source] = (watch: watch, of: of);
   }
 
   static void remove(List<SettingsSection> Function() source) {
@@ -271,8 +385,12 @@ abstract final class SettingsSources {
     _watch.remove(source);
   }
 
-  /// What the sources' sections are read from.
-  static List<Listenable> get watched => [for (final w in _watch.values) ...w];
+  /// What the sources' sections are read from: what Settings is drawn again for at each change ([followed]), and what
+  /// it is for only where the [facts] differ ([compared]).
+  static List<Listenable> get watched => [...followed, ...compared];
+  static List<Listenable> get followed => [for (final w in _watch.values) if (w.of == null) ...w.watch];
+  static List<Listenable> get compared => [for (final w in _watch.values) if (w.of != null) ...w.watch];
+  static List<Object?> facts(SettingsModel model) => [for (final w in _watch.values) ...?w.of?.call(model)];
 
   /// [own], with every source's sections before and after it, and those not for this kind of device ([here]: a
   /// computer where the phone is reached through a link, a phone otherwise) left out.
@@ -440,7 +558,7 @@ List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<S
       final group = groupOf(p);
       if (group != heading) rowsDone();
       heading = group;
-      final summary = p.summary?.call(model) ?? '';
+      final summary = model.said(p) ?? '';
       final glyph = p.icon;
       final accent = settingsAccent(context.tokens, p.id);
       rows.add(SettingRow(
@@ -474,11 +592,11 @@ List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<S
 }
 
 /// Where [s] is opened, with [seek]: a part drawn on another section's page ([SettingsSection.inside]) opens that page
-/// at the setting, or at the part's heading; anything else, itself.
-(SettingsSection, String?) settingsOpenedAt(SettingsSection s, SettingsModel model, String? seek) {
+/// at the setting, or at the part's heading; anything else, itself. [sections]: Settings' own, where they are at hand.
+(SettingsSection, String?) settingsOpenedAt(SettingsSection s, SettingsModel model, String? seek, {List<SettingsSection>? sections}) {
   final inside = s.inside;
   if (inside == null || s.apart || s.screen != null) return (s, seek);
-  final parent = settingsSections.where((p) => p.id == inside && settingsHere(p, model)).firstOrNull;
+  final parent = (sections ?? settingsSections).where((p) => p.id == inside && settingsHere(p, model)).firstOrNull;
   if (parent == null) return (s, seek);
   // Alone on its page there is no heading: the page itself is the part.
   final first = s.id == 'me' || s.id == 'appearance' || s.id == 'messages' || s.id == 'notifications' ||
@@ -549,6 +667,21 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   SettingsModel? _model;
   String _query = '';
 
+  /// What this page is drawn again for; and what it is only while words are typed ([SettingsModel.compared]), since the
+  /// search reads the cards that draw themselves again too.
+  Listenable? _watched, _compared;
+
+  /// What the search has read of the sections and their pages, kept from one letter typed to the next, and the ids of
+  /// those sections. Read again once something it was read from has changed ([_stale]).
+  SettingsIndex? _index;
+  List<String> _indexed = const [];
+
+  void _stale() => _index = null;
+
+  void _reread() {
+    if (mounted && _query.trim().isNotEmpty) setState(_stale);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -558,20 +691,38 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _model ??= SettingsModel.take(AppState.of(context));
+    final model = _model ??= SettingsModel.take(AppState.of(context));
+    _watched?.removeListener(_stale);
+    // The wallet and the test results too: their lines here stand in bones until each has been read. And the language,
+    // which the search's words are in.
+    _watched = Listenable.merge([model, ?AppShell.maybeOf(context)?.settingsSection, Wallet.instance, TestStatusStore.instance, Words.instance])..addListener(_stale);
+    _compared?.removeListener(_reread);
+    _compared = Listenable.merge(SettingsModel.compared)..addListener(_reread);
+    _stale();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _watched?.removeListener(_stale);
+    _compared?.removeListener(_reread);
     _model?.give();
     super.dispose();
+  }
+
+  /// What the words typed find among [sections].
+  List<SettingsHit> _find(String query, SettingsModel model, List<SettingsSection> sections) {
+    final ids = [for (final s in sections) s.id];
+    if (!listEquals(ids, _indexed)) _stale();
+    _indexed = ids;
+    // With this page's own context: a change in what the pages read of the app round them makes the index stale too.
+    return (_index ??= settingsIndex(context, model, sections)).search(query);
   }
 
   /// Back from one of Android's own pages (a permission, the default SMS app): what it allowed is asked again.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _model?.refresh();
+    if (state == AppLifecycleState.resumed) _model?.refresh(quietly: true);
   }
 
   /// Opens a section: in the frame's pane where there is a frame, over this page where there is none. A hit on Plugins'
@@ -598,13 +749,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     // Beside its page: the frame's list and pane are side by side.
     final beside = shell != null && AppShell.wideOf(context);
     return ListenableBuilder(
-      // The wallet and the test results too: their lines here stand in bones until each has been read.
-      listenable: Listenable.merge([model, ?shell?.settingsSection, Wallet.instance, TestStatusStore.instance]),
+      listenable: _watched!,
       builder: (context, _) {
         final all = [for (final s in settingsSections) if (s.when?.call(model) ?? true) s];
         final sections = [for (final s in all) if (s.listed) s];
         final query = _query.trim();
-        final hits = query.isEmpty ? const <SettingsHit>[] : searchSettings(context, model, all, query);
+        final hits = query.isEmpty ? const <SettingsHit>[] : _find(query, model, all);
         // A part open beside the list marks the section whose page it is on.
         final open = beside ? shell.settingsSection.value : null;
         final chosen = settingsOwner(all, open);
@@ -630,7 +780,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: GlacierSearchField(placeholder: 'Search settings'.t, size: beside ? GlacierFieldSize.sm : GlacierFieldSize.md, onValueChange: (v) => setState(() => _query = v)),
+                child: GlacierSearchField(placeholder: 'Search settings'.t, size: beside ? GlacierFieldSize.sm : GlacierFieldSize.md, onValueChange: (v) => setState(() {
+                  _query = v;
+                  if (v.trim().isEmpty) _stale();
+                })),
               ),
               Expanded(
                 child: ListView(
@@ -750,6 +903,7 @@ class _SectionPageState extends State<SectionPage> {
         listenable: model,
         builder: (context, _) {
           final t = context.tokens;
+          model.said(section);
           return SettingsPaneScope(
             finder: _finder,
             whole: widget.seek != null,
@@ -828,7 +982,8 @@ class _SettingsSectionScreenState extends State<SettingsSectionScreen> {
     return ListenableBuilder(
       listenable: model,
       builder: (context, _) {
-        final section = [for (final s in settingsSections) if (s.id == widget.id && (s.when?.call(model) ?? true)) s].firstOrNull;
+        final all = settingsSections;
+        final section = [for (final s in all) if (s.id == widget.id && (s.when?.call(model) ?? true)) s].firstOrNull;
         // A section that is not here (another kind of device's, a plugin's that was switched off): Settings itself.
         // In the frame that is the list this page was opened from, so the page only has to go.
         if (section == null) {
@@ -841,7 +996,7 @@ class _SettingsSectionScreenState extends State<SettingsSectionScreen> {
         }
         if (section.screen != null) return SettingsSeek(seek: widget.seek, child: Builder(builder: (context) => section.screen!(context, model)));
         // A part of another section's page (GMFB-112) is that page, at the part.
-        final (page, seek) = settingsOpenedAt(section, model, widget.seek);
+        final (page, seek) = settingsOpenedAt(section, model, widget.seek, sections: all);
         return SectionPage(key: ValueKey('section-${page.id}-${seek ?? ''}'), section: page, model: model, seek: seek);
       },
     );
@@ -888,7 +1043,7 @@ class SettingsList extends StatelessWidget {
             icon: profile ? ProfileFace(name: Me.instance.displayName.isEmpty ? Me.instance.username ?? 'You'.t : Me.instance.displayName, picture: Me.instance.pictureSharp, size: 34) : section.icon,
             hue: section.hue,
             accent: settingsAccent(t, section.id),
-            summary: profile || section.id == 'alerts' ? section.summary?.call(model) : null,
+            summary: profile || section.id == 'alerts' ? model.said(section) : null,
             badge: profile && Me.instance.unseen > 0 ? '${Me.instance.unseen}' : null,
             index: index++,
             selected: selected,
@@ -1183,16 +1338,24 @@ class SettingsSectionRow extends StatelessWidget {
 
 final RegExp _notWord = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
 
+/// How many times words have been split so far ([_words]): counted for test/perf_audit6_settings_test.dart.
+@visibleForTesting
+int settingsWordSplits = 0;
+
 /// [text] as its words, folded for matching: letters and numbers kept, everything else a gap.
-List<String> _words(String text) => fold(text).split(_notWord).where((w) => w.isNotEmpty).toList();
+List<String> _words(String text) {
+  settingsWordSplits++;
+  return fold(text).split(_notWord).where((w) => w.isNotEmpty).toList();
+}
 
 /// Every word of [query] starts a word of [text].
 bool settingsMatch(String query, String text) {
   final want = _words(query);
-  if (want.isEmpty) return false;
-  final have = _words(text);
-  return want.every((w) => have.any((h) => h.startsWith(w)));
+  return want.isNotEmpty && _starts(want, _words(text));
 }
+
+/// Every one of [want] starts one of [have].
+bool _starts(List<String> want, List<String> have) => want.every((w) => have.any((h) => h.startsWith(w)));
 
 /// One thing found: a section, or a setting on its page.
 class SettingsHit {
@@ -1233,11 +1396,49 @@ List<(String, String)> pageEntries(List<Widget> widgets) {
   return out;
 }
 
-/// Rank exact names and prefixes above matches in hints and state lines.
+/// What can be found, with the words it is found by split once for every letter typed.
+class _Findable {
+  _Findable(this.hit, String text, {this.duplicate = false}) : words = _words(text);
+  final SettingsHit hit;
+  final List<String> words;
+
+  /// A part named as the page it is drawn on, which that name finds instead: this, only by what else it says.
+  final bool duplicate;
+
+  /// Its name, which ranks it: folded, and as words.
+  late final String name = fold(hit.setting ?? hit.section.label);
+  late final List<String> nameWords = _words(name);
+}
+
+/// Everything the search can find ([settingsIndex]): sections, then settings, each in the order they stand.
+class SettingsIndex {
+  SettingsIndex._(this._all);
+  final List<_Findable> _all;
+
+  /// Rank exact names and prefixes above matches in hints and state lines.
+  List<SettingsHit> search(String query, {int limit = 40}) {
+    final want = _words(query);
+    if (want.isEmpty) return [];
+    final ranked = List.generate(4, (_) => <SettingsHit>[]);
+    final needle = fold(query.trim());
+    for (final f in _all) {
+      if (!_starts(want, f.words) || (f.duplicate && _starts(want, f.nameWords))) continue;
+      final rank = f.name == needle ? 0 : f.name.startsWith(needle) ? 1 : _starts(want, f.nameWords) ? 2 : 3;
+      ranked[rank].add(f.hit);
+    }
+    return ranked.expand((group) => group).take(limit).toList();
+  }
+}
+
+/// What [query] finds in [sections], read for it alone; the search field keeps its index for all that is typed.
+List<SettingsHit> searchSettings(BuildContext context, SettingsModel model, List<SettingsSection> sections, String query, {int limit = 40}) =>
+    settingsIndex(context, model, sections).search(query, limit: limit);
+
+/// Reads [sections] and their pages for the search.
 /// Include the page name so "notifications preview" finds the switch.
-List<SettingsHit> searchSettings(BuildContext context, SettingsModel model, List<SettingsSection> sections, String query, {int limit = 40}) {
-  final found = <SettingsHit>[];
-  final settings = <SettingsHit>[];
+SettingsIndex settingsIndex(BuildContext context, SettingsModel model, List<SettingsSection> sections) {
+  final found = <_Findable>[];
+  final settings = <_Findable>[];
   final seen = <String>{};
   // A section folded from parts (GMFB-112) is found by its name; what is on its page, by its parts', each found where
   // it is.
@@ -1257,25 +1458,25 @@ List<SettingsHit> searchSettings(BuildContext context, SettingsModel model, List
       _ => '',
     };
     final duplicate = !s.apart && destinations[s.inside]?.label == s.label;
-    if (settingsMatch(query, '${s.label} $alias ${s.summary?.call(model) ?? ''}') &&
-        !(duplicate && settingsMatch(query, s.label))) {
-      found.add(SettingsHit(s));
-    }
+    found.add(_Findable(SettingsHit(s), '${s.label} $alias ${model.said(s) ?? ''}', duplicate: duplicate));
     // The combined emoji page uses the two original, searchable routes.
     if (s.id == 'emoji-effects' || (folded.contains(s.id) && s.id != 'developer' && s.id != 'voice')) continue;
     // A section with a screen of its own is searched by its page too, which is empty for most (Archived), and for
     // the Plugins page is every plugin by name: a hit opens the screen at it ([SettingsSeek]).
     for (final (label, detail) in pageEntries(s.page(context, model))) {
       if (label == s.label || (s.inside != null && direct.contains(label)) || !seen.add('${s.id}|$label')) continue;
-      if (settingsMatch(query, '$label $detail ${s.label}')) settings.add(SettingsHit(s, setting: label));
+      settings.add(_Findable(SettingsHit(s, setting: label), '$label $detail ${s.label}'));
     }
   }
-  final ranked = List.generate(4, (_) => <SettingsHit>[]);
-  final needle = fold(query.trim());
-  for (final hit in [...found, ...settings]) {
-    final label = fold(hit.setting ?? hit.section.label);
-    final rank = label == needle ? 0 : label.startsWith(needle) ? 1 : settingsMatch(query, label) ? 2 : 3;
-    ranked[rank].add(hit);
-  }
-  return ranked.expand((group) => group).take(limit).toList();
+  return SettingsIndex._([...found, ...settings]);
+}
+
+/// [settingsMatch] of one [query] against many texts: the query is split into its words once.
+bool Function(String text) settingsMatcher(String query) {
+  final want = _words(query);
+  if (want.isEmpty) return (_) => false;
+  return (text) {
+    final have = _words(text);
+    return want.every((w) => have.any((h) => h.startsWith(w)));
+  };
 }

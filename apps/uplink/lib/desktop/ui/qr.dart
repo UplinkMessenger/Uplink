@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:qr/qr.dart';
 
 /// A QR code of [data]: black on white whatever the theme, with the quiet border a camera wants round it.
-class QrView extends StatelessWidget {
+class QrView extends StatefulWidget {
   const QrView({super.key, required this.data, this.size = 260, this.radius = 14, this.label = 'The pairing code, as a QR code'});
   final String label;
   final String data;
@@ -12,13 +12,27 @@ class QrView extends StatelessWidget {
   final double radius;
 
   @override
+  State<QrView> createState() => _QrViewState();
+}
+
+class _QrViewState extends State<QrView> {
+  /// The code of the data shown, worked out once: the page round it may be built again many times for other things.
+  QrImage? _image;
+
+  @override
+  void didUpdateWidget(QrView old) {
+    super.didUpdateWidget(old);
+    if (old.data != widget.data) _image = null;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final image = QrImage(QrCode(payload: QrPayload.fromString(data), errorCorrectLevel: QrErrorCorrectLevel.medium));
+    final image = _image ??= QrImage(QrCode(payload: QrPayload.fromString(widget.data), errorCorrectLevel: QrErrorCorrectLevel.medium));
     return Semantics(
-      label: label,
+      label: widget.label,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
-        child: CustomPaint(size: Size.square(size), painter: _QrPainter(image)),
+        borderRadius: BorderRadius.circular(widget.radius),
+        child: CustomPaint(size: Size.square(widget.size), painter: _QrPainter(image)),
       ),
     );
   }

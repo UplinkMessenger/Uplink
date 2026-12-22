@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../me/cosmetics.dart';
@@ -51,12 +52,12 @@ class ProfilePanorama extends StatelessWidget {
         ),
       ),
       const Positioned.fill(
-        child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+        child: GradientFill(LinearGradient(
           begin: Alignment.bottomCenter,
           end: Alignment.topCenter,
           colors: [paper, Color(0xE6101016), Color(0x10101016), Color(0x30101016)],
           stops: [0, .27, .69, 1],
-        ))),
+        )),
       ),
       // Grow with the contents if a nameplate or larger text needs more space.
       Container(

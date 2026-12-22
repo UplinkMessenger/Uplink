@@ -106,11 +106,14 @@ void main() {
     final burst = compareBlocks([same, slow, same], baseline);
     expect(burst.failed, isFalse);
     expect(burst.markdown, contains('Block 2 · chat'));
+    expect(failing(burst.markdown), isEmpty);
     expect(compareBlocks([slow, slow, same], baseline).failed, isTrue);
+    expect(failing(compareBlocks([slow, slow, same], baseline).markdown).single, startsWith('| chat |'));
     expect(compareBlocks([tail, same, tail], baseline).failed, isTrue);
     expect(compareBlocks(baseline, [slow, same, same]).failed, isFalse);
     expect(compareBlocks([slow, slow, slow], [same, slow, same]).failed, isTrue);
     expect(compareBlocks(List.filled(3, report(name: 'other')), baseline).failed, isTrue);
+    expect(failing(compareBlocks(List.filled(3, report(name: 'other')), baseline).markdown).single, endsWith('| missing |'));
   });
 
   test('slowdowns compare the same fixture orders, with separate median and p90 counts', () {

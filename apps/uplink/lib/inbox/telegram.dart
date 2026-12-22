@@ -285,8 +285,11 @@ class Telegram extends InboxNetwork {
     _users.clear();
     _messages.clear();
     _raw.clear();
+    _forAll.clear();
     _exhausted.clear();
     _chats = const [];
+    _archived = const [];
+    _rows.clear();
     _account = null;
     _meId = null;
     _contactIds.clear();
@@ -387,7 +390,7 @@ class Telegram extends InboxNetwork {
       notifyListeners();
     });
     final client = _td;
-    _loadingList = PlatformInfo.isMacOS;
+    _loadingList = true;
     unawaited(_loadAll().whenComplete(() {
       if (client != _td || _disposed) return;
       _loadingList = false;
@@ -411,17 +414,21 @@ class Telegram extends InboxNetwork {
     for (final id in _contactIds.toList()) {
       if (_people.containsKey(id)) continue;
       final u = await _ask({'@type': 'getUser', 'user_id': id});
-      if (u['@type'] == 'user') _people[id] = u;
+      if (u['@type'] == 'user') _people[id] = _person(u);
     }
     notifyListeners();
   }
 
   @override
   List<InboxContact> get contacts {
+    assert(() {
+      InboxNetwork.debugContactLists++;
+      return true;
+    }());
     final out = <InboxContact>[];
     for (final id in _contactIds) {
-      final u = _people[id];
-      if (u == null || id == _meId || id == 777000 || _bots.contains(id)) continue;
+      if (!_isContact(id)) continue;
+      final u = _people[id]!;
       final name = [u['first_name'], u['last_name']].whereType<String>().where((s) => s.trim().isNotEmpty).join(' ').trim();
       final phone = '${u['phone_number'] ?? ''}'.replaceAll(RegExp(r'\D'), '');
       final usernames = (u['usernames'] as Map?)?['active_usernames'] as List?;
@@ -436,6 +443,15 @@ class Telegram extends InboxNetwork {
     }
     out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return out;
+  }
+
+  /// Whether user [id] is a contact to show: one Telegram has described, and not oneself, Telegram's own account or a bot.
+  bool _isContact(int id) => _contactIds.contains(id) && _people[id] != null && id != _meId && id != 777000 && !_bots.contains(id);
+
+  @override
+  bool hasContact(String chatId) {
+    final id = int.tryParse(chatId);
+    return id != null && '$id' == chatId && _isContact(id);
   }
 
   @override
@@ -561,20 +577,25 @@ class Telegram extends InboxNetwork {
   void _fileUpdated(Map file) {
     final fileId = (file['id'] as num?)?.toInt();
     if (fileId == null || (file['local'] as Map?)?['is_downloading_completed'] != true) return;
+    assert(() {
+      debugFileLooks += _chatsById.length + _people.length;
+      return true;
+    }());
     var changed = false;
     for (final e in _chatsById.entries.toList()) {
       final photo = e.value['photo'] as Map?;
-      if ((((photo?['small'] as Map?)?['id']) as num?)?.toInt() != fileId) continue;
-      _chatsById[e.key] = {...e.value, 'photo': {...photo!, 'small': file}};
+      if ((((photo?['small'] as Map?)?['id']) as num?)?.toInt() != fileId || _same(photo!['small'], file)) continue;
+      _chatsById[e.key] = {...e.value, 'photo': {...photo, 'small': file}};
       changed = true;
     }
     if (changed) _rebuild();
     // And the contacts whose picture it is.
+    final face = _face(file);
     var people = false;
     for (final e in _people.entries.toList()) {
-      final photo = e.value['profile_photo'] as Map?;
-      if ((((photo?['small'] as Map?)?['id']) as num?)?.toInt() != fileId) continue;
-      _people[e.key] = {...e.value, 'profile_photo': {...photo!, 'small': file}};
+      final small = (e.value['profile_photo'] as Map?)?['small'] as Map?;
+      if ((small?['id'] as num?)?.toInt() != fileId || _same(small, face)) continue;
+      _people[e.key] = {...e.value, 'profile_photo': {'small': face}};
       people = true;
     }
     if (people && !changed) notifyListeners();
@@ -594,21 +615,31 @@ class Telegram extends InboxNetwork {
         _authState((m['authorization_state'] as Map).cast<String, Object?>());
       case 'updateUser':
         final u = m['user'] as Map;
-        _people[(u['id'] as num).toInt()] = u;
-        _setStatus((u['id'] as num).toInt(), u['status'] as Map?);
+        final id = (u['id'] as num).toInt();
+        final contact = u['is_contact'] == true;
+        // Nothing new in what is read of them, but for when they were on, which the avatars hear of by themselves
+        // ([_setStatus]).
+        final person = _person(u);
+        final known = _users.containsKey(id) && _contactIds.contains(id) == contact && _same(_people[id], person, but: 'status');
+        _people[id] = person;
+        if ((u['type'] as Map?)?['@type'] == 'userTypeBot') _bots.add(id);
+        final name = [u['first_name'], u['last_name']].whereType<String>().where((s) => s.isNotEmpty).join(' ');
+        final called = name.isEmpty ? 'Someone' : name;
+        if (_users[id] != called) _named++;
+        _users[id] = called;
         final phone = '${u['phone_number'] ?? ''}'.replaceAll(RegExp(r'\D'), '');
-        if (phone.length >= 7) _byNumber[phone.length > 10 ? phone.substring(phone.length - 10) : phone] = (u['id'] as num).toInt();
+        if (phone.length >= 7) _byNumber[phone.length > 10 ? phone.substring(phone.length - 10) : phone] = id;
+        // After their number: the face of their texts finds them by it, and asks as it is told (lib/ui/watched.dart, Told).
+        _setStatus(id, u['status'] as Map?);
         // Added to or taken out of this account's contacts, in Telegram or here.
-        if (u['is_contact'] == true) {
-          if (_contactIds.add((u['id'] as num).toInt()) && _state == InboxState.ready) notifyListeners();
-        } else if (_contactIds.remove((u['id'] as num).toInt())) {
+        final moved = contact ? _contactIds.add(id) && _state == InboxState.ready : _contactIds.remove(id);
+        // Told once, with all of the above in place. A label of Telegram's, or a contact made, changes how that
+        // person's chat is judged (lib/inbox/scams.dart).
+        if (_chatsById.isNotEmpty) {
+          if (!known) _rebuild();
+        } else if (moved) {
           notifyListeners();
         }
-        // A label of Telegram's, or a contact made, changes how that person's chat is judged (lib/inbox/scams.dart).
-        if (_chatsById.isNotEmpty) _rebuild();
-        if ((u['type'] as Map?)?['@type'] == 'userTypeBot') _bots.add((u['id'] as num).toInt());
-        final name = [u['first_name'], u['last_name']].whereType<String>().where((s) => s.isNotEmpty).join(' ');
-        _users[(u['id'] as num).toInt()] = name.isEmpty ? 'Someone' : name;
       case 'updateChatBlockList':
         // Blocked or unblocked, here or in Telegram's own app: Uplink's list follows Telegram's.
         final id = (m['chat_id'] as num).toInt();
@@ -621,11 +652,12 @@ class Telegram extends InboxNetwork {
         final c = (m['chat'] as Map).cast<String, Object?>();
         final id = (c['id'] as num).toInt();
         _chatsById[id] = c;
-        if ((c['block_list'] as Map?)?['@type'] == 'blockListMain' && !isBlocked('$id')) keepBlocked('$id', name: '${c['title'] ?? ''}');
+        final blocked = (c['block_list'] as Map?)?['@type'] == 'blockListMain' && !isBlocked('$id');
+        if (blocked) keepBlocked('$id', name: '${c['title'] ?? ''}');
         for (final p in (c['positions'] as List? ?? const [])) {
           _position(id, p as Map);
         }
-        _rebuild();
+        _rebuild(blocked ? null : id);
       case 'updateChatTitle':
         _patch(m, {'title': m['title']});
       case 'updateChatPhoto':
@@ -642,25 +674,33 @@ class Telegram extends InboxNetwork {
         _fileUpdated(m['file'] as Map);
         _messageFile(m['file'] as Map);
       case 'updateChatLastMessage':
-        _patch(m, {'last_message': m['last_message']});
+        // The message and its places told of together, once.
+        final id = (m['chat_id'] as num).toInt();
+        final was = _chatsById[id]?['last_message'];
+        var news = _set(id, {'last_message': m['last_message']}) && !_sameLast(was, m['last_message']);
         for (final p in (m['positions'] as List? ?? const [])) {
-          _position((m['chat_id'] as num).toInt(), p as Map);
+          if (_position(id, p as Map)) news = true;
         }
-        _rebuild();
+        if (news) _rebuild(id);
       case 'updateChatPosition':
-        _position((m['chat_id'] as num).toInt(), m['position'] as Map);
-        _rebuild();
+        final id = (m['chat_id'] as num).toInt();
+        if (_position(id, m['position'] as Map)) _rebuild(id);
       case 'updateChatReadInbox':
         _patch(m, {'unread_count': m['unread_count']});
       case 'updateUserStatus':
         _setStatus((m['user_id'] as num).toInt(), m['status'] as Map?);
       case 'updateNewMessage':
         final msg = (m['message'] as Map).cast<String, Object?>();
-        _add('${msg['chat_id']}', [_message(msg)]);
+        final chat = '${msg['chat_id']}';
+        // A channel is in no list here: a post in one that has not been opened ([load]) is shown nowhere, and is not
+        // kept. Every post of every channel followed was, for as long as the app ran.
+        if (_isChannel((msg['chat_id'] as num).toInt()) && chat != _watching && !_messages.containsKey(chat)) break;
+        _add(chat, [_message(msg)]);
       case 'updateMessageSendSucceeded':
         final msg = (m['message'] as Map).cast<String, Object?>();
         final chat = '${msg['chat_id']}';
         final old = '${m['old_message_id']}';
+        _gone('$chat/$old');
         _messages[chat] = [for (final x in messagesOf(chat)) if (x.id != old) x];
         _add(chat, [_message(msg)]);
       case 'updateMessageSendFailed':
@@ -675,18 +715,22 @@ class Telegram extends InboxNetwork {
         final chat = '${m['chat_id']}';
         final id = '${m['message_id']}';
         final reactions = telegramReactions(m['interaction_info'] as Map?);
-        if (messagesOf(chat).any((x) => x.id == id)) {
+        // Its views are said here too, which are shown nowhere: told only where the reactions are others.
+        final held = messagesOf(chat).where((x) => x.id == id).firstOrNull;
+        if (held != null && !_sameReactions(held.reactions, reactions)) {
           _messages[chat] = [for (final x in messagesOf(chat)) x.id == id ? _withReactions(x, reactions) : x];
           notifyChat(chat);
         }
       case 'updateMessageContent':
-        _edited('${m['chat_id']}', '${m['message_id']}', (raw) => raw..['content'] = m['new_content']);
+        _edited('${m['chat_id']}', '${m['message_id']}', {'content': m['new_content']});
       case 'updateMessageEdited':
-        _edited('${m['chat_id']}', '${m['message_id']}', (raw) => raw..['edit_date'] = m['edit_date']);
+        _edited('${m['chat_id']}', '${m['message_id']}', {'edit_date': m['edit_date']});
       case 'updateDeleteMessages':
         if (m['is_permanent'] == true) {
           final chat = '${m['chat_id']}';
           final gone = {for (final i in (m['message_ids'] as List? ?? const [])) '$i'};
+          gone.map((id) => '$chat/$id').forEach(_gone);
+          if (!messagesOf(chat).any((x) => gone.contains(x.id))) break;
           _messages[chat] = [for (final x in messagesOf(chat)) if (!gone.contains(x.id)) x];
           notifyChat(chat);
         }
@@ -696,35 +740,86 @@ class Telegram extends InboxNetwork {
   /// Sets [fields] on the chat an update [m] is about (its `chat_id`), where it is held, and makes the list again.
   void _patch(Map<String, Object?> m, Map<String, Object?> fields) {
     final id = (m['chat_id'] as num).toInt();
-    final c = _chatsById[id];
-    if (c == null) return;
-    _chatsById[id] = {...c, ...fields};
-    _rebuild();
+    if (_set(id, fields)) _rebuild(id);
   }
 
+  /// Sets [fields] on the chat [id], where it is held. Whether they say anything not held already: TDLib says again
+  /// much that it has said before, and every listener told looks through all the chats.
+  bool _set(int id, Map<String, Object?> fields) {
+    final c = _chatsById[id];
+    if (c == null || fields.entries.every((e) => _same(c[e.key], e.value))) return false;
+    _chatsById[id] = {...c, ...fields};
+    return true;
+  }
+
+  /// Whether [a] and [b], as TDLib said them, are the same all the way down; two maps may differ in the field [but].
+  static bool _same(Object? a, Object? b, {String? but}) {
+    if (a is Map && b is Map) {
+      return identical(a, b) || a.length == b.length && a.keys.every((k) => b.containsKey(k) && (k == but || _same(a[k], b[k])));
+    }
+    if (a is List && b is List) {
+      return a.length == b.length && a.indexed.every((e) => _same(e.$2, b[e.$1]));
+    }
+    return a == b;
+  }
+
+  /// Whether two last messages of a chat read the same in the list: the message, whose, when and what. Its views and
+  /// reactions, which it is said again for, are not in it.
+  static bool _sameLast(Object? a, Object? b) =>
+      a is Map && b is Map ? const ['id', 'date', 'is_outgoing', 'sender_id', 'content'].every((k) => _same(a[k], b[k])) : a == b;
+
+  static bool _sameReactions(List<InboxReaction> a, List<InboxReaction> b) =>
+      a.length == b.length && a.indexed.every((e) => e.$2.emoji == b[e.$1].emoji && e.$2.count == b[e.$1].count && e.$2.mine == b[e.$1].mine);
+
   /// Takes a chat's place in the main list or the archive, as TDLib orders them; an order of 0 takes it out of that
-  /// list. Other lists (folders) are passed over.
-  void _position(int chat, Map p) {
+  /// list. Other lists (folders) are passed over. Whether that is another place than it had, or pinned otherwise.
+  bool _position(int chat, Map p) {
     final list = (p['list'] as Map?)?['@type'];
     final orders = switch (list) { 'chatListMain' => _order, 'chatListArchive' => _archOrder, _ => null };
-    if (orders == null) return;
+    if (orders == null) return false;
     final order = int.tryParse('${p['order']}') ?? 0;
+    var moved = (orders[chat] ?? 0) != order;
     if (order == 0) {
       orders.remove(chat);
     } else {
       orders[chat] = order;
     }
     if (list == 'chatListMain') {
-      if (p['is_pinned'] == true && order != 0) {
-        _pinned.add(chat);
-      } else {
-        _pinned.remove(chat);
-      }
+      if (p['is_pinned'] == true && order != 0 ? _pinned.add(chat) : _pinned.remove(chat)) moved = true;
     }
+    return moved;
   }
 
-  /// What TDLib said of each user: whether a contact, and whether Telegram marks them a scam or a fake.
+  /// What TDLib said of each user, as far as it is read again ([_person]): whether a contact, whether Telegram marks them
+  /// a scam or a fake, and what the contacts and their card show.
   final Map<int, Map> _people = {};
+
+  /// What [_people] keeps of [u], a user as TDLib gives them. The whole is some eight times as much, most of it their
+  /// picture at its large size and as a tiny one, which are shown nowhere. A field read of a user from now on belongs
+  /// here too, or it is not there to read (test/perf_audit6_tele2_test.dart looks).
+  static Map<String, Object?> _person(Map u) {
+    final names = (u['usernames'] as Map?)?['active_usernames'];
+    final small = (u['profile_photo'] as Map?)?['small'] as Map?;
+    return {
+      for (final k in const ['@type', 'id', 'first_name', 'last_name', 'phone_number', 'status', 'emoji_status', 'is_contact', 'is_scam', 'is_fake', 'verification_status']) k: ?u[k],
+      if (names != null) 'usernames': {'active_usernames': names},
+      'type': {'@type': (u['type'] as Map?)?['@type']},
+      if (small != null) 'profile_photo': {'small': _face(small)},
+    };
+  }
+
+  /// What [_person] keeps of the [file] of a user's small picture: which it is, and where once it is on this device.
+  static Map<String, Object?> _face(Map file) {
+    final local = file['local'] as Map?;
+    return {
+      'id': file['id'],
+      'local': {'path': local?['path'], 'is_downloading_completed': local?['is_downloading_completed']},
+    };
+  }
+
+  /// [_people], counted in a test (test/perf_audit6_tele2_test.dart).
+  @visibleForTesting
+  Map<int, Map> get debugPeople => _people;
 
   /// What Telegram itself says of a private chat's account, in words: its scam and fake labels.
   String? _flagOf(int? user) {
@@ -760,10 +855,11 @@ class Telegram extends InboxNetwork {
   }
 
   /// Whether [id] is a chat to write in: anything held but a channel.
-  bool _writable(int id) {
-    final type = (_chatsById[id]?['type'] as Map?);
-    if (type == null) return false;
-    return !(type['@type'] == 'chatTypeSupergroup' && type['is_channel'] == true);
+  bool _writable(int id) => _chatsById[id]?['type'] != null && !_isChannel(id);
+
+  bool _isChannel(int id) {
+    final type = _chatsById[id]?['type'] as Map?;
+    return type?['@type'] == 'chatTypeSupergroup' && type?['is_channel'] == true;
   }
 
   /// Into Telegram's archive, or back to the main list, as Telegram's own Archive does.
@@ -826,6 +922,8 @@ class Telegram extends InboxNetwork {
       _order.remove(id);
       _archOrder.remove(id);
       _messages.remove(chatId);
+      _raw.removeWhere((key, _) => key.startsWith('$chatId/'));
+      _forAll.removeWhere((key) => key.startsWith('$chatId/'));
       _rebuild();
     }
     notifyListeners();
@@ -833,6 +931,12 @@ class Telegram extends InboxNetwork {
 
   /// The messages Telegram says can be deleted for everyone.
   final Set<String> _forAll = {};
+
+  /// A message ("chat/id") deleted, or sent and here under its real id: what is kept beside it goes with it.
+  void _gone(String key) {
+    _raw.remove(key);
+    _forAll.remove(key);
+  }
 
   @override
   bool canDeleteForEveryone(String chatId, InboxMessage message) => _forAll.contains('$chatId/${message.id}');
@@ -843,6 +947,7 @@ class Telegram extends InboxNetwork {
     if (r['@type'] == 'error') {
       _error = _plain(r);
     } else {
+      _gone('$chatId/$messageId');
       _messages[chatId] = [for (final x in messagesOf(chatId)) if (x.id != messageId) x];
     }
     notifyChat(chatId);
@@ -851,13 +956,19 @@ class Telegram extends InboxNetwork {
   /// The lists are stale: made again when next asked for ([_settle]), and the listeners told. TDLib says thousands of
   /// things as it starts and signs in, each of which used to make and sort every chat here; now each only says so,
   /// and the lists are made once for whoever next reads them (docs/performance-audit.md, finding 2).
-  void _rebuild() {
+  ///
+  /// With [chat], it is that chat's row alone that changed: an open page of another chat is not drawn again for it
+  /// ([notifyChat]), and a channel's, which has no row ([_writable]), is told to no one.
+  void _rebuild([int? chat]) {
+    if (chat != null && _isChannel(chat)) return;
     _stale = true;
     // Alert and sidebar listeners read the sorted list synchronously. While
     // importing the initial pages, publish a batch at most once per 40 ms.
     // A direct read still sees every update, as do per-message listeners.
     if (_loadingList && !_disposed) {
       _listTick ??= Timer(const Duration(milliseconds: 40), _publishList);
+    } else if (chat != null) {
+      notifyChat('$chat');
     } else {
       notifyListeners();
     }
@@ -880,56 +991,98 @@ class Telegram extends InboxNetwork {
 
   bool _stale = false;
 
+  /// How many chats' rows have been made ([_chat]) and how many times the lists ([_settle]), and how many chats and
+  /// people have been walked through for a file brought down ([_fileUpdated]): counted in a test
+  /// (test/perf_audit6_telegram_test.dart).
+  @visibleForTesting
+  static int debugRows = 0, debugLists = 0, debugFileLooks = 0;
+
   /// Makes the list and the archive again where they are stale: called by whatever reads them.
   void _settle() {
     if (!_stale) return;
     _stale = false;
+    assert(() {
+      debugLists++;
+      return true;
+    }());
     final ids = _order.keys.where(_writable).toList();
     _chats = [for (final id in ids) _chat(_chatsById[id]!)]..sort((a, b) => b.date.compareTo(a.date));
     _archived = [for (final id in _archOrder.keys.where((id) => _writable(id) && !_order.containsKey(id))) _chat(_chatsById[id]!)]..sort((a, b) => b.date.compareTo(a.date));
   }
 
-  /// A chat as TDLib holds it, as the list shows it.
+  /// Each chat's row as last made, beside what it was made from: the chat and its person as TDLib gave them (a change
+  /// of either puts a new map in [_chatsById] or [_people], and none is ever written into, so the same map says the
+  /// same), whether it is pinned, whether a bot, and, where its line names someone, how many names had come by then
+  /// ([_named]). Looked at as a row is asked for ([_chat]), so nothing that changes any of them has to say so here.
+  final Map<int, ({Map chat, Map? person, bool pinned, bool bot, int? named, InboxChat row})> _rows = {};
+
+  /// How many times a name in [_users] has come or changed.
+  int _named = 0;
+
+  /// A chat as TDLib holds it, as the list shows it: the same row as before while nothing it is made from has changed,
+  /// so one chat changed makes one row, not every chat's.
   InboxChat _chat(Map<String, Object?> c) {
-    final last = c['last_message'] as Map?;
+    final chat = (c['id'] as num).toInt();
     final type = (c['type'] as Map?)?['@type'];
-    return InboxChat(
+    final user = type == 'chatTypePrivate' ? ((c['type'] as Map)['user_id'] as num?)?.toInt() : null;
+    final person = _people[user], pinned = _pinned.contains(chat), bot = _bots.contains(user);
+    final made = _rows[chat];
+    if (made != null &&
+        identical(made.chat, c) &&
+        identical(made.person, person) &&
+        made.pinned == pinned &&
+        made.bot == bot &&
+        (made.named == null || made.named == _named)) {
+      return made.row;
+    }
+    assert(() {
+      debugRows++;
+      return true;
+    }());
+    final last = c['last_message'] as Map?;
+    final event = last == null ? null : _event(last);
+    final row = InboxChat(
       network: id,
       id: '${c['id']}',
       title: (c['title'] as String?)?.trim().isNotEmpty == true ? c['title'] as String : 'Telegram',
       date: last == null ? DateTime.fromMillisecondsSinceEpoch(0) : DateTime.fromMillisecondsSinceEpoch(((last['date'] as num?) ?? 0).toInt() * 1000),
-      snippet: last == null ? '' : (_event(last) ?? _text(last)),
+      snippet: last == null ? '' : (event ?? _text(last)),
       unread: (c['unread_count'] as num?)?.toInt() ?? 0,
       group: type == 'chatTypeBasicGroup' || type == 'chatTypeSupergroup',
       lastFromMe: last?['is_outgoing'] == true,
       avatar: _photo(c),
-      pinned: _pinned.contains(c['id']),
+      pinned: pinned,
       // Someone not a contact who wrote first: Telegram offers to report them (its action bar); or not a contact at all.
       stranger: type == 'chatTypePrivate' &&
           (const {'chatActionBarReportSpam', 'chatActionBarReportAddBlock'}.contains((c['action_bar'] as Map?)?['@type']) ||
-              _people[((c['type'] as Map)['user_id'] as num?)?.toInt()]?['is_contact'] == false),
+              person?['is_contact'] == false),
       cold: type == 'chatTypePrivate' && const {'chatActionBarReportSpam', 'chatActionBarReportAddBlock'}.contains((c['action_bar'] as Map?)?['@type']),
-      flag: type == 'chatTypePrivate' ? _flagOf(((c['type'] as Map)['user_id'] as num?)?.toInt()) : null,
+      flag: _flagOf(user),
       // Muted in Telegram for now: no notification from Uplink either. A chat on Telegram's default for its kind is not
       // taken as muted (the default is rarely muted, and is not kept per chat).
       muted: _muted(c['notification_settings'] as Map?),
       // Telegram's own account (777000, which sends its sign-in codes) and bots.
-      service: type == 'chatTypePrivate' && (((c['type'] as Map)['user_id'] as num?)?.toInt() == 777000 || _bots.contains(((c['type'] as Map)['user_id'] as num?)?.toInt())),
+      service: user == 777000 || bot,
     );
+    _rows[chat] = (chat: c, person: person, pinned: pinned, bot: bot, named: event == null ? null : _named, row: row);
+    return row;
   }
 
   /// Whether a chat's own notification settings mute it (a chat left on the account's default counts as not muted).
   static bool _muted(Map? settings) => settings != null && settings['use_default_mute_for'] != true && ((settings['mute_for'] as num?) ?? 0) > 0;
 
   /// A message as TDLib gives it, as the screens show it. Notes on the way whether it can be deleted for everyone.
-  InboxMessage _message(Map<String, Object?> m) {
+  ///
+  /// With [held], [m] is that message as [_raw] keeps it, without its content: what it says and holds is [held]'s, and
+  /// the rest is made again.
+  InboxMessage _message(Map<String, Object?> m, {InboxMessage? held}) {
     if (m['can_be_deleted_for_all_users'] == true) _forAll.add('${m['chat_id']}/${m['id']}');
     final sender = m['sender_id'] as Map?;
     final user = (sender?['user_id'] as num?)?.toInt();
     // Posted as a chat, not a person (an admin as the group itself, a channel in its group): by that chat's name.
     final chat = user == null ? _chatsById[(sender?['chat_id'] as num?)?.toInt()] : null;
     final sending = (m['sending_state'] as Map?)?['@type'];
-    final media = _media(m['content'] as Map? ?? const {});
+    final media = held?.media ?? _media(m['content'] as Map? ?? const {});
     // The message it answers, where it is one: the words Telegram quoted, else that message's own where it is held.
     final replyTo = m['reply_to'] as Map?;
     final reply = replyTo?['@type'] == 'messageReplyToMessage' ? replyTo : null;
@@ -938,19 +1091,19 @@ class Telegram extends InboxNetwork {
       _fileUsers.putIfAbsent(x.fileId, () => {}).add('${m['chat_id']}');
       if (x.thumbId != null) _fileUsers.putIfAbsent(x.thumbId!, () => {}).add('${m['chat_id']}');
     }
-    final event = _event(m);
+    final event = held == null ? _event(m) : (held.event ? held.text : null);
     final key = '${m['chat_id']}/${m['id']}';
-    _raw[key] = m;
+    _raw[key] = _kept(m);
     final versions = _versions[key] ?? const <String>[];
     // A picture's or a file's words are its caption alone: the picture itself is drawn.
-    final text = event ?? (media.isEmpty ? _text(m) : ((((m['content'] as Map?)?['caption'] as Map?)?['text'] as String?) ?? '').trim());
+    final text = held?.text ?? event ?? (media.isEmpty ? _text(m) : ((((m['content'] as Map?)?['caption'] as Map?)?['text'] as String?) ?? '').trim());
     return InboxMessage(
       id: '${m['id']}',
       event: event != null,
       edited: event == null && (((m['edit_date'] as num?) ?? 0) > 0 || versions.isNotEmpty),
       versions: versions,
       text: text,
-      mentions: event == null ? telegramMentions(m, shown: text) : const [],
+      mentions: held?.mentions ?? (event == null ? telegramMentions(m, shown: text) : const []),
       senderId: user == null ? '' : '$user',
       media: media,
       date: DateTime.fromMillisecondsSinceEpoch(((m['date'] as num?) ?? 0).toInt() * 1000),
@@ -989,8 +1142,39 @@ class Telegram extends InboxNetwork {
   // kept here as each edit comes, the first first, in a file of its own beside TDLib's, so the original is still there
   // after a restart. A message edited before this device saw it is marked edited, with no earlier words to show.
 
-  /// Each message as Telegram last gave it, by "chat/id": what an edit's new content is put into.
+  /// Each message held as Telegram last gave it, by "chat/id", as far as it is read again ([_kept]): what an edit is put
+  /// into.
   final Map<String, Map<String, Object?>> _raw = {};
+
+  /// The fields of a message read again after it has come, for an edit ([_message]) and for [topicAccountFor]: with the
+  /// message it answers ([_kept]), all that [_raw] keeps of the thirty or so TDLib sends of each. One read in either
+  /// from now on belongs here too, or an edit would lose it (test/perf_audit6_telegram_test.dart looks). Its content (a
+  /// picture comes in three sizes) and its reactions are not here: an edit brings new content, and what it does not
+  /// speak of stays as it is shown ([_edited]).
+  static const _readAgain = [
+    'id', 'chat_id', 'sender_id', 'is_outgoing', 'date', 'edit_date', 'sending_state', 'can_be_deleted_for_all_users',
+    'self_destruct_type', 'self_destruct_in', 'auto_delete_in', 'ttl', 'has_protected_content',
+  ];
+
+  /// What [_raw] keeps of [m]: the fields of [_readAgain], and of the message it answers which one that is and the words
+  /// quoted of it (one of another chat comes with all its content).
+  static Map<String, Object?> _kept(Map<String, Object?> m) {
+    final reply = m['reply_to'] as Map?;
+    final words = ((reply?['quote'] as Map?)?['text'] as Map?)?['text'];
+    return {
+      for (final k in _readAgain) k: ?m[k],
+      if (reply != null)
+        'reply_to': {
+          '@type': ?reply['@type'],
+          'message_id': ?reply['message_id'],
+          if (words != null) 'quote': {'text': {'text': words}},
+        },
+    };
+  }
+
+  /// [_raw], counted in a test (test/perf_audit6_telegram_test.dart).
+  @visibleForTesting
+  Map<String, Map<String, Object?>> get debugRaw => _raw;
 
   Map<String, List<String>>? _versionsHeld;
 
@@ -1025,19 +1209,22 @@ class Telegram extends InboxNetwork {
 
   KeptWriter? _versionsWriter;
 
-  /// A message edited: its words before kept, and it drawn again as it now is (its reactions as they stand here).
-  void _edited(String chat, String id, Map<String, Object?> Function(Map<String, Object?> raw) change) {
+  /// A message edited, with [change] what is new of it: its words before kept, and it drawn again as it now is (its
+  /// reactions as they stand here, and what it says too where that is not what changed).
+  void _edited(String chat, String id, Map<String, Object?> change) {
     final key = '$chat/$id';
     final raw = _raw[key];
     final held = messagesOf(chat).where((x) => x.id == id).firstOrNull;
     if (raw == null || held == null) return;
-    final next = change(Map<String, Object?>.of(raw));
-    final now = _message(next);
+    final next = {...raw, ...change};
+    // Its content is not in [_raw]: where that is not what is new, it is as it is shown.
+    final same = change.containsKey('content') ? null : held;
+    final now = _message(next, held: same);
     if (now.text != held.text && !held.event) {
       _versions[key] = [...?_versions[key], held.text];
       _keepVersions();
     }
-    final redone = _withReactions(_message(next), held.reactions);
+    final redone = _withReactions(_message(next, held: same), held.reactions);
     _messages[chat] = [for (final x in messagesOf(chat)) x.id == id ? redone : x];
     notifyChat(chat);
   }
@@ -1121,7 +1308,7 @@ class Telegram extends InboxNetwork {
     if (u == null) {
       final got = await _ask({'@type': 'getUser', 'user_id': id});
       if (got['@type'] != 'user') return null;
-      u = _people[id] = got;
+      u = _people[id] = _person(got);
     }
     final full = await _ask({'@type': 'getUserFullInfo', 'user_id': id});
     final bot = (u['type'] as Map?)?['@type'] == 'userTypeBot';
@@ -1314,9 +1501,13 @@ class Telegram extends InboxNetwork {
     _files[id] = path;
     final chats = _fileUsers[id];
     if (chats == null) return;
+    // Told of only where a message takes it: TDLib says a file twice, as an update and as the answer to whoever waited
+    // for it ([fileOf]).
+    var news = false;
     for (final chat in chats) {
       final held = _messages[chat];
-      if (held == null) continue;
+      if (held == null || !held.any((m) => m.media.any((x) => x.fileId == id && x.path != path || x.thumbId == id && x.thumbPath != path))) continue;
+      news = true;
       _messages[chat] = [
         for (final m in held)
           m.media.any((x) => x.fileId == id || x.thumbId == id)
@@ -1341,7 +1532,7 @@ class Telegram extends InboxNetwork {
               : m,
       ];
     }
-    notifyListeners();
+    if (news) notifyListeners();
   }
 
   @override
@@ -1517,7 +1708,7 @@ class Telegram extends InboxNetwork {
   @override
   Future<void> load(String chatId, {bool older = false}) async {
     if (_state != InboxState.ready) return;
-    final held = messagesOf(chatId);
+    final held = _messages.putIfAbsent(chatId, () => const []);
     if (older && _exhausted.contains(chatId)) return;
     var from = older && held.isNotEmpty ? int.tryParse(held.first.id) ?? 0 : 0;
     // TDLib may answer with fewer than asked (often one, the first time): asked again from the oldest got, a few
@@ -1605,7 +1796,7 @@ class Telegram extends InboxNetwork {
       var u = _people[user];
       if (u == null) {
         final got = await _ask({'@type': 'getUser', 'user_id': user});
-        if (got['@type'] == 'user') u = _people[user] = got;
+        if (got['@type'] == 'user') u = _people[user] = _person(got);
       }
       people.add({
         'id': '$user',
@@ -1692,7 +1883,7 @@ class Telegram extends InboxNetwork {
     final c = _chatsById[id];
     if (c != null && (c['unread_count'] as num? ?? 0) > 0) {
       _chatsById[id] = {...c, 'unread_count': 0};
-      _rebuild();
+      _rebuild(id);
     }
   }
 

@@ -27,7 +27,7 @@ import '../platform_info.dart';
 import '../vpn/vpn.dart';
 import 'common.dart';
 import 'nav_bar.dart' show HoverTip;
-import 'relay_pill.dart' show pingText, pingWords, relayHue;
+import 'relay_pill.dart' show RelaySources, pingText, pingWords, relayHue;
 import 'settings.dart' show SettingsSectionScreen;
 import 'shell.dart' show AppShell, AppShellState;
 import 'world_tiles.dart';
@@ -263,8 +263,8 @@ class VpnCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final head = pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'));
-    return ListenableBuilder(
-      listenable: Listenable.merge([vpn, relays, vpn.wallet]),
+    return RelaySources(
+      sources: [vpn, relays, vpn.wallet],
       builder: (context, _) {
         final v = vpn;
         final busy = v.phase == VpnPhase.connecting || v.phase == VpnPhase.signing;

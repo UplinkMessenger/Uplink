@@ -13,6 +13,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../app_seen.dart';
 import '../platform_info.dart';
 import 'net.dart';
 import 'official_relays.dart';
@@ -63,6 +64,9 @@ class AddedRelays extends ChangeNotifier {
   Timer? _timer;
   int _listeners = 0;
   bool _asking = false;
+
+  /// A turn came round with the app out of sight, where nothing is shown and so nobody is asked ([_turn]).
+  bool _missed = false;
   final Map<String, AddedRelayStatus> _status = {};
 
   /// The relays added, oldest first.
@@ -141,8 +145,20 @@ class AddedRelays extends ChangeNotifier {
     super.addListener(listener);
     if (_listeners++ == 0) {
       unawaited(refresh());
-      _timer = Timer.periodic(every, (_) => unawaited(refresh()));
+      _missed = false;
+      _timer = Timer.periodic(every, (_) => _turn());
+      AppSeen.follow();
+      AppSeen.now.addListener(_seen);
     }
+  }
+
+  void _turn() => AppSeen.now.value ? unawaited(refresh()) : _missed = true;
+
+  /// The app is seen again: asked at once where a turn was missed, so none is shown as it stood before.
+  void _seen() {
+    if (!_missed || !AppSeen.now.value) return;
+    _missed = false;
+    unawaited(refresh());
   }
 
   @override
@@ -151,12 +167,14 @@ class AddedRelays extends ChangeNotifier {
     if (_listeners > 0 && --_listeners == 0) {
       _timer?.cancel();
       _timer = null;
+      AppSeen.now.removeListener(_seen);
     }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    AppSeen.now.removeListener(_seen);
     super.dispose();
   }
 

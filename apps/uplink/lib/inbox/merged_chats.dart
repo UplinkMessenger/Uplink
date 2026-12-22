@@ -208,21 +208,38 @@ class MergedChats extends InboxNetwork {
     );
   }
 
+  /// How many times every linked person's chats have been walked ([_people]): a test counts by it.
+  @visibleForTesting
+  static int walks = 0;
+
+  /// How many messages have been put together from a member's own ([_as]), counted in debug builds alone: a test counts
+  /// by it.
+  @visibleForTesting
+  static int copies = 0;
+
   /// Each person with two or more chats here, as a chat: those with any member not archived ([archived] false), or
   /// those with every member archived.
   List<InboxChat> _people({required bool archived}) {
+    walks++;
     final out = <InboxChat>[];
     for (final person in ChatLinks.instance.people.keys) {
-      final members = membersOf(person);
-      if (members.length < 2) continue;
-      final all = members.every(_archived);
-      if (all != archived) continue;
-      final c = _chatOf(person, archived ? members : [for (final m in members) if (!_archived(m)) m].ifEmpty(members));
+      final c = _personIn(person, archived: archived);
       if (c != null) out.add(c);
     }
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
   }
+
+  /// [person] as [_people] has them; null where they are not among them.
+  InboxChat? _personIn(String person, {required bool archived}) {
+    final members = membersOf(person);
+    if (members.length < 2 || members.every(_archived) != archived) return null;
+    return _chatOf(person, archived ? members : [for (final m in members) if (!_archived(m)) m].ifEmpty(members));
+  }
+
+  /// The open page asks at each build of it: only that person's chats are walked, not everyone's.
+  @override
+  InboxChat? chatById(String chatId) => chatId.isEmpty ? null : _personIn(chatId, archived: false);
 
   @override
   List<InboxChat> get chats => _people(archived: false);
@@ -310,7 +327,7 @@ class MergedChats extends InboxNetwork {
   /// device once brought down.
   final Map<int, Object> _textFiles = {};
   final Map<int, String> _textPaths = {};
-  final Set<int> _textFetching = {};
+  final Map<int, Future<String?>> _textFetching = {};
 
   /// Reads a part of a text from the phone. Replaced in a test.
   static Future<Uint8List?> Function(int id) readPart = (id) => Sms.instance.part(id);
@@ -342,7 +359,19 @@ class MergedChats extends InboxNetwork {
   @override
   List<InboxMessage> messagesOf(String chatId) {
     final members = membersOf(chatId);
-    final key = [for (final m in members) '${m.address}@${m.network?.stamp ?? identityHashCode(_textMessages[m.address])}'].join('|');
+    // A network's member by its own chat's stamp ([InboxNetwork.stampFor]): by the whole network's, a word in any other
+    // chat there had every message of these put together again, and every row of the open page drawn again (the sixth
+    // performance audit, list35). With it what changes without telling anyone: which list of them it hands out
+    // ([_listIn]), and the list of those left out here, as by another device's word. Two chats of one network go by the
+    // whole of it, as they did: it may not hold both, and each asking would then make both anew.
+    final key = [
+      for (final m in members)
+        '${m.address}@${switch (m.network) {
+          final n? when members.any((o) => o.network == n && o.chatId != m.chatId) => n.stamp,
+          final n? => '${n.stampFor(m.chatId)}/${_listIn(n, m.chatId)}/${identityHashCode(n.localList('deleted_msg_${m.chatId}'))}',
+          null => '${viaOf(m.address)}/${identityHashCode(_textMessages[m.address])}',
+        }}',
+    ].join('|');
     final had = _made[chatId];
     if (had != null && had.$1 == key) return had.$2;
     final all = <InboxMessage>[];
@@ -352,6 +381,10 @@ class MergedChats extends InboxNetwork {
       for (final x in own) {
         final id = '${m.address}$_sep${x.id}';
         _originals[id] = x;
+        assert(() {
+          copies++;
+          return true;
+        }());
         // A text's files are numbered here already (fromText); a network's are numbered here now.
         all.add(_as(x, id: id, via: m.network == null ? (x.via ?? via) : via, address: m.address, renumber: m.network != null));
       }
@@ -368,6 +401,16 @@ class MergedChats extends InboxNetwork {
 
   @override
   List<InboxMessage> shownMessages(String chatId) => messagesOf(chatId);
+
+  /// Which list of [chatId]'s messages [n] hands out now; 0 while there are none. It is another once a picture of
+  /// theirs is found on this device, which nobody is told of: [InboxNetwork.stampFor] moves for that only where the
+  /// network holds the chat's messages ([InboxNetwork.touchFile]), and one that holds as many as it may does not, so
+  /// the picture stayed in bones here. Read twice running, by which a network knows a chat that is open and holds it.
+  static int _listIn(InboxNetwork n, String chatId) {
+    n.messagesOf(chatId);
+    final now = n.messagesOf(chatId);
+    return now.isEmpty ? 0 : identityHashCode(now);
+  }
 
   InboxMessage _as(InboxMessage x, {required String id, required String via, required String address, bool renumber = true}) => InboxMessage(
         id: id,
@@ -486,6 +529,11 @@ class MergedChats extends InboxNetwork {
     return path;
   }
 
+  /// [_textFile], the one bringing waited for by all that ask while it is under way.
+  Future<String?> _bringText(int id) => _textFetching[id] ??= _textFile(id).whenComplete(() {
+        _textFetching.remove(id);
+      });
+
   StreamSubscription<int>? _smsChanges;
 
   Future<void> _loadText(String address) async {
@@ -598,12 +646,18 @@ class MergedChats extends InboxNetwork {
   @override
   void wantFile(int fileId) {
     if (_textFiles.containsKey(fileId)) {
-      if (_textPaths.containsKey(fileId) || !_textFetching.add(fileId)) return;
-      unawaited(_textFile(fileId).whenComplete(() => _textFetching.remove(fileId)));
+      if (!_textPaths.containsKey(fileId)) unawaited(_bringText(fileId));
       return;
     }
     final f = _files[fileId];
     if (f != null) _member(f.$1)?.network?.wantFile(f.$2);
+  }
+
+  @override
+  Future<String?>? bring(int fileId) {
+    if (_textFiles.containsKey(fileId)) return _bringText(fileId);
+    final f = _files[fileId];
+    return f == null ? null : _member(f.$1)?.network?.bring(f.$2);
   }
 
   @override

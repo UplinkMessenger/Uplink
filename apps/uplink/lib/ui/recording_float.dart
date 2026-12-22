@@ -18,7 +18,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -30,6 +30,7 @@ import '../voice/recorder.dart';
 import '../voice/recording_playback.dart';
 import '../voice/channels.dart' show Voice;
 import 'common.dart';
+import 'ion_name.dart' show OnIonClock, thereAndBack;
 import 'plugins_page/plugin_art.dart' show PluginHues;
 import 'recording_ui.dart' show RecordingsScreen;
 import '../l10n/words.dart';
@@ -38,6 +39,63 @@ part 'recording_mixer.dart';
 
 /// The key 'Everyone' is drawn under: the mix of every track, as the file's first track is.
 const _mixKey = '*mix';
+
+/// All a desk says (its own word, its meters' and its faders') as one thing to listen to, the same one whenever it is
+/// asked for: with one made at each build, every meter left the last and joined the next each time it was drawn.
+Listenable _movesOf(RecordingDesk rec) => _moves[rec] ??= Listenable.merge([rec, rec.meter, rec.mix]);
+final _moves = Expando<Listenable>('recording desks');
+
+/// [moves] while [context] is on screen; nothing while it lies under the call's other tab or another page, where what
+/// follows them would be built for nobody. [TickerMode] says which, and what asked is built again, as things then
+/// stand, when it comes back.
+Listenable _seen(BuildContext context, Listenable moves) => TickerMode.valuesOf(context).enabled ? moves : _still;
+final _still = Listenable.merge(const []);
+
+/// Built again where [of], all it is made from, has come out another since. A desk speaks twenty times a second while
+/// it records, and most often only a level has moved: each part of the panel follows what it shows and no more.
+class _Following extends StatefulWidget {
+  const _Following({required this.moves, required this.of, required this.builder});
+  final Listenable moves;
+  final List<Object?> Function() of;
+  final WidgetBuilder builder;
+
+  @override
+  State<_Following> createState() => _FollowingState();
+}
+
+class _FollowingState extends State<_Following> {
+  List<Object?> _now = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    widget.moves.addListener(_moved);
+  }
+
+  @override
+  void didUpdateWidget(_Following old) {
+    super.didUpdateWidget(old);
+    if (old.moves == widget.moves) return;
+    old.moves.removeListener(_moved);
+    widget.moves.addListener(_moved);
+  }
+
+  @override
+  void dispose() {
+    widget.moves.removeListener(_moved);
+    super.dispose();
+  }
+
+  void _moved() {
+    if (!listEquals(_now, widget.of())) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _now = widget.of();
+    return widget.builder(context);
+  }
+}
 
 /// The recording's mixer as a drawer over the whole app, opened from the recording's banner over the call. It fills
 /// the window; its own button closes it, and it closes by itself a moment after the recording ends (long enough for
@@ -99,10 +157,20 @@ class RecordingPlaybackDrawer extends StatefulWidget implements UsagePage {
 class _RecordingPlaybackDrawerState extends State<RecordingPlaybackDrawer> {
   late final RecordingPlayback _p = widget.playback ?? (RecordingPlayback(widget.recording)..passing = widget.passing);
 
+  /// The timeline once the voices are open, one widget for as long as it plays: what moves in it follows the playhead
+  /// itself.
+  Widget? _timeline;
+
   @override
   void initState() {
     super.initState();
     _open();
+  }
+
+  @override
+  void didUpdateWidget(RecordingPlaybackDrawer old) {
+    super.didUpdateWidget(old);
+    _timeline = null;
   }
 
   Future<void> _open() async {
@@ -142,7 +210,7 @@ class _RecordingPlaybackDrawerState extends State<RecordingPlaybackDrawer> {
         child: ListenableBuilder(
           listenable: _p,
           builder: (context, _) {
-            if (_p.ready) return RecordingTimeline(recorder: _p, fullScreen: true, onClose: _close, onPlain: widget.plain == null ? null : _plain);
+            if (_p.ready) return _timeline ??= RecordingTimeline(recorder: _p, fullScreen: true, onClose: _close, onPlain: widget.plain == null ? null : _plain);
             return Stack(children: [
               Center(
                 child: Padding(
@@ -247,18 +315,31 @@ class _RecDot extends StatefulWidget {
   State<_RecDot> createState() => _RecDotState();
 }
 
-class _RecDotState extends State<_RecDot> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat(reverse: true);
+class _RecDotState extends State<_RecDot> with OnIonClock {
+  final _breath = ValueNotifier(0.0);
+
+  /// The frame it began in.
+  Duration? _began;
+
+  @override
+  void initState() {
+    super.initState();
+    _began = frame;
+    moving = true;
+  }
+
+  @override
+  void tick(Duration now) => _breath.value = thereAndBack(0, now - (_began ??= now), const Duration(milliseconds: 1100));
 
   @override
   void dispose() {
-    _c.dispose();
+    _breath.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => FadeTransition(
-        opacity: Tween(begin: 0.45, end: 1.0).animate(_c),
+        opacity: Tween(begin: 0.45, end: 1.0).animate(Animation.fromValueListenable(_breath)),
         child: Container(width: 10, height: 10, decoration: const BoxDecoration(color: _Studio.rec, shape: BoxShape.circle)),
       );
 }
@@ -306,6 +387,25 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
   /// Where the view starts, in seconds, for a recording played: it follows the playhead while it plays.
   double _viewStart = 0;
   bool _saving = false;
+
+  /// The ruler's times and the clips' names, laid out.
+  final _words = _LaneWords();
+
+  @override
+  void initState() {
+    super.initState();
+    PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
+  }
+
+  @override
+  void dispose() {
+    PaintingBinding.instance.systemFonts.removeListener(_fontsChanged);
+    _words.clear();
+    super.dispose();
+  }
+
+  /// A font that arrives later is another picture of the same words.
+  void _fontsChanged() => setState(_words.clear);
 
   /// [_mixLevels] brought up to the steps [rec] has now, each at most 1; started over where the mix has changed.
   List<double> _mixed(RecordingDesk rec) {
@@ -366,7 +466,21 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
     final live = rec is CallRecorder ? rec : null;
     final played = rec is RecordingPlayback ? rec : null;
     final small = pageText(t, t.fontSize('xs'), weight: 'semibold', color: _Studio.ink2);
-    return Container(
+    final moves = _seen(context, _movesOf(rec));
+    Duration elapsed() {
+      if (played != null) return Duration(microseconds: (played.at * 1e6).round());
+      final since = live?.since;
+      return since == null ? Duration.zero : DateTime.now().difference(since);
+    }
+
+    // The time, moving on by itself in the row it stands in.
+    Widget time(String Function(Duration) words, TextStyle style) => _Following(
+          moves: moves,
+          of: () => [words(elapsed())],
+          builder: (context) => Text(words(elapsed()), key: const ValueKey('recording-timecode'), style: style),
+        );
+    // Painted apart from the call over it: the time moving on is no reason to paint that again.
+    return RepaintBoundary(child: Container(
       key: const ValueKey('recording-timeline'),
       decoration: widget.fullScreen
           ? const BoxDecoration(color: _Studio.panel)
@@ -377,16 +491,19 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
               boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 28, offset: Offset(0, 10))],
             ),
       clipBehavior: Clip.antiAlias,
-      child: ListenableBuilder(
-        listenable: Listenable.merge([rec, rec.meter, rec.mix]),
-        builder: (context, _) {
-          final since = live?.since;
-          final elapsed = played != null ? Duration(microseconds: (played.at * 1e6).round()) : (since == null ? Duration.zero : DateTime.now().difference(since));
+      child: _Following(
+        moves: moves,
+        // The tracks, the faders and the clip lamps, and what the header says. Every other move is of the time, the
+        // lanes and the meters, which follow it themselves.
+        of: () => [...rec.tracks, rec.mix.revision, ...rec.meter.clipped, if (played != null) played.playing else ...[live?.recordingVideo, Voice.instance.session?.channel.name]],
+        builder: (context) {
           final tracks = [
             (key: _mixKey, name: 'Everyone', live: true),
             ...rec.tracks,
           ];
-          final levels = {...rec.meter.levels, _mixKey: _mixed(rec)};
+          final colours = [for (final tr in tracks) _colourOf(t, tr.key)];
+          final label = pageText(t, 10, weight: 'semibold', color: _Studio.ink2, mono: true);
+          final clipLabel = pageText(t, 10, weight: 'semibold', color: _Studio.ink);
           final app = AppState.maybeOf(context);
           final mixer = _mixer ??= !widget.embedded && app?.choice(_viewPref, 'timeline') == 'mixer';
           final space = played != null ? played.recording.space : (Voice.instance.session?.channel.name ?? '');
@@ -411,8 +528,7 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
                   ];
                   final transport = Row(children: [
                       const _RecDot(), const SizedBox(width: 8),
-                      Text(_timecode(elapsed), key: const ValueKey('recording-timecode'),
-                        style: pageText(t, 16, weight: 'bold', color: _Studio.ink, mono: true)),
+                      time(_timecode, pageText(t, 16, weight: 'bold', color: _Studio.ink, mono: true)),
                       const SizedBox(width: 12),
                       Expanded(child: Text('${tracks.length - 1} tracks${live.recordingVideo ? ' · Video' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: small)),
                       if (head.maxWidth >= 520) ...tools,
@@ -448,7 +564,7 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
                   Text('REC', style: pageText(t, t.fontSize('xs'), weight: 'bold', color: _Studio.rec, tracking: 1)),
                   SizedBox(width: t.space(3)),
                 ],
-                Text(narrow ? _short(elapsed) : _timecode(elapsed), key: const ValueKey('recording-timecode'), style: pageText(t, narrow ? t.fontSize('sm') : t.fontSize('md'), weight: 'semibold', color: _Studio.ink, mono: true)),
+                time(narrow ? _short : _timecode, pageText(t, narrow ? t.fontSize('sm') : t.fontSize('md'), weight: 'semibold', color: _Studio.ink, mono: true)),
                 SizedBox(width: t.space(narrow ? 2 : 3)),
                 Expanded(
                   child: Text(
@@ -550,7 +666,7 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
                               label: i == 0 ? 'Mix' : 'A$i',
                               name: tracks[i].name,
                               live: tracks[i].live,
-                              colour: _colourOf(t, tracks[i].key),
+                              colour: colours[i],
                               recorder: rec,
                               trackKey: tracks[i].key,
                               height: laneH,
@@ -558,9 +674,12 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
                         ]),
                       ),
                       Container(width: 1, color: _Studio.edge),
-                      // The timeline: dragged sideways to look back, Live to follow the end again.
+                      // The timeline: dragged sideways to look back, Live to follow the end again. It grows with the
+                      // recording by itself, laid out and painted apart from the tracks' headers beside it.
                       Expanded(
-                        child: LayoutBuilder(builder: (context, lanes) {
+                        child: SizedBox(height: rulerH + laneH * rows, child: RepaintBoundary(child: LayoutBuilder(builder: (context, lanes) => _Following(
+                            moves: moves, of: () => [for (final wave in rec.meter.levels.values) ...[wave, wave.length], rec.mix.revision, rec.markers.length, played?.at], builder: (context) {
+                          final levels = {...rec.meter.levels, _mixKey: _mixed(rec)};
                           final total = played?.seconds ?? _stepsOf(levels) / RecordingMeter.perSecond;
                           final shown = lanes.maxWidth / _perSecond;
                           final maxBack = math.max(0.0, total - shown);
@@ -588,8 +707,8 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
                               size: Size(lanes.maxWidth, rulerH + laneH * rows),
                               painter: _TimelinePainter(
                                 tracks: [
-                                  for (final tr in tracks)
-                                    (levels: levels[tr.key] ?? const <double>[], colour: _colourOf(t, tr.key), name: tr.name, out: tr.key != _mixKey && rec.mix.gain(tr.key) == 0),
+                                  for (final (i, tr) in tracks.indexed)
+                                    (levels: levels[tr.key] ?? const <double>[], colour: colours[i], name: tr.name, out: tr.key != _mixKey && rec.mix.gain(tr.key) == 0),
                                 ],
                                 markers: rec.markers,
                                 start: start,
@@ -597,12 +716,13 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
                                 total: played?.at ?? total,
                                 rulerH: rulerH,
                                 laneH: laneH,
-                                label: pageText(t, 10, weight: 'semibold', color: _Studio.ink2, mono: true),
-                                clipLabel: pageText(t, 10, weight: 'semibold', color: _Studio.ink),
+                                label: label,
+                                clipLabel: clipLabel,
+                                words: _words,
                               ),
                             ),
                           );
-                        }),
+                        })))),
                       ),
                     ]),
                   ),
@@ -612,7 +732,7 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
           ]);
         },
       ),
-    );
+    ));
   }
 }
 
@@ -672,7 +792,7 @@ class _TrackHeader extends StatelessWidget {
             opacity: out || !live ? 0.45 : 1,
             child: LevelMeter(
               key: ValueKey('recording-lane-meter-$trackKey'),
-              listenable: Listenable.merge([rec.meter, rec.mix]),
+              listenable: _movesOf(rec),
               read: () => _trackNow(rec, trackKey, live: live),
               clipped: !isMix && rec.meter.clipped.contains(trackKey),
               onClearClip: () => rec.meter.clearClip(trackKey),
@@ -714,9 +834,38 @@ class _ToolButton extends StatelessWidget {
   }
 }
 
+/// The words in the lanes, kept laid out from one painting to the next: the lanes are painted again at every step of
+/// the sound, and the ruler's times and the clips' names are nearly always what they were.
+class _LaneWords {
+  /// By where they stand: those of the last painting, and those this one has come to.
+  Map<Object, TextPainter> _last = {}, _now = {};
+
+  /// [words] at [at] (a second of the ruler, a track's clip), laid out again only where they, their style or the [room]
+  /// for them are other than they were.
+  TextPainter lay(Object at, String words, TextStyle style, {double room = double.infinity}) =>
+      (_now[at] ??= _last.remove(at) ?? TextPainter(textDirection: TextDirection.ltr, maxLines: 1, ellipsis: '…'))
+        ..text = TextSpan(text: words, style: style)
+        ..layout(maxWidth: room);
+
+  /// The painting is done: what the one before had and it has not is let go of.
+  void done() {
+    for (final tp in _last.values) {
+      tp.dispose();
+    }
+    _last = _now;
+    _now = {};
+  }
+
+  /// Lets go of them all.
+  void clear() {
+    done();
+    done();
+  }
+}
+
 /// The ruler, each track's clip with its waveform, and the playhead at the live end.
 class _TimelinePainter extends CustomPainter {
-  _TimelinePainter({required this.tracks, this.markers = const [], required this.start, required this.perSecond, required this.total, required this.rulerH, required this.laneH, required this.label, required this.clipLabel});
+  _TimelinePainter({required this.tracks, this.markers = const [], required this.start, required this.perSecond, required this.total, required this.rulerH, required this.laneH, required this.label, required this.clipLabel, required this.words});
 
   final List<({List<double> levels, Color colour, String name, bool out})> tracks;
 
@@ -733,6 +882,7 @@ class _TimelinePainter extends CustomPainter {
   final double laneH;
   final TextStyle label;
   final TextStyle clipLabel;
+  final _LaneWords words;
 
   /// Where a moment of the recording is across the painting, in points from its left edge.
   double _x(double second) => (second - start) * perSecond;
@@ -758,7 +908,7 @@ class _TimelinePainter extends CustomPainter {
       final big = s % every == 0;
       canvas.drawRect(Rect.fromLTWH(x, rulerH - (big ? 9 : 4), 1, big ? 9 : 4), tick);
       if (big) {
-        final tp = TextPainter(text: TextSpan(text: _rulerTime(s), style: label), textDirection: TextDirection.ltr)..layout();
+        final tp = words.lay(s, _rulerTime(s), label);
         tp.paint(canvas, Offset(x + 3, (rulerH - 9 - tp.height) / 2 + 1));
       }
     }
@@ -785,10 +935,11 @@ class _TimelinePainter extends CustomPainter {
       canvas.save();
       canvas.clipRRect(clip);
       canvas.drawRect(Rect.fromLTWH(left, top, right - left, nameH), Paint()..color = tr.colour.withValues(alpha: 0.45 * dim));
-      final tp = TextPainter(text: TextSpan(text: tr.name, style: clipLabel), textDirection: TextDirection.ltr, maxLines: 1, ellipsis: '…')..layout(maxWidth: math.max(0, right - left - 8));
+      final tp = words.lay((clip: i), tr.name, clipLabel, room: math.max(0, right - left - 8));
       tp.paint(canvas, Offset(math.max(left, 0) + 4, top + (nameH - tp.height) / 2));
       // The waveform: each point of width the loudest step in it, mirrored about the middle of the space under the
-      // name.
+      // name. Its columns are drawn in one go: each by itself was a draw of the graphics card's, thousands a frame.
+      final columns = Path();
       final mid = top + nameH + (h - nameH) / 2;
       final half = (h - nameH) / 2 - 2;
       final wave = Paint()..color = tr.colour.withValues(alpha: dim);
@@ -799,7 +950,7 @@ class _TimelinePainter extends CustomPainter {
         for (var k = from; k < to; k++) {
           final x = _x(k / RecordingMeter.perSecond);
           final a = math.max(0.75, _shape(tr.levels[k]) * half);
-          canvas.drawRect(Rect.fromLTRB(x + 0.5, mid - a, x + stepW - 0.5, mid + a), wave);
+          columns.addRect(Rect.fromLTRB(x + 0.5, mid - a, x + stepW - 0.5, mid + a));
         }
       } else {
         // Zoomed out: a column a point wide, the loudest of the steps under it.
@@ -811,9 +962,10 @@ class _TimelinePainter extends CustomPainter {
             if (tr.levels[k] > peak) peak = tr.levels[k];
           }
           final a = math.max(0.75, _shape(peak) * half);
-          canvas.drawRect(Rect.fromLTRB(px.toDouble(), mid - a, px + 1.0, mid + a), wave);
+          columns.addRect(Rect.fromLTRB(px.toDouble(), mid - a, px + 1.0, mid + a));
         }
       }
+      if (!columns.getBounds().isEmpty) canvas.drawPath(columns, wave);
       canvas.restore();
     }
     // The moments marked: a flag in the ruler and a line down the lanes.
@@ -845,6 +997,7 @@ class _TimelinePainter extends CustomPainter {
         ..close();
       canvas.drawPath(path, head);
     }
+    words.done();
   }
 
   @override

@@ -64,10 +64,13 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
   static const _beat = Duration(milliseconds: 100);
   static const _kept = 64;
   final _watch = Stopwatch()..start();
-  final List<double> _levels = [];
+  final _levels = _Levels();
+
+  /// The time as the row last said it.
+  String _clock = '';
   Timer? _timer;
   StreamSubscription<void>? _fullSub;
-  int _beats = 0, _heard = 0;
+  int _beats = 0;
   bool _full = false;
 
   /// Holds the keyboard while it records: the message field it took the place of had it.
@@ -88,6 +91,7 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
     _keys.dispose();
     _timer?.cancel();
     _fullSub?.cancel();
+    _levels.dispose();
     super.dispose();
   }
 
@@ -119,17 +123,17 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
       level = 0;
     }
     if (!mounted) return;
-    setState(() {
-      _levels.add(level);
-      _heard++;
-      if (_levels.length > _kept) _levels.removeAt(0);
-    });
+    _levels.add(level, _kept);
+    // The bars and the light follow the readings themselves; the row round them is built again when it has another
+    // second to say.
+    if (voiceClock(_elapsed) != _clock) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final red = t.danger;
+    _clock = voiceClock(_elapsed);
     final note = _full ? (widget.carrier ? 'That\'s as long as a voice message can be on your carrier.' : 'That\'s as long as a voice message can be.') : widget.note;
     // On a computer the keyboard does it too (GMFB-32): Escape throws it away, Enter sends it.
     return Focus(
@@ -158,31 +162,36 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
               decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.lenOf('1.375rem'))),
               child: Row(children: [
                 Semantics(
-                  label: _full ? 'Recording stopped at ${voiceClock(_elapsed)}' : 'Recording, ${voiceClock(_elapsed)}',
+                  label: _full ? 'Recording stopped at $_clock' : 'Recording, $_clock',
                   excludeSemantics: true,
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     // The light is as wide as the voice is loud: it hears you.
-                    AnimatedContainer(
-                      duration: Pace.time(context, Pace.touch),
-                      width: t.lenOf('0.6rem'),
-                      height: t.lenOf('0.6rem'),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: _full ? t.color('app-ink-3') : red,
-                        boxShadow: [BoxShadow(color: red.withValues(alpha: _full ? 0 : .22), spreadRadius: _full || _levels.isEmpty || Pace.still(context) ? 0 : 7 * math.sqrt(_levels.last.clamp(0.0, 1.0)))],
+                    RepaintBoundary(
+                      child: ListenableBuilder(
+                        listenable: _levels,
+                        builder: (context, _) => AnimatedContainer(
+                          duration: Pace.time(context, Pace.touch),
+                          width: t.lenOf('0.6rem'),
+                          height: t.lenOf('0.6rem'),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: _full ? t.color('app-ink-3') : red,
+                            boxShadow: [BoxShadow(color: red.withValues(alpha: _full ? 0 : .22), spreadRadius: _full || Pace.still(context) ? 0 : 7 * math.sqrt(_levels.now))],
+                          ),
+                        ),
                       ),
                     ),
                     SizedBox(width: t.space(2)),
                     SizedBox(
                       width: t.lenOf('2.6rem'),
-                      child: Text(voiceClock(_elapsed), style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'))),
+                      child: Text(_clock, style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'))),
                     ),
                   ]),
                 ),
                 Expanded(
                   child: SizedBox(
                     height: t.lenOf('1.6rem'),
-                    child: _Levels(levels: _levels, count: _heard, beat: _beat, color: t.color('app-ink-2')),
+                    child: _Bars(levels: _levels, beat: _beat, color: t.color('app-ink-2')),
                   ),
                 ),
                 SizedBox(width: t.space(2)),
@@ -237,51 +246,66 @@ class _FromEnd extends CustomClipper<Rect> {
   bool shouldReclip(_FromEnd old) => old.value != value || old.direction != direction;
 }
 
-/// How loud the last few seconds were: one bar a beat, the newest at the right. Between two beats the bars glide on
-/// and the newest grows to its height, so it runs as a voice does and not as a clock.
-class _Levels extends StatefulWidget {
-  const _Levels({required this.levels, required this.count, required this.beat, required this.color});
-  final List<double> levels;
+/// How loud the last few seconds were, a reading a beat, the newest last.
+class _Levels extends ChangeNotifier {
+  final List<double> all = [];
 
-  /// How many were heard in all, which says when a new one came.
-  final int count;
+  /// The newest, 0 to 1; nothing heard yet is silence.
+  double get now => all.isEmpty ? 0 : all.last.clamp(0.0, 1.0);
+
+  /// Adds [level], keeping the latest [most].
+  void add(double level, int most) {
+    all.add(level);
+    if (all.length > most) all.removeAt(0);
+    notifyListeners();
+  }
+}
+
+/// [_Levels] as bars: one a beat, the newest at the right. Between two beats they glide on and the newest grows to its
+/// height, so it runs as a voice does and not as a clock. Only these are painted for it.
+class _Bars extends StatefulWidget {
+  const _Bars({required this.levels, required this.beat, required this.color});
+  final _Levels levels;
   final Duration beat;
   final Color color;
 
   @override
-  State<_Levels> createState() => _LevelsState();
+  State<_Bars> createState() => _BarsState();
 }
 
-class _LevelsState extends State<_Levels> with SingleTickerProviderStateMixin {
+class _BarsState extends State<_Bars> with SingleTickerProviderStateMixin {
   late final _step = AnimationController(vsync: this, value: 1);
 
   @override
-  void didUpdateWidget(_Levels old) {
-    super.didUpdateWidget(old);
-    if (widget.count == old.count) return;
-    _step
-      ..duration = Pace.still(context) ? Duration.zero : widget.beat
-      ..forward(from: 0);
+  void initState() {
+    super.initState();
+    widget.levels.addListener(_on);
   }
+
+  void _on() => _step
+    ..duration = Pace.still(context) ? Duration.zero : widget.beat
+    ..forward(from: 0);
 
   @override
   void dispose() {
+    widget.levels.removeListener(_on);
     _step.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => ClipRect(child: CustomPaint(size: Size.infinite, painter: _LevelsPainter(List<double>.of(widget.levels), widget.color, _step)));
+  Widget build(BuildContext context) => RepaintBoundary(child: ClipRect(child: CustomPaint(size: Size.infinite, painter: _LevelsPainter(widget.levels, widget.color, _step))));
 }
 
 class _LevelsPainter extends CustomPainter {
-  _LevelsPainter(this.levels, this.ink, this.step) : super(repaint: step);
-  final List<double> levels;
+  _LevelsPainter(this.readings, this.ink, this.step) : super(repaint: step);
+  final _Levels readings;
   final Color ink;
   final Animation<double> step;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final levels = readings.all;
     const gap = 5.0;
     const width = 3.0;
     // One more than fits, on its way out at the start.
@@ -299,7 +323,7 @@ class _LevelsPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_LevelsPainter old) => true;
+  bool shouldRepaint(_LevelsPainter old) => old.readings != readings || old.ink != ink;
 }
 
 /// A voice message in the conversation: play and pause, how far through it is, how long it runs. On a computer
