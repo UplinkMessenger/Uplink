@@ -3007,10 +3007,10 @@ class CircleRoom {
   }
 
   static void _keepNewest<T>(Map<String, T> among, String id, String device, T i) {
-    final name = '$id:$device';
+    final whose = '$id:', name = '$whose$device';
     among.remove(name);
     among[name] = i;
-    final theirs = [for (final n in among.keys) if (n.startsWith('$id:')) n];
+    final theirs = [for (final n in among.keys) if (n.startsWith(whose)) n];
     for (final n in theirs.take((theirs.length - mostInboxes).clamp(0, theirs.length))) {
       among.remove(n);
     }
