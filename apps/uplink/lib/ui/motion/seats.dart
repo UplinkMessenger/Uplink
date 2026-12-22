@@ -6,7 +6,8 @@ import 'motion.dart';
 /// **Settle**, across a table: people (or cards) seated in both directions, who move up when someone sits down or
 /// leaves. Put a [SeatScope] round them with their [plan] and a [Seat] round each. When the plan changes, each one
 /// goes from the place and the size it had to the ones it has now, and someone new settles in. One who changes rows would
-/// cross over the others on the way, so they settle in at their new place as well.
+/// cross over the others on the way, so they settle in at their new place as well; and so does one who goes back from
+/// the front to a small seat, which leaves the way to whoever comes forward.
 ///
 /// The seats themselves are laid out once, in their final places. A seat that grows lays out only what is in it on the
 /// way, so nothing is stretched; past [most] seats they only move. A window dragged to another size is not a new plan.
@@ -168,7 +169,10 @@ class _RenderSeat extends RenderProxyBox {
   }
 
   Rect? get _from => _table?.was[_id];
-  bool get _grows => _may && _from != null && constraints.isTight && _table!.was.length <= _table!.most && _from!.size != constraints.biggest;
+  bool get _grows => _may && _from != null && constraints.isTight && _table!.was.length <= _table!.most && _from!.size != constraints.biggest && !_stepsBack(_from!.size, constraints.biggest);
+
+  /// Whether [to] is far smaller than [from] was.
+  static bool _stepsBack(Size from, Size to) => from.width * from.height > to.width * to.height * 5;
 
   /// Whether going from [a] to [b] is going to another row and another column, among seats of about one size.
   static bool _crosses(Rect a, Rect b) {
@@ -195,7 +199,7 @@ class _RenderSeat extends RenderProxyBox {
       return super.paint(context, offset);
     }
     final from = _from;
-    if (from == null || _crosses(from, home & size)) {
+    if (from == null || _stepsBack(from.size, size) || _crosses(from, home & size)) {
       // Someone new here: in their place, once the others have made room for them.
       table.seen[_id] = home & size;
       final middle = size.center(Offset.zero) - child!.size.center(Offset.zero);

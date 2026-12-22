@@ -409,14 +409,14 @@ void main() {
   }, () => data);
 
   film('settings-reveal', 'Unfold: what a switch brings', (f) async {
-    await f.open();
+    await f.open(size: const Size(1180, 1040));
     Sounds.instance.start(f.state);
     f.app.settings('sounds');
     await f.rest();
     final sw = find.byWidgetPredicate((w) => w is GlacierSwitch && w.ariaLabel == 'In-app sounds');
     f.place(f.tester.getCenter(sw) + const Offset(-60, 120));
     final top = f.tester.getCenter(sw).dy;
-    await f.shoot('settings-reveal', Rect.fromLTWH(386, (top - 80).clamp(0, 400), 794, 340), () async {
+    await f.shoot('settings-reveal', Rect.fromLTWH(386, top - 80, 794, 420), () async {
       await f.roll(200);
       for (var i = 0; i < 3; i++) {
         await f.click(sw, ms: i == 0 ? 340 : 60);

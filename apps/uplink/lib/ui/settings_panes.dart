@@ -64,6 +64,7 @@ import 'look_picker.dart';
 import 'market/dev_plugins.dart' show devPluginsPane;
 import 'me.dart';
 import 'message_banner.dart' show NoticeWords;
+import 'motion/motion.dart' show Unfold;
 import 'nav_style.dart';
 import 'network.dart';
 import 'post_quantum.dart';
@@ -1086,7 +1087,7 @@ List<Widget> _sounds(BuildContext context, SettingsModel m) {
           onPress: () => _openSection(context, m, quiet.id),
         ),
     ]),
-    if (s.on) const SoundPreviews(),
+    Unfold(from: Alignment.topCenter, child: s.on ? const SoundPreviews() : null),
   ];
 }
 
