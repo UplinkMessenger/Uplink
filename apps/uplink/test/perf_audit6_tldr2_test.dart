@@ -9,7 +9,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart' show sha256;
-import 'package:flutter/gestures.dart' show PointerDeviceKind, PointerScrollEvent;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, PointerScrollEvent, kSecondaryMouseButton;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -18,6 +18,7 @@ import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/ai/summary_pacer.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/looks.dart' show ghostAttrs;
+import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_model.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
@@ -36,6 +37,7 @@ import 'package:ghost_messaging/tldr/visual_insights.dart' show debugLinks;
 import 'package:ghost_messaging/topics/followed_topics.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatScreen;
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/thread.dart' show ThreadScreen;
 import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
@@ -1502,6 +1504,40 @@ void main() {
       await t.tap(find.descendant(of: tile, matching: find.textContaining('Unread', findRichText: true)).first);
       await settle(t);
       expect(at(t).pixels, 0);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    /// A thread at the top is read on another device: those still unread go above it, and it is out of the window.
+    Future<void> readElsewhere(WidgetTester t, _Sixty sixty, int id) async {
+      sixty.reads(id);
+      await t.pump();
+      await t.pump(TldrDay.settle);
+      await settle(t);
+      expect(_dayOf(t).cards.indexWhere((c) => c.key == 'text:$id'), greaterThan(12));
+    }
+
+    testWidgets('what is chosen in a thread\'s menu is done, though it was read elsewhere and is gone from the list', (t) async {
+      final sixty = _Sixty();
+      await home(t, sixty);
+      addTearDown(Snoozed.instance.reset);
+      Finder choice(String label) => find.byKey(ValueKey('choice-$label'));
+      Future<void> choose(int id, String label) async {
+        await t.tapAt(t.getCenter(_key('card-text:$id')), buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
+        await settle(t);
+        await readElsewhere(t, sixty, id);
+        expect(find.byKey(ValueKey('tldr-card-text:$id'), skipOffstage: false), findsNothing);
+        await t.tap(choice(label));
+        await settle(t);
+        expect(choice(label), findsNothing);
+      }
+
+      await choose(1, 'Follow up');
+      await t.tap(choice('For an hour'));
+      await settle(t);
+      expect(Snoozed.instance.followUps.single.id, 'sms:11');
+      await choose(5, 'Open thread');
+      expect(tile, findsNothing, reason: 'its conversation is open over Home');
+      expect(find.byType(ThreadScreen), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     });
 

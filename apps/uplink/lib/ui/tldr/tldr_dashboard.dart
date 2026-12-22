@@ -858,12 +858,15 @@ const _night = Color(0xff0b1321);
 String _line(TldrLine line) => line.who.isEmpty ? line.text : '${line.who}: ${line.text}';
 
 void _cardMenu(BuildContext context, TldrCard card, VoidCallback? mark, VoidCallback? resume) {
+  // What is chosen goes by the dashboard: the thread may be read on another device meanwhile, and be too far down the
+  // list to be there still ([_Threads]).
+  final page = context.findAncestorStateOfType<_TldrDashboardState>()?.context ?? context;
   showChoices(
     context,
     choices: [
-      Choice('Open thread', Lucide.messageSquare, () => openTldrCard(context, card)),
+      Choice('Open thread', Lucide.messageSquare, () => openTldrCard(page, card)),
       if (card.messages.where((m) => m.id != null && m.line == card.replyLines.lastOrNull).lastOrNull case final event?)
-        Choice('Follow up', Lucide.bell, () => _remind(context, (card: card, event: event))),
+        Choice('Follow up', Lucide.bell, () => _remind(page, (card: card, event: event))),
       if (resume != null) Choice('Continue draft', Lucide.penLine, resume),
       if (card.missed && mark != null) Choice('Mark as read', Lucide.checkCheck, mark),
     ],
