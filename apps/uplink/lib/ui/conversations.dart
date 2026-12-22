@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
@@ -451,8 +452,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // A summary made comes into its row; who is in a voice channel comes into its.
     Summaries.instance.addListener(_summed);
     // Who is in a voice channel comes into its row, and what is said in a space into the space's: only where a row here
-    // shows it (a message in a circle's space is nothing of this list's, and drew all of it again).
-    Voice.instance.people.addListener(_summed);
+    // shows it (a message in a circle's space is nothing of this list's, and drew all of it again). Who is merely in a
+    // space is in no row: heard too, every coming, going and greeting in any space of any circle drew the whole list
+    // again (the sixth performance audit, list31).
+    Voice.instance.shape.addListener(_summed);
     _spoken = Look(Voice.instance, _spokenNow, _summed);
     Snoozed.instance.addListener(_summed);
     // A snooze that ends is said here where the device has no notification for it (GMFB-36).
@@ -463,6 +466,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // Telegram's and Bluesky's chats (lib/inbox): each signed-in network is a tab, and its chats come into it.
     _inbox.addListener(_summed);
     _heard = Look(Inbox.instance.changes, _inboxNow, _summed);
+    _assisting = Look(ClaudeNetwork.changes, _assistantsNow, _summed);
     WidgetsBinding.instance.addObserver(this);
     _hold.watching = (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed;
     _openWas = _shell?.thread;
@@ -484,8 +488,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   }
 
   // The links between one person's chats too (lib/inbox/chat_links.dart): a chat linked or let go is drawn again.
-  // And the Claude chat (lib/claude/claude_network.dart), shown while its plugin is on.
-  final Listenable _inbox = Listenable.merge([Inbox.instance.switches, ChatLinks.instance, ClaudeNetwork.changes]);
+  final Listenable _inbox = Listenable.merge([Inbox.instance.switches, ChatLinks.instance]);
 
   /// The networks themselves, heard only for what this list draws of them ([_inboxNow]). A network tells of
   /// everything (someone typing, a receipt, a message deleted in one chat, a save, a helper being fetched), and each
@@ -525,6 +528,15 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       ],
     ];
   }
+
+  /// The assistants' chats (lib/claude/claude_network.dart), each shown while its plugin is on, heard only for what
+  /// their rows show, as the networks are ([_inboxNow]). A task under way says what it is doing every 2.5 seconds,
+  /// which no row says, and each saying drew the whole list again (the sixth performance audit, list33).
+  late final Look _assisting;
+  List<Object?> _assistantsNow() => [
+        ListHold.clock().day,
+        for (final n in ClaudeNetwork.visible) ...[n.id, ChatsSeen(n.shownChats), ChatsSeen(n.archivedChats), n.localList('pinned')],
+      ];
 
   /// The chats of the network whose own tab is shown, as the build under way read them; null outside a build.
   List<InboxChat>? _tabChats;
@@ -580,19 +592,36 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     if (mounted) setState(() {});
   }
 
-  /// What this list shows of what is said in the spaces: the newest message and the counts of each space of one's own,
-  /// and in the Circles tab of every circle's, whose row says the newest of them all.
+  /// What this list shows of the spaces: the newest message, the counts and how many are in the call of each space of
+  /// one's own, and whether it waits for the relay; the call of each group of friends, whose row is its conversation's;
+  /// and in the Circles tab every circle's spaces, whose row says the newest of them all. Off the rail that tab's
+  /// button counts the circles anyone is talking in. A relay lost empties the calls and tells only the rooms.
+  ///
+  /// And what tells nothing here, which any word of a space drew: the day, by which every row says its time, and what
+  /// friends are called and look like.
   late final Look _spoken;
   List<Object?> _spokenNow() {
-    final v = Voice.instance;
+    final v = Voice.instance, tab = _section == circlesTab;
     return [
-      for (final c in [...v.channels, if (_section == circlesTab) for (final c in Circles.instance.all) ...c.channels])
-        if (c.hangout && (c.circle == null || _section == circlesTab)) ...[
+      ListHold.clock().day,
+      // By their ids: whoever was heard from last is put at the end of the friends.
+      for (final b in [...Buddies.instance.all]..sort((a, b) => a.id.compareTo(b.id))) (b.id, b.state, b.name, b.username, b.picture),
+      ...Groups.instance.all,
+      if (!_railed) for (final c in Circles.instance.all) Circles.instance.liveSpaces(c).isNotEmpty,
+      for (final c in [...v.channels, if (tab) for (final c in Circles.instance.all) ...c.channels])
+        if (!c.hangout) ...[
           c.seed,
+          _inCall(c),
+        ] else if (c.circle == null || tab) ...[
+          c.seed,
+          if (c.circle == null) ...[_inCall(c), v.heldHangout(c)?.historyUnavailable] else ...v.inChannel(c),
           if (v.loadingHistory(c)) true else ...[v.lastMessage(c), v.unreadIn(c), v.mentionsIn(c)],
         ],
     ];
   }
+
+  /// Whether the list was last drawn beside the rail, which has the circles in place of a tab here.
+  bool _railed = false;
 
   void _snoozeBack(String title) {
     if (mounted) toast(context, '$title is back from snooze');
@@ -622,7 +651,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     if (identical(ConversationsScreen.live, this)) ConversationsScreen.live = null;
     _blocks.dispose();
     Summaries.instance.removeListener(_summed);
-    Voice.instance.people.removeListener(_summed);
+    Voice.instance.shape.removeListener(_summed);
     _spoken.dispose();
     Snoozed.instance.removeListener(_summed);
     if (Snoozed.back == _snoozeBack) Snoozed.back = null;
@@ -630,6 +659,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     ConversationsScreen.wantTab.removeListener(_wanted);
     _inbox.removeListener(_summed);
     _heard.dispose();
+    _assisting.dispose();
     _shell?.closed.removeListener(_back);
     _shell?.archived.removeListener(_archivedHeard);
     _recount?.cancel();
@@ -800,6 +830,16 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final active = voice.lastActive(v)?.millisecondsSinceEpoch ?? 0;
     return DateTime.fromMillisecondsSinceEpoch(said > active ? said : active);
   }
+
+  /// Which chat [row] is, and what moves it in the list ([RefreshableList.rowOf]); null for what is no chat. [inbox] is
+  /// the network whose own tab is shown.
+  ({String key, Object? news})? _rowIn(Object row, InboxNetwork? inbox) => switch (row) {
+        Conversation c => (key: ListEntry.textKey(c.id), news: (c.date, c.unread, c.pinned)),
+        InboxChat c => (key: ListEntry.chatKey(c.network, c.id), news: (c.date, c.unread, (inbox ?? Inbox.instance.named(c.network))?.isPinned(c))),
+        VoiceChannel v => (key: ListEntry.spaceKey(v.room), news: (Voice.instance.lastMessage(v)?.id, Voice.instance.unreadIn(v), _inCall(v) > 0)),
+        Circle c => (key: 'c:${c.seed}', news: null),
+        _ => null,
+      };
 
   /// How many are in [v]'s call now, this device among them.
   static int _inCall(VoiceChannel v) {
@@ -1674,8 +1714,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         // same time as the list and the controls above it change.
         child: Semantics(container: true, child: _listPage(context)),
       );
-      // What the networks say now is what is drawn ([_heard]).
+      // What the networks, the assistants and the spaces say now is what is drawn ([_heard], [_assisting], [_spoken]).
       _heard.drawn();
+      _assisting.drawn();
+      _spoken.drawn();
       return page;
     } finally {
       _tabChats = null;
@@ -1704,7 +1746,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final network = widget.archived ? null : inboxOfTab(_section);
     final inbox = network != null && (t.graphite ? _hasNetworkTab(network) : network.state == InboxState.ready) ? network : null;
     // Under the rail there is no Circles tab: what was on it is the rail's, and its invites are atop Messages.
-    final railed = AppShell.railOf(context);
+    final railed = _railed = AppShell.railOf(context);
     final graphite = railed && t.graphite;
     if (!sorted.has(_section) && !(_section == ListPlugins.hiddenView && _plugins.hiddenCount > 0) && !(_section == circlesTab && !widget.archived && !railed) && inbox == null) _section = null;
     if (!widget.archived && ConversationsScreen.shownTab.value != _section) {
@@ -1983,6 +2025,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
           return _load();
         },
         itemCount: extras + rows.length + (foot ? 1 : 0) + (tail ? 1 : 0) + (coming ? 1 : 0) + 1,
+        rowOf: (i) => i < extras || i >= extras + rows.length ? null : _rowIn(rows[i - extras], inbox),
         itemBuilder: (context, i) {
           if (i < extras) return headers[i];
           final at = i - extras;
@@ -2372,8 +2415,14 @@ class ChatsSeen {
 
 /// A list that refreshes when pulled past its top. Its rows are built as they come into view, so a phone with
 /// thousands of conversations opens as fast as one with ten.
+///
+/// **A row keeps what it has on the screen as others pass it** ([rowOf]). A row was its place: a message that took a
+/// chat to the top made every row down to where it had stood anew, each unread mark among them popped in again as if
+/// its own chat had just been written in, and a row held half way by a finger let go (the sixth performance audit,
+/// list34). One whose own news moved it is made anew where it goes, as it always was: its mark pops there, and one slid
+/// to its pin stands at rest.
 class RefreshableList extends StatefulWidget {
-  const RefreshableList({super.key, required this.itemCount, required this.itemBuilder, required this.onRefresh, this.filter, this.firstResult = 0});
+  const RefreshableList({super.key, required this.itemCount, required this.itemBuilder, required this.onRefresh, this.filter, this.firstResult = 0, this.rowOf});
 
   /// Leave the same space for the scrollbar before and after the first read.
   static EdgeInsetsGeometry gutter(BuildContext context) => context.tokens.graphite ? const EdgeInsetsDirectional.only(end: 7) : EdgeInsets.zero;
@@ -2383,6 +2432,10 @@ class RefreshableList extends StatefulWidget {
   final IndexedWidgetBuilder itemBuilder;
   final Future<void> Function() onRefresh;
 
+  /// The row at a place: its name in the list, and what of its own moves it there, compared with `==`. Null for a place
+  /// that is no row's (a heading, the foot), and past either end.
+  final ({String key, Object? news})? Function(int i)? rowOf;
+
   @override
   State<RefreshableList> createState() => _RefreshableListState();
 }
@@ -2390,8 +2443,47 @@ class RefreshableList extends StatefulWidget {
 class _RefreshableListState extends State<RefreshableList> {
   bool _armed = false;
 
+  /// The rows as last built: where each stood, and its news then.
+  Map<String, ({int at, Object? news})> _stood = const {};
+
+  /// The first and the last place there is a row for on the screen or just off it, as the list was last laid out.
+  (int, int) _here = (0, -1);
+
+  /// While another section is first drawn: the places that had a row as it was chosen. Those come in one after another;
+  /// a place that comes into view later is in already.
+  (int, int)? _entering;
+
+  @override
+  void didUpdateWidget(RefreshableList old) {
+    super.didUpdateWidget(old);
+    if (widget.filter == old.filter || old.filter == null) return;
+    _entering = (math.max(_here.$1, old.firstResult), _here.$2);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _entering = null);
+  }
+
+  /// Where each row that was on the screen goes ([SliverChildBuilderDelegate.findChildIndexCallback]), of those that
+  /// [stood] there: null for one to be made anew (its own news moved it, or it is out of sight now), and for every one
+  /// as another section comes in.
+  ChildIndexGetter _placesOf(Map<String, ({int at, Object? news})> stood) {
+    final rowOf = widget.rowOf!;
+    late final places = {
+      // Only where there are rows now: one taken further would have every row between built too.
+      for (var i = _here.$2; i >= _here.$1; i--)
+        if (rowOf(i) case final row?) row.key: (at: i, news: row.news),
+    };
+    return (key) {
+      if (_entering != null || key is! ValueKey<String>) return null;
+      final was = stood[key.value];
+      if (was == null) return null;
+      if (rowOf(was.at)?.key == key.value) return was.at;
+      final now = places[key.value];
+      return now == null || now.news != was.news ? null : now.at;
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
+    final rowOf = widget.rowOf, stood = _stood, now = _stood = <String, ({int at, Object? news})>{};
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
         if (n is OverscrollNotification && n.overscroll < 0 && n.metrics.pixels <= 0) _armed = true;
@@ -2402,24 +2494,42 @@ class _RefreshableListState extends State<RefreshableList> {
         }
         return false;
       },
-      child: ListView.builder(
+      child: ListView.custom(
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: RefreshableList.gutter(context),
-        itemCount: widget.itemCount,
-        itemBuilder: (context, i) {
-          final row = widget.itemBuilder(context, i);
-          if (widget.filter == null || i < widget.firstResult) return row;
-          return MotionCue(
-            value: widget.filter,
-            delay: (i - widget.firstResult).clamp(0, 6) * 22,
-            ms: 180,
-            child: row,
-          );
-        },
+        semanticChildCount: widget.itemCount,
+        childrenDelegate: _Rows(
+          (context, i) {
+            final row = widget.itemBuilder(context, i);
+            if (widget.filter == null || i < widget.firstResult) return row;
+            final own = rowOf?.call(i), entering = _entering;
+            return MotionCue(
+              // One name, one row, were a chat ever in the list twice.
+              key: own != null && (now[own.key] ??= (at: i, news: own.news)).at == i ? ValueKey(own.key) : null,
+              value: widget.filter,
+              onInsert: entering != null && i >= entering.$1 && i <= entering.$2,
+              delay: (i - widget.firstResult).clamp(0, 6) * 22,
+              ms: 180,
+              child: row,
+            );
+          },
+          childCount: widget.itemCount,
+          findChildIndexCallback: rowOf == null ? null : _placesOf(stood),
+          laidOut: (first, last) => _here = (first, last),
+        ),
       ),
     );
   }
+}
+
+/// The rows of a [RefreshableList], which says after each layout which of them there are.
+class _Rows extends SliverChildBuilderDelegate {
+  const _Rows(super.builder, {super.childCount, super.findChildIndexCallback, required this.laidOut});
+  final void Function(int first, int last) laidOut;
+
+  @override
+  void didFinishLayout(int firstIndex, int lastIndex) => laidOut(firstIndex, lastIndex);
 }
 
 /// Over the list until it is dismissed, where the app this one replaced keeps RCS chats: why some people's texts may
@@ -2889,10 +2999,17 @@ class ConversationRow extends StatelessWidget {
       duration: motion.time(150),
       reverseDuration: motion.time(150 + delay),
       switchOutCurve: Interval(0, 150 / (150 + delay), curve: Curves.easeOutCubic),
-      transitionBuilder: (child, a) => FadeTransition(
-        opacity: a,
-        child: SizeTransition(axis: Axis.horizontal, sizeFactor: a, child: ScaleTransition(scale: a, child: child)),
-      ),
+      transitionBuilder: (child, a) {
+        // A mark leaves by the place its row has now, not by the one it had as the mark came.
+        if (a case CurvedAnimation(parent: final AnimationController clock) when a.status != AnimationStatus.reverse) {
+          clock.reverseDuration = motion.time(150 + delay);
+          a.reverseCurve = Interval(0, 150 / (150 + delay), curve: Curves.easeOutCubic);
+        }
+        return FadeTransition(
+          opacity: a,
+          child: SizeTransition(axis: Axis.horizontal, sizeFactor: a, child: ScaleTransition(scale: a, child: child)),
+        );
+      },
       layoutBuilder: (current, previous) => Stack(alignment: AlignmentDirectional.centerEnd, children: [
         for (final old in previous) ExcludeSemantics(child: old),
         ?current,
