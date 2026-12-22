@@ -448,7 +448,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // once the archive was empty (review, 2026-12-04).
     if (!widget.archived) _shell?.archived.addListener(_archivedHeard);
     // Someone blocked, or no longer: what was summed up of their words is on their row no more ([Summaries.ignored]).
-    _blocks = Look(Buddies.instance, () => [for (final b in Buddies.instance.blocked) b.id], _summed);
+    // And the names a circle's row, or a space's, says of friends (CircleRow).
+    _blocks = Look(Buddies.instance, () => [for (final b in Buddies.instance.blocked) b.id, for (final c in _spacesHere()) ...namesIn(c)], _summed);
     // A summary made comes into its row; who is in a voice channel comes into its.
     Summaries.instance.addListener(_summed);
     // Who is in a voice channel comes into its row, and what is said in a space into the space's: only where a row here
@@ -619,6 +620,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         ],
     ];
   }
+
+  /// The spaces a row here says something of: those that stand by themselves, and every circle's in the Circles tab.
+  Iterable<VoiceChannel> _spacesHere() => [
+        for (final c in Voice.instance.channels) if (c.hangout && c.circle == null) c,
+        if (_section == circlesTab) for (final c in Circles.instance.all) ...c.channels,
+      ];
 
   /// Whether the list was last drawn beside the rail, which has the circles in place of a tab here.
   bool _railed = false;

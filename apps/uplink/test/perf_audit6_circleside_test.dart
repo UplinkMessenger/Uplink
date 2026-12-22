@@ -14,6 +14,7 @@ import 'package:ghost_messaging/circles/live_chat.dart';
 import 'package:ghost_messaging/circles/paid_circle.dart';
 import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_store.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/me/pictures.dart' show ProfilePictures;
@@ -27,6 +28,7 @@ import 'package:ghost_messaging/ui/circles/circle_settings.dart';
 import 'package:ghost_messaging/ui/circles/live_chat_card.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart' show CirclePerson, circlePeople;
+import 'package:ghost_messaging/ui/conversations.dart' show ConversationsScreen;
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
@@ -460,6 +462,64 @@ void main() {
       Voice.instance.clearHangouts();
       circles.signerOverride = null;
       await circles.clear();
+    });
+  });
+
+  // A friend's word drew every screen of an iPhone again until performance audit 6, and these names came with it: they
+  // are followed by themselves since (circle_screen.dart, namesIn).
+  group('the names of who is in a circle\'s calls follow the friends', () {
+    Buddy friend(String id, String name) => Buddy(username: id, id: '$id-id', key: 'k', name: name);
+
+    /// A circle whose Lounge Bea, a friend, and somebody not known here are in.
+    (_Friends, Circle) lounge(WidgetTester tester) {
+      final friends = _Friends([friend('sam', 'Sam'), friend('bea', 'Bea')]);
+      Buddies.instance = friends;
+      addTearDown(() => Buddies.instance = null);
+      _files(tester);
+      final circle = _circle('7', 'Night Owls', [_space('7', 0, 'General'), _space('7', 1, 'Lounge', kind: SpaceKind.voice)]);
+      _device(FakeHub(), [circle]);
+      Voice.instance.putLook(circle.channels.last.room, const ['bea-id', 'kai-id']);
+      return (friends, circle);
+    }
+
+    Future<void> drawn(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('on the circle\'s page: another name, and one just known', (tester) async {
+      final (friends, circle) = lounge(tester);
+      await pumpScreen(tester, await loadSheet(tester), CircleScreen(seed: circle.seed), AppState());
+      expect(find.text('Bea'), findsOneWidget);
+      expect(find.text('Someone'), findsOneWidget);
+      friends.are([friend('sam', 'Sam'), friend('bea', 'Anna')]);
+      await drawn(tester);
+      expect(find.text('Anna'), findsOneWidget);
+      expect(find.text('Bea'), findsNothing);
+      friends.are([...friends.all, friend('kai', 'Kai')]);
+      await drawn(tester);
+      expect(find.text('Kai'), findsOneWidget);
+      expect(find.text('Someone'), findsNothing);
+      // A word of a friend that is said nowhere here draws nothing.
+      circleViewRuns = 0;
+      friends.are([friends.all[1], friends.all[2], friend('sam', 'Samuel')]);
+      await drawn(tester);
+      expect(circleViewRuns, 0);
+    });
+
+    testWidgets('in the circle\'s row of the Circles tab', (tester) async {
+      final (friends, circle) = lounge(tester);
+      ListPhone(const []).install();
+      ConversationsScreen.wantTab.value = ConversationsScreen.circlesTab;
+      await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), classicListState());
+      expect(find.textContaining('Bea, Someone talking'), findsOneWidget);
+      friends.are([friend('sam', 'Sam'), friend('bea', 'Anna'), friend('kai', 'Kai')]);
+      await drawn(tester);
+      expect(find.textContaining('Anna, Kai talking'), findsOneWidget);
+      expect(find.textContaining('Bea'), findsNothing);
+      Voice.instance.putLook(circle.channels.last.room, const []);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
     });
   });
 
@@ -1112,6 +1172,21 @@ class _Gone implements FilesHttp {
   @override
   void close({bool force = false}) {}
 }
+
+/// Friends that are kept nowhere and written to nobody, as the test says they are.
+class _Friends extends Buddies {
+  _Friends(List<Buddy> friends) : super(_NoPort()) {
+    all = friends;
+  }
+
+  /// The friends are [friends] now, and whoever follows them is told.
+  void are(List<Buddy> friends) {
+    all = friends;
+    notifyListeners();
+  }
+}
+
+class _NoPort extends Fake implements BuddiesPort {}
 
 /// The app's files, with no relay or [relay], for this test.
 FilesStore _files(WidgetTester tester, {FilesHttp? relay}) {

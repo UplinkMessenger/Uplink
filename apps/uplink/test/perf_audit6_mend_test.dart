@@ -19,6 +19,7 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetCrypto, NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
+import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/net/packet.dart';
 import 'package:ghost_messaging/plugins/cleaner.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
@@ -29,7 +30,7 @@ import 'package:ghost_messaging/standalone/chats.dart' show UsernameChats;
 import 'package:ghost_messaging/standalone/standalone.dart' show StandaloneCalls;
 import 'package:ghost_messaging/summaries.dart';
 import 'package:ghost_messaging/ui/chat_rail.dart' show ChatRail, RailMark;
-import 'package:ghost_messaging/ui/common.dart' show Avatar, GhostPage;
+import 'package:ghost_messaging/ui/common.dart' show Avatar, GhostPage, PresenceDot;
 import 'package:ghost_messaging/ui/conversations.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart' show HangoutChat;
 import 'package:ghost_messaging/ui/shell.dart';
@@ -627,6 +628,32 @@ void main() {
       expect(another, _pictureB);
       expect(none, isNull);
       expect((reloads, built.list, built.rows), (0, 0, 0));
+      await _shut(tester);
+    });
+
+    testWidgets('and the green dot goes from the face of someone who ended the friendship, with no word of who is here', (tester) async {
+      // The app's own route to a relay, which nobody wants yet, so it dials nobody: the test says who is here.
+      final me = NetKeys.generate();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'),
+          (call) async => call.method == 'netIdentity' ? {'id': me.id, 'key': base64Encode(me.public)} : null);
+      await tester.runAsync(() => Net.instance.start(AppState()..set('net_hub', 'ws://127.0.0.1:9')));
+      addTearDown(() => tester.runAsync(Net.instance.shutdown));
+      Net.instance.hub!.here.value = {keys.id};
+      ListPhone([
+        {...ListPhone.conversation(1, '@maya', 'See you at eight'), 'people': [{'address': '@maya', 'name': 'Maya', 'photo': photo}]},
+      ]).install();
+      final friends = _Friends([maya(_pictureA), const Buddy(username: 'jo', id: 'jo-id', key: 'k', name: 'Jo')]);
+      Buddies.instance = friends;
+      await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), classicListState());
+      expect(find.byType(PresenceDot), findsOneWidget);
+      expect(_faceOf(tester, '@maya'), _pictureA);
+      final built = await _built(tester, () async {
+        friends.are([friends.all.last]);
+        await _drawn(tester);
+      });
+      expect(find.byType(PresenceDot), findsNothing);
+      expect(_faceOf(tester, '@maya'), isNull);
+      expect(built, (list: 0, rows: 0), reason: 'the face alone');
       await _shut(tester);
     });
 
