@@ -869,6 +869,8 @@ class Switchboard {
     }
     if (clear == null) return;
     final envelope = Envelope.decode(clear);
+    // That it came is written in two seconds, but for what only passes, which waits some minutes (remembered either way).
+    if (whole.fs && !replay && !(envelope?.passing ?? false)) fs?.saveSoon();
     if (envelope == null) return;
     // Not before the list of envelopes seen is read: until it is, one that came before, or this device's own handed
     // back, can't be known for it. The app starts reading it as it starts and doesn't wait (lib/net/net.dart), so what
@@ -945,7 +947,7 @@ class Switchboard {
     // And not come before in the last forty days, whatever was closed or forgotten since (M2). What nobody wrote
     // (typing, a receipt, a profile) is not kept: it says nothing twice that it didn't say once. A packet sealed the old
     // way opens for ever, so its envelope is held to its date besides (above); a forward-secret one's prekey is its limit.
-    if (seen != null && seen.loaded && !envelope.nobodyWrote && seen.take('${peer.id}:${envelope.id}', envelope.at, aged: !whole.fs) != Seen.fresh) return;
+    if (seen != null && seen.loaded && !envelope.nobodyWrote && seen.take('${peer.id}:${envelope.id}', envelope.at, aged: !whole.fs, slow: envelope.passing) != Seen.fresh) return;
     maybeOld();
     _logged(() => log?.came(peer, envelope, via: a.carrier));
     _received.add(Received(peer, envelope, a.carrier, arrived: a));

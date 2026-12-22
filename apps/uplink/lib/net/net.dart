@@ -681,9 +681,12 @@ class Net extends ChangeNotifier implements PeerBook {
     _lan?.setAway(away);
     // A phone's relay runs only while the app is in use (lib/relay_host).
     _host?.appAway(hostAway ?? away);
-    // Put away, the app may not come back: what the ledger listed is written now, and which route each person is on.
+    // Put away, the app may not come back: what the ledger listed is written now, which route each person is on, and
+    // which envelopes came, where any wait to be (SaveTimer).
     if (away) unawaited(_ledger?.flush());
     if (away) unawaited(_routesKept?.flush());
+    if (away) unawaited(_board?.fs?.save());
+    if (away) unawaited(_board?.seen?.save());
   }
 
   /// Watches these names too (friends by username, lib/friends/buddies.dart), beside those the phone has keys with.
@@ -1447,6 +1450,12 @@ class Net extends ChangeNotifier implements PeerBook {
     try {
       await board?.dispose();
     } catch (_) {}
+    // Which envelopes came is written now, and nothing of it later: the next routes read the same lists.
+    for (final close in [board?.fs?.close, board?.seen?.close]) {
+      try {
+        await close?.call();
+      } catch (_) {}
+    }
     _peers.clear();
     _friendIds = {};
     recent.clear();

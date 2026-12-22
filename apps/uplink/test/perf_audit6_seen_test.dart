@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/desktop/link/link.dart' show PhoneLink;
@@ -21,6 +21,7 @@ import 'package:ghost_messaging/sms.dart';
 
 import 'desk_link_test.dart' show MemoryStore;
 import 'forward_secrecy_test.dart' show Account, Book, Bus, BusCarrier, Clock;
+import 'support/direct_world.dart' show PlainCarrier;
 
 // The sixth performance audit, second pass, batch "seen": what it costs to remember that an envelope came, in the two
 // lists a replay is known by (packages/uplink_crypto/lib/forward_secrecy.dart and seen.dart), which the app keeps with
@@ -611,12 +612,19 @@ void main() {
         expect(h.got, hasLength(100));
         _perf('seen2', 'writes for 100 beats of another computer ready for tasks, 30 seconds apart', h.kept.written, 'writes');
         _perf('seen2', 'characters given to the store for those 100 beats', h.kept.bytes, 'characters');
+        expect(h.kept.written, lessThanOrEqualTo(40));
+        expect(h.kept.bytes, lessThan(100000));
         // None is forgotten: every one of them is still known for a second copy by the run after this one.
         _pass(async, clock, const Duration(minutes: 6));
-        late _Here next;
-        unawaited(h.crashed().then((n) => next = n));
+        final next = h.again(async);
+        final still = [for (final (e, _) in beats) if (next.seen.had('${world.me.id}:${e.id}')) e].length;
+        _perf('seen2', 'of those 100 beats, still known for a second copy after the app starts again', still, 'envelopes');
+        expect(still, 100);
+        for (final (_, p) in beats) {
+          next.hub.take(p, from: world.me.id);
+        }
         async.flushMicrotasks();
-        _perf('seen2', 'of those 100 beats, still known for a second copy after the app starts again', [for (final (e, _) in beats) if (next.seen.had('${world.me.id}:${e.id}')) e].length, 'envelopes');
+        expect(next.got, isEmpty);
       });
     });
 
@@ -635,7 +643,160 @@ void main() {
         _pass(async, clock, const Duration(minutes: 6));
         _perf('seen2', 'writes for a friend typing for a minute, a signal every 3 seconds', h.kept.written, 'writes');
         _perf('seen2', 'characters given to the store for that minute', h.kept.bytes, 'characters');
+        expect(h.kept.written, lessThanOrEqualTo(2));
       });
+    });
+
+    test('a message between two beats is written two seconds after it came, and the beats with it', () {
+      final clock = Clock()..t = _World.morning;
+      final beat = Envelope(kind: 'claude-dm', body: const {'here': {'w': 'Studio'}}, at: _World.morning.millisecondsSinceEpoch, ack: false);
+      at(world.here(clock), (async, h) {
+        h.hub.take(world.packet(beat, from: world.me), from: world.me.id);
+        async.flushMicrotasks();
+        _pass(async, clock, const Duration(seconds: 30));
+        expect(h.kept.written, 0, reason: 'a beat alone waits');
+        final (word, packet) = world.words.first;
+        h.hub.take(packet, from: world.friend.id);
+        async.flushMicrotasks();
+        _pass(async, clock, const Duration(milliseconds: 1900));
+        expect(h.kept.written, 0);
+        _pass(async, clock, const Duration(milliseconds: 200));
+        final next = h.again(async);
+        expect(next.seen.had('${world.me.id}:${beat.id}'), isTrue);
+        known(next, [(word, packet)]);
+        next.hub.take(packet, from: world.friend.id);
+        async.flushMicrotasks();
+        expect(next.got, isEmpty, reason: 'come again after the start, it is not handed over twice');
+      });
+      // Nor does a beat that comes just after a message make it wait.
+      at(world.here(clock..t = _World.morning), (async, h) {
+        h.hub.take(world.words.first.$2, from: world.friend.id);
+        async.flushMicrotasks();
+        _pass(async, clock, const Duration(seconds: 1));
+        h.hub.take(world.packet(beat, from: world.me), from: world.me.id);
+        async.flushMicrotasks();
+        _pass(async, clock, const Duration(milliseconds: 1100));
+        known(h.again(async), [world.words.first]);
+      });
+    });
+
+    test('which envelopes only pass; what nobody wrote, by which a relay says nothing of it, is as it was', () {
+      Envelope e(String kind, [Map<String, dynamic> body = const {}]) => Envelope(kind: kind, body: body, ack: false);
+      for (final (envelope, passes, nobody) in [
+        (e('typing', {'on': true}), true, true),
+        (e('ack', {'i': '1'}), true, true),
+        (e('ping'), true, true),
+        for (final who in ['claude', 'codex']) ...[
+          (e('$who-dm-live', {'s': 'Reading'}), true, false),
+          (e('$who-dm', {'here': {'w': 'Studio'}}), true, false),
+          (e('$who-dm', {'here': {'w': 'Studio', 'off': 1}}), true, false),
+          (e('$who-dm', {'ask': 1}), false, false),
+          (e('$who-dm', {'here': {'w': 'Studio'}, 'ask': 1}), false, false),
+          (e('$who-dm', {'s': 'Done'}), false, false),
+          (e('$who-dm'), false, false),
+        ],
+        (e('voice', {'t': 'rcs'}), true, false),
+        (e('voice', {'t': 'rcq'}), true, false),
+        (e('voice', {'t': 'rcc'}), false, false),
+        (e('voice', {'t': 'offer'}), false, false),
+        (e('voice'), false, false),
+        (e('text', {'t': 'here'}), false, false),
+        (e('text', {'here': 1}), false, false),
+        (e('group', {'do': 'typing'}), false, false),
+        (e('fsk'), false, false),
+        (e('home'), false, true),
+        (e('vouch'), false, true),
+        for (final s in ['me', 'bn', 'vo', 'ga']) (e('buddy', {'s': s}), false, true),
+        (e('buddy', {'s': 'ask'}), false, false),
+      ]) {
+        expect([envelope.passing, envelope.nobodyWrote], [passes, nobody], reason: '${envelope.kind} ${envelope.body}');
+      }
+    });
+
+    test('opened by whoever asks for nothing after, a packet is still written within five minutes', () {
+      final clock = Clock()..t = _World.morning;
+      final (e, p) = world.words.first;
+      at(world.here(clock), (async, h) {
+        expect(h.fs.open(from: world.friend.id, to: world.me.id, pairKey: world.pairKey, payload: Packet.parse(p)!.payload).result, FsResult.opened);
+        expect(h.seen.take('${world.friend.id}:${e.id}', e.at, aged: false, slow: true), Seen.fresh);
+        // What it is remembered by goes on at once; only the writing waits.
+        known(h, [(e, p)]);
+        _pass(async, clock, const Duration(minutes: 4, seconds: 59));
+        expect(h.kept.written, 0);
+        _pass(async, clock, const Duration(seconds: 2));
+        expect(h.kept.written, 2);
+        known(h.again(async), [(e, p)]);
+      });
+    });
+
+    test('what waits is written as the app is put away and as the routes stop, and nothing of it later', () async {
+      final me = NetKeys.generate(), key = NetCrypto.netKey(NetCrypto.conversationKey(me, world.friend.keys.public)!);
+      final secrets = <String, String>{};
+      const channel = MethodChannel('ghost_messaging/sms');
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final a = call.arguments is Map ? call.arguments as Map : const {};
+        switch (call.method) {
+          case 'netIdentity':
+            return {'id': me.id, 'key': base64Encode(me.public)};
+          case 'netSign':
+            return NetCrypto.sign(me, (a['message'] as List).cast<int>());
+          case 'netPeers':
+            return [
+              {'id': world.friend.id, 'address': '@ann', 'key': key},
+            ];
+          case 'netSmsDrain' || 'e2eList':
+            return const <Object>[];
+          case 'secretKeep':
+            secrets['${a['name']}'] = '${a['value'] ?? ''}';
+          case 'secretRead':
+            return secrets['${a['name']}'];
+        }
+        return null;
+      });
+      addTearDown(() async {
+        await Net.instance.shutdown();
+        Net.instance.setAway(false);
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+      final app = AppState(), hub = PlainCarrier('hub');
+      await Net.instance.start(app, carriers: [hub]);
+      final board = Net.instance.board!, fs = board.fs!;
+      final heard = <String>[];
+      board.received.listen((r) => heard.add(r.envelope.kind));
+      Uint8List typing() => Packet.wrap(
+            from: world.friend.id,
+            sealed: true,
+            fs: true,
+            payload: ForwardSecrecy.seal(from: world.friend.id, to: me.id, pairKey: key, clear: Envelope(kind: 'claude-dm-live', body: const {'s': 'Reading'}, ack: false).encode(), targets: [fs.bundle!]),
+          );
+      Future<void> comes() async {
+        final n = heard.length;
+        hub.take(typing(), from: world.friend.id);
+        for (var i = 0; i < 1000 && heard.length == n; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        expect(heard, hasLength(n + 1));
+      }
+
+      int keys() => (jsonDecode(switch (app.choice(ForwardSecrecy.tailName, '')) { '' => '[]', final t => t }) as List).length;
+      int names() => app.choice(SeenEnvelopes.tailName, '').length ~/ 16;
+      await comes();
+      expect([keys(), names()], [0, 0]);
+      Net.instance.setAway(true);
+      await pumpEventQueue();
+      expect([keys(), names()], [1, 1]);
+      await comes();
+      expect([keys(), names()], [1, 1]);
+      await Net.instance.shutdown();
+      expect([keys(), names()], [2, 2]);
+      // The routes that stopped write no more, whatever they still open: the next ones have the lists.
+      expect(fs.open(from: world.friend.id, to: me.id, pairKey: key, payload: Packet.parse(typing())!.payload).result, FsResult.opened);
+      fs.saveSoon();
+      await fs.save();
+      expect(board.seen!.take('late', DateTime.now().millisecondsSinceEpoch), Seen.fresh);
+      await board.seen!.save();
+      expect([keys(), names()], [2, 2]);
     });
   });
 }

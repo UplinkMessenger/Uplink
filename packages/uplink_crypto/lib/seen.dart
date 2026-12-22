@@ -142,7 +142,10 @@ class SeenEnvelopes {
   /// [aged] false leaves its age out of it: for a forward-secret packet, whose age is already bounded by the prekey it
   /// was sealed to (kept 38 days, less than envelopes are remembered here), and whose envelope may rightly be dated long
   /// ago (a copy of an old message for a new device, something written while offline and sent at last).
-  Seen take(String name, int at, {bool aged = true}) {
+  ///
+  /// [slow]: that it came may be written minutes from now rather than in two seconds ([SaveTimer.later]), for what says
+  /// nothing that lasts (Envelope.passing). It is remembered all the same.
+  Seen take(String name, int at, {bool aged = true, bool slow = false}) {
     final now = _now().millisecondsSinceEpoch;
     final off = aged ? dated(at) : null;
     if (off != null) return off;
@@ -150,7 +153,7 @@ class SeenEnvelopes {
     for (final d in _days.values) {
       if (d.contains(tag)) return Seen.before;
     }
-    _add(now ~/ _day, tag);
+    _add(now ~/ _day, tag, slow: slow);
     return Seen.fresh;
   }
 
@@ -179,14 +182,20 @@ class SeenEnvelopes {
     return _days.values.any((d) => d.contains(tag));
   }
 
-  void _add(int day, String tag) {
+  void _add(int day, String tag, {bool slow = false}) {
     (_days[day] ??= {}).add(tag);
     if (_loaded) {
-      _saves.arm();
+      _saves.arm(slow: slow);
     } else {
       _early = true;
     }
   }
+
+  /// Writes what is waiting to be written now: the app is put away, and may not come back.
+  Future<void> save() => _saves.now();
+
+  /// The same, and nothing after it: the routes stop, and the next ones read the list again.
+  Future<void> close() => _saves.close();
 
   /// Writes what is waiting to be written now, each day's file whole and the short list empty, and drops the days that
   /// are past: for a test.

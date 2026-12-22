@@ -771,7 +771,8 @@ class ForwardSecrecy {
   }
 
   /// What opening came to: bad where nothing was opened, a replay where the packet's one-off key was seen before,
-  /// else opened, with the key noted as seen.
+  /// else opened, with the key noted as seen: written within minutes ([SaveTimer.later]), or in two seconds where whoever
+  /// opened it finds that it says something that lasts ([saveSoon]).
   FsOpened _finish(Uint8List? clear, _Prekey prekey, List<int> payload) {
     if (clear == null) return const FsOpened(FsResult.bad);
     final at = _layout(payload)!.once;
@@ -780,9 +781,13 @@ class ForwardSecrecy {
     final tag = NetCrypto.hex(NetCrypto.sha256(onceKey).sublist(0, 8));
     if (_seen.containsKey(tag)) return FsOpened(FsResult.replay, clear: clear);
     _note(tag, prekey.id);
-    _saves.arm();
+    _saves.arm(slow: true);
     return FsOpened(FsResult.opened, clear: clear);
   }
+
+  /// That a packet came is written in two seconds rather than within minutes. For whoever opened it to ask, who alone
+  /// sees what it says: for everything but what only passes (Envelope.passing).
+  void saveSoon() => _saves.arm();
 
   /// Notes the one-off key tagged [tag], sealed to [prekey], as the last one seen; the oldest go where they are too many.
   void _note(String tag, String prekey) {
@@ -815,6 +820,12 @@ class ForwardSecrecy {
     _peersWait = true;
     _saves.arm();
   }
+
+  /// Writes what is waiting to be written now: the app is put away, and may not come back.
+  Future<void> save() => _saves.now();
+
+  /// The same, and nothing after it: the routes stop, and the next ones read what is kept again.
+  Future<void> close() => _saves.close();
 
   /// Writes what is waiting to be written now, the one-off keys seen all in [seenName] and the short list empty: for a
   /// test.
