@@ -13,7 +13,6 @@ import '../app_seen.dart';
 import '../effects.dart' show emojiOnly;
 import 'dart:io';
 import '../platform_info.dart';
-import '../presence.dart' show Presence;
 
 
 
@@ -59,6 +58,7 @@ import 'assistant_tasks.dart';
 import 'local_picker.dart';
 import 'inbox_cards.dart';
 import '../plugins/plugin.dart' show MessageFacts;
+import '../presence.dart' show Presence;
 import 'chat_rail.dart';
 import 'chat_rows.dart';
 import 'watched.dart' show DrawnFor, Told;

@@ -30,6 +30,7 @@ import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../sms.dart' show Person, Sms;
 import '../../voice/channels.dart' show SpaceThreadEntry, Voice;
+import '../../voice/spotify.dart' show SpotifyMusic;
 import '../../voice/voice.dart';
 import '../common.dart';
 import '../community_dashboard.dart';
@@ -678,9 +679,9 @@ class CircleVoicePeople extends StatelessWidget {
                     pictureOfSpace(context, kept, face) ?? Avatar(people: [Person(address: 'space:${p.id}', name: p.name)], size: face, presence: false)),
           ),
       ],
-      extra: music == null ? null : (level) => Row(
+      extra: music == null ? null : (levels) => Row(
         children: [
-          RippleAvatar(name: 'Spotify', size: face, level: level,
+          RippleAvatar(name: 'Spotify', size: face, level: levels[SpotifyMusic.levelId] ?? 0,
               child: SongCover(url: music.cover, size: face, corner: voiceCorner(t, face) ?? face / 2)),
           SizedBox(width: t.space(2) + 3),
           Expanded(child: Text.rich(

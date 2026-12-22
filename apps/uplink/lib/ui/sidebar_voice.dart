@@ -55,8 +55,8 @@ class SidebarVoicePeople extends StatelessWidget {
   final VoiceSession? session;
   final int? listening;
 
-  /// The music played to the call, drawn by how loud it is.
-  final Widget Function(double level)? extra;
+  /// The music played to the call, given how loud that is and no one else's level: drawn again as it changes.
+  final Widget Function(Map<String, double> levels)? extra;
 
   @override
   Widget build(BuildContext context) {
@@ -120,7 +120,7 @@ class SidebarVoicePeople extends StatelessWidget {
           ]),
         ),
       for (final p in people) person(p),
-      if (extra != null) Padding(key: ValueKey('$prefix-music'), padding: padding, child: heard(SpotifyMusic.levelId, 0, extra!)),
+      if (extra != null) Padding(key: ValueKey('$prefix-music'), padding: padding, child: heard(SpotifyMusic.levelId, 0, (level) => extra!({SpotifyMusic.levelId: level}))),
       if (rest > 0) Padding(padding: padding, child: Text('and $rest more', style: pageText(t, t.fontSize('xs'), color: quiet))),
       SizedBox(height: t.space(1)),
     ]);
