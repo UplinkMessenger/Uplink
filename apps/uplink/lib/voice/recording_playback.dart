@@ -158,9 +158,6 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
   /// Where a recording's voices are kept once decoded, a WAV each, to open at once the next time.
   static Directory folderFor(Recording r) => Directory('${CallRecorder.folder().path}/opened/${r.id}');
 
-  /// The files voices are being decoded into now, those of a recording that was closed while it opened among them.
-  static final _raws = <String>{};
-
   /// Decodes the voices, works out their waveforms and readies a player for each.
   Future<void> open() async {
     // One that was closed while it opened is still at a voice: this waits for that one, as the two would write over each
@@ -198,23 +195,14 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
         final pcm = '$voice.part.wav';
         // Decoded before, from this same file: used as it is.
         if (!f.existsSync() || f.lastModifiedSync().isBefore(made) || f.lengthSync() == 0) {
-          // A file of its own: the device writes it as it decodes, and a recording closed while it opened goes on being
-          // decoded beside the same one opened again.
-          var raw = '${dir.path}/${keys[i]}.raw';
-          while (!_raws.add(raw)) {
-            raw = '$raw.raw';
-          }
+          final raw = '${dir.path}/${keys[i]}.raw';
+          final got = await _channel.invokeMethod<Map>('decode', {'path': recording.path, 'track': i + 1, 'out': raw});
+          final fromRate = (got?['rate'] as num?)?.toInt() ?? rate;
+          final channels = (got?['channels'] as num?)?.toInt() ?? 1;
+          await runAside(() => toMono48k(raw, pcm, fromRate: fromRate, channels: channels));
           try {
-            final got = await _channel.invokeMethod<Map>('decode', {'path': recording.path, 'track': i + 1, 'out': raw});
-            final fromRate = (got?['rate'] as num?)?.toInt() ?? rate;
-            final channels = (got?['channels'] as num?)?.toInt() ?? 1;
-            await runAside(() => toMono48k(raw, pcm, fromRate: fromRate, channels: channels));
-            try {
-              File(raw).deleteSync();
-            } catch (_) {}
-          } finally {
-            _raws.remove(raw);
-          }
+            File(raw).deleteSync();
+          } catch (_) {}
         }
         if (!f.existsSync()) await runAside(() => _keep(pcm, voice));
         _voices.add(f.path);
@@ -226,7 +214,7 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
         return;
       }
       final paths = List.of(_voices);
-      final waves = await runAside(() => [for (final p in paths) _waveformOfWav(p)]);
+      final waves = await runAside(() => [for (final p in paths) waveform(p, header: _wavHeader)]);
       meter.load({for (var i = 0; i < keys.length; i++) keys[i]: waves[i]});
       length = _voices.fold<int>(0, (n, p) => math.max(n, (File(p).lengthSync() - _wavHeader) ~/ 2));
       for (final wav in _voices) {
@@ -544,12 +532,13 @@ void toMono48k(String raw, String out, {required int fromRate, required int chan
   File(out).writeAsBytesSync(dst.buffer.asUint8List());
 }
 
-/// Hands [give] the file at [path] a piece at a time, [RecordingMeter.piece] bytes each but the last, all of them read
-/// into the same bytes: held whole, an hour of a voice is 346 MB.
-void _inPieces(String path, void Function(Uint8List piece) give) {
+/// Hands [give] the file at [path], past a [header] of so many bytes, a piece at a time, [RecordingMeter.piece] bytes
+/// each but the last, all of them read into the same bytes: held whole, an hour of a voice is 346 MB.
+void _inPieces(String path, void Function(Uint8List piece) give, {int header = 0}) {
   final file = File(path).openSync();
   try {
-    final bytes = Uint8List(math.min(file.lengthSync(), RecordingMeter.piece));
+    file.setPositionSync(header);
+    final bytes = Uint8List(math.min(math.max(0, file.lengthSync() - header), RecordingMeter.piece));
     for (var n = 0; (n = file.readIntoSync(bytes)) > 0;) {
       give(Uint8List.sublistView(bytes, 0, n));
     }
@@ -558,9 +547,9 @@ void _inPieces(String path, void Function(Uint8List piece) give) {
   }
 }
 
-/// The waveform of [pcm] (48 kHz mono 16-bit) as the live recording draws it: the loudest sample of each tenth of a
-/// second, 0 to 1.
-List<double> waveform(String pcm) {
+/// The waveform of [pcm] (48 kHz mono 16-bit samples, after a [header] of so many bytes) as the live recording draws it:
+/// the loudest sample of each tenth of a second, 0 to 1.
+List<double> waveform(String pcm, {int header = 0}) {
   const step = RecordingMeter.step;
   final out = <double>[];
   _inPieces(pcm, (piece) {
@@ -575,7 +564,7 @@ List<double> waveform(String pcm) {
       }
       out.add(peak / 32768);
     }
-  });
+  }, header: header);
   return out;
 }
 
@@ -692,51 +681,12 @@ bool _wholeWav(String wav) {
   }
 }
 
-/// Hands [give] the samples in [wav] a piece at a time, ten seconds each but the last, all read into the same bytes.
-void _samplesIn(String wav, void Function(Uint8List piece) give) {
-  final file = File(wav).openSync();
-  try {
-    file.setPositionSync(_wavHeader);
-    final bytes = Uint8List(RecordingMeter.step * 2 * RecordingMeter.perSecond * 10);
-    while (true) {
-      var n = 0;
-      for (var got = 1; got > 0 && n < bytes.length; n += got) {
-        got = file.readIntoSync(bytes, n);
-      }
-      if (n == 0) return;
-      give(Uint8List.sublistView(bytes, 0, n));
-    }
-  } finally {
-    file.closeSync();
-  }
-}
-
 /// The samples in [wav], at [pcm] without its header.
 void _samplesOfWav(String wav, String pcm) {
   final sink = File(pcm).openSync(mode: FileMode.write);
   try {
-    _samplesIn(wav, sink.writeFromSync);
+    _inPieces(wav, sink.writeFromSync, header: _wavHeader);
   } finally {
     sink.closeSync();
   }
-}
-
-/// The [waveform] of the samples in [wav].
-List<double> _waveformOfWav(String wav) {
-  const step = RecordingMeter.step;
-  final out = <double>[];
-  _samplesIn(wav, (piece) {
-    final d = ByteData.sublistView(piece);
-    final n = d.lengthInBytes ~/ 2;
-    for (var at = 0; at < n; at += step) {
-      var peak = 0;
-      final end = math.min(n, at + step);
-      for (var i = at; i < end; i++) {
-        final v = d.getInt16(i * 2, Endian.little).abs();
-        if (v > peak) peak = v;
-      }
-      out.add(peak / 32768);
-    }
-  });
-  return out;
 }
