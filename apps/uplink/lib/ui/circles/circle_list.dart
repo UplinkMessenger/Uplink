@@ -240,9 +240,13 @@ class _CircleHeader extends SliverPersistentHeaderDelegate {
 /// picture, a little in from the edges with rounded corners, shaded at the top and the foot so the header and the list read on it; or, with no picture, a plain panel as tall. A press
 /// opens the circle's menu.
 class CircleBanner extends StatefulWidget {
-  const CircleBanner({super.key, required this.circle, this.onPress});
+  const CircleBanner({super.key, required this.circle, this.onPress, this.decodeWidth});
   final Circle circle;
   final VoidCallback? onPress;
+
+  /// How wide it is drawn at most, in points, where that is much less than the pane or window it is in (the command
+  /// palette's preview): its picture is unpacked for that ([fillDecodeWidth]). Null: as wide as what it is in.
+  final double? decodeWidth;
 
   @override
   State<CircleBanner> createState() => _CircleBannerState();
@@ -330,10 +334,10 @@ class _CircleBannerState extends State<CircleBanner> {
     final full = still ? null : _full;
     final bytes = b == null ? null : pictureBytes(b);
     final small = bytes == null ? null : Image.memory(bytes, fit: BoxFit.cover, filterQuality: FilterQuality.medium,
-      cacheWidth: fillDecodeWidth(context), frameBuilder: SkeletonPicture.localFrame, errorBuilder: (_, _, _) => const SizedBox.shrink());
+      cacheWidth: fillDecodeWidth(context, widget.decodeWidth), frameBuilder: SkeletonPicture.localFrame, errorBuilder: (_, _, _) => const SizedBox.shrink());
     final placeholder = small ?? const SkeletonPicture();
     final image = full != null
-        ? Image(image: ResizeImage.resizeIfNeeded(fillDecodeWidth(context), null, full), fit: BoxFit.cover, filterQuality: FilterQuality.medium,
+        ? Image(image: ResizeImage.resizeIfNeeded(fillDecodeWidth(context, widget.decodeWidth), null, full), fit: BoxFit.cover, filterQuality: FilterQuality.medium,
             frameBuilder: (_, child, frame, _) => frame == null ? placeholder : child,
             errorBuilder: (_, _, _) => small ?? const SizedBox.shrink())
         : !still && _asked != null && _asked != _failed ? placeholder : small;
@@ -672,7 +676,7 @@ class CircleVoicePeople extends StatelessWidget {
       ],
       extra: music == null ? null : (levels) => Row(
         children: [
-          RippleAvatar(name: 'Spotify', size: face, level: levels[SpotifyMusic.levelId] ?? 0,
+          RippleAvatar(name: 'Spotify', size: face, level: levels[SpotifyMusic.levelId] ?? 0, isolate: true,
               child: SongCover(url: music.cover, size: face, corner: voiceCorner(t, face) ?? face / 2)),
           SizedBox(width: t.space(2) + 3),
           Expanded(child: Text.rich(

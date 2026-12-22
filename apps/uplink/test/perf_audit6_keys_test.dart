@@ -19,6 +19,7 @@ import 'package:ghost_messaging/invites/invite_relay.dart' show InviteRelayError
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_relay/accounts.dart';
 import 'package:ghost_relay/handles.dart';
 
@@ -81,21 +82,68 @@ Future<void> _begun() => Future<void>.delayed(Duration.zero);
 
 /// An install that takes in what the account's kept copy has (Account.takeIn).
 class _Install extends Device implements AccountTakesIn {
-  _Install(super.relayAccounts, super.handles) : super(hasFriends: true);
+  _Install(super.relayAccounts, super.handles, {super.keys}) : super(hasFriends: true);
   @override
   Future<void> takeIn(AccountBackup kept) async {}
 
-  /// What was asked of the relay, by `dir`.
+  /// What was asked of the relay, by `dir`; and what of that gets no answer.
   final asked = <Object?>[];
+  String? unanswered;
 
   /// Whether the relay says it lists this device under another name on the hub (Account.check lists it again).
   bool otherHub = false;
   @override
   Future<Map<String, dynamic>> ask(Map<String, Object?> what) async {
     asked.add(what['dir']);
+    if (what['dir'] == unanswered) throw AccountUnanswered();
     if (otherHub && what['dir'] == 'acct-hello') return {'dir': 'acct-hello', 'known': true, 'account': true, 'hm': false};
     return super.ask(what);
   }
+}
+
+/// An install that leaves its account while it is at something, its relay and its vault each answering a turn later, as a
+/// socket and a channel do: the work stands still at its [k]th answer until the relay has been told, and is done before
+/// this device goes on from the relay's answer.
+class _Leaving extends _Install {
+  _Leaving(super.relayAccounts, super.handles, this.k, {super.keys});
+  final int k;
+
+  /// How many answers the work has had.
+  int had = 0;
+  final _there = Completer<void>(), _told = Completer<void>(), _done = Completer<void>();
+
+  Future<void> cross(Future<void> Function() work, Future<Object?> Function() leave) async {
+    final working = work().whenComplete(() {
+      _done.complete();
+      if (!_there.isCompleted) _there.complete();
+    });
+    await _there.future;
+    await Future.wait([working, runZoned(leave, zoneValues: {#leaving: true})]);
+  }
+
+  Future<T> _late<T>(Future<T> given, {bool relay = false}) async {
+    final got = await given;
+    await Future<void>.delayed(Duration.zero);
+    if (Zone.current[#leaving] != true) {
+      if (++had == k) {
+        _there.complete();
+        await _told.future;
+      }
+    } else if (relay && !_told.isCompleted) {
+      _told.complete();
+      await _done.future;
+    }
+    return got;
+  }
+
+  @override
+  Future<Map<String, dynamic>> ask(Map<String, Object?> what) => _late(super.ask(what), relay: true);
+  @override
+  Future<void> secretKeep(String name, String value) => _late(super.secretKeep(name, value));
+  @override
+  Future<String?> secretRead(String name) => _late(super.secretRead(name));
+  @override
+  Future<Uint8List> identityExport() => _late(super.identityExport());
 }
 
 /// The relay's accounts, where the answer to [dir] waits for [answer].
@@ -155,10 +203,10 @@ void main() {
     late Directory tmp;
     late _Install install;
 
-    /// An install signed in to an account it made, with Me reading its secrets.
-    Future<void> signedIn() async {
+    /// An install signed in to an account it made, with Me reading its secrets; the relay's accounts in [relay], where given.
+    Future<void> signedIn({Directory? relay}) async {
       final handles = Handles(texts: FakeTexts())..load();
-      install = _Install(Accounts(handles: handles), handles);
+      install = _Install(Accounts(dataDir: relay, handles: handles), handles);
       await install.claim('maya');
       await install.account.create(install.account.draft(), 'correct horse battery');
       secrets = install.secrets;
@@ -297,6 +345,59 @@ void main() {
       await checking;
       expect(install.asked, asked);
     });
+
+    // The relay is told first, and this device forgets the account once it has answered: until then its address is here
+    // still, and what was begun before, waiting for its keys or for the relay, went on as the account. Tried at each
+    // answer a look at the list waits for (with the kept copy read and the day's backup sealed after it).
+    test('signed out, or the account deleted, wherever a look at the list stands: not listed again, nor made again', () async {
+      Sms.standalone = true;
+      addTearDown(() => Sms.standalone = false);
+      await signedIn(relay: tmp);
+      final file = File('${tmp.path}/accounts.json'), address = install.account.address, number = install.account.device;
+      install.relayAccounts.save();
+      final kept = file.readAsStringSync();
+      for (final (deleted, leave) in [(false, (Account a) => a.signOut()), (true, (Account a) => a.deleteAccount())]) {
+        for (var k = 1, more = true; more; k++) {
+          file.writeAsStringSync(kept);
+          final it = _Leaving(Accounts(dataDir: tmp, handles: install.handles)..load(), install.handles, k, keys: install.keys)..otherHub = true;
+          it.secrets.addAll(install.secrets);
+          it.store.kept
+            ..addAll(install.store.kept)
+            ..remove('acct_refreshed');
+          await it.cross(it.account.check, () => leave(it.account));
+          final at = '${deleted ? 'deleted' : 'signed out'} at the look\'s answer $k of ${it.had}: ${it.asked}';
+          late Map<String, Object?> now;
+          await it.relayAccounts.said('another', {'dir': 'acct-hello', 'a': address, 'd': number}, (m) => now = m);
+          it.relayAccounts.save();
+          expect(now['known'], isFalse, reason: at);
+          expect(now['account'], !deleted, reason: at);
+          expect([it.account.address, it.secrets['account_words'], it.store.kept['acct_sealed']], everyElement(anyOf(isNull, '')), reason: at);
+          more = it.had >= k;
+          if (!more) expect(it.asked.toSet(), containsAll(['acct-hello', 'acct-devices', 'acct-seed', 'acct-put']), reason: 'all of it is tried');
+        }
+      }
+    });
+
+    test('a deletion that gets no answer: in the account still, and its backup sealed and its devices listed as before', () async {
+      await signedIn();
+      install.unanswered = 'acct-delete';
+      expect(await install.account.deleteAccount(), isNull);
+      expect(await install.account.refresh(force: true), isTrue);
+      expect((await install.account.devices()).single.here, isTrue);
+    });
+
+    test('a password\'s key that is another account\'s by then: this one\'s backup is not sealed under it', () async {
+      await signedIn();
+      final another = AccountCrypto.newWords(), next = await PasswordKey.make('another horse battery');
+      final sealing = install.account.refresh(force: true);
+      await _begun();
+      // As Account.finish keeps them, before the address is the other's.
+      install.secrets['account_words'] = another.join(' ');
+      install.secrets['account_pwkey'] = next.toJson();
+      final asked = [...install.asked];
+      expect(await sealing, isFalse);
+      expect(install.asked, asked);
+    });
   });
 
   group('keys1: a circle\'s invite word', () {
@@ -387,6 +488,40 @@ void main() {
       await circles.leave(other);
       await renewing;
       expect(relay.asked, isEmpty);
+    });
+
+    test('a word chosen for a circle that is left, or another\'s to change, while its key is being made: not claimed, and the one it had stays', () async {
+      final maya = KeysSigner(NetKeys.generate());
+      final circles = Circles.forTest(signer: maya), owner = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
+      final mine = (await circles.make(name: 'Mine', extra: {'iw': 'mine'}))!, other = (await circles.make(name: 'Other', extra: {'iw': 'other'}))!;
+      final theirs = (await owner.make(name: 'Theirs', extra: {'iw': 'theirs'}))!;
+      Future<Circle> admin(bool on) async {
+        expect(await owner.grantAdmin(theirs, maya.id, on: on), isTrue);
+        return circles.join(Circle.fromJson(owner.bySeed(theirs.seed)!.toJson())!);
+      }
+
+      final asAdmin = await admin(true);
+      final relay = _Words();
+      await circles.renewInviteWords(words: relay.words);
+      expect(relay.held, hasLength(3));
+      relay.asked.clear();
+      var choosing = expectLater(circles.setInviteWord(mine, 'next', words: relay.words), throwsStateError);
+      // Taken away behind it, and that circle left too: it is let go all the same.
+      final taking = expectLater(circles.setInviteWord(other, null, words: relay.words), throwsStateError);
+      await _begun();
+      expect(relay.asked, isEmpty, reason: 'its key is still being made');
+      await circles.leave(mine);
+      await circles.leave(other);
+      await choosing;
+      await taking;
+      expect(relay.asked, ['word-drop']);
+
+      choosing = expectLater(circles.setInviteWord(asAdmin, 'next', words: relay.words), throwsStateError);
+      await _begun();
+      await admin(false);
+      await choosing;
+      expect(relay.asked, ['word-drop']);
+      expect(relay.held.keys, unorderedEquals([inviteWordHash('mine'), inviteWordHash('theirs')]));
     });
 
     test('of two words chosen one after the other the last stays, and the first is let go', () async {

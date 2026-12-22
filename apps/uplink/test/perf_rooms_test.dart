@@ -337,7 +337,11 @@ void main() {
       expect(n.all, greaterThan(0), reason: what);
       expect(n.shape, 0, reason: what);
     }
-    expect((await told(() => me.send('Mine'))).shape, greaterThan(0), reason: 'this person\'s own, for slow mode\'s wait');
+    var own = 0;
+    me.ownSaid.addListener(() => own++);
+    expect((await told(() => me.send('Mine'))).shape, greaterThan(0), reason: 'the first thing this person says here');
+    expect((await told(() => me.send('And mine again'))).shape, 0, reason: 'their next is nobody new\'s');
+    expect(own, 2, reason: 'both told for slow mode\'s wait');
     expect((await told(() => unawaited(ines.close()))).shape, greaterThan(0), reason: 'someone left');
   });
 }

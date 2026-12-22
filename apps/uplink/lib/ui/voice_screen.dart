@@ -35,6 +35,7 @@ import 'call_mini.dart' show MiniWords, toggleCallMini;
 import '../desktop/mini_window.dart' show CallMini;
 import 'connecting_banner.dart';
 import 'headset_line.dart';
+import 'ion_name.dart' show OnIonClock, thereAndBack;
 import '../voice/rtc.dart';
 import 'shell.dart';
 import 'nav_bar.dart';
@@ -1209,8 +1210,13 @@ class CallBanner extends StatefulWidget {
   State<CallBanner> createState() => _CallBannerState();
 }
 
-class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateMixin {
+class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateMixin, OnIonClock {
+  /// Moved by [tick] while someone is heard; its own ticker only settles it ([_rest]).
   late final AnimationController _beat = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
+
+  /// Where the beat was as it last began, and the frame that was in.
+  double _from = 0;
+  Duration? _began;
   Timer? _tick;
 
   /// How loud each voice in the call is, as the call says it, while there is one; and the moment after the last of
@@ -1261,20 +1267,22 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
     if (_speaking.isEmpty) return;
     _hush?.cancel();
     _hush = Timer(const Duration(milliseconds: 900), _rest);
-    if (!_beat.isAnimating || _beat.status == AnimationStatus.completed || _resting) {
-      _resting = false;
-      _beat.repeat(reverse: true);
-    }
+    if (moving) return;
+    _beat.stop();
+    _from = _beat.value;
+    _began = frame;
+    moving = true;
   }
 
-  bool _resting = false;
+  @override
+  void tick(Duration now) => _beat.value = thereAndBack(_from, now - (_began ??= now), _beat.duration!);
 
   /// Nobody is heard: the beat settles at its middle and stops there.
   void _rest() {
     _hush?.cancel();
     _hush = null;
-    if (_resting) return;
-    _resting = true;
+    if (!moving) return;
+    moving = false;
     if (mounted) _beat.animateTo(0.5, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
   }
 
@@ -1282,7 +1290,6 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
   void initState() {
     super.initState();
     _beat.value = 0.5;
-    _resting = true;
     Voice.instance.shape.addListener(_sync);
     _sync();
   }

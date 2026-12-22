@@ -80,17 +80,27 @@ abstract class UsernameOverlay implements SmsCalls {
   Future<void> _last = Future.value();
   bool _queued = false;
 
+  /// The last write failed: what it was to keep is in memory alone, and is written as a conversation is next opened or
+  /// left, changed or not.
+  bool _failed = false;
+
   /// Writes the conversations, one write after another, each to a new file that then takes the old one's place.
   void _save() {
     if (_queued) return;
     _queued = true;
     _last = _last.catchError((_) {}).then((_) async {
       _queued = false;
-      final text = await chats.encodeHistory();
-      file.parent.createSync(recursive: true);
-      final temp = File('${file.path}.new');
-      await temp.writeAsString(text, flush: true);
-      await temp.rename(file.path);
+      try {
+        final text = await chats.encodeHistory();
+        file.parent.createSync(recursive: true);
+        final temp = File('${file.path}.new');
+        await temp.writeAsString(text, flush: true);
+        await temp.rename(file.path);
+        _failed = false;
+      } catch (_) {
+        _failed = true;
+        rethrow;
+      }
     });
   }
 
@@ -257,6 +267,7 @@ abstract class UsernameOverlay implements SmsCalls {
         return chats.draft(thread);
       case 'setDraft' when ours:
         chats.setDraft(thread, '${a['text'] ?? ''}');
+        if (_failed) _save();
         return null;
       case 'deleteThread' when ours:
         chats.delete([thread]);
@@ -275,7 +286,7 @@ abstract class UsernameOverlay implements SmsCalls {
         if (addresses.length == 1 && _isName(addresses.first)) {
           final had = chats.threads.length, t = chats.threadWith(addresses.first);
           // One that was there is only looked up.
-          if (chats.threads.length > had) _save();
+          if (chats.threads.length > had || _failed) _save();
           return t.id;
         }
         // A number, with texts off: said why, not Android's refusal.

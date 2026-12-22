@@ -22,6 +22,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../agents/agents.dart' show AgentAttribution, AgentsManager, SpaceAgentMode;
+import '../app_seen.dart';
 import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../me/me.dart';
@@ -558,7 +559,7 @@ class Circles extends ChangeNotifier {
     _rememberPeople(c, people);
   }
 
-  void _rememberPeople(Circle c, Map<String, String> people) {
+  void _rememberPeople(Circle c, Map<String, String> people, {Circle? late}) {
     final have = _seen.putIfAbsent(c.seed, () => {});
     var changed = false;
     for (final e in people.entries) {
@@ -570,7 +571,7 @@ class Circles extends ChangeNotifier {
         changed = true;
       }
     }
-    if (changed) _app?.keep('circles_seen', jsonEncode(_seen));
+    if (changed) _keep('circles_seen', _seen, late: late);
   }
 
   /// Takes [ids] out of who has been seen in [c]: people of another circle, seen only in a blend [c] is or was in, whom
@@ -686,7 +687,13 @@ class Circles extends ChangeNotifier {
   Future<void> _setInviteWord(Circle c, String? word, InviteWords w) async {
     if (!can(c, CirclePerm.circle)) throw StateError('Your role in ${c.name} can\'t change it.');
     final had = c.inviteWord;
-    if (word != null) await w.claim(word, c.link);
+    if (word != null) {
+      // Looked at again once the word's key is made: out of the circle by then, or of a role that may change it, nothing
+      // is claimed for it, and the word it had stays its members'.
+      bool may() => bySeed(c.seed) != null && can(c, CirclePerm.circle);
+      await w.claim(word, c.link, still: may);
+      if (!may()) throw StateError('The circle couldn\'t be changed.');
+    }
     if (had != null && had != word) {
       try {
         await w.drop(had);
@@ -709,8 +716,9 @@ class Circles extends ChangeNotifier {
         await _oneWord(() async {
           final c = bySeed(had.seed), word = c?.inviteWord;
           if (c == null || word == null || !can(c, CirclePerm.circle)) return;
-          // And its word still once the key is made: taken away on another device, or the circle left, meanwhile.
-          await w.claim(word, c.link, still: () => bySeed(c.seed)?.inviteWord == word);
+          // And its word still once the key is made, and this device's to change: taken away on another device, or the
+          // circle left, or the role that may, meanwhile.
+          await w.claim(word, c.link, still: () => bySeed(c.seed)?.inviteWord == word && can(c, CirclePerm.circle));
         });
       } catch (_) {}
     }
@@ -1109,7 +1117,7 @@ class Circles extends ChangeNotifier {
   static const _notesKept = 200;
 
   /// Writes [notes] in [seed]'s system space, each once, in order of time; the newest [_notesKept] are kept.
-  void _note(String seed, Iterable<CircleSystemNote> notes) {
+  void _note(String seed, Iterable<CircleSystemNote> notes, {Circle? late}) {
     final list = _notes.putIfAbsent(seed, () => []);
     var added = false;
     for (final n in notes) {
@@ -1122,7 +1130,7 @@ class Circles extends ChangeNotifier {
     while (list.length > _notesKept) {
       list.removeAt(0);
     }
-    _app?.keep('circles_system', jsonEncode({for (final e in _notes.entries) e.key: [for (final n in e.value) n.toJson()]}));
+    _keep('circles_system', _notes, late: late);
   }
 
   /// The name [id] goes by in [c], as far as this device knows.
@@ -2268,6 +2276,9 @@ class Circles extends ChangeNotifier {
 
   /// Kept, handed to Voice, the rooms followed, and told.
   void _changed({bool keep = true}) {
+    // What waits goes first: the circles are never on the disk ahead of who was heard in them. Where a list was among
+    // it, all of this is done by now, for every circle.
+    if (writeLate()) return;
     _firstManifests.removeWhere((seed, replay) {
       if (bySeed(seed) != null) return false;
       replay.cancel();
@@ -2561,11 +2572,78 @@ class Circles extends ChangeNotifier {
 
   Timer? _historicalJoins;
 
+  /// The records of who joined, was seen and noted that wait to be written ([_keep]), by their key; and the circles
+  /// that was heard in, by seed, with each one's room on the relay. And the circles whose list is newer than the rest of
+  /// the app was told ([_heard]).
+  final Map<String, Map<String, Object?>> _late = {};
+  final Map<String, String> _lateIn = {};
+  final Set<String> _lateLists = {};
+  Timer? _lateTimer;
+
+  /// Writes [record], of all circles, under [key]: now, or, for what is heard of [late]'s past, a moment on and once
+  /// for all of it. The relay hands over a month of joins at once, and four whole records were encoded and written for
+  /// each. In memory all is as heard at once; should the app end in that moment, it is as if it had ended before it,
+  /// for the relay hands the same over again ([_wait]).
+  void _keep(String key, Map<String, Object?> record, {Circle? late}) {
+    if (late == null || _app == null) {
+      _app?.keep(key, jsonEncode(record));
+      return;
+    }
+    _late[key] = record;
+    _wait(late);
+  }
+
+  /// Something heard in [c]'s room waits to be written: for [InitialReplay.quiet] at most, not past the app's being put
+  /// away, and never past the relay's place in that room, from which on it hands nothing over again
+  /// ([HubCarrier.flushReplay]).
+  void _wait(Circle c) {
+    _lateIn[c.seed] ??= c.room;
+    final route = _route;
+    if (route is HubVoiceRoute) route.hub.flushReplay = _writeLateOf;
+    if (_lateTimer != null) return;
+    _lateTimer = Timer(InitialReplay.quiet, writeLate);
+    AppSeen.now.addListener(writeLate);
+  }
+
+  Future<void> _writeLateOf(String room) async {
+    if (_lateIn.containsValue(room)) writeLate();
+  }
+
+  /// Writes what waits to be written, now, and does for the lists among it what a change of the circles does
+  /// ([_changed]), once; whether there were any.
+  bool writeLate() {
+    final records = {..._late}, lists = {..._lateLists};
+    dropLate();
+    records.forEach((key, record) => _app?.keep(key, jsonEncode(record)));
+    if (lists.isEmpty) return false;
+    _changed();
+    for (final c in [...all]) {
+      if (lists.contains(c.seed)) _toPhone(c);
+    }
+    return true;
+  }
+
+  /// Lets what waits go unwritten: where this device stops being the person, its circles are taken off it
+  /// (lib/account/account.dart).
+  void dropLate() {
+    _lateTimer?.cancel();
+    _lateTimer = null;
+    AppSeen.now.removeListener(writeLate);
+    _late.clear();
+    _lateIn.clear();
+    _lateLists.clear();
+  }
+
   /// [from] said they joined [seed]'s circle as [name] at [at] (ms).
   void _heardJoined(String seed, String from, String name, int at) {
     final c = bySeed(seed);
     if (c == null) return;
     final id = sameAs(from);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    // Before this device came in, or long ago: written with the others of the circle's past. Not where they were kicked:
+    // whether they came back decides if they may have the circle's key ([mayHaveKey]), and is written at once.
+    final old = at <= (_joinedAt[seed] ?? now) || now - at > joinNews.inMilliseconds;
+    final late = old && c.manifest.kickedAt(id) == null && c.manifest.kickedAt(from) == null ? c : null;
     final last = _lastJoin.putIfAbsent(seed, () => {});
     if (at > (last[id] ?? 0)) {
       last[id] = at;
@@ -2573,23 +2651,22 @@ class Circles extends ChangeNotifier {
       while (last.length > _joinsKept) {
         last.remove(last.entries.reduce((a, b) => b.value < a.value ? b : a).key);
       }
-      _app?.keep('circles_last_join', jsonEncode(_lastJoin));
+      _keep('circles_last_join', _lastJoin, late: late);
     }
     final mine = {Voice.instance.me, if (signer != null) signer!.id};
     if (mine.contains(from) || mine.contains(id) || c.manifest.removed.contains(id) || c.manifest.removed.contains(from)) return;
     final heard = _joins.putIfAbsent(seed, () => {});
     final clean = bareName(name);
-    if (clean.isNotEmpty) _rememberPeople(c, {id: clean});
+    if (clean.isNotEmpty) _rememberPeople(c, {id: clean}, late: late);
     if (heard.containsKey(id)) return;
-    _note(seed, [CircleSystemNote(kind: SystemNoteKind.joined, id: id, name: clean, at: at)]);
+    _note(seed, [CircleSystemNote(kind: SystemNoteKind.joined, id: id, name: clean, at: at)], late: late);
     heard[id] = at;
     while (heard.length > _joinsKept) {
       heard.remove(heard.keys.first);
     }
-    _app?.keep('circles_joins', jsonEncode(_joins));
-    final now = DateTime.now().millisecondsSinceEpoch;
-    // Before this device came in, or long ago: taken in, not told of. The circle's owner never joins it.
-    if (at <= (_joinedAt[seed] ?? now) || now - at > joinNews.inMilliseconds || id == c.manifest.ownerId) {
+    _keep('circles_joins', _joins, late: late);
+    // One of the past is taken in, not told of. The circle's owner never joins it.
+    if (old || id == c.manifest.ownerId) {
       // History can contain hundreds of old joins. Refresh just the circle
       // listeners together, without invalidating the entire application.
       _historicalJoins ??= Timer(InitialReplay.quiet, () {
@@ -2615,7 +2692,7 @@ class Circles extends ChangeNotifier {
 
   InitialReplay _beginManifest(String seed) => _firstManifests[seed] = InitialReplay(() {
     _firstManifests.remove(seed);
-    notifyListeners();
+    if (!writeLate()) notifyListeners();
   });
 
   /// Re-read the relay's retained versions through the normal signature
@@ -2641,11 +2718,40 @@ class Circles extends ChangeNotifier {
     if (next == null) return;
     if (have.awaitingManifest) {
       _beginManifest(c.seed).start(wait: InitialReplay.quiet);
-    } else {
-      _firstManifests[c.seed]?.received();
+    } else if (_firstManifests[c.seed] case final first?) {
+      first.received();
+      // The next of many old versions: the circle goes by it from here on, and what each version had the whole app do
+      // (every circle encoded and written, all told, every space gone through, the phone sent it) is done a moment on,
+      // once for those that came meanwhile. Only where it changes nothing of who may do what or who is out.
+      if (_onlyLooks(have.manifest, next.manifest)) {
+        all = [for (final x in all) x.seed == next.seed ? next : x];
+        _rooms[next.seed]?.circle = next;
+        _lateLists.add(next.seed);
+        return _wait(next);
+      }
     }
+    // Sent to the phone below, and not twice.
+    _lateLists.remove(next.seed);
     _put(next);
     _toPhone(next);
+  }
+
+  /// Whether [now] says nothing new but what the circle looks like: its name, colour, icon, pictures and headings, and
+  /// its plain spaces. The rest (its owner and admins, roles, who is out, the newest key, what is paid for, and what a
+  /// space is besides its name and kind: for admins only, open to websites, a blend) is the same as in [was]. Never of
+  /// a circle this identity was put out of, or kicked from once: [_put] says at each version whether it leaves.
+  bool _onlyLooks(CircleManifest was, CircleManifest now) {
+    final me = signer?.id;
+    if (!was.isSigned || !now.isSigned || now.removed.contains(me) || now.kicked.containsKey(me)) return false;
+    String rest(CircleManifest m) => jsonEncode([
+          m.owner,
+          m.grantsVersion,
+          m.grantsSig,
+          m.adminGrants,
+          {for (final e in m.extra.entries) if (!const {'gp', 'bn', 'bf', 'pf'}.contains(e.key)) e.key: e.value},
+          {for (final s in m.spaces) if (s.extra.isNotEmpty) s.seed: [s.kindWire ?? s.kind.wire, s.extra]},
+        ]);
+    return rest(was) == rest(now);
   }
 
   /// For a test: [c]'s room, where it is open.
@@ -2671,6 +2777,7 @@ class Circles extends ChangeNotifier {
     _lastJoin.clear();
     _historicalJoins?.cancel();
     _historicalJoins = null;
+    dropLate();
     _knownRosters.clear();
     _seen.clear();
     _announce.clear();

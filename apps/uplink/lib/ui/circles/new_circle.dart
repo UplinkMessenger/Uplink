@@ -15,6 +15,7 @@ import '../../agents/agent.dart' show SpaceAgentMode;
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
+import '../../claude/assistant.dart' show Assistant;
 import '../../me/me.dart';
 import '../../circles/sms_space.dart';
 import '../../files/files_store.dart';
@@ -708,7 +709,10 @@ class _Writers {
     final had = <(String, String?)>{};
     for (final m in messages) {
       if (had.add((m.from, m.circle?.id))) said.add((from: m.from, circle: m.circle));
-      if (m.name.isNotEmpty) names.putIfAbsent(m.from, () => m.name);
+      if (m.name.isEmpty) continue;
+      final own = !Assistant.hosted.any((a) => a.name == m.note?.plugin);
+      // Oldest first, so the last of someone's own is their newest.
+      if (own || !names.containsKey(m.from)) names[m.from] = (name: m.name, at: m.at, own: own);
     }
   }
 
@@ -720,11 +724,16 @@ class _Writers {
 
   final int length;
 
-  /// Each of them once for every circle of a blend they wrote from, and each one's first name, in the messages' order:
-  /// people who are otherwise alike are listed in the order they were found.
+  /// Each of them once for every circle of a blend they wrote from, and the name each last gave, with when, in the
+  /// order they first wrote: people who are otherwise alike are listed in the order they were found. An assistant's
+  /// answer may be sent by the member who hosts it, under the assistant's name ([_WroteAs.own] false): it names only
+  /// whoever wrote nothing else.
   final said = <({String from, BlendTag? circle})>[];
-  final names = <String, String>{};
+  final names = <String, _WroteAs>{};
 }
+
+/// The name someone wrote under, when, and whether the words were their own rather than an assistant's answer.
+typedef _WroteAs = ({String name, int at, bool own});
 
 /// Everyone [c] knows of: its owner and admins, whoever is in its room or one of its spaces now, and whoever has
 /// written in its spaces; each by the name they last gave, owner first, then admins, then the rest by name. A circle
@@ -738,6 +747,8 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
   final ids = <String>{if (ownerNow.isNotEmpty) ownerNow, for (final id in m.adminGrants.keys) if (m.granted(id)) id};
   final here = <String>{...Circles.instance.presentIn(c)};
   final names = <String, String>{};
+  // Those of the names that are from what someone wrote, not from someone here saying theirs.
+  final wrote = <String, _WroteAs>{};
   // What each one present says of themselves: their status, else their game.
   final saying = <String, String>{};
   // A space each one present is in, to ask for their picture.
@@ -785,7 +796,10 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
       here.add(p.id);
       roomOf.putIfAbsent(p.id, () => room);
       if (p.cosmetics.nameplate.isNotEmpty) plates.putIfAbsent(p.id, () => p.cosmetics.nameplate);
-      if (p.name.isNotEmpty) names[p.id] = p.name;
+      if (p.name.isNotEmpty) {
+        names[p.id] = p.name;
+        wrote.remove(p.id);
+      }
       final says = p.status.isNotEmpty ? p.status : (p.game?.name.isNotEmpty == true ? '${p.game!.music ? 'Listening to' : 'Playing'} ${p.game!.name}' : '');
       if (says.isNotEmpty) saying.putIfAbsent(p.id, () => says);
     }
@@ -804,7 +818,14 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
         ids.add(w.from);
       }
     }
-    writers.names.forEach((from, name) => names.putIfAbsent(from, () => name));
+    writers.names.forEach((from, said) {
+      final had = wrote[from];
+      // The newest of all the spaces; an answer's name takes no one's place.
+      final newer = had != null && said.own && (!had.own || said.at > had.at);
+      if (!newer && names.containsKey(from)) return;
+      names[from] = said.name;
+      wrote[from] = said;
+    });
   }
   // Whoever added a file to one of its Files spaces, as far as this device has the list.
   final files = FilesStore.instance;

@@ -410,7 +410,8 @@ void main() {
       expect(_time(t), '00:02:01.0');
       expect((c.builds('_TrackHeader'), c.builds('LevelMeter'), desk.meter.listened - listened), (0, 0, 0), reason: 'no track came, went or was moved in the mix');
       expect(c.paints('_TimelinePainter'), 10, reason: 'once a step of the waveforms');
-      expect(c.paints('_MeterPainter'), greaterThan(200), reason: 'the bars move at the screen\'s rate');
+      // At every frame of the screen, 300 of them, until 2026-12-22.
+      expect(c.paints('_MeterPainter'), inInclusiveRange(100, 160), reason: 'the five bars move at the clock\'s thirty a second');
       expect(c.built, lessThan(100));
       expect(c.painted, lessThan(1500));
       _perf('calls2', 'the Studio shown: the frame after a look at the voices, the median of 100 in a debug build (a noisy timing)', await aFrame(t, desk), 'microseconds');
@@ -464,7 +465,8 @@ void main() {
       _perf('calls2', 'one level meter, the second after its voice falls silent: widgets built', c.built, 'widgets');
       _perf('calls2', 'one level meter, the second after its voice falls silent: paintings of its bar', c.paints('_MeterPainter'), 'paintings');
       _perf('calls2', 'one level meter, the second after its voice falls silent: render objects painted', c.painted, 'paintings');
-      expect((c.built, c.paints('_MeterPainter'), c.painted), (0, 60, 60), reason: 'its bar, every frame, and nothing else');
+      expect((c.built, c.painted), (0, c.paints('_MeterPainter')), reason: 'its bar, and nothing else');
+      expect(c.painted, inInclusiveRange(28, 32), reason: 'at the clock\'s thirty a second');
       await close(t);
     });
 

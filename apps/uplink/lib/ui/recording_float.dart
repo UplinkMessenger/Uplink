@@ -19,7 +19,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
-import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -31,6 +30,7 @@ import '../voice/recorder.dart';
 import '../voice/recording_playback.dart';
 import '../voice/channels.dart' show Voice;
 import 'common.dart';
+import 'ion_name.dart' show OnIonClock, thereAndBack;
 import 'plugins_page/plugin_art.dart' show PluginHues;
 import 'recording_ui.dart' show RecordingsScreen;
 import '../l10n/words.dart';
@@ -315,18 +315,31 @@ class _RecDot extends StatefulWidget {
   State<_RecDot> createState() => _RecDotState();
 }
 
-class _RecDotState extends State<_RecDot> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat(reverse: true);
+class _RecDotState extends State<_RecDot> with OnIonClock {
+  final _breath = ValueNotifier(0.0);
+
+  /// The frame it began in.
+  Duration? _began;
+
+  @override
+  void initState() {
+    super.initState();
+    _began = frame;
+    moving = true;
+  }
+
+  @override
+  void tick(Duration now) => _breath.value = thereAndBack(0, now - (_began ??= now), const Duration(milliseconds: 1100));
 
   @override
   void dispose() {
-    _c.dispose();
+    _breath.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => FadeTransition(
-        opacity: Tween(begin: 0.45, end: 1.0).animate(_c),
+        opacity: Tween(begin: 0.45, end: 1.0).animate(Animation.fromValueListenable(_breath)),
         child: Container(width: 10, height: 10, decoration: const BoxDecoration(color: _Studio.rec, shape: BoxShape.circle)),
       );
 }
@@ -925,7 +938,8 @@ class _TimelinePainter extends CustomPainter {
       final tp = words.lay((clip: i), tr.name, clipLabel, room: math.max(0, right - left - 8));
       tp.paint(canvas, Offset(math.max(left, 0) + 4, top + (nameH - tp.height) / 2));
       // The waveform: each point of width the loudest step in it, mirrored about the middle of the space under the
-      // name.
+      // name. Its columns are drawn in one go: each by itself was a draw of the graphics card's, thousands a frame.
+      final columns = Path();
       final mid = top + nameH + (h - nameH) / 2;
       final half = (h - nameH) / 2 - 2;
       final wave = Paint()..color = tr.colour.withValues(alpha: dim);
@@ -936,7 +950,7 @@ class _TimelinePainter extends CustomPainter {
         for (var k = from; k < to; k++) {
           final x = _x(k / RecordingMeter.perSecond);
           final a = math.max(0.75, _shape(tr.levels[k]) * half);
-          canvas.drawRect(Rect.fromLTRB(x + 0.5, mid - a, x + stepW - 0.5, mid + a), wave);
+          columns.addRect(Rect.fromLTRB(x + 0.5, mid - a, x + stepW - 0.5, mid + a));
         }
       } else {
         // Zoomed out: a column a point wide, the loudest of the steps under it.
@@ -948,9 +962,10 @@ class _TimelinePainter extends CustomPainter {
             if (tr.levels[k] > peak) peak = tr.levels[k];
           }
           final a = math.max(0.75, _shape(peak) * half);
-          canvas.drawRect(Rect.fromLTRB(px.toDouble(), mid - a, px + 1.0, mid + a), wave);
+          columns.addRect(Rect.fromLTRB(px.toDouble(), mid - a, px + 1.0, mid + a));
         }
       }
+      if (!columns.getBounds().isEmpty) canvas.drawPath(columns, wave);
       canvas.restore();
     }
     // The moments marked: a flag in the ruler and a line down the lanes.

@@ -570,8 +570,8 @@ class StandaloneCalls implements SmsCalls {
         final addresses = ((a['addresses'] as List?) ?? const []).map((x) => '$x').toList();
         if (addresses.length != 1) return -1;
         final had = chats.threads.length, t = chats.threadWith(addresses.first);
-        // One that was there is only looked up.
-        if (chats.threads.length > had) _save();
+        // One that was there is only looked up; what a write before failed to keep is written now ([_whole]).
+        if (chats.threads.length > had || _whole) _save();
         return t.id;
       case 'send':
         final addresses = ((a['addresses'] as List?) ?? const []).map((x) => '$x').toList();
@@ -603,6 +603,7 @@ class StandaloneCalls implements SmsCalls {
         return chats.draft(thread());
       case 'setDraft':
         chats.setDraft(thread(), '${a['text'] ?? ''}');
+        if (_whole) _save();
         return null;
       case 'contact':
         return chats.person('${a['address']}');

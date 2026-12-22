@@ -1480,10 +1480,15 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     }
     t.thumbMost = thumbMost;
     t._chatDone = done;
-    void watch() {
+    // What was last told of it: the store tells of every other transfer's steps too.
+    (double, String?, bool)? told;
+    void watch({bool failed = false}) {
       f.progress = t.progress;
       f.waiting = t.state == TransferState.waiting ? (t.error ?? 'Waiting for the relay') : null;
       f.retryable = t.retryable;
+      final now = (f.progress, f.waiting, f.retryable);
+      if (now == told && !failed) return;
+      told = now;
       moved();
     }
 
@@ -1491,7 +1496,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     done.future.then((_) {
       f.progress = 1;
       f.waiting = null;
-    }, onError: (_) => watch()).whenComplete(() => removeListener(watch));
+    }, onError: (_) => watch(failed: true)).whenComplete(() => removeListener(watch));
     notifyListeners();
     _pump();
     return done.future;

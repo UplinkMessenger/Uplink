@@ -1015,7 +1015,8 @@ class _CommandPreviewState extends State<_CommandPreview> {
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.file)),
                           )
-                        : CircleBanner(circle: circle!),
+                        // A banner is three times as wide as high, and this is never drawn wider.
+                        : CircleBanner(circle: circle!, decodeWidth: 118 * 3),
                   ),
                 ),
                 const SizedBox(height: 16),

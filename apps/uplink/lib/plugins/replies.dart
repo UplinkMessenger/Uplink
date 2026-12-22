@@ -292,7 +292,7 @@ class _SmartReplyChipsState extends State<SmartReplyChips> {
     super.initState();
     SummaryLanguage.changes.addListener(_languageChanged);
     if (widget.recent.isNotEmpty) {
-      unawaited(_ai.replies(widget.recent).then((r) {
+      unawaited(_ai.replies(widget.recent, wanted: () => mounted).then((r) {
         if (mounted && r != null && r.isNotEmpty) setState(() => _smart = r);
       }));
     }

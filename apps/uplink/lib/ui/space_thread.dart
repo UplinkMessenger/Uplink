@@ -15,6 +15,7 @@ import '../analytics/analytics.dart';
 import '../circles/circles.dart' show Circles;
 import '../files/files_store.dart' show FilesStore;
 import '../friends/buddies.dart' show Buddies;
+import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart';
 import 'circles/circle_paid.dart' show payChanges;
 import 'common.dart';
@@ -22,7 +23,7 @@ import 'composer_box.dart' show KeyboardFoot;
 import 'hangout_screen.dart' show SpaceComposer, SpaceComposerState, SpaceGoing, SpaceLine;
 import 'shell.dart' show ShellAside;
 import 'thread_aside.dart';
-import 'watched.dart' show Look;
+import 'watched.dart' show DrawnFor, Look;
 
 export 'thread_aside.dart' show ThreadLine, ago;
 
@@ -104,6 +105,12 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
   /// Whether a reply can be paid for, where it costs: one of this person's offers Edit only while it can.
   late final Look _paidFor;
 
+  /// How many times anything but the room may have changed a line of the thread or its box, as the chat beside it counts
+  /// it: the circles (whose roles colour the names), the calls, the theme and the rest of what the thread stands in.
+  int _around = 0;
+  void _aroundChanged() => _around++;
+  final _others = Listenable.merge([Circles.instance, Voice.instance.shape]);
+
   /// How many replies were here at the last look, those still on their way among them: one more, and the list follows
   /// it where it was at its foot.
   int _had = 0;
@@ -120,6 +127,7 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
   void initState() {
     super.initState();
     _paidFor = Look(payChanges, () => [widget.room, widget.room.mayPay?.call()], () => setState(() {}));
+    _others.addListener(_aroundChanged);
     _had = widget.room.threadOf(widget.root.id).length + _going.length;
     // Its newest reply first: drawn from its foot up (ThreadList), a thread opens at what was said last.
     widget.room.addListener(_roomChanged);
@@ -142,11 +150,24 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
   }
 
   @override
+  void setState(VoidCallback fn) {
+    _around++;
+    super.setState(fn);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _around++;
+  }
+
+  @override
   void dispose() {
     widget.room.removeListener(_roomChanged);
     _blocks.dispose();
     _scroll.dispose();
     _paidFor.dispose();
+    _others.removeListener(_aroundChanged);
     super.dispose();
   }
 
@@ -176,6 +197,13 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
         // The message as it is now (edited since), or as it was opened where it has gone.
         final root = room.messages.where((m) => m.id == widget.root.id).firstOrNull ?? widget.root;
         final replies = room.threadOf(root.id);
+        final now = SpaceLine.rulesNow(room);
+        // Kept while there is nothing new to say in it, as the chat's lines are.
+        Widget line(HangoutMessage m, {required bool first}) => DrawnFor(
+              key: ValueKey(m.id),
+              of: [...SpaceLine.drawnFrom(room, m), now, first, t, _around],
+              builder: (_) => SpaceLine(room: room, message: m, first: first, onDelete: () => room.delete(m), onEdit: () => _composer.currentState?.edit(m)),
+            );
         final going = _going;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
@@ -188,18 +216,11 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
               children: [
                 // The message the thread hangs from: never deleted or changed from here, where it would take the
                 // thread's place in the chat with it.
-                SpaceLine(key: ValueKey('thread-root-${root.id}'), room: room, message: root),
+                DrawnFor(key: ValueKey('thread-root-${root.id}'), of: [...SpaceLine.drawnFrom(room, root), now, t, _around], builder: (_) => SpaceLine(room: room, message: root)),
                 ThreadCount(replies.length),
                 for (final (i, m) in replies.indexed)
-                  SpaceLine(
-                    key: ValueKey(m.id),
-                    room: room,
-                    message: m,
-                    // A run from one person within five minutes is under one face and name, as in the chat.
-                    first: i == 0 || replies[i - 1].from != m.from || m.at - replies[i - 1].at > 5 * 60 * 1000,
-                    onDelete: () => room.delete(m),
-                    onEdit: () => _composer.currentState?.edit(m),
-                  ),
+                  // A run from one person within five minutes is under one face and name, as in the chat.
+                  line(m, first: i == 0 || replies[i - 1].from != m.from || m.at - replies[i - 1].at > 5 * 60 * 1000),
                 // Replies with files still on their way up, under the rest as in the chat.
                 for (final o in going) SpaceGoing(key: ValueKey('going-${o.id}'), room: room, message: o, uploads: _uploads, flat: true),
               ],
@@ -207,8 +228,11 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
           ),
           KeyboardFoot(
             // The chat's own foot, over the keyboard while it is up: on a phone the thread is a page's body, which the
-            // page leaves under the keyboard.
-            child: SpaceComposer(key: _composer, room: room, thread: root.id, uploads: widget.uploads, circles: widget.circles, write: widget.write),
+            // page leaves under the keyboard. The box is its own to draw, as the chat's is.
+            child: DrawnFor(
+              of: [_composer, room, root.id, widget.uploads, widget.circles, widget.write, t, _around],
+              builder: (_) => SpaceComposer(key: _composer, room: room, thread: root.id, uploads: widget.uploads, circles: widget.circles, write: widget.write),
+            ),
           ),
         ]);
       },

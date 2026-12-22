@@ -24,6 +24,7 @@ import 'package:ghost_messaging/plugins/watch_together.dart';
 import 'package:ghost_messaging/ui/call_layouts.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart' show circleHueInk;
 import 'package:ghost_messaging/ui/hangout_screen.dart';
+import 'package:ghost_messaging/ui/ion_name.dart' show IonClock;
 import 'package:ghost_messaging/ui/recording_ui.dart' show RecordingStudio;
 import 'package:ghost_messaging/ui/ripple_avatar.dart';
 import 'package:ghost_messaging/ui/shell.dart';
@@ -133,58 +134,38 @@ class _Handed extends Fake implements Canvas {
   }
 }
 
-/// How strong a talking person's rings were and where they were in their round, as worked out until 2026-12-21: while
-/// they were built, once for every tick of their clock and every new level.
-class _BuiltRings extends StatefulWidget {
-  const _BuiltRings({required this.level, required this.muted, required this.told});
-  final double level;
-  final bool muted;
-  final void Function(double time, double strength) told;
+/// How strong a talking person's rings are and where they are in their round, by the time alone: once round in 1.8
+/// seconds while they go, and in each sixtieth of a second 0.35 of the way up to how strong the voice wants them, or 0.08
+/// of it down; one of those for a new level, in the frame it comes with. (A step at every frame until 2026-12-22, however
+/// many of them a screen draws: as fast as this on one of sixty.)
+class _Rings {
+  double time = 0, strength = 0;
 
-  @override
-  State<_BuiltRings> createState() => _BuiltRingsState();
-}
+  /// They go round: from a word until they have faded.
+  bool going = false;
+  double _want = 0, _moved = 0;
+  double? _eased;
 
-class _BuiltRingsState extends State<_BuiltRings> with SingleTickerProviderStateMixin {
-  late final AnimationController _time = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
-  double _strength = 0;
+  static double _toward(double at, double want, double seconds) => want + (at - want) * math.pow(want > at ? 0.65 : 0.92, seconds * 60);
 
-  @override
-  void initState() {
-    super.initState();
-    _follow();
-  }
-
-  @override
-  void didUpdateWidget(_BuiltRings old) {
-    super.didUpdateWidget(old);
-    _follow();
-  }
-
-  void _follow() {
-    final speaking = !widget.muted && widget.level > RippleAvatar.talking;
-    if (speaking && !_time.isAnimating) _time.repeat();
-    if (!speaking && _strength < 0.02 && _time.isAnimating) _time.stop();
-  }
-
-  @override
-  void dispose() {
-    _time.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final want = widget.muted ? 0.0 : (widget.level <= RippleAvatar.talking ? 0.0 : (0.35 + widget.level * 1.6).clamp(0.0, 1.0));
-    return AnimatedBuilder(
-      animation: _time,
-      builder: (context, _) {
-        _strength += (want - _strength) * (want > _strength ? 0.35 : 0.08);
-        if (_strength < 0.02 && want == 0 && _time.isAnimating) WidgetsBinding.instance.addPostFrameCallback((_) => _follow());
-        widget.told(_time.value, _strength);
-        return const SizedBox.square(dimension: 10);
-      },
-    );
+  /// The frame at [now], in seconds, with a [tick] of their clock, a new [level] or both.
+  void frame(double now, {required bool tick, double? level}) {
+    final gone = _eased == null ? 1 / 60 : now - _eased!, before = strength, was = _want;
+    void ease() => strength = _want == was ? _toward(before, was, gone) : _toward(_toward(before, was, math.max(0, gone - 1 / 60)), _want, 1 / 60);
+    if (tick) {
+      time = (time + (now - _moved) / 1.8) % 1;
+      _moved = now;
+      ease();
+      going = _want > 0 || strength >= 0.02;
+    }
+    if (level != null) {
+      final speaks = level > RippleAvatar.talking;
+      if (speaks && !going) _moved = now;
+      going = speaks || (going && strength >= 0.02);
+      _want = speaks ? math.min(1, 0.35 + level * 1.6) : 0;
+      ease();
+    }
+    _eased = now;
   }
 }
 
@@ -461,8 +442,15 @@ void main() {
     Future<List<Uint8List>> moments(WidgetTester tester, Widget Function(BuildContext context, double level) what) async {
       final sheet = await loadSheet(tester), app = AppState();
       final out = <Uint8List>[];
+      const frame = Duration(microseconds: 16667);
+      // Their clock goes on from the tick it stopped at: stopped at one of this screen's, so that whatever [what] is they
+      // move in the same frames.
+      IonClock.instance.attach();
+      for (var f = 0; f < 4; f++) {
+        await tester.pump(frame);
+      }
+      IonClock.instance.detach();
       for (final (level, frames) in [(0.0, 1), (0.6, 1), (0.6, 40), (0.3, 5), (0.0, 12), (0.0, 90)]) {
-        const frame = Duration(milliseconds: 16);
         await tester.pumpWidget(
           duration: frame,
           Directionality(
@@ -565,27 +553,32 @@ void main() {
       });
     }
 
-    testWidgets('as strong and as far out, frame by frame', (tester) async {
-      var was = (time: 0.0, strength: 0.0);
-      Widget at(double level, bool muted) => Row(textDirection: TextDirection.ltr, children: [
-            _BuiltRings(level: level, muted: muted, told: (time, strength) => was = (time: time, strength: strength)),
-            VoiceRipples(level: level, muted: muted, reach: 5, color: const Color(0xFF2FB35A), child: const SizedBox.square(dimension: 10)),
-          ]);
-      var frames = 0;
-      void same() {
-        final dynamic rings = tester.widget<CustomPaint>(find.byType(CustomPaint)).painter;
+    testWidgets('as strong and as far out as the time says, tick by tick', (tester) async {
+      Widget at(double level, bool muted) => Center(child: VoiceRipples(level: level, muted: muted, reach: 5, color: const Color(0xFF2FB35A), child: const SizedBox.square(dimension: 10)));
+      await tester.pumpWidget(at(0, false));
+      final dynamic rings = tester.widget<CustomPaint>(find.byType(CustomPaint)).painter;
+      final ValueListenable<double> time = rings.time, strength = rings.strength;
+      final want = _Rings();
+      var ticked = false;
+      time.addListener(() => ticked = true);
+      var now = 0, frames = 0, ticks = 0;
+      Future<void> frame(int ms, {double? level, bool muted = false}) async {
+        ticked = false;
+        now += ms;
+        level == null ? await tester.pump(Duration(milliseconds: ms)) : await tester.pumpWidget(at(level, muted), duration: Duration(milliseconds: ms));
         frames++;
-        expect((rings.strength as ValueListenable<double>).value, was.strength, reason: 'frame $frames');
-        expect((rings.time as ValueListenable<double>).value, moreOrLessEquals(was.time, epsilon: 1e-9), reason: 'frame $frames');
+        if (ticked) ticks++;
+        if (ticked || level != null) want.frame(now / 1000, tick: ticked, level: muted ? 0 : level);
+        expect(strength.value, moreOrLessEquals(want.strength, epsilon: 1e-9), reason: 'frame $frames');
+        expect((time.value - want.time + 0.5) % 1, moreOrLessEquals(0.5, epsilon: 1e-9), reason: 'frame $frames');
+        expect(IonClock.instance.running, want.going, reason: 'frame $frames');
       }
 
       // A level that comes in, and frames after it that bring none; some of them late.
       Future<void> say(double level, int count, {bool muted = false}) async {
-        await tester.pumpWidget(at(level, muted), duration: const Duration(milliseconds: 16));
-        same();
+        await frame(16, level: level, muted: muted);
         for (var f = 0; f < count; f++) {
-          await tester.pump(Duration(milliseconds: f % 7 == 3 ? 41 : 16));
-          same();
+          await frame(f % 7 == 3 ? 41 : 16);
         }
       }
 
@@ -602,10 +595,11 @@ void main() {
         await say(0.5, 6);
       }
       await say(0, 80);
-      expect(tester.hasRunningAnimations, isFalse);
-      expect(was.strength, lessThan(0.02));
+      expect((want.going, tester.hasRunningAnimations), (false, false));
+      expect(want.strength, lessThan(0.02));
       await say(0.7, 5);
-      expect(tester.hasRunningAnimations, isTrue);
+      expect(want.going, isTrue);
+      expect(ticks, greaterThan(400));
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });

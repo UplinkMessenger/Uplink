@@ -426,6 +426,20 @@ void main() {
       expect(chain.asked, 1);
     });
 
+    test('a withdrawal by a review key that comes while those kept wait for the chain is taken before what is asked for after it', () async {
+      keep([await reviewer.revoke(pack.id, '0' * 64, 'An older copy')]);
+      final chain = _Chain(team), plugins = on(chain, keys: [reviewKey]), approval = await approvalOf(pack);
+      await plugins.load(AppState(), appVersion: appVersion);
+      expect(plugins.withdrawalsDue, isNotNull);
+      final heard = withdraw(plugins, pack, 'Replaced');
+      await turns();
+      final adding = plugins.installReviewed(bytes, approval);
+      chain.answers();
+      expect((await adding).code, 'revoked');
+      await heard;
+      expect(Directory('${root.path}/store').existsSync(), isFalse);
+    });
+
     test('with no answer from the chain nothing is held up for longer, and it is asked again as it always was', () async {
       final withdrawal = await reviewer.revoke(pack.id, sha, 'Replaced');
       keep([withdrawal]);
@@ -448,6 +462,34 @@ void main() {
       await plugins.load(AppState(), appVersion: appVersion);
       expect(chain.asked, 2);
       expect((plugins.store.single.problem, plugins.store.single.running, plugins.store.single.revoked?.why), ('revoked', false, 'Replaced'));
+    });
+
+    test('what a computer asks early, before it has a network, is nobody\'s answer: it is asked again', () async {
+      /// A start with a plugin that has [approval], and [withdrawn] kept; [heard] comes from the relay while what was
+      /// asked early has no answer. How often the chain was asked, and what became of the plugin.
+      Future<(int, bool, String?)> started(PackApproval approval, {List<PackRevocation> withdrawn = const [], List<PackRevocation> heard = const []}) async {
+        keep(const []);
+        final before = on(_Chain(team)..answers(), keys: [reviewKey]);
+        await before.load(AppState(), appVersion: appVersion);
+        expect((await before.installReviewed(bytes, approval)).ok, isTrue);
+        keep(withdrawn);
+        final chain = _Chain(team, failing: 1), plugins = on(chain, keys: [reviewKey])..prepare(appVersion);
+        await turns();
+        expect(chain.asked, 1);
+        // The update has been looked for, and this still has no answer. Then it comes to nothing.
+        final (_, loading) = await start(plugins);
+        final hearing = plugins.takeRevocations({'revoked': [for (final r in heard) r.toJson()]});
+        chain.answers();
+        await Future.wait([loading, hearing]);
+        final p = plugins.store.single;
+        return (chain.asked, p.running, p.problem);
+      }
+
+      final byKey = await approvalOf(pack), byWallet = await reviewer.approve(pack.id, pack.version, sha);
+      final withdrawal = await reviewer.revoke(pack.id, sha, 'Replaced'), another = await reviewer.revoke(pack.id, '0' * 64, 'An older copy');
+      expect(await started(byKey, withdrawn: [withdrawal]), (2, false, 'revoked'), reason: 'approved by a review key, withdrawn by a wallet');
+      expect(await started(byWallet), (2, true, null), reason: 'approved by a wallet');
+      expect(await started(byKey, withdrawn: [another], heard: [withdrawal]), (2, false, 'revoked'), reason: 'withdrawn since');
     });
 
     test('a computer asks early only where its start would wait for the answer', () async {

@@ -27,6 +27,7 @@ import '../ui/boned.dart';
 import '../ui/photo_stack.dart';
 import '../ui/skeleton.dart' show SkeletonPicture;
 import '../art/app_icon.dart';
+import '../kit/picture_decode.dart' show fittedPicture;
 import '../kit/settings_type.dart';
 import '../links.dart';
 import '../net/net.dart';
@@ -510,11 +511,14 @@ class EmbedView extends StatelessWidget {
                 constraints: BoxConstraints(maxWidth: width, maxHeight: PhotoStack.maxHeight(context)),
                 child: ClipRRect(
                   borderRadius: radius,
-                  child: Image.network(
-                    Embeds.pictureAt(e.image!) ?? '',
+                  child: Image(
+                    image: fittedPicture(
+                      NetworkImage(Embeds.pictureAt(e.image!) ?? ''),
+                      (width * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048),
+                      PhotoStack.decodeHeight(context, Size.infinite),
+                    ),
                     fit: BoxFit.contain,
                     gaplessPlayback: true,
-                    cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048),
                     // Its place while it comes, and nothing at all where it does not.
                     frameBuilder: SkeletonPicture.sized(width * 0.6, width * 0.45),
                     errorBuilder: (_, _, _) => const SizedBox.shrink(),

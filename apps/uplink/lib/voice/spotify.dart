@@ -111,9 +111,18 @@ class SpotifyMusic extends ChangeNotifier {
   /// The DJ's loudest reading since the last look at Spotify ([_poll]'s, for silence): asking takes it from the platform.
   double _loudest = 0;
 
+  /// What a call's page shows of the music: told as one of these changes and not, as the music itself is, each second
+  /// for how far the song has come.
+  late final shown = ValueNotifier(_showing());
+  ({String? song, String? cover, bool playing, String? dj, bool mine, String trouble}) _showing() {
+    final s = state, song = s?.now?.song;
+    return (song: song?.shown, cover: song?.coverUrl, playing: s?.playing ?? false, dj: _dj, mine: mine, trouble: s?.trouble ?? '');
+  }
+
   @override
   void notifyListeners() {
     super.notifyListeners();
+    shown.value = _showing();
     _tuneLevels();
   }
 

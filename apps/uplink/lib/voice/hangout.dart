@@ -693,16 +693,28 @@ class HangoutRoom extends ChangeNotifier {
   }
   /// Everything the room says but its words: who is here and what they say of themselves, the roles, the description,
   /// the pin, what the automod holds, the keys. Not a message, an edit, a deletion, a vote, a reaction or a file on its
-  /// way, of which a busy space has several a second; but told too where a message changes who is known to write here, or
-  /// is this person's own. For what draws the people or the rules and no message (the members, the composer); whatever
-  /// draws the words listens to the room itself, which tells both (docs/performance-audit-2.md, finding 2).
+  /// way, of which a busy space has several a second; but told too where a message changes who is known to write here.
+  /// For what draws the people or the rules and no message (the members, the composer); whatever draws the words listens
+  /// to the room itself, which tells both (docs/performance-audit-2.md, finding 2).
   Listenable get shape => _shape;
   final _RoomShape _shape = _RoomShape();
 
-  /// How many times the room has told anything but a message coming in: what is the same for a chat's rows while this
-  /// is, but for the new message and the rows beside it (lib/ui/hangout_screen.dart).
+  /// Told where a message of this person's own came or went, from whichever of their devices: slow mode's wait goes by
+  /// the newest of them (lib/ui/hangout_screen.dart), and nothing else of [shape] does.
+  Listenable get ownSaid => _ownSaid;
+  final _RoomShape _ownSaid = _RoomShape();
+
+  /// How many times the room has told what any message in it may be drawn with (the roles, the rules, what someone goes by
+  /// or wears): what is the same for a chat's rows while this is, but for the messages that are new or other than they
+  /// were, and those [changesOf] counts (lib/ui/hangout_screen.dart).
   int get changes => _changes;
   int _changes = 0;
+
+  /// What a reaction to the message [id], a vote in it or a tip on it moves on: what is that message's own news, which
+  /// every other row is the same for.
+  int changesOf(String id) => _changesOf[id] ?? 0;
+  final Map<String, int> _changesOf = {};
+  int _touched = 0;
 
   @override
   void notifyListeners() {
@@ -711,10 +723,29 @@ class HangoutRoom extends ChangeNotifier {
     _shape.say();
   }
 
-  /// The words changed and nothing else ([shape] isn't told); [came]: by messages coming in alone ([changes]).
-  void _said({bool came = false}) {
-    if (!came) _changes++;
+  /// The words changed and nothing else ([shape] isn't told). [came]: nothing that stays as it was is drawn otherwise
+  /// ([changes]): a message came, or is a new one in its place (an edit, its seal), or one goes up or is up. [on]: what
+  /// changed stands on these messages alone ([changesOf]).
+  void _said({bool came = false, Iterable<String> on = const []}) {
+    if (on.isNotEmpty) {
+      for (final id in on) {
+        _changesOf[id] = ++_touched;
+      }
+      // No more of them than there can be messages here, and those long gone: every row is drawn once instead.
+      if (_changesOf.length > keep * 2) {
+        _changesOf.clear();
+        _changes++;
+      }
+    } else if (!came) {
+      _changes++;
+    }
     super.notifyListeners();
+  }
+
+  /// Who is here changed, and nothing a message is drawn with ([changes]).
+  void _peopleSaid() {
+    super.notifyListeners();
+    _shape.say();
   }
 
   String name;
@@ -892,10 +923,13 @@ class HangoutRoom extends ChangeNotifier {
     }).whenComplete(() => _processing.remove(processing)));
   }
 
-  void _showHistory() {
+  /// What is here is shown, whatever is still to come; true where it was waited for until now ([receivingHistory]).
+  bool _showHistory() {
+    final waited = receivingHistory;
     _firstHistory?.cancel();
     _firstHistory = null;
     _historyReady = true;
+    return waited;
   }
 
   Future<List<String>> _joinChat(String at) {
@@ -995,7 +1029,7 @@ class HangoutRoom extends ChangeNotifier {
     _in = true;
     _joinedForHistory();
     for (final id in there) {
-      present[id] = present[id] ?? HangoutPerson(id);
+      present[id] = present[id] ?? HangoutPerson(id, heard: false);
     }
     onOpened?.call();
     _hi(ask: true);
@@ -1263,8 +1297,7 @@ class HangoutRoom extends ChangeNotifier {
       m = stamped;
     }
     if (verdict != null) _heldMine(m.id);
-    _showHistory();
-    _add([m]);
+    _add([m], shown: _showHistory());
     _sayMessage(m);
     _noteSaid();
     return true;
@@ -1300,7 +1333,7 @@ class HangoutRoom extends ChangeNotifier {
     if (changed.isEmpty) return;
     messages = next;
     _keepMessages(changed: changed, now: edited);
-    if (!_closedForPay) _said();
+    if (!_closedForPay) _said(came: true);
   }
 
   /// Saves [messages], of which [changed] are new or other than they were and those in [gone] no longer held: that
@@ -1442,8 +1475,7 @@ class HangoutRoom extends ChangeNotifier {
       if (stamped == null) return false;
       m = stamped;
     }
-    _showHistory();
-    _add([m]);
+    _add([m], shown: _showHistory());
     _sayMessage(m);
     _noteSaid();
     if (countMeIn) vote(m, const [0]);
@@ -1463,7 +1495,7 @@ class HangoutRoom extends ChangeNotifier {
     if (!_votes.take(poll.id, me, v).changed) return false;
     _say({'t': 'vote', 'p': poll.id, 'c': chosen, 'at': v.at}, keep: true);
     _keepVotes();
-    _said();
+    _said(on: [poll.id]);
     return true;
   }
 
@@ -1510,7 +1542,7 @@ class HangoutRoom extends ChangeNotifier {
     final what = {'t': 'react', 'id': m.id, 'e': emoji, 'on': on, 'at': at};
     _sendReaction(what);
     _keepReactions();
-    _said();
+    _said(on: [m.id]);
     return true;
   }
 
@@ -1555,7 +1587,7 @@ class HangoutRoom extends ChangeNotifier {
       if (!_mayReact(from)) return;
       if (reactions.take(id, from, e, on: on, at: at, seal: seal is String ? seal : null)) {
         _keepReactions();
-        _said();
+        _said(on: [id]);
       } else if (seal != null) {
         _keepReactions();
       }
@@ -1599,7 +1631,7 @@ class HangoutRoom extends ChangeNotifier {
   void saidTip(HangoutMessage m, int n, String tip) {
     if (!_takeTip(me, m.id, tip, n)) return;
     _say({'t': 'tip', 'id': m.id, 'tip': tip, 'n': n, 'at': DateTime.now().millisecondsSinceEpoch}, keep: true);
-    _said();
+    _said(on: [m.id]);
   }
 
   /// A tip said by [from] on the message [id]: taken where it is well formed and new.
@@ -1672,7 +1704,7 @@ class HangoutRoom extends ChangeNotifier {
       if (!roster.can(from, Perm.comment)) return;
       final took = _votes.take(poll, from, vote, seal: seal is String ? seal : null);
       if (took.dirty) _keepVotes();
-      if (took.changed) _said();
+      if (took.changed) _said(on: [poll]);
     }
 
     if (seal == null) return take();
@@ -1696,7 +1728,8 @@ class HangoutRoom extends ChangeNotifier {
   /// once the seal is found to be the voter's. One
   /// unsigned with someone else's name on it would be [from]'s to make up.
   void _heardVotes(String from, Object? all, Object? seals) {
-    var any = false, dirty = false;
+    var dirty = false;
+    final any = <String>{};
     final checks = <({String poll, String who, PollVote vote, String seal, SealJob job})>[];
     for (final v in SpaceVotes.said(all, seals)) {
       if (!_mayVote(v.voter)) continue;
@@ -1704,7 +1737,7 @@ class HangoutRoom extends ChangeNotifier {
       if (v.seal == null) {
         if (samePerson(v.voter, from)) {
           final took = _votes.take(v.poll, v.voter, v.vote);
-          any = took.changed || any;
+          if (took.changed) any.add(v.poll);
           dirty = took.dirty || dirty;
         }
         continue;
@@ -1713,21 +1746,22 @@ class HangoutRoom extends ChangeNotifier {
       if (job != null) checks.add((poll: v.poll, who: v.voter, vote: v.vote, seal: v.seal!, job: job));
     }
     if (dirty) _keepVotes();
-    if (any) _said();
+    if (any.isNotEmpty) _said(on: any);
     if (checks.isEmpty) return;
     unawaited(SpaceSeals.check([for (final c in checks) c.job]).then((ok) {
       if (_closedForPay) return;
-      var any = false, dirty = false;
+      var dirty = false;
+      final any = <String>{};
       for (var i = 0; i < checks.length; i++) {
         final c = checks[i];
         if (ok[i] && _mayVote(c.who)) {
           final took = _votes.take(c.poll, c.who, c.vote, seal: c.seal);
-          any = took.changed || any;
+          if (took.changed) any.add(c.poll);
           dirty = took.dirty || dirty;
         }
       }
       if (dirty) _keepVotes();
-      if (any) _said();
+      if (any.isNotEmpty) _said(on: any);
     }));
   }
 
@@ -1822,7 +1856,7 @@ class HangoutRoom extends ChangeNotifier {
     if (words.length > HangoutMessage.mostWordsWith) words = words.substring(0, HangoutMessage.mostWordsWith);
     final o = OutgoingMessage(id: NetCrypto.hex(NetCrypto.randomBytes(8)), text: words, files: files, at: DateTime.now().millisecondsSinceEpoch, voice: voice && files.length == 1, mentions: Mention.trimmed(mentions, text), reply: reply, thread: thread);
     outgoing.add(o);
-    _said();
+    _said(came: true);
     unawaited(_push(o, uploads));
     return o;
   }
@@ -1834,7 +1868,7 @@ class HangoutRoom extends ChangeNotifier {
     for (final f in o.files) {
       f.error = null;
     }
-    _said();
+    _said(came: true);
     unawaited(_push(o, uploads));
   }
 
@@ -1844,7 +1878,7 @@ class HangoutRoom extends ChangeNotifier {
     for (final f in o.files) {
       if (f.file == null) uploads.drop(f);
     }
-    _said();
+    _said(came: true);
   }
 
   /// Sends up each of [o]'s files not yet up, all at once, then the message itself once every one is there. A file
@@ -1858,13 +1892,13 @@ class HangoutRoom extends ChangeNotifier {
         if (f.file == null)
           () async {
             try {
-              f.file = await uploads.uploadForChat(channel, f, byName: name, thumbMost: thumbMost, moved: _said);
+              f.file = await uploads.uploadForChat(channel, f, byName: name, thumbMost: thumbMost, moved: o.moved);
               f.error = null;
               f.waiting = null;
             } catch (e) {
               f.error = e.toString().isEmpty ? 'It didn\'t go up.' : e.toString();
             }
-            if (outgoing.contains(o)) _said();
+            if (outgoing.contains(o)) _said(came: true);
           }(),
     ]);
     if (!outgoing.contains(o) || o.files.any((f) => f.file == null)) return;
@@ -1873,7 +1907,7 @@ class HangoutRoom extends ChangeNotifier {
     } else {
       o.error = putOut ?? 'Your role can\'t send messages here.';
     }
-    _said();
+    _said(came: true);
   }
 
   /// Who [id] is now, where one person had more than one id (a paired computer's key of its own before it took on the
@@ -2172,8 +2206,9 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   /// Takes in messages sent here or heard: those not held are added in order of time, the newest [keep] are kept and
-  /// saved, and [onFresh] is told of the new ones.
-  void _add(Iterable<HangoutMessage> fresh) {
+  /// saved, and [onFresh] is told of the new ones. [shown]: with them the chat stops waiting for its history
+  /// ([_showHistory]), which [shape] tells.
+  void _add(Iterable<HangoutMessage> fresh, {bool shown = false}) {
     _indexMessages();
     final batch = <String>{};
     var more = [for (final m in fresh) if (!_messageIds.contains(m.id) && batch.add(m.id) && !_refused.contains('${m.id}|${m.from}') && _gone[m.id] != m.from) m];
@@ -2183,7 +2218,7 @@ class HangoutRoom extends ChangeNotifier {
     // By when they were written, and two written in the same millisecond by id: each device kept those in the order it
     // happened to hear them, so the writer saw its own first and everyone else the other's (hangout_test's chat case
     // caught the two devices disagreeing).
-    final changedPeople = more.any((m) => m.from == me || !_senderCounts.containsKey(m.from));
+    final changedPeople = shown || more.any((m) => !_senderCounts.containsKey(m.from));
     final all = [...messages, ...more];
     // A normal append is already in order. Only late or unordered
     // arrivals pay for a sort, using the same tie-breaker on every device.
@@ -2212,6 +2247,7 @@ class HangoutRoom extends ChangeNotifier {
     _keepMessages(changed: more, gone: past);
     _firstHistory?.received();
     changedPeople ? notifyListeners() : _said(came: true);
+    if (more.any((m) => m.from == me)) _ownSaid.say();
     onFresh?.call(more);
   }
 
@@ -2222,7 +2258,8 @@ class HangoutRoom extends ChangeNotifier {
     messages = [for (final m in messages) if (m.id != id) m];
     _keepMessages(gone: [id], now: true);
     // The last of what someone wrote here: they are no longer among who has ([shape]).
-    gone.from == me || !messages.any((m) => m.from == gone.from) ? notifyListeners() : _said();
+    !messages.any((m) => m.from == gone.from) ? notifyListeners() : _said();
+    if (gone.from == me) _ownSaid.say();
   }
 
   // --- the automod (lib/automod/; the SDK's automod/README.md) -------------------------------------------------------
@@ -2869,7 +2906,7 @@ class HangoutRoom extends ChangeNotifier {
       _joinedForHistory();
       present.clear();
       for (final id in e.members!) {
-        present[id] = HangoutPerson(id);
+        present[id] = HangoutPerson(id, heard: false);
       }
       onOpened?.call();
       _hi(ask: true);
@@ -2877,16 +2914,37 @@ class HangoutRoom extends ChangeNotifier {
       _sendUnsent();
       if (channel.blend) _keySettled();
     } else if (e.came != null) {
-      present[e.came!] = HangoutPerson(e.came!);
+      present[e.came!] = HangoutPerson(e.came!, heard: false);
       // Who is here and what they call themselves, for the newcomer.
       _greet(e.came!);
       _tellMutes(e.came!);
+      return _peopleSaid();
     } else if (e.went != null) {
       present.remove(e.went);
       _moderation.clearHeldMute(e.went!);
+      return _peopleSaid();
     }
     notifyListeners();
   }
+
+  /// What each here last said of themselves, kept after they leave, the newest heard last and no more than
+  /// [usernamesKept]: whether a greeting says anything of them that a message is drawn with, by what was last known
+  /// (someone the relay says came has said nothing yet).
+  final Map<String, HangoutPerson> _lastHi = {};
+
+  /// [now] greeted the room, in place of [was]; [drew]: what the messages were drawn with of them before.
+  void _tellGreeting(HangoutPerson? was, HangoutPerson now, (String?, Cosmetics, BlendTag?) drew) {
+    final last = _lastHi.remove(now.id);
+    _lastHi[now.id] = now;
+    if (_lastHi.length > usernamesKept) _lastHi.remove(_lastHi.keys.first);
+    if (last == null || last.name != now.name || last.pictureHash != now.pictureHash || drew != _drawnOf(now.id)) return notifyListeners();
+    // The same again in every word (what they play is said every five minutes, everything at each reconnection): kept as
+    // the newest, and no news to anyone.
+    if (was == null || !was.heard || !was.saysAs(now)) _peopleSaid();
+  }
+
+  /// What the messages here are drawn with of [id] besides their name and their picture.
+  (String?, Cosmetics, BlendTag?) _drawnOf(String id) => (usernames[id], wornBy(id), blendTags[id]);
 
   /// Says [what] to everyone in the chat room. [keep]: the hub keeps it for whoever comes in later (a message, a
   /// deletion, the roster, the description), so a phone that was closed when it was said still has it.
@@ -3018,31 +3076,31 @@ class HangoutRoom extends ChangeNotifier {
   /// heard ([_takeReaction]): [from]'s own person's as they come, as ever; anyone else's only signed, once the seal is
   /// found to be theirs.
   void _heardReactions(String from, Object? all, Object? seals) {
-    var any = false;
+    final any = <String>{};
     final checks = <({String message, String person, String emoji, bool on, int at, String seal, SealJob job})>[];
     for (final r in SpaceReactions.said(all, seals)) {
       if (!_mayReact(r.person) || reactions.holds(r.message, r.person, r.emoji, r.at, sealed: r.seal != null)) continue;
       if (r.seal == null) {
-        if (samePerson(r.person, from)) any = reactions.take(r.message, r.person, r.emoji, on: r.on, at: r.at) || any;
+        if (samePerson(r.person, from) && reactions.take(r.message, r.person, r.emoji, on: r.on, at: r.at)) any.add(r.message);
         continue;
       }
       final job = _reactionJob(r.person, r.message, r.emoji, r.on, r.at, r.seal);
       if (job != null) checks.add((message: r.message, person: r.person, emoji: r.emoji, on: r.on, at: r.at, seal: r.seal!, job: job));
     }
-    if (any) {
+    if (any.isNotEmpty) {
       _keepReactions();
-      _said();
+      _said(on: any);
     }
     if (checks.isEmpty) return;
     unawaited(SpaceSeals.check([for (final c in checks) c.job]).then((ok) {
       if (_closedForPay) return;
-      var any = false;
+      final any = <String>{};
       for (var i = 0; i < checks.length; i++) {
         final c = checks[i];
-        if (ok[i] && _mayReact(c.person)) any = reactions.take(c.message, c.person, c.emoji, on: c.on, at: c.at, seal: c.seal) || any;
+        if (ok[i] && _mayReact(c.person) && reactions.take(c.message, c.person, c.emoji, on: c.on, at: c.at, seal: c.seal)) any.add(c.message);
       }
       _keepReactions();
-      if (any) _said();
+      if (any.isNotEmpty) _said(on: any);
     }));
   }
 
@@ -3213,6 +3271,7 @@ class HangoutRoom extends ChangeNotifier {
         if (from == me) return;
         // What one of the circle says of themselves to pages is less than they told the circle ([_hiWeb]).
         if (channel.web != null && !_wasInside && _insiders.contains(from)) return;
+        final was = present[from], drew = _drawnOf(from);
         present[from] = HangoutPerson(from,
             name: _shownName(from, bareName('${m['n'] ?? ''}')),
             username: m['u'] is String ? m['u'] as String : null,
@@ -3234,7 +3293,7 @@ class HangoutRoom extends ChangeNotifier {
         if (tag != null) blendTags[from] = tag;
         if (m['u'] is String && (m['u'] as String).isNotEmpty) _heardUsername(from, m['u'] as String);
         _heardWorn(from, present[from]!.cosmetics);
-        notifyListeners();
+        _tellGreeting(was, present[from]!, drew);
         // Come in asking who is here (a person's second device, whom the relay announces to nobody): told, once.
         if (m['q'] == true) _greet(from);
       case 'pic?':
@@ -3299,7 +3358,7 @@ class HangoutRoom extends ChangeNotifier {
         _takeReaction(from, m);
       case 'tip':
         // A tip said on a message (GMFB-161): its badge counts it only once the relay says it was paid by them.
-        if (_mayReact(from) && _takeTip(from, m['id'], m['tip'], m['n'])) _said();
+        if (_mayReact(from) && _takeTip(from, m['id'], m['tip'], m['n'])) _said(on: ['${m['id']}']);
       case 'reacts':
         _heardReactions(from, m['r'], m['rs']);
       case 'edit':
@@ -3553,8 +3612,12 @@ typedef _Answer = ({String to, bool web, Iterator<Map<String, Object?>> packets}
 /// Someone in a hangout's chat room, as they said they are.
 @immutable
 class HangoutPerson {
-  const HangoutPerson(this.id, {this.name = '', this.username, this.inVoice = false, this.guest = false, this.music = '', this.camera = false, this.screen = false, this.status = '', this.pictureHash = '', this.game, this.cosmetics = Cosmetics.none, this.circle});
+  const HangoutPerson(this.id, {this.name = '', this.username, this.inVoice = false, this.guest = false, this.music = '', this.camera = false, this.screen = false, this.status = '', this.pictureHash = '', this.game, this.cosmetics = Cosmetics.none, this.circle, this.heard = true});
   final String id;
+
+  /// Whether this is what they said: false between the relay's word that they came and their greeting, when nothing is
+  /// known of them but that they are here.
+  final bool heard;
 
   /// The circle they speak from in a blend, as their greeting said (lib/circles/blend.dart); null elsewhere.
   final BlendTag? circle;
@@ -3581,6 +3644,10 @@ class HangoutPerson {
   /// lists of who is in a call as seen from outside it. Never both: a shared screen is sent in the camera's place.
   final bool camera, screen;
   static const musicMost = 120;
+
+  /// Whether [other] says the same of itself in every word.
+  bool saysAs(HangoutPerson other) => _words == other._words;
+  Object get _words => (id, heard, name, username, inVoice, guest, music, camera, screen, status, pictureHash, game, cosmetics, circle);
 }
 
 /// One message in a hangout's chat: words, and since 2026-11-18 files, a sticker or a voice message with them.
@@ -3930,8 +3997,10 @@ class OutgoingFile {
 }
 
 /// A message with files, shown in the chat while they go up: sent once all of them are there, kept
-/// with a try again where one fails. Only on this device, and only while the app is open.
-class OutgoingMessage {
+/// with a try again where one fails. Only on this device, and only while the app is open. It tells of each step they
+/// take, to the row that shows them (lib/ui/space_chat_files.dart SpaceOutgoing): the room, which tells everyone, says
+/// only that one starts, is up, stopped or is let go of. Never disposed of: it goes with the last row that holds it.
+class OutgoingMessage extends ChangeNotifier {
   OutgoingMessage({required this.id, required this.text, required this.files, required this.at, this.voice = false, this.mentions = const [], this.reply, this.thread});
   final String id;
 
@@ -3951,6 +4020,9 @@ class OutgoingMessage {
 
   /// Why it wasn't sent, where all its files went up and the message itself was refused.
   String? error;
+
+  /// A file of it got further, or waits, or goes on.
+  void moved() => notifyListeners();
 
   /// Whether it stopped (the message refused, or any file), and whether trying again could mend it.
   bool get failed => error != null || files.any((f) => f.error != null);
@@ -4213,7 +4285,7 @@ class SpaceReply {
   }
 }
 
-/// [HangoutRoom.shape]'s teller.
+/// [HangoutRoom.shape]'s teller, and [HangoutRoom.ownSaid]'s.
 class _RoomShape extends ChangeNotifier {
   void say() => notifyListeners();
 }

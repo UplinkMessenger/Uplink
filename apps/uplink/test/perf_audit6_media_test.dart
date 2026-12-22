@@ -172,10 +172,10 @@ void main() {
       expect(File('${dir.path}/none.wav').existsSync(), isFalse, reason: 'no WAV of a voice that is not there');
     });
 
-    test('closed while it was opening, and opened again: the voice is whole, whichever of the two is read out first', () async {
-      // A closed one goes on until its voice is read, and the device writes a voice as it reads it. Were it one file for
-      // both, the one opened again would begin it anew under the first, which would then keep silence for what the other
-      // had yet to read, for good, and take the file away from it.
+    test('closed while it was opening, and opened again: the voice is whole, and was read out once', () async {
+      // A closed one goes on until its voice is read, and the device writes a voice as it reads it. Read into the same file
+      // meanwhile for the one opened again, it would begin anew under the first, which would then keep silence for what the
+      // other had yet to read, for good, and take the file away from it. So that one waits for the first, and uses its.
       const channel = MethodChannel('ghost/scribe');
       final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       CallRecorder.folderForTest = dir;
@@ -185,37 +185,34 @@ void main() {
       });
       final voice = _voice(960000);
       final r = Recording(id: 'rec1', path: (File('${dir.path}/rec1.mp4')..writeAsBytesSync([1])).path, space: '', at: DateTime(2026, 12, 21), seconds: 10, people: const ['Maya']);
-      final folder = RecordingPlayback.folderFor(r)..createSync(recursive: true), pcm = File('${folder.path}/v1.pcm');
+      final folder = RecordingPlayback.folderFor(r)..createSync(recursive: true);
       // What an app that was closed in the middle of one leaves.
       File('${folder.path}/v1.raw').writeAsBytesSync(Uint8List(2000000));
-      for (final order in [[0, 1], [1, 0]]) {
-        final begun = [Completer<void>(), Completer<void>()], rest = [Completer<void>(), Completer<void>()], opens = <Future<void>>[];
-        var asked = 0;
-        messenger.setMockMethodCallHandler(channel, (call) async {
-          final me = asked++, there = const [600000, 200000][me];
-          final out = File((call.arguments as Map)['out'] as String).openSync(mode: FileMode.write)..writeFromSync(voice, 0, there);
-          begun[me].complete();
-          await rest[me].future;
-          out
-            ..writeFromSync(voice, there)
-            ..closeSync();
-          return {'rate': 48000, 'channels': 1, 'samples': voice.length ~/ 2};
-        });
-        for (final b in begun) {
-          final p = RecordingPlayback(r);
-          opens.add(p.open());
-          await b.future;
-          // The one opened again too, so that neither comes to a player: not every machine that tests has one.
-          p.dispose();
-        }
-        for (final i in order) {
-          rest[i].complete();
-          await opens[i];
-          expect(pcm.existsSync() && _same(pcm.readAsBytesSync(), voice), isTrue, reason: '${i == 0 ? 'the closed one\'s' : 'the one opened again\'s'}, read out ${i == order.first ? 'first' : 'last'}');
-          pcm.deleteSync();
-        }
-        expect([for (final f in folder.listSync()) if (f.path.endsWith('.raw')) f.path], isEmpty, reason: 'and nothing of either is left beside it');
+      final begun = Completer<void>(), rest = Completer<void>(), opens = <Future<void>>[];
+      var asked = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        asked++;
+        final out = File((call.arguments as Map)['out'] as String).openSync(mode: FileMode.write)..writeFromSync(voice, 0, 600000);
+        if (!begun.isCompleted) begun.complete();
+        await rest.future;
+        out
+          ..writeFromSync(voice, 600000)
+          ..closeSync();
+        return {'rate': 48000, 'channels': 1, 'samples': voice.length ~/ 2};
+      });
+      for (var i = 0; i < 2; i++) {
+        final p = RecordingPlayback(r);
+        opens.add(p.open());
+        await begun.future;
+        // The one opened again too, so that neither comes to a player: not every machine that tests has one.
+        p.dispose();
       }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      rest.complete();
+      await Future.wait(opens);
+      expect(asked, 1);
+      expect(_same(File('${folder.path}/v1.wav').readAsBytesSync(), _wav(voice)), isTrue);
+      expect([for (final f in folder.listSync()) f.path.split('/').last], ['v1.wav'], reason: 'and nothing of either is left beside it');
     });
   });
 
