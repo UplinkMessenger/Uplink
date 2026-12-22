@@ -283,7 +283,7 @@ class SpaceCall {
       // call's page built again for every message. The call's own room by itself too, which Voice says nothing of while
       // its history comes in. The ways through and the microphone too: what the call is waiting for follows them
       // ([wait]). And what no call says: its plugins, and the name of a friend who said none here (Voice.nameOf).
-      changes: Listenable.merge([v.people, s, ?room?.shape, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?media?.links, ?media?.micLive, CallRecorder.instance, SpotifyMusic.instance, VideoShapes.changes, CallPin.who, CallPlugins.changes, Buddies.instance]),
+      changes: Listenable.merge([v.people, s, ?room?.shape, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?media?.links, ?media?.micLive, CallRecorder.instance, SpotifyMusic.instance.shown, VideoShapes.changes, CallPin.who, CallPlugins.changes, Buddies.instance]),
       chatBelow: chatBelow,
       chatShown: chatShown,
       onChatBelow: onChatBelow,

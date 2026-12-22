@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ui/ion_name.dart' show IonClock;
 import 'package:ghost_messaging/ui/ripple_avatar.dart';
 
 /// The rings that go out from whoever is talking, round a face and round a tile.
@@ -16,13 +17,14 @@ void main() {
       await at(0);
       await tester.pump(const Duration(milliseconds: 100));
       expect(strength, 0);
-      expect(tester.hasRunningAnimations, isFalse);
+      // They move by the clock the moving names go by, which asks for no frame between two of its ticks.
+      expect(IonClock.instance.running, isFalse);
       await at(0.6);
       for (var i = 0; i < 20; i++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
       expect(strength, greaterThan(0.5));
-      expect(tester.hasRunningAnimations, isTrue);
+      expect(IonClock.instance.running, isTrue);
       // Takes no room of its own.
       expect(tester.getSize(find.byType(VoiceRipples)), const Size(60, 40));
       await at(0.6, muted: true);
@@ -30,7 +32,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
       expect(strength, lessThan(0.02));
-      expect(tester.hasRunningAnimations, isFalse, reason: 'nothing runs once quiet');
+      expect((IonClock.instance.running, tester.hasRunningAnimations), (false, false), reason: 'nothing runs once quiet');
       expect(tester.takeException(), isNull);
     });
   }

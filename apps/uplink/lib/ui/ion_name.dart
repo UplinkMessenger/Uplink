@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -26,6 +27,10 @@ import 'name_raster_cache.dart';
 /// Between two ticks it asks for no frame. A ticker left running asks for one at every refresh of the screen, 60 or
 /// 120 a second, and each is a whole scene sent to be drawn though only 30 differ; so after a tick the ticker is muted
 /// until only the refresh the next one comes with is ahead.
+///
+/// What moves in a call and in a recording ([OnIonClock]: the rings round a face, the banner's beat, a meter's bars)
+/// goes by its ticks too, so that all that moves on a page is drawn in the same frames. Those are not held behind other
+/// windows, as they never were: the clock then runs for them alone, and the names' own time ([seconds]) stands.
 class IonClock extends ChangeNotifier {
   IonClock._();
   static final instance = IonClock._();
@@ -46,6 +51,14 @@ class IonClock extends ChangeNotifier {
 
   Ticker? _ticker;
   Timer? _wake;
+
+  /// Those told of its ticks who do not go by its time ([OnIonClock]).
+  final _pieces = _Pieces();
+
+  /// Whether the names' time ([seconds]) goes on with the ticks; and the clock's own at the last tick, ahead of theirs
+  /// once it has run for [_pieces] alone.
+  bool _names = false;
+  double _ticked = 0;
 
   /// When the refresh comes that the clock is resting for, on its own seconds; and how many ticks it has still to make
   /// without a rest, having come too late for one.
@@ -92,23 +105,43 @@ class IonClock extends ChangeNotifier {
     return state == null || state == AppLifecycleState.resumed;
   }
 
-  /// Ticking while something uses it and the app is in front; stopped otherwise, the time kept for the next start.
+  /// [onTick] at every tick, whether or not the app is in front, until [removePiece].
+  void addPiece(VoidCallback onTick) {
+    _pieces.addListener(onTick);
+    _run();
+  }
+
+  void removePiece(VoidCallback onTick) {
+    _pieces.removeListener(onTick);
+    _run();
+  }
+
+  /// Ticking while something uses it and the app is in front, or a piece goes by it; stopped otherwise, the time kept
+  /// for the next start.
   void _run() {
-    final on = _users > 0 && _inFront;
+    final names = _users > 0 && _inFront;
+    // Begun anew where it ran for the pieces alone: the names' time goes on from where it stood, however long it did.
+    if (names && !_names && running) _stop();
+    _names = names;
+    final on = names || _pieces.any;
     if (on == running) return;
     if (on) {
       (_ticker ??= Ticker(_tick, debugLabel: 'IonClock')).start();
     } else {
-      _offset = _seconds;
-      _lastFrame = -1;
-      _awaited = double.infinity;
-      _wake?.cancel();
-      _wake = null;
-      // Unmuted once stopped: a ticker stays muted through a stop, and one started muted would never tick.
-      _ticker
-        ?..stop()
-        ..muted = false;
+      _stop();
     }
+  }
+
+  void _stop() {
+    _offset = _seconds;
+    _lastFrame = -1;
+    _awaited = double.infinity;
+    _wake?.cancel();
+    _wake = null;
+    // Unmuted once stopped: a ticker stays muted through a stop, and one started muted would never tick.
+    _ticker
+      ?..stop()
+      ..muted = false;
   }
 
   void _tick(Duration elapsed) {
@@ -118,8 +151,16 @@ class IonClock extends ChangeNotifier {
     final frame = ((s + _near) * fps).floor();
     if (frame == _lastFrame) return;
     _lastFrame = frame;
-    _seconds = s;
-    notifyListeners();
+    _ticked = s;
+    if (_names) {
+      _seconds = s;
+      notifyListeners();
+    }
+    if (_pieces.any) {
+      _pieces.tick();
+      // The last of them may have gone in it.
+      if (!_pieces.any) _run();
+    }
     if (_restless > 0) {
       _restless--;
     } else {
@@ -147,7 +188,7 @@ class IonClock extends ChangeNotifier {
     // How many refreshes away the tick is; the fewer, where it falls between two.
     final away = ((left - _near) * rate - 0.1).ceil();
     if (away < 2) return;
-    _awaited = _seconds + away / rate;
+    _awaited = _ticked + away / rate;
     ticker.muted = true;
     _wake?.cancel();
     _wake = Timer(Duration(microseconds: ((away - 0.75) / rate * 1e6).round()), () {
@@ -155,6 +196,78 @@ class IonClock extends ChangeNotifier {
       ticker.muted = false;
     });
   }
+}
+
+/// The clock's other audience ([IonClock.addPiece]).
+class _Pieces extends ChangeNotifier {
+  bool get any => hasListeners;
+  void tick() => notifyListeners();
+}
+
+/// Moves with [IonClock]'s ticks while it is [moving] and on the page in front (its [TickerMode]), and asks for no
+/// frame otherwise: for what moves in a call or a recording, each of which had a ticker of its own until 2026-12-22 and
+/// drew the whole window again at every refresh of the screen, 120 times a second on many. Unlike a name it goes on
+/// behind other windows and under reduced motion, as it did.
+mixin OnIonClock<T extends StatefulWidget> on State<T> {
+  ValueListenable<TickerModeData>? _mode;
+  bool _ticking = false;
+
+  /// Moves it to where it is in the frame that came at [now].
+  @protected
+  void tick(Duration now);
+
+  @protected
+  bool get moving => _mode != null;
+  @protected
+  set moving(bool on) {
+    if (on != moving) _follow(on);
+  }
+
+  /// When the frame being made came, as [tick] is told it. Null between two frames: what begins to move there does so
+  /// with its first tick, as a [Ticker] does.
+  @protected
+  Duration? get frame => switch (SchedulerBinding.instance.schedulerPhase) {
+    SchedulerPhase.idle || SchedulerPhase.postFrameCallbacks => null,
+    _ => SchedulerBinding.instance.currentFrameTimeStamp,
+  };
+
+  void _follow(bool on) {
+    final mode = on ? TickerMode.getValuesNotifier(context) : null;
+    if (!identical(mode, _mode)) {
+      _mode?.removeListener(_join);
+      _mode = mode?..addListener(_join);
+    }
+    _join();
+  }
+
+  void _join() {
+    final on = _mode?.value.enabled ?? false;
+    if (on == _ticking) return;
+    _ticking = on;
+    on ? IonClock.instance.addPiece(_ticked) : IonClock.instance.removePiece(_ticked);
+  }
+
+  void _ticked() => tick(SchedulerBinding.instance.currentFrameTimeStamp);
+
+  @override
+  void activate() {
+    super.activate();
+    // Put elsewhere, under another [TickerMode] perhaps.
+    if (moving) _follow(true);
+  }
+
+  @override
+  void dispose() {
+    _follow(false);
+    super.dispose();
+  }
+}
+
+/// Where a beat is that goes from 0 to 1 and back for ever, [way] long each way, once [gone] has passed since it was at
+/// [from] going up: what an AnimationController repeating in reverse says.
+double thereAndBack(double from, Duration gone, Duration way) {
+  final at = (from + gone.inMicroseconds / way.inMicroseconds) % 2;
+  return at <= 1 ? at : 2 - at;
 }
 
 /// What is under it moves only while [moving], and stands still otherwise, as it does under reduced motion: that is

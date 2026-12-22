@@ -672,7 +672,7 @@ class CircleVoicePeople extends StatelessWidget {
       ],
       extra: music == null ? null : (levels) => Row(
         children: [
-          RippleAvatar(name: 'Spotify', size: face, level: levels[SpotifyMusic.levelId] ?? 0,
+          RippleAvatar(name: 'Spotify', size: face, level: levels[SpotifyMusic.levelId] ?? 0, isolate: true,
               child: SongCover(url: music.cover, size: face, corner: voiceCorner(t, face) ?? face / 2)),
           SizedBox(width: t.space(2) + 3),
           Expanded(child: Text.rich(

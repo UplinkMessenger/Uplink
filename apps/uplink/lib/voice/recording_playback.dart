@@ -3,10 +3,11 @@
 /// The MP4 has everyone mixed as its first track and each person as a track of their own (lib/voice/recorder.dart).
 /// Opening it decodes each person's track to 48 kHz mono samples on the device (ghost/scribe 'decode': android
 /// Scribe.kt, macos/ios Scribe.swift, windows/runner/speech.cpp, the decoders Scribe already reads tracks with), kept
-/// in a folder beside the recordings so it opens at once the next time. From those: each track's waveform, its meter
-/// at the playhead, and a player for each voice, all started, stopped and moved together, so what is heard is the
-/// voices as the faders, mutes and solos have them now. Saving makes a new recording beside the first: everyone mixed
-/// as the mixer stands, and each person's track as it was (CallRecorder.makeMp4); the first is never changed.
+/// as one WAV a voice in a folder beside the recordings so it opens at once the next time (until 2026-12-22 the samples
+/// were kept a second time beside it, without the WAV's header). From those: each track's waveform, its meter at the
+/// playhead, and a player for each voice, all started, stopped and moved together, so what is heard is the voices as
+/// the faders, mutes and solos have them now. Saving makes a new recording beside the first: everyone mixed as the
+/// mixer stands, and each person's track as it was (CallRecorder.makeMp4); the first is never changed.
 library;
 
 import 'dart:async';
@@ -92,8 +93,12 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
   @visibleForTesting
   static bool? opensHereForTest;
 
+  /// For a test: what makes a voice's player, where the platform's own can't be had.
+  @visibleForTesting
+  static VoicePlayer Function()? playerForTest;
+
   /// A recording opened from a file that is in no list here (a Files space's, a chat's: [recordingIn]): the voices
-  /// decoded for it are deleted when it is closed. They are as big as the sound itself, about 11 MB a minute a voice,
+  /// decoded for it are deleted when it is closed. They are as big as the sound itself, about 6 MB a minute a voice,
   /// and nothing else would ever delete them (a kept recording's go when it is deleted).
   bool passing = false;
 
@@ -136,64 +141,87 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
   double get seconds => length / rate;
   double get at => position / rate;
 
-  // By voice, in [keys]' order: its decoded samples' file, a reader of that file for the meters, and its player.
-  // [_clock] follows the players while they play.
-  final List<String> _pcm = [];
+  // By voice, in [keys]' order: its WAV, a reader of that file for the meters, and its player. [_clock] follows the
+  // players while they play.
+  final List<String> _voices = [];
   final List<RandomAccessFile> _readers = [];
-  final List<_VoicePlayer> _players = [];
+  final List<VoicePlayer> _players = [];
   Timer? _clock;
   int _tick = 0;
 
-  /// Where a recording's tracks are kept once decoded, to open at once the next time.
-  static Directory folderFor(Recording r) => Directory('${CallRecorder.folder().path}/opened/${r.id}');
+  /// Those being opened, by the recording's id (of each, the one opened last), and what is being saved, by the name of
+  /// its folder in [folderFor]'s.
+  static final _openings = <String, RecordingPlayback>{};
+  static final _savings = <String>{};
+  final _opened = Completer<void>();
 
-  /// The files voices are being decoded into now, those of a recording that was closed while it opened among them.
-  static final _raws = <String>{};
+  /// Where a recording's voices are kept once decoded, a WAV each, to open at once the next time.
+  static Directory folderFor(Recording r) => Directory('${CallRecorder.folder().path}/opened/${r.id}');
 
   /// Decodes the voices, works out their waveforms and readies a player for each.
   Future<void> open() async {
+    // One that was closed while it opened is still at a voice: this waits for that one, as the two would write over each
+    // other's, and goes on from there.
+    final id = recording.id, before = _openings[id];
+    _openings[id] = this;
+    if (before != null) await before._opened.future;
+    try {
+      await _open();
+    } finally {
+      if (_openings[id] == this) _openings.remove(id);
+      _opened.complete();
+    }
+  }
+
+  Future<void> _open() async {
+    // The voice being made, by its path without an ending.
+    String? making;
     try {
       if (keys.isEmpty) throw StateError('This recording has no voices of its own to mix.');
       final dir = folderFor(recording)..createSync(recursive: true);
+      // What a saving left that the app's end cut off.
+      for (final left in dir.listSync().whereType<Directory>()) {
+        final name = left.path.split(RegExp(r'[/\\]')).last;
+        if (name.startsWith('save-') && !_savings.contains(name)) _delete(left);
+      }
       final made = File(recording.path).lastModifiedSync();
       for (var i = 0; i < keys.length; i++) {
-        final pcm = '${dir.path}/${keys[i]}.pcm';
-        final f = File(pcm);
+        // Closed, and opened again since: the rest is for that one to decode.
+        if (_disposed && _openings[recording.id] != this) break;
+        final voice = '${dir.path}/${keys[i]}', f = File('$voice.wav');
+        await runAside(() => _tidy(voice, made));
+        making = voice;
+        // Its name until it is whole and on the disk, so that one the app's end cut off never stands for the voice.
+        final pcm = '$voice.part.wav';
         // Decoded before, from this same file: used as it is.
         if (!f.existsSync() || f.lastModifiedSync().isBefore(made) || f.lengthSync() == 0) {
-          // A file of its own: the device writes it as it decodes, and a recording closed while it opened goes on being
-          // decoded beside the same one opened again.
-          var raw = '${dir.path}/${keys[i]}.raw';
-          while (!_raws.add(raw)) {
-            raw = '$raw.raw';
-          }
+          final raw = '${dir.path}/${keys[i]}.raw';
+          final got = await _channel.invokeMethod<Map>('decode', {'path': recording.path, 'track': i + 1, 'out': raw});
+          final fromRate = (got?['rate'] as num?)?.toInt() ?? rate;
+          final channels = (got?['channels'] as num?)?.toInt() ?? 1;
+          await runAside(() => toMono48k(raw, pcm, fromRate: fromRate, channels: channels));
           try {
-            final got = await _channel.invokeMethod<Map>('decode', {'path': recording.path, 'track': i + 1, 'out': raw});
-            final fromRate = (got?['rate'] as num?)?.toInt() ?? rate;
-            final channels = (got?['channels'] as num?)?.toInt() ?? 1;
-            await runAside(() => toMono48k(raw, pcm, fromRate: fromRate, channels: channels));
-            try {
-              File(raw).deleteSync();
-            } catch (_) {}
-          } finally {
-            _raws.remove(raw);
-          }
+            File(raw).deleteSync();
+          } catch (_) {}
         }
-        _pcm.add(pcm);
+        if (!f.existsSync()) await runAside(() => _keep(pcm, voice));
+        _voices.add(f.path);
         _set(opening: (i + 1) / keys.length * 0.8);
       }
-      final paths = List.of(_pcm);
-      final waves = await runAside(() => [for (final p in paths) waveform(p)]);
+      // Closed meanwhile: the voices are kept, and there is nothing to show or to play them.
+      if (_disposed) {
+        _drop();
+        return;
+      }
+      final paths = List.of(_voices);
+      final waves = await runAside(() => [for (final p in paths) waveform(p, header: _wavHeader)]);
       meter.load({for (var i = 0; i < keys.length; i++) keys[i]: waves[i]});
-      length = _pcm.fold<int>(0, (n, p) => math.max(n, File(p).lengthSync() ~/ 2));
-      // A WAV of each beside its samples, for its player.
-      for (final p in _pcm) {
-        final wav = p.replaceAll(RegExp(r'\.pcm$'), '.wav');
-        if (!File(wav).existsSync() || File(wav).lengthSync() != File(p).lengthSync() + 44) await runAside(() => wrapWav(p, wav));
-        final player = _VoicePlayer.make();
+      length = _voices.fold<int>(0, (n, p) => math.max(n, (File(p).lengthSync() - _wavHeader) ~/ 2));
+      for (final wav in _voices) {
+        final player = playerForTest?.call() ?? VoicePlayer.make();
         await player.open(wav);
         _players.add(player);
-        _readers.add(File(p).openSync());
+        _readers.add(File(wav).openSync());
       }
       if (_disposed) {
         _drop();
@@ -204,6 +232,11 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
       _set(opening: null);
     } catch (e) {
       debugPrint('recording playback: $e');
+      // Nothing half made is left of the voice it stopped at.
+      if (making != null) {
+        _delete(File('$making.raw'));
+        _delete(File('$making.part.wav'));
+      }
       if (_disposed) _drop();
       _set(opening: null, error: e is StateError ? e.message : 'This recording couldn\'t be opened ($e).');
     }
@@ -276,7 +309,7 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
   void _readLevels() {
     final now = <String, ({double peak, double rms})>{};
     for (var i = 0; i < _readers.length; i++) {
-      now[keys[i]] = levelAt(_readers[i], position);
+      now[keys[i]] = levelAt(_readers[i], position, header: _wavHeader);
     }
     meter.at(now);
   }
@@ -313,22 +346,28 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
   /// own track as it was. The recording made, kept on this device.
   Future<Recording> save() async {
     if (!ready) throw StateError('The recording isn\'t open yet.');
+    final id = 'rec${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
+    final work = Directory('${folderFor(recording).path}/save-$id');
+    _savings.add('save-$id');
     saving = true;
     notifyListeners();
     try {
-      final id = 'rec${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
-      final work = Directory('${folderFor(recording).path}/save-$id')..createSync(recursive: true);
+      work.createSync(recursive: true);
       final mixed = '${work.path}/mix.pcm';
-      final paths = List.of(_pcm);
+      final wavs = List.of(_voices);
+      // The mix and the encoders read plain samples, and would take a WAV's header for sound.
+      final paths = [for (final k in keys) '${work.path}/$k.pcm'];
       final gains = [
         for (final k in keys) mix.gain(k) == 1 ? const <GainPoint>[] : [(sample: 0, gain: mix.gain(k))],
       ];
-      await runAside(() => mixPcm(paths, mixed, gains: gains));
+      await runAside(() {
+        for (var i = 0; i < wavs.length; i++) {
+          _samplesOfWav(wavs[i], paths[i]);
+        }
+        mixPcm(paths, mixed, gains: gains);
+      });
       final out = '${CallRecorder.folder().path}/$id.mp4';
       await CallRecorder.makeMp4([mixed, ...paths], out, ['Everyone', ...recording.people], work: work.path);
-      try {
-        work.deleteSync(recursive: true);
-      } catch (_) {}
       final r = Recording(
         id: id,
         path: out,
@@ -345,6 +384,8 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
       CallRecorder.instance.keep(r);
       return r;
     } finally {
+      _delete(work);
+      _savings.remove('save-$id');
       saving = false;
       if (!_disposed) notifyListeners();
       // Closed while it saved: what [dispose] left for this to finish with.
@@ -379,8 +420,8 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
 
 /// One voice's player: media_kit (libmpv) on Android, the Mac and Windows, the video_player package (AVFoundation) on
 /// the iPhone, as the app's video player has them (lib/ui/video_engine.dart).
-abstract class _VoicePlayer {
-  static _VoicePlayer make() => !kIsWeb && PlatformInfo.isIOS ? _AvVoice() : _MpvVoice();
+abstract class VoicePlayer {
+  static VoicePlayer make() => !kIsWeb && PlatformInfo.isIOS ? _AvVoice() : _MpvVoice();
 
   Future<void> open(String path);
   Future<void> play();
@@ -395,7 +436,7 @@ abstract class _VoicePlayer {
 }
 
 /// A voice played by media_kit.
-class _MpvVoice implements _VoicePlayer {
+class _MpvVoice implements VoicePlayer {
   mk.Player? _player;
 
   @override
@@ -427,7 +468,7 @@ class _MpvVoice implements _VoicePlayer {
 }
 
 /// A voice played by video_player, on the iPhone.
-class _AvVoice implements _VoicePlayer {
+class _AvVoice implements VoicePlayer {
   VideoPlayerController? _c;
 
   @override
@@ -458,10 +499,21 @@ class _AvVoice implements _VoicePlayer {
 
 /// [raw] (16-bit samples at [fromRate], [channels] interleaved) as 48 kHz mono 16-bit samples in [out]: the channels
 /// averaged, and the rate changed by taking the nearest sample (a recording is made at 48 kHz mono, so this is a copy
-/// wherever the decoder gives back what was made).
+/// wherever the decoder gives back what was made). A WAV of them where [out] is named one (`.wav`).
 void toMono48k(String raw, String out, {required int fromRate, required int channels}) {
   final ch = math.max(1, channels);
-  if (fromRate == RecordingPlayback.rate && ch == 1) {
+  final asMade = fromRate == RecordingPlayback.rate && ch == 1;
+  if (out.endsWith('.wav')) {
+    final plain = asMade ? raw : '$out.pcm';
+    try {
+      if (!asMade) toMono48k(raw, plain, fromRate: fromRate, channels: ch);
+      wrapWav(plain, out);
+    } finally {
+      if (!asMade) _delete(File(plain));
+    }
+    return;
+  }
+  if (asMade) {
     File(raw).copySync(out);
     return;
   }
@@ -480,12 +532,13 @@ void toMono48k(String raw, String out, {required int fromRate, required int chan
   File(out).writeAsBytesSync(dst.buffer.asUint8List());
 }
 
-/// Hands [give] the file at [path] a piece at a time, [RecordingMeter.piece] bytes each but the last, all of them read
-/// into the same bytes: held whole, an hour of a voice is 346 MB.
-void _inPieces(String path, void Function(Uint8List piece) give) {
+/// Hands [give] the file at [path], past a [header] of so many bytes, a piece at a time, [RecordingMeter.piece] bytes
+/// each but the last, all of them read into the same bytes: held whole, an hour of a voice is 346 MB.
+void _inPieces(String path, void Function(Uint8List piece) give, {int header = 0}) {
   final file = File(path).openSync();
   try {
-    final bytes = Uint8List(math.min(file.lengthSync(), RecordingMeter.piece));
+    file.setPositionSync(header);
+    final bytes = Uint8List(math.min(math.max(0, file.lengthSync() - header), RecordingMeter.piece));
     for (var n = 0; (n = file.readIntoSync(bytes)) > 0;) {
       give(Uint8List.sublistView(bytes, 0, n));
     }
@@ -494,9 +547,9 @@ void _inPieces(String path, void Function(Uint8List piece) give) {
   }
 }
 
-/// The waveform of [pcm] (48 kHz mono 16-bit) as the live recording draws it: the loudest sample of each tenth of a
-/// second, 0 to 1.
-List<double> waveform(String pcm) {
+/// The waveform of [pcm] (48 kHz mono 16-bit samples, after a [header] of so many bytes) as the live recording draws it:
+/// the loudest sample of each tenth of a second, 0 to 1.
+List<double> waveform(String pcm, {int header = 0}) {
   const step = RecordingMeter.step;
   final out = <double>[];
   _inPieces(pcm, (piece) {
@@ -511,7 +564,7 @@ List<double> waveform(String pcm) {
       }
       out.add(peak / 32768);
     }
-  });
+  }, header: header);
   return out;
 }
 
@@ -548,11 +601,11 @@ void wrapWav(String pcm, String wav) {
   }
 }
 
-/// The level of [file] (48 kHz mono 16-bit samples) at [sample]: the loudest sample and the average power of the
-/// twentieth of a second there, both 0 to 1; silence past its end.
-({double peak, double rms}) levelAt(RandomAccessFile file, int sample) {
+/// The level of [file] (48 kHz mono 16-bit samples, after a [header] of so many bytes) at [sample]: the loudest sample
+/// and the average power of the twentieth of a second there, both 0 to 1; silence past its end.
+({double peak, double rms}) levelAt(RandomAccessFile file, int sample, {int header = 0}) {
   const window = RecordingMeter.window;
-  final from = math.max(0, sample - window ~/ 2) * 2;
+  final from = header + math.max(0, sample - window ~/ 2) * 2;
   final length = file.lengthSync();
   if (from >= length) return (peak: 0, rms: 0);
   file.setPositionSync(from);
@@ -568,4 +621,72 @@ void wrapWav(String pcm, String wav) {
     sum += v * v;
   }
   return (peak: peak / 32768, rms: math.sqrt(sum / n) / 32768);
+}
+
+/// The bytes before the samples in a voice's WAV ([wrapWav]).
+const _wavHeader = 44;
+
+void _delete(FileSystemEntity left) {
+  try {
+    if (left.existsSync()) left.deleteSync(recursive: true);
+  } catch (_) {}
+}
+
+/// Leaves nothing of the voice kept at [voice] (its path, without an ending) but its WAV, and that only if it can be
+/// used as it is: whole, and no older than the recording, which was [made] then.
+///
+/// Until 2026-12-22 its samples stayed there too: `.pcm`, copied from what the decoder wrote (`.raw`, deleted after), and
+/// the WAV made of them. Where the app ended before the WAV was whole, it is made of them here. With the `.raw` still
+/// there they had not all been copied, and a WAV may have been made since of those that had: nothing of it is used.
+void _tidy(String voice, DateTime made) {
+  final wav = File('$voice.wav'), pcm = File('$voice.pcm'), raw = File('$voice.raw'), part = File('$voice.part.wav');
+  final cut = raw.existsSync();
+  bool since(File file) => file.existsSync() && !file.lastModifiedSync().isBefore(made);
+  bool whole() => !cut && since(wav) && _wholeWav(wav.path);
+  if (!cut && since(pcm) && pcm.lengthSync() > 0 && !(whole() && wav.lengthSync() == pcm.lengthSync() + _wavHeader)) {
+    try {
+      wrapWav(pcm.path, part.path);
+      _keep(part.path, voice);
+    } finally {
+      _delete(part);
+    }
+  }
+  // It has to go, or it would be taken for the voice; and the `.raw` last, as it is what tells of the others.
+  if (wav.existsSync() && !whole()) wav.deleteSync();
+  for (final left in [pcm, part, File('${part.path}.pcm'), raw]) {
+    _delete(left);
+  }
+}
+
+/// Makes [part], a WAV written whole, the one of [voice] once it is on the disk: one the power's end cut off must not
+/// stand for it either.
+void _keep(String part, String voice) {
+  final written = File(part).openSync(mode: FileMode.append);
+  try {
+    written.flushSync();
+  } finally {
+    written.closeSync();
+  }
+  File(part).renameSync('$voice.wav');
+}
+
+/// Whether there is as much sound in [wav] as its header says.
+bool _wholeWav(String wav) {
+  final file = File(wav).openSync();
+  try {
+    final data = file.lengthSync() - _wavHeader;
+    return data > 0 && ByteData.sublistView(file.readSync(_wavHeader)).getUint32(40, Endian.little) == data & 0xffffffff;
+  } finally {
+    file.closeSync();
+  }
+}
+
+/// The samples in [wav], at [pcm] without its header.
+void _samplesOfWav(String wav, String pcm) {
+  final sink = File(pcm).openSync(mode: FileMode.write);
+  try {
+    _inPieces(wav, sink.writeFromSync, header: _wavHeader);
+  } finally {
+    sink.closeSync();
+  }
 }

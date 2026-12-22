@@ -1843,7 +1843,8 @@ class _DialupPeople extends StatelessWidget {
                                 ? VoiceRipples(
                                     level: loud[p.me ? 'me' : p.id] ?? 0,
                                     reach: 8,
-                                    builder: (context, _) => CustomPaint(size: const Size(16, 14), painter: _Speaker(color: c.ink, talking: (loud[p.me ? 'me' : p.id] ?? 0) > RippleAvatar.talking)),
+                                    isolate: true,
+                                    child: CustomPaint(size: const Size(16, 14), painter: _Speaker(color: c.ink, talking: (loud[p.me ? 'me' : p.id] ?? 0) > RippleAvatar.talking)),
                                   )
                                 : null,
                           ),
@@ -1891,7 +1892,7 @@ class _LiveFace extends StatelessWidget {
     if (s == null || s.channel.room != channel.room) return RippleAvatar(name: name, level: 0, size: size, ringed: true);
     return ValueListenableBuilder<Map<String, double>>(
       valueListenable: callLevels(s),
-      builder: (context, loud, _) => RippleAvatar(name: name, level: loud[id] ?? 0, muted: id == 'me' ? s.muted : (s.members[id]?.muted ?? false), size: size, ringed: true),
+      builder: (context, loud, _) => RippleAvatar(name: name, level: loud[id] ?? 0, muted: id == 'me' ? s.muted : (s.members[id]?.muted ?? false), size: size, ringed: true, isolate: true),
     );
   }
 }

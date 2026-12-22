@@ -7,6 +7,7 @@ import 'package:glacier/glacier.dart';
 import '../kit/settings_type.dart';
 import '../kit/semantic_colors.dart';
 import 'dialup/parts.dart' show VoiceFace, voiceCorner;
+import 'ion_name.dart' show OnIonClock;
 
 /// A face in a call, with wobbly rings going out from it while they talk. [level] is how loud they are now, 0 to 1
 /// (lib/voice/rtc.dart reads it from WebRTC): the rings come and go with it, wobble more the louder it is, and are
@@ -54,9 +55,8 @@ class RippleAvatar extends StatelessWidget {
           reach: size / 2 * 0.6,
           corner: corner,
           isolate: isolate,
-          builder: (context, strength) => strength <= 0.05 && !ringed
-              ? face
-              : TalkingLine(corner: corner, color: strength > 0.05 ? ink.withValues(alpha: (0.4 + strength * 0.6).clamp(0, 1)) : ink, width: 2.5, child: face),
+          over: (strength) => _FaceLine(strength: strength, ink: ink, ringed: ringed, corner: corner),
+          child: face,
         ),
       );
     }
@@ -110,6 +110,29 @@ class _FaceRing extends CustomPainter {
 
   @override
   bool shouldRepaint(_FaceRing old) => old.strength != strength || old.ink != ink || old.rule != rule || old.ringed != ringed || old.face != face;
+}
+
+/// [TalkingLine] over a square or squircle face, painted by how strong the rings round it are and not built from it:
+/// there while they talk, and while quiet too where it is [ringed].
+class _FaceLine extends CustomPainter {
+  _FaceLine({required this.strength, required this.ink, required this.ringed, required this.corner}) : super(repaint: strength);
+  final ValueListenable<double> strength;
+  final Color ink;
+  final bool ringed;
+  final double corner;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final strength = this.strength.value;
+    if (strength <= 0.05 && !ringed) return;
+    const width = 2.5;
+    final out = corner > 0 ? width : 0.0;
+    Border.all(color: strength > 0.05 ? ink.withValues(alpha: (0.4 + strength * 0.6).clamp(0, 1)) : ink, width: width)
+        .paint(canvas, (Offset.zero & size).inflate(out), borderRadius: BorderRadius.circular(corner > 0 ? corner + out : 0));
+  }
+
+  @override
+  bool shouldRepaint(_FaceLine old) => old.strength != strength || old.ink != ink || old.ringed != ringed || old.corner != corner;
 }
 
 /// The green line round a square or squircle face ([corner], as lib/ui/dialup/parts.dart's voiceCorner gives it) that
@@ -167,13 +190,19 @@ class VoiceRipples extends StatefulWidget {
   State<VoiceRipples> createState() => _VoiceRipplesState();
 }
 
-class _VoiceRipplesState extends State<VoiceRipples> with SingleTickerProviderStateMixin {
-  late final AnimationController _time = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..addListener(_tick);
-  final ValueNotifier<double> _strength = ValueNotifier(0);
+class _VoiceRipplesState extends State<VoiceRipples> with OnIonClock {
+  /// How far round they are, 0 to 1 in 1.8 seconds and over again; and how strong.
+  final ValueNotifier<double> _time = ValueNotifier(0), _strength = ValueNotifier(0);
 
-  /// How strong they were before the clock's last tick, and the frame that was in.
-  double _before = 0;
-  Duration? _ticked;
+  /// How far round they were as they last began to move, and the frame that was in.
+  double _from = 0;
+  Duration? _began;
+
+  /// How strong they are to be; the last frame they were eased towards it in ([_ease]), and what that went on from: how
+  /// strong they were and were to be before it, and the seconds gone since the one before.
+  double _want = 0;
+  Duration? _eased;
+  double _before = 0, _was = 0, _gone = 0;
 
   bool get _speaking => !widget.muted && widget.level > RippleAvatar.talking;
 
@@ -189,25 +218,45 @@ class _VoiceRipplesState extends State<VoiceRipples> with SingleTickerProviderSt
     _follow();
   }
 
-  /// Runs the rings' clock while they talk, and stops it once the rings have faded.
+  /// Moves the rings while they talk, until they have faded.
   void _follow() {
-    if (_speaking && !_time.isAnimating) _time.repeat();
-    // The rings fade out by themselves once quiet; the clock stops when they are gone.
-    if (!_speaking && _strength.value < 0.02 && _time.isAnimating) _time.stop();
+    if (_speaking && !moving) {
+      _from = _time.value;
+      _began = frame;
+      moving = true;
+    }
+    // The rings fade out by themselves once quiet, and are still when they are gone.
+    if (!_speaking && _strength.value < 0.02) moving = false;
   }
 
-  void _tick() {
-    _before = _strength.value;
-    _ticked = WidgetsBinding.instance.currentSystemFrameTimeStamp;
+  @override
+  void tick(Duration now) {
+    _time.value = (_from + (now - (_began ??= now)).inMicroseconds / 1800000) % 1;
     _ease();
     _follow();
   }
 
-  /// Eased towards how loud they are, frame by frame: one step on from [_before].
+  /// Eased towards how loud they are, by the time gone since they last were: as fast on every screen, however many frames
+  /// it draws. The frame a new level comes in takes one [_step] towards it, and one frame takes its own but once, however
+  /// often it asks (for a tick, and then as it is built with what is new).
   void _ease() {
-    final want = _speaking ? (0.35 + widget.level * 1.6).clamp(0.0, 1.0) : 0.0;
-    _strength.value = _before + (want - _before) * (want > _before ? 0.35 : 0.08);
+    final now = frame;
+    if (now == null || now != _eased) {
+      _before = _strength.value;
+      _was = _want;
+      _gone = now == null || _eased == null ? _step : (now - _eased!).inMicroseconds / 1e6;
+      _eased = now;
+    }
+    _want = _speaking ? (0.35 + widget.level * 1.6).clamp(0.0, 1.0) : 0.0;
+    _strength.value = _want == _was ? _toward(_before, _want, _gone) : _toward(_toward(_before, _was, _gone - _step), _want, _step);
   }
+
+  /// A frame of a 60 Hz screen, in seconds.
+  static const _step = 1 / 60;
+
+  /// [at] once it has gone towards [want] for [seconds]: 0.35 of the way in each [_step] as it grows, 0.08 as it fades.
+  static double _toward(double at, double want, double seconds) =>
+      seconds <= 0 ? at : at + (want - at) * (1 - math.pow(1 - (want > at ? 0.35 : 0.08), seconds / _step));
 
   @override
   void dispose() {
@@ -219,14 +268,11 @@ class _VoiceRipplesState extends State<VoiceRipples> with SingleTickerProviderSt
   @override
   Widget build(BuildContext context) {
     final ink = widget.color ?? context.tokens.online;
-    // A new level counts from the frame it comes in: that frame's step where the clock made none, and in place of the
-    // clock's where it did, so that there is one a frame either way.
-    if (_ticked != WidgetsBinding.instance.currentSystemFrameTimeStamp) _before = _strength.value;
     _ease();
     final painter = _Ripples(time: _time, strength: _strength, color: ink, reach: widget.reach, corner: widget.corner);
     final rings = widget.builder == null
         ? CustomPaint(painter: painter, foregroundPainter: widget.over?.call(_strength), child: widget.child)
-        : AnimatedBuilder(animation: _time, builder: (context, _) => CustomPaint(painter: painter, child: widget.builder!(context, _strength.value)));
+        : AnimatedBuilder(animation: Listenable.merge([_time, _strength]), builder: (context, _) => CustomPaint(painter: painter, child: widget.builder!(context, _strength.value)));
     return widget.isolate ? RepaintBoundary(child: rings) : rings;
   }
 }
