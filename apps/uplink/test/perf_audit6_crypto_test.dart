@@ -242,6 +242,9 @@ void main() {
       }
       await Future<void>.delayed(const Duration(milliseconds: 200));
       _perf('crypto3', 'signatures checked as a member hears 40 devices\' inboxes (and one bent one)', NetCrypto.verifications - from, 'signature checks');
+      expect(NetCrypto.verifications - from, 0, reason: 'she can\'t change the key, so seals to none of them');
+      expect(heardBy.first.unchecked, hasLength(devices + 1));
+      expect(heardBy.first.inboxes, isEmpty);
       await heardBy.last.open();
 
       // Made an admin, she changes the key: a box for each of the forty, and none for the bent one.
