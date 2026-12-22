@@ -188,7 +188,11 @@ class Tokens {
   }
 
   /// The property's computed value, every `var()` and `env()` in it resolved, or null where nothing declares it.
-  String? raw(String name) => _rawOf(_name(name), const {});
+  String? raw(String name) {
+    final had = _rawByName[name];
+    if (had != null || _rawByName.containsKey(name)) return had;
+    return _rawByName[name] = _rawOf(_name(name), const {});
+  }
 
   /// [raw] for a full name, remembered: this scope's own declaration, or else what the parent computes. [seen] is
   /// the properties being resolved on the way here, so a ring of `var()`s ends.
@@ -267,7 +271,7 @@ class Tokens {
 
   /// [raw], or a [CssFormatException] naming the token where it is missing or empty.
   String _need(String name) {
-    final value = raw(name);
+    final value = _rawOf(_name(name), const {});
     if (value == null || value.isEmpty) throw CssFormatException('no token "${_name(name)}"');
     return value;
   }
@@ -282,8 +286,12 @@ class Tokens {
   }
 
   /// The same for the kinds a widget reads at every build (a length, a colour, a time, a curve), each by the name
-  /// alone: no string is put together to look one up, and a name written in the code is found by what it is. A local
-  /// addition (VENDORED.md).
+  /// alone: no string is put together to look one up, and a name written in the code is found by what it is. A step of
+  /// the kit's scales ([fontSize], [radius]) is kept by the step's own name, and a value read as it stands ([raw]) by
+  /// the name as it was given, for the same reason. A local addition (VENDORED.md).
+  final Map<String, String?> _rawByName = <String, String?>{};
+  final Map<String, double> _radiusByName = <String, double>{};
+  final Map<String, double> _fontSizeByName = <String, double>{};
   final Map<String, double> _lenByName = <String, double>{};
   final Map<String, Color> _colorByName = <String, Color>{};
   final Map<String, Oklch> _oklchByName = <String, Oklch>{};
@@ -395,10 +403,10 @@ class Tokens {
   static final List<String> _spaceNames = [for (var step = 0; step <= 24; step++) 'glacier-space-$step'];
 
   /// `--glacier-radius-NAME`: none, xs, sm, md, lg, xl, 2xl, full.
-  double radius(String name) => len(_built('glacier-radius-$name'));
+  double radius(String name) => _radiusByName[name] ??= len(_built('glacier-radius-$name'));
 
   /// `--glacier-font-size-NAME`: xs, sm, md, lg, xl, 2xl, 3xl, 4xl, 5xl.
-  double fontSize(String name) => len(_built('glacier-font-size-$name'));
+  double fontSize(String name) => _fontSizeByName[name] ??= len(_built('glacier-font-size-$name'));
 
   FontWeight weight(String name) => _weight(len('glacier-font-weight-$name'));
 

@@ -469,8 +469,10 @@ void main() {
         :root {
           --pad: 12px; --wide: 0.5em; --glacier-hairline: 1px; --app-line: 1px; --glacier-space-3: 12px; --glacier-space-40: 160px;
           --ink: #ff0000; --quick: 150ms; --ease: cubic-bezier(0.16, 1, 0.3, 1); --empty: ; --word: bold;
+          --glacier-font-size-md: 14px; --glacier-radius-md: 6px; --glacier-radius-lg: calc(var(--glacier-radius-md) * 2);
+          --lost: var(--none);
         }
-        .night { --ink: #0000ff; --pad: 20px; }
+        .night { --ink: #0000ff; --pad: 20px; --glacier-font-size-md: 18px; --word: thin; }
       ''');
       Tokens make() => Tokens.root(sheet, css: const CssContext(dpr: 2.625));
       final t = make();
@@ -501,6 +503,23 @@ void main() {
         expect(t.len('wide', em: 30), 15);
         expect(t.len('wide'), make().len('wide'));
         expect(t.len('wide'), 8);
+        // A step of a scale by its own name: each scale its own, and a step a scale has not is an error every time.
+        expect(t.fontSize('md'), 14);
+        expect(t.radius('md'), 6);
+        expect(t.radius('lg'), 12);
+        expect(() => t.fontSize('lg'), throwsA(isA<CssFormatException>()));
+        expect(() => t.radius('sm'), throwsA(isA<CssFormatException>()));
+        // As it stands, with its dashes or without: the words it resolves to, the empty word, or nothing at all, which
+        // is an answer too.
+        expect(t.raw('pad'), '12px');
+        expect(t.raw('--pad'), '12px');
+        expect(t.raw('glacier-radius-lg'), 'calc(6px * 2)');
+        expect(t.raw('word'), 'bold');
+        expect(t.raw('empty'), '');
+        expect(t.raw('none'), isNull);
+        expect(t.raw('--none'), isNull);
+        expect(t.raw('lost'), isNull);
+        expect(t.raw('md'), isNull);
         // Nothing declares it, it is empty, or it is not of the kind: an error every time, never an answer kept.
         expect(() => t.len('none'), throwsA(isA<CssFormatException>()));
         expect(() => t.color('none'), throwsA(isA<CssFormatException>()));
@@ -515,8 +534,13 @@ void main() {
       expect(night.color('ink').toARGB32(), 0xFF0000FF);
       expect(night.len('pad'), 20);
       expect(night.duration('quick'), const Duration(milliseconds: 150));
+      expect(night.fontSize('md'), 18);
+      expect(night.radius('lg'), 12);
+      expect([night.raw('word'), night.raw('pad'), night.raw('quick'), night.raw('none')], ['thin', '20px', '150ms', null]);
       expect(t.color('ink').toARGB32(), 0xFFFF0000);
       expect(t.len('pad'), 12);
+      expect(t.fontSize('md'), 14);
+      expect(t.raw('word'), 'bold');
     });
 
     testWidgets('every token of the app\'s stylesheets reads by name as it reads by value', (tester) async {
@@ -525,7 +549,19 @@ void main() {
       for (final theme in ['light', 'dark']) {
         final t = Tokens.root(sheet, attrs: {'platform': 'desktop', 'theme': theme});
         final names = {for (final rule in sheet.rules) ...rule.declarations.keys};
+        final fresh = Tokens.root(sheet, attrs: t.attrs);
+        for (final (scale, read) in [('radius', t.radius), ('font-size', t.fontSize)]) {
+          final steps = [for (final name in names) if (name.startsWith('--glacier-$scale-')) name.substring('--glacier-$scale-'.length)];
+          expect(steps.length, greaterThan(5), reason: scale);
+          for (final step in steps) {
+            expect(read(step), fresh.len('glacier-$scale-$step'), reason: '$scale $step');
+            expect(read(step), fresh.len('glacier-$scale-$step'), reason: '$scale $step, kept');
+          }
+        }
         for (final name in names) {
+          // As it stands, by either form of its name, asked twice: what a sheet asked for it alone says.
+          final word = Tokens.root(sheet, attrs: t.attrs).raw(name);
+          expect([t.raw(name), t.raw(name.substring(2)), t.raw(name), t.raw(name.substring(2))], List.filled(4, word), reason: name);
           // Whichever kind the token is, read twice (worked out, then kept) and held to the expression's own answer.
           Object? of(Object? Function() read) {
             try {
@@ -554,10 +590,45 @@ void main() {
       expect(lens, greaterThan(200));
     });
 
+    testWidgets('a step of a scale and a word are read again when the window or the sheet changes', (tester) async {
+      final sheet = await loadSheet(tester);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Future<(double, double, String?, String?)> drawn(TokenSheet sheet, double width, {String theme = 'dark'}) async {
+        tester.view.physicalSize = Size(width, 800);
+        late (double, double, String?, String?) seen;
+        final root = await pumpThemed(
+          tester,
+          sheet,
+          Builder(builder: (context) {
+            final t = context.tokens;
+            seen = (t.fontSize('md'), t.radius('lg'), t.raw('app-icons'), t.raw('app-paper'));
+            return const SizedBox();
+          }),
+          theme: theme,
+        );
+        // What tokens asked for nothing else say of the same four.
+        Tokens alone() => Tokens.root(sheet, attrs: root.attrs, css: root.css);
+        expect(root.css.vw, width);
+        expect(seen, (alone().len('glacier-font-size-md'), alone().len('glacier-radius-lg'), alone().raw('--app-icons'), alone().raw('--app-paper')));
+        return seen;
+      }
+
+      final wide = await drawn(sheet, 1600), narrow = await drawn(sheet, 400);
+      expect(narrow.$1, lessThan(wide.$1), reason: 'the type is smaller in a narrower window');
+      final light = await drawn(sheet, 400, theme: 'light');
+      expect(light.$4, isNot(narrow.$4), reason: 'the page of a light theme is another colour');
+      // Rules of someone's own over the app's (lib/appearance/custom_css.dart): the words and the corners are theirs.
+      final own = TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --glacier-font-size-md: 30px; --glacier-radius-lg: 2px; --app-icons: pixel; }').rules]);
+      expect(await drawn(own, 400), (30.0, 2.0, 'pixel', narrow.$4));
+      expect(await drawn(sheet, 400), narrow, reason: 'and the app\'s own again without them');
+    });
+
     testWidgets('cosmetics6: reads by a short name', (tester) async {
       final sheet = await loadSheet(tester);
       final t = Tokens.root(sheet, attrs: const {'platform': 'desktop', 'theme': 'dark'});
-      // A step of a scale, a word a look's rules set, and one no rule here sets (every icon asks for it at each build).
+      // A step of two scales, and two words no sheet here sets, which is an answer too: every row asks for the one at
+      // each build (isBevelChrome), every icon for the other.
       void read() {
         t.fontSize('md');
         t.radius('lg');
@@ -571,7 +642,8 @@ void main() {
       for (var i = 0; i < 2500; i++) {
         read();
       }
-      perf('cosmetics6', 'names put together for 10,000 kept reads by a short name (fontSize, radius, raw)', Tokens.debugNamesBuilt - before, 'strings');
+      final built = Tokens.debugNamesBuilt - before;
+      perf('cosmetics6', 'names put together for 10,000 kept reads by a short name (fontSize, radius, raw)', built, 'strings');
 
       final size = medianMicros(() {
         for (var i = 0; i < 200000; i++) {
@@ -585,6 +657,8 @@ void main() {
       });
       perf('cosmetics6', 'one kept t.fontSize(name), median of 9 runs of 200,000 (noisy, debug VM)', (size / 200000 * 1000).round(), 'ns');
       perf('cosmetics6', 'one kept t.raw(name), median of 9 runs of 200,000 (noisy, debug VM)', (raw / 200000 * 1000).round(), 'ns');
+      // One for each read before the answers were kept by the name as it was given.
+      expect(built, 0);
     });
 
     testWidgets('cosmetics4, convlist7, cosmetics6: a window with 60 conversations opened, built again and scrolled through', (tester) async {
@@ -607,7 +681,7 @@ void main() {
         return it;
       }
 
-      await cost('open a window with 60 conversations', () => pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(1200, 900), platform: 'desktop', theme: 'dark'));
+      final opened = await cost('open a window with 60 conversations', () => pumpScreen(tester, sheet, const AppShell(), AppState(), size: const Size(1200, 900), platform: 'desktop', theme: 'dark'));
       expect(find.text('Text 0'), findsOneWidget);
 
       // Every widget inside the window's frame, once: what one change that reaches them all costs.
@@ -619,7 +693,7 @@ void main() {
       var builds = 0;
       debugOnRebuildDirtyWidget = (_, _) => builds++;
       addTearDown(() => debugOnRebuildDirtyWidget = null);
-      await cost('build everything in that window once again', () async {
+      final rebuilt = await cost('build everything in that window once again', () async {
         tester.element(find.byType(AppShell)).visitChildren(again);
         await tester.pump();
       });
@@ -628,13 +702,19 @@ void main() {
 
       // Down to the last conversation: each row that comes into view is mounted, face and all.
       final list = tester.state<ScrollableState>(find.ancestor(of: find.text('Text 0'), matching: find.byType(Scrollable)).first);
-      await cost('scroll that window\'s list to its end', () async {
+      final scrolled = await cost('scroll that window\'s list to its end', () async {
         for (var i = 0; i < 60 && find.text('Text 59').evaluate().isEmpty; i++) {
           list.position.jumpTo(math.min(list.position.pixels + 300, list.position.maxScrollExtent));
           await tester.pump(const Duration(milliseconds: 50));
         }
       });
       expect(find.text('Text 59'), findsOneWidget);
+      // A scope for each colour of face, where each of the 60 rows made one of its own; and nothing put together or
+      // built for what has not changed (898 strings and 181 styles before), with a little room for a read of a kind
+      // that few widgets ask for (a shadow, a transition), which still writes its key.
+      expect(opened.scopes + scrolled.scopes, lessThanOrEqualTo(2 * hues.length));
+      expect(rebuilt.strings, lessThanOrEqualTo(40));
+      expect(rebuilt.styles, lessThanOrEqualTo(10));
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 5));
     });
