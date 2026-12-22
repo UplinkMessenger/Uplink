@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode;
+import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode, visibleForTesting;
 import '../platform_info.dart';
 
 import 'link/link.dart';
@@ -119,6 +119,10 @@ class DeskStore implements LinkStore {
       if (!first) small.write(',');
       first = false;
       final key = entry.key, value = entry.value;
+      assert(() {
+        encoded += key.length + (value.length >= 4096 && _snapshot?[key] == value && _encoded[key] != null ? 0 : value.length);
+        return true;
+      }());
       small..write(jsonEncode(key))..write(':');
       if (value.length < 4096) {
         small.write(jsonEncode(value));
@@ -139,7 +143,20 @@ class DeskStore implements LinkStore {
     return out.takeBytes();
   }
 
+  /// For a test: the files put in place since this was last cleared, by name, how many times and with how many bytes.
+  @visibleForTesting
+  static final written = <String, ({int times, int bytes})>{};
+
+  /// For a test: how many characters were made into JSON and UTF-8 on this isolate for a snapshot.
+  @visibleForTesting
+  static int encoded = 0;
+
   Future<void> _replace(File target, List<int> bytes) async {
+    assert(() {
+      final name = target.uri.pathSegments.last, had = written[name];
+      written[name] = (times: (had?.times ?? 0) + 1, bytes: (had?.bytes ?? 0) + bytes.length);
+      return true;
+    }());
     await closeFolder();
     final tmp = File('${target.path}.$pid.${_writes++}.tmp');
     await tmp.create(exclusive: true);

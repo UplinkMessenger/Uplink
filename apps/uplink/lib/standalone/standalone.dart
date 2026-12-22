@@ -209,6 +209,10 @@ class StandaloneCalls implements SmsCalls {
     }
   }
 
+  /// For a test: how many characters of the choices and the friends' list writes of the record have made into JSON.
+  @visibleForTesting
+  static int escaped = 0;
+
   void _queueWrite() {
     _preferences?.cancel();
     _preferences = null;
@@ -216,6 +220,10 @@ class StandaloneCalls implements SmsCalls {
     _last = _last.catchError((_) {}).then((_) async {
       _queued = false;
       final header = jsonEncode({'prefs': _prefs, 'buddies': _buddies});
+      assert(() {
+        escaped += _buddies.length + _prefs.entries.fold(0, (n, e) => n + e.key.length + e.value.length);
+        return true;
+      }());
       try {
         final fields = await (_historyFields ??= _encodeFields());
         await store.writeState('${header.substring(0, header.length - 1)},$fields}');

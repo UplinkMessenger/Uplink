@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../desktop/platform.dart';
 import '../desktop/private_files.dart';
 import 'store.dart';
@@ -89,8 +91,22 @@ class StandaloneFiles implements StandaloneStore, SplitHistory {
     if (await _history.exists()) await _history.delete();
   }
 
+  /// For a test: the files put in place since this was last cleared, by name, how many times and with how many bytes.
+  @visibleForTesting
+  static final written = <String, ({int times, int bytes})>{};
+
+  /// For a test: how many characters were made into UTF-8 on this isolate for them.
+  @visibleForTesting
+  static int encoded = 0;
+
   @override
   Future<void> writeState(String text) async {
+    assert(() {
+      final name = _file.uri.pathSegments.last, had = written[name];
+      written[name] = (times: (had?.times ?? 0) + 1, bytes: (had?.bytes ?? 0) + utf8.encode(text).length);
+      encoded += text.length;
+      return true;
+    }());
     final temp = File('${_file.path}.new');
     await temp.writeAsString(text, flush: true);
     await temp.rename(_file.path);
