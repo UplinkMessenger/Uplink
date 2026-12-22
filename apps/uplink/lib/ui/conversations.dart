@@ -2533,21 +2533,69 @@ class _RcsNotice extends StatelessWidget {
 /// What Notes' row says to a screen reader for its preview (which says nothing itself): the note's first words with
 /// their Markdown marks off, a heading's hashes, a list's bullets and boxes, a quote's bar, emphasis.
 String notePreviewWords(String note, {int most = 200}) {
-  assert(() {
-    notePreviewRead += note.length;
-    return true;
-  }());
-  final lead = RegExp(r'^\s*(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+|>\s*)+');
-  final words = [
-    for (final line in note.split('\n'))
-      if (line.replaceFirst(lead, '').trim() case final w when w.isNotEmpty && !w.startsWith('```') && !RegExp(r'^[-|: ]+$').hasMatch(w)) MessageFormat.plain(w),
-  ].join(' ').replaceAll(RegExp(r'\s+'), ' ');
+  // Line by line, and no further than the words it says: a row reads this at every key typed in the note.
+  String? words;
+  for (var from = 0; from < note.length && (words?.length ?? 0) <= most;) {
+    final end = note.indexOf('\n', from);
+    final line = note.substring(from, end < 0 ? note.length : end);
+    from += line.length + 1;
+    assert(() {
+      notePreviewRead += line.length;
+      return true;
+    }());
+    final w = line.replaceFirst(_noteLead, '').trim();
+    if (w.isEmpty || w.startsWith('```') || _noteRule.hasMatch(w)) continue;
+    final plain = MessageFormat.plain(w);
+    words = (words == null ? plain : '$words $plain').replaceAll(_noteSpaces, ' ');
+  }
+  if (words == null) return '';
   return words.length <= most ? words : '${words.substring(0, most).trimRight()}…';
 }
+
+final _noteLead = RegExp(r'^\s*(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+|>\s*)+');
+final _noteRule = RegExp(r'^[-|: ]+$');
+final _noteSpaces = RegExp(r'\s+');
 
 /// How many characters of notes [notePreviewWords] has read: for a test to count, in debug builds alone.
 @visibleForTesting
 int notePreviewRead = 0;
+
+/// As much of [note] as Notes' row draws, of which [ConversationRow.notePeekLines] lines show: its first forty lines
+/// (front matter is never longer), and on from there to the first at which whatever stands above it is over: a blank
+/// one, a heading, an item of a list. So nothing below the cut has a say in how what is above it is drawn. The whole
+/// note where there is no such line by the sixty-fifth, and where a block that runs on over blank lines is in the way:
+/// a code block still open there, and any formula on lines of its own, HTML, or code block in a quote or a list.
+///
+/// The whole of a note was parsed and laid out here at every key typed on the page beside the list (the sixth
+/// performance audit, list22): a key typed below the cut now leaves the row the words it has drawn.
+String notePreviewHead(String note) {
+  const least = 40, most = 64;
+  // The marks the code block at this line was opened with.
+  String? fence;
+  for (var from = 0, n = 0; n <= most; n++) {
+    final end = note.indexOf('\n', from);
+    final line = note.substring(from, end < 0 ? note.length : end);
+    // Another way to end a line, which the note's drawing knows and this does not.
+    if (line.contains('\r')) return note;
+    if (fence != null) {
+      if (_noteFenceEnd.firstMatch(line)?[1]?.startsWith(fence) ?? false) fence = null;
+    } else if (n >= least && _noteBreak.hasMatch(line)) {
+      return note.substring(0, from - 1);
+    } else if (_noteFence.firstMatch(line) case final open?) {
+      fence = open[1];
+    } else if (_noteRunsOn.hasMatch(line)) {
+      return note;
+    }
+    if (end < 0) return note;
+    from = end + 1;
+  }
+  return note;
+}
+
+final _noteBreak = RegExp(r'^[ \t]*$|^ {0,3}(#{1,6}( |$)|[-+*][ \t]+[^\s|:-])');
+final _noteFence = RegExp(r'^(`{3,}(?=[^`]*$)|~{3,})');
+final _noteFenceEnd = RegExp(r'^ {0,3}(`{3,}|~{3,})[ \t]*$');
+final _noteRunsOn = RegExp(r'^[\s>*+\-\d.)]*(<|```|~~~)|^\s*\$\$\s*$');
 
 /// What a conversation's row says of its newest message, from its [snippet]: a reaction in words, a card without the
 /// line that is the app's, the marks of formatting gone, all on one line.
@@ -2739,7 +2787,7 @@ class ConversationRow extends StatelessWidget {
                                   padding: EdgeInsets.only(top: t.lenOf('0.15rem')),
                                   child: Semantics(
                                     label: notePreviewWords(note.text),
-                                    child: MarkdownView(key: const ValueKey('notes-peek'), markdown: note.text, lines: notePeekLines),
+                                    child: MarkdownView(key: const ValueKey('notes-peek'), markdown: notePreviewHead(note.text), lines: notePeekLines),
                                   ),
                                 ),
                         )

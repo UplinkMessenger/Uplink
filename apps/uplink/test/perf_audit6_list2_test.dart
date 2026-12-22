@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/conversation_feed.dart';
+import 'package:ghost_messaging/chat/message_format.dart';
 import 'package:ghost_messaging/chat/notes_to_self.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
@@ -234,6 +237,94 @@ Set<String> _fieldsOf(String name) {
   final body = source.substring(from, source.indexOf('\n}', from));
   final names = RegExp(r'\w+(?:, \w+)*$');
   return {for (final m in RegExp(r'^  final ([^;=]+);', multiLine: true).allMatches(body)) ...names.firstMatch(m[1]!)![0]!.split(', ')};
+}
+
+/// What the row said of a note before it stopped reading early (list22), to the letter.
+String _wordsBefore(String note, {int most = 200}) {
+  final lead = RegExp(r'^\s*(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+|>\s*)+');
+  final words = [
+    for (final line in note.split('\n'))
+      if (line.replaceFirst(lead, '').trim() case final w when w.isNotEmpty && !w.startsWith('```') && !RegExp(r'^[-|: ]+$').hasMatch(w)) MessageFormat.plain(w),
+  ].join(' ').replaceAll(RegExp(r'\s+'), ' ');
+  return words.length <= most ? words : '${words.substring(0, most).trimRight()}…';
+}
+
+/// Notes of every shape there is, by what they are: each has something in the lines the row shows that what follows
+/// could change, or a block that is open where the note could be cut.
+Map<String, String> _notes() {
+  String many(String line, int n) => [for (var i = 1; i <= n; i++) line.replaceAll('%', '$i')].join('\n');
+  final words = many('Paragraph % says a **little** of _this_ and that.\n', 60);
+  return {
+    'a thousand lines': _longNote(1000),
+    'a code block open at line 40': '# Code\n\n${many('Some words, %.\n', 15)}\n```dart\n${many('final x% = %;\n', 60)}\n```\n\n$words',
+    'a code block closed before the cut': '# Code\n\n```dart\n${many('final x% = %;', 30)}\n```\n\n$words',
+    'a code block never closed': '# Code\n\n~~~\n${many('x = %\n', 80)}',
+    'a code block in tildes, with backticks in it': '~~~~\n```\n~~~\n~~~~\n\n$words',
+    'a code block in a list': '- one\n\n  ```\n  a\n\n  b\n${many('  c%\n', 40)}\n  ```\n\n$words',
+    'a code block in a quote': '> one\n> ```\n> a\n${many('> c%', 50)}\n\n$words',
+    'front matter': '---\ntitle: Trip\ntags:\n  - one\n  - two\n---\n# Trip\n\n$words',
+    'front matter as long as it may be': '---\n${many('key%: value', 38)}\n---\n# Trip\n\n$words',
+    'front matter longer than it may be': '---\n${many('key%: value', 60)}\n---\n# Trip\n\n$words',
+    'front matter with blank lines, and pluses': '+++\n${many('key%: value\n', 18)}\n+++\n# Trip\n\n$words',
+    'a rule, and no front matter': '---\nNot a key, some words.\n\n$words\n---\n\n$words',
+    'lines of one letter': many('a', 300),
+    'lines of one letter, apart': many('a\n', 300),
+    'blank lines, and then words': '${'\n' * 120}Here at last.\n',
+    'blank lines alone after a word': 'One word.${'\n' * 120}',
+    'one paragraph of many lines': many('line % of it, *all', 200),
+    'emphasis opened at the top and closed far down': '*Opened here\n${many('and on it goes, %', 70)}\nand closed.*\n\n$words',
+    'a heading of many lines, underlined at its foot': '${many('Said %', 80)}\n===\n\n$words',
+    'a formula over many lines': '\$\$\n${many('x_{%} = y\n', 40)}\$\$\n\n$words',
+    'a formula closed before the cut': '\$\$\nx^2\n\$\$\n\n$words',
+    'an edge of a formula, and its other far down': 'Costs\n\n\$\$\n\n$words\n\n\$\$\n\nend',
+    'prices and maths': 'It is \$5 and \$6, and \$x^2\$ too.\n\n$words',
+    'HTML over blank lines': '<!-- hidden\n\n$words\n\n-->\n\nShown',
+    'HTML of a kind that runs on': '<details>\n<summary>More</summary>\n\n$words\n</details>',
+    'a list with no blank line': '# Shopping\n${many('- [ ] thing number %', 200)}',
+    'a list in a list, with none': many('- one %\n  - two\n    - three *of', 60),
+    'a numbered list': many('%. thing', 200),
+    'a quote of many lines': '> [!WARNING] Careful\n${many('> line %', 100)}\n\n$words',
+    'a quote with paragraphs': '> [!note]\n${many('> line %\n>', 40)}\n\n$words',
+    'a table': '| a | b |\n| --- | :-: |\n${many('| % | **x** |', 80)}\n\n$words',
+    'a table begun at the cut': '${many('words %', 39)}\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n$words',
+    'terms and what they mean': many('Term %\n: what it means\n', 60),
+    'code set in by four spaces': '    code\n\n    more\n\n$words\n\n    code again\n\n$words',
+    'lines ended as Windows ends them': _longNote(200).replaceAll('\n', '\r\n'),
+    'a line ended as an old Mac did': '~~~\nabc\r~~~\n\n$words',
+    'spaces no pattern takes for blank': many('word\n\u00a0', 80),
+    'marks of every kind': many('==hi== ~~gone~~ ^up^ :tada: [[Page]] #tag [a](https://x.org) <https://x.org> %\n', 60),
+  };
+}
+
+/// A note put together at random, of the lines people and Markdown's own rules make: [most] of them.
+String _anyNote(Random random, int most) {
+  const lines = [
+    'milk', 'Call *Ann* back', 'a **bold', 'move** on', '_all of', 'it_', 'two  ', r'one\', '`code', 'open` it', '~~gone', 'gone~~', '==hi==', '^up^', 'H~2~O',
+    '# Heading', '### Smaller #', '#tag', '#', 'Setext', '===', '---', '- - -', '***', '- item', '* item', '+ item', '-', '- ', '-\titem', '  - nested', '    - deeper',
+    '- [ ] to do', '- [x] done', '1. first', '2. second', '10) tenth', '> quoted', '> > twice', '>', '> [!tip] Tip', '> - in it', '| a | b |', '| --- | --- |', '|---|:-:|', '| 1 | 2 |', 'a | b',
+    '```', '```dart', '````', '~~~', '  ```', '> ```', '- ```', 'final x = 1;', '    code', '\tcode', '<div>', '</div>', '<!-- note', '-->', '<b>bold</b>', '<https://x.org>',
+    r'$$', r'  $$', r'$$x^2$$', r'$x$ and $y$', r'costs $5', 'Term', ': meaning', ':tada: done', '[a](https://x.org)', '[a]: https://x.org', '[^1]: a note', 'said[^1]', '[[Page]]', '![pic](x.png)',
+    'https://x.org/a_b_c', '\u00a0', '   ', '\t', 'مرحبا', '日本語のメモ', '👩‍👧 home', 'key: value', '  - listed',
+  ];
+  final out = <String>[];
+  if (random.nextInt(5) == 0) {
+    final fence = random.nextBool() ? '---' : '+++';
+    out.addAll([fence, for (var i = random.nextInt(random.nextInt(4) == 0 ? 45 : 6); i >= 0; i--) random.nextInt(9) == 0 ? '' : 'key$i: value', fence]);
+  }
+  // How often a line is blank, and how few kinds of line the note is made of, are each note's own.
+  final blank = [0, 2, 4, 8][random.nextInt(4)], kinds = 1 + random.nextInt(lines.length);
+  final from = random.nextInt(lines.length);
+  while (out.length < most) {
+    out.add(blank > 0 && random.nextInt(blank) == 0 ? '' : lines[(from + random.nextInt(kinds)) % lines.length]);
+  }
+  return out.join('\n');
+}
+
+/// The fonts the note is drawn in, so a heavier letter or a leaning one is seen in a picture.
+Future<void> _fonts() async {
+  for (final (name, file) in [('Inter Variable', 'assets/fonts/InterVariable-latin.ttf'), ('JetBrains Mono Variable', 'assets/fonts/JetBrainsMonoVariable-latin.ttf'), ('Arimo', 'assets/fonts/ArimoVariable.ttf')]) {
+    await (FontLoader(name)..addFont(File(file).readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)))).load();
+  }
 }
 
 void main() {
@@ -619,6 +710,8 @@ void main() {
       expect(_peek, findsOneWidget);
       final first = _lines(tester);
       _perf('list22', 'lines of a note of 1,000 lines made and laid out for the 4.2 its row shows', first.length, 'line widgets');
+      expect(first.length, inInclusiveRange(40, 64));
+      final shown = tester.widget<MarkdownView>(_peek).markdown;
 
       // Keys at the note's end, where most of them are.
       const keys = 20;
@@ -639,6 +732,8 @@ void main() {
       _perf('list22', 'notes parsed whole, and kept, for $keys keys typed at the end of that note, its row beside it', parsed, 'parses');
       _perf('list22', 'letters of the note parsed for those $keys keys (the note is ${note.length})', letters, 'characters');
       _perf('list22', 'lines made and laid out again for those $keys keys', made, 'line widgets');
+      expect((parsed, letters, made), (0, 0, 0));
+      expect(tester.widget<MarkdownView>(_peek).markdown, shown);
 
       // And at its top, in what the row shows.
       SyntaxWork.reset();
@@ -652,6 +747,8 @@ void main() {
         lines = now;
       }
       expect(SyntaxWork.whole, 5);
+      expect(tester.widget<MarkdownView>(_peek).markdown, contains('Met xxxxx**Sam**'));
+      expect(made, lessThanOrEqualTo(5 * 64));
       _perf('list22', 'lines made and laid out again for 5 keys typed in the lines the row shows', made, 'line widgets');
       expect(tester.takeException(), isNull);
       doc.flush();
@@ -666,6 +763,128 @@ void main() {
       expect(words, startsWith('Week 1 Met Sam about the plan'));
       expect(words, endsWith('…'));
       _perf('list22', 'letters read of a note of 100,000 for the 200 its row says, at each drawing of the row', notePreviewRead, 'characters');
+      expect(notePreviewRead, lessThan(1000));
+      expect(words, _wordsBefore(long));
+    });
+
+    test('what a screen reader is told is what it was, of any note', () {
+      final random = Random(22);
+      for (final note in [..._notes().values, '', '\n', '   ', '**', '**\nb', 'a \n b', for (var i = 0; i < 400; i++) _anyNote(random, random.nextInt(120))]) {
+        for (final most in [0, 1, 7, 40, 200, 5000]) {
+          expect(notePreviewWords(note, most: most), _wordsBefore(note, most: most), reason: '$most of:\n$note');
+        }
+      }
+    });
+
+    test('the head of a note is its first forty lines and on to where nothing is open, sixty-four at most; the whole note where there is no such place', () {
+      final notes = _notes();
+      int linesOf(String name) => notePreviewHead(notes[name]!).split('\n').length;
+      bool whole(String name) => identical(notePreviewHead(notes[name]!), notes[name]);
+      expect(linesOf('a thousand lines'), inInclusiveRange(40, 42));
+      expect(linesOf('a list with no blank line'), 40);
+      expect(linesOf('front matter as long as it may be'), 40);
+      expect(linesOf('a code block closed before the cut'), inInclusiveRange(40, 42));
+      for (final name in [
+        'a code block open at line 40', 'a code block never closed', 'a code block in a list', 'a code block in a quote', 'a formula over many lines', 'an edge of a formula, and its other far down',
+        'HTML over blank lines', 'one paragraph of many lines', 'emphasis opened at the top and closed far down', 'a heading of many lines, underlined at its foot', 'lines ended as Windows ends them', 'a line ended as an old Mac did',
+      ]) {
+        expect(whole(name), isTrue, reason: name);
+      }
+
+      // A note no longer than that is given as it is, and so is one a line longer with nothing after it to cut.
+      for (final short in ['', 'One line', '# Two\n', [for (var i = 0; i < 40; i++) 'line $i\n'].join().trimRight()]) {
+        expect(identical(notePreviewHead(short), short), isTrue);
+      }
+
+      final random = Random(2);
+      var cut = 0;
+      for (final note in [...notes.values, for (var i = 0; i < 2000; i++) _anyNote(random, 30 + random.nextInt(120))]) {
+        final head = notePreviewHead(note);
+        if (identical(head, note)) continue;
+        cut++;
+        expect(note.startsWith('$head\n'), isTrue);
+        expect('\n'.allMatches(head).length + 1, inInclusiveRange(40, 64));
+        // Whatever is typed below the line the cut stands before, the head is the same words.
+        final next = note.indexOf('\n', head.length + 1);
+        final kept = next < 0 ? note : note.substring(0, next);
+        for (final below in ['', '\n', '\nx', '\n```\nx', '\n\$\$\n', '\n-->\n---\n', '\n${_anyNote(random, 20)}']) {
+          expect(notePreviewHead('$kept$below'), head, reason: 'followed by $below');
+        }
+      }
+      expect(cut, greaterThan(500));
+    });
+
+    testWidgets('the row draws the head of a note as it drew the whole of it', (tester) async {
+      await tester.runAsync(_fonts);
+      // A note, and what of it is drawn under it.
+      final shown = ValueNotifier(('', ''));
+      addTearDown(shown.dispose);
+      final whole = GlobalKey(), head = GlobalKey();
+      Widget drawn(GlobalKey key, String markdown) => RepaintBoundary(
+            key: key,
+            child: MarkdownView(markdown: markdown, lines: ConversationRow.notePeekLines),
+          );
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 260,
+            child: ValueListenableBuilder(
+              valueListenable: shown,
+              builder: (context, shown, _) => Column(mainAxisSize: MainAxisSize.min, children: [drawn(whole, shown.$1), drawn(head, shown.$2)]),
+            ),
+          ),
+        ),
+        classicListState(),
+        platform: 'desktop',
+      );
+
+      Future<(Size, Uint8List)> picture(GlobalKey of) async {
+        final box = of.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await box.toImage(pixelRatio: 2);
+        final bytes = (await image.toByteData())!.buffer.asUint8List();
+        image.dispose();
+        return (box.size, bytes);
+      }
+
+      Future<bool> alike(String words, String cut) async {
+        shown.value = (words, cut);
+        await tester.pump();
+        final (a, b) = (await tester.runAsync(() async => (await picture(whole), await picture(head))))!;
+        expect(a.$1.height, greaterThan(50));
+        return a.$1 == b.$1 && _equal(a.$2, b.$2);
+      }
+
+      // What the pictures would show of a note cut anywhere: these are drawn otherwise by what stands far below.
+      for (final name in ['emphasis opened at the top and closed far down', 'an edge of a formula, and its other far down']) {
+        final words = _notes()[name]!;
+        expect(await alike(words, words.split('\n').take(40).join('\n')), isFalse, reason: name);
+      }
+
+      final random = Random(4);
+      final notes = [..._notes().entries, for (var i = 0; i < 260; i++) MapEntry('note $i', _anyNote(random, 60 + random.nextInt(60)))];
+      var cut = 0;
+      final different = <String>[];
+      for (final MapEntry(key: name, value: words) in notes) {
+        final cutTo = notePreviewHead(words);
+        if (identical(cutTo, words)) continue;
+        cut++;
+        if (!await alike(words, cutTo)) different.add('$name:\n$words');
+      }
+      expect(tester.takeException(), isNull);
+      expect(different, isEmpty);
+      expect(cut, greaterThan(100));
+      await _shut(tester);
     });
   });
+}
+
+bool _equal(Uint8List a, Uint8List b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
