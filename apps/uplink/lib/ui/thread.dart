@@ -2036,9 +2036,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         // Dial-Up writes the conversation as a chat room's transcript (lib/ui/message_line.dart); every other look draws
         // its bubbles, untouched.
         Positioned.fill(
-          child: _messages == null
-              ? SkeletonChat(label: 'Loading messages…', group: _group || _flatChat, row: _bone, most: _firstFrame ? 1 : 16)
-              : (isDialup(context) ? _lines(t, background, title) : _list(t, background)),
+          // Bones that were seen fade from over the messages. A chat that is there at once has none to fade.
+          child: Arrived(
+            waiting: _messages == null && !_firstFrame,
+            child: _messages == null
+                ? SkeletonChat(label: 'Loading messages…', group: _group || _flatChat, row: _bone, most: _firstFrame ? 1 : 16)
+                : (isDialup(context) ? _lines(t, background, title) : _list(t, background)),
+          ),
         ),
         Positioned.fill(child: EffectLayer(key: _effects, style: pageText(t, 26, color: t.color('app-ink')))),
         // At the top: the group's call while others are in it (who, and Join), and messages back from a snooze, pinned

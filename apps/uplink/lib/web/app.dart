@@ -43,6 +43,7 @@ import 'store.dart';
 import '../l10n/words.dart';
 import '../analytics/analytics.dart';
 import '../ui/settings_panes.dart' show appVersion;
+import '../ui/motion/motion.dart' show ThemeWash;
 
 /// Uplink in a web page (Matt: "the full web client"; docs/OPEN_NETWORK.md, part 6): one more device of an
 /// account, running as a computer with no phone linked does ([Sms.standalone], lib/standalone), on the same calls
@@ -359,7 +360,7 @@ class WebApp extends StatelessWidget {
                 attrs: ghostAttrs(state, wide ? 'desktop' : 'mobile'),
                 typography: ghostTypography(state.emoji),
                 // The text size chosen in Settings, over every page, sheet and toast (GMFB-41, lib/ui/text_scale.dart).
-                child: AppTextScale(child: InkOverrides(child: GlacierToastProvider(child: child!))),
+                child: AppTextScale(child: InkOverrides(child: ThemeWash(child: GlacierToastProvider(child: child!)))),
               ));
             },
             routes: {Navigator.defaultRouteName: (_) => const WebHome()},

@@ -109,6 +109,7 @@ import 'voice/space_history.dart';
 import 'stardust/stardust_v2.dart';
 import 'stardust/pay_to_dm.dart';
 import 'vpn/vpn.dart' show Vpn;
+import 'ui/motion/motion.dart' show ThemeWash;
 
 /// What goes wrong on the screens' side goes in the app's own log (Settings › Developer): what it was and where,
 /// never what a message said.
@@ -481,7 +482,7 @@ class GhostMessagingApp extends StatelessWidget {
               // call's picture alone (lib/ui/call_pip.dart, GMFB-64).
               // Under the status bar, the Performance plugin's row while it is on (lib/ui/performance_row.dart).
               // The text size chosen in Settings, over every page, sheet and toast (GMFB-41, lib/ui/text_scale.dart).
-              child: AppTextScale(child: InkOverrides(child: _SystemBars(child: RequiredVersionGate(child: AppLockGate(child: GlacierToastProvider(child: PerformanceUnder(navigator: _navigator, statusBar: true, child: CallMovedNote(child: RemoteCallNote(navigator: _navigator, child: CallPipFrame(child: WhisperLayer(child: ComposerEffects(child: child!)))))))))))),
+              child: AppTextScale(child: InkOverrides(child: ThemeWash(child: _SystemBars(child: RequiredVersionGate(child: AppLockGate(child: GlacierToastProvider(child: PerformanceUnder(navigator: _navigator, statusBar: true, child: CallMovedNote(child: RemoteCallNote(navigator: _navigator, child: CallPipFrame(child: WhisperLayer(child: ComposerEffects(child: child!))))))))))))),
             ),
           )),
           home: home ?? _Home(startServices: startServices),

@@ -92,6 +92,7 @@ import 'ui/link_offer.dart';
 import '../l10n/words.dart';
 import '../net/tunnel/tunnel.dart' show Tunnel, TunnelHttpOverrides;
 import '../voice/space_history.dart';
+import '../ui/motion/motion.dart' show ThemeWash;
 
 /// How long a window's size stands still before the theme is worked out for it. Null in a test that sizes a window
 /// and looks at once.
@@ -776,7 +777,8 @@ class _DesktopAppState extends State<DesktopApp> {
               // Over all of that, while this copy is older than the least version let on, the cover that asks for the
               // update (lib/ui/required_version_gate.dart).
               child: AppTextScale(child: InkOverrides(
-                child: RequiredVersionGate(desk: updates, dragStrip: true, child: AppLockGate(
+                // Another theme spreads from where it was chosen (lib/ui/motion/wash.dart).
+                child: ThemeWash(child: RequiredVersionGate(desk: updates, dragStrip: true, child: AppLockGate(
                   dragStrip: true,
                   child: GlacierToastProvider(
                     // Under the title bar (the app's own strip on a Mac, the system's elsewhere), the Performance
@@ -792,7 +794,7 @@ class _DesktopAppState extends State<DesktopApp> {
                     ),
                   ),
                 ),
-              ))),
+              )))),
             )),
             home: const DeskHome(),
           ),

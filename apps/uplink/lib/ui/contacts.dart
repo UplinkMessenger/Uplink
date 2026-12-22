@@ -30,6 +30,7 @@ import 'referral_page.dart' show InviteCodeCard;
 import 'people_lookup.dart';
 import 'shell.dart';
 import 'username_friends.dart';
+import 'motion/motion.dart';
 
 part 'contact_views.dart';
 
@@ -193,7 +194,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
           listenable: _search,
           builder: (context, _) {
             final rail = wide && _search.showFilters;
-            final results = _ContactResults(
+            // Another way of seeing them comes from the side its button is on.
+            final results = Passage(place: view, at: view.index, child: _ContactResults(
               search: _search,
               view: view,
               people: _search.people,
@@ -201,7 +203,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
               onPress: _pressed,
               onMenu: _menu,
               onReach: _reach,
-            );
+            ));
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Padding(
                 padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1), t.space(4), t.space(2)),
