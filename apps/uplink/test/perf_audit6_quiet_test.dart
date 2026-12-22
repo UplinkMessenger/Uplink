@@ -95,6 +95,10 @@ void main() {
         final waited = until(async, () => here('Studio'));
         _perf('quiet1', 'until the phone\'s spaces are there, the first asking having failed and the window hidden, at most', waited, 's');
         expect(waited, lessThanOrEqualTo(8));
+        // And let be from then on.
+        final asked = phone.lists;
+        async.elapse(const Duration(minutes: 10));
+        expect(phone.lists - asked, 5);
       });
     });
 
@@ -117,6 +121,7 @@ void main() {
         _perf('quiet1', 'the phone asked for its spaces in an hour, the window hidden', hidden, 'asks');
         _perf('quiet1', 'the phone asked for its spaces in an hour, the window hidden and a call on', calling, 'asks');
         expect((seen, behind, calling), (450, 450, 450), reason: 'in sight, behind another window but still on the screen, and in a call');
+        expect(hidden, 30, reason: 'every two minutes');
       });
     });
 
@@ -136,7 +141,7 @@ void main() {
         show();
         final waited = until(async, () => here('Made there'));
         _perf('quiet1', 'until a space made on the phone while the window was hidden for five minutes is in it once shown, at most', waited, 's');
-        expect(waited, lessThanOrEqualTo(8));
+        expect(waited, 0);
         expect(phone.lists - asked, 1);
       });
     });
@@ -153,6 +158,10 @@ void main() {
         final waited = until(async, () => here('Made meanwhile'));
         _perf('quiet1', 'until a phone back in reach is heard, the window hidden, at most', waited, 's');
         expect(waited, lessThanOrEqualTo(8));
+        // And let be again.
+        final asked = phone.lists;
+        async.elapse(const Duration(minutes: 10));
+        expect(phone.lists - asked, 5);
       });
     });
 

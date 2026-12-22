@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../app_seen.dart';
 import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart' show Friends;
@@ -332,7 +333,7 @@ class Voice extends ChangeNotifier {
     // The relay its phone last said it uses, on a computer paired with one.
     if (Sms.paired) _phoneHub = hubFromPhone(app.choice(phoneHubName, ''));
     Net.instance.addListener(_follow);
-    // A computer paired with a phone asks it for its spaces now and every 8 seconds.
+    // A computer paired with a phone asks it for its spaces now and, while its window can be seen, every 8 seconds.
     if (Sms.paired) askPhone();
     Groups.instance.addListener(_look);
     Net.instance.listen(_received);
@@ -385,7 +386,8 @@ class Voice extends ChangeNotifier {
         return Circles.instance.answerDesk(what);
       default:
         final me = Me.instance;
-        // In a word where the computer has all of this already ([stampedFor]): it asks every eight seconds.
+        // In a word where the computer has all of this already ([stampedFor]): it asks every eight seconds while its
+        // window can be seen.
         return stampedFor(what['have'], {
           // A circle's spaces go with their circle ('circles'), not one by one.
           'channels': [
@@ -422,25 +424,50 @@ class Voice extends ChangeNotifier {
   @visibleForTesting
   DateTime Function() deskClock = DateTime.now;
 
-  /// On a computer: asks the phone for its channels now, and every eight seconds from here on.
+  /// Whether the last asking failed; and whether the last turn went by without one ([_turn]).
+  bool _askFailed = false, _turnMissed = false;
+
+  /// On a computer: asks the phone for its channels now, and from here on every eight seconds where that is due ([_turn]).
   @visibleForTesting
   void askPhone() {
     unawaited(Circles.instance.readInitialList(syncNow));
-    _sync?.cancel();
-    _sync = Timer.periodic(const Duration(seconds: 8), (_) => syncNow());
+    stopAsking();
+    _sync = Timer.periodic(const Duration(seconds: 8), (_) => _turn());
+    AppSeen.follow();
+    AppSeen.now.addListener(_windowSeen);
   }
 
-  /// For a test: ends what [askPhone] began.
+  /// Ends what [askPhone] began.
   @visibleForTesting
-  void stopAsking() => _sync?.cancel();
+  void stopAsking() {
+    _sync?.cancel();
+    AppSeen.now.removeListener(_windowSeen);
+  }
 
-  /// On a computer: asks the phone for its channels now, and every few seconds while the app is open.
+  /// Asks the phone where that is due. With the window hidden, one that answered is let be for [deskFullEvery]: each
+  /// asking wakes its radio, nearly always to say that nothing changed, and they came every eight seconds all day. Not in
+  /// a call, which is left here once its space is removed on the phone.
+  void _turn() {
+    final taken = _phoneTaken;
+    // abs: a clock set back since is not waited for.
+    final due = AppSeen.now.value || session != null || _askFailed || taken == null || deskClock().difference(taken).abs() >= deskFullEvery;
+    _turnMissed = !due;
+    if (due) unawaited(syncNow());
+  }
+
+  /// The window is seen again: asked at once where a turn was missed, as if none had been.
+  void _windowSeen() {
+    if (_turnMissed) _turn();
+  }
+
+  /// On a computer: asks the phone for its channels now.
   Future<void> syncNow() async {
     if (!Sms.paired) return;
     try {
       final now = deskClock();
       final said = _phoneSaid;
       var got = await Sms.instance.voiceSync({'op': 'list', if (said != null && now.difference(said.at) < deskWholeEvery) 'have': said.stamp});
+      _askFailed = false;
       if (got['same'] == 1) {
         // Nothing has changed on the phone since the list this computer has (unless another came meanwhile).
         if (said == null || said.stamp != _phoneSaid?.stamp || now.difference(_phoneTaken!) < deskFullEvery) return;
@@ -487,7 +514,8 @@ class Voice extends ChangeNotifier {
       Circles.instance.fromPhone(got);
       if (changed) _look();
     } catch (_) {
-      // The phone is away or older: the computer keeps what it last heard.
+      // The phone is away or older: the computer keeps what it last heard, and asks again at the next turn.
+      _askFailed = true;
     }
   }
 
