@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey, KeyDownEvent, Ke
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../motion/motion.dart';
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../kit/graphite.dart';
@@ -563,19 +564,62 @@ class _MenuOrigin {
 }
 
 Future<T?> _pushMenu<T>(BuildContext context, _MenuOrigin origin, WidgetBuilder builder, {bool beside = false}) {
-  final still = context.tokens.graphite || UiMotion.of(context) == UiMotion.off;
+  final still = Pace.still(context);
   return Navigator.of(context, rootNavigator: true).push<T>(PageRouteBuilder<T>(
     opaque: false,
     barrierDismissible: true,
     barrierColor: const Color(0x00000000),
-    transitionDuration: still ? Duration.zero : const Duration(milliseconds: 120),
-    reverseTransitionDuration: still ? Duration.zero : const Duration(milliseconds: 90),
+    transitionDuration: still ? Duration.zero : const Duration(milliseconds: Pace.small),
+    reverseTransitionDuration: still ? Duration.zero : const Duration(milliseconds: Pace.touch),
     pageBuilder: (context, _, _) => CustomSingleChildLayout(
       delegate: _MenuAt(origin, context.tokens.space(2), _menuInsets(context), beside: beside),
-      child: builder(context),
+      child: _OutOfOrigin(child: builder(context)),
     ),
-    transitionsBuilder: (context, a, _, child) => FadeTransition(opacity: a, child: child),
+    transitionsBuilder: (context, a, _, child) => _MenuOpening(at: origin.point, by: a, child: child),
   ));
+}
+
+/// A menu opens from what was pressed: it comes out of the corner nearest to it, and goes back in the same way.
+class _MenuOpening extends InheritedWidget {
+  const _MenuOpening({required this.at, required this.by, required super.child});
+  final Offset? at;
+  final Animation<double> by;
+
+  @override
+  bool updateShouldNotify(_MenuOpening old) => at != old.at || by != old.by;
+}
+
+class _OutOfOrigin extends StatelessWidget {
+  const _OutOfOrigin({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final opening = context.dependOnInheritedWidgetOfExactType<_MenuOpening>();
+    if (opening == null) return child;
+    return AnimatedBuilder(
+      animation: opening.by,
+      child: child,
+      builder: (context, child) {
+        final a = opening.by, box = context.findRenderObject();
+        final p = a.status == AnimationStatus.reverse ? 1 - Pace.leave.transform(1 - a.value) : Pace.arrive.transform(a.value);
+        // The first frame is not laid out yet, and is not seen either.
+        var from = Alignment.topCenter;
+        if (opening.at case final at? when a.value < 1 && box is RenderBox && box.hasSize) {
+          final where = box.localToGlobal(Offset.zero) & box.size;
+          from = Alignment(((at.dx - where.left) / where.width * 2 - 1).clamp(-1, 1), at.dy <= where.center.dy ? -1 : 1);
+        }
+        return Opacity(
+          opacity: (p * 1.4).clamp(0, 1),
+          child: Transform(
+            alignment: from,
+            transform: Matrix4.translationValues(0, from.y * 6 * (1 - p), 0)..scaleByDouble(.96 + .04 * p, .9 + .1 * p, 1, 1),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// A button menu opens below its trigger and flips above when necessary.
