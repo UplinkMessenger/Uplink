@@ -373,6 +373,8 @@ class _ProfileCard extends StatefulWidget {
 class _ProfileCardState extends State<_ProfileCard> {
   InboxProfile? _network;
   String? _picture;
+  String? _avatarPath;
+  bool? _avatarExists;
 
   /// This account's did:key, on its own card (asked of the routes as the card opens; GMFB-33).
   String? _myDid;
@@ -386,11 +388,29 @@ class _ProfileCardState extends State<_ProfileCard> {
   late final _dmFocus = FocusNode(onKeyEvent: (node, e) => _shortcodes.key(e) ?? KeyEventResult.ignored);
   bool _sending = false;
 
+  static bool _sameSubject(ProfileSubject a, ProfileSubject b) =>
+      identical(a.network, b.network) && a.id == b.id && a.username == b.username && a.room == b.room;
+
   @override
   void initState() {
     super.initState();
     _shortcodes = EmojiShortcodeSuggester(_dm, app: () => mounted ? AppState.maybeOf(context) : null);
     unawaited(_look());
+  }
+
+  @override
+  void didUpdateWidget(_ProfileCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_sameSubject(oldWidget.who, widget.who)) {
+      _network = null;
+      _picture = null;
+      _avatarPath = null;
+      _avatarExists = null;
+      _looking = true;
+      unawaited(_look());
+    } else {
+      unawaited(_probeAvatar(_network?.avatar));
+    }
   }
 
   @override
@@ -401,13 +421,32 @@ class _ProfileCardState extends State<_ProfileCard> {
     super.dispose();
   }
 
+  Future<void> _probeAvatar(String? path) async {
+    final target = path != null && path.isNotEmpty ? path : null;
+    if (target == _avatarPath) return;
+    _avatarPath = target;
+    _avatarExists = null;
+    if (target == null) return;
+    var exists = false;
+    try {
+      exists = await File(target).exists();
+    } catch (_) {
+      exists = false;
+    }
+    if (!mounted || _avatarPath != target) return;
+    if (_avatarExists != exists) setState(() => _avatarExists = exists);
+  }
+
   /// Fetches what the card shows beyond what was handed in: a network's profile (ten seconds at most), or the
   /// picture of someone on Uplink.
   Future<void> _look() async {
     final who = widget.who, g = widget.ghost;
     try {
       if (who.network != null) {
-        _network = await who.network!.profileOf(user: who.id, username: who.username).timeout(const Duration(seconds: 10));
+        final found = await who.network!.profileOf(user: who.id, username: who.username).timeout(const Duration(seconds: 10));
+        if (!mounted || !_sameSubject(widget.who, who)) return;
+        _network = found;
+        unawaited(_probeAvatar(found?.avatar));
       } else if (g != null) {
         if (g.me) {
           _picture = Me.instance.pictureOwn;
@@ -421,7 +460,7 @@ class _ProfileCardState extends State<_ProfileCard> {
         }
       }
     } catch (_) {}
-    if (mounted) setState(() => _looking = false);
+    if (mounted && _sameSubject(widget.who, who)) setState(() => _looking = false);
   }
 
   Future<void> _send() async {
@@ -457,7 +496,8 @@ class _ProfileCardState extends State<_ProfileCard> {
   Widget _toLarge(String? file, String name, String username, Widget face) {
     final own = _picture ?? '';
     final kept = own.isEmpty ? null : pictureBytes(own);
-    if (!_mayEnlarge || (kept == null && (file == null || file.isEmpty || !File(file).existsSync()))) return face;
+    final hasFile = file != null && file.isNotEmpty && (_avatarPath != file || _avatarExists != false);
+    if (!_mayEnlarge || (kept == null && !hasFile)) return face;
     void open() {
       // Let the overlay open on this tap and decode from the file directly.
       final ending = kept != null ? pictureEnding(kept) : pictureFileEnding(file);

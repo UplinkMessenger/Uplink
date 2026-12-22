@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:llamadart/llamadart.dart';
 
@@ -99,12 +100,30 @@ class Qwen extends ChangeNotifier {
   /// How long it stays loaded without a question.
   static const idle = Duration(minutes: 3);
 
+  /// Cooldown after a failed llama.cpp load so broken or too-large models
+  /// are not retried on every prompt.
+  static const loadRetryCooldown = Duration(minutes: 2);
+
   /// The app's folder, set as a computer's app starts (lib/desktop/main.dart; a phone's is its files folder); the
   /// model is kept in its `models/`. Null in a browser.
   static String? folder;
 
   /// Stands in for the model in tests: answers [system] and [user] (a JSON object where [json]).
   static Future<String?> Function(String system, String user, {bool json})? debugAsk;
+
+  /// Stands in for [LlamaEngine.load] in tests so resident-engine and cooldown behavior can be verified without weights.
+  @visibleForTesting
+  static Future<LlamaEngine> Function(QwenModel model, ModelParams params)? debugLoadEngine;
+
+  static VoidCallback? _cancelOllama;
+  static VoidCallback? _resetOllama;
+
+  static void registerOllamaHooks({required VoidCallback cancel, required VoidCallback reset}) {
+    _cancelOllama = cancel;
+    _resetOllama = reset;
+  }
+
+  static bool isActiveWanted() => instance._activeWanted?.call() ?? true;
 
   // Consumers of AI answers only need notification when the producer changes,
   // not on every progress tick or when an unused file is deleted.
@@ -124,6 +143,7 @@ class Qwen extends ChangeNotifier {
   String? get summaryFailure => _summaryFailure;
 
   void retrySummaries() {
+    _clearLoadFailure();
     if (_summaryFailure == null) return;
     _summaryFailure = null;
     notifyListeners();
@@ -149,6 +169,7 @@ class Qwen extends ChangeNotifier {
     final changed = ollama != _usingOllama;
     _usingOllama = ollama;
     _summaryFailure = null;
+    _clearLoadFailure();
     _selection.value = general;
     _summarySelection.select(summaries, changed);
   }
@@ -197,8 +218,40 @@ class Qwen extends ChangeNotifier {
   QwenModel? _loadedModel;
   bool _loadedPaced = false;
   Future<LlamaEngine>? _loading;
+  Future<void> _unloading = Future.value();
   Timer? _letGo;
   Future<void> _turn = Future.value();
+  bool Function()? _activeWanted;
+  bool _activeIsSummary = false;
+  VoidCallback? _cancelActive;
+  QwenModel? _failedLoadModel;
+  DateTime? _loadRetryAfter;
+
+  @visibleForTesting
+  QwenModel? get debugLoadedModel => _loadedModel;
+
+  /// Cancels the active generation if its caller no longer wants the result.
+  void cancelUnwanted() {
+    if (_activeWanted?.call() == false) _cancelActive?.call();
+  }
+
+  /// Cancels any in-flight generation immediately.
+  void cancelGeneration() => _cancelActive?.call();
+
+  bool _loadCoolingDown(QwenModel model) {
+    final until = _loadRetryAfter;
+    if (until == null || _failedLoadModel != model) return false;
+    if (!clock.now().isBefore(until)) {
+      _clearLoadFailure();
+      return false;
+    }
+    return true;
+  }
+
+  void _clearLoadFailure() {
+    _failedLoadModel = null;
+    _loadRetryAfter = null;
+  }
 
   // Local AI chat owns a separate Ollama client. Apple's background features
   // never select a downloaded weight, including on Macs with old choices.
@@ -345,8 +398,17 @@ class Qwen extends ChangeNotifier {
   /// An in-flight generation may still own the engine. Queue its disposal
   /// before the next generation can load the replacement.
   Future<void> _switchTo(QwenModel? next, {required QwenModel? summaries, bool ollama = false}) {
+    final activeChanges = next != active;
+    final summaryChanges = summaries != summaryOverride || ollama != usingOllama;
+    if ((_activeIsSummary && summaryChanges) || (!_activeIsSummary && activeChanges)) {
+      _cancelActive?.call();
+    }
     final change = _turn.then((_) async {
-      await _unload();
+      final keepLoaded =
+          _loadedModel != null &&
+          _loadedModel == next &&
+          _loadedPaced == (!ollama && next != null && next == summaries && SummaryPacer.instance.paced());
+      if (!keepLoaded) await _unload();
       _selected(next, summaries, ollama: ollama);
     });
     _turn = change.catchError((Object _) {});
@@ -448,49 +510,104 @@ class Qwen extends ChangeNotifier {
       waiting?.end();
       await look();
       final model = summary ? summaryModel : active;
-      if (model == null || (summary && _summaryFailure != null) || wanted?.call() == false) return null;
-      _letGo?.cancel();
+      final useOllama = summary && usingOllama;
+      if (model == null ||
+          (summary && _summaryFailure != null) ||
+          (!useOllama && _loadCoolingDown(model)) ||
+          wanted?.call() == false) {
+        return null;
+      }
+      final paced = useOllama
+          ? SummaryPacer.instance.paced()
+          : !usingOllama && model == summaryModel && SummaryPacer.instance.paced();
       ProfileSpan? generating;
       String? answer;
+      var cancelled = false;
+      Timer? watchWanted;
+      void cancelNow() {
+        if (cancelled) return;
+        cancelled = true;
+        if (useOllama) {
+          _cancelOllama?.call();
+        } else {
+          _engine?.cancelGeneration();
+        }
+      }
+      _activeWanted = wanted;
+      _activeIsSummary = summary;
+      _cancelActive = cancelNow;
+      if (wanted != null) {
+        watchWanted = Timer.periodic(const Duration(milliseconds: 250), (_) {
+          if (wanted() == false) cancelNow();
+        });
+      }
       try {
-        // Keep one configuration when replies and summaries share an engine.
-        // Alternating configurations would repeatedly reload gigabytes.
-        final paced = model == summaryModel && SummaryPacer.instance.paced();
-        if (_loadedModel != null && (_loadedModel != model || _loadedPaced != paced)) await _unload();
-        if (wanted?.call() == false) return null;
-        if (summary && usingOllama) {
+        if (useOllama) {
+          // Ollama runs out of process; never evict a resident llama.cpp engine.
           generating = ProfileSession.begin(ProfileTask.generate, model: model);
           answer = await files.ollamaSummary(system, user, threads: paced ? _workerCount : null);
+          if (cancelled || wanted?.call() == false) return null;
           return answer;
         }
+        _letGo?.cancel();
+        _letGo = null;
+        // Keep one configuration when replies and summaries share an engine.
+        // Alternating configurations would repeatedly reload gigabytes.
+        if (_loadedModel != null && (_loadedModel != model || _loadedPaced != paced)) await _unload();
+        if (cancelled || wanted?.call() == false) return null;
         final engine = await (_loading ??= _load(model, paced));
-        if (wanted?.call() == false) return null;
+        if (cancelled || wanted?.call() == false) return null;
         generating = ProfileSession.begin(ProfileTask.generate, model: model);
-        answer = await engine
-            .create(
-              [
-                LlamaChatMessage.fromText(role: LlamaChatRole.system, text: system),
-                LlamaChatMessage.fromText(role: LlamaChatRole.user, text: user),
-              ],
-              // Qwen3.5 must spend the short output budget on the answer.
-              enableThinking: false,
-              params: recap
-                  ? GenerationParams(maxTokens: brief ? 80 : 160, temp: 0, penalty: 1.05)
-                  : GenerationParams(maxTokens: json ? 90 : 70, temp: json ? 0.5 : 0.2),
-              responseFormat: json ? _repliesFormat : null,
-            )
-            .text();
+        final out = StringBuffer();
+        await for (final chunk in engine.create(
+          [
+            LlamaChatMessage.fromText(role: LlamaChatRole.system, text: system),
+            LlamaChatMessage.fromText(role: LlamaChatRole.user, text: user),
+          ],
+          // Qwen3.5 must spend the short output budget on the answer.
+          enableThinking: false,
+          params: recap
+              ? GenerationParams(maxTokens: brief ? 80 : 160, temp: 0, penalty: 1.05)
+              : GenerationParams(maxTokens: json ? 90 : 70, temp: json ? 0.5 : 0.2),
+          responseFormat: json ? _repliesFormat : null,
+        )) {
+          if (cancelled || wanted?.call() == false) {
+            cancelNow();
+            return null;
+          }
+          final delta = chunk.text;
+          if (delta.isNotEmpty) out.write(delta);
+        }
+        if (cancelled || wanted?.call() == false) return null;
+        answer = out.toString();
         return answer;
       } catch (error) {
-        // A failed load should not be repeated for every message in the week.
-        if (summary && (usingOllama || _engine == null)) {
-          _summaryFailure = failureMessage(error, ollama: usingOllama);
+        if (cancelled || wanted?.call() == false) return null;
+        // A failed load should not be repeated for every message or prompt.
+        if (summary && (useOllama || _engine == null)) {
+          _summaryFailure = failureMessage(error, ollama: useOllama);
+          if (!useOllama && _engine == null) {
+            _failedLoadModel = model;
+            _loadRetryAfter = clock.now().add(loadRetryCooldown);
+          }
           notifyListeners();
+        } else if (!useOllama && _engine == null) {
+          _failedLoadModel = model;
+          _loadRetryAfter = clock.now().add(loadRetryCooldown);
         }
         return null;
       } finally {
+        watchWanted?.cancel();
+        if (identical(_cancelActive, cancelNow)) {
+          _cancelActive = null;
+          _activeWanted = null;
+          _activeIsSummary = false;
+        }
         generating?.end(empty: answer == null || answer.isEmpty);
-        _letGo = Timer(idle, () => unawaited(_unload()));
+        if (!useOllama && _engine != null) {
+          _letGo?.cancel();
+          _letGo = Timer(idle, () => unawaited(_unload()));
+        }
       }
     });
     _turn = asked.then((_) {}, onError: (_) {});
@@ -508,10 +625,16 @@ class Qwen extends ChangeNotifier {
   Future<LlamaEngine> _load(QwenModel model, bool paced) async {
     final loading = ProfileSession.begin(ProfileTask.load, model: model);
     try {
-      final engine = await LlamaEngine.load(LlamaModel(ModelSource.parse(_path(model))), params: modelParams(paced: paced));
+      await _unloading;
+      final params = modelParams(paced: paced);
+      final loader = debugLoadEngine;
+      final engine = loader != null
+          ? await loader(model, params)
+          : await LlamaEngine.load(LlamaModel(ModelSource.parse(_path(model))), params: params);
       _engine = engine;
       _loadedModel = model;
       _loadedPaced = paced;
+      _clearLoadFailure();
       return engine;
     } catch (_) {
       _loading = null;
@@ -521,18 +644,44 @@ class Qwen extends ChangeNotifier {
     }
   }
 
-  Future<void> _unload() async {
+  Future<void> _unload() {
     _letGo?.cancel();
+    _letGo = null;
     final engine = _engine;
     _engine = null;
     _loadedModel = null;
+    _loadedPaced = false;
     _loading = null;
-    if (engine != null) await engine.dispose();
+    if (engine == null) return _unloading;
+    final next = _unloading.then((_) => engine.dispose()).catchError((Object _) {});
+    _unloading = next;
+    return next;
   }
 
   /// Puts it back as it was before anything was asked, for tests.
   @visibleForTesting
-  void debugReset({QwenState state = QwenState.unsupported, int got = 0, QwenModel model = QwenModel.qwen25, Object? summaryError}) {
+  void debugReset({
+    QwenState state = QwenState.unsupported,
+    int got = 0,
+    QwenModel model = QwenModel.qwen25,
+    Object? summaryError,
+    bool ollama = false,
+  }) {
+    _letGo?.cancel();
+    _letGo = null;
+    _cancelActive?.call();
+    _cancelActive = null;
+    _activeWanted = null;
+    _activeIsSummary = false;
+    final engine = _engine;
+    _engine = null;
+    _loadedModel = null;
+    _loadedPaced = false;
+    _loading = null;
+    if (engine != null) unawaited(engine.dispose());
+    _unloading = Future.value();
+    _clearLoadFailure();
+    _resetOllama?.call();
     _turn = Future.value();
     _supported = state != QwenState.unsupported;
     _scan = _supported ? Future.value() : null;
@@ -548,7 +697,7 @@ class Qwen extends ChangeNotifier {
     _stop = false;
     // A ready fixture explicitly chooses its producer for both kinds of requests.
     final chosen = state == QwenState.ready ? model : null;
-    _selected(chosen, chosen);
-    if (summaryError != null) _summaryFailure = failureMessage(summaryError, ollama: false);
+    _selected(chosen, ollama ? QwenModel.qwen35TwentySeven : chosen, ollama: ollama);
+    if (summaryError != null) _summaryFailure = failureMessage(summaryError, ollama: ollama);
   }
 }

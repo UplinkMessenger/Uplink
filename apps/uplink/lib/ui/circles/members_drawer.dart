@@ -299,14 +299,22 @@ class _RosterState extends State<_Roster> {
     final groups = circleMemberGroups(widget.people);
     // A member may inherit a name colour from another role. Headings use the role's own colour.
     final hues = {for (final role in c.manifest.roles) if (role.hue != circleRoleNoHue) 'role-${role.id}': role.hue};
-    final children = <Widget>[];
+    final items = <WidgetBuilder>[];
+    final indexByKey = <Key, int>{};
+    void add(WidgetBuilder build, {Key? key}) {
+      if (key != null) indexByKey[key] = items.length;
+      items.add(build);
+    }
     if (widget.loading) {
-      children.add(const _LoadingMembers());
+      add((_) => const _LoadingMembers());
     } else if (term.isEmpty) {
       for (final ask in Circles.instance.adminAsksIn(c)) {
-        children.add(_AdminAsk(key: ValueKey('circle-admin-ask-${ask.now}'), ask: ask));
+        final key = ValueKey('circle-admin-ask-${ask.now}');
+        add((_) => _AdminAsk(key: key, ask: ask), key: key);
       }
-      children.addAll(circleRelayOffers(c));
+      for (final offer in circleRelayOffers(c)) {
+        add((_) => offer, key: offer.key);
+      }
     }
     VoidCallback? openFirst;
     final order = <Object>[];
@@ -317,14 +325,15 @@ class _RosterState extends State<_Roster> {
           : g.people.where((p) => _matches(p, term)).toList();
       if (people.isEmpty) continue;
       if (!first) {
-        children.add(Container(margin: const EdgeInsets.only(top: 6, bottom: 4), height: t.len('glacier-hairline'), color: t.color('app-rule')));
+        add((_) => Container(margin: const EdgeInsets.only(top: 6, bottom: 4), height: t.len('glacier-hairline'), color: t.color('app-rule')));
       }
       first = false;
       final closed = _folded.contains(g.id);
       // A role of ordinary size closes under its heading. One with hundreds is taken off the list, as each row costs.
       final folds = people.length <= _foldsUpTo;
       order.add('group ${g.id}');
-      children.add(GlideRow(key: ValueKey(('heading', g.id)), id: 'group ${g.id}', child: _MemberHeading(
+      final headingKey = ValueKey(('heading', g.id));
+      add((_) => GlideRow(key: headingKey, id: 'group ${g.id}', child: _MemberHeading(
         key: ValueKey('circle-member-group-${g.id}'),
         group: g,
         hue: hues[g.id],
@@ -337,45 +346,51 @@ class _RosterState extends State<_Roster> {
             _folded.add(g.id);
           }
         }),
-      )));
+      )), key: headingKey);
       if (folds || !closed) {
         for (final p in people) {
           void open() => circlePersonMenu(context, c, p);
           openFirst ??= open;
-          void actions() => circleMemberActions(context, c, p);
           order.add(p.id);
-          final background = close == null ? null : _asideColor(t);
-          // Someone coming or going anywhere makes the roster anew: only a row it changes is drawn again. With it the mark
-          // of a verified number (VerifiedBadge): yours as you have one, and anyone else's until it is known, as it is
-          // asked for each time they are drawn.
-          final verified = p.me ? VerifiedNumbers.instance.mine : (VerifiedNumbers.instance.knows(p.id) ? null : Object());
-          // Named on the outside, which is where the list looks for a row that moved: one coming in made every row under
-          // it anew (list34).
-          Widget row() => GlideRow(id: p.id, child: DrawnFor(of: [p, c, t, background, verified, _micOf(p), ...CircleMemberFace.drawnFrom(p)], builder: (_) => MenuTarget(mouse: false, open: actions, child: CircleMemberRow(
-            key: ValueKey('circle-member-${p.id}'),
-            person: p,
-            background: background,
-            onPress: open,
-            onMenu: actions,
-          ))));
           final key = ValueKey(('member', g.id, p.id));
-          children.add(folds ? Unfold(key: key, from: Alignment.topCenter, rise: 0, child: closed ? null : row()) : KeyedSubtree(key: key, child: row()));
+          add((context) {
+            void actions() => circleMemberActions(context, c, p);
+            final background = close == null ? null : _asideColor(t);
+            // Someone coming or going anywhere makes the roster anew: only a row it changes is drawn again. With it the mark
+            // of a verified number (VerifiedBadge): yours as you have one, and anyone else's until it is known, as it is
+            // asked for each time they are drawn.
+            final verified = p.me ? VerifiedNumbers.instance.mine : (VerifiedNumbers.instance.knows(p.id) ? null : Object());
+            // Named on the outside, which is where the list looks for a row that moved: one coming in made every row under
+            // it anew (list34).
+            Widget row() => GlideRow(id: p.id, child: DrawnFor(of: [p, c, t, background, verified, _micOf(p), ...CircleMemberFace.drawnFrom(p)], builder: (_) => MenuTarget(mouse: false, open: actions, child: CircleMemberRow(
+              key: ValueKey('circle-member-${p.id}'),
+              person: p,
+              background: background,
+              onPress: open,
+              onMenu: actions,
+            ))));
+            return folds ? Unfold(key: key, from: Alignment.topCenter, rise: 0, child: closed ? null : row()) : KeyedSubtree(key: key, child: row());
+          }, key: key);
         }
       }
     }
     if (!widget.loading && term.isEmpty) {
-      children.addAll(circleRelayRows(context, c));
+      for (final relay in circleRelayRows(context, c)) {
+        add((_) => relay, key: relay.key);
+      }
     } else if (!widget.loading && first) {
-      children.add(Padding(padding: EdgeInsets.all(t.space(5)), child: Text('Nothing found'.t, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))));
+      add((_) => Padding(padding: EdgeInsets.all(t.space(5)), child: Text('Nothing found'.t, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))));
     }
     // Someone who comes online goes from Offline up to their own group, and the rest make room. A search is another list.
     final list = GlideScope(
       group: (c.seed, term, widget.loading),
       order: order,
-      child: ListView(
+      child: ListView.builder(
         shrinkWrap: close == null,
         padding: const EdgeInsets.fromLTRB(10, 9, 10, 12),
-        children: children,
+        itemCount: items.length,
+        findChildIndexCallback: (key) => indexByKey[key],
+        itemBuilder: (context, i) => items[i](context),
       ),
     );
     if (close == null) return list;

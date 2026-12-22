@@ -2283,11 +2283,14 @@ class HangoutRoom extends ChangeNotifier {
   @visibleForTesting
   SpaceAutomod? get ownAutomod => _moderation.ownAutomod;
 
+  /// Whether any message is currently held for review in this space.
+  bool get hasHeld => _moderation.hasHeld;
+
   /// The held, oldest first: for the review list. Told of every change, as the room is.
   List<HeldMessage> get heldMessages => _moderation.heldMessages;
 
   /// Those this device may review, as [heldMessages]; none where it may review none.
-  List<HeldMessage> get reviewable => [for (final h in heldMessages) if (_letsThrough(me, h.message)) h];
+  List<HeldMessage> get reviewable => !_moderation.hasHeld ? const [] : [for (final h in heldMessages) if (_letsThrough(me, h.message)) h];
 
   /// This device's own messages the automod held as they were sent: shown here marked, until let through.
   Set<String> get heldOwn => _moderation.heldOwn;
@@ -2409,9 +2412,17 @@ class HangoutRoom extends ChangeNotifier {
     return true;
   }
 
-  void _takeApproval(AutomodApproval a) {
-    final m = _moderation.heldMessage(a.id) ?? messages.where((x) => x.id == a.id).firstOrNull;
-    final res = _moderation.takeApproval(a, existing: m, canApprove: _letsThrough, verdictOf: _verdict);
+  HangoutMessage? _existingForApproval(String id) {
+    final held = _moderation.heldMessage(id);
+    if (held != null) return held;
+    _indexMessages();
+    if (!_messageIds.contains(id)) return null;
+    return messages.where((x) => x.id == id).firstOrNull;
+  }
+
+  void _takeApproval(AutomodApproval a, {HangoutMessage? existing, bool save = true}) {
+    final m = existing ?? _existingForApproval(a.id);
+    final res = _moderation.takeApproval(a, existing: m, canApprove: _letsThrough, verdictOf: _verdict, save: save);
     if (res.releaseHeld) _release(a.id);
     if (res.ownCleared) notifyListeners();
   }
@@ -3411,11 +3422,31 @@ class HangoutRoom extends ChangeNotifier {
         }
       case 'amok':
         final a = AutomodApproval.fromJson(m['a']);
-        if (a != null && a.by == from && a.signedIn(channel.chatRoom)) _takeApproval(a);
+        if (a != null && a.by == from) {
+          final existing = _existingForApproval(a.id);
+          if (_moderation.wantsApproval(a, existing: existing, canApprove: _letsThrough, canPreempt: _moderator(a.by)) && a.signedIn(channel.chatRoom)) {
+            _takeApproval(a, existing: existing);
+          }
+        }
       case 'amoks':
-        for (final j in (m['a'] is List ? m['a'] as List : const []).take(approvalsKept)) {
-          final a = AutomodApproval.fromJson(j);
-          if (a != null && a.signedIn(channel.chatRoom)) _takeApproval(a);
+        if (m['a'] is List) {
+          var ownCleared = false;
+          try {
+            for (final j in (m['a'] as List).take(approvalsKept)) {
+              final a = AutomodApproval.fromJson(j);
+              if (a == null) continue;
+              final existing = _existingForApproval(a.id);
+              if (!_moderation.wantsApproval(a, existing: existing, canApprove: _letsThrough, canPreempt: _moderator(a.by))) continue;
+              if (a.signedIn(channel.chatRoom)) {
+                final res = _moderation.takeApproval(a, existing: existing, canApprove: _letsThrough, verdictOf: _verdict, save: false);
+                if (res.releaseHeld) _release(a.id);
+                if (res.ownCleared) ownCleared = true;
+              }
+            }
+          } finally {
+            _moderation.saveApprovals();
+          }
+          if (ownCleared) notifyListeners();
         }
       case 'hist':
         // Handed on as the circle's: all of it is, but what the one handing it on heard where pages did (`pu`). An app

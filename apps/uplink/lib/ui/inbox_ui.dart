@@ -420,6 +420,10 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// Messages going in a puff, each with whether it goes for everyone; deleted once it has gone off.
   final Map<String, bool> _poofing = {};
 
+  /// Unchanged rows kept by [InboxMessage.rowId] so [ChatListView.builder] returns the exact same widget instance
+  /// and Flutter short-circuits the entire row subtree (including [SendBubble], [Poof], and [MessageHoverBar]).
+  final Map<String, ({List<Object?> of, Widget row, bool newest, Widget wrapped})> _rowCache = {};
+
   Future<void> _deleteMessage(String id) async {
     final forEveryone = _poofing[id];
     if (forEveryone == null) return;
@@ -473,6 +477,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
 
   @override
   void dispose() {
+    _rowCache.clear();
     WidgetsBinding.instance.removeObserver(this);
     _updates.removeListener(_changed);
     _stopWatching();
@@ -578,41 +583,71 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     if (_n is MergedChats) setState(() {});
   }
 
+  void _chatMenu(BuildContext context, Tokens t) {
+    final chat = _n.chatById(widget.chatId) ?? widget.fallback;
+    final group = chat?.group ?? false;
+    final merged = _n is MergedChats;
+    final channelTitle = t.graphite && workspacesOf(_n)?.channelOf(widget.chatId) != null;
+    if (channelTitle) {
+      return showWorkspaceChannelMenu(context, _n, widget.chatId, more: [
+        if (chat != null) ?ChatSearch.inbox(context, _n, chat, jump: _jump),
+        ?jumpToLatest(_scroll),
+      ]);
+    }
+    final actions = [
+      if (chat != null) ?ChatSearch.inbox(context, _n, chat, jump: _jump),
+      ?jumpToLatest(_scroll),
+      if (merged) Choice('Linked chats…', Lucide.link, () => showMergedMenu(context, widget.chatId, title: chat?.title))
+      else if (group) ...[
+        Choice('Group details', Lucide.info, () => showGroupDrawer(context, _n, widget.chatId)),
+        if (_n.listsGroupMembers) Choice('Members', Lucide.users, () => showGroupMembers(context, _n, widget.chatId, title: chat?.title ?? _n.name, photo: chat?.avatar)),
+      ] else if (chat != null && !chat.service) ...[
+        if (_n.hasProfiles) Choice('View profile', Lucide.userRound, () => showProfile(context, ProfileSubject.on(_n, id: widget.chatId, name: chat.title))),
+        if (_n.canBlock) Choice('Contact actions', Lucide.userRound, () => showPersonBlock(context, BlockTarget.network(_n, widget.chatId, chat.title))),
+      ],
+    ];
+    if (actions.isNotEmpty) showChoices(context, title: chat?.title, choices: actions);
+  }
+
+  _Snapshot _chromeSnapshot() {
+    final chat = _n.chatById(widget.chatId) ?? widget.fallback;
+    final merged = _n is MergedChats;
+    final w = workspacesOf(_n);
+    final ws = w?.workspaceOf(widget.chatId);
+    final ch = w?.channelOf(widget.chatId);
+    final helper = _n is AccountHelper ? _n as AccountHelper : null;
+    return _Snapshot([
+      helper?.accessRevoked(widget.chatId),
+      chat?.id, chat?.title, chat?.avatar, chat?.group, chat?.service,
+      chat != null && linkable(chat),
+      _n.id, _n.name, _n.state, _n.error, _n.account, _n.listsGroupMembers, _n.hasProfiles, _n.canBlock,
+      workspaceCanWrite(_n, widget.chatId),
+      ws?.id, w?.kindOf(widget.chatId), w?.offers(WorkspaceFeature.people), w?.offers(WorkspaceFeature.pins),
+      ch?.name, ch?.members, ch?.member, ch?.archived, ch?.private, ch?.topic,
+      helper?.threadOrigin(widget.chatId),
+      if (_n is ClaudeNetwork) TaskLayout.of(_n as ClaudeNetwork),
+      if (merged) ...[
+        MergedChats.instance.target(widget.chatId),
+        for (final m in MergedChats.instance.membersOf(widget.chatId)) m.address,
+        _composer.currentState?._replying == null,
+      ],
+    ]);
+  }
+
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final app = AppState.of(context);
-    return ListenableBuilder(
+    return Told<_Snapshot>(
       listenable: _updates,
+      of: _chromeSnapshot,
       builder: (context, _) {
         final chat = _n.chatById(widget.chatId) ?? widget.fallback;
         if (_n case final AccountHelper helper when helper.accessRevoked(widget.chatId)) {
           return const GhostPage(title: 'Conversation', body: Center(child: Text('This conversation is no longer available.')));
         }
-        // The chat's own messages, newest first: a thread's replies are in its thread, with a line under the message
-        // it hangs from (lib/inbox/threads.dart). Every message, where the network keeps no threads.
-        final threads = InboxThreads.of(_n.shownMessages(widget.chatId));
-        final list = threads.timeline.reversed.toList();
-        // A prepend shifts every visible index. Match by message ID so a
-        // running animation, selection or image stays with its own row.
-        late final places = {for (final (i, m) in list.indexed) m.rowId: i};
-        List<String> quick() => ReactionUsage.quick(app, _n.reactionChoices, any: _n.anyReaction);
-        // The thread open beside the chat, by the message it hangs from: in the shell's aside, or in the chat's own
-        // panel where there is no shell.
-        final inAside = AppShell.asideOf(this.context);
-        final openThreadId = inAside != null && inAside.startsWith(_asideId('')) ? inAside.substring(_asideId('').length) : _threadRoot?.id;
-        if (!_newFound && list.isNotEmpty) {
-          _newFound = true;
-          _firstNewId = _findFirstNew(list);
-        }
         final group = chat?.group ?? false;
-        // Layout is independent of membership. DMs still open a person's profile.
-        final flat = _n.id != 'sms';
-        final newAt = flat ? _firstNewId : null;
-        // Which person here is oneself, as the network knows them: the face by one's own lines, and who a mention means.
-        final myId = (_n is AccountHelper ? (_n as AccountHelper).selfFor(widget.chatId) : null) ?? (flat ? list.where((m) => m.mine && m.senderId.isNotEmpty).firstOrNull?.senderId ?? '' : '');
-        final (mineBg, mineInk) = myBubble(t, app);
         // The window is named for the chat while it is open (lib/ui/window_title.dart).
         // What the name brings up, held down or pressed with a mouse's other button: a group's drawer, or one to one
         // Block or Unblock, on the network itself (lib/ui/blocking.dart).
@@ -620,27 +655,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         final merged = _n is MergedChats;
         final channelTitle = t.graphite && workspacesOf(_n)?.channelOf(widget.chatId) != null;
         final menuTitle = channelTitle || (t.graphite && group && !merged);
-        void chatMenu() {
-          if (channelTitle) {
-            return showWorkspaceChannelMenu(context, _n, widget.chatId, more: [
-              if (chat != null) ?ChatSearch.inbox(context, _n, chat, jump: _jump),
-              ?jumpToLatest(_scroll),
-            ]);
-          }
-          final actions = [
-            if (chat != null) ?ChatSearch.inbox(context, _n, chat, jump: _jump),
-            ?jumpToLatest(_scroll),
-            if (merged) Choice('Linked chats…', Lucide.link, () => showMergedMenu(context, widget.chatId, title: chat?.title))
-            else if (group) ...[
-              Choice('Group details', Lucide.info, () => showGroupDrawer(context, _n, widget.chatId)),
-              if (_n.listsGroupMembers) Choice('Members', Lucide.users, () => showGroupMembers(context, _n, widget.chatId, title: chat?.title ?? _n.name, photo: chat?.avatar)),
-            ] else if (chat != null && !chat.service) ...[
-              if (_n.hasProfiles) Choice('View profile', Lucide.userRound, () => showProfile(context, ProfileSubject.on(_n, id: widget.chatId, name: chat.title))),
-              if (_n.canBlock) Choice('Contact actions', Lucide.userRound, () => showPersonBlock(context, BlockTarget.network(_n, widget.chatId, chat.title))),
-            ],
-          ];
-          if (actions.isNotEmpty) showChoices(context, title: chat?.title, choices: actions);
-        }
+        void chatMenu() => _chatMenu(context, t);
         void openTitle(Offset anchor) {
           if (channelTitle) return showWorkspaceChannelMenu(context, _n, widget.chatId, anchor: anchor);
           final title = chat?.title ?? _n.name;
@@ -666,13 +681,6 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     showPersonBlock(context, BlockTarget.network(_n, widget.chatId, chat.title));
                   }
                 : null;
-        // One of the chat's own messages, in bones, while they are read.
-        Widget bone(BuildContext context, StandIn b) {
-          final m = InboxMessage(id: b.id, text: b.text, date: b.at, mine: b.mine, sender: b.mine ? '' : b.name);
-          return flat
-              ? InboxLine(network: _n, chatId: widget.chatId, message: m, first: b.first, myId: '', onMenu: () {}, onReact: (_) {}, onEditedTap: () {})
-              : _InboxBubble(network: _n, chatId: widget.chatId, message: m, first: b.first, last: b.last, mineBg: mineBg, mineInk: mineInk);
-        }
 
         final page = WindowTitle(name: chat?.title ?? _n.name, child: GhostPage(
           title: chat?.title ?? _n.name,
@@ -777,7 +785,44 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
             ]),
           ),
           // A workspace channel's topic over its messages (lib/ui/workspace/workspace_pages.dart).
-          body: _n is ClaudeNetwork
+          body: ListenableBuilder(
+            listenable: _updates,
+            builder: (context, _) {
+              final chat = _n.chatById(widget.chatId) ?? widget.fallback;
+              final group = chat?.group ?? false;
+              // Layout is independent of membership. DMs still open a person's profile.
+              final flat = _n.id != 'sms';
+              // The chat's own messages, newest first: a thread's replies are in its thread, with a line under the message
+              // it hangs from (lib/inbox/threads.dart). Every message, where the network keeps no threads.
+              final threads = InboxThreads.of(_n.shownMessages(widget.chatId));
+              final list = threads.timeline.reversed.toList();
+              // A prepend shifts every visible index. Match by message ID so a
+              // running animation, selection or image stays with its own row.
+              late final places = {for (final (i, m) in list.indexed) m.rowId: i};
+              if (_rowCache.length > list.length + 16) {
+                _rowCache.removeWhere((id, _) => !places.containsKey(id));
+              }
+              List<String> quick() => ReactionUsage.quick(app, _n.reactionChoices, any: _n.anyReaction);
+              // The thread open beside the chat, by the message it hangs from: in the shell's aside, or in the chat's own
+              // panel where there is no shell.
+              final inAside = AppShell.asideOf(context);
+              final openThreadId = inAside != null && inAside.startsWith(_asideId('')) ? inAside.substring(_asideId('').length) : _threadRoot?.id;
+              if (!_newFound && list.isNotEmpty) {
+                _newFound = true;
+                _firstNewId = _findFirstNew(list);
+              }
+              final newAt = flat ? _firstNewId : null;
+              // Which person here is oneself, as the network knows them: the face by one's own lines, and who a mention means.
+              final myId = (_n is AccountHelper ? (_n as AccountHelper).selfFor(widget.chatId) : null) ?? (flat ? list.where((m) => m.mine && m.senderId.isNotEmpty).firstOrNull?.senderId ?? '' : '');
+              final (mineBg, mineInk) = myBubble(t, app);
+              // One of the chat's own messages, in bones, while they are read.
+              Widget bone(BuildContext context, StandIn b) {
+                final m = InboxMessage(id: b.id, text: b.text, date: b.at, mine: b.mine, sender: b.mine ? '' : b.name);
+                return flat
+                    ? InboxLine(network: _n, chatId: widget.chatId, message: m, first: b.first, myId: '', onMenu: () {}, onReact: (_) {}, onEditedTap: () {})
+                    : _InboxBubble(network: _n, chatId: widget.chatId, message: m, first: b.first, last: b.last, mineBg: mineBg, mineInk: mineInk);
+              }
+              return _n is ClaudeNetwork
               ? AssistantTasks(network: _n as ClaudeNetwork, threads: threads, open: _openThread, menu: _messageMenu, selected: openThreadId,
                   start: (starter) => _composer.currentState?._startTask(starter))
               : _withTopic(list.isEmpty && !_asked && _n.state == InboxState.ready
@@ -839,6 +884,38 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     // Flat lines start a new run on: someone else, another day, something that happened, a pause of five
                     // minutes or the New messages line, and the face, name and time are shown again.
                     final newRun = newDay || older.event || older.via != m.via || _whoOf(older) != _whoOf(m) || FlatLine.apart(older.date, m.date) || m.id == newAt;
+                    final focused = _focusMessage == m.id;
+                    final poofing = _poofing.containsKey(m.id);
+                    final sent = inboxMessageSent(m);
+                    final writable = workspaceCanWrite(_n, widget.chatId);
+                    final hasThreads = _n.threadsIn(widget.chatId);
+                    final canEdit = writable && sent && m.mine && _n.canEdit(widget.chatId, m);
+                    final childThread = _n is AccountHelper ? (_n as AccountHelper).childThread(widget.chatId, m.id) : null;
+                    final thread = threads.lineOf(m.id);
+                    final threadOpen = thread != null && openThreadId == m.id;
+                    final newest = i == 0;
+                    final of = <Object?>[
+                      _n, widget.chatId, app, InboxSaid(m), flat, asLine, group, chat?.title, t,
+                      _n.account, _n.canReact, _n.anyReaction, _n.canReply, _n.replyIsThread, _n.hasProfiles,
+                      writable, hasThreads, canEdit,
+                      newDay, if (newDay) dayHeading(m.date),
+                      m.id == newAt,
+                      focused, poofing, childThread,
+                      if (asLine) ...[newRun, myId, if (newRun) ...inboxRunOf(_n, widget.chatId, m, myId)]
+                      else ...[firstOfRun, lastOfRun, mineBg, mineInk, if (lastOfRun) messageWhen(m.date)],
+                      if (thread != null) ...[
+                        thread.count, thread.last.id, thread.last.mine, thread.last.sender,
+                        thread.last.senderId, thread.last.text, thread.last.date, ago(thread.last.date),
+                        myId, threadOpen, ...inboxRunOf(_n, widget.chatId, thread.last, myId),
+                      ],
+                    ];
+                    final cached = _rowCache[m.rowId];
+                    if (cached != null && listEquals(cached.of, of)) {
+                      if (cached.newest == newest) return cached.wrapped;
+                      final wrapped = SendBubble(key: ValueKey(('inbox-row', m.rowId)), newest: newest, child: cached.row);
+                      _rowCache[m.rowId] = (of: of, row: cached.row, newest: newest, wrapped: wrapped);
+                      return wrapped;
+                    }
                     final row = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       if (newDay && flat)
                         DayTurn(dayHeading(m.date))
@@ -857,57 +934,53 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                           child: Text(m.text, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-3'))),
                         )
                       else ...[
-                      ColoredBox(color:_focusMessage==m.id?t.color('app-accent').withValues(alpha:.12):const Color(0x00000000),child:Poof(
+                      ColoredBox(color: focused ? t.color('app-accent').withValues(alpha: .12) : const Color(0x00000000), child: Poof(
                         key: ValueKey('poof-${m.rowId}'),
-                        gone: _poofing.containsKey(m.id),
+                        gone: poofing,
                         side: m.mine && !asLine ? AxisDirection.right : AxisDirection.left,
                         onDone: () => _deleteMessage(m.id),
-                        // Messages are immutable. Keep the expensive body and
-                        // refresh the controls, thread and dividers separately.
-                        child: _hover(m, DrawnFor(
-                          of: [
-                            _n, widget.chatId, InboxSaid(m), asLine, group, chat?.title, t, _n.account, _n.canReact, _n.hasProfiles,
-                            if (asLine) ...[newRun, myId, if (newRun) ...inboxRunOf(_n, widget.chatId, m, myId)]
-                            else ...[firstOfRun, lastOfRun, mineBg, mineInk, if (lastOfRun) messageWhen(m.date)],
-                          ],
-                          builder: (context) => asLine
-                              ? InboxLine(key: ValueKey(m.rowId), network: _n, chatId: widget.chatId, message: m, first: newRun, myId: myId, unnamed: group ? null : chat?.title, onMenu: () => _messageMenu(m), onReact: (emoji) => _react(m, emoji), onEditedTap: () => _showOriginal(m))
-                              : GestureDetector(
-                                  onLongPress: () => _messageMenu(m),
-                                  onSecondaryTap: () => _messageMenu(m),
-                                  child: _InboxBubble(key: ValueKey(m.rowId), network: _n, chatId: widget.chatId, message: m, first: firstOfRun, last: lastOfRun, mineBg: mineBg, mineInk: mineInk, onReactionsTap: () => _messageMenu(m), onEditedTap: () => _showOriginal(m)),
-                                ),
-                        ), quick: quick),
+                        child: _hover(m, asLine
+                            ? InboxLine(key: ValueKey(m.rowId), network: _n, chatId: widget.chatId, message: m, first: newRun, myId: myId, unnamed: group ? null : chat?.title, onMenu: () => _messageMenu(m), onReact: (emoji) => _react(m, emoji), onEditedTap: () => _showOriginal(m))
+                            : GestureDetector(
+                                onLongPress: () => _messageMenu(m),
+                                onSecondaryTap: () => _messageMenu(m),
+                                child: _InboxBubble(key: ValueKey(m.rowId), network: _n, chatId: widget.chatId, message: m, first: firstOfRun, last: lastOfRun, mineBg: mineBg, mineInk: mineInk, onReactionsTap: () => _messageMenu(m), onEditedTap: () => _showOriginal(m)),
+                              ),
+                          quick: quick),
                       )),
-                      if (_n case final AccountHelper h)
-                        if (h.childThread(widget.chatId,m.id) case final child?)
-                          Align(alignment:Alignment.centerLeft,child:WorkspaceButton(small:true,onPressed:(){
-                            final c=h.chatById(child) ?? InboxChat(network:h.id,id:child,title:h.channelOf(child)?.name??'Thread',group:true,date:m.date);
-                            openInboxChat(context,h,c);
-                          },child:const Text('Open thread'))),
+                      if (childThread != null && _n is AccountHelper)
+                        Align(alignment: Alignment.centerLeft, child: WorkspaceButton(small: true, onPressed: () {
+                          final h = _n as AccountHelper;
+                          final c = h.chatById(childThread) ?? InboxChat(network: h.id, id: childThread, title: h.channelOf(childThread)?.name ?? 'Thread', group: true, date: m.date);
+                          openInboxChat(this.context, h, c);
+                        }, child: const Text('Open thread'))),
                       // Its thread's line under it, where it has one: under a line's words, or at a bubble's side.
-                      Unfold(from: Alignment.topCenter, child: switch (threads.lineOf(m.id)) { null => null, final thread => ThreadLine(
-                          key: ValueKey('thread-line-${m.id}'),
-                          count: thread.count,
-                          who: thread.last.id.isEmpty ? '' : _nameIn(thread.last, unnamed: group ? null : chat?.title),
-                          words: thread.last.text,
-                          face: (size) => InboxFace(network: _n, chat: widget.chatId, id: thread.last.mine ? myId : thread.last.senderId, name: _nameIn(thread.last, unnamed: group ? null : chat?.title), mine: thread.last.mine, size: size),
-                          at: thread.last.date,
-                          indent: asLine ? FlatLine.wordsLeft(t) : 0,
-                          end: !asLine && m.mine,
-                          open: openThreadId == m.id,
-                          onOpen: () => _openThread(m),
-                          onJump: () => _jump(m.id),
-                          onWrite: inboxMessageSent(m) && workspaceCanWrite(_n, widget.chatId) && _n.threadsIn(widget.chatId)
-                              ? () => _openThread(m, write: true) : null,
-                        ) }),
+                      Unfold(from: Alignment.topCenter, child: thread == null ? null : ThreadLine(
+                        key: ValueKey('thread-line-${m.id}'),
+                        count: thread.count,
+                        who: thread.last.id.isEmpty ? '' : _nameIn(thread.last, unnamed: group ? null : chat?.title),
+                        words: thread.last.text,
+                        face: (size) => InboxFace(network: _n, chat: widget.chatId, id: thread.last.mine ? myId : thread.last.senderId, name: _nameIn(thread.last, unnamed: group ? null : chat?.title), mine: thread.last.mine, size: size),
+                        at: thread.last.date,
+                        indent: asLine ? FlatLine.wordsLeft(t) : 0,
+                        end: !asLine && m.mine,
+                        open: threadOpen,
+                        onOpen: () => _openThread(m),
+                        onJump: () => _jump(m.id),
+                        onWrite: sent && writable && hasThreads
+                            ? () => _openThread(m, write: true) : null,
+                      )),
                       ],
                     ]);
-                    return SendBubble(key: ValueKey(('inbox-row', m.rowId)), newest: i == 0, child: row);
+                    final wrapped = SendBubble(key: ValueKey(('inbox-row', m.rowId)), newest: newest, child: row);
+                    _rowCache[m.rowId] = (of: of, row: row, newest: newest, wrapped: wrapped);
+                    return wrapped;
                   },
                 ),
                 ),
-                )),
+                ));
+            },
+          ),
         ));
         // A thread open beside the chat where there is no shell to hold it in its aside (a test of this screen).
         final root = _threadRoot;
@@ -3399,8 +3472,36 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   Widget build(BuildContext context) {
     final t = context.tokens;
     final app = AppState.of(context);
-    return ListenableBuilder(
+    return Told<_Snapshot>(
       listenable: _n.changesFor(widget.chatId),
+      of: () {
+        final route = _replying == null ? _n : _bound?.$1;
+        final h = _helper;
+        final picks = _n.picksIn(widget.chatId, thread: widget.thread);
+        final scope = _currentScope;
+        return _Snapshot([
+          _n.name,
+          _n.state,
+          route?.canSendFiles,
+          route?.canSendEmoji,
+          _n.canSendFilesInThreads,
+          _n.canSendVoice,
+          _n.canSendStickers,
+          _n.canSendEmoji,
+          _canCreate,
+          _n.canStopIn(widget.chatId, thread: widget.thread),
+          workspacesOf(_n)?.workspaceOf(widget.chatId)?.id,
+          h?.workspaceOf(widget.chatId)?.connected,
+          scope,
+          h?.conversationV2,
+          h?.channelOf(widget.chatId)?.name,
+          if (_n is ClaudeNetwork) (_n as ClaudeNetwork).assistant,
+          if (_people.isNotEmpty && _suggestionScope == scope)
+            for (final p in _people) _n.faceOf(p.id),
+          picks.length,
+          for (final p in picks) ...[p.id, p.title, p.value, p.options.length, for (final o in p.options) o],
+        ]);
+      },
       builder: (context, _) {
         _text.style=mentionStyle(t);
         final style = composerTextStyle(t);
@@ -3620,11 +3721,17 @@ class _InboxBusyLineState extends State<InboxBusyLine> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) => Told<(String, bool, bool)>(
         listenable: widget.network.changesFor(widget.chatId),
-        builder: (context, _) {
+        of: () {
           final busy = widget.network.busyIn(widget.chatId, thread: widget.thread);
-          if (busy != null && busy.live) {
+          final live = busy?.live ?? false;
+          final stop = busy != null && widget.thread == null && widget.network.canStopIn(widget.chatId, thread: widget.thread);
+          return (busy?.words ?? '', live, stop);
+        },
+        builder: (context, now) {
+          final (words, live, stop) = now;
+          if (live) {
             _tick ??= Timer.periodic(InboxBusyLine.every, (_) {
               if (mounted) setState(() {});
             });
@@ -3633,10 +3740,20 @@ class _InboxBusyLineState extends State<InboxBusyLine> {
             _tick = null;
           }
           // In a thread, Stop is in the box itself (InboxComposer's send), not on this line too.
-          final stop = busy != null && widget.thread == null && widget.network.canStopIn(widget.chatId, thread: widget.thread);
-          return BusyLine(words: busy?.words ?? '', live: busy?.live ?? false, onStop: stop ? () => widget.network.stopIn(widget.chatId, thread: widget.thread) : null);
+          return BusyLine(words: words, live: live, onStop: stop ? () => widget.network.stopIn(widget.chatId, thread: widget.thread) : null);
         },
       );
+}
+
+class _Snapshot {
+  const _Snapshot(this.values);
+  final List<Object?> values;
+
+  @override
+  bool operator ==(Object other) => other is _Snapshot && listEquals(values, other.values);
+
+  @override
+  int get hashCode => Object.hashAll(values);
 }
 
 /// The network's choices over a box ([InboxNetwork.picksIn]): each a small button saying what is chosen, with a menu

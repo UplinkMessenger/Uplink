@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapitalization;
 import 'package:flutter/widgets.dart';
@@ -53,6 +53,14 @@ import 'tile_grid.dart';
 import '../kit/semantic_colors.dart';
 import '../appearance/backgrounds.dart' show strongFill;
 import '../l10n/words.dart';
+
+/// Plain build (`--dart-define=GHOST_PLAIN=true`): no blur behind floating bars.
+const bool _glacierPlainEnv = bool.fromEnvironment('GHOST_PLAIN');
+
+@visibleForTesting
+bool? debugVoicePlainBackdrop;
+
+bool get _glacierPlain => debugVoicePlainBackdrop ?? _glacierPlainEnv;
 
 /// Voice channels: each channel with who is in it, a press to hop in, and,
 /// while in one, everyone in it (their picture where their video is on) and the buttons for the microphone, the
@@ -477,6 +485,7 @@ class CallDock extends StatelessWidget {
         final controls = ClipRRect(
           borderRadius: radius,
           child: BackdropFilter(
+            enabled: !_glacierPlain,
             filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
             child: Container(
               padding: EdgeInsets.all(gap + t.len('glacier-hairline')),
@@ -1406,6 +1415,7 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
               builder: (context, state) => ClipRRect(
                 borderRadius: radius,
                 child: BackdropFilter(
+                  enabled: !_glacierPlain,
                   filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
                   child: Container(
                     padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1) + 2, t.space(1) + 2, t.space(1) + 2),
@@ -1916,6 +1926,7 @@ class SpaceLiveBar extends StatelessWidget {
           child: ClipRRect(
             borderRadius: radius,
             child: BackdropFilter(
+              enabled: !_glacierPlain,
               filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
               child: Container(
                 padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(1), t.space(1)),

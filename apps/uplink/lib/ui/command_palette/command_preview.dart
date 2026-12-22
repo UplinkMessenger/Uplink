@@ -1,5 +1,13 @@
 part of 'command_palette.dart';
 
+/// Plain build (`--dart-define=GHOST_PLAIN=true`): no blur behind the palette scrim.
+const bool _commandGlacierPlainEnv = bool.fromEnvironment('GHOST_PLAIN');
+
+@visibleForTesting
+bool? debugCommandPlainBackdrop;
+
+bool get _commandGlacierPlain => debugCommandPlainBackdrop ?? _commandGlacierPlainEnv;
+
 /// Graphite's desktop search. All results and scoped history belong to a
 /// single opening of this overlay.
 class _CommandPreview extends StatefulWidget {
@@ -565,6 +573,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
             child: _Entering(
               rise: 0,
               child: BackdropFilter(
+                enabled: !_commandGlacierPlain,
                 filter: ImageFilter.blur(sigmaX: 2.2, sigmaY: 2.2),
                 child: const ColoredBox(color: Color(0x93050507)),
               ),

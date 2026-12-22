@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import '../aside.dart';
 import 'dart:math' as math;
@@ -123,7 +124,14 @@ class FileStream implements StreamedMedia {
   Future<void>? _assembling;
 
   /// Chunks on their way: done once each is on disk.
-  final Map<int, Future<void>> _coming = {};
+  final Map<int, _InFlightRun> _coming = {};
+  final Set<_InFlightRun> _runs = {};
+
+  /// Small bounded in-memory chunk LRU cache (LRU at front, MRU at back) so immediate reads after a fetch avoid
+  /// a redundant locked disk re-read.
+  static const int _maxRamChunks = 8;
+  final LinkedHashMap<int, Uint8List> _ramCache = LinkedHashMap<int, Uint8List>();
+  int? _cursor;
 
   /// File work one thing at a time: a chunk written, read, or the whole put together.
   Future<void> _lock = Future.value();
@@ -142,10 +150,21 @@ class FileStream implements StreamedMedia {
   int _wholes = 0;
   bool _closed = false;
   bool get closed => _closed;
+  bool get _stopped => _closed && _wholes == 0;
 
   /// How many requests the relay has been sent, for a test.
   @visibleForTesting
   int fetches = 0;
+
+  /// How many contiguous write batches have been flushed to disk, for tests.
+  @visibleForTesting
+  int diskWriteBatches = 0;
+
+  /// How many chunk reads hit disk vs the in-memory chunk LRU cache, for tests.
+  @visibleForTesting
+  int diskReads = 0;
+  @visibleForTesting
+  int ramHits = 0;
 
   /// Held once more: let go with [close] as many times.
   void hold() => _users++;
@@ -197,7 +216,14 @@ class FileStream implements StreamedMedia {
     try {
       data.setLastModifiedSync(DateTime.now());
     } catch (_) {}
-    unawaited(Future(() => evict(cacheDir, keep: {file.id}, limit: partialLimit, age: partialAge)));
+    unawaited(evict(cacheDir, keep: {file.id}, limit: partialLimit, age: partialAge).catchError((Object _) {}));
+    if (_stopped) {
+      await _data?.close();
+      await _index?.close();
+      _data = null;
+      _index = null;
+      return;
+    }
     if (_have == n) await _assemble();
   }
 
@@ -246,113 +272,296 @@ class FileStream implements StreamedMedia {
 
   // --- bringing chunks down ------------------------------------------------------------------------------------------
 
-  /// Chunk [i], here: from the disk, or brought down first (with the chunks after it, up to [upTo], in one request).
+  Uint8List? _ramGet(int i) {
+    final bytes = _ramCache.remove(i);
+    if (bytes == null) return null;
+    _ramCache[i] = bytes;
+    return bytes;
+  }
+
+  void _ramPut(int i, Uint8List bytes) {
+    _ramCache.remove(i);
+    _ramCache[i] = bytes;
+    while (_ramCache.length > _maxRamChunks) {
+      _ramCache.remove(_ramCache.keys.first);
+    }
+  }
+
+  void _cacheRun(int first, int last, Uint8List plain) {
+    final count = last - first + 1;
+    final cursor = _cursor;
+    var cacheStart = first;
+    var budget = _maxRamChunks;
+    if (cursor != null) {
+      if (first > cursor + _maxRamChunks) {
+        budget = _maxRamChunks - _ramCache.length;
+        if (budget <= 0) return;
+      } else if (cursor > first && cursor <= last) {
+        cacheStart = cursor;
+      }
+    }
+    final cacheEnd = math.min(last, cacheStart + budget - 1);
+    for (var k = cacheEnd; k >= cacheStart; k--) {
+      final offset = (k - first) * _chunk;
+      final len = FileSeal.plainLength(k, file.size, chunkSize: _chunk);
+      final bytes = count == 1 ? plain : plain.sublist(offset, offset + len);
+      _ramPut(k, bytes);
+    }
+  }
+
+  /// Chunk [i], here: from the RAM cache or disk, or brought down first (with the chunks after it, up to [upTo], in
+  /// one request).
   Future<Uint8List> _chunkAt(int i, {int? upTo}) async {
-    await _ensure(i, upTo: upTo ?? (i + runChunks - 1));
-    return _locked(() async {
-      final raf = _data!;
-      await raf.setPosition(_slots![i] * _chunk);
+    _cursor = i;
+    final cached = _ramGet(i);
+    if (cached != null && _here(i)) {
+      ramHits++;
+      return cached;
+    }
+    await _ensure(i, upTo: upTo ?? (i + runChunks - 1), foreground: true);
+    final afterFetch = _ramGet(i);
+    if (afterFetch != null && _here(i)) {
+      ramHits++;
+      return afterFetch;
+    }
+    final bytes = await _locked(() async {
+      final raf = _data;
+      if (raf == null) throw FilesError(-1, 'Stopped.');
+      final slot = _slots![i];
+      if (slot < 0) throw FilesError(-2, 'A kept part of the file is short.');
+      diskReads++;
+      await raf.setPosition(slot * _chunk);
       final want = FileSeal.plainLength(i, file.size, chunkSize: _chunk);
-      final bytes = await raf.read(want);
-      if (bytes.length != want) throw FilesError(-2, 'A kept part of the file is short.');
-      return bytes;
+      final read = await raf.read(want);
+      if (read.length != want) throw FilesError(-2, 'A kept part of the file is short.');
+      return read;
     });
+    _ramPut(i, bytes);
+    return bytes;
   }
 
   /// Chunk [i] on disk: done already where it is here, the fetch under way where one is, else a new fetch of it and
   /// the missing chunks right after it.
-  Future<void> _ensure(int i, {required int upTo}) {
+  Future<void> _ensure(int i, {required int upTo, bool foreground = false}) {
     if (_here(i)) return Future.value();
-    final coming = _coming[i];
-    if (coming != null) return coming;
+    final existing = _coming[i];
+    if (existing != null && !existing.cancelled) {
+      if (!foreground) return existing.future;
+      existing.waiters++;
+      return existing.future.whenComplete(() => existing.waiters--);
+    }
     // A run of chunks not here and not on their way, from i, no further than upTo and no more than runChunks.
     final last = math.min(_count - 1, math.max(i, upTo));
     var j = i;
-    while (j + 1 <= last && j + 1 - i < runChunks && !_here(j + 1) && !_coming.containsKey(j + 1)) {
+    while (j + 1 <= last && j + 1 - i < runChunks && !_here(j + 1) && !(_coming[j + 1] != null && !_coming[j + 1]!.cancelled)) {
       j++;
     }
-    final run = _fetchRun(i, j - i + 1);
+    final run = _InFlightRun(first: i, last: j);
+    if (foreground) run.waiters++;
+    final future = _fetchRun(run);
+    run.future = future;
+    _runs.add(run);
     for (var k = i; k <= j; k++) {
       _coming[k] = run;
     }
-    run.then((_) {}, onError: (_) {}).whenComplete(() {
+    future.then((_) {}, onError: (_) {}).whenComplete(() {
+      _runs.remove(run);
       for (var k = i; k <= j; k++) {
         if (identical(_coming[k], run)) _coming.remove(k);
       }
     });
-    return run;
+    return foreground ? future.whenComplete(() => run.waiters--) : future;
   }
 
-  /// Brings [count] chunks from [first] down in one ranged read, opens them, and writes each to the data file and
-  /// the index.
-  Future<void> _fetchRun(int first, int count) async {
-    final last = first + count - 1;
+  void _cancelRun(_InFlightRun run) {
+    _runs.remove(run);
+    for (var k = run.first; k <= run.last; k++) {
+      if (identical(_coming[k], run)) _coming.remove(k);
+    }
+    run.cancel();
+  }
+
+  /// Aborts stale speculative background read-ahead runs superseded by a far seek to [target], while never
+  /// cancelling any fetch still awaited by an active reader or while [whole] is running.
+  void _cancelStaleReadAhead(int target) {
+    if (_wholes > 0 || _runs.isEmpty) return;
+    final window = math.max(runChunks, math.max(1, readAhead ~/ _chunk));
+    final keepMin = math.max(0, target - 2);
+    final keepMax = target + window;
+    for (final run in _runs.toList()) {
+      if (run.waiters > 0) continue;
+      if (run.last < keepMin || run.first > keepMax) {
+        _cancelRun(run);
+      }
+    }
+  }
+
+  Future<Uint8List> _readStream(Stream<List<int>> stream, int want, _InFlightRun run) async {
+    final b = BytesBuilder(copy: false);
+    final done = Completer<void>();
+    Object? streamError;
+    StackTrace? streamStack;
+    late final StreamSubscription<List<int>> sub;
+    sub = stream.listen(
+      (piece) {
+        if (run.cancelled || done.isCompleted) return;
+        b.add(piece);
+        if (b.length > want) {
+          unawaited(sub.cancel().catchError((Object _) {}));
+          if (!done.isCompleted) done.complete();
+        }
+      },
+      onError: (Object e, StackTrace st) {
+        if (done.isCompleted) return;
+        streamError = e;
+        streamStack = st;
+        done.complete();
+      },
+      onDone: () {
+        if (!done.isCompleted) done.complete();
+      },
+      cancelOnError: true,
+    );
+    run.attach(sub, done);
+    try {
+      await done.future;
+    } finally {
+      run.detach();
+    }
+    if (run.cancelled) throw FilesError(-1, 'Stopped.');
+    if (streamError != null) Error.throwWithStackTrace(streamError!, streamStack ?? StackTrace.current);
+    return b.takeBytes();
+  }
+
+  Future<void> _delayOrCancel(Duration d, _InFlightRun run) async {
+    if (run.cancelled) return;
+    final done = Completer<void>();
+    final timer = Timer(d, () {
+      if (!done.isCompleted) done.complete();
+    });
+    unawaited(run.onCancel.then((_) {
+      if (!done.isCompleted) done.complete();
+    }));
+    try {
+      await done.future;
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  /// Brings the chunks in [run] down in one ranged read, opens them, and writes contiguous runs to the data file
+  /// before updating the index.
+  Future<void> _fetchRun(_InFlightRun run) async {
+    final first = run.first, last = run.last;
     final start = FileSeal.sealedOffset(first, chunkSize: _chunk);
     final end = FileSeal.sealedOffset(last, chunkSize: _chunk) + FileSeal.plainLength(last, file.size, chunkSize: _chunk) + FileSeal.tag - 1;
+    final wantBytes = end - start + 1;
     Uint8List? sealed;
-    // A connection that drops is tried again twice; a refusal or a chunk that doesn't open is not.
+    // A connection that drops is tried again twice; a refusal, cancellation, or a chunk that doesn't open is not.
     for (var tries = 0;; tries++) {
+      if (run.cancelled || _stopped) throw FilesError(-1, 'Stopped.');
       try {
         fetches++;
-        final b = BytesBuilder(copy: false);
-        await for (final piece in await _read(start, end)) {
-          b.add(piece);
-          if (b.length > end - start + 1) break;
+        final streamFuture = _read(start, end);
+        unawaited(streamFuture.then<void>(
+          (s) {
+            if (run.cancelled) {
+              final sub = s.listen((_) {}, onError: (Object _) {});
+              unawaited(sub.cancel().catchError((Object _) {}));
+            }
+          },
+          onError: (Object _) {},
+        ));
+        final stream = await Future.any<Stream<List<int>>?>([
+          streamFuture,
+          run.onCancel.then<Stream<List<int>>?>((_) => null),
+        ]);
+        if (stream == null || run.cancelled) {
+          if (stream != null) {
+            final sub = stream.listen((_) {}, onError: (Object _) {});
+            unawaited(sub.cancel().catchError((Object _) {}));
+          }
+          throw FilesError(-1, 'Stopped.');
         }
-        sealed = b.takeBytes();
-        if (sealed.length != end - start + 1) throw FilesError(0, 'The file came down short.');
+        sealed = await _readStream(stream, wantBytes, run);
+        if (sealed.length != wantBytes) throw FilesError(0, 'The file came down short.');
         break;
       } on FilesError catch (e) {
-        if (!e.offline || tries >= 2 || _closed) {
+        if (run.cancelled) rethrow;
+        if (!e.offline || tries >= 2 || _stopped) {
           _fail(e.message);
           rethrow;
         }
       } catch (e) {
-        if (tries >= 2 || _closed) {
+        if (run.cancelled) throw FilesError(-1, 'Stopped.');
+        if (tries >= 2 || _stopped) {
           _fail('$e');
           throw FilesError(0, '$e');
         }
       }
-      await Future<void>.delayed(Duration(milliseconds: 400 * (tries + 1)));
+      await _delayOrCancel(Duration(milliseconds: 400 * (tries + 1)), run);
+      if (run.cancelled || _stopped) throw FilesError(-1, 'Stopped.');
     }
-    final run = OpenRun(key: file.key, prefix: file.prefix, fileId: file.id, size: file.size, first: first, sealed: sealed, chunkSize: _chunk);
-    final plain = sealed.length > 64 * 1024 ? await _openAside(run) : FileSeal.openRun(run);
+    if (run.cancelled || _stopped) throw FilesError(-1, 'Stopped.');
+    final open = OpenRun(key: file.key, prefix: file.prefix, fileId: file.id, size: file.size, first: first, sealed: sealed, chunkSize: _chunk);
+    final plain = sealed.length > 64 * 1024 ? await _openAside(open) : FileSeal.openRun(open);
+    if (run.cancelled || _stopped) throw FilesError(-1, 'Stopped.');
     if (plain == null) {
       const why = 'The file didn\'t open: it was changed on the way, or isn\'t whole.';
       _fail(why);
       throw FilesError(-2, why);
     }
     await _locked(() async {
-      if (_whole != null) return;
-      final raf = _data!, index = _index!;
+      final raf = _data, index = _index;
+      if (_whole != null || raf == null || index == null || run.cancelled || _stopped) return;
+      final slots = _slots!;
+      var i = first;
       var at = 0;
-      for (var i = first; i <= last; i++) {
-        final len = FileSeal.plainLength(i, file.size, chunkSize: _chunk);
-        if (_slots![i] < 0) {
-          // The chunk's bytes first, then the index that says they are there: cut off between, it is only not here.
-          final slot = _nextSlot++;
-          await raf.setPosition(slot * _chunk);
-          await raf.writeFrom(plain, at, at + len);
-          final word = ByteData(4)..setInt32(0, slot, Endian.little);
-          await index.setPosition(i * 4);
-          await index.writeFrom(word.buffer.asUint8List());
-          _slots![i] = slot;
-          _have++;
+      while (i <= last) {
+        if (slots[i] >= 0) {
+          at += FileSeal.plainLength(i, file.size, chunkSize: _chunk);
+          i++;
+          continue;
         }
-        at += len;
+        final runStart = i;
+        final sliceStart = at;
+        while (i <= last && slots[i] < 0) {
+          at += FileSeal.plainLength(i, file.size, chunkSize: _chunk);
+          i++;
+        }
+        final runEnd = i - 1;
+        final runCount = runEnd - runStart + 1;
+        final baseSlot = _nextSlot;
+        // Write contiguous data bytes first, then update their index words: cut off between, they are simply absent.
+        await raf.setPosition(baseSlot * _chunk);
+        await raf.writeFrom(plain, sliceStart, at);
+        final words = ByteData(runCount * 4);
+        for (var k = 0; k < runCount; k++) {
+          words.setInt32(k * 4, baseSlot + k, Endian.little);
+        }
+        await index.setPosition(runStart * 4);
+        await index.writeFrom(words.buffer.asUint8List());
+        diskWriteBatches++;
+        for (var k = 0; k < runCount; k++) {
+          slots[runStart + k] = baseSlot + k;
+        }
+        _nextSlot = baseSlot + runCount;
+        _have += runCount;
       }
+      _cacheRun(first, last, plain);
     });
+    if (run.cancelled || _stopped) return;
     _changes.tell();
     if (_have == _count) unawaited(_assemble().catchError((_) {}));
   }
 
   /// Fetches ahead of the player: the chunks from [from] to [readAhead] past it that aren't here or coming.
   void _readAhead(int from, {int? cap}) {
-    if (_closed && _wholes == 0) return;
+    if (_stopped) return;
     final window = math.max<int>(1, readAhead ~/ _chunk);
     final until = math.min<int>(_count - 1, from + math.min<int>(window, cap ?? window) - 1);
     for (var i = from; i <= until; i++) {
-      if (_here(i) || _coming.containsKey(i)) continue;
+      if (_here(i) || (_coming[i] != null && !_coming[i]!.cancelled)) continue;
       unawaited(_ensure(i, upTo: until).catchError((_) {}));
     }
   }
@@ -410,6 +619,7 @@ class FileStream implements StreamedMedia {
           _deleteQuietly(dataPath);
           _deleteQuietly(indexPath);
           _fail(e is FilesError ? e.message : '$e');
+          _ramCache.clear();
           slots.fillRange(0, slots.length, -1);
           _have = 0;
           _nextSlot = 0;
@@ -433,7 +643,7 @@ class FileStream implements StreamedMedia {
         if (_whole != null) break;
         if (_here(i)) continue;
         _readAhead(i);
-        await _ensure(i, upTo: _count - 1);
+        await _ensure(i, upTo: _count - 1, foreground: true);
         progress(haveBytes, file.size);
       }
       if (_whole == null) await _assemble();
@@ -550,6 +760,7 @@ class FileStream implements StreamedMedia {
       }
       var i = start ~/ _chunk;
       final lastChunk = end ~/ _chunk;
+      _cancelStaleReadAhead(i);
       // The first chunk before anything is said: one that can't be had is an error status, not a body cut short.
       // A seek waits for one authenticated chunk. Subsequent reads
       // still fill the normal sequential window.
@@ -613,8 +824,13 @@ class FileStream implements StreamedMedia {
   /// Closes the files and says so ([onClosed]), once nobody holds the stream and no [whole] is under way.
   void _maybeShut() {
     if (!_closed || _wholes > 0 || _users > 0) return;
+    for (final run in _runs.toList()) {
+      _cancelRun(run);
+    }
+    _ramCache.clear();
     // Its files closed once whatever is being written is.
     unawaited(_locked(() async {
+      _ramCache.clear();
       await _data?.close();
       await _index?.close();
       _data = null;
@@ -631,35 +847,55 @@ class FileStream implements StreamedMedia {
   }
 
   /// Lets go of kept partial streams in [dir] but those of [keep]: any older than [age], then the least lately used
-  /// until what is left is no more than [limit] bytes.
-  static void evict(Directory dir, {Set<String> keep = const {}, required int limit, Duration age = const Duration(days: 14)}) {
-    try {
-      if (!dir.existsSync()) return;
-      final kept = <(File, DateTime, int)>[];
-      final now = DateTime.now();
-      for (final e in dir.listSync()) {
-        if (e is! File) continue;
-        final name = e.uri.pathSegments.last;
-        if (name.endsWith('.chunks')) {
-          // An index whose data has gone is nothing.
-          if (!File('${e.path.substring(0, e.path.length - 7)}.stream').existsSync()) _deleteQuietly(e.path);
-          continue;
-        }
-        if (!name.endsWith('.stream')) continue;
-        if (keep.contains(name.substring(0, name.length - 7))) continue;
-        final st = e.statSync();
-        kept.add((e, st.modified, st.size));
-      }
-      kept.sort((a, b) => b.$2.compareTo(a.$2));
-      var total = 0;
-      for (final (f, touched, size) in kept) {
-        total += size;
-        if (total > limit || now.difference(touched) > age) {
-          _deleteQuietly(f.path);
-          _deleteQuietly('${f.path.substring(0, f.path.length - 7)}.chunks');
-        }
-      }
-    } catch (_) {}
+  /// until what is left is no more than [limit] bytes. Offloaded off the UI isolate via [runAside].
+  static Future<void> evict(Directory dir, {Set<String> keep = const {}, required int limit, Duration age = const Duration(days: 14)}) =>
+      _evictAside(dir.path, keep.toList(growable: false), limit, age.inMilliseconds);
+}
+
+/// An in-flight ranged fetch for chunks [[first]..[last]], with explicit reader ownership so seek cancellation never
+/// aborts a run still awaited by an active foreground reader.
+class _InFlightRun {
+  _InFlightRun({required this.first, required this.last});
+
+  final int first;
+  final int last;
+  late final Future<void> future;
+
+  /// Active foreground callers currently awaiting [future].
+  int waiters = 0;
+
+  bool cancelled = false;
+  final Completer<void> _cancelled = Completer<void>();
+  StreamSubscription<List<int>>? _sub;
+  Completer<void>? _wait;
+
+  Future<void> get onCancel => _cancelled.future;
+
+  void attach(StreamSubscription<List<int>> sub, Completer<void> wait) {
+    _sub = sub;
+    _wait = wait;
+    if (cancelled) _abort();
+  }
+
+  void detach() {
+    _sub = null;
+    _wait = null;
+  }
+
+  void cancel() {
+    if (cancelled) return;
+    cancelled = true;
+    if (!_cancelled.isCompleted) _cancelled.complete();
+    _abort();
+  }
+
+  void _abort() {
+    final sub = _sub;
+    _sub = null;
+    if (sub != null) unawaited(sub.cancel().catchError((Object _) {}));
+    final wait = _wait;
+    _wait = null;
+    if (wait != null && !wait.isCompleted) wait.complete();
   }
 }
 
@@ -673,6 +909,40 @@ class _Changes extends ChangeNotifier {
 Future<Uint8List?> _openAside(OpenRun run) => runAside(() => FileSeal.openRun(run));
 Future<String> _shaAside(String path) => runAside(() => shaOfFile(path));
 Future<void> _inOrderAside(String from, String to, Int32List slots, int size, int chunk) => runAside(() => _inOrder(from, to, slots, size, chunk));
+Future<void> _evictAside(String dirPath, List<String> keep, int limit, int ageMs) => runAside(() => _evictSync(dirPath, keep, limit, ageMs));
+
+void _evictSync(String dirPath, List<String> keepList, int limit, int ageMs) {
+  try {
+    final dir = Directory(dirPath);
+    if (!dir.existsSync()) return;
+    final keep = keepList.toSet();
+    final age = Duration(milliseconds: ageMs);
+    final kept = <(File, DateTime, int)>[];
+    final now = DateTime.now();
+    for (final e in dir.listSync()) {
+      if (e is! File) continue;
+      final name = e.uri.pathSegments.last;
+      if (name.endsWith('.chunks')) {
+        // An index whose data has gone is nothing.
+        if (!File('${e.path.substring(0, e.path.length - 7)}.stream').existsSync()) FileStream._deleteQuietly(e.path);
+        continue;
+      }
+      if (!name.endsWith('.stream')) continue;
+      if (keep.contains(name.substring(0, name.length - 7))) continue;
+      final st = e.statSync();
+      kept.add((e, st.modified, st.size));
+    }
+    kept.sort((a, b) => b.$2.compareTo(a.$2));
+    var total = 0;
+    for (final (f, touched, size) in kept) {
+      total += size;
+      if (total > limit || now.difference(touched) > age) {
+        FileStream._deleteQuietly(f.path);
+        FileStream._deleteQuietly('${f.path.substring(0, f.path.length - 7)}.chunks');
+      }
+    }
+  } catch (_) {}
+}
 
 /// The chunks of the data file at [from], laid in order into [to]: run on an isolate of its own.
 void _inOrder(String from, String to, Int32List slots, int size, int chunk) {

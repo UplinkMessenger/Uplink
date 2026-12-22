@@ -154,6 +154,10 @@ class SummaryPacer {
         request.result.complete(null);
         return;
       }
+      // Preserve any unfinished rest from an earlier (e.g. background) request
+      // when a manual/trial request preempts the break.
+      final remaining = _idle == null ? Duration.zero : _rest - _idle!.elapsed;
+      final carried = remaining > Duration.zero ? remaining : Duration.zero;
       // Use monotonic time on a device. Where a zone supplies a clock,
       // measure the request and the break on the same timeline as its timers.
       final watch = (clock == const Clock() ? Stopwatch() : clock.stopwatch())..start();
@@ -167,7 +171,8 @@ class SummaryPacer {
         ProfileSession.summaryChanged(null);
         span?.end(empty: answer == null);
         final background = request.task == ProfileTask.dashboard || request.task == ProfileTask.prefetch || request.task == ProfileTask.week;
-        _rest = paced() ? rest(watch.elapsed, background: background) : Duration.zero;
+        final next = paced() ? rest(watch.elapsed, background: background) : Duration.zero;
+        _rest = paced() && carried > next ? carried : next;
         _idle = _rest == Duration.zero ? null : (watch..reset());
       }
     } catch (error, stack) {

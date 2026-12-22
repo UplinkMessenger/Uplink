@@ -748,7 +748,7 @@ bool openSpaceCall(BuildContext context) {
     pageBuilder: (context, _, _) => const SpaceCallPage(),
     transitionsBuilder: (context, a, _, child) => FadeTransition(
       opacity: a,
-      child: SlideTransition(position: Tween(begin: const Offset(0, 0.04), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)), child: child),
+      child: SlideTransition(position: Tween(begin: const Offset(0, 0.04), end: Offset.zero).chain(CurveTween(curve: Curves.easeOutCubic)).animate(a), child: child),
     ),
   ));
   return true;

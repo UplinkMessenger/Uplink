@@ -148,7 +148,7 @@ class _Popover extends StatelessWidget implements UsagePage {
       ],
     );
 
-    final curved = CurvedAnimation(parent: animation, curve: Pace.arrive, reverseCurve: Pace.leave.flipped);
+    final curved = _PopoverCurve(animation);
     return Stack(children: [
       // The page dims, the message stays lit; a tap anywhere outside puts it all away.
       Positioned.fill(
@@ -320,5 +320,21 @@ class _MenuState extends State<_Menu> {
         ),
       ),
     );
+  }
+}
+
+/// Directional curve for the popover's scale without attaching a status listener
+/// to the route animation on every build.
+class _PopoverCurve extends Animation<double> with AnimationWithParentMixin<double> {
+  _PopoverCurve(this.parent);
+
+  @override
+  final Animation<double> parent;
+
+  @override
+  double get value {
+    final t = parent.value;
+    if (t == 0.0 || t == 1.0) return t;
+    return (parent.status == AnimationStatus.reverse ? Pace.leave.flipped : Pace.arrive).transform(t);
   }
 }

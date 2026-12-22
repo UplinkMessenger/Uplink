@@ -356,9 +356,324 @@ void main() {
     File('${cache.path}/aaaa/report.pdf')
       ..createSync(recursive: true)
       ..writeAsBytesSync(Uint8List(10));
-    FileStream.evict(cache, keep: {'mine'}, limit: 900);
+    await FileStream.evict(cache, keep: {'mine'}, limit: 900);
     final left = cache.listSync(recursive: true).whereType<File>().map((f) => f.uri.pathSegments.last).toSet();
     expect(left, {'newest.stream', 'newest.chunks', 'middle.stream', 'middle.chunks', 'mine.stream', 'mine.chunks', 'report.pdf'});
+    // Missing directory is a safe no-op.
+    await FileStream.evict(Directory('${dir.path}/does-not-exist'), limit: 100);
+  });
+
+  test('batched contiguous disk writes preserve crash safety and recover cleanly on reopen', () async {
+    const chunksCount = 12;
+    const bigSize = (chunksCount - 1) * chunk + 777;
+    final bigData = bytesOf(bigSize, 37);
+    const bigId = '11223344556677889900aabbccddeeff';
+    final bigSealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: bigId, size: bigSize, first: 0, plain: bigData));
+    final bigFile = SpaceFile(
+      id: bigId,
+      name: 'batch.mkv',
+      size: bigSize,
+      mime: 'video/x-matroska',
+      sha: NetCrypto.hex(NetCrypto.sha256(bigData)),
+      key: key,
+      prefix: prefix,
+      by: 'x',
+      byName: 'Maya',
+      at: 0,
+    );
+    var remoteReads = 0;
+    final s = FileStream(
+      file: bigFile,
+      cacheDir: Directory('${dir.path}/batch-cache'),
+      assembledPath: '${dir.path}/batch-cache/$bigId/batch.mkv',
+      readAhead: 8 * chunk,
+      runChunks: 8,
+      read: (a, z) async {
+        remoteReads++;
+        return Stream.value(Uint8List.sublistView(bigSealed, a, z + 1));
+      },
+    );
+    opened.add(s);
+    final url = await s.open();
+    // Requesting bytes 0..63 fetches chunk 0 alone, then readAhead fetches chunks 1..8 in one contiguous 8-chunk run.
+    final res = await get(url, range: 'bytes=0-63');
+    expect(res.status, 206);
+    expect(res.body, bigData.sublist(0, 64));
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (s.haveBytes < 9 * chunk && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(s.haveBytes, 9 * chunk);
+    expect(s.fetches, 2, reason: 'chunk 0 plus one 8-chunk read-ahead run');
+    expect(s.diskWriteBatches, 2, reason: 'chunks 1..8 must be flushed in a single contiguous disk write batch');
+    s.close();
+    opened.remove(s);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    // Simulate crash safety: truncate .stream so the highest slot is incomplete, and mark chunk 0 index as -1.
+    final idxFile = File(s.indexPath);
+    final dataFile = File(s.dataPath);
+    expect(idxFile.existsSync(), isTrue);
+    expect(dataFile.existsSync(), isTrue);
+    final idxBytes = idxFile.readAsBytesSync();
+    final view = ByteData.sublistView(idxBytes);
+    view.setInt32(0, -1, Endian.little);
+    idxFile.writeAsBytesSync(idxBytes);
+    // Truncate half a chunk off the end of .stream so the highest written slot fails the length check.
+    final origLen = dataFile.lengthSync();
+    final raf = dataFile.openSync(mode: FileMode.append);
+    raf.truncateSync(origLen - (chunk ~/ 2));
+    raf.closeSync();
+
+    // Reopen: valid slots are kept (not re-fetched), while chunk 0 and the truncated slot are safely treated as absent.
+    final beforeReopen = remoteReads;
+    final reopened = FileStream(
+      file: bigFile,
+      cacheDir: Directory('${dir.path}/batch-cache'),
+      assembledPath: '${dir.path}/batch-cache/$bigId/batch.mkv',
+      readAhead: 0,
+      runChunks: 8,
+      read: (a, z) async {
+        remoteReads++;
+        return Stream.value(Uint8List.sublistView(bigSealed, a, z + 1));
+      },
+    );
+    opened.add(reopened);
+    final url2 = await reopened.open();
+    // Chunks 1..6 from the batched write must be recovered byte-for-byte from disk with zero relay fetches
+    // (chunk 7 is also on disk, so readAhead(7) stays on disk; chunk 0 and truncated chunk 8 were dropped).
+    expect(reopened.haveBytes, 7 * chunk, reason: 'chunks 1..7 survived; chunk 0 (-1 index) and truncated chunk 8 did not');
+    final c1to6 = await get(url2, range: 'bytes=$chunk-${7 * chunk - 1}');
+    expect(c1to6.body, bigData.sublist(chunk, 7 * chunk));
+    expect(remoteReads, beforeReopen, reason: 'intact batched chunks 1..6 must be recovered from disk');
+    // Chunk 0 (index reset to -1) is re-fetched cleanly.
+    final c0 = await get(url2, range: 'bytes=0-99');
+    expect(c0.body, bigData.sublist(0, 100));
+    expect(remoteReads, greaterThan(beforeReopen));
+    // Whole file still assembles and verifies SHA-256 cleanly.
+    final wholePath = await reopened.whole((_, _) {});
+    expect(File(wholePath).readAsBytesSync(), bigData);
+  });
+
+  test('bounded RAM LRU cache serves immediate reads without disk re-reads and stays bounded', () async {
+    const chunksCount = 12;
+    const bigSize = chunksCount * chunk;
+    final bigData = bytesOf(bigSize, 53);
+    const bigId = '22334455667788990011aabbccddeeff';
+    final bigSealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: bigId, size: bigSize, first: 0, plain: bigData));
+    final bigFile = SpaceFile(
+      id: bigId,
+      name: 'lru.mkv',
+      size: bigSize,
+      mime: 'video/x-matroska',
+      sha: NetCrypto.hex(NetCrypto.sha256(bigData)),
+      key: key,
+      prefix: prefix,
+      by: 'x',
+      byName: 'Maya',
+      at: 0,
+    );
+    final s = FileStream(
+      file: bigFile,
+      cacheDir: Directory('${dir.path}/lru-cache'),
+      assembledPath: '${dir.path}/lru-cache/$bigId/lru.mkv',
+      readAhead: 8 * chunk,
+      runChunks: 8,
+      read: (a, z) async => Stream.value(Uint8List.sublistView(bigSealed, a, z + 1)),
+    );
+    opened.add(s);
+    final url = await s.open();
+
+    // First 8 chunks (0..7) should be served directly from RAM right after _fetchRun with 0 disk re-reads.
+    final first8 = await get(url, range: 'bytes=0-${8 * chunk - 1}');
+    expect(first8.body, bigData.sublist(0, 8 * chunk));
+    expect(s.diskReads, 0, reason: 'immediate sequential reads after _fetchRun must hit RAM cache');
+    expect(s.ramHits, greaterThanOrEqualTo(8));
+
+    // Reading chunks 8..11 pushes chunk 0 out of the 8-chunk LRU cache.
+    final next4 = await get(url, range: 'bytes=${8 * chunk}-${12 * chunk - 1}');
+    expect(next4.body, bigData.sublist(8 * chunk, 12 * chunk));
+
+    // Seeking back to chunk 0 must miss the bounded 8-chunk RAM cache (triggering 1 disk read, 0 relay fetches),
+    // and reading chunk 0 a second time immediately hits RAM again.
+    final fetchesBefore = s.fetches;
+    final diskBefore = s.diskReads;
+    final ramBefore = s.ramHits;
+    expect((await get(url, range: 'bytes=0-63')).body, bigData.sublist(0, 64));
+    expect(s.fetches, fetchesBefore);
+    expect(s.diskReads, diskBefore + 1, reason: 'chunk 0 was evicted by the 8-chunk LRU bound');
+    expect((await get(url, range: 'bytes=64-127')).body, bigData.sublist(64, 128));
+    expect(s.diskReads, diskBefore + 1, reason: 'second read of chunk 0 hits RAM');
+    expect(s.ramHits, ramBefore + 1);
+  });
+
+  test('close() cancels in-flight read streams cleanly without setting failure, while whole() keeps running', () async {
+    final stalledController = StreamController<List<int>>();
+    final cancelled = Completer<void>();
+    stalledController.onCancel = () {
+      if (!cancelled.isCompleted) cancelled.complete();
+    };
+    final readStarted = Completer<void>();
+
+    final s = FileStream(
+      file: file,
+      cacheDir: Directory('${dir.path}/close-cancel'),
+      assembledPath: '${dir.path}/close-cancel/$id/clip.mkv',
+      readAhead: 0,
+      runChunks: 2,
+      read: (a, z) async {
+        if (!readStarted.isCompleted) readStarted.complete();
+        return stalledController.stream;
+      },
+    );
+    opened.add(s);
+    final url = await s.open();
+
+    // Start a request that stalls on the relay stream, then close the stream.
+    final reqDone = Completer<void>();
+    unawaited(get(url, range: 'bytes=0-99').then<void>((_) {
+      if (!reqDone.isCompleted) reqDone.complete();
+    }, onError: (Object _) {
+      if (!reqDone.isCompleted) reqDone.complete();
+    }));
+    await readStarted.future.timeout(const Duration(seconds: 5));
+    s.close();
+    opened.remove(s);
+    await cancelled.future.timeout(const Duration(seconds: 5), onTimeout: () => fail('close() did not cancel in-flight _read stream'));
+    await reqDone.future.timeout(const Duration(seconds: 5));
+    expect(s.failure, isNull, reason: 'close cancellation must not mark stream failed');
+
+    // Calling close() while whole() is active must NOT cancel whole().
+    final releaseWhole = Completer<void>();
+    final wholeStarted = Completer<void>();
+    final sWhole = FileStream(
+      file: file,
+      cacheDir: Directory('${dir.path}/close-whole'),
+      assembledPath: '${dir.path}/close-whole/$id/clip.mkv',
+      readAhead: 0,
+      runChunks: 6,
+      read: (a, z) async {
+        if (!wholeStarted.isCompleted) wholeStarted.complete();
+        await releaseWhole.future;
+        return Stream.value(Uint8List.sublistView(relay.sealed, a, z + 1));
+      },
+    );
+    opened.add(sWhole);
+    final wholeFuture = sWhole.whole((_, _) {});
+    await wholeStarted.future.timeout(const Duration(seconds: 5));
+    sWhole.close();
+    opened.remove(sWhole);
+    releaseWhole.complete();
+    final path = await wholeFuture.timeout(const Duration(seconds: 5));
+    expect(File(path).readAsBytesSync(), data);
+    expect(sWhole.failure, isNull);
+  });
+
+  test('far seek cancels stale background read-ahead but never cancels a fetch awaited by an active reader', () async {
+    const chunksCount = 24;
+    const bigSize = chunksCount * chunk;
+    final bigData = bytesOf(bigSize, 91);
+    const bigId = '33445566778899001122aabbccddeeff';
+    final bigSealed = FileSeal.sealRun(SealRun(key: key, prefix: prefix, fileId: bigId, size: bigSize, first: 0, plain: bigData));
+    final bigFile = SpaceFile(
+      id: bigId,
+      name: 'seek.mkv',
+      size: bigSize,
+      mime: 'video/x-matroska',
+      sha: NetCrypto.hex(NetCrypto.sha256(bigData)),
+      key: key,
+      prefix: prefix,
+      by: 'x',
+      byName: 'Maya',
+      at: 0,
+    );
+
+    // Part 1: stale background read-ahead (chunks 1..2) is cancelled on far seek to chunk 20.
+    final bgStarted = Completer<void>();
+    final bgCancelled = Completer<void>();
+    final bgController = StreamController<List<int>>();
+    bgController.onCancel = () {
+      if (!bgCancelled.isCompleted) bgCancelled.complete();
+    };
+    var bgStalledOnce = false;
+
+    final s1 = FileStream(
+      file: bigFile,
+      cacheDir: Directory('${dir.path}/seek-bg'),
+      assembledPath: '${dir.path}/seek-bg/$bigId/seek.mkv',
+      readAhead: 2 * chunk,
+      runChunks: 2,
+      read: (a, z) async {
+        final firstChunk = a ~/ (chunk + FileSeal.tag);
+        if (firstChunk == 1 && !bgStalledOnce) {
+          bgStalledOnce = true;
+          if (!bgStarted.isCompleted) bgStarted.complete();
+          return bgController.stream;
+        }
+        return Stream.value(Uint8List.sublistView(bigSealed, a, z + 1));
+      },
+    );
+    opened.add(s1);
+    final url1 = await s1.open();
+
+    // Chunk 0 succeeds immediately and launches background read-ahead for chunks 1..2 (which stalls).
+    expect((await get(url1, range: 'bytes=0-63')).body, bigData.sublist(0, 64));
+    await bgStarted.future.timeout(const Duration(seconds: 5));
+
+    // Far seek to chunk 20 supersedes the stale background read-ahead at chunks 1..2.
+    final far = await get(url1, range: 'bytes=${20 * chunk}-${20 * chunk + 63}');
+    expect(far.body, bigData.sublist(20 * chunk, 20 * chunk + 64));
+    await bgCancelled.future.timeout(const Duration(seconds: 5), onTimeout: () => fail('far seek did not cancel stale background read-ahead'));
+    expect(s1.failure, isNull);
+
+    // Seeking back to chunk 1 later still works cleanly (not stuck on the cancelled entry).
+    expect((await get(url1, range: 'bytes=$chunk-${chunk + 63}')).body, bigData.sublist(chunk, chunk + 64));
+    s1.close();
+    opened.remove(s1);
+
+    // Part 2: active foreground reader awaiting chunk 1 must NEVER be cancelled by a concurrent far seek to chunk 20.
+    final fgStarted = Completer<void>();
+    final fgController = StreamController<List<int>>();
+    var fgCancelled = false;
+    fgController.onCancel = () => fgCancelled = true;
+    late int fgStart, fgEnd;
+
+    final s2 = FileStream(
+      file: bigFile,
+      cacheDir: Directory('${dir.path}/seek-fg'),
+      assembledPath: '${dir.path}/seek-fg/$bigId/seek.mkv',
+      readAhead: 0,
+      runChunks: 2,
+      read: (a, z) async {
+        final firstChunk = a ~/ (chunk + FileSeal.tag);
+        if (firstChunk == 1 && !fgStarted.isCompleted) {
+          fgStart = a;
+          fgEnd = z;
+          fgStarted.complete();
+          return fgController.stream;
+        }
+        return Stream.value(Uint8List.sublistView(bigSealed, a, z + 1));
+      },
+    );
+    opened.add(s2);
+    final url2 = await s2.open();
+
+    // Foreground reader A asks for chunk 1 and stalls waiting on the relay.
+    final readerA = get(url2, range: 'bytes=$chunk-${chunk + 63}');
+    await fgStarted.future.timeout(const Duration(seconds: 5));
+
+    // Concurrent far seek B asks for chunk 20 while reader A is still awaiting chunk 1.
+    final readerB = await get(url2, range: 'bytes=${20 * chunk}-${20 * chunk + 63}');
+    expect(readerB.body, bigData.sublist(20 * chunk, 20 * chunk + 64));
+    expect(fgCancelled, isFalse, reason: 'must never cancel a fetch still awaited by an active foreground reader');
+
+    // Now release chunk 1's stream: reader A completes with exact bytes!
+    fgController.add(Uint8List.sublistView(bigSealed, fgStart, fgEnd + 1));
+    await fgController.close();
+    final resA = await readerA.timeout(const Duration(seconds: 5));
+    expect(resA.status, 206);
+    expect(resA.body, bigData.sublist(chunk, chunk + 64));
+    expect(s2.failure, isNull);
   });
 
   test('end to end on the relay itself: a file uploaded on one device plays on another as it comes, then is its download', () async {

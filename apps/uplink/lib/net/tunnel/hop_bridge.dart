@@ -16,14 +16,17 @@ import 'socks.dart';
 typedef HopDial = Future<WebSocket> Function(Uri hop);
 
 class HopBridge {
-  HopBridge._(this.hop, this._server, this._dial);
+  HopBridge._(this.hop, this._server, this._dial, this._dialTimeout);
 
   /// The hop's own address: `relay.example`, or `relay.example:8443`; and `ws` in place of `wss` for one on this
   /// machine under a test ([plain]).
   final String hop;
   final ServerSocket _server;
   final HopDial _dial;
+  final Duration _dialTimeout;
   final Set<Socket> _open = {};
+  final Completer<void> _closing = Completer<void>();
+  bool _closed = false;
 
   /// Whether the hop is reached without TLS: only a test's, on this machine.
   bool plain = false;
@@ -54,9 +57,9 @@ class HopBridge {
   int get carrying => _open.length;
 
   /// Opens the proxy for [hop]. [dial] opens a WebSocket (a test's own, or [directDial]).
-  static Future<HopBridge> open(String hop, {required HopDial dial, bool plain = false}) async {
+  static Future<HopBridge> open(String hop, {required HopDial dial, bool plain = false, Duration dialTimeout = const Duration(seconds: 15)}) async {
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-    final bridge = HopBridge._(hop, server, dial)..plain = plain;
+    final bridge = HopBridge._(hop, server, dial, dialTimeout)..plain = plain;
     server.listen(bridge._took, onError: (_) {});
     return bridge;
   }
@@ -65,7 +68,7 @@ class HopBridge {
   Uri hopFor(String host) => Uri.parse('${plain ? 'ws' : 'wss'}://$hop/hop').replace(queryParameters: {'to': host, if (twoHops) 'hops': '2'});
 
   Future<void> _took(Socket app) async {
-    if (_open.length >= 64) return app.destroy();
+    if (_closed || _open.length >= 64) return app.destroy();
     _open.add(app);
     final bytes = SocketBytes(app);
     WebSocket? ws;
@@ -76,19 +79,66 @@ class HopBridge {
         socksAnswer(app, 2);
         return await _end(app, null);
       }
+      var appGone = false;
+      bytes.subscription
+        ..onError((Object _) => appGone = true)
+        ..onDone(() => appGone = true);
       try {
-        ws = await _dial(hopFor(ask.host)).timeout(const Duration(seconds: 15));
+        ws = await _dialWithTimeout(hopFor(ask.host));
       } catch (e) {
+        if (_closed || appGone) return await _end(app, null);
         problem = _words(e);
         socksAnswer(app, e is WebSocketException && e.httpStatusCode == 403 ? 2 : 4);
         return await _end(app, null);
       }
+      if (_closed || appGone) return await _end(app, ws);
       problem = null;
       socksAnswer(app, 0);
     } catch (_) {
       return _end(app, ws);
     }
     await _carry(app, bytes, ws);
+  }
+
+  /// Dials [uri] within [_dialTimeout]; if it times out or this bridge closes first, any late-completing WebSocket is
+  /// closed and any late error is swallowed.
+  Future<WebSocket> _dialWithTimeout(Uri uri) async {
+    final connecting = _dial(uri);
+    final done = Completer<WebSocket?>();
+    final timer = Timer(_dialTimeout, () {
+      if (!done.isCompleted) done.completeError(TimeoutException('hop dial timed out', _dialTimeout));
+    });
+    unawaited(_closing.future.then((_) {
+      if (!done.isCompleted) done.complete(null);
+    }));
+    unawaited(connecting.then<void>(
+      (ws) {
+        if (!done.isCompleted && !_closed) {
+          done.complete(ws);
+        } else {
+          _closeWs(ws);
+        }
+      },
+      onError: (Object e, StackTrace st) {
+        if (!done.isCompleted) done.completeError(e, st);
+      },
+    ));
+    try {
+      final ws = await done.future;
+      if (ws == null || _closed) {
+        if (ws != null) _closeWs(ws);
+        throw const SocketException('hop bridge closed');
+      }
+      return ws;
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  static void _closeWs(WebSocket ws) {
+    try {
+      unawaited(ws.close().catchError((Object _) {}));
+    } catch (_) {}
   }
 
   /// Carries bytes between [app] and [ws] until either ends.
@@ -137,6 +187,8 @@ class HopBridge {
 
   /// Stops the proxy and every connection through it.
   Future<void> close() async {
+    _closed = true;
+    if (!_closing.isCompleted) _closing.complete();
     await _server.close();
     for (final s in _open.toList()) {
       s.destroy();

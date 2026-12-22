@@ -57,9 +57,9 @@ class RelaySocket {
     _connecting = true;
     try {
       final connector = dial ?? (u) => WebSocket.connect(u, compression: CompressionOptions.compressionOff);
-      final ws = await connector(url).timeout(timeout);
-      if (closed) {
-        unawaited(ws.close().catchError((_) {}));
+      final ws = await _dialWithTimeout(connector(url), timeout);
+      if (ws == null || closed) {
+        if (ws != null) _closeWs(ws);
         return;
       }
       _ws = ws;
@@ -67,10 +67,48 @@ class RelaySocket {
       if (_forgetting) _sendForget();
       ws.listen(_onMessage, onDone: _ended, onError: (_) => _ended(), cancelOnError: true);
     } catch (_) {
+      final ws = _ws;
+      _ws = null;
+      if (ws != null) _closeWs(ws);
       _ended();
     } finally {
       _connecting = false;
     }
+  }
+
+  /// Waits up to [timeout] for [connecting] while this socket stays open; if [timeout] elapses or [close] runs first,
+  /// any late-completing WebSocket is closed and any late error is swallowed.
+  Future<WebSocket?> _dialWithTimeout(Future<WebSocket> connecting, Duration timeout) async {
+    final done = Completer<WebSocket?>();
+    final timer = Timer(timeout, () {
+      if (!done.isCompleted) done.completeError(TimeoutException('RelaySocket dial timed out', timeout));
+    });
+    unawaited(_done.future.then((_) {
+      if (!done.isCompleted) done.complete(null);
+    }));
+    unawaited(connecting.then<void>(
+      (ws) {
+        if (!done.isCompleted && !closed) {
+          done.complete(ws);
+        } else {
+          _closeWs(ws);
+        }
+      },
+      onError: (Object e, StackTrace st) {
+        if (!done.isCompleted) done.completeError(e, st);
+      },
+    ));
+    try {
+      return await done.future;
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  static void _closeWs(WebSocket ws) {
+    try {
+      unawaited(ws.close().catchError((Object _) {}));
+    } catch (_) {}
   }
 
   /// Bytes are a frame from the phone, for the session. Words are the relay's own: its answer to the token, the

@@ -255,7 +255,7 @@ class Account extends ChangeNotifier {
   /// Makes the account [draft] names, sealed with [password]. True where this install took on the words' identity and
   /// is to start again ([restart]); false where it keeps its own and goes on as it was.
   Future<bool> create(AccountDraft draft, String password) async {
-    final keys = _keysOf(draft.words);
+    final keys = await _readSyncKeys(draft.words);
     final fresh = profiles.fresh;
     final NetKeys identity = fresh ? AccountCrypto.identityOf(keys.seed) : NetKeys.fromScalar(await port.identityExport());
     final backup = profiles.fill(AccountBackup(words: draft.words, identity: NetCrypto.hex(identity.scalar), mode: fresh ? 'seed' : 'bound'));
@@ -314,7 +314,9 @@ class Account extends ChangeNotifier {
     if (address == null) throw AccountError('This device is not signed in.');
     final words = await _keptWords();
     if (words == null || !noPasswordYet) throw AccountError('Change your password from its own page, after the one now.');
-    final keys = _keysOf(words);
+    final keys = await _readSyncKeys(words);
+    if (!_in(address)) throw AccountError('This device is not signed in.');
+    if (!noPasswordYet) throw AccountError('Change your password from its own page, after the one now.');
     if (keys.address != address) throw AccountError('That backup is not this account\'s.');
     final identity = NetKeys.fromScalar(await port.identityExport());
     final mode = store.choice('acct_mode', 'bound');
@@ -443,7 +445,7 @@ class Account extends ChangeNotifier {
     final address = AccountCrypto.checksummed(m['a'] as String);
     final backup = AccountCrypto.openWithPasswordKey(blob, pk, address);
     if (backup == null) throw AccountError('That password isn\'t right.');
-    if (_keysOf(backup.words).address != address) throw AccountError('That backup is not this account\'s.');
+    if ((await _readSyncKeys(backup.words)).address != address) throw AccountError('That backup is not this account\'s.');
     return AccountRestore(address, backup, blob, passwordKey: pk);
   }
 
@@ -555,7 +557,7 @@ class Account extends ChangeNotifier {
   /// identity of an account that began with them; a new password is then needed to keep a backup again.
   Future<AccountRestore> signInWithWords(List<String> words) async {
     if (!AccountCrypto.validWords(words)) throw AccountError('Those words don\'t add up. Check each one, and their order.');
-    final keys = _keysOf(words);
+    final keys = await _readSyncKeys(words);
     final m = await relay.ask(_signed('acct-seed', 'seed', keys, const {}));
     if (m['none'] == true) {
       final identity = AccountCrypto.identityOf(keys.seed);
@@ -574,7 +576,7 @@ class Account extends ChangeNotifier {
   /// device listed under it, and the app started again ([restart]). [password] is needed where nothing was backed up.
   /// True where the app is starting again; false where it cannot by itself (an iPhone) and the person is to.
   Future<bool> finish(AccountRestore restore, {String? password}) async {
-    final keys = _keysOf(restore.backup.words);
+    final keys = await _readSyncKeys(restore.backup.words);
     final identity = NetKeys.fromScalar(NetCrypto.unhex(restore.backup.identity));
     var sealed = restore.sealed;
     var pk = restore.passwordKey;
@@ -656,7 +658,8 @@ class Account extends ChangeNotifier {
     final pk = await PasswordKey.forBlob(blob, password);
     final backup = pk == null ? null : AccountCrypto.openWithPasswordKey(blob, pk, address);
     if (backup == null) throw AccountError('That password isn\'t right.');
-    final keys = _keysOf(backup.words);
+    final keys = await _readSyncKeys(backup.words);
+    if (!_in(address)) throw AccountError('This device is not signed in.');
     if (keys.address != address) throw AccountError('That backup is not this account\'s.');
     return AccountKeys._(keys, backup.words, pk!);
   }
@@ -667,7 +670,8 @@ class Account extends ChangeNotifier {
     if (address == null) throw AccountError('This device is not signed in.');
     final backup = await AccountCrypto.openWithPassword(store.choice('acct_sealed', ''), old, address);
     if (backup == null) throw AccountError('That password isn\'t right.');
-    final keys = _keysOf(backup.words);
+    final keys = await _readSyncKeys(backup.words);
+    if (!_in(address)) throw AccountError('This device is not signed in.');
     final identity = NetKeys.fromScalar(NetCrypto.unhex(backup.identity));
     final pk = await PasswordKey.make(next);
     final sealed = await _put(keys, identity, profiles.fill(backup), pk);
@@ -867,11 +871,13 @@ class Account extends ChangeNotifier {
     if (address == null) throw AccountError('This device is not signed in.');
     final List<String> words;
     final PasswordKey pk;
+    ({Uint8List seed, Uint8List key, String address})? keys;
     if (!keepsWords || password != null) {
       if (password == null) throw AccountError('Type your password first.');
       final k = await keysWith(password);
       words = k._words;
       pk = k._pk;
+      keys = k._keys;
     } else {
       final w = await _keptWords();
       final p = PasswordKey.fromJson(await port.secretRead(_pwKey));
@@ -880,7 +886,8 @@ class Account extends ChangeNotifier {
       words = w;
       pk = p;
     }
-    final keys = _keysOf(words);
+    keys ??= await _readSyncKeys(words);
+    if (!_in(address)) throw AccountError('This device is not signed in.');
     if (keys.address != address) throw AccountError('That backup is not this account\'s.');
     if (!await _reseal(words, keys, pk, address, DateTime.now().toUtc().toIso8601String().substring(0, 10))) throw AccountError('Your account could not be put on this relay just now. Try again in a while.');
     await _addDevice(keys.key, keys.address);
@@ -904,7 +911,8 @@ class Account extends ChangeNotifier {
       // Asked as the app starts: the hub it is asked through is made a moment after (Net.start reads the identity first).
       final r = relay;
       if (r is HubAccountRelay && !await r.hubMade()) return false;
-      final keys = _keysOf(words);
+      final keys = await _readSyncKeys(words);
+      if (signedIn) return false;
       final hello = await relay.ask({'dir': 'acct-hello', 'a': keys.address, 'd': device});
       if (hello['known'] != true || signedIn) return false;
       final got = await relay.ask(_signed('acct-seed', 'seed', keys, const {}));
@@ -1178,7 +1186,8 @@ class Account extends ChangeNotifier {
     try {
       // Given up first: anyone may have it once the account is gone, and the relay forgets which install held it.
       if (Me.instance.username != null) await Me.instance.releaseUsername();
-      final m = await relay.ask(_signed('acct-delete', 'delete', _keysOf(words), const {}));
+      final keys = await _readSyncKeys(words);
+      final m = await relay.ask(_signed('acct-delete', 'delete', keys, const {}));
       if (m['ok'] != true) return null;
     } catch (_) {
       return null;
@@ -1196,7 +1205,8 @@ class Account extends ChangeNotifier {
     try {
       final words = await _keptWords();
       if (words != null) {
-        await relay.ask(_signed('acct-devices', 'devices', _keysOf(words), {'remove': device}));
+        final keys = await _readSyncKeys(words);
+        await relay.ask(_signed('acct-devices', 'devices', keys, {'remove': device}));
       } else {
         await relay.ask({'dir': 'acct-leave', 'a': address, 'd': device}).timeout(const Duration(seconds: 6));
       }

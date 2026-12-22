@@ -364,6 +364,7 @@ class WispTextState extends State<WispText> with TickerProviderStateMixin {
   WispEngine? _engine;
   late final Ticker _ticker = createTicker(_onTick);
   late final AnimationController _fade = AnimationController(vsync: this, duration: wispFadeIn, value: 1);
+  late final CurvedAnimation _opacity;
   final ValueNotifier<int> _frame = ValueNotifier(0);
   double _base = 0;
   double _elapsed = 0;
@@ -381,6 +382,12 @@ class WispTextState extends State<WispText> with TickerProviderStateMixin {
   bool get typing => _engine?.busy ?? false;
 
   double get _now => _base + _elapsed;
+
+  @override
+  void initState() {
+    super.initState();
+    _opacity = CurvedAnimation(parent: _fade, curve: Curves.easeOut);
+  }
 
   @override
   void didChangeDependencies() {
@@ -422,6 +429,7 @@ class WispTextState extends State<WispText> with TickerProviderStateMixin {
   @override
   void dispose() {
     _ticker.dispose();
+    _opacity.dispose();
     _fade.dispose();
     _engine?.dispose();
     _frame.dispose();
@@ -467,7 +475,7 @@ class WispTextState extends State<WispText> with TickerProviderStateMixin {
     final engine = _engine!;
     final style = DefaultTextStyle.of(context).style.merge(widget.style);
     return FadeTransition(
-      opacity: CurvedAnimation(parent: _fade, curve: Curves.easeOut),
+      opacity: _opacity,
       child: _WispTextBox(
         key: _box,
         engine: engine,
