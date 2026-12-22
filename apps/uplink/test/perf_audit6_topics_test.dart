@@ -988,6 +988,7 @@ void main() {
         await round(tester);
         perf('topics2', 'spaces taken up to be looked at: three events of a network, a second apart, nothing said in any space', ChatMapWarmup.debugTasks, 'spaces');
         perf('topics2', 'waits of 100 ms between them', waits, 'timers');
+        expect((ChatMapWarmup.debugTasks, waits), (0, 0));
         expect(asked, isEmpty);
       }, zoneSpecification: ZoneSpecification(createTimer: (self, parent, zone, after, run) {
         if (after == const Duration(milliseconds: 100)) waits++;
@@ -998,6 +999,7 @@ void main() {
       _said(rooms[9], 'keys', 'A message about the keys to the van');
       await round(tester);
       perf('topics2', 'spaces taken up to be looked at: a message in one of them', ChatMapWarmup.debugTasks, 'spaces');
+      expect(ChatMapWarmup.debugTasks, 1);
       expect(asked.where((a) => a.contains('the keys to the van')), isNotEmpty);
 
       ChatMapWarmup.debugTasks = 0;
@@ -1006,6 +1008,7 @@ void main() {
       _heard();
       await round(tester);
       perf('topics2', 'spaces taken up to be looked at: a message edited in one of them', ChatMapWarmup.debugTasks, 'spaces');
+      expect(ChatMapWarmup.debugTasks, 1);
       expect(asked.where((a) => a.contains('the keys to the lorry')), isNotEmpty);
 
       // One that is snoozed is not made ready, and is as it is brought back.
@@ -1016,6 +1019,7 @@ void main() {
       _said(rooms[9], 'boat', 'A message about the keys to the boat');
       await round(tester);
       perf('topics2', 'spaces taken up to be looked at: a message in one that is snoozed', ChatMapWarmup.debugTasks, 'spaces');
+      expect(ChatMapWarmup.debugTasks, 0);
       expect(asked, isEmpty);
       Snoozed.instance.unsnooze(Snoozed.space(rooms[9].channel.room));
       await round(tester);
@@ -1045,6 +1049,7 @@ void main() {
       }
       await round(tester);
       perf('topics2', 'chats taken up to be looked at: three messages in another chat, the one in view having eleven', ChatMapWarmup.debugTasks, 'chats');
+      expect(ChatMapWarmup.debugTasks, 0);
       expect(asked, isEmpty);
       // The twelfth is enough for a map.
       net.come('c0', 'A message about the keys to the van');

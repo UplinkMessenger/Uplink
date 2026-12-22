@@ -192,6 +192,10 @@ class ChatMapWarmup {
         date: channel.last ?? DateTime.fromMillisecondsSinceEpoch(0), group: true, unread: channel.unread);
   }
 
+  /// The newest messages of a space as they are now, and whose they are read as.
+  static int _spaceStamp(String? me, List<HangoutMessage> messages) =>
+      Object.hash(me, messages.length, Object.hashAll(messages.reversed.take(ChatTopics.reach)));
+
   void _collect() {
     if (!_enabled || !ChatTopics.on) return;
     final generation = _generation;
@@ -243,7 +247,12 @@ class ChatMapWarmup {
         // Keep slow history requests off the path for locally held chats.
         // Linked chats share their members' history. Loading the composite
         // would issue duplicate requests for all of its members.
-        if (_phone || n is ClaudeNetwork || n is MergedChats || _requested.containsKey(key)) return;
+        if (_phone || n is ClaudeNetwork || n is MergedChats) {
+          // Too few for a map, and nothing brings more of them but a change of the chat.
+          _readInbox[key] = (n, account, n.stampFor(c.id));
+          return;
+        }
+        if (_requested.containsKey(key)) return;
         _history[key] = () async {
           if (!allowed() || _requested.containsKey(key)) return;
           _requested[key] = DateTime.now();
@@ -273,11 +282,15 @@ class ChatMapWarmup {
     for (final (v, _) in spaces.take(8)) {
       final key = 'space:${v.room}';
       bool allowed() => current() && !voice.archived(v) && !Snoozed.instance.hides(Snoozed.space(v.room));
+      if (!allowed()) continue;
+      // One with no room yet is read from its file at each asking, other objects each time: that is left to its turn.
+      final held = voice.heldHangout(v);
+      if (held != null && _readSpaces[v.room] == _spaceStamp(held.me, held.messages)) continue;
       _pending[key] = () {
         if (!allowed()) return;
         final me = voice.heldHangout(v)?.me ?? voice.me;
         final messages = voice.messagesIn(v);
-        final stamp = Object.hash(me, messages.length, Object.hashAll(messages.reversed.take(ChatTopics.reach)));
+        final stamp = _spaceStamp(me, messages);
         if (_readSpaces[v.room] == stamp) return;
         _readSpaces[v.room] = stamp;
         final threads = <String?, List<HangoutMessage>>{};
