@@ -235,6 +235,10 @@ class FolderSyncEngine {
   /// The start of a temporary file's name: hidden, so no pass takes one for a file.
   static const partStart = '.ghost-sync-';
 
+  /// How many of the drive's names the files here were compared with, counted for test/perf_audit6_foldersync_test.dart.
+  @visibleForTesting
+  static int debugNamesCompared = 0;
+
   static const _hiddenNames = {'desktop.ini', 'thumbs.db', 'ehthumbs.db', r'$recycle.bin', 'system volume information', 'icon\r'};
 
   /// Whether a file or folder of this name is left out as hidden.
@@ -532,7 +536,14 @@ class FolderSyncEngine {
     for (final p in paths) {
       if (clash.contains(p)) continue;
       final l = local[p], d = remote[p], s = state.entries[p];
-      if (l != null && d == null && remote.keys.any((k) => k != p && k.toLowerCase() == p.toLowerCase())) continue;
+      if (l != null &&
+          d == null &&
+          remote.keys.any((k) {
+            assert(++debugNamesCompared > 0);
+            return k != p && k.toLowerCase() == p.toLowerCase();
+          })) {
+        continue;
+      }
       final synced = s != null && s.id.isNotEmpty;
       final localChanged = l != null && (s == null || s.size != l.size || s.modified != l.modified);
       final driveChanged = d != null && (s == null || s.id != d.id);
