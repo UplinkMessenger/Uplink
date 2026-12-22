@@ -39,6 +39,7 @@ import 'nav_bar.dart';
 import 'nav_style.dart';
 import 'settings_panes.dart';
 import 'shell.dart';
+import 'watched.dart';
 import '../store_build.dart';
 
 /// What Settings shows that is not a choice of the person's: what Android has allowed, this phone's number, where
@@ -112,6 +113,7 @@ class SettingsModel extends ChangeNotifier {
   StreamSubscription<int>? _changes;
   StreamSubscription<void>? _computers;
   List<Listenable> _watching = const [];
+  Look? _look;
   InstalledPlugins? _installed;
   MarketState? _market;
   bool _gone = false;
@@ -133,14 +135,22 @@ class SettingsModel extends ChangeNotifier {
     _installed = InstalledPlugins.instance..addListener(_say);
     // And the Marketplace's catalog: Plugins' line says how many updates wait there (lib/plugins/settings.dart).
     _market = MarketState.instance..addListener(_say);
-    // And whatever the sections that come from outside are read from (a computer's link to its phone).
-    _watching = [...SettingsSources.watched, Summaries.instance, Qwen.instance];
+    // And whatever the sections that come from outside are read from (a computer's link to its phone); what tells of
+    // more than Settings shows, as what is shown of it changes.
+    _watching = SettingsSources.followed;
     if (Qwen.canManageFiles) unawaited(Qwen.instance.look());
     for (final w in _watching) {
       w.addListener(_say);
     }
+    _look = Look(Listenable.merge(compared), _facts, _say);
     if (readPhone) _startPhone();
   }
+
+  /// What tells of more than Settings shows, and what it shows of it: the linked networks and the assistants, of each
+  /// message ([SettingsSources.add]'s `of`), and what makes summaries, of each one made and each step of a model's
+  /// download, whose cards in Settings › Messages draw themselves again.
+  static List<Listenable> get compared => [...SettingsSources.compared, Summaries.instance, Qwen.instance];
+  List<Object?> _facts() => [...SettingsSources.facts(this), oldModelsKept];
 
   // The same model can later be shared by the index or another section.
   void _startPhone() {
@@ -175,6 +185,7 @@ class SettingsModel extends ChangeNotifier {
   @override
   void notifyListeners() {
     _used = _usedNow;
+    _look?.drawn();
     super.notifyListeners();
   }
 
@@ -249,6 +260,7 @@ class SettingsModel extends ChangeNotifier {
     for (final w in _watching) {
       w.removeListener(_say);
     }
+    _look?.dispose();
     app.removeListener(notifyListeners);
     _updates?.cancel();
     _changes?.cancel();
@@ -271,14 +283,16 @@ enum SettingsWhere { everywhere, phone, computer }
 abstract final class SettingsSources {
   static final List<List<SettingsSection> Function()> _first = [];
   static final List<List<SettingsSection> Function()> _after = [];
-  static final Map<List<SettingsSection> Function(), List<Listenable>> _watch = {};
+  static final Map<List<SettingsSection> Function(), ({List<Listenable> watch, List<Object?> Function(SettingsModel model)? of})> _watch = {};
 
   /// Adds a source. Its sections follow the app's own, in the groups they name; [first] puts them before. Settings
-  /// is drawn again whenever one of [watch] changes: what the source's rows and pages say is read from them.
-  static void add(List<SettingsSection> Function() source, {bool first = false, List<Listenable> watch = const []}) {
+  /// is drawn again whenever one of [watch] changes: what the source's rows and pages say is read from them. Where they
+  /// tell of more than that (a network, of each message), [of] gives all that is read of them by a `when`, a `summary`
+  /// or a page that doesn't draw itself again, and Settings is drawn again only when some of it is another.
+  static void add(List<SettingsSection> Function() source, {bool first = false, List<Listenable> watch = const [], List<Object?> Function(SettingsModel model)? of}) {
     remove(source);
     (first ? _first : _after).add(source);
-    if (watch.isNotEmpty) _watch[source] = watch;
+    if (watch.isNotEmpty || of != null) _watch[source] = (watch: watch, of: of);
   }
 
   static void remove(List<SettingsSection> Function() source) {
@@ -287,8 +301,12 @@ abstract final class SettingsSources {
     _watch.remove(source);
   }
 
-  /// What the sources' sections are read from.
-  static List<Listenable> get watched => [for (final w in _watch.values) ...w];
+  /// What the sources' sections are read from: what Settings is drawn again for at each change ([followed]), and what
+  /// it is for only where the [facts] differ ([compared]).
+  static List<Listenable> get watched => [...followed, ...compared];
+  static List<Listenable> get followed => [for (final w in _watch.values) if (w.of == null) ...w.watch];
+  static List<Listenable> get compared => [for (final w in _watch.values) if (w.of != null) ...w.watch];
+  static List<Object?> facts(SettingsModel model) => [for (final w in _watch.values) ...?w.of?.call(model)];
 
   /// [own], with every source's sections before and after it, and those not for this kind of device ([here]: a
   /// computer where the phone is reached through a link, a phone otherwise) left out.
@@ -565,8 +583,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   SettingsModel? _model;
   String _query = '';
 
-  /// What this page is drawn again for.
-  Listenable? _watched;
+  /// What this page is drawn again for; and what it is only while words are typed ([SettingsModel.compared]), since the
+  /// search reads the cards that draw themselves again too.
+  Listenable? _watched, _compared;
 
   /// What the search has read of the sections and their pages, kept from one letter typed to the next, and the ids of
   /// those sections. Read again once something it was read from has changed ([_stale]).
@@ -574,6 +593,10 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   List<String> _indexed = const [];
 
   void _stale() => _index = null;
+
+  void _reread() {
+    if (mounted && _query.trim().isNotEmpty) setState(_stale);
+  }
 
   @override
   void initState() {
@@ -589,6 +612,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     // The wallet and the test results too: their lines here stand in bones until each has been read. And the language,
     // which the search's words are in.
     _watched = Listenable.merge([model, ?AppShell.maybeOf(context)?.settingsSection, Wallet.instance, TestStatusStore.instance, Words.instance])..addListener(_stale);
+    _compared?.removeListener(_reread);
+    _compared = Listenable.merge(SettingsModel.compared)..addListener(_reread);
     _stale();
   }
 
@@ -596,6 +621,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _watched?.removeListener(_stale);
+    _compared?.removeListener(_reread);
     _model?.give();
     super.dispose();
   }

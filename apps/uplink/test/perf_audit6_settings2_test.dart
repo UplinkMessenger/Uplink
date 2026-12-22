@@ -309,6 +309,7 @@ void main() {
       _perf('settings21', 'times Settings is told to draw again for 20 messages and typings of a linked Discord', told, 'times');
       _perf('settings21', 'times the list of sections is put together for those 20', probe.made, 'lists');
       _perf('settings21', 'widgets built for those 20, with Appearance open beside the list', built, 'widgets');
+      expect((told, probe.made, built), (0, 0, 0));
       await down(tester, n);
     });
 
@@ -320,6 +321,7 @@ void main() {
       expect(n.state, InboxState.signedOut);
       expect(_row(tester, 'connections'), 'Connections | Telegram, Signal and more');
       _perf('settings21', 'times Settings is told to draw again as Discord is signed out', told, 'times');
+      expect(told, 1);
       await down(tester, n);
     });
 
@@ -393,13 +395,14 @@ void main() {
       _perf('settings21', 'times Settings is told to draw again for 20 words in a done task of the Claude chat', told, 'times');
       _perf('settings21', 'times the list of sections is put together for those 20 words', probe.made, 'lists');
       _perf('settings21', 'widgets built for those 20 words, with Appearance open beside the list', built, 'widgets');
+      expect((told, probe.made, built), (0, 0, 0));
       final begun = await _told(model, () async {
         dm.heard(task('t2'));
         await _frame(tester);
       });
       expect(summary(), '1 task running');
       _perf('settings21', 'times Settings is told to draw again as a task begins', begun, 'times');
-      expect(begun, greaterThan(0));
+      expect(begun, 1);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 6));
     });
@@ -432,6 +435,7 @@ void main() {
       _perf('settings21', 'times Settings is told to draw again for 20 steps of a model\'s download', told, 'times');
       _perf('settings21', 'times the list of sections is put together for those 20 steps', probe.made, 'lists');
       _perf('settings21', 'widgets built for those 20 steps, with Messages open beside the list', built, 'widgets');
+      expect((told, probe.made), (0, 0), reason: 'the two cards alone are drawn again');
       // Here whole, and used: what summaries are made with is said on the card over it.
       Qwen.instance
         ..debugReset(state: QwenState.ready)
@@ -440,6 +444,25 @@ void main() {
       expect(find.textContaining('runs on this device for unread summaries'), findsOneWidget);
       expect(find.descendant(of: keyed('summary-quality'), matching: find.text('Lightweight')), findsOneWidget);
       expect(find.descendant(of: keyed('qwen-qwen25'), matching: find.text('Stop')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('models kept from before this device had an AI of its own have a card for as long as they are here', (tester) async {
+      Qwen.debugInference = false;
+      addTearDown(() => Qwen.debugInference = null);
+      if (!Qwen.canManageFiles) return; // Windows and Linux run the models themselves.
+      await _draw(tester, 'conversations', app);
+      Future<int> now(QwenState state) => _told(_model(tester), () async {
+            Qwen.instance
+              ..debugReset(state: state)
+              ..notifyListeners();
+            await _frame(tester);
+          });
+      expect(keyed('qwen-qwen25'), findsNothing);
+      expect(await now(QwenState.ready), 1);
+      expect(keyed('qwen-delete-qwen25'), findsOneWidget);
+      expect(await now(QwenState.absent), 1);
+      expect(keyed('qwen-qwen25'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
 
