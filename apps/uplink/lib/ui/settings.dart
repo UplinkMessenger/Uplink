@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'motion/motion.dart';
 import 'boned.dart';
 import 'profile_card.dart' show ProfileFace;
 import 'settings_hover.dart';
@@ -898,7 +899,7 @@ class SettingsList extends StatelessWidget {
       );
     }
 
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return TravelScope(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       for (final MapEntry(key: name, value: group) in groups.entries) ...[
         if (name == pluginPagesGroup || name == 'preferences' || name == 'system')
           Padding(
@@ -921,7 +922,7 @@ class SettingsList extends StatelessWidget {
             onPress: () => model.app.setFlag('settings_all_plugins', !expanded),
           ),
       ],
-    ]);
+    ]));
   }
 }
 
@@ -1131,10 +1132,10 @@ class SettingsSectionRow extends StatelessWidget {
             final highlighted = active || state.hovered;
             return GlacierFocusRing(
               visible: state.focused, radius: radius, offset: -1,
-              child: ClipRRect(
+              child: TravelMark(on: selected, color: t.color('app-paper-3'), radius: radius, child: ClipRRect(
                 borderRadius: BorderRadius.circular(radius),
                 child: SettingsHover(
-                  hovered: state.hovered, active: active,
+                  hovered: state.hovered && !selected, active: state.pressed && !selected,
                   color: settingsGraphite(t) ? t.colorOf('var(--app-row-hover, #212123)') : t.color('app-paper-2'),
                   child: Container(
                     foregroundDecoration: t.rowMark(selected, radius),
@@ -1166,7 +1167,7 @@ class SettingsSectionRow extends StatelessWidget {
                     ]),
                   ),
                 ),
-              ),
+              )),
             );
           },
         ),

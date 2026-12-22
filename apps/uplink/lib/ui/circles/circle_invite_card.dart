@@ -32,6 +32,7 @@ import 'blend_ui.dart' show BlendBadge;
 import 'circle_paid.dart' show CircleInviteTerms;
 import 'circle_list.dart' show CircleSectionHeading;
 import 'circle_screen.dart' show CircleRowFace, CircleScreen;
+import '../motion/motion.dart';
 
 /// Who offered [i] and what it holds, in a line: "Maya Chen invited you · 3 spaces", or for a link opened from outside
 /// the app "From a link you opened".
@@ -131,60 +132,63 @@ class CircleInviteBanner extends StatelessWidget {
     final circles = this.circles ?? Circles.instance;
     return ListenableBuilder(
       listenable: Listenable.merge([circles, Voice.instance.shape, ConversationsScreen.shownTab]),
-      builder: (context, _) {
-        final i = circles.invite;
-        final shell = AppShell.maybeOf(context);
-        // The Circles tab itself on screen: its card says it already.
-        final tabUp = ConversationsScreen.shownTab.value == ConversationsScreen.circlesTab && shell != null && !shell.settingsOpen && shell.openCircleSeed == null;
-        if (Voice.instance.ringing != null || tabUp) return const SizedBox.shrink();
-        final t = context.tokens;
-        // A friend's invite into a blend, where no circle's invite waits (lib/circles/blends.dart offerNow).
-        final o = i == null ? circles.blends.offerNow : null;
-        if (o != null) {
-          return Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(t.space(3), MediaQuery.paddingOf(context).top + t.space(2), t.space(3), 0),
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: t.lenOf('30rem')),
-                child: BlendOfferBannerCard(
-                  key: ValueKey('blend-offer-banner-${o.id}'),
-                  offer: o,
-                  onOpen: () {
-                    circles.blends.seenOffer(o.id);
-                    showCirclesTab(AppShell.maybeOf(context) ?? AppShellState.live);
-                  },
-                  onLater: () => circles.blends.laterOffer(o.id),
-                  onChoose: () {
-                    circles.blends.seenOffer(o.id);
-                    unawaited(showBlendOffer(context, o, circles: this.circles));
-                  },
-                ),
-              ),
-            ),
-          );
-        }
-        if (i == null) return const SizedBox.shrink();
-        return Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(t.space(3), MediaQuery.paddingOf(context).top + t.space(2), t.space(3), 0),
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: t.lenOf('30rem')),
-              child: CircleInviteBannerCard(
-                key: ValueKey('circle-invite-banner-${i.seed}'),
-                invite: i,
-                onOpen: () {
-                  circles.seenInvite(i.seed);
-                  showCirclesTab(AppShell.maybeOf(context) ?? AppShellState.live);
-                },
-                onLater: () => circles.laterInvite(i.seed),
-                onJoin: () => joinCircleInvite(context, i),
-              ),
+      // Down from the window's edge, and back up to it once it is answered or put off.
+      builder: (context, _) => Unfold(from: Alignment.topCenter, room: false, rise: 28, onInsert: true, child: _banner(context, circles)),
+    );
+  }
+
+  Widget? _banner(BuildContext context, Circles circles) {
+    final i = circles.invite;
+    final shell = AppShell.maybeOf(context);
+    // The Circles tab itself on screen: its card says it already.
+    final tabUp = ConversationsScreen.shownTab.value == ConversationsScreen.circlesTab && shell != null && !shell.settingsOpen && shell.openCircleSeed == null;
+    if (Voice.instance.ringing != null || tabUp) return null;
+    final t = context.tokens;
+    // A friend's invite into a blend, where no circle's invite waits (lib/circles/blends.dart offerNow).
+    final o = i == null ? circles.blends.offerNow : null;
+    if (o != null) {
+      return Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(t.space(3), MediaQuery.paddingOf(context).top + t.space(2), t.space(3), 0),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: t.lenOf('30rem')),
+            child: BlendOfferBannerCard(
+              key: ValueKey('blend-offer-banner-${o.id}'),
+              offer: o,
+              onOpen: () {
+                circles.blends.seenOffer(o.id);
+                showCirclesTab(AppShell.maybeOf(context) ?? AppShellState.live);
+              },
+              onLater: () => circles.blends.laterOffer(o.id),
+              onChoose: () {
+                circles.blends.seenOffer(o.id);
+                unawaited(showBlendOffer(context, o, circles: this.circles));
+              },
             ),
           ),
-        );
-      },
+        ),
+      );
+    }
+    if (i == null) return null;
+    return Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(t.space(3), MediaQuery.paddingOf(context).top + t.space(2), t.space(3), 0),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: t.lenOf('30rem')),
+          child: CircleInviteBannerCard(
+            key: ValueKey('circle-invite-banner-${i.seed}'),
+            invite: i,
+            onOpen: () {
+              circles.seenInvite(i.seed);
+              showCirclesTab(AppShell.maybeOf(context) ?? AppShellState.live);
+            },
+            onLater: () => circles.laterInvite(i.seed),
+            onJoin: () => joinCircleInvite(context, i),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -5,6 +5,8 @@
 /// make one, the people, search, sign the workspace out.
 library;
 
+import '../motion/fold_mark.dart';
+import '../motion/motion.dart';
 import '../../topics/chat_map_warmup.dart';
 import '../sidebar_typing.dart';
 import 'dart:async';
@@ -312,7 +314,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       ),
       headerBackground: t.spaceTree || isBevelChrome(t) ? null : MenuTarget(open: menu, child: _WorkspaceBanner(network: _n.id)),
       headerExtra: t.space(2) * 2,
-      body: ListView(
+      body: TravelScope(child: ListView(
           key: PageStorageKey('workspace-${ws.key}'),
           padding: EdgeInsets.only(bottom: foot + t.space(4)),
           children: [
@@ -389,9 +391,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 network: _n.id, name: boneWords(13, i), line: boneWords(26, i), onPress: () {},
                 face: Avatar(people: [Person(address: '', name: boneWords(8, i))], size: t.lenOf('1.875rem'), presence: false),
               )),
-            if (!folding.isFolded('dms'))
               for (final c in dms)
-                WorkspaceChatTile(
+                Unfold(key: ValueKey('workspace-fold-${c.id}'), from: Alignment.topCenter, rise: 0, child: folding.isFolded('dms') ? null : WorkspaceChatTile(
                   key: ValueKey('workspace-chat-${c.id}'),
                   network: _n.id,
                   chatId: c.id,
@@ -408,10 +409,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   muted: c.muted,
                   selected: selected(c.id),
                   onPress: () => openWorkspaceChat(context, _n, c.id, title: c.title),
-                ),
+                )),
             ],
           ],
-        ),
+        )),
     );
   }
 }
@@ -423,7 +424,15 @@ extension on _WorkspaceScreenState {
   Iterable<Widget> _textRows(BuildContext context, _Arrangement arrange, LayoutGroup g, _Chan c, List<_Chan> threads, bool Function(String) selected, {required bool folded}) sync* {
     bool visible(_Chan item) => !folded || (item.unread > 0 && !item.muted) || selected(item.id);
     final children = folded ? threads.where(visible).toList() : threads;
-    if (!visible(c) && children.isEmpty) return;
+    yield Unfold(
+      key: ValueKey('workspace-fold-${c.id}'),
+      from: Alignment.topCenter,
+      rise: 0,
+      child: !visible(c) && children.isEmpty ? null : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: _shownRows(context, arrange, g, c, children, selected).toList()),
+    );
+  }
+
+  Iterable<Widget> _shownRows(BuildContext context, _Arrangement arrange, LayoutGroup g, _Chan c, List<_Chan> children, bool Function(String) selected) sync* {
     yield arrange.row(g, c.id, WorkspaceChatTile(
       key: ValueKey('workspace-chat-${c.id}'),
       typing: SidebarTyping.workspace(_n, c.id),
@@ -656,7 +665,7 @@ class _Heading extends StatelessWidget {
                 SizedBox.square(
                   dimension: 14,
                   child: !t.spaceTree || folded || state.hovered || state.focused
-                      ? AppIcon(folded ? (Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight) : Lucide.chevronDown, size: 14, color: t.color('app-ink-3'))
+                      ? FoldMark(folded: folded, size: 14, color: t.color('app-ink-3'))
                       : null,
                 ),
               ]),
@@ -738,12 +747,13 @@ class WorkspaceChatTile extends StatelessWidget {
       onPressed: onPress,
       onLongPress: onMenu,
       semanticLabel: [name, if (unread > 0) '$unread unread', if (mentions > 0) '$mentions mentions'].join(', '),
-      builder: (context, state) => Container(
+      builder: (context, state) => Padding(
+        padding: t.spaceTree ? t.treeRowMargin : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
+        child: TravelMark(on: selected, color: t.spaceTree ? t.selection : t.color('app-paper-3'), radius: t.radius('md'), child: Container(
         constraints: t.spaceTree ? BoxConstraints(minHeight: t.treeRowHeight - t.treeRowMargin.vertical) : null,
-        margin: t.spaceTree ? t.treeRowMargin : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
         padding: t.spaceTree ? t.treeRowPadding : EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 3),
         decoration: BoxDecoration(
-          color: selected ? (t.spaceTree ? t.selection : t.color('app-paper-3')) : (state.pressed || state.hovered ? t.color('app-paper-2') : null),
+          color: !selected && (state.pressed || state.hovered) ? t.color('app-paper-2') : null,
           borderRadius: BorderRadius.circular(t.radius('md')),
         ),
         child: Row(children: [
@@ -770,7 +780,7 @@ class WorkspaceChatTile extends StatelessWidget {
             badge,
           ],
         ]),
-      ),
+      ))),
     );
     final tile = face == null ? SidebarSpaceRow(child: row) : row;
     return onMenu == null ? tile : GestureDetector(behavior: HitTestBehavior.translucent, onSecondaryTap: onMenu, child: tile);

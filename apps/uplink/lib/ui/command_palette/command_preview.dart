@@ -456,9 +456,12 @@ class _CommandPreviewState extends State<_CommandPreview> {
           GestureDetector(
             onTap: _close,
             behavior: HitTestBehavior.opaque,
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 2.2, sigmaY: 2.2),
-              child: const ColoredBox(color: Color(0x93050507)),
+            child: _Entering(
+              rise: 0,
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 2.2, sigmaY: 2.2),
+                child: const ColoredBox(color: Color(0x93050507)),
+              ),
             ),
           ),
           SafeArea(
@@ -474,7 +477,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                   child: FocusScope(
                     node: _focus,
                     autofocus: true,
-                    child: Container(
+                    child: _Entering(child: Container(
                       key: const ValueKey('command-preview'),
                       width: 928,
                       height: 598,
@@ -521,7 +524,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                           );
                         },
                       ),
-                    ),
+                    )),
                   ),
                 ),
               ),
@@ -788,7 +791,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
     return SingleChildScrollView(
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(9, 1, 9, 10),
-      child: Column(
+      child: TravelScope(ms: Pace.small, child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final (i, hit) in _hits.indexed) ...[
@@ -807,7 +810,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
             _result(t, i, hit),
           ],
         ],
-      ),
+      )),
     );
   }
 
@@ -874,10 +877,9 @@ class _CommandPreviewState extends State<_CommandPreview> {
             radius: 9,
             child: Opacity(
               opacity: hit.enabled ? 1 : .46,
-              child: Container(
+              child: TravelMark(on: selected, color: const Color(0xff303136), radius: 9, child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                 constraints: const BoxConstraints(minHeight: 53),
-                decoration: BoxDecoration(color: selected ? const Color(0xff303136) : null, borderRadius: BorderRadius.circular(9)),
                 child: Row(
                   children: [
                     _face(t, hit, 32),
@@ -917,7 +919,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                     if (selected) ...[const SizedBox(width: 7), _kbd(t, '↵')] else if (_choosing) const SizedBox(width: 34),
                   ],
                 ),
-              ),
+              )),
             ),
           ),
         ),
@@ -1097,4 +1099,24 @@ class _Rule extends StatelessWidget {
   final bool vertical;
   @override
   Widget build(BuildContext context) => Container(width: vertical ? 1 : null, height: vertical ? null : 1, color: const Color(0x17ffffff));
+}
+
+/// The palette comes up into its place and is ready to type in from its first frame. It goes at once: whoever has
+/// chosen something wants that, not the palette leaving.
+class _Entering extends StatelessWidget {
+  const _Entering({required this.child, this.rise = 14});
+  final Widget child;
+  final double rise;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: Pace.time(context),
+    curve: Pace.arrive,
+    child: child,
+    builder: (_, p, child) => Opacity(
+      opacity: p,
+      child: Transform.translate(offset: Offset(0, rise * (1 - p)), child: rise == 0 ? child : Transform.scale(scale: .985 + .015 * p, child: child)),
+    ),
+  );
 }

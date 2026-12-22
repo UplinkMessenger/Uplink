@@ -8,6 +8,8 @@
 library;
 
 import '../sidebar_typing.dart';
+import '../motion/fold_mark.dart';
+import '../motion/motion.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'dart:io';
@@ -446,7 +448,11 @@ class CircleSpaceList extends StatelessWidget {
               ),
             ),
           for (final (i, s) in g.spaces.indexed)
-            if (!folded.contains(g.name) || s.seed == view.selected || s.unread > 0 || s.live || s.here)
+              Unfold(
+                key: ValueKey('circle-fold-${s.seed}'),
+                from: Alignment.topCenter,
+                rise: 0,
+                child: folded.contains(g.name) && s.seed != view.selected && s.unread <= 0 && !s.live && !s.here ? null :
               // The space, those in its call and its threads, drawn again only where something was said in it or the list
               // itself is made anew (CircleView.drawnFor).
               DrawnFor(
@@ -472,7 +478,7 @@ class CircleSpaceList extends StatelessWidget {
                   // Its latest threads, each a row under it (GMFB-102).
                   ..._threadRows(view, s),
                 ]),
-              ),
+              )),
         ],
         if (view.loadingSpaces)
           _LoadingSpaces(circle: view.circle)
@@ -483,7 +489,7 @@ class CircleSpaceList extends StatelessWidget {
           ),
         if (!view.loadingSpaces && view.canEdit) _NewSpaceRow(onPress: () => view.onNewSpace()),
     ];
-    final list = header == null
+    final list = TravelScope(child: header == null
         ? ListView(padding: padding, children: rows)
         : CustomScrollView(
             physics: const ClampingScrollPhysics(),
@@ -491,7 +497,7 @@ class CircleSpaceList extends StatelessWidget {
               SliverPersistentHeader(pinned: true, delegate: header),
               SliverPadding(padding: padding, sliver: SliverList.list(children: rows)),
             ],
-          );
+          ));
     // Dial-Up: the list in the window's white well, sunk into the silver as the Chat List's is (conversations.dart),
     // with its bevel and a margin of silver round it. It was a flat white fill to the window's edges, so a circle in
     // the list's place had no well border.
@@ -593,7 +599,7 @@ class CircleSectionHeading extends StatelessWidget {
             builder: (context, _) => Row(children: [
               Expanded(child: label),
               SizedBox(width: t.space(1)),
-              AppIcon(folded ? (Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight) : Lucide.chevronDown, size: 14, color: t.color('app-ink-3')),
+              FoldMark(folded: folded, size: 14, color: t.color('app-ink-3')),
             ]),
           ),
         )),
@@ -713,15 +719,20 @@ class CircleSpaceTile extends StatelessWidget {
       onPressed: onPress,
       onLongPress: onLongPress,
       semanticLabel: [space.name, spaceKindTitle(space.kind), if (space.blend) 'blend', if (space.space.adminsOnly && !space.blend) 'admins only', if (space.space.agentMode != SpaceAgentMode.mixed && !space.blend) space.space.agentMode.label.toLowerCase(), if (space.space.webOpen) 'open to websites', if (space.unread > 0) '${space.unread} unread', ?sub].join(', '),
-      builder: (context, state) => Container(
+      builder: (context, state) => Padding(
+        padding: t.spaceTree ? t.treeRowMargin : bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
+        child: TravelMark(
+        on: selected && !bevel,
+        color: t.spaceTree ? t.selection : t.color('app-paper-3'),
+        radius: t.radius('md'),
+        child: Container(
         // Reserve the full two-line height for Files and shared-space previews
         // even when the font's line metrics round down by a pixel.
         constraints: t.spaceTree ? BoxConstraints(minHeight: (compact ? t.treeRowHeight : 44) - t.treeRowMargin.vertical) : null,
         foregroundDecoration: t.spaceTree ? t.rowMark(selected, t.radius('md')) : null,
-        margin: t.spaceTree ? t.treeRowMargin : bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
         padding: t.spaceTree ? t.treeRowPadding : EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
-          color: selected ? (d?.highlight ?? (t.spaceTree ? t.selection : t.color('app-paper-3')))
+          color: selected ? d?.highlight
               : state.pressed || state.hovered ? t.color('app-paper-2') : null,
           borderRadius: bevel ? null : BorderRadius.circular(t.radius('md')),
         ),
@@ -786,6 +797,7 @@ class CircleSpaceTile extends StatelessWidget {
           ],
         ]),
       ),
+      )),
     ));
   }
 }

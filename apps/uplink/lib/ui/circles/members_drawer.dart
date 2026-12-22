@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../motion/fold_mark.dart';
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
@@ -444,7 +445,7 @@ class _MemberHeading extends StatelessWidget {
             const SizedBox(width: 4),
             Text('$count', style: pageText(t, size, weight: 'medium', color: ink)),
             const SizedBox(width: 6),
-            AppIcon(closed ? (Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight) : Lucide.chevronDown, size: 14, color: ink, wash: false),
+            FoldMark(folded: closed, size: 14, color: ink),
           ]),
         ),
       ),
