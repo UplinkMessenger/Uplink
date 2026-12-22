@@ -54,6 +54,7 @@ import 'kit/settings_css.dart';
 import 'net/net.dart';
 import 'net/p2p/node_factory.dart';
 import 'people.dart';
+import 'pictures_away.dart';
 import 'plugins/notify_hush.dart' show NotifyHush;
 import 'plugins/pack/pack.dart' show InstalledPlugins;
 import 'plugins/plugin.dart' show SmsFacts;
@@ -188,6 +189,7 @@ Future<void> startAppInbox(
 /// the same service boundary as [GhostMessagingApp] once permissions are ready.
 Future<void> phoneMain({void Function(AppState)? startServices}) async {
   WidgetsFlutterBinding.ensureInitialized();
+  PicturesAway.start();
   // Started with no screen (android MainActivity.startScreenless): a closed phone found something held for it at the
   // relay, and the app runs to take it and say who wrote and what. Known before anything below counts an opening.
   Sms.noScreen = !await Sms.instance.hasScreen();

@@ -10,18 +10,26 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/account.dart' show AppAccountProfiles;
+import 'package:ghost_messaging/ai/qwen.dart' show Qwen;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/desktop/main.dart' show desktopMain;
 import 'package:ghost_messaging/effects.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
+import 'package:ghost_messaging/net/net.dart' show Net;
+import 'package:ghost_messaging/pictures_away.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleBanner;
 import 'package:ghost_messaging/ui/files_space/file_preview.dart' show InspectorPicture;
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
 import 'package:ghost_messaging/ui/thread.dart' show threadPictureForTest;
+import 'package:ghost_messaging/voice/recorder.dart' show CallRecorder;
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:ghost_messaging/web/app.dart' show webMain;
+import 'package:ghost_messaging/web/browser.dart' show MemoryBrowser;
 import 'package:glacier/glacier.dart' show TokenSheet;
 import 'package:image/image.dart' as img;
 
@@ -126,7 +134,10 @@ class _LinkedComputer implements SmsCalls {
 }
 
 /// Begins what lets decoded pictures go while the app is put away.
-void _start() {}
+void _start() {
+  PicturesAway.start();
+  addTearDown(PicturesAway.stop);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -180,6 +191,8 @@ void main() {
       await tester.pump(const Duration(minutes: 5));
       expect(tester.binding.framesEnabled, isFalse);
       decoded.perf('memory21', 'once a computer\'s window was hidden for five minutes');
+      // Budget: the newest 16 MB of 65, those on the screen among them.
+      expect((decoded.pictures.length, decoded.handles), (11, 23));
       final again = await back(tester, decoded, [AppLifecycleState.inactive, AppLifecycleState.resumed]);
       _perf('memory21', 'pictures on the screen decoded again as the window is shown', again, 'pictures');
       expect(again, 0);
@@ -200,6 +213,8 @@ void main() {
         expect(tester.binding.framesEnabled, isFalse);
         expect(PaintingBinding.instance.imageCache.currentSize, 0, reason: 'emptied by Flutter itself');
         decoded.perf('memory21', 'with $device\'s app put away and its memory asked for');
+        // Budget: those on the screen, and no other.
+        expect((decoded.pictures.length, decoded.handles), (onScreen, 18));
         final again = await back(tester, decoded, [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
         _perf('memory21', 'pictures on the screen decoded again as $device\'s app is opened', again, 'pictures');
         expect(again, 0);
@@ -215,6 +230,79 @@ void main() {
       expect(await back(tester, decoded, [AppLifecycleState.inactive, AppLifecycleState.resumed]), 0);
       expect(decoded.pictures, hasLength(seen));
       expect(PaintingBinding.instance.imageCache.currentSize, kept);
+      // The next time away is counted from its own beginning, and once: hidden, then paused.
+      _go(tester, [AppLifecycleState.inactive, AppLifecycleState.hidden]);
+      await tester.pump(const Duration(minutes: 4));
+      expect(decoded.pictures, hasLength(seen));
+      _go(tester, [AppLifecycleState.paused]);
+      await tester.pump(const Duration(minutes: 1));
+      expect(decoded.pictures, hasLength(11));
+      final limit = PaintingBinding.instance.imageCache.maximumSizeBytes;
+      expect(limit, 100 << 20, reason: 'as many are kept as ever once the app is back');
+      await back(tester, decoded, [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    });
+
+    testWidgets('memory21: with little kept nothing goes, and no frame is run for it', (tester) async {
+      _start();
+      final decoded = await lookAt(tester, pictures: onScreen);
+      final kept = PaintingBinding.instance.imageCache.currentSize;
+      _go(tester, [AppLifecycleState.inactive, AppLifecycleState.hidden]);
+      var frames = 0;
+      tester.binding.addPostFrameCallback((_) => frames++);
+      await tester.pump(const Duration(minutes: 10));
+      expect(frames, 0);
+      expect(PaintingBinding.instance.imageCache.currentSize, kept);
+      expect(await back(tester, decoded, [AppLifecycleState.inactive, AppLifecycleState.resumed]), 0);
+    });
+
+    testWidgets('memory21: a system out of memory while the app is looked at takes nothing off the screen', (tester) async {
+      _start();
+      final decoded = await lookAt(tester);
+      tester.binding.handleMemoryPressure();
+      expect(decoded.pictures, hasLength(onScreen));
+      expect(await back(tester, decoded, [AppLifecycleState.inactive, AppLifecycleState.resumed]), 0);
+    });
+
+    testWidgets('memory21: begun by each start of the app, once', (tester) async {
+      final home = Directory.systemTemp.createTempSync('uplink-memory2-');
+      final http = HttpOverrides.current, node = Net.p2pNode;
+      final appFolder = AppAccountProfiles.appFolder, models = Qwen.folder, recordings = CallRecorder.folderForTest;
+      CallRecorder.folderForTest = Directory('${home.path}/recordings');
+      addTearDown(() {
+        PicturesAway.stop();
+        HttpOverrides.global = http;
+        Net.p2pNode = node;
+        AppAccountProfiles.appFolder = appFolder;
+        Qwen.folder = models;
+        CallRecorder.folderForTest = recordings;
+        home.deleteSync(recursive: true);
+      });
+      // A computer whose store can't be read and a browser that can't run the app: neither goes on to start anything else.
+      // (A phone's start is run in test/phone_launch_test.dart, which asks this of it.)
+      File('${home.path}/standalone/standalone.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"history":1,"prefs":{"me_username":"local"}}');
+      for (final (what, start) in [
+        ('a computer', () => desktopMain(folder: home.path, peers: const [], bonjour: false, updates: false)),
+        ('a browser', () => webMain(browser: MemoryBrowser(unfit: 'This browser can\'t run Uplink.'))),
+      ]) {
+        PicturesAway.stop();
+        expect(PicturesAway.started, isFalse);
+        await tester.runAsync(start);
+        expect(PicturesAway.started, isTrue, reason: what);
+        await settle(tester);
+      }
+      // Said again it does nothing: stopped once, nothing is left that answers.
+      await tester.pumpWidget(const SizedBox());
+      PicturesAway.start();
+      PicturesAway.stop();
+      _go(tester, [AppLifecycleState.inactive, AppLifecycleState.hidden]);
+      var frames = 0;
+      tester.binding.addPostFrameCallback((_) => frames++);
+      tester.binding.handleMemoryPressure();
+      expect(frames, 0);
+      _go(tester, [AppLifecycleState.inactive, AppLifecycleState.resumed]);
+      await tester.pump();
     });
   });
 

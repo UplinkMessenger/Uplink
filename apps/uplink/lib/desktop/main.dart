@@ -69,6 +69,7 @@ import '../files/folder_sync.dart';
 import 'gm_web.dart';
 import 'updates.dart';
 import '../people.dart';
+import '../pictures_away.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins;
 import '../plugins/plugin_sync.dart' show PluginSync;
 import '../plugins/human_check.dart' show startHumanCheck;
@@ -129,6 +130,7 @@ Future<void> desktopMain({
   Future<VoidCallback> Function(DesktopLaunch) startServices = _startServices,
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
+  PicturesAway.start();
   try {
     await _startDesktop(peers: peers, folder: folder, bonjour: bonjour, updates: updates, startServices: startServices);
   } on KeychainUnavailable {
