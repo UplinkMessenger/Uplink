@@ -519,6 +519,7 @@ void main() {
           expect(first.drawn, 0, reason: 'none of it is drawn');
           expect(rest.drawn, 0);
         }
+        expect(rest.frames, 0, reason: 'was 60: nobody sees it move');
         // Brought into sight it moves, taken out of it it does not hold the window up.
         scroll.jumpTo(300);
         await tester.pump();
@@ -529,6 +530,7 @@ void main() {
         await aSecond(tester);
         final gone = await aSecond(tester);
         _perf('plates3', 'frames in a second, $says scrolled out of the window again', gone.frames, 'frames');
+        expect(gone.frames, 0, reason: 'was 60');
         await tester.pumpWidget(const SizedBox());
         expect(clock.users, 0);
         expect(clock.running, isFalse);
@@ -552,6 +554,7 @@ void main() {
       final back = at.sublist(n);
       expect(back.length, inInclusiveRange(25, 32));
       debugPrint('PLATES3|last drawn at $left, then at ${back.take(4).toList()}');
+      expect(back.first - left, inInclusiveRange(0, 0.11), reason: 'was two seconds on: the clock stood while it was out of sight');
       expect([for (var i = 1; i < back.length; i++) back[i] - back[i - 1]].reduce(math.max), lessThan(0.051), reason: 'step by step');
       await tester.pumpWidget(const SizedBox());
       clock.detach();

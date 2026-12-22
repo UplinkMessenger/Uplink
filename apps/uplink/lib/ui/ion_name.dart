@@ -24,6 +24,12 @@ import 'name_raster_cache.dart';
 /// behind other windows too (the performance audit of 2026-12-11, finding 4; Matt's 0.13.62). In the background the
 /// pieces hold the picture they had, and go on from it when the app is in front again.
 ///
+/// Nor does it run while none of them is on the screen. A list builds its rows up to 250 points past its edge and paints
+/// none of those, and one moving plate among them had the whole window drawn thirty times a second with nothing in it
+/// changed. So the clock goes by who asks it the time while painting ([seconds]): after two ticks that nobody did, it
+/// stands. Those two have left every piece due to be painted, so one that comes into view is, in that very frame, and
+/// the clock goes on from where it stood.
+///
 /// Between two ticks it asks for no frame. A ticker left running asks for one at every refresh of the screen, 60 or
 /// 120 a second, and each is a whole scene sent to be drawn though only 30 differ; so after a tick the ticker is muted
 /// until only the refresh the next one comes with is ahead.
@@ -56,8 +62,22 @@ class IonClock extends ChangeNotifier {
   double _offset = 0, _seconds = 0;
   int _lastFrame = -1;
 
-  /// The time, in seconds, that the effects are drawn at.
-  double get seconds => _seconds;
+  /// How many ticks it has told since a piece was last painted.
+  int _unseen = 0;
+
+  /// The time, in seconds, that the effects are drawn at. To be asked for in a piece's paint: that keeps the clock going.
+  double get seconds {
+    _look();
+    return _seconds;
+  }
+
+  /// Someone is looking, where it is a paint that asks. (A piece being put on or taken off asks too, out of sight or not.)
+  void _look() {
+    if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks) return;
+    final stood = _unseen > 1;
+    _unseen = 0;
+    if (stood) _run();
+  }
 
   /// How many names are using it, for a test.
   @visibleForTesting
@@ -71,10 +91,14 @@ class IonClock extends ChangeNotifier {
 
   void attach() {
     _users++;
-    if (_users == 1) {
-      _front ??= AppLifecycleListener(onStateChange: (_) => _run());
-      _run();
-    }
+    _front ??= AppLifecycleListener(onStateChange: (_) => _begin());
+    _begin();
+  }
+
+  /// Runs where it may, for two ticks at the least: a piece on the screen is painted in the first of them.
+  void _begin() {
+    _unseen = 0;
+    _run();
   }
 
   void detach() {
@@ -87,10 +111,18 @@ class IonClock extends ChangeNotifier {
     }
   }
 
-  /// In front: the window has the keyboard. Where the platform has not said (a test, the first moment), it is.
-  static bool get _inFront {
+  /// In front: the window has the keyboard, and a piece is on the screen. Where the platform has not said (a test, the
+  /// first moment), it has.
+  bool get _inFront {
     final state = SchedulerBinding.instance.lifecycleState;
-    return state == null || state == AppLifecycleState.resumed;
+    return _unseen < 2 && (state == null || state == AppLifecycleState.resumed);
+  }
+
+  /// Counted as it is told, so not while something keeps the clock going that does not ask it the time.
+  @override
+  void notifyListeners() {
+    _unseen++;
+    super.notifyListeners();
   }
 
   /// Ticking while something uses it and the app is in front; stopped otherwise, the time kept for the next start.
@@ -118,6 +150,10 @@ class IonClock extends ChangeNotifier {
     _awaited = double.infinity;
     final frame = ((s + _near) * fps).floor();
     if (frame == _lastFrame) return;
+    if (_unseen > 1) {
+      _run();
+      if (!running) return;
+    }
     RestingTicker.stepped();
     _lastFrame = frame;
     _seconds = s;

@@ -32,6 +32,15 @@ void _countFrames(WidgetTester t) {
   t.binding.addPersistentFrameCallback((_) => _frames++);
 }
 
+/// A piece on the clock with nothing to draw: it asks the time as it is painted, which keeps the clock going.
+class _Piece extends CustomPainter {
+  _Piece() : super(repaint: IonClock.instance);
+  @override
+  void paint(Canvas canvas, Size size) => IonClock.instance.seconds;
+  @override
+  bool shouldRepaint(_Piece old) => false;
+}
+
 /// Counts how often what shares its picture with a moving piece is painted again.
 class _Probe extends CustomPainter {
   int paints = 0;
@@ -168,7 +177,7 @@ void main() {
       testWidgets('the frames the clock asks for on $says', (tester) async {
         _countFrames(tester);
         screenSays(tester, hz.roundToDouble());
-        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(CustomPaint(painter: _Piece()));
         final clock = IonClock.instance;
         var ticks = 0;
         void tick() => ticks++;
@@ -197,7 +206,7 @@ void main() {
     // another. So the clock asks for a tick's frame as soon as no other is ahead of it, not just before the tick is due.
     testWidgets('the clock asks for its frame with most of a refresh to spare', (tester) async {
       _countFrames(tester);
-      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(CustomPaint(painter: _Piece()));
       final clock = IonClock.instance..attach();
       await tester.pump();
       await toItsMoment(tester);
@@ -218,7 +227,7 @@ void main() {
     // unevenly for it: the clock asks for every refresh again, as it always did, and rests once a second has gone well.
     testWidgets('a clock that woke too late goes a second without a rest', (tester) async {
       _countFrames(tester);
-      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(CustomPaint(painter: _Piece()));
       final clock = IonClock.instance..attach();
       var ticks = 0;
       void tick() => ticks++;
