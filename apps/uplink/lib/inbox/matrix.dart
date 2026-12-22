@@ -850,7 +850,14 @@ class Matrix extends InboxNetwork with HelperWatch {
       _error = '$e';
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
+  }
+
+  /// A send is over: something changed in [chatId] alone. Told to all, for every open chat says at its foot how the last
+  /// thing asked of Matrix went ([error]).
+  void _tellSent(String chatId) {
+    touch(chatId);
+    tellAside(notifyListeners);
   }
 
   @override
@@ -950,7 +957,7 @@ class Matrix extends InboxNetwork with HelperWatch {
       }
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
   }
 
   /// Copies a file being sent into this network's own folder, so its bubble still has it after the place it was
@@ -1010,8 +1017,8 @@ class Matrix extends InboxNetwork with HelperWatch {
       await Directory('$_dir/files').create(recursive: true);
       await _ask('download', {'mxc': mxc, 'file': a['file'], 'path': path});
       await markFetchedFile(path);
-      _files[fileId] = path;
-      notifyListeners();
+      _foundHere(fileId, path);
+      tellAside(notifyListeners);
       return path;
     } catch (e) {
       _error = '$e';

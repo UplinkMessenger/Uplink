@@ -388,21 +388,30 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       final jid = m['jid'] as String?;
       if (jid == null) continue;
       _takeName(m);
-      final number = (m['number'] as String?)?.trim();
-      _contacts[jid] = number == null || number.isEmpty ? null : number;
+      final said = (m['number'] as String?)?.trim();
+      final number = said == null || said.isEmpty ? null : said;
+      // It may show in any chat ([_titleOf], [_quoteName]).
+      if (_contacts[jid] != number) touch();
+      _contacts[jid] = number;
     }
   }
 
-  /// Someone's name, as the helper found it. An empty name never stands in for one.
-  void _takeName(Map m) {
+  /// Someone's name, as the helper found it; false where it says nothing new. An empty name never stands in for one.
+  bool _takeName(Map m) {
     final jid = m['jid'] as String?;
-    if (jid == null) return;
-    touch();
-    final name = (m['name'] as String?)?.trim();
-    if (name != null && name.isNotEmpty) _names[jid] = name;
-    if (m['avatar'] is String) _avatars[jid] = m['avatar'] as String;
-    final number = (m['number'] as String?)?.trim();
-    if (number != null && number.isNotEmpty) _numbers[jid] = number;
+    if (jid == null) return false;
+    final name = (m['name'] as String?)?.trim() ?? '', number = (m['number'] as String?)?.trim() ?? '';
+    final named = name.isNotEmpty && _names[jid] != name, numbered = number.isNotEmpty && _numbers[jid] != number;
+    if (named) _names[jid] = name;
+    if (numbered) _numbers[jid] = number;
+    // Either may show in any chat. A face is in the row of their own alone: beside a message it is asked for as it is
+    // drawn ([faceOf]).
+    if (named || numbered) touch();
+    final face = m['avatar'];
+    if (face is! String || _avatars[jid] == face) return named || numbered;
+    _avatars[jid] = face;
+    touch(jid);
+    return true;
   }
 
   @override
@@ -496,9 +505,10 @@ class WhatsApp extends InboxNetwork with HelperWatch {
         _takeContacts((m['list'] as List?) ?? const []);
         notifyListeners();
       case 'name':
-        _takeName(m);
-        _save();
-        notifyListeners();
+        if (_takeName(m)) {
+          _save();
+          tellAside(notifyListeners);
+        }
       case 'group':
         _takeGroup(m);
         _save();
@@ -691,7 +701,14 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       _error = '$e';
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
+  }
+
+  /// A send is over: something changed in [chatId] alone. Told to all, for every open chat says at its foot how the last
+  /// thing asked of WhatsApp went ([error]).
+  void _tellSent(String chatId) {
+    touch(chatId);
+    tellAside(notifyListeners);
   }
 
   // --- the chats and their messages, as the screens have them -----------------------------------------------------
@@ -849,7 +866,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       }
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
   }
 
   /// Copies a file being sent into this network's own folder, so its bubble still has it after the place it was
@@ -917,8 +934,8 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       await Directory('$_dir/files').create(recursive: true);
       await _ask('download', {'pointer': pointer, 'path': path});
       await markFetchedFile(path);
-      _files[fileId] = path;
-      notifyListeners();
+      _foundHere(fileId, path);
+      tellAside(notifyListeners);
       return path;
     } catch (e) {
       _error = '$e';

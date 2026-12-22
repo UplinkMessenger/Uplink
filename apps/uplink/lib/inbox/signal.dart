@@ -348,22 +348,31 @@ class Signal extends InboxNetwork with HelperWatch {
       final aci = m['aci'] as String?;
       if (aci == null) continue;
       _takeName(m);
-      final number = (m['number'] as String?)?.trim();
-      _contacts[aci] = number == null || number.isEmpty ? null : number;
+      final said = (m['number'] as String?)?.trim();
+      final number = said == null || said.isEmpty ? null : said;
+      // It may show in any chat ([_titleOf], [_quoteName]).
+      if (_contacts[aci] != number) touch();
+      _contacts[aci] = number;
     }
   }
 
-  /// Someone's name, as the helper found it (contact sync, or their Signal profile: native/bridges/signal `who`). An empty
-  /// name is no name: it never stands in for one.
-  void _takeName(Map m) {
+  /// Someone's name, as the helper found it (contact sync, or their Signal profile: native/bridges/signal `who`); false
+  /// where it says nothing new. An empty name is no name: it never stands in for one.
+  bool _takeName(Map m) {
     final aci = m['aci'] as String?;
-    if (aci == null) return;
-    touch();
-    final name = (m['name'] as String?)?.trim();
-    if (name != null && name.isNotEmpty) _names[aci] = name;
-    if (m['avatar'] is String) _avatars[aci] = m['avatar'] as String;
-    final number = (m['number'] as String?)?.trim();
-    if (number != null && number.isNotEmpty) _numbers[aci] = number;
+    if (aci == null) return false;
+    final name = (m['name'] as String?)?.trim() ?? '', number = (m['number'] as String?)?.trim() ?? '';
+    final named = name.isNotEmpty && _names[aci] != name, numbered = number.isNotEmpty && _numbers[aci] != number;
+    if (named) _names[aci] = name;
+    if (numbered) _numbers[aci] = number;
+    // Either may show in any chat. A face is in the row of their own alone: beside a message it is asked for as it is
+    // drawn ([faceOf]).
+    if (named || numbered) touch();
+    final face = m['avatar'];
+    if (face is! String || _avatars[aci] == face) return named || numbered;
+    _avatars[aci] = face;
+    touch(aci);
+    return true;
   }
 
   /// Numbers by ACI, where Signal gives one: what a chat is called when nothing names the person.
@@ -515,9 +524,10 @@ class Signal extends InboxNetwork with HelperWatch {
         notifyListeners();
       case 'name':
         // Someone who wrote with nothing naming them, once the helper fetched their Signal profile.
-        _takeName(m);
-        _save();
-        notifyListeners();
+        if (_takeName(m)) {
+          _save();
+          tellAside(notifyListeners);
+        }
       case 'group':
         // A group first heard from: its name, as the groups op gives it (native/bridges/signal announceGroup).
         _takeGroup(m);
@@ -692,7 +702,14 @@ class Signal extends InboxNetwork with HelperWatch {
       _error = '$e';
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
+  }
+
+  /// A send is over: something changed in [chatId] alone. Told to all, for every open chat says at its foot how the last
+  /// thing asked of Signal went ([error]).
+  void _tellSent(String chatId) {
+    touch(chatId);
+    tellAside(notifyListeners);
   }
 
   // --- the chats and their messages, as the screens have them -----------------------------------------------------
@@ -897,7 +914,7 @@ class Signal extends InboxNetwork with HelperWatch {
       _error = '$e';
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
   }
 
   @override
@@ -936,7 +953,7 @@ class Signal extends InboxNetwork with HelperWatch {
       }
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
   }
 
   /// A copy of a file sent, in Signal's own folder, kept as long as its message is; the file itself where it can't be copied.
@@ -1009,8 +1026,8 @@ class Signal extends InboxNetwork with HelperWatch {
       await _ask('download', {'pointer': a['pointer'], 'path': coming});
       await File(coming).rename(path);
       await markFetchedFile(path);
-      _files[fileId] = path;
-      notifyListeners();
+      _foundHere(fileId, path);
+      tellAside(notifyListeners);
       return path;
     } catch (e) {
       _error = '$e';

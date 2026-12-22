@@ -439,10 +439,10 @@ void main() {
         await settle();
         _read(n, 'T1-D0');
       }
-      perf('inbox42', 'Slack: tellings of the whole network for 30 names that say what is held', heard.all, 'notifications');
-      perf('inbox42', 'Slack: rows of the list made again for them (200 chats)', AccountHelper.debugChatRows, 'rows');
-      perf('inbox42', 'Slack: messages made again for them (21 chats of 50 read after each)', AccountHelper.debugMade, 'messages');
-      perf('inbox42', 'Slack: times the kept chats were asked to be written for them', KeptWriter.debugSaves, 'saves');
+      perf('inbox42', 'Slack: tellings of the whole network for 30 names that say what is held', heard.all, 'notifications', most: 0);
+      perf('inbox42', 'Slack: rows of the list made again for them (200 chats)', AccountHelper.debugChatRows, 'rows', most: 0);
+      perf('inbox42', 'Slack: messages made again for them (21 chats of 50 read after each)', AccountHelper.debugMade, 'messages', most: 0);
+      perf('inbox42', 'Slack: times the kept chats were asked to be written for them', KeptWriter.debugSaves, 'saves', most: 0);
       expect(n.shownChats, hasLength(200));
     });
 
@@ -462,9 +462,9 @@ void main() {
           await settle();
           read();
         }
-        perf('inbox42', '${n.name}: tellings of the whole network for 30 names that say what is held', heard.all, 'notifications');
-        perf('inbox42', '${n.name}: messages made again for them (20 chats of 50 read after each)', made.count - 1000, 'messages');
-        perf('inbox42', '${n.name}: times the kept chats were asked to be written for them', KeptWriter.debugSaves, 'saves');
+        perf('inbox42', '${n.name}: tellings of the whole network for 30 names that say what is held', heard.all, 'notifications', most: 0);
+        perf('inbox42', '${n.name}: messages made again for them (20 chats of 50 read after each)', made.count - 1000, 'messages', most: 0);
+        perf('inbox42', '${n.name}: times the kept chats were asked to be written for them', KeptWriter.debugSaves, 'saves', most: 0);
       }
     });
 
@@ -482,8 +482,8 @@ void main() {
         go();
         await settle();
         _read(n, 'T1-D0');
-        perf('inbox42', 'Slack: rows of the list made again for one new face $what (200 chats)', AccountHelper.debugChatRows, 'rows');
-        perf('inbox42', 'Slack: messages made again for one new face $what (21 chats of 50 read)', AccountHelper.debugMade, 'messages');
+        perf('inbox42', 'Slack: rows of the list made again for one new face $what (200 chats)', AccountHelper.debugChatRows, 'rows', most: 1);
+        perf('inbox42', 'Slack: messages made again for one new face $what (21 chats of 50 read)', AccountHelper.debugMade, 'messages', most: 0);
         // Everyone is told once: a face may be drawn anywhere, an open chat of others included.
         expect((heard.all, heard.page, n.chatById('T1-D$who')!.avatar, n.faceOf('U$who-p')), (1, 1, '/tmp/U$who-p.png', '/tmp/U$who-p.png'));
       }
@@ -502,13 +502,13 @@ void main() {
       AccountHelper.debugMade = 0;
       final path = await n.fileOf(n.messagesOf('T1-D3').last.media.single.fileId);
       read();
-      perf('inbox42', 'Slack: messages made again for one picture brought down that 2 of 20 chats show', AccountHelper.debugMade, 'messages');
+      perf('inbox42', 'Slack: messages made again for one picture brought down that 2 of 20 chats show', AccountHelper.debugMade, 'messages', most: 102);
       expect(path, isNotNull);
       expect([for (final c in [3, 7]) n.messagesOf('T1-D$c').last.media.single.path], [path, path]);
       AccountHelper.debugMade = 0;
       await n.sendFiles('T1-D0', [(File('${dir.path}/a.png')..writeAsBytesSync([1, 2, 3])).path]);
       read();
-      perf('inbox42', 'Slack: messages made again for one file sent, 20 chats of 50 read at the telling', AccountHelper.debugMade, 'messages');
+      perf('inbox42', 'Slack: messages made again for one file sent, 20 chats of 50 read at the telling', AccountHelper.debugMade, 'messages', most: 51);
       expect(n.messagesOf('T1-D0'), hasLength(51));
     });
 
@@ -530,12 +530,12 @@ void main() {
         });
         await n.send(chats.first, 'On my way');
         read();
-        perf('inbox42', '${n.name}: messages made again for one message sent, 20 chats of 50 read at each telling', made.count - 1000, 'messages');
+        perf('inbox42', '${n.name}: messages made again for one message sent, 20 chats of 50 read at each telling', made.count - 1000, 'messages', most: 102);
         expect(told, 2, reason: 'as it goes, and once it has');
         final had = made.count;
         await n.sendFiles(chats.first, [file.path]);
         read();
-        perf('inbox42', '${n.name}: messages made again for one file sent, 20 chats of 50 read at the telling', made.count - had, 'messages');
+        perf('inbox42', '${n.name}: messages made again for one file sent, 20 chats of 50 read at the telling', made.count - had, 'messages', most: 52);
         expect(told, 3);
         final sent = [...n.messagesOf(chats.first).skip(50)];
         expect([for (final m in sent) (m.text, m.state, m.mine)], unorderedEquals([('On my way', 'sent', true), ('', 'sent', true)]));
@@ -648,7 +648,7 @@ void main() {
         expect(await after({'ev': 'name', key: who, 'number': '+15550102'}), [('+15550102', '')]);
         expect(await after({'ev': 'name', key: who, 'name': 'Jo Park', 'number': '+15550102'}), [('Jo Park', 'Jo Park')]);
         expect(await after({'ev': 'name', key: who, 'name': 'Joanne Park'}), [('Joanne Park', 'Joanne Park')]);
-        expect(await after({'ev': 'name', key: who, 'name': ''}), anyOf(isEmpty, [('Joanne Park', 'Joanne Park')]));
+        expect(await after({'ev': 'name', key: who, 'name': ''}), isEmpty);
         expect(await after({'ev': 'name', key: who, 'avatar': '/tmp/jo.png'}), hasLength(1));
         expect((n.chatById(who)!.avatar, n.faceOf(who)), ('/tmp/jo.png', '/tmp/jo.png'));
         expect(n.contacts.single.name, 'Joanne Park');
@@ -680,7 +680,7 @@ void main() {
         });
         final path = await n.fileOf(n.messagesOf(chats[2]).last.media.single.fileId);
         read();
-        perf('inbox42', '${n.name}: messages made again for one picture brought down that 2 of 20 chats of 50 show', made.count - 1002, 'messages');
+        perf('inbox42', '${n.name}: messages made again for one picture brought down that 2 of 20 chats of 50 show', made.count - 1002, 'messages', most: 102);
         expect(path, isNotNull);
         expect(paths, [[path, path]]);
       }

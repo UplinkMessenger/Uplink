@@ -165,7 +165,7 @@ class _Looks {
 
 /// Lets [steps] of [ways] happen to [n], picked by [dice], and signs out of it, looking all the while ([_Looks]): twice
 /// at what is done there and then, longer at what waits for its helper. Returns how often each way changed anything.
-Future<Map<String, int>> _alike(InboxNetwork n, void Function() drop, Random dice, List<String> chats, List<_Way> ways, {int steps = 150}) async {
+Future<Map<String, int>> _alike(InboxNetwork n, void Function() drop, Random dice, List<String> chats, List<_Way> ways, {int steps = 200}) async {
   final looks = _Looks(n, drop, chats);
   final moved = {for (final (name, _) in ways) name: 0};
   final going = <Future<void>>[];
@@ -222,6 +222,7 @@ List<_Way> _accountWays(_Account n, FakeHelper helper, Directory dir, Random dic
 
   void say(String ev, Map<String, Object?> e) => helper.event({'ev': ev, ...e});
   Map<String, Object?> listed() => {'id': person(), 'name': name(), if (one(2)) 'avatar': face()};
+  var named = listed();
   Object? answer(Map<String, Object?> r) {
     switch (r['op']) {
       case 'workspaces':
@@ -242,6 +243,8 @@ List<_Way> _accountWays(_Account n, FakeHelper helper, Directory dir, Random dic
         return {'members': [listed()]};
       case 'who':
         return {...listed(), 'id': r['who']};
+      case 'voice_channels':
+        return [{'id': 'v1', 'name': 'Lounge', 'people': [listed()]}];
       case 'react' || 'edit' || 'delete':
         if (one(4)) throw StateError('Refused');
     }
@@ -271,7 +274,15 @@ List<_Way> _accountWays(_Account n, FakeHelper helper, Directory dir, Random dic
         'id': of(chats), 'team': ?team, 'unread': dice.nextInt(3), 'last': _t0 + 200000000 + made * 1000, if (one(8)) 'title': 'Title ${dice.nextInt(3)}', if (one(3)) 'snippet': 'Line $made',
         'members': [{'id': person(), 'name': name()}], if (one(2)) 'avatar': face(), if (one(3)) 'muted': one(2), 'member': !one(6),
       })),
-    ('a name', () => say('name', {...listed()})),
+    ('a name', () => say('name', named = listed())),
+    ('the same name again', () => say('name', named)),
+    ('a renamed person', () => say('name', {'id': person(), 'name': 'Renamed ${++made}'})),
+    ('a handle', () => say('name', {'id': one(2) ? person() : 'H${++made}', 'handle': '@h${dice.nextInt(3)}'})),
+    ('a new author', () => say('message', {...said(), 'from': 'A${++made}', 'name': 'Author $made', 'mine': false})),
+    ('a quote of someone nobody has named, then their name', () {
+      say('message', {...said(), 'quote': {'id': 'none', 'from': 'Q${++made}', 'text': 'Quoted'}});
+      say('name', {'id': 'Q$made', 'name': 'Quoted $made'});
+    }),
     ('typing', () => say('typing', {'chat': of(chats), 'from': person()})),
     ('sent', () => n.send(of(chats), 'Sent ${++made}')),
     ('a reply', () { final c = of(chats); return n.reply(c, held(c), 'Reply ${++made}'); }),
@@ -303,6 +314,10 @@ List<_Way> _accountWays(_Account n, FakeHelper helper, Directory dir, Random dic
       ('a thread opened', () { final c = of(chats); return n.loadThread(c, held(c)); }),
       ('a thread read', () { final c = of(chats); return n.readThread(c, held(c), held(c)); }),
       ('a reaction pointed at', () => Future.wait([for (final c in chats) for (final m in n.messagesOf(c)) for (final r in m.reactions) ?r.loadNames?.call()])),
+      if (n.hasVoiceChannels) ...[
+        ('the voice channels read', () => n.readVoiceChannels(team)),
+        ('a face in a voice channel', () => say('voice_avatar', {'id': person(), 'avatar': face()})),
+      ],
     ],
   ];
 }
@@ -330,6 +345,7 @@ List<_Way> _signalWays(_Signal n, sig.FakeHelper helper, Directory dir, Random d
 
   void say(String ev, Map<String, Object?> e) => helper.event({'ev': ev, ...e});
   Map<String, Object?> listed() => {'aci': person(), 'name': name(), if (one(2)) 'number': '+1555010${d.nextInt(9)}', if (one(2)) 'avatar': '/tmp/${d.nextInt(3)}.png'};
+  var named = listed();
   Object? answer(Map<String, Object?> r) {
     switch (r['op']) {
       case 'send' || 'send_media':
@@ -364,8 +380,16 @@ List<_Way> _signalWays(_Signal n, sig.FakeHelper helper, Directory dir, Random d
     for (var i = 0; i < 2; i++) ('a reaction', () { final c = of(chats); say('reaction', {'chat': c, 'target_ts': int.parse(held(c)), 'from': one(3) ? '' : person(), 'emoji': of(const ['👍', '❤️']), if (one(3)) 'remove': true}); }),
     for (var i = 0; i < 2; i++) ('a receipt', () => say('receipt', {'from': person(), 'kind': of(const ['read', 'delivered']), 'ts': [for (final c in chats) if (one(2)) int.parse(held(c))]})),
     for (var i = 0; i < 2; i++) ('deleted there', () { final c = of(chats); say('deleted', {'chat': c, 'target_ts': int.parse(held(c))}); }),
-    ('a name', () => say('name', listed())),
-    ('contacts', () => say('contacts', {'list': [listed(), listed()]})),
+    ('a name', () => say('name', named = listed())),
+    ('the same name again', () => say('name', named)),
+    ('a renamed person', () => say('name', {'aci': person(), 'name': 'Renamed ${++made}'})),
+    ('a number', () => say('name', {'aci': person(), 'number': '+1555020${dice.nextInt(9)}'})),
+    ('a new author', () => say('message', {...said(), 'chat': chats.last, 'group': true, 'from': 'new-${++made}', 'name': 'Author $made', 'mine': false})),
+    ('a quote of someone nobody has named, then their name', () {
+      say('message', {...said(), 'quote': {'ts': 1, 'author': 'quoted-${++made}', 'text': 'Quoted'}});
+      say('name', {'aci': 'quoted-$made', 'name': 'Quoted $made'});
+    }),
+    ('contacts', () => say('contacts', {'list': [named = listed(), listed()]})),
     ('a group', () => say('group', {'id': chats.last, 'title': 'Crew ${dice.nextInt(3)}'})),
     ('sent', () => n.send(of(chats), 'Sent ${++made}')),
     ('a reply', () { final c = of(chats); return n.reply(c, held(c), 'Reply ${++made}'); }),
@@ -403,6 +427,7 @@ List<_Way> _whatsappWays(_WhatsApp n, wa.FakeHelper helper, Directory dir, Rando
 
   void say(String ev, Map<String, Object?> e) => helper.event({'ev': ev, ...e});
   Map<String, Object?> listed() => {'jid': person(), 'name': name(), if (one(2)) 'number': '+1555010${d.nextInt(9)}', if (one(2)) 'avatar': '/tmp/${d.nextInt(3)}.png'};
+  var named = listed();
   Object? answer(Map<String, Object?> r) {
     switch (r['op']) {
       case 'send' || 'send_media':
@@ -436,8 +461,16 @@ List<_Way> _whatsappWays(_WhatsApp n, wa.FakeHelper helper, Directory dir, Rando
     for (var i = 0; i < 2; i++) ('a reaction', () { final c = of(chats); say('reaction', {'chat': c, 'target_id': held(c), 'from': one(3) ? wa.me : person(), 'emoji': of(const ['👍', '❤️']), if (one(3)) 'remove': true}); }),
     ('a receipt', () { final c = of(chats); say('receipt', {'chat': c, 'from': person(), 'kind': of(const ['read', 'delivered']), 'ids': [held(c), held(c)]}); }),
     for (var i = 0; i < 2; i++) ('deleted there', () { final c = of(chats); say('deleted', {'chat': c, 'target_id': held(c)}); }),
-    ('a name', () => say('name', listed())),
-    ('contacts', () => say('contacts', {'list': [listed(), listed()]})),
+    ('a name', () => say('name', named = listed())),
+    ('the same name again', () => say('name', named)),
+    ('a renamed person', () => say('name', {'jid': person(), 'name': 'Renamed ${++made}'})),
+    ('a number', () => say('name', {'jid': person(), 'number': '+1555020${dice.nextInt(9)}'})),
+    ('a new author', () => say('message', {...said(), 'chat': chats.last, 'group': true, 'from': 'new-${++made}', 'name': 'Author $made', 'mine': false})),
+    ('a quote of someone nobody has named, then their name', () {
+      say('message', {...said(), 'quote': {'id': 'none', 'author': 'quoted-${++made}', 'text': 'Quoted'}});
+      say('name', {'jid': 'quoted-$made', 'name': 'Quoted $made'});
+    }),
+    ('contacts', () => say('contacts', {'list': [named = listed(), listed()]})),
     ('a group', () => say('group', {'id': chats.last, 'title': 'Crew ${dice.nextInt(3)}'})),
     ('sent', () => n.send(of(chats), 'Sent ${++made}')),
     ('a reply', () { final c = of(chats); return n.reply(c, held(c), 'Reply ${++made}'); }),
