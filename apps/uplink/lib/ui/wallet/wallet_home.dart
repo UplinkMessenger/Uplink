@@ -506,10 +506,10 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         builder: (context, state) => GlacierFocusRing(
           visible: state.focused,
           radius: _r(t, 'md'),
-          child: Container(
+          child: TravelMark(on: shown, color: hue.withValues(alpha: 0.14), radius: _r(t, 'md'), child: Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2) - 1),
             decoration: BoxDecoration(
-              color: shown ? hue.withValues(alpha: 0.14) : (state.pressed ? t.color('app-paper-3') : (state.hovered ? t.color('app-paper-2') : null)),
+              color: shown ? null : (state.pressed ? t.color('app-paper-3') : (state.hovered ? t.color('app-paper-2') : null)),
               borderRadius: BorderRadius.circular(_r(t, 'md')),
             ),
             child: Row(children: [
@@ -523,7 +523,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                   child: Directionality(textDirection: TextDirection.ltr, child: Text(count, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-2')))),
                 ),
             ]),
-          ),
+          )),
         ),
       ),
     );
@@ -536,7 +536,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           return ColoredBox(
             key: const ValueKey('wallet-home-side'),
             color: t.color('glacier-bg'),
-            child: ListView(
+            child: TravelScope(child: ListView(
               padding: EdgeInsetsDirectional.fromSTEB(settingsDesktop(t) ? 9 : t.space(3), t.space(4), settingsDesktop(t) ? 9 : t.space(3), t.space(4) + bottom),
               children: [
                 _walletCard(t),
@@ -548,7 +548,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                 SizedBox(height: t.space(5)),
                 _note(t, Lucide.shieldCheck, (wallet.usingOwn || !wallet.loaded ? 'Nothing leaves your wallet until you approve it here.' : 'Uplink never holds your keys or your coins. Every transfer is shown and approved in your wallet.').t, hue: WalletHues.deposit),
               ],
-            ),
+            )),
           );
         }),
       );
@@ -556,7 +556,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   /// The places as a row of chips over the main area, where there is no room for the sidebar.
   Widget _chips(Tokens t) => SizedBox(
         height: t.space(10) + t.space(2),
-        child: ListView(
+        child: TravelScope(axis: Axis.horizontal, child: ListView(
           key: const ValueKey('wallet-home-chips'),
           scrollDirection: Axis.horizontal,
           padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), t.space(2)),
@@ -570,25 +570,26 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                   semanticLabel: p.label.t,
                   builder: (context, state) {
                     final shown = p == _place, hue = p.hue(t);
-                    return Container(
+                    final round = isBevelChrome(t) ? 0.0 : 999.0;
+                    return TravelMark(on: shown, color: hue.withValues(alpha: 0.16), border: hue.withValues(alpha: 0.55), radius: round, child: Container(
                       padding: EdgeInsets.symmetric(horizontal: t.space(3)),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: shown ? hue.withValues(alpha: 0.16) : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper'),
-                        borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : 999),
-                        border: Border.all(color: shown ? hue.withValues(alpha: 0.55) : t.color('app-rule')),
+                        color: shown ? null : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper'),
+                        borderRadius: BorderRadius.circular(round),
+                        border: Border.all(color: shown ? const Color(0x00000000) : t.color('app-rule')),
                       ),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         p.mark(15, color: hue),
                         SizedBox(width: t.space(2) - 2),
                         Text(p.label.t, style: pageText(t, t.fontSize('sm'), weight: shown ? 'semibold' : 'medium', color: t.color(shown ? 'app-ink' : 'app-ink-2'))),
                       ]),
-                    );
+                    ));
                   },
                 ),
               ),
           ],
-        ),
+        )),
       );
 
   /// The place's head: its disc, its name large, and what it is for.

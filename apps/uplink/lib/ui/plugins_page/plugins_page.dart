@@ -51,6 +51,7 @@ import 'plugins_band.dart';
 import 'spotlight.dart';
 import '../../store_build.dart';
 import '../../l10n/words.dart';
+import '../motion/motion.dart';
 import '../shell.dart' show AppShell;
 
 /// The plugins featured at the head of the page, in this order, those the app has. The App Store build has no texts
@@ -799,14 +800,14 @@ class _PluginsPageState extends State<PluginsPage> {
   /// left alone on a second row); with room, wrapped, where they fit on one line.
   Widget _chips(Tokens t, List<Widget> chips, {required bool wide}) {
     final gap = t.space(2);
-    if (wide) return Wrap(key: const ValueKey('plugins-chips'), spacing: gap, runSpacing: gap, children: chips);
-    return SingleChildScrollView(
+    if (wide) return TravelScope(axis: Axis.horizontal, child: Wrap(key: const ValueKey('plugins-chips'), spacing: gap, runSpacing: gap, children: chips));
+    return TravelScope(axis: Axis.horizontal, child: SingleChildScrollView(
       key: const ValueKey('plugins-chips'),
       scrollDirection: Axis.horizontal,
       // Past the page's gutter as it scrolls, to the screen's edge.
       clipBehavior: Clip.none,
       child: Row(children: [for (var i = 0; i < chips.length; i++) ...[if (i > 0) SizedBox(width: gap), chips[i]]]),
-    );
+    ));
   }
 
   /// Why a plugin in development isn't running, in a few words for its row: its problems, or what holds it back.

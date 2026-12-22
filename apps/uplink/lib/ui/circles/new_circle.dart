@@ -27,6 +27,7 @@ import '../../voice/voice.dart';
 import '../common.dart';
 import '../common/agent_badge.dart' show spaceAgentModeIcon;
 import '../interaction_motion.dart';
+import '../motion/motion.dart';
 import '../profile_card.dart';
 import '../dialup/bevel.dart';
 import '../shell.dart';
@@ -68,7 +69,8 @@ class CircleHuePicker extends StatelessWidget {
     final t = context.tokens;
     final bevel = isBevelChrome(t);
     final folded = {for (final h in circleHues) settingsHue(t.child(attrs: {'hue': h})).toARGB32()}.length < circleHues.length;
-    final swatches = Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [
+    final square = bevel || circleFaceSquare(t);
+    final swatches = TravelScope(over: true, axis: Axis.horizontal, child: Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [
       for (final h in circleHues)
         GlacierPressable(
           key: ValueKey('circle-hue-$h'),
@@ -77,27 +79,27 @@ class CircleHuePicker extends StatelessWidget {
           builder: (context, state) {
             final chosen = h == value;
             final fill = t.hueSwatch(h);
-            return Container(
+            return TravelMark(on: chosen, color: const Color(0x00000000), border: t.color('app-ink'), line: 2, radius: square ? 0 : 19, child: Container(
               width: 38,
               height: 38,
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
-                shape: bevel || circleFaceSquare(t) ? BoxShape.rectangle : BoxShape.circle,
-                border: Border.all(color: chosen ? t.color('app-ink') : state.hovered ? t.color('app-ink-3') : const Color(0x00000000), width: 2),
+                shape: square ? BoxShape.rectangle : BoxShape.circle,
+                border: Border.all(color: !chosen && state.hovered ? t.color('app-ink-3') : const Color(0x00000000), width: 2),
               ),
               child: Container(
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  shape: bevel || circleFaceSquare(t) ? BoxShape.rectangle : BoxShape.circle,
+                  shape: square ? BoxShape.rectangle : BoxShape.circle,
                   color: fill,
                   border: bevel ? Border.all(color: DialupColors.of(t).dark) : null,
                 ),
                 child: chosen ? AppIcon(Lucide.check, size: 16, strokeWidth: 3, wash: false, color: fill.computeLuminance() > 0.45 ? const Color(0xFF000000) : const Color(0xFFFFFFFF)) : null,
               ),
-            );
+            ));
           },
         ),
-    ]);
+    ]));
     if (!folded) return swatches;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       swatches,

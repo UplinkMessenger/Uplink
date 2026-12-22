@@ -379,27 +379,27 @@ class MarketChip extends StatelessWidget {
       selected: chosen,
       builder: (context, state) => GlacierFocusRing(
         visible: state.focused,
-        child: Container(
+        child: TravelMark(on: chosen, color: strong, radius: t.radius('full'), child: Container(
           constraints: BoxConstraints(minHeight: t.space(8)),
           padding: EdgeInsets.symmetric(horizontal: t.space(3)),
           decoration: BoxDecoration(
-            color: chosen ? strong : (state.pressed || state.hovered ? t.color('app-paper-3') : t.color('app-paper').withValues(alpha: 0)),
-            border: Border.all(color: chosen ? strong : t.color('app-rule'), width: t.len('glacier-hairline')),
+            color: !chosen && (state.pressed || state.hovered) ? t.color('app-paper-3') : t.color('app-paper').withValues(alpha: 0),
+            border: Border.all(color: chosen ? const Color(0x00000000) : t.color('app-rule'), width: t.len('glacier-hairline')),
             borderRadius: BorderRadius.circular(t.radius('full')),
           ),
           child: Align(
             widthFactor: 1,
             child: ExcludeSemantics(
-              child: Text.rich(
+              child: Toned(chosen ? onStrong : t.color('app-ink-2'), builder: (context, ink) => Text.rich(
                 TextSpan(children: [
                   TextSpan(text: label),
                   if (count != null) TextSpan(text: '  $count', style: TextStyle(color: chosen ? onStrong.withValues(alpha: 0.7) : t.color('app-ink-3'))),
                 ]),
-                style: pageText(t, t.fontSize('sm'), weight: 'medium', color: chosen ? onStrong : t.color('app-ink-2')),
-              ),
+                style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink),
+              )),
             ),
           ),
-        ),
+        )),
       ),
     );
   }

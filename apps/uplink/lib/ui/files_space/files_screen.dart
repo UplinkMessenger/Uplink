@@ -57,6 +57,7 @@ import 'folder_sync_entry.dart';
 import 'send_to_chat.dart';
 import 'tile_picture.dart';
 import '../../l10n/words.dart';
+import '../motion/fold_mark.dart';
 import '../motion/motion.dart';
 
 part 'files_views.dart';

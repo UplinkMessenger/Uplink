@@ -53,6 +53,7 @@ import 'circle_welcome.dart';
 import 'new_circle.dart';
 import 'perm_toggle.dart';
 import '../../l10n/words.dart';
+import '../motion/motion.dart';
 import '../automod_screens.dart' show CircleAutomodSection;
 
 part 'role_matrix.dart';
@@ -247,7 +248,8 @@ class _CircleSettingsPageState extends State<CircleSettingsPage> {
                 )),
               ),
               Expanded(
-                child: _CircleSurface(child: open != null && shown != null
+                // A role, a space or a person opened from a section is a step further in; another section is not.
+                child: _CircleSurface(child: Passage(place: open == null || shown == null ? null : (open.kind, open.id), at: open == null || shown == null ? 0 : 1, child: open != null && shown != null
                     ? GhostPage(
                         key: ValueKey('circle-settings-open-${open.kind}-${open.id}'),
                         title: shown,
@@ -276,7 +278,7 @@ class _CircleSettingsPageState extends State<CircleSettingsPage> {
                             body: _SectionViews(circle: c, section: section, qr: _qr,
                               onSelect: (s) => setState(() => _section = s),
                               onQr: () => setState(() => _qr = !_qr), onOpen: (o) => setState(() => _open = o)),
-                          )),
+                          ))),
               ),
             ]),
           );
@@ -317,7 +319,7 @@ class _Sidebar extends StatelessWidget {
     for (final section in circleSettingsShown(c)) {
       groups.putIfAbsent(section.home, () => section);
     }
-    return ListView(
+    return TravelScope(child: ListView(
       primary: false,
       padding: EdgeInsetsDirectional.fromSTEB(9, 6, 9, t.space(5) + MediaQuery.paddingOf(context).bottom),
       children: [
@@ -344,7 +346,7 @@ class _Sidebar extends StatelessWidget {
         _ExitAction(key: const ValueKey('circle-leave'), icon: Lucide.logOut, label: 'Leave circle'.t, onPressed: () => _leave(context, c)),
         if (owner) _ExitAction(key: const ValueKey('circle-delete'), icon: Lucide.trash2, label: 'Delete circle'.t, onPressed: () => _delete(context, c)),
       ],
-    );
+    ));
   }
 }
 

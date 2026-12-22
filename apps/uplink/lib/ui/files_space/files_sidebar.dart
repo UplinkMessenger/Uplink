@@ -160,7 +160,7 @@ class _DriveSidebarState extends State<_DriveSidebar> {
       key: const ValueKey('drive-sidebar'),
       children: [
         Expanded(
-          child: CustomScrollView(
+          child: TravelScope(child: GlideScope(order: [..._visible], child: CustomScrollView(
             primary: false,
             slivers: [
               SliverList.list(
@@ -205,7 +205,7 @@ class _DriveSidebarState extends State<_DriveSidebar> {
                   final path = _visible[i];
                   final name = SpaceFile.folderName(path);
                   final open = _expanded.contains(path);
-                  return _DriveRow(
+                  return GlideRow(key: ValueKey('drive-row-$path'), id: path, child: _DriveRow(
                     key: ValueKey('drive-folder-$path'),
                     label: name,
                     icon: const _SpaceMark(size: 24),
@@ -216,7 +216,8 @@ class _DriveSidebarState extends State<_DriveSidebar> {
                         ? null
                         : IconTap(
                             key: ValueKey('drive-toggle-$path'),
-                            icon: open ? Lucide.chevronDown : Lucide.chevronRight,
+                            icon: Lucide.chevronDown,
+                            mark: FoldMark(folded: !open, size: 14, color: t.color('app-ink')),
                             label: open ? 'Collapse $name' : 'Expand $name',
                             box: 26,
                             size: 14,
@@ -227,7 +228,7 @@ class _DriveSidebarState extends State<_DriveSidebar> {
                           ),
                     onPressed: () => widget.onBrowse(path, null),
                     onMenu: () => widget.onMenu(path),
-                  );
+                  ));
                 },
               ),
               if (_types.isNotEmpty || kind != null)
@@ -247,7 +248,7 @@ class _DriveSidebarState extends State<_DriveSidebar> {
                   ],
                 ),
             ],
-          ),
+          ))),
         ),
         if (quota != null && quota.quota > 0) _QuotaLine(used: quota.used, quota: quota.quota, bottom: 0),
       ],
@@ -290,14 +291,15 @@ class _DriveRow extends StatelessWidget {
       onLongPress: onMenu,
       selected: selected,
       semanticLabel: label,
-      builder: (context, state) => Container(
+      builder: (context, state) => Padding(padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1), child: TravelMark(
+        on: selected,
+        color: t.color('app-accent').withValues(alpha: .14),
+        radius: isBevelChrome(t) ? 0 : t.radius('md'),
+        child: Container(
         height: t.lenOf('2.375rem'),
-        margin: EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
         padding: EdgeInsetsDirectional.only(start: depth == null ? t.space(2) : depth! * 10.0, end: t.space(2)),
         decoration: BoxDecoration(
-          color: selected
-              ? t.color('app-accent').withValues(alpha: .14)
-              : state.hovered || state.pressed || state.focused
+          color: !selected && (state.hovered || state.pressed || state.focused)
               ? t.color('app-paper-3')
               : null,
           borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('md')),
@@ -326,7 +328,7 @@ class _DriveRow extends StatelessWidget {
               ),
           ],
         ),
-      ),
+      ))),
     );
   }
 }

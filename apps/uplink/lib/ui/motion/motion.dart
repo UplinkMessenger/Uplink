@@ -11,6 +11,7 @@ export 'glide.dart';
 export 'light.dart';
 export 'passage.dart';
 export 'roll.dart';
+export 'toned.dart';
 export 'trace.dart';
 export 'travel.dart';
 export 'unfold.dart';
