@@ -334,9 +334,12 @@ void main() {
       expect(decoded.made, 36, reason: 'twelve pictures an effect');
       decoded.perf('memory22', 'once three effects have played');
       _perf('memory22', 'effects whose pictures are kept once three have played', EffectSprites.held, 'effects');
+      // Budget: the last one's while the chat is open, and then none.
+      expect((decoded.handles, EffectSprites.held), (12, 1));
       await pumpScreen(tester, sheet, const SizedBox(), AppState());
       decoded.perf('memory22', 'once the chat is left');
       _perf('memory22', 'effects whose pictures are kept once the chat is left', EffectSprites.held, 'effects');
+      expect((decoded.handles, EffectSprites.held), (0, 0));
     });
 
     testWidgets('memory22: played twice in a row, and turn about', (tester) async {
@@ -348,7 +351,9 @@ void main() {
       await play(tester, layer, ScreenEffect.snow);
       await play(tester, layer, ScreenEffect.hearts);
       _perf('memory22', 'pictures decoded for an effect played, another, and the first again', decoded.made, 'pictures');
+      expect(decoded.handles, 12);
       await pumpScreen(tester, sheet, const SizedBox(), AppState());
+      expect(decoded.handles, 0);
     });
 
     testWidgets('memory22: the chat left while an effect\'s pictures are still being decoded', (tester) async {
@@ -358,6 +363,67 @@ void main() {
       await _until(tester, () => decoded.made == 12, 'the pictures to be decoded');
       await settle(tester);
       decoded.perf('memory22', 'of an effect whose chat was left before it began');
+      expect((decoded.handles, EffectSprites.held), (0, 0));
+    });
+
+    // A picture disposed of and still drawn would throw as it is painted, and fail these.
+    testWidgets('memory22: one overtaken by another before it began', (tester) async {
+      final (sheet, layer, decoded) = await chat(tester);
+      layer.currentState!.play(ScreenEffect.party);
+      await play(tester, layer, ScreenEffect.snow);
+      await _until(tester, () => decoded.made == 24, 'both to be decoded');
+      await settle(tester);
+      expect((decoded.handles, EffectSprites.held), (12, 1));
+      // The same again finds them decoded, and overtakes itself.
+      layer.currentState!.play(ScreenEffect.snow);
+      await play(tester, layer, ScreenEffect.snow);
+      expect((decoded.made, decoded.handles), (24, 12));
+      await pumpScreen(tester, sheet, const SizedBox(), AppState());
+      expect(decoded.handles, 0);
+    });
+
+    testWidgets('memory22: two chats open at once, one of them covered, and an effect begun over another', (tester) async {
+      final sheet = await loadSheet(tester);
+      final state = AppState();
+      final left = GlobalKey<EffectLayerState>(), right = GlobalKey<EffectLayerState>();
+      Widget layer(GlobalKey<EffectLayerState> key, {bool seen = true}) =>
+          Expanded(child: TickerMode(enabled: seen, child: EffectLayer(key: key, style: const TextStyle(fontSize: 26))));
+      await pumpScreen(tester, sheet, Row(children: [layer(left), layer(right)]), state);
+      final decoded = _Decoded();
+      left.currentState!.play(ScreenEffect.confetti);
+      right.currentState!.play(ScreenEffect.hearts);
+      await _until(tester, () => playing(ScreenEffect.confetti).evaluate().isNotEmpty && playing(ScreenEffect.hearts).evaluate().isNotEmpty, 'both to play');
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(decoded.handles, 24);
+      // Another begins in the left one while its first is on: that one's pictures go, and the right one's stay.
+      left.currentState!.play(ScreenEffect.fireworks);
+      await _until(tester, () => playing(ScreenEffect.fireworks).evaluate().isNotEmpty, 'fireworks to play');
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(playing(ScreenEffect.confetti), findsNothing);
+      expect((decoded.made, decoded.handles), (36, 24));
+      // The right one covered, its effect stands still half way for as long as that lasts, its pictures with it.
+      await pumpScreen(tester, sheet, Row(children: [layer(left), layer(right, seen: false)]), state);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pump();
+      expect(playing(ScreenEffect.fireworks), findsNothing);
+      expect(playing(ScreenEffect.hearts), findsOneWidget);
+      expect(decoded.handles, 24);
+      // Left in the middle of it, they go, and the last asked for stay for the chat still open.
+      await pumpScreen(tester, sheet, Row(children: [layer(left)]), state);
+      expect((decoded.handles, EffectSprites.held), (12, 1));
+      await pumpScreen(tester, sheet, const SizedBox(), state);
+      expect((decoded.handles, EffectSprites.held), (0, 0));
+    });
+
+    testWidgets('memory22: pictures given to one that is no layer are never disposed of here', (tester) async {
+      final given = (await tester.runAsync(() => EffectSprites.of(ScreenEffect.bye)))!;
+      final (sheet, layer, _) = await chat(tester);
+      expect(await tester.runAsync(() => EffectSprites.of(ScreenEffect.bye)), same(given));
+      await play(tester, layer, ScreenEffect.bye);
+      await play(tester, layer, ScreenEffect.wow);
+      await pumpScreen(tester, sheet, const SizedBox(), AppState());
+      expect([for (final sprite in [...given.heroes, ...given.props]) sprite.image.debugDisposed], everyElement(isFalse));
+      given.dispose();
     });
   });
 
