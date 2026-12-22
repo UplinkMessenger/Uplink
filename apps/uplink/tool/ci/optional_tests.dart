@@ -104,7 +104,7 @@ Future<void> main(List<String> args) async {
       '--dart-define=UPLINK_REVIEW=true',
       // Only the build-time availability check uses this dummy ID. The
       // profile test supplies its own approval UI and platform channel.
-      '--dart-define=UPLINK_DISCORD_CLIENT_ID=123456789012345678',
+      '--dart-define=UPLINK_DISCORD_CLIENT_ID=mock-profile',
     ]);
     return;
   }
