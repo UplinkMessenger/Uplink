@@ -128,22 +128,17 @@ class _DecorationStandInState extends State<_DecorationStandIn> with SingleTicke
   @override
   Widget build(BuildContext context) {
     final side = widget.size * 512 / 360;
-    // On a layer of its own: the sparks turning repaint it alone.
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _turn,
-        builder: (context, _) => CustomPaint(size: Size.square(side), painter: _SparksPainter(widget.piece, widget.size, _turn.value)),
-      ),
-    );
+    // On a layer of its own: the sparks turning repaint it alone, and build nothing.
+    return RepaintBoundary(child: CustomPaint(size: Size.square(side), painter: _SparksPainter(widget.piece, widget.size, _turn)));
   }
 }
 
 /// Paints the decoration's stand-in: the glow, and six sparks at [turn] (0 to 1) of the way round a face [face] wide.
 class _SparksPainter extends CustomPainter {
-  _SparksPainter(this.piece, this.face, this.turn);
+  _SparksPainter(this.piece, this.face, this.turn) : super(repaint: turn);
   final Cosmetic piece;
   final double face;
-  final double turn;
+  final Animation<double> turn;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -161,7 +156,7 @@ class _SparksPainter extends CustomPainter {
     final dot = Paint()..color = piece.accent;
     const n = 6;
     for (var i = 0; i < n; i++) {
-      final a = (i / n + turn) * 2 * math.pi;
+      final a = (i / n + turn.value) * 2 * math.pi;
       final lift = r + face * (0.13 + 0.04 * math.sin(a * 3));
       canvas.drawCircle(c + Offset(math.cos(a), math.sin(a)) * lift, face * (i.isEven ? 0.035 : 0.022), dot);
     }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -33,12 +35,10 @@ class _GhostSpinnerState extends State<GhostSpinner> with SingleTickerProviderSt
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    // Painted by itself: its turning does not have what stands round it painted again at every frame.
+    // Painted by itself, and never built: its turning does not have what stands round it painted again at every frame,
+    // nor the pane it is in laid out.
     final arc = RepaintBoundary(
-      child: RotationTransition(
-        turns: _turn,
-        child: CustomPaint(size: Size.square(widget.size), painter: _ArcPainter(t.color('app-ink-2'), t.color('app-rule'))),
-      ),
+      child: CustomPaint(size: Size.square(widget.size), painter: _ArcPainter(_turn, t.color('app-ink-2'), t.color('app-rule'))),
     );
     return Semantics(
       label: widget.label ?? 'Loading',
@@ -57,14 +57,17 @@ class _GhostSpinnerState extends State<GhostSpinner> with SingleTickerProviderSt
 }
 
 /// The spinner's picture: a whole ring in [track], and over it an arc of about a third of the way round in [ink],
-/// starting at the top. The spinner turns it.
+/// starting at the top and turned as far round as [turn] says (0 to 1), painted again as that goes on.
 class _ArcPainter extends CustomPainter {
-  const _ArcPainter(this.ink, this.track);
+  const _ArcPainter(this.turn, this.ink, this.track) : super(repaint: turn);
+  final Animation<double> turn;
   final Color ink;
   final Color track;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final middle = size.center(Offset.zero);
+    canvas.transform((Matrix4.translationValues(middle.dx, middle.dy, 0)..rotateZ(turn.value * 2 * math.pi)..translateByDouble(-middle.dx, -middle.dy, 0, 1)).storage);
     final stroke = size.width * 0.12;
     final rect = Offset.zero & size;
     final box = rect.deflate(stroke / 2);
@@ -77,5 +80,5 @@ class _ArcPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ArcPainter old) => old.ink != ink || old.track != track;
+  bool shouldRepaint(_ArcPainter old) => old.turn != turn || old.ink != ink || old.track != track;
 }
