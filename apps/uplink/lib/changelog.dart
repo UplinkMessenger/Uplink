@@ -24,7 +24,13 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
-  // Next release: Stickers made with image plugins now have transparent edges when a service draws a checkerboard behind them.
+  ReleaseNotes('0.15.20', '2026-12-22', [
+    'One soft highlight now follows your pointer around Uplink. It slides from one chat, button or setting to the next and fades when you move away.',
+    'More of Uplink moves with what you do: translations, voice messages, link cards, scheduled messages, sorted files, shared screens and pairing a device.',
+    'The animations from 0.15.18 look the same and take about half the work to draw.',
+    'When you react to a Slack or Discord message, your reaction shows once instead of twice.',
+    'Stickers made with image plugins now have transparent edges when a service draws a checkerboard behind them.',
+  ]),
   ReleaseNotes('0.15.19', '2026-12-22', [
     'Uplink can now connect to reviewed image plugins on Android and desktop. Preview a picture, sticker or reaction before adding it to your draft.',
     'The chat and circle sidebars have more room for conversations. You can still join voice and invite people from the space.',
