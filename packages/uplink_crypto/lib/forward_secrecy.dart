@@ -867,8 +867,10 @@ class ForwardSecrecy {
     _passed.clear();
     _saves.cancel();
     _filed = _noted;
-    _refile = _passedWaits = _peersWait = false;
+    _refile = _passedWaits = false;
     await _secrets.write(secretsName, '');
+    // Only now: what is offered while the prekeys are deleted goes with the rest, not back into the store after it.
+    _peersWait = false;
     await _plain.write(peersName, '');
     await _plain.write(seenName, '');
     await _plain.write(tailName, '');
