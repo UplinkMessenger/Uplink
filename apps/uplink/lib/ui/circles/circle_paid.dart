@@ -39,6 +39,10 @@ part 'circle_pass_ui.dart';
 /// Whether paid circles are offered on this device: not on iOS, and only once the CirclePass is on the chain.
 bool get paidCirclesHere => !StoreBuild.on && !const CircleDevice().restrictPayments && OwnChain.circlePass != null && WalletAsset.stardust != null;
 
+/// Tells as whether this person can pay for a post may have changed (HangoutRoom.mayPay): their wallet, what the chain
+/// says, or a post of theirs, in any space and from any of their devices. No space tells of it.
+Listenable get payChanges => Listenable.merge([Wallet.instance, PaidAccess.instance, PaidPosts.instance.balanceChanges]);
+
 /// Getting a quote and reviewing it both take time. Check the same circle and wallet before showing
 /// the sheet and again before the wallet can submit the approved call.
 Future<bool> _approveCircleCall(BuildContext? context, OwnSendQuote quote, String name, bool Function() current) async {

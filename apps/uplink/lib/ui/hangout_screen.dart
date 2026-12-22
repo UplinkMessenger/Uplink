@@ -65,7 +65,7 @@ import 'circles/circle_welcome.dart' show CircleGreetLine, CircleSystemLine, Cir
 import 'circles/new_circle.dart' show circleNameInk, circlePeople, circleMemberActions;
 import 'circles/access_commands.dart';
 import 'circles/members_drawer.dart' show CircleMemberFace, showMembersDrawer;
-import 'circles/circle_paid.dart' show CircleChatAccess;
+import 'circles/circle_paid.dart' show CircleChatAccess, payChanges;
 import 'drawer_head.dart';
 import 'composer_box.dart';
 import 'dialup/bevel.dart';
@@ -1057,8 +1057,12 @@ class _HangoutChatState extends State<HangoutChat> {
     _roomChanged(first: true);
     Snoozed.instance.showRequests.addListener(_revealRequested);
     HangoutChat.threadAsked.addListener(_threadAsked);
+    _paidFor = Look(payChanges, () => [widget.room, widget.room.mayPay?.call()], () => setState(() {}));
     _openRequested();
   }
+
+  /// Whether a post here can be paid for, where it costs: a message offers Reply, Edit and its poll only while it can.
+  late final Look _paidFor;
 
   // The pane can switch spaces without being remounted. Resolve incoming
   // search, reminder and thread requests against the room they came from.
@@ -1096,6 +1100,7 @@ class _HangoutChatState extends State<HangoutChat> {
     _finishDeletes(widget.room);
     Snoozed.instance.showRequests.removeListener(_revealRequested);
     HangoutChat.threadAsked.removeListener(_threadAsked);
+    _paidFor.dispose();
     AppSeen.front.removeListener(_frontChanged);
     if (MentionAlerts.showing == widget.room.channel.seed) MentionAlerts.showing = null;
     widget.room.removeListener(_roomChanged);
