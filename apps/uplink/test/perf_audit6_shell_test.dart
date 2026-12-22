@@ -623,12 +623,16 @@ void main() {
       _perf('shell4', 'merged listenables made for the navigation in $passes builds of the frame (window dragged wider)', AppShellState.navMerges - merges, 'objects');
       _perf('shell4', 'times a linked network was listened to again in those $passes builds', n.adds - adds, 'addListener calls');
       _perf('shell4', 'times a linked network was left in those $passes builds', n.removes - removes, 'removeListener calls');
+      expect(AppShellState.navMerges - merges, 0);
+      expect(n.adds - adds, 0);
+      expect(n.removes - removes, 0);
       await down(tester, n);
     });
 
     test('the networks\' own merged listenable is one object until the networks or the helper store change', () {
       final inbox = Inbox.of(const []);
       _perf('shell4', 'Inbox.changes asked for twice gives the same object (1 yes, 0 no)', identical(inbox.changes, inbox.changes) ? 1 : 0, 'bool');
+      expect(identical(inbox.changes, inbox.changes), isTrue);
       expect(identical(inbox.changes, Inbox.of(const []).changes), isFalse);
     });
   });

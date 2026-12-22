@@ -681,7 +681,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// shell1).
   final _networkNews = ValueNotifier<int>(0);
   Look? _networkLook;
-  Inbox? _networksLooked;
+  Listenable? _networksLooked;
 
   /// Everything the navigation drawn now takes from the linked networks. A pill: how many archived chats are unread,
   /// the number on its Archive ring. The rail, which has no such ring ([_archiveRing]): each workspace on it with its
@@ -693,14 +693,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         ];
 
   /// [_networkNews], following the networks the app has now: asked for as the navigation is built, so other networks
-  /// put in their place (a test's) are followed from the frame's next build, as they were. The rail and the pill say
-  /// what they have drawn as they are built (Look.drawn), whatever built them.
+  /// or another helper store put in their place (a test's) are followed from the frame's next build, as they were. The
+  /// rail and the pill say what they have drawn as they are built (Look.drawn), whatever built them.
   Listenable get _networksDrawn {
-    final inbox = Inbox.instance;
-    if (!identical(inbox, _networksLooked)) {
+    final changes = Inbox.instance.changes;
+    if (!identical(changes, _networksLooked)) {
       _networkLook?.dispose();
-      _networksLooked = inbox;
-      _networkLook = Look(inbox.changes, _networkFacts, () => _networkNews.value++);
+      _networksLooked = changes;
+      _networkLook = Look(changes, _networkFacts, () => _networkNews.value++);
     }
     return _networkNews;
   }
@@ -1772,10 +1772,25 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   @visibleForTesting
   static int navMerges = 0;
 
-  static Listenable _merged(List<Listenable> all) {
+  /// [all] as one listenable for [what] of the navigation: the same object from one build of the frame to the next
+  /// while [all] are the same notifiers. One made anew at each build (a window dragged wider, a page opened, a choice
+  /// written) made whatever listened leave every one of them and listen again (the sixth performance audit, shell4).
+  Listenable _merged(String what, List<Listenable> all) {
+    final had = _merges[what];
+    if (had != null && had.$1.length == all.length) {
+      var same = true;
+      for (var i = 0; same && i < all.length; i++) {
+        same = identical(had.$1[i], all[i]);
+      }
+      if (same) return had.$2;
+    }
     navMerges++;
-    return Listenable.merge(all);
+    final made = Listenable.merge(all);
+    _merges[what] = (all, made);
+    return made;
   }
+
+  final _merges = <String, (List<Listenable>, Listenable)>{};
 
   /// The rings the app's own navigation has, in the pill's order: New, Messages, Contacts, Archive and Settings.
   List<NavItem> _appRings(int archivedCount) => [
@@ -1806,7 +1821,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         valueListenable: archivedUnread,
         builder: (context, _, _) => ListenableBuilder(
           // Not what is said in the spaces: each circle's ring follows its own counts (lib/ui/nav_rail.dart).
-          listenable: _merged([Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread, Account.instance]),
+          listenable: _merged('rail', [Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread, Account.instance]),
           builder: (context, _) {
             _networkLook?.drawn();
             final rings = _appRings(_archiveBadge);
@@ -1890,7 +1905,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// (lib/ui/profile_bubble.dart). [call] is the call you
   /// are in, for the island that panel now is to hold (lib/ui/profile_island.dart), while its bar would be shown.
   Widget _profilePanel({Widget? call}) => ListenableBuilder(
-        listenable: _merged([Me.instance, MarketState.instance]),
+        listenable: _merged('panel', [Me.instance, MarketState.instance]),
         builder: (context, _) => ProfilePanel(
           key: const ValueKey('shell-profile-panel'),
           call: call,
@@ -2001,7 +2016,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         valueListenable: archivedUnread,
         builder: (context, _, _) => ListenableBuilder(
           // What is said in the spaces changes nothing here: the Messages ring's count is [messagesUnread].
-          listenable: _merged([Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread]),
+          listenable: _merged('pill', [Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread]),
           builder: (context, _) {
             _networkLook?.drawn();
             // A circle in the list's place: its own dock, Home first (lib/ui/circles/circle_dock.dart).
