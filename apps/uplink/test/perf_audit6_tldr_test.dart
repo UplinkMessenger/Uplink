@@ -271,9 +271,24 @@ String _cards(TldrDay day) => [
         ].join('|'),
     ].join('\n');
 
+/// A day that is let go of after its test where the test failed before it came to that: left going, it would count along
+/// in the tests that follow.
+class _Day extends TldrDay {
+  _Day({required super.app, super.scope, super.clock}) {
+    going.add(this);
+  }
+  static final going = <_Day>{};
+
+  @override
+  void dispose() {
+    going.remove(this);
+    super.dispose();
+  }
+}
+
 /// What a day begun now would say: with nothing kept from before.
 String _afresh(TldrDay day, DateTime Function() clock) {
-  final fresh = TldrDay(app: day.app, scope: day.scope, clock: clock)..start();
+  final fresh = _Day(app: day.app, scope: day.scope, clock: clock)..start();
   final out = _cards(fresh);
   fresh.dispose();
   return out;
@@ -294,6 +309,9 @@ void main() {
     ChatTopics.instance.debugReset();
   });
   tearDown(() async {
+    for (final day in [..._Day.going]) {
+      day.dispose();
+    }
     Inbox.instance = null;
     Buddies.instance = null;
     LocalAi.debugCalls = null;
@@ -316,7 +334,7 @@ void main() {
       for (final r in rooms.skip(2)) {
         Voice.instance.markRead(r.channel);
       }
-      final day = TldrDay(app: AppState())..start();
+      final day = _Day(app: AppState())..start();
       await tester.pump(TldrDay.settle);
       expect(day.cards, hasLength(12));
       expect(day.cards.first.count, 400 - [for (var i = 0; i < 400; i++) if (i % 12 == 3) i].length, reason: 'nothing of what someone blocked wrote');
@@ -347,7 +365,7 @@ void main() {
       for (final r in rooms) {
         Voice.instance.markRead(r.channel);
       }
-      final day = TldrDay(app: AppState())..start();
+      final day = _Day(app: AppState())..start();
       await tester.pump(TldrDay.settle);
       TldrDay.debugSpaces = 0;
       SummarySync.debugKeys = 0;
@@ -380,8 +398,8 @@ void main() {
       );
       Circles.instance.join(circle);
       final inCircle = [for (final (i, c) in circle.channels.indexed) _room(c, _said(20 + i, 30))];
-      final day = TldrDay(app: AppState(), clock: () => now)..start();
-      final home = TldrDay(app: AppState(), scope: TldrScope.circle(circle), clock: () => now)..start();
+      final day = _Day(app: AppState(), clock: () => now)..start();
+      final home = _Day(app: AppState(), scope: TldrScope.circle(circle), clock: () => now)..start();
       await tester.pump(TldrDay.settle);
       expect(day.cards, hasLength(5));
       expect(home.cards, hasLength(2));
@@ -502,7 +520,7 @@ void main() {
     testWidgets('networks: ten messages in one chat of forty, 100 messages each', (tester) async {
       final busy = _Busy();
       Inbox.instance = Inbox.of([busy]);
-      final day = TldrDay(app: AppState())..start();
+      final day = _Day(app: AppState())..start();
       await tester.pump(TldrDay.settle);
       expect(day.cards, hasLength(40));
       busy.reads = 0;
@@ -548,8 +566,8 @@ void main() {
       final busy = _Busy(chats: 8, each: 40, now: now), other = _Many(now);
       Inbox.instance = Inbox.of([busy, other]);
       final heard = (busy.heard, other.heard);
-      final day = TldrDay(app: AppState(), clock: () => now)..start();
-      final work = TldrDay(app: AppState(), scope: TldrScope.workspace(other, other.workspaces.single), clock: () => now)..start();
+      final day = _Day(app: AppState(), clock: () => now)..start();
+      final work = _Day(app: AppState(), scope: TldrScope.workspace(other, other.workspaces.single), clock: () => now)..start();
       await tester.pump(TldrDay.settle);
       expect(day.cards, hasLength(9));
       expect(work.cards, hasLength(1));
@@ -749,7 +767,7 @@ void main() {
       }
       await helper.settle();
       Inbox.instance = Inbox.of([slack]);
-      final day = TldrDay(app: AppState())..start();
+      final day = _Day(app: AppState())..start();
       expect(day.cards, hasLength(40));
       Future<void> settled() => Future<void>.delayed(TldrDay.settle + const Duration(milliseconds: 150));
       await settled();
@@ -817,7 +835,7 @@ void main() {
       for (final r in rooms) {
         Voice.instance.markRead(r.channel);
       }
-      final day = TldrDay(app: AppState())..start();
+      final day = _Day(app: AppState())..start();
       expect(day.cards, hasLength(20));
       // Nothing to mark: the count alone.
       Future<void> count() => day.markRead(const []);
@@ -843,7 +861,7 @@ void main() {
       Voice.instance.clearHangouts();
       final busy = _Busy();
       Inbox.instance = Inbox.of([busy]);
-      final chats = TldrDay(app: AppState())..start();
+      final chats = _Day(app: AppState())..start();
       Future<double> eachChat() async {
         final took = <int>[];
         for (var i = 0; i < 25; i++) {
