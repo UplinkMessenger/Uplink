@@ -8,6 +8,7 @@ import 'package:ghost_messaging/kit/semantic_colors.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:glacier/glacier.dart';
 
+import 'support/hover.dart';
 import 'support/list_harness.dart';
 
 void main() {
@@ -65,14 +66,22 @@ void main() {
     await mouse.addPointer(location: Offset.zero);
     await mouse.moveTo(t.getCenter(second));
     await settle(t);
-    expect(decoration(second).color, tokens.color('app-paper-3'));
+    expect(hoverGrounds(), hasLength(1));
+    expect(hoverGround(second), isNotNull);
+    expect(decoration(second).color, isNull);
     await mouse.down(t.getCenter(second));
     await mouse.up();
     await settle(t);
     expect(reactions, ['👋']);
     await mouse.moveTo(t.getCenter(delete));
     await settle(t);
-    expect(decoration(delete).color, tokens.failedGround);
+    expect(hoverGrounds(), hasLength(1));
+    expect(hoverGround(delete), isNotNull);
+    await mouse.down(t.getCenter(delete));
+    await settle(t);
+    expect(decoration(delete).color, tokens.failedGround, reason: 'held, it is of its own colour');
+    await mouse.cancel();
+    await settle(t);
     expect(actions, isEmpty);
     await mouse.removePointer();
     await t.tap(tip);
