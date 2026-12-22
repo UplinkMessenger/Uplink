@@ -43,7 +43,8 @@ class _DoorState extends State<Door> with TickerProviderStateMixin {
     final had = _ring?.reach;
     _over();
     final box = context.findRenderObject();
-    if (Pace.still(context) || box is! RenderBox || !box.hasSize) return;
+    // Under another page nobody sees it, and it is not kept for when they come back.
+    if (Pace.still(context) || !TickerMode.valuesOf(context).enabled || box is! RenderBox || !box.hasSize) return;
     final ratio = MediaQuery.devicePixelRatioOf(context);
     final before = _before = lastSeen(_page, ratio);
     if (before == null) return;

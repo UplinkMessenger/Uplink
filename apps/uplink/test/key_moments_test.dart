@@ -354,6 +354,16 @@ void main() {
       expect(tester.hasRunningAnimations, isFalse);
     });
 
+    testWidgets('under another page it is not kept for when that one goes', (tester) async {
+      Widget under(bool open, {bool seen = false}) => TickerMode(enabled: seen, child: page(open));
+      await tester.pumpWidget(under(true));
+      await tester.pumpWidget(under(false));
+      await tester.pumpWidget(under(false, seen: true));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(ring(tester), isNull);
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
     testWidgets('one in another leaves it to the outer, and where nothing may move it is simply so', (tester) async {
       await tester.pumpWidget(page(false, within: true));
       await tester.pumpWidget(page(true, within: true));
