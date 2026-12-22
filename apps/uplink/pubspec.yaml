@@ -146,8 +146,6 @@ flutter:
     # What stands outside the page, in the clear part of a Mac's window.
     - path: assets/art/orbit/debris.webp
       platforms: [macos]
-    - path: assets/art/orbit/launch-islands.webp
-      platforms: [macos]
     - path: assets/art/orbit/shore.webp
       platforms: [macos]
     - assets/l10n/

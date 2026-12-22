@@ -151,7 +151,7 @@ void main() {
       await loadSheet(t),
       ValueListenableBuilder<double>(
         valueListenable: inset,
-        builder: (_, value, _) => OrbitLaunch(world: const Size(300, 340), inset: value, grow: 0, progress: .1),
+        builder: (_, value, _) => OrbitLaunch(world: const Size(300, 340), inset: value, grow: 0),
       ),
       AppState(),
       size: const Size(300, 340),
@@ -160,12 +160,13 @@ void main() {
     final launch = find.byType(OrbitLaunch);
     final scene = t.state(launch);
     final paintings = find.descendant(of: launch, matching: find.byType(CustomPaint));
-    final count = paintings.evaluate().length;
+    final outside = find.descendant(of: launch, matching: find.image(const ResizeImage(AssetImage('assets/art/orbit/debris.webp'), width: 240)));
+    expect(outside, findsNothing);
     final background = t.widget<CustomPaint>(paintings.first).painter!;
     inset.value = DeskWindow.orbitMargin;
     await t.pump();
     expect(t.state(launch), same(scene));
-    expect(paintings.evaluate().length, greaterThan(count));
+    expect(outside, findsNWidgets(2));
     expect(t.widget<CustomPaint>(paintings.first).painter!.shouldRepaint(background), isFalse);
     await t.pumpWidget(const SizedBox());
   });

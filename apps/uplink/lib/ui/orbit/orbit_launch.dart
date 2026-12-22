@@ -1,9 +1,12 @@
 part of 'orbit_scene.dart';
 
 /// The same island transforms as sign-in, scaled for the 300 x 340 launch panel.
+///
+/// Everything in it is there from the first frame. As the panel widens to the window ([grow]) what is there spreads
+/// out with it, and nothing comes in or leaves on its own: the whole picture dissolves at once (LaunchSplash).
 class OrbitLaunch extends StatefulWidget {
-  const OrbitLaunch({super.key, required this.inset, required this.world, required this.grow, required this.progress});
-  final double inset, grow, progress;
+  const OrbitLaunch({super.key, required this.inset, required this.world, required this.grow});
+  final double inset, grow;
   final Size world;
 
   @override
@@ -15,14 +18,12 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
   bool _reduced = false;
   late ImageConfiguration _config;
   final _sky = _LaunchAtlas('sky');
-  final _islands = _LaunchAtlas('islands');
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _config = createLocalImageConfiguration(context);
     _sky.resolve(_config);
-    if (widget.inset > 0) _islands.resolve(_config);
     _reduced = MediaQuery.disableAnimationsOf(context) || context.tokens.reducedMotion;
     if (_reduced) {
       _clock.reset();
@@ -32,44 +33,32 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
   }
 
   @override
-  void didUpdateWidget(OrbitLaunch oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.inset <= 0 && widget.inset > 0) {
-      _islands.resolve(_config);
-    }
-  }
-
-  @override
   void dispose() {
-    // Only the splash uses these sheets. They occupy 18 MiB decoded.
-    // Leave shared island art and all inbox images in the cache.
-    for (final name in ['sky', if (_islands.isResolved) 'islands', 'cloudbank']) {
+    // Only the splash uses these two. Leave shared island art and all
+    // inbox images in the cache.
+    for (final name in ['sky', 'cloudbank']) {
       unawaited(AssetImage('assets/art/orbit/launch-$name.webp').evict(configuration: _config));
     }
     _sky.dispose();
-    _islands.dispose();
     _clock.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final OrbitLaunch(:world, :grow, :progress) = widget;
+    final OrbitLaunch(:world, :grow) = widget;
     final inset = widget.inset * (1 - grow);
     final scale = math.min(world.height / 340, world.width / 300).clamp(1.0, 1.95);
     final westWidth = 105 * scale, eastWidth = 117 * scale;
-    double phase(double start, double end) =>
-        Interval(start, end, curve: Curves.easeInOutCubic).transform(progress);
-    final left = phase(.61, .83), right = phase(.64, .86);
     final shore = .07 * grow * world.width;
-    final west = _Layer('island', (widget.inset > 0 ? inset - 24 : -12) + shore - left * (westWidth + .1 * world.width), 156 / 340 + left * .16,
+    final west = _Layer('island', (widget.inset > 0 ? inset - 24 : -12) + shore, 156 / 340,
         westWidth, westWidth * 695 / 760, _reduced ? 0 : .45, _west.phase, beacon: _west.beacon);
-    final east = _Layer('east', (widget.inset > 0 ? 25 - inset : 18) - eastWidth - shore + right * (eastWidth + .1 * world.width), 167 / 340 + right * .14,
+    final east = _Layer('east', (widget.inset > 0 ? 25 - inset : 18) - eastWidth - shore, 167 / 340,
         eastWidth, eastWidth * 700 / 840, _reduced ? 0 : .38, _east.phase, right: true, beacon: _east.beacon);
     final layers = [
       if (widget.inset > 0) ...[
-        _Layer('debris', inset - 23 + shore, 71 / 340 - .36 * phase(.49, .74), 36 * scale, 36 * scale, _reduced ? 0 : .4, .4, cell: Alignment.topLeft),
-        _Layer('debris', inset - 2 + shore, 49 / 340 - .26 * phase(.46, .71), 17 * scale, 17 * scale, _reduced ? 0 : .32, 2.4, cell: Alignment.bottomRight),
+        _Layer('debris', inset - 23 + shore, 71 / 340, 36 * scale, 36 * scale, _reduced ? 0 : .4, .4, cell: Alignment.topLeft),
+        _Layer('debris', inset - 2 + shore, 49 / 340, 17 * scale, 17 * scale, _reduced ? 0 : .32, 2.4, cell: Alignment.bottomRight),
       ],
       west, east,
     ];
@@ -92,54 +81,35 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
     }
 
     final w = world.width - 2 * inset, h = world.height;
-    // One texture per atlas. Keep all cells mounted through the compact
-    // phase so the first frame of expansion doesn't wait on image decoding.
-    Widget sprite(int cell, double x, double y, double size, {bool island = false}) {
-      final atlas = island ? _islands : _sky;
+    // One texture for all six.
+    Widget sprite(int cell, double x, double y, double size) {
       final side = size * math.min(h, w * 1.5);
       return Positioned(
         left: x * w - side / 2, top: y * h - side / 2, width: side, height: side,
         child: CustomPaint(
-          key: ValueKey((atlas.name, cell)),
-          painter: _LaunchTile(atlas, cell, island),
+          key: ValueKey((_sky.name, cell)),
+          painter: _LaunchTile(_sky, cell),
         ),
       );
     }
 
-    Widget haven(int cell, double x, double y, double size) {
-      final arrive = phase(.12 + .035 * cell, .39 + .025 * cell);
-      final depart = phase(.53 + .04 * cell, .8 + .04 * cell);
-      final direction = y < .5 ? -1 : 1;
-      return sprite(cell, x + (x - .5) * depart,
-        y + direction * .5 * (1 - arrive + depart), size, island: true);
-    }
-
-    // Only the bare sky dissolves. The original clouds keep their positions
-    // through expansion and drift independently beyond the nearest edge.
-    final skyOpacity = 1 - phase(.59, .89);
     final bank = Image.asset('assets/art/orbit/launch-cloudbank.webp',
         fit: BoxFit.fill, excludeFromSemantics: true);
     return Stack(children: [
       Positioned.fill(left: inset, right: inset, child: ClipRRect(
         key: const ValueKey('launch-sky'),
-        borderRadius: BorderRadius.circular(widget.inset > 0 ? 16 * (1 - grow) : 0),
+        // Round all the way out to the window, whose own corners take over from there.
+        borderRadius: BorderRadius.circular(widget.inset > 0 && grow < 1 ? 16 - 6 * grow : 0),
         child: Stack(fit: StackFit.expand, children: [
-          Opacity(opacity: skyOpacity, child: Stack(fit: StackFit.expand, children: [
-            const CustomPaint(painter: _NightSky()),
-            if (!_reduced) CustomPaint(painter: _LaunchStars(_clock)),
-          ])),
-          sprite(0, .2 - .1 * phase(.51, .79), .16 - .26 * phase(.51, .79), .15),
-          sprite(1, .99 - .12 * grow + .17 * phase(.53, .82), .24 - .41 * phase(.53, .82), .27),
-          sprite(2, .025 - .26 * phase(.55, .83), .34 + .09 * phase(.55, .83), .28),
-          Positioned(left: -.08 * w, width: w * 1.16, height: h * .6,
-            top: h * (.54 + .52 * phase(.68, .90)), child: bank),
-          if (widget.inset > 0) ...[
-            haven(0, .30, .25, .21), haven(1, .69, .19, .16),
-            haven(2, .36, .72, .23), haven(3, .65, .68, .19),
-          ],
-          sprite(3, .02 - .18 * phase(.69, .94), .81 + .49 * phase(.69, .94), .51),
-          sprite(4, .92 + .16 * phase(.73, .98), .87 + .46 * phase(.73, .98), .55),
-          sprite(5, .54 - .23 * grow, 1.05 - .07 * grow + .48 * phase(.75, .96), .47),
+          const CustomPaint(painter: _NightSky()),
+          if (!_reduced) CustomPaint(painter: _LaunchStars(_clock)),
+          sprite(0, .2, .16, .15),
+          sprite(1, .99 - .12 * grow, .24, .27),
+          sprite(2, .025, .34, .28),
+          Positioned(left: -.08 * w, width: w * 1.16, height: h * .6, top: h * .54, child: bank),
+          sprite(3, .02, .81, .51),
+          sprite(4, .92, .87, .55),
+          sprite(5, .54 - .23 * grow, 1.05 - .07 * grow, .47),
           // Fade the gradient stops directly as the canvas grows. A group
           // opacity here can allocate a new full-window surface every frame.
           if (grow < 1) GradientFill(LinearGradient(
@@ -156,7 +126,7 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
         delegate: _Islands(_clock, world, layers),
         children: [for (final layer in layers) art(layer)],
       )),
-      Positioned.fill(child: Opacity(opacity: 1 - phase(.4, .51), child: CustomPaint(painter: _BeaconLink(_clock, west, east, _reduced)))),
+      Positioned.fill(child: CustomPaint(painter: _BeaconLink(_clock, west, east, _reduced))),
     ]);
   }
 }
@@ -168,7 +138,6 @@ class _LaunchAtlas extends ChangeNotifier {
   _LaunchAtlas(this.name);
   final String name;
   ImageStream? _stream;
-  bool get isResolved => _stream != null;
   ImageInfo? info;
   late final _listener = ImageStreamListener((frame, sync) {
     info?.dispose();
@@ -192,10 +161,9 @@ class _LaunchAtlas extends ChangeNotifier {
 }
 
 class _LaunchTile extends CustomPainter {
-  _LaunchTile(this.atlas, this.cell, this.island) : super(repaint: atlas);
+  _LaunchTile(this.atlas, this.cell) : super(repaint: atlas);
   final _LaunchAtlas atlas;
   final int cell;
-  final bool island;
 
   // Remove the sky atlas's low-alpha matte where adjacent cells meet.
   static const _matte = ColorFilter.matrix([
@@ -209,16 +177,16 @@ class _LaunchTile extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final sheet = atlas.info?.image;
     if (sheet == null || size.isEmpty) return;
-    final cols = island ? 2 : 3;
-    final width = sheet.width / cols, height = sheet.height / 2;
-    final source = Rect.fromLTWH((cell % cols) * width, (cell ~/ cols) * height, width, height);
-    final paint = Paint()..filterQuality = FilterQuality.low;
-    if (!island) paint.colorFilter = _matte;
+    final width = sheet.width / 3, height = sheet.height / 2;
+    final source = Rect.fromLTWH((cell % 3) * width, (cell ~/ 3) * height, width, height);
+    final paint = Paint()
+      ..filterQuality = FilterQuality.low
+      ..colorFilter = _matte;
     canvas.drawImageRect(sheet, source, Offset.zero & size, paint);
   }
 
   @override
-  bool shouldRepaint(_LaunchTile old) => atlas != old.atlas || cell != old.cell || island != old.island;
+  bool shouldRepaint(_LaunchTile old) => atlas != old.atlas || cell != old.cell;
 }
 
 class _NightSky extends CustomPainter {

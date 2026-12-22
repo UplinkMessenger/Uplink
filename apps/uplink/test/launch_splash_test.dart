@@ -8,6 +8,7 @@ import 'package:ghost_messaging/art/loading_logo.dart';
 import 'package:ghost_messaging/desktop/main.dart' show DesktopSplashApp;
 import 'package:ghost_messaging/desktop/ui/launch_splash.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostLogo;
+import 'package:ghost_messaging/ui/orbit/orbit_scene.dart' show OrbitLaunch;
 import 'package:glacier/glacier.dart';
 
 import 'support/drawn_ink.dart';
@@ -194,7 +195,7 @@ void main() {
       final original = tester.element(splash);
       final config = createLocalImageConfiguration(original);
       final launchKeys = [
-        for (final name in ['sky', 'islands', 'cloudbank'])
+        for (final name in ['sky', 'cloudbank'])
           await AssetImage('assets/art/orbit/launch-$name.webp').obtainKey(config),
       ];
       expect(launchKeys.every(imageCache.containsKey), isTrue);
@@ -219,40 +220,42 @@ void main() {
         }
         double opacity() => tester.widget<FadeTransition>(find.ancestor(
           of: find.byKey(const ValueKey('desktop')), matching: find.byType(FadeTransition)).first).opacity.value;
-        await play(200);
-        expect(opacity(), 0);
-        expect(sky().width, inExclusiveRange(300, 1024));
-        await play(420);
-        expect(opacity(), 1);
-        expect(sky(), const Rect.fromLTWH(0, 0, 1024, 640));
-        Finder tiles(String name) => find.byWidgetPredicate((widget) =>
-            widget is CustomPaint && widget.key is ValueKey<(String, int)> &&
-            (widget.key as ValueKey<(String, int)>).value.$1 == name);
-        final islands = tiles('islands');
-        expect(islands, findsNWidgets(4));
-        final skyParts = tiles('sky');
-        final bank = find.image(const AssetImage('assets/art/orbit/launch-cloudbank.webp'));
-        final originalBank = tester.element(bank);
-        final left = tester.getCenter(skyParts.at(3));
-        final right = tester.getCenter(skyParts.at(4));
-        var top = tester.getTopLeft(bank).dy;
-        expect(top, greaterThan(sky().center.dy));
-        for (var frame = 0; frame < 19; frame++) {
-          await play(40);
-          // The same four clouds, moon and planet stay mounted. No new
-          // cloud row enters above them while the app becomes visible.
-          expect(skyParts, findsNWidgets(6));
-          expect(tester.element(bank), same(originalBank));
-          final next = tester.getTopLeft(bank).dy;
-          expect(next, greaterThanOrEqualTo(top));
-          top = next;
+        double light(Finder of) => tester.widget<Opacity>(find.ancestor(of: of, matching: find.byType(Opacity)).first).opacity;
+        const window = Rect.fromLTWH(0, 0, 1024, 640);
+        final scene = find.byType(OrbitLaunch), logo = find.byType(LoadingLogo);
+        final pieces = {
+          'in the sky': find.byWidgetPredicate((w) => w is CustomPaint && w.key is ValueKey<(String, int)>),
+          'outside it': find.descendant(of: find.byType(Flow), matching: find.byType(Image)),
+          'the clouds': find.image(const AssetImage('assets/art/orbit/launch-cloudbank.webp')),
+        };
+        List<Element> there() => [for (final f in pieces.values) ...f.evaluate()];
+        final first = there();
+        expect(first, hasLength(6 + 4 + 1));
+
+        var width = sky().width, left = 1.0, dissolved = 0, wide = 0;
+        while (splash.evaluate().isNotEmpty && wide + dissolved < 300) {
+          final covered = sky().width >= window.width && sky().height >= window.height;
+          expect(opacity(), covered ? 1 : 0, reason: 'the app is there once the scene covers all of its window');
+          if (!covered) expect(light(scene), 1, reason: 'and only then does the scene begin to go');
+          expect(sky().width, greaterThanOrEqualTo(width), reason: 'it opens and never closes');
+          expect(light(scene), lessThanOrEqualTo(left), reason: 'it goes and never comes back');
+          expect(sky().center.dx, closeTo(window.center.dx, .01));
+          expect(there(), first, reason: 'nothing comes into the scene and nothing leaves it by itself');
+          for (final f in pieces.values) {
+            for (var i = 0; i < f.evaluate().length; i++) {
+              expect(tester.getRect(f.at(i)).overlaps(sky()), isTrue, reason: 'each piece stays with the scene');
+            }
+          }
+          if (light(scene) < .7) expect(light(logo), 0, reason: 'the logo is not read through the app');
+          width = sky().width;
+          left = light(scene);
+          left < 1 ? dissolved++ : wide++;
+          await play(10);
         }
-        expect(top, greaterThan(sky().bottom));
-        expect(tester.getCenter(skyParts.at(3)).dx, lessThan(left.dx));
-        expect(tester.getCenter(skyParts.at(4)).dx, greaterThan(right.dx));
-        expect(tester.getCenter(skyParts.at(3)).dy, greaterThan(left.dy));
-        expect(tester.getCenter(skyParts.at(4)).dy, greaterThan(right.dy));
-        await play(80);
+        expect(left, lessThan(.05));
+        expect(width, inExclusiveRange(window.width, window.width * 1.08), reason: 'still opening, by a hair, as it goes');
+        expect(wide, greaterThan(50));
+        expect(dissolved, greaterThan(40));
       }
       expect(splash, findsNothing);
       expect(launchKeys.any(imageCache.containsKey), isFalse);
