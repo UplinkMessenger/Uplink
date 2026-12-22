@@ -622,8 +622,8 @@ void main() {
       _perf('mend7', 'pictures still on a friend\'s row of Messages after they took theirs away', none == null ? 0 : 1, 'faces');
       _perf('mend8', 'times every screen was drawn again for those two', reloads, 'times');
       _perf('mend8', 'times the list or a row of it was built for those two', built.list + built.rows, 'widget builds');
-      expect(another, _pictureA); // fails here
-      expect(none, _pictureA); // fails here
+      expect(another, _pictureB);
+      expect(none, isNull);
       expect((reloads, built.list, built.rows), (0, 0, 0));
       await _shut(tester);
     });
@@ -645,7 +645,7 @@ void main() {
       expect(phone.lots.length, greaterThan(lots), reason: 'read again');
       final shown = _faceOf(tester, '@maya');
       _perf('mend5', 'old pictures on a friend\'s row after the list was read again with nothing new in it', shown == _pictureB ? 0 : 1, 'faces');
-      expect(shown, _pictureA); // fails here
+      expect(shown, _pictureB);
       await _shut(tester);
     });
 
@@ -672,8 +672,8 @@ void main() {
       final shown = _faceOf(tester, '@maya'), moved = again(before);
       _perf('mend6', 'old pictures on a friend\'s face, the friends alone having told of another', shown == _pictureB ? 0 : 1, 'faces');
       _perf('mend6', 'faces drawn again for it, of thirty', moved, 'faces');
-      expect(shown, _pictureA); // fails here
-      expect(moved, 0); // fails here
+      expect(shown, _pictureB);
+      expect(moved, 1);
       await _shut(tester);
     });
   });
