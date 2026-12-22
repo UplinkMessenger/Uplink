@@ -64,7 +64,10 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
   static const _beat = Duration(milliseconds: 100);
   static const _kept = 64;
   final _watch = Stopwatch()..start();
-  final List<double> _levels = [];
+  final _levels = _Levels();
+
+  /// The time as the row last said it.
+  String _clock = '';
   Timer? _timer;
   StreamSubscription<void>? _fullSub;
   int _beats = 0;
@@ -88,6 +91,7 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
     _keys.dispose();
     _timer?.cancel();
     _fullSub?.cancel();
+    _levels.dispose();
     super.dispose();
   }
 
@@ -119,16 +123,16 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
       level = 0;
     }
     if (!mounted) return;
-    setState(() {
-      _levels.add(level);
-      if (_levels.length > _kept) _levels.removeAt(0);
-    });
+    _levels.add(level, _kept);
+    // The bars follow the readings themselves; the row round them is built again when it has another second to say.
+    if (voiceClock(_elapsed) != _clock) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final red = t.danger;
+    _clock = voiceClock(_elapsed);
     final note = _full ? (widget.carrier ? 'That\'s as long as a voice message can be on your carrier.' : 'That\'s as long as a voice message can be.') : widget.note;
     // On a computer the keyboard does it too (GMFB-32): Escape throws it away, Enter sends it.
     return Focus(
@@ -157,7 +161,7 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
               decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.lenOf('1.375rem'))),
               child: Row(children: [
                 Semantics(
-                  label: _full ? 'Recording stopped at ${voiceClock(_elapsed)}' : 'Recording, ${voiceClock(_elapsed)}',
+                  label: _full ? 'Recording stopped at $_clock' : 'Recording, $_clock',
                   excludeSemantics: true,
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Container(
@@ -168,14 +172,14 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
                     SizedBox(width: t.space(2)),
                     SizedBox(
                       width: t.lenOf('2.6rem'),
-                      child: Text(voiceClock(_elapsed), style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'))),
+                      child: Text(_clock, style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'))),
                     ),
                   ]),
                 ),
                 Expanded(
                   child: SizedBox(
                     height: t.lenOf('1.6rem'),
-                    child: CustomPaint(painter: _LevelsPainter(List<double>.of(_levels), t.color('app-ink-2'))),
+                    child: RepaintBoundary(child: CustomPaint(painter: _LevelsPainter(_levels, t.color('app-ink-2')))),
                   ),
                 ),
                 SizedBox(width: t.space(2)),
@@ -197,14 +201,27 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
   }
 }
 
+/// How loud the last few seconds were, a reading a beat, the newest last.
+class _Levels extends ChangeNotifier {
+  final List<double> all = [];
+
+  /// Adds [level], keeping the latest [most].
+  void add(double level, int most) {
+    all.add(level);
+    if (all.length > most) all.removeAt(0);
+    notifyListeners();
+  }
+}
+
 /// How loud the last few seconds were: one bar a beat, the newest at the right.
 class _LevelsPainter extends CustomPainter {
-  _LevelsPainter(this.levels, this.ink);
-  final List<double> levels;
+  _LevelsPainter(this.readings, this.ink) : super(repaint: readings);
+  final _Levels readings;
   final Color ink;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final levels = readings.all;
     const step = 5.0;
     const width = 3.0;
     final room = (size.width / step).floor();
@@ -220,7 +237,7 @@ class _LevelsPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_LevelsPainter old) => true;
+  bool shouldRepaint(_LevelsPainter old) => old.readings != readings || old.ink != ink;
 }
 
 /// A voice message in the conversation: play and pause, how far through it is, how long it runs. On a computer
