@@ -278,6 +278,65 @@ void main() {
       room.dispose();
       await history.flush();
     });
+
+    test('history4: nor is it told while the seals of what it handed over are being checked', () async {
+      final relay = MemoryHub(), store = _Kept(_Counting());
+      HubCarrier dial(NetKeys keys) => HubCarrier(url: relay.url, signer: KeysSigner(keys), dial: relay.dial);
+      Future<void> until(bool Function() yes) async {
+        for (var i = 0; i < 500 && !yes(); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(yes(), isTrue);
+      }
+
+      /// This device, come to the space: what of it is kept as the relay is first told how far it has read.
+      Future<(HangoutRoom, HubCarrier, Future<(List<Object?>, String?)>)> come() async {
+        final mine = dial(me), told = Completer<(List<Object?>, String?)>();
+        addTearDown(mine.stop);
+        mine.rememberJoinedAt = (r, at) {
+          if (r == channel.chatRoom && at > 0 && !told.isCompleted) told.complete((jsonDecode(base.readAsStringSync()) as List, store.votesOf('${channel.chatRoom}:r')));
+        };
+        await mine.start();
+        await until(() => mine.state.value == CarrierState.up);
+        final room = HangoutRoom(channel: channel, route: HubVoiceRoute(mine), name: 'Matt', signer: KeysSigner(me), store: store);
+        await room.open();
+        return (room, mine, told.future);
+      }
+
+      final theirs = dial(owner);
+      addTearDown(theirs.stop);
+      await theirs.start();
+      await until(() => theirs.state.value == CarrierState.up);
+      final there = HangoutRoom(channel: channel, route: HubVoiceRoute(theirs), name: 'Ann', signer: KeysSigner(owner), store: MemoryHangoutStore());
+      await there.open();
+      expect(there.send('One') && there.send('Two'), isTrue);
+      final (first, gone, before) = await come();
+      expect((await before).$1.length, 2);
+      first.dispose();
+      await gone.stop();
+
+      // While it is away one is changed, with a reaction to it, and the other taken back.
+      there.edit(there.messages.first, 'One, changed');
+      expect(there.react(there.messages.first, '❤️'), isTrue);
+      there.delete(there.messages.last);
+      await settle();
+      await theirs.alive();
+      final checked = Completer<void>();
+      SpaceSeals.forget();
+      SpaceSeals.checker = (jobs) async {
+        await checked.future;
+        return List.filled(jobs.length, true);
+      };
+      final (room, _, told) = await come();
+      await Future.any([told, Future<void>.delayed(const Duration(milliseconds: 300))]);
+      checked.complete();
+      final (file, reactions) = await told;
+      expect(file.map((m) => (m as Map)['x']), ['One, changed'], reason: 'stopped here, it is handed neither again');
+      expect(reactions, contains('❤️'));
+      room.dispose();
+      there.dispose();
+      await history.flush();
+    });
   });
 
   group('the journals', () {

@@ -2146,11 +2146,15 @@ class HangoutRoom extends ChangeNotifier {
     }));
   }
 
-  /// Does [then] once every one of [jobs] holds; never where any doesn't.
+  /// Does [then] once every one of [jobs] holds; never where any doesn't. The relay is told how far this device has read
+  /// only after ([_persistHistory]): a deletion or an edit that was still being checked as the app was stopped was never
+  /// handed over again, and the message stayed as it was.
   void _checkThen(List<SealJob> jobs, void Function() then) {
-    unawaited(SpaceSeals.all(jobs).then((ok) {
+    final checked = SpaceSeals.all(jobs);
+    _processing.add(checked);
+    unawaited(checked.then((ok) {
       if (ok && !_closedForPay) then();
-    }));
+    }).whenComplete(() => _processing.remove(checked)));
   }
 
   /// [m] with the edit that came before it, if one did (the hub hands over what it kept in its own order).
