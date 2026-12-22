@@ -9,7 +9,8 @@ import 'motion.dart';
 /// cross over the others on the way, so they settle in at their new place as well; and so does one who goes back from
 /// the front to a small seat, which leaves the way to whoever comes forward.
 ///
-/// The seats themselves are laid out once, in their final places. A seat that grows lays out only what is in it on the
+/// The seats themselves are laid out once, in their final places, and only moved: nothing in them is painted again on the
+/// way. A seat that grows lays out only what is in it on the
 /// way, so nothing is stretched; past [most] seats they only move. A window dragged to another size is not a new plan.
 class SeatScope extends StatefulWidget {
   const SeatScope({super.key, required this.plan, required this.child, this.ms = Pace.large, this.most = 16});
@@ -85,9 +86,7 @@ class _Table extends ChangeNotifier {
     seen.clear();
     if (was.isEmpty) return;
     starting = true;
-    (_clock ??= AnimationController(vsync: vsync)..addListener(notifyListeners))
-      ..duration = length
-      ..forward(from: 0);
+    (_clock ??= AnimationController(vsync: vsync)..addListener(notifyListeners)).land(length, from: 0, at: .86);
     notifyListeners();
     starting = false;
   }
@@ -129,12 +128,11 @@ class Seat extends SingleChildRenderObjectWidget {
   static _Table? _of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_TableScope>()?.table;
 }
 
-class _RenderSeat extends RenderProxyBox {
+class _RenderSeat extends RenderProxyBox with Layered, Carried {
   _RenderSeat(this._id, this._table, this._may);
   Object _id;
   _Table? _table;
   bool _may;
-  bool _moving = false;
 
   void be(Object id, _Table? table, bool may) {
     if (id == _id && identical(table, _table) && may == _may) return;
@@ -150,7 +148,7 @@ class _RenderSeat extends RenderProxyBox {
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _table?.addListener(_moved);
-    _moving = _table?.moving ?? false;
+    lifted = _table?.moving ?? false;
   }
 
   @override
@@ -161,11 +159,10 @@ class _RenderSeat extends RenderProxyBox {
 
   void _moved() {
     final table = _table!;
-    if (table.moving != _moving) {
-      _moving = table.moving;
-      markNeedsCompositingBitsUpdate();
-    }
-    table.starting || !_grows ? markNeedsPaint() : markNeedsLayout();
+    lifted = table.moving;
+    if (table.starting) return markNeedsPaint();
+    if (_grows) return markNeedsLayout();
+    if (lifted) carried();
   }
 
   Rect? get _from => _table?.was[_id];
@@ -188,33 +185,31 @@ class _RenderSeat extends RenderProxyBox {
     child?.layout(BoxConstraints.tight(Size.lerp(_from!.size, size, table.at)!));
   }
 
+  Offset get _home => MatrixUtils.transformPoint(getTransformTo(_table!.ground), Offset.zero);
+
   @override
-  void paint(PaintingContext context, Offset offset) {
-    final table = _table, ground = table?.ground;
-    if (table == null || ground == null || child == null) return super.paint(context, offset);
-    final home = MatrixUtils.transformPoint(getTransformTo(ground), Offset.zero);
-    if (!table.moving) {
-      table.seen[_id] = home & size;
-      layer = null;
-      return super.paint(context, offset);
-    }
-    final from = _from;
+  (Matrix4, double?) carry() {
+    final table = _table, inner = child;
+    if (table == null || table.ground == null || inner == null || !table.moving) return (Matrix4.identity(), null);
+    final home = _home, from = _from;
     if (from == null || _stepsBack(from.size, size) || _crosses(from, home & size)) {
       // Someone new here: in their place, once the others have made room for them.
       table.seen[_id] = home & size;
-      final middle = size.center(Offset.zero) - child!.size.center(Offset.zero);
-      layer = context.pushOpacity(offset + middle + Offset(0, Pace.rise * (1 - table.at)), (table.shown * 255).round(), super.paint, oldLayer: layer as OpacityLayer?);
-      return;
+      final at = size.center(Offset.zero) - inner.size.center(Offset.zero) + Offset(0, Pace.rise * (1 - table.at));
+      return (Matrix4.translationValues(at.dx, at.dy, 0), table.shown);
     }
-    layer = null;
     // A seat that does not grow keeps its middle on the way.
     final start = _grows ? from.topLeft : from.center - size.center(Offset.zero);
-    final now = Offset.lerp(start, home, table.at)!;
-    table.seen[_id] = now & child!.size;
-    super.paint(context, offset + now - home);
+    final now = Offset.lerp(start, home, table.at)!, at = now - home;
+    table.seen[_id] = now & inner.size;
+    return (Matrix4.translationValues(at.dx, at.dy, 0), null);
   }
 
-  // Settling in takes a layer of its own, and a paint cannot ask for one: said beforehand, for as long as they move.
   @override
-  bool get alwaysNeedsCompositing => child != null && _moving;
+  void paint(PaintingContext context, Offset offset) {
+    if (lifted) return paintCarried(context, offset);
+    final table = _table;
+    if (table?.ground != null && child != null) table!.seen[_id] = _home & size;
+    super.paint(context, offset);
+  }
 }

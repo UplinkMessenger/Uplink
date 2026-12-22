@@ -10,6 +10,7 @@ export 'comings.dart';
 export 'copy_mark.dart';
 export 'fold.dart';
 export 'glide.dart';
+export 'lifted.dart';
 export 'light.dart';
 export 'passage.dart';
 export 'pick_mark.dart';
@@ -39,6 +40,17 @@ abstract final class Pace {
 
   /// The slower edge of something that travels.
   static const Curve follow = Cubic(.5, .05, .15, 1);
+
+  /// From when on something on [arrive] is where it is going, as far as anyone can see: a thousandth of the way is left.
+  static const landed = .8;
+
+  /// The same for any [curve] over [far] points: less than a quarter of a point is left.
+  static double landing(Curve curve, double far) {
+    for (var t = .5; t < 1; t += .02) {
+      if ((1 - curve.transform(t)) * far < .25) return t;
+    }
+    return 1;
+  }
 
   /// How long [ms] is here: none where the person, the device or the look asks for stillness, or nothing may tick.
   static Duration time(BuildContext context, [int ms = medium]) =>

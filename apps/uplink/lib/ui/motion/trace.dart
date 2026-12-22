@@ -52,7 +52,9 @@ class _TraceBorderState extends State<TraceBorder> with TickerProviderStateMixin
       if (widget.state == Trace.done && before == Trace.busy) {
         (_close ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 620))
               ..addStatusListener((s) {
-                if (s == AnimationStatus.completed) _run?.stop();
+                if (s != AnimationStatus.completed) return;
+                _run?.stop();
+                if (mounted) setState(() {});
               }))
             .forward(from: 0);
       } else {
@@ -72,7 +74,9 @@ class _TraceBorderState extends State<TraceBorder> with TickerProviderStateMixin
   Widget build(BuildContext context) {
     final still = Pace.still(context);
     final run = _run, close = _close;
-    return CustomPaint(
+    return ApartPaint(
+      // Only while it runs: a line that is simply lit is part of what it is round.
+      on: widget.state == Trace.busy ? !still : close?.isAnimating ?? false,
       foregroundPainter: widget.state == Trace.none || (run == null && !(still && widget.state == Trace.busy))
           ? null
           : _Edge(run, close, widget.state, widget.color, widget.radius, widget.width, widget.inset, still),

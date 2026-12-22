@@ -5,6 +5,8 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import 'dialup/bevel.dart' show isBevelChrome;
+import 'motion/lifted.dart' show ApartPaint, Landing, Pose, Posed;
+import 'motion/motion.dart' show Pace;
 
 part 'control_motion.dart';
 part 'motion_preview.dart';
@@ -63,6 +65,7 @@ class MotionCue extends StatefulWidget {
 
 class _MotionCueState extends State<MotionCue> with SingleTickerProviderStateMixin {
   AnimationController? _clock;
+  Animation<double>? _gone;
   UiMotion? _style;
   int _direction = 1;
 
@@ -97,9 +100,13 @@ class _MotionCueState extends State<MotionCue> with SingleTickerProviderStateMix
     }
     // Audio levels can cross the talking threshold several times per syllable.
     if (widget.effect == ControlEffect.speaker && (_clock?.isAnimating ?? false)) return;
-    final clock = _clock ??= AnimationController(vsync: this)..addListener(() => setState(() {}));
-    clock.duration = Duration(milliseconds: widget.ms + widget.delay);
-    clock.forward(from: 0);
+    final clock = _clock ??= AnimationController(vsync: this);
+    // How far through itself the cue is, its wait counted out.
+    _gone ??= clock.drive(Animatable.fromCallback((raw) => ((raw * (widget.ms + widget.delay) - widget.delay) / widget.ms).clamp(0.0, 1.0)));
+    // What only arrives is there before the end of its curve; an arc and a bounce go on until the last of it.
+    final arrives = widget.effect == null && _style == UiMotion.subtle && const {Cue.rise, Cue.count, Cue.swap}.contains(widget.cue);
+    final whole = widget.ms + widget.delay;
+    clock.land(Duration(milliseconds: whole), from: 0, at: arrives ? (widget.delay + widget.ms * Pace.landed) / whole : 1);
   }
 
   @override
@@ -108,67 +115,74 @@ class _MotionCueState extends State<MotionCue> with SingleTickerProviderStateMix
     super.dispose();
   }
 
+  /// Built once for a cue and not on its way: what moves is a finished picture, so neither the control nor the list or
+  /// page it is in is painted again for it (docs/motion.md).
   @override
   Widget build(BuildContext context) {
-    final raw = _clock?.value ?? 1;
-    final progress = ((raw * (widget.ms + widget.delay) - widget.delay) / widget.ms).clamp(0.0, 1.0);
-    if (widget.effect case final effect?) return effect.frame(context, _style!, progress, widget.child);
-    final more = _style == UiMotion.playful;
-    final p = _style!.curve.transform(progress);
-    final visible = p.clamp(0.0, 1.0);
-    final left = 1 - p;
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    switch (widget.cue) {
-      case Cue.halo:
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            boxShadow: visible == 1
-                ? null
-                : [
-                    BoxShadow(
-                      color: context.tokens.color('app-accent').withValues(alpha: .32 * (1 - visible)),
-                      spreadRadius: (more ? 8 : 6) * visible,
-                    ),
-                  ],
-          ),
-          child: widget.child,
-        );
-      case Cue.settle:
-      case Cue.pulse:
-        final wave = progress < .4 ? progress / .4 : (1 - progress) / .6;
-        final amplitude = widget.cue == Cue.settle ? (more ? .08 : .035) : (more ? .22 : .1);
-        return Transform.scale(scale: 1 + amplitude * Curves.easeOut.transform(wave.clamp(0, 1)), child: widget.child);
-      case Cue.swap:
-        return Transform.rotate(
-          angle: (rtl ? 1 : -1) * (more ? 1 : .28) * left,
-          child: Transform.scale(scale: 1 - .36 * left, child: widget.child),
-        );
-      case Cue.count:
-      case Cue.rise:
-        final dy = widget.cue == Cue.count ? _direction * 8.0 : (more ? 12.0 : 6.0);
-        return Opacity(
-          opacity: visible,
-          child: Transform(
-            alignment: widget.origin,
-            transform: Matrix4.identity()
-              ..translateByDouble(0, dy * left, 0, 1)
-              ..scaleByDouble(1 - (more ? .1 : .03) * left, 1 - (more ? .1 : .03) * left, 1, 1),
-            child: widget.child,
-          ),
-        );
+    final style = _style!;
+    if (widget.effect case final effect?) return effect.frame(context, style, _gone, widget.child);
+    final more = style == UiMotion.playful;
+    if (widget.cue == Cue.halo) {
+      return ApartPaint(clock: _gone, painter: _Halo(_gone, style.curve, context.tokens.color('app-accent'), more ? 8 : 6), child: widget.child);
     }
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final cue = widget.cue, from = cue == Cue.count ? _direction * 8.0 : (more ? 12.0 : 6.0);
+    return Posed(
+      clock: _gone,
+      origin: cue == Cue.count || cue == Cue.rise ? widget.origin : Alignment.center,
+      way: (t) {
+        if (cue == Cue.settle || cue == Cue.pulse) {
+          final wave = t < .4 ? t / .4 : (1 - t) / .6;
+          final amplitude = cue == Cue.settle ? (more ? .08 : .035) : (more ? .22 : .1);
+          final k = 1 + amplitude * Curves.easeOut.transform(wave.clamp(0, 1));
+          return Pose(wide: k, tall: k);
+        }
+        final p = style.curve.transform(t), left = 1 - p;
+        if (cue == Cue.swap) return Pose(turn: (rtl ? 1 : -1) * (more ? 1 : .28) * left, wide: 1 - .36 * left, tall: 1 - .36 * left);
+        // What rises, and a count.
+        final k = 1 - (more ? .1 : .03) * left;
+        return Pose(by: Offset(0, from * left), wide: k, tall: k, light: p.clamp(0.0, 1.0));
+      },
+      child: widget.child,
+    );
   }
 }
 
+/// A ring that goes out from a control and is gone.
+class _Halo extends CustomPainter {
+  _Halo(this.clock, this.curve, this.color, this.reach) : super(repaint: clock);
+  final Animation<double>? clock;
+  final Curve curve;
+  final Color color;
+  final double reach;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final out = curve.transform(clock?.value ?? 1).clamp(0.0, 1.0);
+    if (out == 1) return;
+    final ring = BoxDecoration(
+      borderRadius: BorderRadius.circular(999),
+      boxShadow: [BoxShadow(color: color.withValues(alpha: .32 * (1 - out)), spreadRadius: reach * out)],
+    ).createBoxPainter();
+    ring.paint(canvas, Offset.zero, ImageConfiguration(size: size));
+    ring.dispose();
+  }
+
+  @override
+  bool shouldRepaint(_Halo old) => clock != old.clock || curve != old.curve || color != old.color || reach != old.reach;
+}
+
 class _TickReveal extends CustomClipper<Rect> {
-  const _TickReveal(this.amount, this.rtl);
-  final double amount;
+  _TickReveal(this.clock, this.rtl) : super(reclip: clock);
+  final Animation<double>? clock;
   final bool rtl;
 
   @override
-  Rect getClip(Size size) => Rect.fromLTWH(rtl ? size.width * (1 - amount) : 0, 0, size.width * amount, size.height);
+  Rect getClip(Size size) {
+    final amount = Curves.easeOutCubic.transform(clock?.value ?? 1);
+    return Rect.fromLTWH(rtl ? size.width * (1 - amount) : 0, 0, size.width * amount, size.height);
+  }
 
   @override
-  bool shouldReclip(_TickReveal old) => amount != old.amount || rtl != old.rtl;
+  bool shouldReclip(_TickReveal old) => clock != old.clock || rtl != old.rtl;
 }

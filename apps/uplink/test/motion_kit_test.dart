@@ -1,4 +1,4 @@
-import 'package:flutter/rendering.dart' show BoxHitTestResult, OpacityLayer;
+import 'package:flutter/rendering.dart' show BoxHitTestResult, ContainerLayer, Layer, OpacityLayer;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -366,6 +366,33 @@ void main() {
     expect(fold.hitTestChildren(BoxHitTestResult(), position: Offset.zero), isFalse);
     expect(fold.getDryBaseline(loose, TextBaseline.alphabetic), isNull);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Fold: one that only moves is whole all the way, though its room is still opening', (tester) async {
+    final clock = AnimationController(vsync: tester, value: .1);
+    addTearDown(clock.dispose);
+    var fade = false;
+    final set = await stage(tester, () => Fold(key: const ValueKey('fold'), clock: clock, room: true, fade: fade, child: const SizedBox(width: 100, height: 50, child: ColoredBox(color: Color(0xffffffff)))));
+    int faded() {
+      var n = 0;
+      void look(Layer? at) {
+        for (var layer = at; layer != null; layer = layer.nextSibling) {
+          if (layer is OpacityLayer && layer.alpha! < 255) n++;
+          if (layer is ContainerLayer) look(layer.firstChild);
+        }
+      }
+
+      look(tester.binding.renderViews.single.debugLayer);
+      return n;
+    }
+
+    final fold = tester.renderObject<RenderFold>(find.byKey(const ValueKey('fold')));
+    expect(fold.size.height, inExclusiveRange(0, 50));
+    expect(find.byKey(const ValueKey('fold')), paints..clipRect(rect: Offset.zero & fold.size)..rect());
+    expect(faded(), 0);
+    set(() => fade = true);
+    await tester.pump();
+    expect(faded(), 1);
   });
 
   testWidgets('stillness asked for halfway is given at once', (tester) async {

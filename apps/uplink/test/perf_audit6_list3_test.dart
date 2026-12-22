@@ -27,6 +27,7 @@ import 'package:ghost_messaging/ui/common.dart' show UnreadBadge;
 import 'package:ghost_messaging/ui/conversations.dart';
 import 'package:ghost_messaging/ui/inbox_selector.dart' show SplitInboxSelector;
 import 'package:ghost_messaging/ui/inbox_ui.dart';
+import 'package:ghost_messaging/ui/motion/motion.dart' show Pose, RenderPosed;
 import 'package:ghost_messaging/ui/interaction_motion.dart';
 import 'package:ghost_messaging/ui/list_order.dart' show ListHold;
 import 'package:ghost_messaging/ui/nav_style.dart';
@@ -145,22 +146,6 @@ List<String> _order() => [for (final e in _all<ConversationRow>().toList()..sort
 
 /// The row called [name], or of the conversation with that number.
 ConversationRow _row(Object name) => _all<ConversationRow>().map((e) => e.widget as ConversationRow).firstWhere((r) => r.conversation.title == name || r.conversation.id == name);
-
-/// The first widget of type [T] under [e].
-T _in<T extends Widget>(Element e) {
-  T? found;
-  void look(Element c) {
-    if (found != null) return;
-    if (c.widget case final T w) {
-      found = w;
-    } else {
-      c.visitChildren(look);
-    }
-  }
-
-  e.visitChildren(look);
-  return found!;
-}
 
 /// The row an element is in, by its name.
 String _rowOf(Element e) => e.findAncestorWidgetOfExactType<ConversationRow>()!.conversation.title;
@@ -442,16 +427,24 @@ int _remade(Map<Key, State> before) {
   return [for (final k in before.keys) if (now[k] != null && !identical(now[k], before[k])) k].length;
 }
 
+/// How a cue holds what it moves (lib/ui/motion/lifted.dart).
+Pose _pose(Element e) {
+  RenderPosed? held;
+  void look(Element at) => at is RenderObjectElement && at.renderObject is RenderPosed ? held = at.renderObject as RenderPosed : at.visitChildren(look);
+  look(e);
+  return held!.pose;
+}
+
 /// The rows whose unread mark is popping in now: at rest it is drawn as it is.
 List<String> _popping() => [
       for (final e in find.byWidgetPredicate((w) => w is MotionCue && w.effect == ControlEffect.unread, skipOffstage: false).evaluate())
-        if (!_in<Transform>(e).transform.isIdentity()) _rowOf(e),
+        if (!identical(_pose(e), Pose.still)) _rowOf(e),
     ]..sort();
 
 /// How far in each place of the list is, by the place: how much of it is seen, and its size.
 Map<int, ({double seen, double size})> _entrance() => {
       for (final e in find.byWidgetPredicate((w) => w is MotionCue && w.effect == null && w.cue == Cue.rise && w.ms == 180 && w.value is String, skipOffstage: false).evaluate())
-        _placeOf(e): (seen: _in<Opacity>(e).opacity, size: _in<Transform>(e).transform.entry(0, 0)),
+        _placeOf(e): (seen: _pose(e).light ?? 1, size: _pose(e).wide),
     };
 
 /// How far in a place [at] below the first is, [ms] after the section changed: 180 ms each, 22 ms after the one above.

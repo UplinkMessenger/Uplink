@@ -364,7 +364,8 @@ class _PinPadState extends State<PinPad> {
             child: SizedBox(
               key: const ValueKey('pin-dots'),
               height: t.lenOf('1.5rem'),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
+              // On their own: a dot that fills does not paint the keys again.
+              child: RepaintBoundary(child: Row(mainAxisSize: MainAxisSize.min, children: [
                 // Four to start with, since four are always asked for; more as more are typed. A code's six from the
                 // start.
                 for (var i = 0; i < max(widget.digits ?? 4, max(_sent, _digits.length)); i++)
@@ -372,7 +373,7 @@ class _PinPadState extends State<PinPad> {
                     padding: EdgeInsets.symmetric(horizontal: t.space(1)),
                     child: _PinDot(size: t.lenOf('0.75rem'), on: i < _lit, wrong: _refused, after: max(0, _sent - 1 - i)),
                   ),
-              ]),
+              ])),
             ),
           ),
           SizedBox(height: t.space(5)),

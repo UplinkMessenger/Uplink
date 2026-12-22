@@ -17,7 +17,7 @@ class PickTick extends StatelessWidget {
     duration: Pace.time(context, on ? Pace.medium : Pace.touch),
     curve: on ? Pace.arrive : Pace.leave,
     child: child,
-    builder: (_, v, child) => v == 1 ? child! : CustomPaint(size: Size.square(size), painter: TickPainter(AlwaysStoppedAnimation(v), color, width: width)),
+    builder: (_, v, child) => v == 1 ? child! : ApartPaint(on: v > 0, size: Size.square(size), painter: TickPainter(AlwaysStoppedAnimation(v), color, width: width)),
   );
 }
 

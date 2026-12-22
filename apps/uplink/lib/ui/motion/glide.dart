@@ -7,8 +7,8 @@ import 'motion.dart';
 /// round each. When the order changes, a row still on screen glides from where it was to where it is now, and one that
 /// is new here, or came a long way, settles into the room the others made.
 ///
-/// Rows take their final places in the first frame. Only their paint moves, so nothing is laid out again on the way,
-/// scrolling is never an arrival, and nothing ticks at rest.
+/// Rows take their final places in the first frame. Only their pictures move, so nothing is laid out or painted again on
+/// the way, scrolling is never an arrival, and nothing ticks at rest.
 class GlideScope extends StatefulWidget {
   const GlideScope({super.key, required this.order, required this.child, this.ms = Pace.large, this.group});
 
@@ -96,9 +96,7 @@ class _Move extends ChangeNotifier {
       ..addAll(places);
     had = before.toSet();
     turn++;
-    (_clock ??= AnimationController(vsync: vsync)..addListener(notifyListeners))
-      ..duration = length
-      ..forward(from: 0);
+    (_clock ??= AnimationController(vsync: vsync)..addListener(notifyListeners)).land(length, from: 0);
     notifyListeners();
   }
 
@@ -148,12 +146,11 @@ class GlideRow extends SingleChildRenderObjectWidget {
   static _Move? _of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_MoveScope>()?.move;
 }
 
-class _RenderGlide extends RenderProxyBox {
+class _RenderGlide extends RenderProxyBox with Layered, Carried {
   _RenderGlide(this.id, this._move);
   Object id;
   _Move? _move;
   int _turn = 0;
-  bool _moving = false;
 
   /// How far from its place it started, or null when it is new here and settles in.
   double? _far = 0;
@@ -169,16 +166,21 @@ class _RenderGlide extends RenderProxyBox {
   void _join() {
     _move?.rows[id] = this;
     _move?.addListener(_moved);
-    _moving = _move?.moving ?? false;
+    lifted = _move?.moving ?? false;
   }
 
   void _moved() {
-    final now = _move?.moving ?? false;
-    if (now != _moving) {
-      _moving = now;
-      markNeedsCompositingBitsUpdate();
+    final move = _move!;
+    lifted = move.moving;
+    if (!lifted) {
+      _turn = move.turn;
+      _far = 0;
+    } else if (_turn != move.turn) {
+      // Another movement: one that settled in may glide now, which is another picture.
+      markNeedsPaint();
+    } else if (_far != 0) {
+      carried();
     }
-    markNeedsPaint();
   }
 
   void _leave() {
@@ -216,38 +218,29 @@ class _RenderGlide extends RenderProxyBox {
     return top == null ? null : top + _shift;
   }
 
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final move = _move;
-    if (move == null || !move.moving) {
-      _turn = move?.turn ?? 0;
-      _far = 0;
-      layer = null;
-      return super.paint(context, offset);
+  /// Where it sets out from, once it stands in its new place.
+  void _aim(_Move move) {
+    if (_turn == move.turn) return;
+    _turn = move.turn;
+    final before = move.was[id];
+    if (before == null) {
+      // Not on screen before: new to the list, or brought into view by the others closing up.
+      _far = move.had.contains(id) ? 0 : null;
+      return;
     }
-    if (_turn != move.turn) {
-      _turn = move.turn;
-      final before = move.was[id];
-      final now = _top ?? 0;
-      if (before == null) {
-        // Not on screen before: new to the list, or brought into view by the others closing up.
-        _far = move.had.contains(id) ? 0 : null;
-      } else {
-        final far = before - now;
-        // A row that came a long way would be read through all the others it passed. It settles in instead.
-        _far = far.abs() > size.height * 1.6 ? null : far;
-      }
-    }
-    if (_far == 0) return super.paint(context, offset);
-    final at = offset + Offset(0, _shift);
-    if (_far != null) {
-      layer = null;
-      return super.paint(context, at);
-    }
-    layer = context.pushOpacity(at, (move.shown * 255).round(), super.paint, oldLayer: layer as OpacityLayer?);
+    final far = before - (_top ?? 0);
+    // A row that came a long way would be read through all the others it passed. It settles in instead.
+    _far = far.abs() > size.height * 1.6 ? null : far;
   }
 
-  // Settling in takes a layer of its own, and a paint cannot ask for one: said beforehand, for as long as they move.
   @override
-  bool get alwaysNeedsCompositing => child != null && _moving;
+  (Matrix4, double?) carry() {
+    final move = _move;
+    if (move == null || !move.moving) return (Matrix4.identity(), null);
+    _aim(move);
+    return (Matrix4.translationValues(0, _shift, 0), _far == null ? move.shown : null);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) => lifted ? paintCarried(context, offset) : super.paint(context, offset);
 }

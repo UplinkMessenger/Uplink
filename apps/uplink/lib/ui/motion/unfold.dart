@@ -105,7 +105,7 @@ class _UnfoldState extends State<Unfold> with SingleTickerProviderStateMixin {
       } else if (!on && !c.isAnimating) {
         c.value = 1;
       }
-      on ? c.animateTo(1, duration: time) : c.animateBack(0, duration: time * Pace.leaving);
+      on ? c.land(time) : c.animateBack(0, duration: time * Pace.leaving);
     }
     _setting = false;
     if (!on && !(_clock?.isAnimating ?? false)) _over();
@@ -144,7 +144,7 @@ class _UnfoldState extends State<Unfold> with SingleTickerProviderStateMixin {
       axis: widget.axis,
       rise: widget.rise,
       scale: widget.scale,
-      child: held,
+      child: widget.room ? Apart(clock: _clock, child: held) : held,
     );
   }
 }

@@ -20,7 +20,8 @@ Uplink moves so a person can tell where something came from, where it went and w
 - **Only one thing leads.** Everything else follows it on the same clock or stays still.
 - **Nothing runs at rest.** A screen nobody is touching schedules no frames. Trace loops only while real work is pending.
 - **Interruptible.** A second tap starts from where the first had got to.
-- **Paint, not layout, in long lists.** Rows take their final size on the first frame and only their paint moves.
+- **Move the picture, not the thing.** Rows take their final size on the first frame, and what moves is a finished picture in a layer of its own. It is painted as it sets out and as it lands, never between, and what is round it no more than that. At rest the layer is gone.
+- **Stop when there is nothing left to see.** The arriving curve is within a quarter of a point of its end after four fifths of its time. The clock lands there.
 - **Reduce motion means none.** The system setting and Settings › Appearance both cut every movement to its last frame. Dial-Up stays still.
 
 ## Building blocks
@@ -44,13 +45,18 @@ They are in `apps/uplink/lib/ui/motion/`, beside the control effects in `lib/ui/
 | `LightPass` | Pointing at a message somebody jumped to, or one that was edited while it was on the screen. |
 | `Toned` | An ink that eases to its next colour with the mark behind it. |
 | `ThemeWash` | A change of theme, from where it was pressed. |
+| `Posed` | Anything else that moves, turns, grows or fades. Say how it is held at each moment of a clock; nothing is built or painted on the way. |
+| `Apart`, `ApartPaint` | Something that has to be painted at every frame. It gets a layer of its own while it runs, so its neighbours do not. |
+| `clock.land(time)` | In place of `forward`, for a clock on the arriving curve. |
 
-Two things to keep in mind:
+Things to keep in mind:
 
 - What is on its way out cannot be pressed, focused or read by a screen reader. Tests that check something is gone need to let the leaving finish first.
 - A test that presses something in a list which has just opened needs to let it open first.
 - A mark or row can be taken out of the tree in the middle of a movement. Measure it while it stands, not as it goes.
+- A `setState` below a `LayoutBuilder` lays that whole box out again and paints the layer it is in. Do not call it at every frame, and where something below one must, put a `RepaintBoundary` round the `LayoutBuilder`.
+- `test/motion_cost_test.dart` holds the building blocks to this, and that they still move.
 
 ## Filming a movement
 
-`node tool/motion/film.mjs <name>` runs the real screens with sample people and writes `build/motion/<name>.gif` (real speed, then a quarter, marked by the green line along the foot) and an MP4. The films are in `apps/uplink/test/motion/`.
+`node tool/motion/film.mjs <name>` runs the real screens with sample people and writes `build/motion/<name>.gif` (real speed, then a quarter, marked by the green line along the foot) and an MP4. The films are in `apps/uplink/test/motion/`. With `--cost` it takes no pictures and lists what the frames of each film built, laid out and painted.
