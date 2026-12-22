@@ -1116,6 +1116,7 @@ void _groupsAndLooks() {
         }
       }
       _perf('circles24', 'group ids hashed as 100 things are said in the spaces of someone in 10 groups', VoiceChannel.groupSeedsMade - before, 'hashes');
+      expect(VoiceChannel.groupSeedsMade - before, 10);
     });
 
     test('a group\'s channel is the one every phone in it makes, under the name it is given', () {
@@ -1137,19 +1138,30 @@ void _groupsAndLooks() {
           voice.putLook(room, const []);
         }
       });
-      int looked(String room, List<String> members) {
+      int looked(String room, List<String> members, {int signedInAt = 1}) {
         final before = told;
-        voice.lookAnswered(room, members);
+        voice.lookAnswered(room, members, signedInAt: signedInAt);
         return told - before;
       }
 
       // A device signs in, and the relay answers for each of its sixty voice spaces: nobody is in any.
-      _perf('circles24', 'times the whole app is told as the relay answers that 60 calls are empty, as they were', [for (var i = 0; i < 60; i++) looked('empty-$i', const [])].fold(0, (a, b) => a + b), 'times');
+      final empty = [for (var i = 0; i < 60; i++) looked('empty-$i', const [])];
+      _perf('circles24', 'times the whole app is told as the relay answers that 60 calls are empty, as they were', empty.fold(0, (a, b) => a + b), 'times');
+      expect(empty, [1, for (var i = 1; i < 60; i++) 0], reason: 'the first says that the relay is there, to whoever waits for it');
       expect(looked('call', const ['a']), 1, reason: 'someone came');
       expect(looked('call', const ['a', 'b']), 1, reason: 'another did');
       expect(looked('call', const ['a', 'b']), 1, reason: 'after a reconnect the same two are news: until then nobody was known to be there');
       expect(looked('call', const ['b']), 1, reason: 'one left');
       expect(looked('call', const []), 1, reason: 'the last left');
+      expect(looked('call', const []), 0, reason: 'still nobody');
+      // Signed in anew after a while without the relay: the first answer is told whatever it says, and the rest as before.
+      expect(looked('empty-0', const [], signedInAt: 2), 1);
+      expect(looked('empty-1', const [], signedInAt: 2), 0);
+      expect(looked('call', const ['c'], signedInAt: 2), 1);
+      // Those who were there before it was lost are gone when it is back: told, however late the answer comes.
+      expect(looked('empty-0', const [], signedInAt: 3), 1);
+      expect(looked('call', const [], signedInAt: 3), 1);
+      expect(looked('call', const [], signedInAt: 3), 0);
     });
   });
 }

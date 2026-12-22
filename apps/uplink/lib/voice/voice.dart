@@ -157,10 +157,12 @@ class VoiceChannel {
   /// A group's channel, from the group's id.
   factory VoiceChannel.ofGroup(String groupId, String name) => VoiceChannel(seed: _seedOf(groupId), name: name, group: groupId);
 
-  static String _seedOf(String groupId) {
-    assert(++groupSeedsMade > 0);
-    return NetCrypto.hex(NetCrypto.sha256(utf8.encode('ghost-voice group|$groupId')));
-  }
+  /// Hashed once for each group: the list of channels ([Voice.channels]) asks for every group's at each look at it.
+  static String _seedOf(String groupId) => _groupSeeds.putIfAbsent(groupId, () {
+        assert(++groupSeedsMade > 0);
+        return NetCrypto.hex(NetCrypto.sha256(utf8.encode('ghost-voice group|$groupId')));
+      });
+  static final Map<String, String> _groupSeeds = {};
 
   /// How many groups' seeds were hashed, for a test to count (test/perf_audit6_circles2_test.dart).
   @visibleForTesting

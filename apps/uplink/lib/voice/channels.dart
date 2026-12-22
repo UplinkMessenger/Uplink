@@ -592,18 +592,25 @@ class Voice extends ChangeNotifier {
     for (final room in _hangouts.values) {
       unawaited(room.useRoute(route));
     }
-    _subs.add(route.looks.listen((l) => lookAnswered(l.room, l.members)));
+    _subs.add(route.looks.listen((l) => lookAnswered(l.room, l.members, signedInAt: route.hub.signedInAt)));
     _look();
   }
 
-  /// Who is in [room]'s call now, as the hub says.
+  /// Who is in [room]'s call now, as the hub says, which this device signed in to at [signedInAt]. That a call is
+  /// empty as it was is no news: as it signs in the hub answers for every space there is, and most are. But the first
+  /// answer since is told whatever it says, to those who wait for the relay to be back (FilesStore).
   @visibleForTesting
-  void lookAnswered(String room, List<String> members) {
+  void lookAnswered(String room, List<String> members, {int signedInAt = 0}) {
+    final was = _in[room], first = _looksSince != signedInAt;
     _in[room] = members;
+    _looksSince = signedInAt;
     movedAway.looked(room, members);
     if (members.isNotEmpty) _saw(room);
-    notifyListeners();
+    if (first || members.isNotEmpty || (was?.isNotEmpty ?? false)) notifyListeners();
   }
+
+  /// When this device had signed in to the hub as it last answered who is in a call.
+  int _looksSince = -1;
 
   /// A paired computer's key of its own for the hub while it has no identity to speak as ([separateKey]), kept with its
   /// choices (and kept after, for [carryOver]).
