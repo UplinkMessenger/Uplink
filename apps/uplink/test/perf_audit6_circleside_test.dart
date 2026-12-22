@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/appearance/looks.dart' show Look;
 import 'package:ghost_messaging/chat/mentions.dart' show Mention;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/live_chat.dart';
@@ -651,7 +652,8 @@ void main() {
       final told = FlutterError.onError;
       FlutterError.onError = (_) => errors++;
       try {
-        await pumpScreen(tester, sheet, CircleScreen(seed: circle.seed), AppState());
+        // In a look whose header has the circle's face.
+        await pumpScreen(tester, sheet, CircleScreen(seed: circle.seed), AppState()..setLook(Look.mist));
         expect(await frames(() => relay.asked > 0), isTrue);
         var again = 0;
         final built = await _built(_type, () async {
