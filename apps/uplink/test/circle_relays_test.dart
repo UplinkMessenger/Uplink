@@ -505,7 +505,12 @@ void main() {
     expect(host.stats.value.monthDown, greaterThanOrEqualTo(bytes.length));
     expect(host.stats.value.monthUp, greaterThan(0));
     expect(host.files!.config.total, HostLimits.quick.filesBytes - bytes.length);
+    expect((await link.get(id, first, hash)).$1, ChunkStatus.ok);
     await host.shutdown();
+    final month = (jsonDecode(File('${dir.path}/${HostLimits.usageFileName}').readAsStringSync()) as Map)['byRoom'] as Map;
+    final counted = month[first] as Map;
+    expect([counted['down'], counted['up']], everyElement(greaterThanOrEqualTo(bytes.length)), reason: 'a chunk\'s bytes both ways, written for its circle');
+    expect(counted['disk'], bytes.length);
 
     final again = makeHost(kept, folder: dir, via: via, viaDial: net.fedDial);
     addTearDown(again.shutdown);

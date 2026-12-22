@@ -3,8 +3,10 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' show AppLifecycleState;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:ghost_relay/circle_relays.dart' show CircleStore;
 import 'package:ghost_relay/fed_dial.dart' show DialRefused;
 import 'package:ghost_relay/federation.dart';
@@ -100,12 +102,7 @@ class _HostedCircleStore extends CircleStore {
     final down = frame['bytes'] ?? frame['frame'], up = result?['bytes'];
     final received = down is String ? down.length : 0, sent = up is String ? up.length : 0;
     if (received + sent > 0) {
-      final usage = traffic.usage;
-      if (usage.byRoom.containsKey(room) || usage.byRoom.length < relay.HostUsage.mostRooms) {
-        final count = usage.room(room);
-        count.down += received;
-        count.up += sent;
-      }
+      traffic.countFor(room, up: sent, down: received);
       traffic.kind(frame['t'] == 'history-put' ? TrafficKind.history : TrafficKind.files, received + sent);
     }
     return result;
@@ -1296,7 +1293,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   HostLimits? _limits;
   Future<void>? _readingLimits;
   DateTime? _since;
-  final _stats = ValueNotifier<RelayStats>(RelayStats.none);
+  final _stats = _Stats();
 
   @override
   HostLimits? get limits => _limits;
@@ -1610,17 +1607,16 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     final files = _files;
     final local = {...hub.keptByRoom()};
     files?.usedBySpace().forEach((room, bytes) => local[room] = (local[room] ?? 0) + bytes);
-    traffic.roomsKeep(local);
-    final u = traffic.usage, l = traffic.limits, k = traffic.kinds, d = traffic.drive;
-    // roomsKeep resets disk totals and hashes raw room IDs. Replicas are
-    // already keyed by circle hash, so add them after that reset, once.
+    // Replicas are already keyed by circle hash, and what is kept for everyone by its share: given with the rooms, so a
+    // look that finds nothing changed leaves the month's count as it is.
     final chunks = _fed?.circleStore;
     final shared = _fed?.publicStore?.used ?? 0;
-    void addDisk(String key, int bytes) {
-      if (u.byRoom.containsKey(key) || u.byRoom.length < relay.HostUsage.mostRooms) u.room(key).disk += bytes;
-    }
-    chunks?.byRoom.forEach(addDisk);
-    if (shared > 0) addDisk(HostLimits.publicShare, shared);
+    final byKey = {...?chunks?.byRoom};
+    if (shared > 0) byKey[HostLimits.publicShare] = (byKey[HostLimits.publicShare] ?? 0) + shared;
+    traffic.roomsKeep(local, byKey: byKey);
+    // The drive's room as the dashboard shows it, while it can be seen.
+    if (_stats.watched) unawaited(traffic.lookIfOld());
+    final u = traffic.usage, l = traffic.limits, k = traffic.kinds, d = traffic.drive;
     if (traffic.capped && !_wasCapped) _log(RelayEvent.capReached);
     if (_monthSeen.isNotEmpty && u.month != _monthSeen) _log(RelayEvent.monthStarted);
     if (traffic.diskLow != _wasLow) _log(traffic.diskLow ? RelayEvent.diskLow : RelayEvent.diskOk);
@@ -1663,6 +1659,12 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   /// Looks at the counts now, for a test (the screen looks every [lookEvery]).
   @visibleForTesting
   void lookAtStats() => _lookAtStats();
+}
+
+/// The counts the dashboard listens to, and whether it does so in a window that can be seen.
+class _Stats extends ValueNotifier<RelayStats> {
+  _Stats() : super(RelayStats.none);
+  bool get watched => hasListeners && !hostAwayIn(SchedulerBinding.instance.lifecycleState ?? AppLifecycleState.resumed);
 }
 
 /// The other side still holds the relay's lock after [RelayHost.handoverWait]: said as the problem.
