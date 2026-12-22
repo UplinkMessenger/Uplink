@@ -37,6 +37,7 @@ import 'flat_line.dart' show pictureOfSpace;
 import 'headset_line.dart';
 import 'hangout_screen.dart' show SpacePicture, callNameInk;
 import 'ripple_avatar.dart';
+import 'screen_share.dart' show ScreenStage;
 import 'skeleton.dart';
 import 'space_designs/space_design.dart';
 import 'spotify_panel.dart' show SongCover;
@@ -781,7 +782,12 @@ class _CallPeopleState extends State<CallPeople> {
     var size = fit.large;
     Widget picture;
     if (stage != null) {
-      picture = ClipRRect(borderRadius: BorderRadius.circular(t.radius('xl')), child: MediaQuery.removePadding(context: context, removeTop: true, child: stage));
+      picture = Seat(
+        id: 'stage',
+        // Out of the tile of whoever shares, or was pinned.
+        outOf: (stage is ScreenStage ? stage.who : null) ?? [for (final p in call.people) if (p.screen && !p.me) p.id].firstOrNull,
+        child: ClipRRect(borderRadius: BorderRadius.circular(t.radius('xl')), child: MediaQuery.removePadding(context: context, removeTop: true, child: stage)),
+      );
     } else {
       size = Size(math.min(fit.large.width, fit.large.height * 16 / 9).floorToDouble(), math.min(fit.large.height, fit.large.width * 4 / 3).floorToDouble());
       picture = shown == null ? const SizedBox.shrink() : Seat(key: ValueKey('seat-${shown.id}'), id: shown.id, child: _PersonTile(key: ValueKey('call-large-${shown.id}'), call: call, person: shown, whole: widget.whole, faceMost: 128));

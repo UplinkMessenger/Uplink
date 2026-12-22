@@ -8,6 +8,7 @@ import '../interaction_motion.dart';
 import '../boned.dart';
 import '../../analytics/analytics.dart' show UsageName;
 import '../../app_state.dart';
+import '../motion/motion.dart';
 import '../split_handle.dart';
 import '../window_chrome.dart';
 import '../../art/app_icon.dart';
@@ -1001,7 +1002,7 @@ class _RoundButton extends StatelessWidget {
                   height: 50,
                   decoration: BoxDecoration(shape: BoxShape.circle, color: ground, border: on || danger ? null : Border.all(color: t.color('app-rule'))),
                   alignment: Alignment.center,
-                  child: AppIcon(icon, size: 22, wash: false, color: mark).controlMotion(context, ControlEffect.callTools, value: on, active: !danger),
+                  child: IconChange(icon, size: 22, wash: false, color: mark),
                 ),
               ),
               const SizedBox(height: 6),
@@ -1077,7 +1078,7 @@ class _MicButton extends StatelessWidget {
                     border: live ? null : Border.all(color: locked ? t.color('app-ink-4') : t.color('app-rule'), width: locked ? 1.5 : 1),
                   ),
                   alignment: Alignment.center,
-                  child: AppIcon(icon, size: locked ? 22 : 26, wash: false, color: live ? const Color(0xFFFFFFFF) : t.color(locked ? 'app-ink-3' : 'app-ink')).controlMotion(context, ControlEffect.microphone, value: (live, deaf, locked)),
+                  child: IconChange(icon, size: locked ? 22 : 26, wash: false, color: live ? const Color(0xFFFFFFFF) : t.color(locked ? 'app-ink-3' : 'app-ink')),
                 ),
               ),
             ]),

@@ -527,6 +527,7 @@ void main() {
       expect(played.log, ['circle:Wow 0.70']);
       // It goes by itself.
       await tester.pump(Soundboard.shownFor + const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const ValueKey('sound-played')), findsNothing);
       board.followSession(null);
       await tester.runAsync(() async {

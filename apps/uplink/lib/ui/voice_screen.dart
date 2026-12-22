@@ -112,7 +112,9 @@ class VoiceScreen extends StatelessWidget implements UsagePage {
                   bottom: overDock,
                   child: ListenableBuilder(
                     listenable: s,
-                    builder: (context, people) => Padding(
+                    builder: (context, people) => AnimatedPadding(
+                      duration: Pace.time(context),
+                      curve: Pace.arrive,
                       padding: EdgeInsets.only(bottom: s.deafened ? CallDock.noticeHeight(context) : 0),
                       child: people,
                     ),
@@ -462,7 +464,7 @@ class CallDock extends StatelessWidget {
               border: danger || on ? null : Border.all(color: t.color('glacier-border-subtle'), width: t.len('glacier-hairline')),
             ),
             alignment: Alignment.center,
-            child: MotionCue(cue: Cue.swap, value: icon, ms: 180, child: AppIcon(icon, size: mark, wash: false, color: danger ? const Color(0xFFFFFFFF) : (on ? t.color('app-paper') : t.color('app-ink')))),
+            child: IconChange(icon, size: mark, wash: false, color: danger ? const Color(0xFFFFFFFF) : (on ? t.color('app-paper') : t.color('app-ink'))),
           ),
         );
     final media = Voice.instance.media;
@@ -517,14 +519,15 @@ class CallDock extends StatelessWidget {
           ),
         );
         return Column(mainAxisSize: MainAxisSize.min, children: [
-          if (session.deafened)
-            ExcludeSemantics(child: Container(
+          Unfold(
+            child: !session.deafened ? null : ExcludeSemantics(child: Container(
               height: noticeHeight(context) - gap,
               margin: EdgeInsets.only(bottom: gap),
               padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
               decoration: BoxDecoration(color: t.color('glacier-bg'), borderRadius: radius),
               child: FittedBox(fit: BoxFit.scaleDown, child: Text(micLabel, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink')))),
             )),
+          ),
           controls,
         ]);
       },
@@ -1846,7 +1849,7 @@ class _DevicePillState extends State<DevicePill> {
             decoration: half(state, start: true),
             padding: const EdgeInsetsDirectional.only(start: 6),
             alignment: Alignment.center,
-            child: MotionCue(cue: Cue.swap, value: widget.icon, ms: 180, child: AppIcon(widget.icon, size: t.lenOf('1.15rem'), strokeWidth: 1.5, wash: false, color: ink)),
+            child: IconChange(widget.icon, size: t.lenOf('1.15rem'), strokeWidth: 1.5, wash: false, color: ink),
           ),
         ),
         Container(width: 1, height: ring * 0.45, color: ink.withValues(alpha: 0.32)),

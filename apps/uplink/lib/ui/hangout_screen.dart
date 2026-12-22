@@ -101,7 +101,7 @@ import 'jump_to_latest.dart';
 import 'space_chat_files.dart';
 import 'photo_stack.dart';
 import 'sticker_picker.dart';
-import 'voice.dart' show VoiceRecorder, micRefusedWords, voiceProblem;
+import 'voice.dart' show VoiceRecorder, VoiceRoom, micRefusedWords, voiceProblem;
 import '../files/file_platform.dart';
 import '../files/files_store.dart' show FilesStore;
 import '../stickers.dart' show stickerName;
@@ -1596,11 +1596,10 @@ class _HangoutChatState extends State<HangoutChat> {
                                   ? () => _composer.currentState?._createImage(McpImageKind.reaction, m) : null,
                               onThread: () => _openThread(m, write: true), onMention: _mentionPressed, onPerson: _openPerson),
                           );
-                          final shown = thread == null
-                              ? message
-                              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          // Its first reply opens the line under it.
+                          final shown = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                                   message,
-                                  ThreadLine(
+                                  Unfold(from: Alignment.topCenter, child: thread == null ? null : ThreadLine(
                                     count: thread.count,
                                     who: thread.last.name.isEmpty ? Voice.instance.nameOf(thread.last.from) : thread.last.name,
                                     words: thread.last.text.isEmpty ? thread.last.what : thread.last.text,
@@ -1612,7 +1611,7 @@ class _HangoutChatState extends State<HangoutChat> {
                                     onOpen: () => _openThread(m),
                                     onJump: () => _showMessage(m.id),
                                     onWrite: room.mayWriteIn(m.id) ? () => _openThread(m, write: true) : null,
-                                  ),
+                                  )),
                                 ]);
                           // A snooze's reminder asked for it: its row is found under this key (scrollToShown).
                           final found = sought ? KeyedSubtree(key: _shownKey, child: LightPass(value: m.id, onInsert: true, color: t.chosen, strength: .22, hold: .7, ms: 1200, child: shown)) : shown;
@@ -2235,7 +2234,7 @@ extension on _Message {
     // (GMFB-43). Such a line has no mentions to count again.
     final mark = shown == null && message.mentions.isEmpty ? recordingWordsOf(message.text) : null;
     // Changed under your eyes: light passes over the words once, so what is different does not go unseen.
-    return LightPass(value: message.edited, radius: 6, color: ink, strength: .2, child: LinkedText(
+    return wordsLanding(shown, also: message.edited, ink: ink, child: LinkedText(
         mark?.words ?? shown?.bubble ?? message.text,
         ink: ink,
         style: style,
@@ -4093,7 +4092,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       }
       return Text('Your role can\'t send messages here.', textAlign: TextAlign.center, style: style);
     }
-    if (_recording != null) return VoiceRecorder(limit: _recording!, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false);
+    if (_recording != null) return VoiceRoom(recorder: VoiceRecorder(limit: _recording!, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false), child: const SizedBox());
     // The same buttons in the same places as every other conversation (lib/ui/composer_box.dart): files,
     // stickers and, on the phone itself, voice messages, as in other chats. Files
     // only where the circle's roles let this person share them (spaceMayAttach).
@@ -4158,7 +4157,7 @@ class SpaceComposerState extends State<SpaceComposer> {
             ),
     );
     _text.style = mentionStyle(t);
-    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return VoiceRoom(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       // Who an "@…" being written finds, over the box.
       Unfold(ms: Pace.small, child: _command
           ? AccessSuggestions(items: _commands, index: _commandIndex, close: _text.clear, controller: _commandScroll)
@@ -4212,7 +4211,7 @@ class SpaceComposerState extends State<SpaceComposer> {
           ),
         ),
       ),
-    ]);
+    ]));
   }
 }
 

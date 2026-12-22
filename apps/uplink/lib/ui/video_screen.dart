@@ -18,6 +18,7 @@ import '../files/media_inside.dart' show NotPlayable;
 import '../kit/gradient_fill.dart';
 import '../kit/settings_type.dart';
 import 'common.dart';
+import 'motion/motion.dart';
 import 'skeleton.dart' show SkeletonPicture;
 import 'dialup/bevel.dart';
 import 'dialup/parts.dart' show DialupTool;
@@ -778,7 +779,7 @@ class _Round extends StatelessWidget {
           border: filled || flat ? null : Border.all(color: look.rim),
         ),
         alignment: Alignment.center,
-        child: AppIcon(icon, size: size * 0.42, wash: false, color: filled ? look.onStrong : look.ink),
+        child: IconChange(icon, size: size * 0.42, wash: false, color: filled ? look.onStrong : look.ink),
       ),
     );
   }

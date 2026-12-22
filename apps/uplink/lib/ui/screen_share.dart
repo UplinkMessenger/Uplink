@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 import 'package:glacier/glacier.dart';
+import 'motion/motion.dart';
 import 'slider_track.dart';
 
 import 'boned.dart';
@@ -568,7 +569,7 @@ class _ScreenStageState extends State<ScreenStage> {
             height: 36,
             alignment: Alignment.center,
             decoration: BoxDecoration(shape: BoxShape.circle, color: on ? const Color(0xFFFFFFFF) : Color(state.pressed || state.hovered ? 0xCC000000 : 0x99000000)),
-            child: AppIcon(icon, size: 16, wash: false, color: on ? const Color(0xFF000000) : const Color(0xFFFFFFFF)),
+            child: IconChange(icon, size: 16, wash: false, color: on ? const Color(0xFF000000) : const Color(0xFFFFFFFF)),
           ),
         ),
       );
@@ -801,7 +802,7 @@ class _StagedCallState extends State<StagedCall> {
               ),
             Expanded(child: stage != null && among != null ? among(context, stage) : widget.child),
           ]),
-          if (stage != null && among == null) Positioned.fill(child: stage),
+          if (among == null) Positioned.fill(child: Unfold(room: false, from: Alignment.center, rise: 0, scale: .94, child: stage)),
         ]);
       },
     );

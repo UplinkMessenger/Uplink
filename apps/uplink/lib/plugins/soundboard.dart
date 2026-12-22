@@ -14,6 +14,7 @@ import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 import '../art/app_icon.dart';
 import '../circles/circles.dart';
 import '../kit/settings_type.dart';
+import '../ui/motion/motion.dart';
 import '../ui/soundboard_screen.dart';
 import '../voice/channels.dart';
 import '../voice/soundboard.dart';
@@ -89,10 +90,11 @@ class SoundPlayedLine extends StatelessWidget {
       builder: (context, _) {
         final t = context.tokens;
         final p = Soundboard.instance.last;
-        if (p == null) return const SizedBox.shrink();
+        if (p == null) return const Unfold(from: Alignment.topCenter, child: null);
         final who = p.by == 'me' ? 'You' : Voice.instance.nameOf(p.by);
         final unheard = p.by != 'me' && Soundboard.instance.quiet;
-        return Align(
+        // It opens where it stands, and the next sound takes the place of the last in it.
+        return Unfold(from: Alignment.topCenter, onInsert: true, child: Passage(place: Soundboard.instance.shown, at: Soundboard.instance.shown, axis: Axis.vertical, reach: 10, child: Align(
           alignment: AlignmentDirectional.centerStart,
           child: Container(
             key: const ValueKey('sound-played'),
@@ -110,7 +112,7 @@ class SoundPlayedLine extends StatelessWidget {
               ),
             ]),
           ),
-        );
+        )));
       },
     );
   }

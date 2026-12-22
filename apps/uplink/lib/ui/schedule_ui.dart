@@ -14,6 +14,7 @@ import '../kit/settings_type.dart';
 import '../chat/scheduled.dart';
 import 'common.dart';
 import 'computers.dart' show PairButton;
+import 'motion/motion.dart';
 
 const _dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -170,12 +171,12 @@ class ScheduledStrip extends StatelessWidget {
       listenable: Scheduled.instance,
       builder: (context, _) {
         final waiting = Scheduled.instance.forConversation(to.kind, to.target);
-        if (waiting.isEmpty) return const SizedBox.shrink();
+        if (waiting.isEmpty) return const Unfold(child: null);
         final t = context.tokens;
-        return Padding(
+        return Unfold(child: Padding(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(3), 0),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [for (final m in waiting) _ScheduledRow(message: m)]),
-        );
+          child: Comings(group: '${to.kind}:${to.target}', same: (a, b) => a is _ScheduledRow && b is _ScheduledRow && a.message.id == b.message.id, children: [for (final m in waiting) _ScheduledRow(message: m)]),
+        ));
       },
     );
   }

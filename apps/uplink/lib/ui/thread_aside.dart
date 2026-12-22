@@ -16,6 +16,7 @@ import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import 'chat_rail.dart';
 import 'common.dart';
+import 'motion/motion.dart';
 import 'shell.dart';
 
 /// Where a thread opened from a chat is shown.
@@ -114,7 +115,7 @@ class ThreadLine extends StatelessWidget {
                       Row(mainAxisSize: MainAxisSize.min, children: [
                         _ThreadMark(color: t.color('app-accent'), size: 15),
                         SizedBox(width: t.space(1)),
-                        Text(replies, key: const ValueKey('thread-count'), style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-accent'))),
+                        RollText(replies, key: const ValueKey('thread-count'), value: count, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-accent'))),
                         SizedBox(width: t.space(2)),
                         Flexible(child: Text(ago(at), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
                       ]),

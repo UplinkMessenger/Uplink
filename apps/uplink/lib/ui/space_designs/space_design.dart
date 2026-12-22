@@ -836,6 +836,9 @@ class _CallBannersState extends State<CallBanners> {
   /// nothing drawn, neither the grip nor the folded chip shows.
   bool _drawn = false;
 
+  /// The lines are the same ones wherever they are drawn, so one that is opening goes on opening.
+  final _lines = GlobalKey();
+
   /// The lines' height after a layout. [_drawn] follows it a frame later: this is called during layout, where
   /// setState may not be.
   void _measured(double height) {
@@ -849,7 +852,7 @@ class _CallBannersState extends State<CallBanners> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final lines = _HeightOf(onHeight: _measured, child: Column(mainAxisSize: MainAxisSize.min, children: widget.children));
+    final lines = _HeightOf(key: _lines, onHeight: _measured, child: Column(mainAxisSize: MainAxisSize.min, children: widget.children));
     return LayoutBuilder(builder: (context, box) {
       final pad = MediaQuery.paddingOf(context);
       final most = (box.maxHeight - pad.bottom - 72).clamp(pad.top, double.infinity);
@@ -915,7 +918,7 @@ class _CallBannersState extends State<CallBanners> {
 
 /// Tells [onHeight] the height its child was laid out to, after each layout.
 class _HeightOf extends SingleChildRenderObjectWidget {
-  const _HeightOf({required this.onHeight, required super.child});
+  const _HeightOf({super.key, required this.onHeight, required super.child});
   final void Function(double height) onHeight;
 
   @override

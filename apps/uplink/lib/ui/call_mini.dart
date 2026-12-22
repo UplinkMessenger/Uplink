@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
-import 'interaction_motion.dart';
+import 'motion/motion.dart';
 
 import '../art/app_icon.dart';
 import '../desktop/mini_window.dart';
@@ -198,7 +198,7 @@ class _MiniButton extends StatelessWidget {
           shape: BoxShape.circle,
           color: danger ? t.danger.withValues(alpha: state.pressed ? 0.8 : 1) : (on ? t.color('app-ink') : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2')),
         ),
-        child: MotionCue(cue: Cue.swap, value: icon, ms: 180, child: AppIcon(icon, size: size * 0.45, wash: false, color: danger ? const Color(0xFFFFFFFF) : (on ? t.color('app-paper') : t.color('app-ink')))),
+        child: IconChange(icon, size: size * 0.45, wash: false, color: danger ? const Color(0xFFFFFFFF) : (on ? t.color('app-paper') : t.color('app-ink'))),
       ),
     );
   }

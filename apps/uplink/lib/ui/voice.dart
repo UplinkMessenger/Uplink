@@ -55,6 +55,9 @@ class VoiceRecorder extends StatefulWidget {
   /// length is the app's own.
   final bool carrier;
 
+  /// Which way the last one went: to Send at its end, or to the bin at its start.
+  static int _went = 0;
+
   @override
   State<VoiceRecorder> createState() => _VoiceRecorderState();
 }
@@ -129,6 +132,16 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
     if (voiceClock(_elapsed) != _clock) setState(() {});
   }
 
+  void _discard() {
+    VoiceRecorder._went = -1;
+    widget.onDiscard();
+  }
+
+  void _send() {
+    VoiceRecorder._went = 1;
+    widget.onSend();
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -142,18 +155,18 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
       onKeyEvent: (node, event) {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
         if (event.logicalKey == LogicalKeyboardKey.escape) {
-          widget.onDiscard();
+          _discard();
           return KeyEventResult.handled;
         }
         if (event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter) {
-          widget.onSend();
+          _send();
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
       },
       child: _Opening(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          IconTap(icon: Lucide.trash2, label: 'Discard the recording', onPressed: widget.onDiscard),
+          IconTap(icon: Lucide.trash2, label: 'Discard the recording', onPressed: _discard),
           SizedBox(width: t.space(1)),
           Expanded(
             child: Container(
@@ -197,7 +210,7 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
                 SizedBox(width: t.space(2)),
                 Text(voiceClock(Duration(seconds: widget.limit)), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                 SizedBox(width: t.space(2)),
-                IconTap(icon: Lucide.send, label: 'Send voice message', filled: true, size: 16, box: t.lenOf('2.25rem'), onPressed: widget.onSend),
+                IconTap(icon: Lucide.send, label: 'Send voice message', filled: true, size: 16, box: t.lenOf('2.25rem'), onPressed: _send),
               ]),
             ),
           ),
@@ -211,6 +224,17 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
       ])),
     );
   }
+}
+
+/// Where a chat's box is, with the recorder in its place while there is one. The recorder closes up toward what ended it,
+/// Send or the bin, and the box is under it at once.
+class VoiceRoom extends StatelessWidget {
+  const VoiceRoom({super.key, this.recorder, required this.child});
+  final VoiceRecorder? recorder;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Passage(place: recorder != null, reach: 0, dissolve: true, toward: recorder == null ? VoiceRecorder._went : 0, child: recorder ?? child);
 }
 
 /// The recorder opens from its button, at the end of the box, where the press was.
@@ -452,7 +476,7 @@ class _VoiceBubbleState extends State<VoiceBubble> {
               height: disc,
               alignment: Alignment.center,
               decoration: BoxDecoration(shape: BoxShape.circle, color: ink.withValues(alpha: state.pressed ? 0.26 : state.hovered ? .20 : 0.14)),
-              child: AppIcon(_playing ? Lucide.pause : Lucide.play, size: 16, color: ink),
+              child: IconChange(_playing ? Lucide.pause : Lucide.play, size: 16, color: ink),
             ),
           )
         else
@@ -466,7 +490,13 @@ class _VoiceBubbleState extends State<VoiceBubble> {
           Expanded(child: LayoutBuilder(builder: (context, box) {
             if (box.maxWidth < t.lenOf('6rem')) return label;
             return Row(children: [
-              Expanded(child: SizedBox(height: t.lenOf('1.25rem'), child: CustomPaint(painter: _TrackPainter(through, ink, knob: under)))),
+              // Between two of the player's words on where it is the line runs on, and at the end it draws back.
+              Expanded(child: SizedBox(height: t.lenOf('1.25rem'), child: RepaintBoundary(child: TweenAnimationBuilder<double>(
+                tween: Tween(end: through),
+                duration: Pace.time(context, _playing ? Pace.small : Pace.large),
+                curve: _playing ? Curves.linear : Pace.arrive,
+                builder: (context, v, _) => CustomPaint(size: Size.infinite, painter: _TrackPainter(v, ink, knob: under || v > .002)),
+              )))),
               SizedBox(width: t.space(3)),
               ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth - t.space(3) - 10), child: label),
             ]);

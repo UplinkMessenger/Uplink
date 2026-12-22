@@ -54,7 +54,7 @@ for (const f of readdirSync(raw).filter((f) => f.endsWith('.json'))) {
   const w = Math.min(width, 760)
   // Real speed, a short hold, then the same again slowed down, with a bar along the foot that says which.
   const graph = [
-    `[0:v]scale=${w}:-2:flags=lanczos,split=2[a][b]`,
+    `[0:v]format=rgb24,scale=${w}:-2:flags=lanczos,split=2[a][b]`,
     `[a]tpad=stop_mode=clone:stop_duration=0.5[real]`,
     `[b]setpts=${slow}*PTS,fps=25,drawbox=x=0:y=ih-3:w=iw:h=3:color=0x86edc5@0.9:t=fill,tpad=stop_mode=clone:stop_duration=0.6,fps=50[slow]`,
     `[real]fps=50[r];[r][slow]concat=n=2:v=1[all]`,

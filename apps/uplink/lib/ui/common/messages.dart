@@ -9,14 +9,48 @@ import '../motion/motion.dart';
 
 /// Where the messages not yet read begin, in a group chat: a thin red line across, and a small red "New"
 /// at its end. It marks where they began as the chat was opened, and stays there while it is open.
-class NewMessagesDivider extends StatelessWidget {
-  const NewMessagesDivider({super.key});
+class NewMessagesDivider extends StatefulWidget {
+  const NewMessagesDivider({super.key, this.mark});
+
+  /// Which place it marks. The line is drawn out of the tag the first time that place is seen, and simply there after.
+  final String? mark;
 
   static const red = Color(0xFFDD3A30);
+
+  /// The place it was last drawn for.
+  static String? _drawn;
+
+  /// A film draws it again.
+  @visibleForTesting
+  static void forget() => _drawn = null;
+
+  @override
+  State<NewMessagesDivider> createState() => _NewMessagesDividerState();
+}
+
+class _NewMessagesDividerState extends State<NewMessagesDivider> with SingleTickerProviderStateMixin {
+  AnimationController? _clock;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final mark = widget.mark;
+    if (mark == null || mark == NewMessagesDivider._drawn) return;
+    NewMessagesDivider._drawn = mark;
+    final time = Pace.time(context, 600);
+    if (time > Duration.zero) (_clock ??= AnimationController(vsync: this)).land(time, from: 0, at: .9);
+  }
+
+  @override
+  void dispose() {
+    _clock?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    const red = NewMessagesDivider.red;
     return Semantics(
       label: 'New messages',
       child: Padding(
@@ -25,11 +59,15 @@ class NewMessagesDivider extends StatelessWidget {
         // measured from the tag, not from the far edge: it comes to the line's middle exactly at the tag's edge and
         // runs level under it, whatever the width.
         child: Row(children: [
-          Expanded(child: SizedBox(height: t.lenOf('1rem'), child: CustomPaint(painter: GhostHem(color: red, stroke: 2, tail: t.space(2))))),
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
-            decoration: BoxDecoration(color: red, borderRadius: BorderRadius.circular(t.radius('sm'))),
-            child: ExcludeSemantics(child: Text('New', style: pageText(t, t.fontSize('xs'), weight: 'bold', color: const Color(0xFFFFFFFF), height: 1.3))),
+          Expanded(child: SizedBox(height: t.lenOf('1rem'), child: ApartPaint(clock: _clock, painter: GhostHem(color: red, stroke: 2, tail: t.space(2), drawn: _clock)))),
+          Posed(
+            clock: _clock,
+            way: (v) => Pose(by: Offset(6 * (1 - Pace.arrive.transform((v * 1.8).clamp(0.0, 1.0))), 0), light: Curves.easeOut.transform((v * 3).clamp(0.0, 1.0))),
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
+              decoration: BoxDecoration(color: red, borderRadius: BorderRadius.circular(t.radius('sm'))),
+              child: ExcludeSemantics(child: Text('New', style: pageText(t, t.fontSize('xs'), weight: 'bold', color: const Color(0xFFFFFFFF), height: 1.3))),
+            ),
           ),
         ]),
       ),
@@ -82,7 +120,10 @@ class UnreadBadge extends StatelessWidget {
 /// whatever is cut short is at the left. [tail] carries it on level past the right edge, under what stands there (the
 /// New tag), so the two join with no gap.
 class GhostHem extends CustomPainter {
-  const GhostHem({required this.color, this.stroke = 1.5, this.tail = 0});
+  const GhostHem({required this.color, this.stroke = 1.5, this.tail = 0, this.drawn}) : super(repaint: drawn);
+
+  /// How much of it is drawn, from the tag out; null for all of it.
+  final Animation<double>? drawn;
   final Color color;
   final double stroke;
   final double tail;
@@ -108,14 +149,22 @@ class GhostHem extends CustomPainter {
       x -= half;
       up = !up;
     }
+    final pen = Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = stroke..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round..isAntiAlias = true;
+    final v = drawn?.value ?? 1;
+    if (v < 1) {
+      // As far as it has come, which is short of the edge: nothing to cut off.
+      final whole = path.computeMetrics().first;
+      canvas.drawPath(whole.extractPath(0, whole.length * (size.width + tail) / (size.width + tail + half) * Curves.easeInOutCubic.transform(v)), pen);
+      return;
+    }
     canvas.save();
     canvas.clipRect(Rect.fromLTRB(0, 0, size.width + tail, size.height));
-    canvas.drawPath(path, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = stroke..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round..isAntiAlias = true);
+    canvas.drawPath(path, pen);
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(GhostHem old) => old.color != color || old.stroke != stroke || old.tail != tail;
+  bool shouldRepaint(GhostHem old) => old.color != color || old.stroke != stroke || old.tail != tail || old.drawn != drawn;
 }
 
 /// Keep the message in place and announce its progress without adding a visible status line.

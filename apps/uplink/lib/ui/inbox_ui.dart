@@ -83,7 +83,7 @@ import 'poof.dart';
 import 'sticker_picker.dart' show pickSticker;
 import 'reaction_stickers.dart';
 import 'video_screen.dart';
-import 'voice.dart' show VoiceRecorder, micRefusedWords, voiceProblem;
+import 'voice.dart' show VoiceRecorder, VoiceRoom, micRefusedWords, voiceProblem;
 import 'conversations.dart' show ConversationRow;
 import 'group_drawer.dart' show showGroupDrawer;
 import 'group_members.dart' show showGroupMembers;
@@ -847,7 +847,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                           padding: EdgeInsets.symmetric(vertical: t.space(3)),
                           child: Text(dayHeading(m.date), textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'))),
                         ),
-                      if (m.id == newAt) const NewMessagesDivider(key: ValueKey('new-messages')),
+                      if (m.id == newAt) NewMessagesDivider(key: const ValueKey('new-messages'), mark: '${_n.id}:${m.id}'),
                       // Something that happened, not something said: a small line across the middle, as Telegram draws
                       // its own.
                       if (m.event)
@@ -886,8 +886,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                             openInboxChat(context,h,c);
                           },child:const Text('Open thread'))),
                       // Its thread's line under it, where it has one: under a line's words, or at a bubble's side.
-                      if (threads.lineOf(m.id) case final thread?)
-                        ThreadLine(
+                      Unfold(from: Alignment.topCenter, child: switch (threads.lineOf(m.id)) { null => null, final thread => ThreadLine(
                           key: ValueKey('thread-line-${m.id}'),
                           count: thread.count,
                           who: thread.last.id.isEmpty ? '' : _nameIn(thread.last, unnamed: group ? null : chat?.title),
@@ -901,7 +900,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                           onJump: () => _jump(m.id),
                           onWrite: inboxMessageSent(m) && workspaceCanWrite(_n, widget.chatId) && _n.threadsIn(widget.chatId)
                               ? () => _openThread(m, write: true) : null,
-                        ),
+                        ) }),
                       ],
                     ]);
                     return SendBubble(key: ValueKey(('inbox-row', m.rowId)), newest: i == 0, child: row);
@@ -1142,8 +1141,11 @@ class InboxFace extends StatelessWidget {
 /// [m]'s words, with their links and mentions pressable, in a bubble or on the page.
 class _InboxWords extends StatelessWidget {
   final String chatId;
-  const _InboxWords({required this.chatId,required this.network, required this.message, required this.text, required this.ink, required this.style, this.mentionOn, this.after = const []});
+  const _InboxWords({required this.chatId,required this.network, required this.message, required this.text, required this.ink, required this.style, this.shown, this.mentionOn, this.after = const []});
   final InboxNetwork network;
+
+  /// The translation [text] is of, where it is one.
+  final ShownView? shown;
   final InboxMessage message;
 
   /// The words shown: the message's own, or a plugin's in their place.
@@ -1156,7 +1158,7 @@ class _InboxWords extends StatelessWidget {
   final List<InlineSpan> after;
 
   @override
-  Widget build(BuildContext context) => LinkedText(
+  Widget build(BuildContext context) => wordsLanding(shown, ink: ink, child: LinkedText(
         text,
         ink: ink,
         style: style,
@@ -1166,7 +1168,7 @@ class _InboxWords extends StatelessWidget {
         mentions: _mentionsIn(message, text,network),
         mentionStyle: mentionStyle(context.tokens, on: mentionOn),
         onMention: (x) => _openMention(context,network,chatId,x,text.substring(x.start,x.end)),
-      );
+      ));
 }
 
 void _quoteJump(BuildContext context,InboxNetwork n,String chat,String id) {
@@ -1358,7 +1360,7 @@ class InboxLine extends StatelessWidget {
         Text(text.trim(), style: pageText(t, t.lenOf(emojiCount == 1 ? '5rem' : '4rem'), color: ink, height: 1.2)),
         if (edited != null) Text.rich(TextSpan(children: [edited]), style: style),
       ] else if (text.isNotEmpty)
-        _InboxWords(chatId:chatId,network: network, message: m, text: text, ink: ink, style: style, after: [?edited, if (shown != null) translationMark(shown, ink)])
+        _InboxWords(chatId:chatId,network: network, message: m, text: text, shown: shown, ink: ink, style: style, after: [?edited, if (shown != null) translationMark(shown, ink)])
       else if (edited != null)
         Text.rich(TextSpan(children: [edited]), style: style),
       // An app's cards (Slack's alerts: lib/ui/inbox_cards.dart).
@@ -1428,6 +1430,7 @@ class _InboxBubble extends StatelessWidget {
                 // Links underlined and opened by a press, as in a conversation of texts.
                 if (text.isNotEmpty)
                   _InboxWords(
+                    shown: shown,
                     chatId:chatId,network: network,
                     message: m,
                     text: text,
@@ -3416,7 +3419,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         // The phone's microphone, or a computer's own (GMFB-32).
         final voice = files && _replying == null && widget.thread == null && _n.canSendVoice && Sms.canRecordVoice;
         if (_recording != null) {
-          return VoiceRecorder(limit: _recording!.seconds, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false);
+          return VoiceRoom(recorder: VoiceRecorder(limit: _recording!.seconds, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false), child: const SizedBox());
         }
         // The same buttons in the same places as every other conversation (lib/ui/composer_box.dart), each
         // greyed out where this network can't do it.
@@ -3464,7 +3467,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
             });
           },
         );
-        return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        return VoiceRoom(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (_editing == null && _replying == null && workspacesOf(_n) != null)
             WorkspaceForms(network: _n, chat: widget.chatId, root: widget.thread,
               current: () => mounted ? WorkspaceRef.capture(_n, widget.chatId, root: widget.thread) : null,
@@ -3585,7 +3588,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
             ),
           ),
         ),
-        ]);
+        ]));
       },
     );
   }

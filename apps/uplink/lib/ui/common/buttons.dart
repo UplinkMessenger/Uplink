@@ -8,7 +8,6 @@ import '../../art/app_icon.dart';
 import '../../kit/graphite.dart';
 import '../../l10n/words.dart';
 import '../dialup/dialup.dart';
-import '../interaction_motion.dart';
 import '../motion/motion.dart';
 
 Widget chatTitleSurface(Tokens t, PressState state, Widget child, {double focusOffset = -2}) => GlacierFocusRing(
@@ -182,9 +181,7 @@ class IconTap extends StatelessWidget implements UsageLabeled {
                 rest: filled ? t.color('app-paper-3') : null,
                 child: Opacity(
                   opacity: off && !filled ? 0.4 : 1,
-                  child: mark ?? (icon == Lucide.mic || icon == LucideMore.micOff
-                      ? MotionCue(cue: Cue.swap, value: icon, ms: 180, child: AppIcon(icon, size: size, color: ink))
-                      : AppIcon(icon, size: size, color: ink)),
+                  child: mark ?? IconChange(icon, size: size, color: ink, any: false),
                 ),
               ),
             ),
