@@ -462,7 +462,12 @@ open class MainActivity : FlutterActivity() {
                     GmWeb.renameGroup(t, name)
                 }
                 "draft" -> bg { store.draft(call.argument<Number>("thread")!!.toLong()) }
-                "setDraft" -> bg { store.setDraft(call.argument<Number>("thread")!!.toLong(), call.argument<String>("text") ?: ""); null }
+                "setDraft" -> bg {
+                    val t = call.argument<Number>("thread")!!.toLong(); val text = call.argument<String>("text") ?: ""
+                    // Put away as they are sent, words are here alone until what is being sent before them has gone (Lanes).
+                    if (text.isBlank() && store.hasDraft(t)) lanes.allSent()
+                    store.setDraft(t, text); null
+                }
                 "setBlocked" -> bg { store.setBlocked(call.argument<String>("address")!!, call.argument<Boolean>("blocked") ?: true); Bus.changed(-1); null }
                 "update" -> { Updater.restore(applicationContext); result.success(Updater.state.toMap(applicationContext)) }
                 "updateCheck" -> { Updater.check(applicationContext, install = call.argument<Boolean>("install") ?: false); result.success(null) }
@@ -510,7 +515,7 @@ open class MainActivity : FlutterActivity() {
                 "friendSet" -> bg { E2e.setFriend(applicationContext, call.argument<String>("address")!!, call.argument<String>("state") ?: ""); Bus.prefsChanged(); Bus.changed(-1); null }
                 "netTextOut" -> bg { Friends.storeOut(applicationContext, call.argument<String>("address")!!, call.argument<String>("body")!!) }
                 "netTextState" -> bg { Friends.setRow(applicationContext, (call.argument<Number>("id")!!).toLong(), call.argument<String>("state")!!); null }
-                "netTextDrop" -> bg { Friends.dropRow(applicationContext, (call.argument<Number>("id")!!).toLong()); null }
+                "netTextDrop" -> bg { lanes.allSent(); Friends.dropRow(applicationContext, (call.argument<Number>("id")!!).toLong()); null }
                 "netTextIn" -> bg { Friends.storeIn(applicationContext, call.argument<String>("address")!!, call.argument<String>("body")!!, (call.argument<Number>("at") ?: 0).toLong()); null }
                 "e2eMine" -> bg { if (E2e.hasIdentity(applicationContext)) E2e.myFingerprint(applicationContext) else null }
                 "e2eOffer" -> bg {

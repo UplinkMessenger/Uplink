@@ -1480,6 +1480,8 @@ class Store(private val context: Context) {
 
     fun draft(thread: Long): String? = localTexts.draft(thread)
 
+    fun hasDraft(thread: Long): Boolean = localTexts.hasDraft(thread)
+
     /** Keeps what was typed into [thread] and not sent; nothing but spaces forgets it. */
     fun setDraft(thread: Long, text: String) = localTexts.setDraft(thread, text)
 
