@@ -937,6 +937,9 @@ void main() {
       final mark = find.byKey(ValueKey('relay-web-added-circle-$relay'));
       expect(mark, findsOneWidget);
       expect(relays.hear(c, said[2]), isTrue);
+      // The map says it once the word has gone round, and is drawn again in the frame that asks for: with nothing else
+      // about to be drawn, the first pump only lets the word through.
+      await tester.pump();
       await tester.pump();
       expect(mark, findsNothing);
       await tester.pumpWidget(const SizedBox());
