@@ -355,13 +355,13 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// [child], [m]'s line or bubble, with the bar a computer's mouse brings up at its top corner (GMFB-127;
   /// lib/ui/message_hover_bar.dart): three of the network's reactions, Reply, Reply in thread where the chat has
   /// threads, and … for the menu a right click opens.
-  Widget _hover(InboxMessage m, Widget child, {required List<String> quick}) {
+  Widget _hover(InboxMessage m, Widget child, {required List<String> Function() quick}) {
     final sent = inboxMessageSent(m);
     final writable = workspaceCanWrite(_n, widget.chatId);
     final threads = writable && _n.threadsIn(widget.chatId);
     return MessageHoverBar(
       onMore: () => _messageMenu(m),
-      quick: _n.canReact && sent ? quick : const [],
+      quickNow: _n.canReact && sent ? quick : null,
       onReact: _n.canReact && sent ? (emoji) => _react(m, emoji) : null,
       onMoreReactions: sent && _n.canReact && _n.anyReaction ? () => pickReaction(context, onPick: (emoji) => _react(m, emoji)) : null,
       onReply: writable && _n.canReply && sent && (!threads || !_n.replyIsThread) ? () => _startReply(m) : null,
@@ -552,7 +552,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         // A prepend shifts every visible index. Match by message ID so a
         // running animation, selection or image stays with its own row.
         late final places = {for (final (i, m) in list.indexed) m.rowId: i};
-        late final quick = _n.canReact ? ReactionUsage.quick(app, _n.reactionChoices, any: _n.anyReaction) : const <String>[];
+        List<String> quick() => ReactionUsage.quick(app, _n.reactionChoices, any: _n.anyReaction);
         // The thread open beside the chat, by the message it hangs from: in the shell's aside, or in the chat's own
         // panel where there is no shell.
         final inAside = AppShell.asideOf(this.context);

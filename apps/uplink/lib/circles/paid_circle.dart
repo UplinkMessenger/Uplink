@@ -426,6 +426,9 @@ class PaidPosts {
   /// Only visible balance controls need to redraw when we stamp a post locally.
   final balanceChanges = ValueNotifier<int>(0);
 
+  /// Goes up whenever what may be collected ([toCollect]) is something else.
+  final receiptChanges = ValueNotifier<int>(0);
+
   /// The highest total signed, or seen signed by this identity, by circle tag, wallet and epoch.
   final Map<String, BigInt> _spent = {};
 
@@ -511,9 +514,12 @@ class PaidPosts {
     }
   }
 
-  void _keepReceipts() => onReceipts?.call({
-    for (final t in _newest.entries) t.key: {for (final e in t.value.entries) e.key: {'i': e.value.id, 'r': e.value.r.toJson()}},
-  });
+  void _keepReceipts() {
+    receiptChanges.value++;
+    onReceipts?.call({
+      for (final t in _newest.entries) t.key: {for (final e in t.value.entries) e.key: {'i': e.value.id, 'r': e.value.r.toJson()}},
+    });
+  }
 
   BigInt _spentIn(CirclePay p, String wallet, PassAccount a) {
     final s = _spent[_account(p, wallet, a.epoch)] ?? BigInt.zero;

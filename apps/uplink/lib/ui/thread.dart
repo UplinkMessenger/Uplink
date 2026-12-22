@@ -1522,10 +1522,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// lib/ui/message_hover_bar.dart): three quick reactions, Reply, and … for the menu a right click opens.
   Widget _hover(Message m, Widget child) {
     final canReact = _canInteract(m);
+    final app = canReact ? AppState.of(context) : null;
     return MessageHoverBar(
       enabled: m.kind != 'pending',
       onMore: () => _messageMenu(m),
-      quick: canReact ? ReactionUsage.quick(AppState.of(context), reactionChoices) : const [],
+      quickNow: app == null ? null : () => ReactionUsage.quick(app, reactionChoices),
       onReact: canReact ? (emoji) => _react(m, emoji) : null,
       onMoreReactions: canReact ? () => _moreReactions(m) : null,
       onReply: canReact && _people.isNotEmpty ? () => _startReply(m) : null,

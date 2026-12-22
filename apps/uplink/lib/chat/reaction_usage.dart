@@ -47,7 +47,8 @@ class ReactionUsage {
     final had = used[emoji];
     used[emoji] = (count: (had?.count ?? 0) + 1, at: (now ?? DateTime.now()).millisecondsSinceEpoch);
     final kept = _byUse(used).take(most);
-    app.set(key, [for (final e in kept) '$e$_parts${used[e]!.count}$_parts${used[e]!.at}'].join(_items));
+    // With nothing drawn for it: a message's quick row is read as its bar comes up, a menu's as it opens.
+    app.keep(key, [for (final e in kept) '$e$_parts${used[e]!.count}$_parts${used[e]!.at}'].join(_items));
   }
 
   /// The emoji given, the most given first; of two given as often, the one given last.

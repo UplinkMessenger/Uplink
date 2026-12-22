@@ -156,7 +156,9 @@ class EmojiChoices {
 
   List<String> get recent => [for (final e in app.choice(_recentKey, '').split(' ')) if (e.isNotEmpty) e];
 
-  void used(String emoji) => app.set(_recentKey, [emoji, ...recent.where((e) => e != emoji)].take(recentKept).join(' '));
+  /// [emoji] picked. Kept with nothing drawn for it: the sheet it is picked in draws itself again, and whatever else
+  /// offers [recent] reads them as it opens.
+  void used(String emoji) => app.keep(_recentKey, [emoji, ...recent.where((e) => e != emoji)].take(recentKept).join(' '));
 
   /// 0 for none (the yellow ones), 1 to 5 light to dark.
   int get tone => int.tryParse(app.choice(_toneKey, '0')) ?? 0;

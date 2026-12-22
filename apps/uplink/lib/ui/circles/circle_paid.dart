@@ -91,14 +91,15 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
   final _days = TextEditingController();
   final _post = TextEditingController();
 
-  /// What may be collected comes with a post, and the settings are not drawn again for what is written in the spaces.
+  /// What may be collected comes with a post, shown in its space or held back, and the settings are not drawn again for
+  /// what is written in the spaces.
   late final Look _paidPosts;
 
   @override
   void initState() {
     super.initState();
     _reset(widget.circle.manifest.pay);
-    _paidPosts = Look(Voice.instance.messageChanges, () {
+    _paidPosts = Look(Listenable.merge([Voice.instance.messageChanges, PaidPosts.instance.receiptChanges]), () {
       final pay = (Circles.instance.bySeed(widget.circle.seed) ?? widget.circle).manifest.pay;
       return pay == null ? const [] : PaidPosts.instance.toCollect(pay);
     }, () => setState(() {}));

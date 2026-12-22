@@ -2157,9 +2157,10 @@ extension on _Message {
   /// quick reactions, Reply, Reply in thread, and … for [menu].
   Widget _hover(BuildContext context, VoidCallback menu, ValueChanged<String> react, Widget child) {
     final m = message;
+    final app = room.mayReact ? AppState.of(context) : null;
     return MessageHoverBar(
       onMore: menu,
-      quick: room.mayReact ? ReactionUsage.quick(AppState.of(context), reactionChoices) : const [],
+      quickNow: app == null ? null : () => ReactionUsage.quick(app, reactionChoices),
       onReact: room.mayReact ? react : null,
       onMoreReactions: room.mayReact ? () => pickReaction(context, onPick: react) : null,
       onReply: room.mayWrite ? onReply : null,
