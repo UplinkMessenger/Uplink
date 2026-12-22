@@ -99,6 +99,7 @@ import 'ui/inbox_ui.dart';
 import 'ui/settings_panes.dart' show appVersion;
 import 'analytics/analytics.dart';
 import 'ui/shell.dart';
+import 'ui/tldr/tldr_dashboard.dart' show HomeWidgets;
 import 'ui/update_banner.dart';
 import 'ui/required_version_gate.dart';
 import 'l10n/words.dart';
@@ -513,6 +514,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
   int _checkVersion = 0;
   int _openVersion = 0;
   StreamSubscription<OpenRequest>? _opens;
+  HomeWidgets? _widgets;
 
   @override
   void initState() {
@@ -536,6 +538,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     Account.instance.removeListener(_accountChanged);
+    _widgets?.dispose();
     _opens?.cancel();
     super.dispose();
   }
@@ -599,7 +602,15 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     setState(() => _isDefault = allowed);
     // Android can restore the default SMS app while the RCS page is open.
     // A resume can be our first usable status, or race the page's own check.
-    if (allowed && !_started) {
+    // Only the local Android phone owns a launcher. Detach its listeners
+    // during setup so that a placement change cannot restore old previews.
+    if (!Sms.remote && !Sms.standalone) _widgets ??= HomeWidgets(app);
+    if (!allowed) {
+      _widgets?.dispose();
+      _widgets = null;
+      return;
+    }
+    if (!_started) {
       _started = true;
       // The app's own updates: a look at most twice a day, as it opens. Never in the App Store build, nor as the app
       // is started with no screen, which is nobody opening it ([_screenCame] looks once someone does).
@@ -613,9 +624,12 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
           await Sms.instance.requestPermissions(from: 'startup');
         }
       }
+      await _widgets?.refresh();
       final req = await Sms.instance.openRequest();
       // A notification tapped while permissions were being requested takes precedence.
       if (mounted && req != null && _openVersion == 0) _open(req);
+    } else {
+      await _widgets?.refresh();
     }
   }
 
@@ -646,6 +660,10 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     final shell = _shell.currentState;
     if (shell == null || version != _openVersion) return;
     shell.home();
+    if (req.homeWidget case final target?) {
+      await _widgets?.open(target, () => mounted && version == _openVersion && shell.mounted ? shell.messageContext : null);
+      return;
+    }
     if (req.inbox != null && req.inbox!.startsWith('circle:')) {
       // Someone joined a circle (above): the circle.
       final c = Circles.instance.bySeed(req.inbox!.substring('circle:'.length));

@@ -240,7 +240,7 @@ class TldrCard {
 ///   device), one at a time and the missed first, unless the person turned summaries off (Settings › Messages ›
 ///   Summaries, [Summaries.chosen]). Without one, a card shows its newest lines.
 class TldrDay extends ChangeNotifier {
-  TldrDay({required this.app, this.scope, DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  TldrDay({required this.app, this.scope, this.cacheOnly = false, DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
 
   /// Null for Home, which combines sources and rolls each circle into one card.
   final TldrScope? scope;
@@ -467,6 +467,12 @@ class TldrDay extends ChangeNotifier {
   String? _making;
   bool _started = false;
   bool _gone = false;
+
+  /// A launcher refresh can reuse existing summaries without starting an AI job.
+  final bool cacheOnly;
+  String? cachedSummary(TldrCard card) => Summaries.chosen(app)
+      ? summaryOf(card) ?? TldrCache(app, card.key, _input(card)).read()
+      : null;
 
   /// Reads the day, and keeps it up to date until [dispose].
   void start() {
@@ -1101,7 +1107,7 @@ class TldrDay extends ChangeNotifier {
   /// Summarize cards in order, missed first. Only visible reply controls
   /// get suggestions after the summary queue drains.
   Future<void> _sum() async {
-    if (_summing || _gone || !Summaries.chosen(app)) return;
+    if (cacheOnly || _summing || _gone || !Summaries.chosen(app)) return;
     // Focusing a new message schedules reply work after the frame. When
     // neither model is available, there is no progress change to publish.
     if (_model == false && !Qwen.instance.ready) return;

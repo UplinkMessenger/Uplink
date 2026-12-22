@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:convert' show jsonEncode, utf8;
+import 'package:crypto/crypto.dart' show sha256;
+import '../../app_lock/app_lock.dart' show AppLock;
+import '../../tldr/chat_plan.dart';
+import '../conversations.dart' show ConversationsScreen;
 import 'dart:io' show File;
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
@@ -51,7 +56,7 @@ import '../circles/members_drawer.dart' show showMembersDrawer;
 import '../command_palette/command_palette.dart' show SearchDigestStrip;
 import '../common.dart' show push, MenuTarget, showChoices, Choice, Avatar, IconTap, UnreadBadge, listWhen, messageWhen, shortDateRange, toast;
 import '../followed_topics.dart';
-import '../inbox_ui.dart' show inboxMark, openInboxChat, InboxChatScreen;
+import '../inbox_ui.dart' show inboxTab, inboxMark, openInboxChat, InboxChatScreen;
 import '../interaction_motion.dart';
 import '../schedule_ui.dart' show scheduleWhen, showScheduledMessage;
 import '../shell.dart' show AppShell;
@@ -59,6 +64,7 @@ import '../skeleton.dart' show Bone, Skeleton;
 import '../watched.dart' show DrawnFor;
 import '../workspace/discord_voice_rows.dart' show joinDiscordVoice;
 
+part 'home_widgets.dart';
 part 'tldr_week_view.dart';
 part 'tldr_editor.dart';
 part 'tldr_sources.dart';

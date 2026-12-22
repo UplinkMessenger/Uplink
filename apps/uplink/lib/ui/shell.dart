@@ -1233,6 +1233,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     show(conversationPage(key: ValueKey('thread-$thread-${draft == null ? '' : draft.hashCode}'), thread: thread, people: people, draft: draft), thread: thread);
   }
 
+  /// A launcher action needs the same navigator and inherited shell as a tap in Messages.
+  BuildContext? get messageContext => _side.currentState?.overlay?.context;
+
   /// Opens the new-message page, [body] already written where another app sent some words to text.
   void compose({String? body}) => show(ComposeScreen(key: UniqueKey(), body: body), showing: 'new');
 

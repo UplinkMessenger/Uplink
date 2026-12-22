@@ -1951,6 +1951,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('launcher snapshots reuse dashboard visibility and keep actions opaque', (tester) async {
+    final day = TldrDay(app: AppState(), cacheOnly: true)..start();
+    try {
+      await tester.pump();
+      final data = await HomeWidgets.snapshot(day, {'brief', 'chats', 'map', 'unread'});
+      final chats = (data['chats'] as List).cast<Map>();
+      expect(chats.map((row) => row['name']), contains('Maya Chen'));
+      expect(chats.map((row) => row['name']), isNot(contains('Band')));
+      expect(data['map'], isNotEmpty);
+      expect(data.containsKey('drafts'), isFalse);
+      final maya = chats.firstWhere((row) => row['name'] == 'Maya Chen');
+      expect(maya['tap'], matches(RegExp(r'^[0-9a-f]{64}$')));
+      final justChats = await HomeWidgets.snapshot(day, {'chats'});
+      expect(justChats.keys, ['chats']);
+      expect((justChats['chats'] as List).firstWhere((r) => r['name'] == 'Maya Chen')['tap'], maya['tap']);
+      final kinds = {'brief','unread','people','replies','mentions','drafts','space','lounge','rewind','changes','next','followups','networks','chats','map'};
+      final full = await HomeWidgets.snapshot(day,kinds);
+      for (final kind in kinds) {
+        expect(full[kind], isA<List>(), reason: kind);
+      }
+    } finally {
+      day.dispose();
+    }
+  });
+
   testWidgets('focusing a reply when no model can run does not republish the same dashboard', (tester) async {
     final q = Qwen.instance;
     q.debugReset(state: QwenState.absent);
