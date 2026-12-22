@@ -971,8 +971,10 @@ class _HangoutChatState extends State<HangoutChat> {
     if (_comings.length > 200) _comings.removeRange(0, _comings.length - 200);
   }
 
-  /// The call's people changed: in a space with a call they are who "People Here" lists, and who comes and goes.
+  /// The call's people changed: in a space with a call they are who "People Here" lists, and who comes and goes. What else
+  /// this device's calls are to the rows and the box is counted with the rest that is round them ([_around]).
   void _voiceChanged() {
+    _around++;
     if (mounted && _callSpace(widget.room)) _roomChanged();
   }
 
@@ -1016,7 +1018,8 @@ class _HangoutChatState extends State<HangoutChat> {
   @override
   void didUpdateWidget(HangoutChat old) {
     super.didUpdateWidget(old);
-    _around++;
+    // Not for the same chat again: the page round it is drawn for whoever comes and goes.
+    if (old.room != widget.room || old.uploads != widget.uploads || old.circles != widget.circles || old.showMessage != widget.showMessage) _around++;
     if (old.circles != widget.circles) {
       old.circles?.removeListener(_aroundChanged);
       widget.circles?.addListener(_aroundChanged);
@@ -1245,7 +1248,7 @@ class _HangoutChatState extends State<HangoutChat> {
               padding: const EdgeInsetsDirectional.fromSTEB(8, 4, 8, 4),
               child: Align(
                 alignment: AlignmentDirectional.centerEnd,
-                child: SpaceOutgoing(message: o, maxWidth: PhotoStack.maxAcross(context), ground: c.paper, ink: c.ink, rim: Border.all(color: c.shadow), onRetry: () => room.retry(o, _uploads), onDiscard: () => room.discard(o, _uploads)),
+                child: ListenableBuilder(listenable: o, builder: (context, _) => SpaceOutgoing(message: o, maxWidth: PhotoStack.maxAcross(context), ground: c.paper, ink: c.ink, rim: Border.all(color: c.shadow), onRetry: () => room.retry(o, _uploads), onDiscard: () => room.discard(o, _uploads))),
               ),
             );
           }
@@ -1446,6 +1449,7 @@ class _HangoutChatState extends State<HangoutChat> {
         final mayWrite = spaceMayWrite(room, circles: widget.circles);
         // Where each message is now: a row keeps its place in the tree, and what it holds, as others come in under it.
         final places = _places;
+        final now = SpaceLine.rulesNow(room);
         final chat = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // The message the owner or an admin pinned, over everything (GMFB-134).
           _PinnedBar(room: room, onShow: _showMessage),
@@ -1552,10 +1556,13 @@ class _HangoutChatState extends State<HangoutChat> {
                       final thread = threads?[m.id];
                       final open = openThreadId == m.id, sought = m.id == _shownId, puffing = _poofing.contains(m.id);
                       final day = newDay ? dayHeading(at) : null;
-                      // Drawn again only where something of its own changed: the message, its place in its run, its
-                      // thread, its day; or anything told round the messages ([_around], HangoutRoom.changes).
+                      // Drawn again only where something of its own changed: the message and what is told of it, its place in
+                      // its run, its thread, its day; or anything told round the messages ([_around], HangoutRoom.changes).
                       final bubble = DrawnFor(
-                        of: [room, m, first, day, thread?.count, thread?.last, thread == null ? null : ago(DateTime.fromMillisecondsSinceEpoch(thread.last.at)), open, sought, puffing, t, room.changes, _around],
+                        of: [
+                          ...SpaceLine.drawnFrom(room, m), now, first, day, open, sought, puffing, t, _around,
+                          if (thread != null) ...[thread.count, thread.last, thread.last.name.isEmpty ? Voice.instance.nameOf(thread.last.from) : null, ago(DateTime.fromMillisecondsSinceEpoch(thread.last.at))],
+                        ],
                         builder: (context) {
                           final message = Poof(
                             key: ValueKey((room, m.id)),
@@ -1939,6 +1946,28 @@ class SpaceLine extends StatelessWidget {
   final bool first;
   final VoidCallback? onDelete;
   final VoidCallback? onEdit;
+
+  /// What [m]'s line in [room] is drawn from and may come to say otherwise, for the list that keeps the line while this
+  /// is the same ([DrawnFor]): the chat's, and a thread's beside it. The room counts what any line may be drawn with
+  /// ([HangoutRoom.changes]) and what is told of one message alone, a reaction, a vote or a tip
+  /// ([HangoutRoom.changesOf]); what it tells of as a message comes, and what is told elsewhere or not at all, is looked
+  /// at here.
+  static List<Object?> drawnFrom(HangoutRoom room, HangoutMessage m) => [
+        room, m, room.changes, room.changesOf(m.id),
+        room.heldOwn.contains(m.id), room.fromCircle(m), room.username,
+        if (m.from == room.me) ...[room.name, Me.instance.shownName, Me.instance.cosmetics]
+        else if (m.name.isEmpty) Voice.instance.nameOf(m.from),
+        if (m.reply case final r? when r.name.isEmpty) Voice.instance.nameOf(r.from),
+        if (m.agent case final a?) room.present[a.principalId]?.name,
+        if (room.channel.blend) m.circle ?? room.blendTags[m.from],
+      ];
+
+  /// What every line in [room] goes by besides: what this person may do here, as the circle and what was paid for say,
+  /// and today, which their times are written for.
+  static Object rulesNow(HangoutRoom room) {
+    final now = DateTime.now();
+    return (room.mayReact, room.mayWrite, room.mayComment, now.year, now.month, now.day);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -3325,6 +3354,16 @@ class _SpacePictureState extends State<SpacePicture> {
     ProfilePictures.instance.addListener(_changed);
     Me.instance.addListener(_changed);
     Buddies.instance.addListener(_changed);
+    // Who comes and goes, and says they have one: no message's line is drawn again for that.
+    widget.room.shape.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(SpacePicture old) {
+    super.didUpdateWidget(old);
+    if (old.room == widget.room) return;
+    old.room.shape.removeListener(_changed);
+    widget.room.shape.addListener(_changed);
   }
 
   @override
@@ -3332,6 +3371,7 @@ class _SpacePictureState extends State<SpacePicture> {
     ProfilePictures.instance.removeListener(_changed);
     Me.instance.removeListener(_changed);
     Buddies.instance.removeListener(_changed);
+    widget.room.shape.removeListener(_changed);
     super.dispose();
   }
 
@@ -3352,8 +3392,8 @@ class _SpacePictureState extends State<SpacePicture> {
     final room = widget.room, id = widget.id;
     if (id == room.me) return Me.instance.pictureSharp;
     final hash = room.present[id]?.pictureHash ?? '';
-    // Here and saying they have none: none.
-    if (room.present.containsKey(id) && hash.isEmpty) return null;
+    // Here and saying they have none: none. Who has only just come has said nothing yet.
+    if (hash.isEmpty && room.present[id]?.heard == true) return null;
     final kept = ProfilePictures.instance.of(id, hash: hash.isEmpty ? null : hash);
     if (kept == null && hash.isNotEmpty && (_asked[room.channel.room] ??= {}).add(id)) {
       // The answer is kept (ProfilePictures), which redraws every face of theirs; no answer, and the next look asks again.
@@ -3939,9 +3979,9 @@ class SpaceComposerState extends State<SpaceComposer> {
     final room = widget.room;
     final circles = widget.circles ?? Circles.instance;
     return ListenableBuilder(
-      // The room's shape: what others write changes nothing in the box (what this person writes is told there too, for
-      // slow mode's wait).
-      listenable: Listenable.merge([room.shape, Circles.instance, if (widget.circles != null) widget.circles!]),
+      // The room's shape: what others write changes nothing in the box. What this person writes does, for slow mode's
+      // wait.
+      listenable: Listenable.merge([room.shape, room.ownSaid, Circles.instance, if (widget.circles != null) widget.circles!]),
       builder: (context, _) {
         if (!room.channel.blend && circles.circleOf(room.channel)?.manifest.extra['pay'] != null) {
           return CircleChatAccess(circles: circles, channel: room.channel, composer: _compose);
@@ -4129,7 +4169,7 @@ class SpaceGoing extends StatelessWidget {
         alignment: flat ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
         child: LayoutBuilder(
           // No wider than there is room for: beside a chat a thread's column is a narrow one.
-          builder: (context, box) => SpaceOutgoing(
+          builder: (context, box) => ListenableBuilder(listenable: message, builder: (context, _) => SpaceOutgoing(
             message: message,
             maxWidth: math.min(PhotoStack.maxAcross(context), box.maxWidth),
             ground: flat ? theirBubble(t, onBackground: false) : mineBg,
@@ -4137,7 +4177,7 @@ class SpaceGoing extends StatelessWidget {
             rim: chatBubbleRim(t, !flat, mineBg),
             onRetry: () => room.retry(message, uploads),
             onDiscard: () => room.discard(message, uploads),
-          ),
+          )),
         ),
       ),
     );
