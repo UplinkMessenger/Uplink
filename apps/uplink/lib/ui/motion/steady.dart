@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-/// The clock of something that has left a picture of itself over what comes next ([Through], [Door], [Parting]). It
+/// The clock of something that has left a picture of itself over what comes next ([Door]). It
 /// starts once what comes next is drawn, and never makes up for a frame that took long: a page built for the first time
 /// or a microphone let go of holds it, and does not eat the way it was to go.
 class SteadyClock {

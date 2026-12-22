@@ -96,7 +96,7 @@ import 'ui/link_offer.dart';
 import '../l10n/words.dart';
 import '../net/tunnel/tunnel.dart' show Tunnel, TunnelHttpOverrides;
 import '../voice/space_history.dart';
-import '../ui/motion/motion.dart' show ThemeWash, Through;
+import '../ui/motion/motion.dart' show ThemeWash;
 
 /// How long a window's size stands still before the theme is worked out for it. Null in a test that sizes a window
 /// and looks at once.
@@ -925,70 +925,64 @@ class _DeskHomeState extends State<DeskHome> {
     return ListenableBuilder(
       listenable: Listenable.merge([link, Me.instance, Account.instance]),
       builder: (context, _) {
-        final page = _page(link);
-        // Out of the world the account was made in, into the app.
-        return Through(outside: page is StandaloneWelcome, child: page);
+        final a = link.attempt;
+        // Paired a moment ago: the wizard's last step is the conversations themselves.
+        if (a != null && a.phase == 'done') WidgetsBinding.instance.addPostFrameCallback((_) => link.pairingShown());
+        final linked = link.phone != null && (a == null || a.phase == 'done');
+        if (!Sms.standalone) {
+          if (linked) {
+            // Become the same you as the phone a moment ago, and in no account: signing in offered once.
+            // Keep conversations and their startup actions behind the account
+            // offer until the saved choice has been read.
+            if (Sms.paired && Sms.ownNetwork && !Account.instance.signedIn && _accountOffered != true) {
+              if (_accountOffered == null) return const SizedBox.shrink();
+              final calls = Sms.calls;
+              return _sized(true, Stack(children: [
+                Positioned.fill(
+                  child: AccountOffer(
+                    phoneUsername: calls is DeskOwnCalls ? calls.phoneAccount?.username : null,
+                    onSignIn: () {
+                      _accountPassedBy();
+                      final name = calls is DeskOwnCalls ? calls.phoneAccount?.username ?? '' : '';
+                      push(context, (_) => SignInScreen(username: name));
+                    },
+                    onSkip: _accountPassedBy,
+                  ),
+                ),
+                PositionedDirectional(start: 0, end: 0, top: 0, height: 56, child: const WindowDragArea(child: SizedBox.expand())),
+              ]));
+            }
+            return _sized(false, DeskShell(key: ValueKey(link.phone!.id)), setup: false);
+          }
+          // Unpaired since it opened: the wizard, or the app of its own again.
+          return _sized(false, _wizard(skipLabel: 'Use without a phone', onSkip: _restart));
+        }
+        // Everything of its account deleted (signed out with everything, or removed from another device) on a computer
+        // that can't open itself again (Windows, Linux): only that it is to be opened again, offline.
+        if (Account.instance.ended) return _sized(true, const RestartScreen());
+        // Its phone unpaired since it opened (Settings › Your phone): the app opens again on its own, its conversations
+        // without the texts.
+        if (Sms.phoneTexts && link.phone == null && a == null) {
+          _restart();
+          WidgetsBinding.instance.addPostFrameCallback((_) => DeskTitleBar.setup.value = true);
+          return const LinkRestarting(phone: null);
+        }
+        // Linked from here or from Settings: the app opens again with the phone's texts beside its own.
+        if (linked && !Sms.phoneTexts) {
+          _restart();
+          WidgetsBinding.instance.addPostFrameCallback((_) => DeskTitleBar.setup.value = true);
+          return LinkRestarting(phone: link.phone!.name);
+        }
+        // The username is how anyone reaches someone here (lib/standalone/welcome.dart).
+        if (Me.instance.username == null) {
+          return _sized(true, StandaloneWelcome(onDone: () => setState(() {})));
+        }
+        // No offer to link a phone after the username:
+        // the username and the recovery words are all a computer of its own asks; a phone is linked from Settings ›
+        // Your phone whenever it is wanted.
+        return _sized(false, const DeskShell(key: ValueKey('alone')), setup: false);
       },
     );
-  }
-
-  Widget _page(PhoneLink link) {
-    final a = link.attempt;
-    // Paired a moment ago: the wizard's last step is the conversations themselves.
-    if (a != null && a.phase == 'done') WidgetsBinding.instance.addPostFrameCallback((_) => link.pairingShown());
-    final linked = link.phone != null && (a == null || a.phase == 'done');
-    if (!Sms.standalone) {
-      if (linked) {
-        // Become the same you as the phone a moment ago, and in no account: signing in offered once.
-        // Keep conversations and their startup actions behind the account
-        // offer until the saved choice has been read.
-        if (Sms.paired && Sms.ownNetwork && !Account.instance.signedIn && _accountOffered != true) {
-          if (_accountOffered == null) return const SizedBox.shrink();
-          final calls = Sms.calls;
-          return _sized(true, Stack(children: [
-            Positioned.fill(
-              child: AccountOffer(
-                phoneUsername: calls is DeskOwnCalls ? calls.phoneAccount?.username : null,
-                onSignIn: () {
-                  _accountPassedBy();
-                  final name = calls is DeskOwnCalls ? calls.phoneAccount?.username ?? '' : '';
-                  push(context, (_) => SignInScreen(username: name));
-                },
-                onSkip: _accountPassedBy,
-              ),
-            ),
-            PositionedDirectional(start: 0, end: 0, top: 0, height: 56, child: const WindowDragArea(child: SizedBox.expand())),
-          ]));
-        }
-        return _sized(false, DeskShell(key: ValueKey(link.phone!.id)), setup: false);
-      }
-      // Unpaired since it opened: the wizard, or the app of its own again.
-      return _sized(false, _wizard(skipLabel: 'Use without a phone', onSkip: _restart));
-    }
-    // Everything of its account deleted (signed out with everything, or removed from another device) on a computer
-    // that can't open itself again (Windows, Linux): only that it is to be opened again, offline.
-    if (Account.instance.ended) return _sized(true, const RestartScreen());
-    // Its phone unpaired since it opened (Settings › Your phone): the app opens again on its own, its conversations
-    // without the texts.
-    if (Sms.phoneTexts && link.phone == null && a == null) {
-      _restart();
-      WidgetsBinding.instance.addPostFrameCallback((_) => DeskTitleBar.setup.value = true);
-      return const LinkRestarting(phone: null);
-    }
-    // Linked from here or from Settings: the app opens again with the phone's texts beside its own.
-    if (linked && !Sms.phoneTexts) {
-      _restart();
-      WidgetsBinding.instance.addPostFrameCallback((_) => DeskTitleBar.setup.value = true);
-      return LinkRestarting(phone: link.phone!.name);
-    }
-    // The username is how anyone reaches someone here (lib/standalone/welcome.dart).
-    if (Me.instance.username == null) {
-      return _sized(true, StandaloneWelcome(onDone: () => setState(() {})));
-    }
-    // No offer to link a phone after the username:
-    // the username and the recovery words are all a computer of its own asks; a phone is linked from Settings ›
-    // Your phone whenever it is wanted.
-    return _sized(false, const DeskShell(key: ValueKey('alone')), setup: false);
   }
 }
 

@@ -31,7 +31,7 @@ import 'package:ghost_messaging/ui/call_pip.dart';
 import 'package:ghost_messaging/ui/circles/blend_ui.dart';
 import 'package:ghost_messaging/ui/common.dart' show Avatar;
 import 'package:ghost_messaging/ui/hangout_screen.dart';
-import 'package:ghost_messaging/ui/motion/motion.dart' show Leaving, Parting;
+import 'package:ghost_messaging/ui/motion/motion.dart' show Leaving;
 import 'package:ghost_messaging/ui/screen_share.dart' show CallPin;
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/space_designs/call_plugins.dart' show CallPlugins;
@@ -1106,80 +1106,6 @@ void main() {
       await _press(tester, FloatWords.leave);
       expect(Voice.instance.session, isNull);
       expect(_tile, findsNothing);
-    });
-
-    testWidgets('closed, it goes into the button that brings it back, and comes out of it again', (tester) async {
-      final h = await SpaceHarness.load(tester);
-      _call(film);
-      Widget page({bool bar = true}) => Stack(children: [
-        CallFloatLayer(onOpen: () {}),
-        if (bar) Align(alignment: Alignment.topLeft, child: SizedBox(width: 300, child: CallBanner(onOpen: () {}))),
-      ]);
-      await pumpScreen(tester, h.sheet, page(), AppState(), size: SpaceHarness.computer);
-      final home = tester.getRect(_tile);
-      final going = find.descendant(of: find.byType(Parting), matching: find.byType(CustomPaint));
-      Rect at() {
-        late Rect found;
-        expect(going, paints..something((method, args) {
-          if (method != #drawImageRect) return false;
-          found = args[2] as Rect;
-          return true;
-        }));
-        return found;
-      }
-
-      Future<void> on(int ms) async {
-        for (var i = 0; i < ms ~/ 16; i++) {
-          await tester.pump(const Duration(milliseconds: 16));
-        }
-      }
-
-      CallFloat.instance.close();
-      await tester.pump();
-      await tester.pump();
-      expect(_tile, findsNothing);
-      expect(at().center.dx, closeTo(home.center.dx, 4));
-      await on(180);
-      final button = tester.getRect(find.byKey(const ValueKey('call-banner-pop-out')));
-      expect(at().width, inExclusiveRange(button.width, home.width));
-      expect(at().center.dx, inExclusiveRange(button.center.dx, home.center.dx));
-      // Something round it built again on the way: it goes on from where it is.
-      final under = at();
-      tester.element(find.byType(Parting)).markNeedsBuild();
-      await tester.pump();
-      expect(at(), under);
-      await on(500);
-      expect(find.byType(Parting), findsNothing);
-
-      // Out of the button it went into.
-      await tester.tap(find.byKey(const ValueKey('call-banner-pop-out')));
-      await tester.pump();
-      expect(tester.getRect(_tile).center.dx, closeTo(button.center.dx, 30));
-      expect(tester.getRect(_tile).width, lessThan(home.width / 2));
-      // Closed again and brought back at once: only the picture itself is there.
-      await _settle(tester);
-      CallFloat.instance.close();
-      await tester.pump();
-      expect(find.byType(Parting), findsOneWidget);
-      CallFloat.instance.reopen();
-      await tester.pump();
-      expect(find.byType(Parting), findsNothing);
-      expect(_tile, findsOneWidget);
-      await _settle(tester);
-
-      // Its call left, with no bar to go into: it goes down where it stood.
-      await pumpScreen(tester, h.sheet, page(bar: false), AppState(), size: SpaceHarness.computer);
-      await _settle(tester);
-      final stood = tester.getRect(_tile);
-      unawaited(Voice.instance.leave());
-      await tester.pump();
-      await tester.pump();
-      await on(64);
-      expect(at().center, offsetMoreOrLessEquals(stood.center, epsilon: 1));
-      expect(at().width, lessThan(stood.width));
-      await _settle(tester);
-      expect(find.byType(Parting), findsNothing);
-      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('the bar brings the closed picture back and can end the call', (tester) async {

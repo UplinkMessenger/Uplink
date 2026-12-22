@@ -110,7 +110,7 @@ import 'voice/space_history.dart';
 import 'stardust/stardust_v2.dart';
 import 'stardust/pay_to_dm.dart';
 import 'vpn/vpn.dart' show Vpn;
-import 'ui/motion/motion.dart' show ThemeWash, Through;
+import 'ui/motion/motion.dart' show ThemeWash;
 
 /// What goes wrong on the screens' side goes in the app's own log (Settings › Developer): what it was and where,
 /// never what a message said.
@@ -751,12 +751,6 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final page = _page(context);
-    // Out of the world the account was made in, into the app.
-    return Through(outside: page is StandaloneWelcome, child: page);
-  }
-
-  Widget _page(BuildContext context) {
     if (_isDefault == null) return ColoredBox(color: context.tokens.color('glacier-bg'));
     // Part way through setting up RCS from Settings (lib/ui/rcs_setup.dart `rcs_setup`): Google Messages was made the
     // default, so Uplink can't send texts until it is beside it, and the same steps carry on here. Back passes texts by

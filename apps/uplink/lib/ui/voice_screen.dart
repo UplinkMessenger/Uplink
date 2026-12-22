@@ -1455,7 +1455,7 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
                   ),
                 ),
                 // The picture closed for this call: brought back over the app from here (GMFB-64).
-                if (CallFloat.instance.canPopOut) Leaving(id: Places.popOut, child: IconTap(key: const ValueKey('call-banner-pop-out'), icon: LucideMore.pictureInPicture, label: FloatWords.popOut, size: 18, box: 34, onPressed: CallFloat.instance.reopen)),
+                if (CallFloat.instance.canPopOut) IconTap(key: const ValueKey('call-banner-pop-out'), icon: LucideMore.pictureInPicture, label: FloatWords.popOut, size: 18, box: 34, onPressed: CallFloat.instance.reopen),
                 deviceMenu(context, 'audioinput', IconTap(key: const ValueKey('call-island-mute'), icon: s.muted ? LucideMore.micOff : Lucide.mic, label: s.muted ? 'Unmute' : 'Mute', size: 18, box: 34, color: s.muted ? red : null, onPressed: () => s.locked ? sayMicLocked(context, s) : s.setMuted(!s.muted))),
                 SizedBox(width: t.space(1)),
                 GlacierPressable(
@@ -1515,7 +1515,7 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
                       SizedBox(width: t.space(2)),
                       // The picture closed for this call: brought back over the app from here (GMFB-64).
                       if (CallFloat.instance.canPopOut) ...[
-                        Leaving(id: Places.popOut, child: IconTap(key: const ValueKey('call-banner-pop-out'), icon: LucideMore.pictureInPicture, label: FloatWords.popOut, size: 18, onPressed: CallFloat.instance.reopen)),
+                        IconTap(key: const ValueKey('call-banner-pop-out'), icon: LucideMore.pictureInPicture, label: FloatWords.popOut, size: 18, onPressed: CallFloat.instance.reopen),
                         SizedBox(width: t.space(1)),
                       ],
                       deviceMenu(context, 'audioinput', IconTap(icon: s.muted ? LucideMore.micOff : Lucide.mic, label: s.muted ? 'Unmute' : 'Mute', size: 18, color: s.muted ? red : null, onPressed: () => s.locked ? sayMicLocked(context, s) : s.setMuted(!s.muted))),

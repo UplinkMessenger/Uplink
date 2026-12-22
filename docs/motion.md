@@ -39,19 +39,18 @@ There is one hover, and everything that can be pressed has it: a quiet ground in
 
 ## The moments people wait for
 
-A few things are done rarely and matter when they are: calling someone, making an account, sending money, joining a circle, buying something. These may be bolder than the rest of the app, in one way only: **the thing itself is carried**, across pages if need be, from where it was to where it now lives. No confetti, no flash, no cheering.
+A few things are done rarely and matter when they are: calling someone, sending money, joining a circle, buying something. These may be bolder than the rest of the app, in one way only: **the thing itself is carried**, across pages if need be, from where it was to where it now lives. No confetti, no flash, no cheering.
 
 | Moment | What is seen |
 | --- | --- |
 | Calling a friend | Their face leaves the chat's header, or the card that rang, and is the middle of the call. Rings go out from it for as long as it rings. When they answer, the face goes to their seat. |
-| A video call left for another page | Its picture shrinks into the small one that floats, and grows back out of it. Closed, the small one goes into the button that brings it back. |
+| A video call left for another page | Its picture shrinks into the small one that floats, and grows back out of it. |
 | Into a space's call, and out of any | It opens in a ring out of Join and closes into the button that ended it, which is the last of it to go. |
-| An account made | A ring opens in the welcome world, and the app is inside it. |
 | Stardust, coins and tips | A coin leaves Send, goes over the chat and lands in the card that says so. Light runs on that card's edge until the payment has settled, and then closes. |
 | A circle joined or made | It goes from its invite to its place on the rail, and its spaces come up after it. |
 | Something bought or raised a level | Stardust goes out of the balance and into the piece, which lights up. |
 
-- **Three may last longer than 600 ms**: the way into the app (1000 ms, once for each account), something sent over (1150 ms), and what comes up behind a circle that has just been joined (about 1100 ms). Nothing waits for them. The page underneath is ready and can be pressed from the first frame.
+- **Two may last longer than 600 ms**: something sent over (1150 ms), and what comes up behind a circle that has just been joined (about 1100 ms). Nothing waits for them. The page underneath is ready and can be pressed from the first frame.
 - **It says what is true.** Something sets out when it was sent and not before. Its card is only closed once the payment is. Where the card it was to land in is not on the screen, what was sent fades on its way and does not land on nothing.
 - **Each has a place at both ends.** Where one of the ends is not on the page there is no flight: the thing is simply there, or comes up where it stands.
 - **It is rare or it is not here.** A thing done twenty times a day gets one of the five verbs in its usual size.
@@ -82,11 +81,9 @@ They are in `apps/uplink/lib/ui/motion/`, beside the control effects in `lib/ui/
 | `Leaving`, `CarriedIn` | One thing carried from the page it was on to its place on the next. Put `Leaving` round it where it is, `CarriedIn` round it where it goes, and give both the same id from `Places`. |
 | `Rises` | The parts of a page that come up after what leads. With `after`, only where that has just arrived. |
 | `Door` | Something gone into and out of in the same place on the screen, such as a call. It opens out of one place and closes into another. |
-| `Parting` | Something put away that can be had back, on its way into the button that does it. |
-| `Through` | The way out of the welcome world into the app. Used once, at the top. |
 | `sendOver`, `Lands`, `Settled` | Something sent across the page: `sendOver` flies it, `Lands` keeps back what it is to become, and `Settled` is the card it lands in, with light on its edge until it is `done`. |
 | `RingOut` | Rings going out from a face while it rings. It is a loop, so it is for nothing else. |
-| `SteadyClock` | The clock under `Through`, `Door` and `Parting`. It waits for the first frame of what comes next and does not skip ahead after a slow one. |
+| `SteadyClock` | The clock under `Door`. It waits for the first frame of what comes next and does not skip ahead after a slow one. |
 | `ThemeWash` | A change of theme, from where it was pressed. |
 | `Posed` | Anything else that moves, turns, grows or fades. Say how it is held at each moment of a clock; nothing is built or painted on the way. |
 | `Apart`, `ApartPaint` | Something that has to be painted at every frame. It gets a layer of its own while it runs, so its neighbours do not. |

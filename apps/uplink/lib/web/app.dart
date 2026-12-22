@@ -44,7 +44,7 @@ import 'store.dart';
 import '../l10n/words.dart';
 import '../analytics/analytics.dart';
 import '../ui/settings_panes.dart' show appVersion;
-import '../ui/motion/motion.dart' show ThemeWash, Through;
+import '../ui/motion/motion.dart' show ThemeWash;
 
 /// Uplink in a web page (Matt: "the full web client"; docs/OPEN_NETWORK.md, part 6): one more device of an
 /// account, running as a computer with no phone linked does ([Sms.standalone], lib/standalone), on the same calls
@@ -402,9 +402,9 @@ class _WebHomeState extends State<WebHome> {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge([Me.instance, Account.instance]),
         builder: (context, _) {
-          // The username is how anyone reaches someone here. Once there is one, out of that world into the app.
-          final outside = Me.instance.username == null;
-          return Through(outside: outside, child: outside ? StandaloneWelcome(onDone: () => setState(() {})) : const AppShell(key: ValueKey('browser')));
+          // The username is how anyone reaches someone here.
+          if (Me.instance.username == null) return StandaloneWelcome(onDone: () => setState(() {}));
+          return const AppShell(key: ValueKey('browser'));
         },
       );
 }

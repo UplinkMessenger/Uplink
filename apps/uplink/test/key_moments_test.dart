@@ -26,8 +26,8 @@ Widget _left(Rect at, {Object id = 'maya'}) => Stack(children: [
   Positioned.fromRect(rect: at, child: Leaving(id: id, child: const ColoredBox(key: _face, color: _black))),
 ]);
 
-Widget _middle({Object id = 'maya', Rect? Function()? orElse}) => Center(
-  child: SizedBox.square(dimension: 100, child: CarriedIn(id: id, orElse: orElse, child: const ColoredBox(key: _face, color: _black))),
+Widget _middle({Object id = 'maya'}) => Center(
+  child: SizedBox.square(dimension: 100, child: CarriedIn(id: id, child: const ColoredBox(key: _face, color: _black))),
 );
 
 void main() {
@@ -73,10 +73,7 @@ void main() {
       expect(Places.take('zoe'), isNull);
     });
 
-    testWidgets('from nowhere it is told to come from somewhere, or is simply there', (tester) async {
-      await tester.pumpWidget(_page(_middle(id: 'new', orElse: () => small)));
-      expect(tester.getRect(find.byKey(_face)).center.dx, closeTo(small.center.dx, .5));
-      await tester.pumpWidget(_page(const SizedBox()));
+    testWidgets('from nowhere it is simply there', (tester) async {
       await tester.pumpWidget(_page(_middle(id: 'new')));
       expect(tester.getRect(find.byKey(_face)), home);
       expect(tester.hasRunningAnimations, isFalse);
@@ -226,55 +223,6 @@ void main() {
       expect(find.descendant(of: find.byType(RingCard), matching: find.byType(Leaving)), findsNothing);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 6));
-    });
-  });
-
-  group('out of the world the account is made in', () {
-    const world = Color(0xFF102040), app = Color(0xFFE0E0E0);
-    Widget page(bool outside, {bool still = false}) => _page(
-      RepaintBoundary(child: Through(outside: outside, child: SizedBox.expand(key: ValueKey(outside), child: ColoredBox(key: outside ? null : _face, color: outside ? world : app)))),
-      still: still,
-    );
-    final through = find.byType(Through);
-
-    testWidgets('a ring opens in it with the app inside, which comes up to its size', (tester) async {
-      await tester.pumpWidget(page(true));
-      expect(tester.hasRunningAnimations, isFalse);
-      await tester.pumpWidget(page(false));
-      expect(tester.getRect(find.byKey(_face)).width, moreOrLessEquals(800 * .9), reason: 'a little further off');
-      // Drawing the app the first time took a second and a half: none of it is missed.
-      await tester.pump(const Duration(milliseconds: 1500));
-      await tester.pump(const Duration(milliseconds: 1500));
-      expect(through, paints..clipPath()..drawImageRect()..circle()..circle()..circle());
-      expect(tester.getRect(find.byKey(_face)).width, lessThan(740));
-      for (var i = 0; i < 20; i++) {
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      final under = tester.getRect(find.byKey(_face)).width;
-      expect(under, inExclusiveRange(740, 800));
-      // Something under it is drawn again on the way: it goes on.
-      await tester.pumpWidget(page(false));
-      expect(tester.getRect(find.byKey(_face)).width, greaterThanOrEqualTo(under));
-      for (var i = 0; i < 60; i++) {
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      expect(tester.getRect(find.byKey(_face)), Offset.zero & const Size(800, 600));
-      expect(through, isNot(paints..circle()));
-      expect(tester.hasRunningAnimations, isFalse);
-    });
-
-    testWidgets('gone on its way, or where nothing may move, or going the other way, it leaves nothing behind', (tester) async {
-      await tester.pumpWidget(page(true));
-      await tester.pumpWidget(page(false));
-      await tester.pumpWidget(const SizedBox());
-      expect(tester.hasRunningAnimations, isFalse);
-      await tester.pumpWidget(page(true, still: true));
-      await tester.pumpWidget(page(false, still: true));
-      expect(tester.getRect(find.byKey(_face)), Offset.zero & const Size(800, 600));
-      // Signed out: the world is simply there again.
-      await tester.pumpWidget(page(true));
-      expect(tester.hasRunningAnimations, isFalse);
-      expect(through, isNot(paints..circle()));
     });
   });
 

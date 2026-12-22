@@ -34,8 +34,8 @@ abstract final class Places {
   static Object invite(String seed) => (invite: seed);
   static Object circle(String seed) => (circle: seed);
 
-  /// What a call is come into with, on the page of who is in it; what it is left with; and what brings its picture back.
-  static const join = 'join', leave = 'leave', popOut = 'popOut';
+  /// What a call is come into with, on the page of who is in it; and what it is left with.
+  static const join = 'join', leave = 'leave';
 
   /// What is on its way to a place ([sendOver]), and when each last set out for one: the frame's own time.
   static final coming = ValueNotifier<Set<Object>>(const {});
@@ -134,15 +134,14 @@ class _RenderLeaving extends RenderProxyBox {
 
 /// **Travel**, from page to page: one thing carried from the page it was on to its place on the page that opens: a
 /// friend's face out of their chat into the call, a call into its small picture. It opens to its size as one finished
-/// picture and goes along a slight bend, across first and then up or down. Where nothing was left under its [id],
-/// [orElse] says where from; else it is simply there, or, where [arrives], comes up in its place.
+/// picture and goes along a slight bend, across first and then up or down. Where nothing was left under its [id]
+/// it is simply there, or, where [arrives], comes up in its place.
 class CarriedIn extends StatefulWidget {
-  const CarriedIn({super.key, required this.id, required this.child, this.ms = 520, this.orElse, this.arrives = false});
+  const CarriedIn({super.key, required this.id, required this.child, this.ms = 520, this.arrives = false});
   final Object id;
   final bool arrives;
   final Widget child;
   final int ms;
-  final Rect? Function()? orElse;
 
   @override
   State<CarriedIn> createState() => _CarriedInState();
@@ -159,7 +158,7 @@ class _CarriedInState extends State<CarriedIn> with SingleTickerProviderStateMix
     final time = Pace.time(context, widget.ms);
     if (_asked) return;
     _asked = true;
-    _from = Places.take(widget.id) ?? widget.orElse?.call();
+    _from = Places.take(widget.id);
     if (_from == null && !widget.arrives || time == Duration.zero) return;
     _clock = AnimationController(vsync: this, duration: time)..forward();
   }
