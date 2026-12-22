@@ -1274,16 +1274,45 @@ void main() {
         expect(keys.looked, many.length);
       });
 
+      test('what a device did not say itself takes the place of nothing that waits, however much of it there is', () async {
+        final room = hers.roomOf(c)!;
+        final own = await inboxOfSams('9' * 32), name = '${sam.id}:${own['d']}', first = '${sam.id}:${his.keys!.device}';
+        say(own);
+        await _until(() => room.unchecked.containsKey(name) && room.unchecked.containsKey(first));
+        Future<void> madeUp([String? device]) async {
+          final said = await inboxOfSams(device);
+          say({...said, 'sig': bent(said['sig'])});
+        }
+
+        await madeUp('9' * 32);
+        await madeUp(his.keys!.device);
+        await _settle();
+        expect(sams(room.unchecked), unorderedEquals([first, name]));
+        expect(room.inboxes, isEmpty, reason: 'and nothing of his is checked for it');
+        for (var i = 0; i <= CircleRoom.mostInboxes; i++) {
+          await madeUp();
+        }
+        await _settle();
+        expect(sams(room.unchecked).length, lessThanOrEqualTo(CircleRoom.mostInboxes));
+        expect(await mine.grantAdmin(mine.bySeed(c.seed)!, maya.id), isTrue);
+        await _until(() => admin() && room.unchecked.isEmpty);
+        expect(sams(room.inboxes), unorderedEquals([first, name]));
+        expect(await hers.rotateKey(hers.bySeed(c.seed)!), isTrue);
+        await _until(() => boxed().length >= 2);
+        await _settle();
+        expect(boxed(), {first: true, name: true});
+      });
+
       test('a device that says a newer inbox before the last was checked, or while it is, is sealed to by the newer', () async {
         final room = hers.roomOf(c)!;
         final device = '9' * 32, name = '${sam.id}:$device';
         final one = await inboxOfSams(device), two = await inboxOfSams(device), three = await inboxOfSams(device);
         say(one);
         await _until(() => room.unchecked.containsKey(name));
-        final was = room.unchecked[name];
         say(two);
-        await _until(() => !identical(room.unchecked[name], was));
-        expect(room.unchecked.keys.where((n) => n == name), hasLength(1));
+        await _until(() => room.inboxes.containsKey(name));
+        expect(NetCrypto.hex(room.inboxes[name]!.key), two['b'], reason: 'checked now, as it takes the place of one that waits');
+        expect(room.unchecked.containsKey(name), isFalse);
         // One that asks for the key with a newer than it said: that one is checked as it asks, and the older never is.
         final asking = '8' * 32, its = '${sam.id}:$asking';
         final older = await inboxOfSams(asking), newer = await inboxOfSams(asking);
@@ -1307,10 +1336,15 @@ void main() {
         said.forEach(say);
         String named(Map<String, Object?> said) => '${sam.id}:${said['d']}';
         await _until(() => room.unchecked.containsKey(named(said.last)));
-        expect(sams(room.unchecked), [for (final s in said.skip(12 - CircleRoom.mostInboxes)) named(s)]);
+        final newest = [for (final s in said.skip(12 - CircleRoom.mostInboxes)) named(s)];
+        // As they came to be more than are kept, all of his there were till then were checked.
+        for (final held in [room.unchecked, room.inboxes]) {
+          expect(sams(held).length, lessThanOrEqualTo(CircleRoom.mostInboxes));
+        }
+        expect([...sams(room.inboxes), ...sams(room.unchecked)], containsAllInOrder(newest));
         expect(await mine.grantAdmin(mine.bySeed(c.seed)!, maya.id), isTrue);
         await _until(() => admin() && room.unchecked.isEmpty);
-        expect(sams(room.inboxes), [for (final s in said.skip(12 - CircleRoom.mostInboxes)) named(s)]);
+        expect(sams(room.inboxes), newest);
       });
     });
 

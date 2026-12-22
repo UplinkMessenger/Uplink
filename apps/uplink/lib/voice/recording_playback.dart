@@ -189,7 +189,8 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
         // Closed, and opened again since: the rest is for that one to decode.
         if (_disposed && _openings[recording.id] != this) break;
         final voice = '${dir.path}/${keys[i]}', f = File('$voice.wav');
-        await runAside(() => _tidy(voice, made));
+        // Opened before, or begun: what is there of it is looked at first.
+        if (_endings.any((e) => File('$voice$e').existsSync())) await runAside(() => _tidy(voice, made));
         making = voice;
         // Its name until it is whole and on the disk, so that one the app's end cut off never stands for the voice.
         final pcm = '$voice.part.wav';
@@ -631,6 +632,9 @@ void _delete(FileSystemEntity left) {
     if (left.existsSync()) left.deleteSync(recursive: true);
   } catch (_) {}
 }
+
+/// How each file ends that a voice has, or had, while it is made and after: all that [_tidy] looks at.
+const _endings = ['.wav', '.pcm', '.raw', '.part.wav', '.part.wav.pcm'];
 
 /// Leaves nothing of the voice kept at [voice] (its path, without an ending) but its WAV, and that only if it can be
 /// used as it is: whole, and no older than the recording, which was [made] then.

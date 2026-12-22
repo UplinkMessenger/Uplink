@@ -1679,8 +1679,9 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
   Future<void> forget() async {
     final store = _store;
     if (store == null) return;
-    // What was heard in the circles a moment ago and isn't written yet never is: it would be back after this.
-    Circles.instance.dropLate();
+    // Who was heard in the circles a moment ago is written first: a phone keeps that past this, and its routes, which run
+    // on until they are stopped, may yet remember the relay's place after it. A list isn't: it would be back after this.
+    Circles.instance.writeLate(lists: false);
     for (final k in ['me_username', 'me_display', 'me_bio', 'kept_key']) {
       store.set(k, '');
     }
