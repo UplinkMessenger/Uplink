@@ -298,6 +298,7 @@ void main() {
 
   group('background1: every relay asked while the relay connection is down', () {
     final circle = Circle(seed: 'c1' * 32, owner: '', manifest: CircleManifest(owner: '', name: 'Book club'));
+    final theirs = CircleRelayRoute(name: 'a' * 32, address: 'ghost-relay://${'a' * 32}?via=${Uri.encodeQueryComponent(Net.defaultHub)}', host: 'ana-id', hostName: 'Ana', direct: 'd' * 64);
 
     testWidgets('ten minutes of it, no circle here having a relay of its own', (tester) async {
       var hidden = false;
@@ -314,8 +315,92 @@ void main() {
         }
         _perf('background1', 'relays asked in ten minutes with the relay connection down, $where', relays.probes.length, 'asks');
         _perf('background1', 'rounds of all twenty relays in those ten minutes, $where', relays.rounds, 'rounds');
+        expect(relays.rounds, 0);
+        // The relay in use alone, at each look and by the pill's own two minutes, and only while the pill can be seen.
+        expect(relays.probes.toSet(), shown && !away ? {officialRelays.first.code} : isEmpty);
+        expect(relays.probes.length, shown && !away ? inInclusiveRange(60, 66) : 0);
+        expect(f.downSince, isNull);
         await tester.pumpWidget(const SizedBox());
       }
+    });
+
+    test('where every relay is shown they are all asked, as ever', () async {
+      var hidden = false;
+      final relays = _Relays(outOfSight: () => hidden);
+      final f = CircleFallback(relays: relays, circles: () => [circle], relaysFor: (_) => const [], hubUrl: () => Net.defaultHub, isOfficial: (_) => true, busy: () => false);
+      void heard() {}
+      // The pill beside the map, the pill's card or the VPN's places.
+      relays.glance.addListener(heard);
+      relays.addListener(heard);
+      expect(relays.showsAll, isTrue);
+      for (var i = 0; i < 6; i++) {
+        await f.look();
+      }
+      expect(relays.rounds, 6);
+      hidden = true;
+      await f.look();
+      expect(relays.rounds, 6, reason: 'nobody sees them');
+      hidden = false;
+      relays.removeListener(heard);
+      expect(relays.showsAll, isFalse);
+      await f.look();
+      expect(relays.rounds, 6, reason: 'the closed pill shows the one in use');
+      relays.glance.removeListener(heard);
+      relays.dispose();
+    });
+
+    test('the relay in use asked alone: only while something in sight shows it, and once at a time', () async {
+      var hidden = false;
+      final relays = _Relays(outOfSight: () => hidden);
+      relays.askInUse();
+      expect(relays.probes, isEmpty, reason: 'nothing shows it');
+      void heard() {}
+      relays.glance.addListener(heard);
+      await pumpEventQueue();
+      expect(relays.probes, [officialRelays.first.code], reason: 'asked as something begins to show it');
+      relays.askInUse();
+      relays.askInUse();
+      expect(relays.probes, hasLength(2), reason: 'the second is the one under way');
+      await pumpEventQueue();
+      hidden = true;
+      relays.askInUse();
+      hidden = false;
+      relays.current = null;
+      relays.askInUse();
+      expect(relays.probes, hasLength(2), reason: 'out of sight, or none of Uplink\'s in use: nobody, and never all of them');
+      relays.glance.removeListener(heard);
+      relays.dispose();
+    });
+
+    test('a relay given to a circle while Uplink\'s are down already: moved to once they have all been asked for 30 s', () async {
+      var clock = DateTime(2026, 12, 21, 12), here = Net.defaultHub, rounds = 0;
+      var given = const <CircleRelayRoute>[];
+      final f = CircleFallback(
+        relays: _Down(() {}, () => rounds++)..current = () => officialRelays.first,
+        circles: () => [circle],
+        relaysFor: (_) => given,
+        answers: (_) async => true,
+        hubUrl: () => here,
+        isOfficial: (u) => u == Net.defaultHub,
+        busy: () => false,
+        now: () => clock,
+        me: () => 'me',
+        move: (url, {via}) async => here = url,
+      )..confirm = (_) async => true;
+      Future<List<int>> looks(int times) async {
+        final moved = <int>[];
+        for (var i = 0; i < times; i++) {
+          if (await f.look() != null) moved.add(i);
+          clock = clock.add(const Duration(seconds: 10));
+        }
+        return moved;
+      }
+
+      expect(await looks(12), isEmpty);
+      expect((rounds, f.downSince), (0, null));
+      given = [theirs];
+      expect(await looks(6), [3]);
+      expect(rounds, 6, reason: 'on the circle\'s relay they go on being asked, to come back');
     });
 
     test('where a circle has a relay of its own, asked and moved to as ever', () async {
@@ -323,11 +408,10 @@ void main() {
       var asks = 0, rounds = 0;
       // None of Uplink's answers.
       final relays = _Down(() => asks++, () => rounds++)..current = () => officialRelays.first;
-      final theirs = 'ghost-relay://${'a' * 32}?via=${Uri.encodeQueryComponent(Net.defaultHub)}';
       final f = CircleFallback(
         relays: relays,
         circles: () => [circle],
-        relaysFor: (_) => [CircleRelayRoute(name: 'a' * 32, address: theirs, host: 'ana-id', hostName: 'Ana', direct: 'd' * 64)],
+        relaysFor: (_) => [theirs],
         answers: (_) async => true,
         hubUrl: () => here,
         isOfficial: (u) => u == Net.defaultHub,

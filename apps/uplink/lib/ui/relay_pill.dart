@@ -193,7 +193,7 @@ class _RelayPillState extends State<RelayPill> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ListenableBuilder(
-      listenable: Listenable.merge([_relays, _added, _net, _fallback, _tunnel]),
+      listenable: Listenable.merge([_relays.glance, _added, _net, _fallback, _tunnel]),
       builder: (context, _) {
         final hub = _net.hubUrl;
         // The shield: checked while this device's address is hidden (masked, or through Tor or another relay that has
