@@ -165,8 +165,13 @@ class Voice extends ChangeNotifier {
       if (held != null) unawaited(held.setReadOnly(Circles.instance.readOnlyRoomFor(c)));
     }
     // The spaces are all joined now, or there are none: what was read ahead for it is let go (AppHangoutStore.readAhead).
+    // Where the relay isn't there yet, once it is ([_listenAll]).
+    _circledSaid = true;
     if (_route != null || channels.isEmpty) SpaceHistory.instance.dropAhead();
   }
+
+  /// Whether the circles have said their spaces since the app started ([setCircled]).
+  bool _circledSaid = false;
 
   /// What this device's spaces stand on, once the relay is connected: the circles' rooms go through it too.
   VoiceRoute? get route => _route;
@@ -774,6 +779,9 @@ class Voice extends ChangeNotifier {
       }
       unawaited(hold(c).catchError((_) => null));
     }
+    // All are joined. The circles' are among them where they were said before the relay was there: a computer that took
+    // on its phone's identity starts its circles beside its routes (lib/desktop/main.dart).
+    if (_circledSaid) SpaceHistory.instance.dropAhead();
   }
 
   /// The newest message in [c]'s chat this device has; null where none (or a group's channel, whose chat is its texts).
