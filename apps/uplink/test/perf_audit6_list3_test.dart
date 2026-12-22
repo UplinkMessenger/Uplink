@@ -1206,6 +1206,7 @@ void main() {
       _perf('list35', 'messages put together again for a message on a network not linked', third.copies, 'messages');
       _perf('list35', 'walks of every linked person to draw the open chat for that one', third.walks, 'walks');
       _perf('list35', 'widgets built in the open chat for that one', third.widgets, 'widgets');
+      expect([for (final c in [other, third]) ...[c.copies, c.walks]], everyElement(0), reason: 'nothing of these two chats changed');
       expect(tester.takeException(), isNull);
       await _shut(tester);
     });
