@@ -723,6 +723,16 @@ void main() {
       });
     }
 
+    test('a row whose picture is still to be asked for is not the same as before, however alike', () {
+      final waits = message({'media': [const InboxMedia(kind: 'video', fileId: 1, thumbId: 3)]}), alike = message({'media': [const InboxMedia(kind: 'video', fileId: 1, thumbId: 3)]});
+      expect(sameInboxMessage(waits, alike), isTrue);
+      expect(InboxSaid(waits) == InboxSaid(alike), isFalse, reason: 'drawn again, it asks for the picture');
+      expect(InboxSaid(waits), InboxSaid(waits));
+      final had = message(), again = message();
+      expect(InboxSaid(had), InboxSaid(again));
+      expect(InboxSaid(had).hashCode, InboxSaid(again).hashCode);
+    });
+
     test('the same things in another order, and one more of them', () {
       final party = reaction({'emoji': '🎉'});
       expect(sameInboxMessage(message({'reactions': [reaction(), party]}), message({'reactions': [reaction(), party]})), isTrue);

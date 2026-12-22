@@ -1285,9 +1285,10 @@ void main() {
       final sheet = await loadSheet(tester), app = AppState()..setMotion('off');
       late StateSetter paint;
       var ink = const Color(0xFF3355AA);
+      var size = 22.0;
       await pumpScreen(tester, sheet, StatefulBuilder(builder: (context, again) {
         paint = again;
-        return Row(children: [RepaintBoundary(key: const ValueKey('shot'), child: TypingQuill(color: ink)), const GhostSpinner(), sparks]);
+        return Row(children: [RepaintBoundary(key: const ValueKey('shot'), child: TypingQuill(color: ink)), GhostSpinner(size: size), sparks]);
       }), app);
       expect(tester.binding.transientCallbackCount, 0);
       expect(tester.binding.hasScheduledFrame, isFalse);
@@ -1304,6 +1305,10 @@ void main() {
       await tester.pump();
       expect(quill().color, ink);
       expect(listEquals(await shot(), blue), isFalse);
+      paint(() => size = 30);
+      await tester.pump();
+      expect(tester.getSize(find.byType(GhostSpinner)), const Size.square(30));
+      expect(tester.binding.hasScheduledFrame, isFalse);
     });
   });
 
