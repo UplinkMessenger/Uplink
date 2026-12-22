@@ -216,12 +216,15 @@ class ReactionPickRow extends MessageReactions {
 /// this person's is put on or taken off ([onToggle]). How a circle's channel shows them, as Discord and Slack do; back
 /// from stickers outside a conversation with one person, a little roomier, with larger emoji.
 class ReactionChips extends StatelessWidget {
-  const ReactionChips({super.key, required this.kinds, required this.onToggle, this.onAdd, this.who = const {}, this.loadWho = const {}});
+  const ReactionChips({super.key, required this.kinds, required this.onToggle, this.onAdd, this.who = const {}, this.whoOf, this.loadWho = const {}});
   final List<({String emoji, int count, bool mine})> kinds;
   final ValueChanged<String>? onToggle;
 
   /// Who gave each emoji, by name: a pill rested on shows its own ([ReactionWhoHover]).
   final Map<String, List<String>> who;
+
+  /// The same, asked of an emoji as its popover opens, where the names take finding.
+  final List<String> Function(String emoji)? whoOf;
   final ReactionLoaders loadWho;
 
   /// The pill with a plus at the end, for another emoji; none where null.
@@ -255,6 +258,7 @@ class ReactionChips extends StatelessWidget {
         for (final k in kinds)
           ReactionWhoHover(
             key: ValueKey(k.emoji),
+            whoOf: whoOf,
             loadWho: loadWho,
             who: [(emoji: k.emoji, names: who[k.emoji] ?? const <String>[])],
             child: MotionCue(
@@ -296,9 +300,12 @@ class ReactionChips extends StatelessWidget {
 /// "You" among them where it's yours. Gone as the pointer leaves. A pointer's alone: a touch presses the reaction as
 /// before. Nothing where no names are known.
 class ReactionWhoHover extends StatefulWidget {
-  const ReactionWhoHover({super.key, required this.who, required this.child, this.loadWho = const {}});
+  const ReactionWhoHover({super.key, required this.who, required this.child, this.whoOf, this.loadWho = const {}});
   final ReactionLoaders loadWho;
   final List<({String emoji, List<String> names})> who;
+
+  /// Who gave an emoji in [who], asked each time the popover is drawn, in place of the names there.
+  final List<String> Function(String emoji)? whoOf;
   final Widget child;
 
   /// How long the pointer rests before it opens.
@@ -317,7 +324,7 @@ class _ReactionWhoHoverState extends State<ReactionWhoHover> {
   Timer? _timer;
 
   final _loaded = <String, List<String>>{};
-  bool get _known => widget.who.any((w) => w.names.isNotEmpty || widget.loadWho.containsKey(w.emoji));
+  bool get _known => widget.whoOf != null || widget.who.any((w) => w.names.isNotEmpty || widget.loadWho.containsKey(w.emoji));
 
   void _enter(PointerEnterEvent _) {
     _timer?.cancel();
@@ -330,7 +337,7 @@ class _ReactionWhoHoverState extends State<ReactionWhoHover> {
           if (!mounted || hover != _timer) return;
           _loaded[w.emoji] = names;
         }
-        if ((_loaded[w.emoji] ?? w.names).isNotEmpty) {
+        if (widget.whoOf != null || (_loaded[w.emoji] ?? w.names).isNotEmpty) {
           if (_portal.isShowing) {
             setState(() {});
           } else {
@@ -376,7 +383,7 @@ class _ReactionWhoHoverState extends State<ReactionWhoHover> {
                 child: _WhoCard(
                   who: [
                     for (final w in widget.who)
-                      if ((_loaded[w.emoji] ?? w.names).isNotEmpty) (emoji: w.emoji, names: _loaded[w.emoji] ?? w.names),
+                      if (widget.whoOf?.call(w.emoji) ?? _loaded[w.emoji] ?? w.names case final names when names.isNotEmpty) (emoji: w.emoji, names: names),
                   ],
                 ),
               ),

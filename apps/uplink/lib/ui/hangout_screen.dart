@@ -2198,15 +2198,16 @@ extension on _Message {
       );
   }
 
-  /// Who gave each of [reacted], by name, "You" first where it's yours: for the popover a reaction rested on opens.
-  Map<String, List<String>> _whoReacted(List<ReactionTally> reacted) => {
-        for (final r in reacted)
-          r.emoji: [
+  /// Who gave [emoji], by name, "You" first where it's yours: for the popover the reaction rested on opens, asked as it
+  /// does. A name may be looked for through every message held ([_nameOf]).
+  List<String> _whoReacted(String emoji) => [
+        for (final r in room.reactionsOn(message))
+          if (r.emoji == emoji) ...[
             if (r.mine) 'You',
             for (final id in r.who)
               if (id != room.me && !HangoutRoom.samePerson(id, room.me)) _nameOf(room, id),
           ],
-      };
+      ];
 
   Widget _flat(BuildContext context, ShownView? shown, VoidCallback menu, List<ReactionTally> reacted, ValueChanged<String> react) {
     final t = context.tokens;
@@ -2252,7 +2253,7 @@ extension on _Message {
       onPersonMenu: agent != null || onPerson == null || _assistant || room.channel.circle == null ? null : () => _personMenu(context),
       reactions: [for (final r in reacted) (emoji: r.emoji, count: r.count, mine: r.mine)],
       reactionsKey: ValueKey('reactions-${m.id}'),
-      reactionWho: _whoReacted(reacted),
+      reactionWhoOf: _whoReacted,
       onReact: room.mayReact ? react : null,
       onAddReaction: room.mayReact ? menu : null,
       body: (context, maxWidth) {

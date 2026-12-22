@@ -51,6 +51,7 @@ class FlatLine extends StatelessWidget {
     this.reactions = const [],
     this.reactionsKey,
     this.reactionWho = const {},
+    this.reactionWhoOf,
     this.loadReactionWho = const {},
     this.onReact,
     this.onAddReaction,
@@ -108,8 +109,9 @@ class FlatLine extends StatelessWidget {
   final List<({String emoji, int count, bool mine})> reactions;
   final Key? reactionsKey;
 
-  /// Who gave each emoji, by name, shown as a pill is rested on.
+  /// Who gave each emoji, by name, shown as a pill is rested on; [reactionWhoOf] is asked only then.
   final Map<String, List<String>> reactionWho;
+  final List<String> Function(String emoji)? reactionWhoOf;
   final ReactionLoaders loadReactionWho;
   final ValueChanged<String>? onReact;
   final VoidCallback? onAddReaction;
@@ -214,6 +216,7 @@ class FlatLine extends StatelessWidget {
                             onToggle: onReact ?? (onMenu == null ? null : (_) => onMenu!()),
                             onAdd: onAddReaction,
                             who: reactionWho,
+                            whoOf: reactionWhoOf,
                             loadWho: loadReactionWho,
                           ),
                         ]),
