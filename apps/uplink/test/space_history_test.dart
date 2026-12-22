@@ -15,6 +15,7 @@ import 'package:ghost_messaging/voice/channels.dart' show AppHangoutStore;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/message_card.dart';
 import 'package:ghost_messaging/voice/space_history.dart';
+import 'package:ghost_messaging/voice/space_seals.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/open_space_fakes.dart';
@@ -625,7 +626,111 @@ void main() {
         expect(utf8.decode(disk.files[file().path]!), json(more));
       }, disk);
     });
+
+    group('one taken back is not in the space again', () {
+      late FakeHub hub;
+      late NetKeys mine, hers;
+      late VoiceChannel channel;
+      late AppState app;
+      late FakeRoute ann;
+      late String there;
+      late int now;
+
+      setUp(() async {
+        SpaceSeals.checker = (jobs) async => List.filled(jobs.length, true);
+        hub = FakeHub();
+        mine = NetKeys.generate();
+        hers = NetKeys.generate();
+        channel = VoiceChannel(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), name: 'general', kind: SpaceKind.text, owner: NetCrypto.hex(NetKeys.generate().public));
+        there = channel.chatRoom;
+        now = DateTime.now().millisecondsSinceEpoch;
+        app = AppState();
+        ann = FakeRoute(hub, hers.id);
+        await ann.join(there, channel.chatToken);
+      });
+      tearDown(() => SpaceSeals.checker = null);
+
+      Future<void> say(Map<String, Object?> what) async {
+        ann.send(there, NetCrypto.seal(channel.key, utf8.encode(jsonEncode(what))));
+        for (var i = 0; i < 8; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+      }
+
+      HangoutMessage said(int i) => HangoutMessage(id: '$i' * 16, from: hers.id, name: 'Ann', text: 'words $i.', at: now + i);
+      Map<String, Object?> msg(int i) => {'t': 'msg', ...said(i).toJson()};
+      Map<String, Object?> del(int i) => {'t': 'del', 'id': said(i).id, 'sl': SpaceSeals.pack(hers.public, Uint8List(64))};
+
+      /// The space as the app starts with it, in this build or the one [before], whatever had still to be written gone.
+      Future<HangoutRoom> started({bool before = false}) async {
+        history.dirForTest = dir;
+        final space = HangoutRoom(channel: channel, route: FakeRoute(hub, mine.id), name: 'Matt', signer: KeysSigner(mine), store: before ? _Before(app, file(there)) : AppHangoutStore(app));
+        await space.open();
+        return space;
+      }
+
+      test('stopped once its deletion is kept, and its file not written yet', () async {
+        var space = await started();
+        await say(msg(1));
+        await say(msg(2));
+        await history.checkpoint(there);
+        await say(del(2));
+        expect(rows(space.messages), rows([said(1)]));
+        await space.close();
+
+        space = await started();
+        // The relay hands over again what it kept.
+        await say(msg(2));
+        await say(del(2));
+        expect(rows(space.messages), rows([said(1)]));
+        await history.flush();
+        expect(found(there), rows([said(1)]), reason: 'nor on the disk');
+        await space.close();
+      });
+
+      test('by a build from before, and in the tail since before that', () async {
+        var space = await started();
+        await say(msg(1));
+        await say(msg(2));
+        await history.checkpoint(there);
+        final was = file(there).readAsStringSync();
+        await say(msg(3));
+        await history.flush();
+        expect(tail(there).existsSync(), isTrue);
+        await space.close();
+
+        // Killed, and the build before started: the relay hands it the third again, and Ann takes that back.
+        space = await started(before: true);
+        expect(rows(space.messages), rows([said(1), said(2)]));
+        await say(msg(3));
+        expect(space.messages.length, 3);
+        await say(del(3));
+        await space.close();
+        expect(file(there).readAsStringSync(), was, reason: 'as it was before either, and the tail with it');
+        expect(found(there).length, 3);
+
+        space = await started();
+        expect(rows(space.messages), rows([said(1), said(2)]));
+        await history.flush();
+        expect(found(there), rows([said(1), said(2)]), reason: 'nor on the disk');
+        expect(tail(there).existsSync(), isFalse);
+        await space.close();
+      });
+    });
   });
+}
+
+/// A build from before keeping a space: it reads the file alone, and has all of it written for each change.
+class _Before extends AppHangoutStore {
+  _Before(super.app, this.file);
+  final File file;
+
+  @override
+  List<HangoutMessage> messages(String room) => [for (final j in jsonDecode(file.readAsStringSync()) as List) HangoutMessage.fromJson((j as Map).cast(), j['f'] as String)!];
+
+  @override
+  void keepChanges(String room, List<HangoutMessage> messages, {Iterable<HangoutMessage> changed = const [], Iterable<String> gone = const [], bool now = false}) =>
+      file.writeAsStringSync(jsonEncode([for (final x in messages) x.toStored()]));
 }
 
 /// A disk in memory, as the space history uses one: [told] of every state the files are in, some of a write among them,

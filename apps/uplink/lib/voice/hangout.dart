@@ -2035,6 +2035,14 @@ class HangoutRoom extends ChangeNotifier {
         if (of != null) _gone[t['id'] as String] = of;
       }
     } catch (_) {}
+    // One read back all the same goes again, from the disk too: handed its deletion again, this device has that taken
+    // already ([_tombed]). It was stopped before the file was written without the message, a moment after the deletion
+    // was kept; or with the message in the file's tail, and a build from before, which knows no tail
+    // (lib/voice/space_history_io.dart), was handed both again and left the file as it was before them.
+    final back = _gone.isEmpty ? const <String>{} : {for (final m in messages) if (_gone[m.id] == m.from) m.id};
+    if (back.isEmpty) return;
+    messages = [for (final m in messages) if (!back.contains(m.id)) m];
+    _keepMessages(gone: back, now: true);
   }
 
   /// A deletion of [id] said by [by]: the message taken away where they may, held for it where it hasn't come. One the
