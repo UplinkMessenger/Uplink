@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -10,21 +11,34 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/files/files_model.dart' show SpaceFile;
+import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/kit/semantic_colors.dart';
 import 'package:ghost_messaging/kit/settings_type.dart' show pageText;
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
+import 'package:ghost_messaging/net/crypto.dart' show NetCrypto, NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
+import 'package:ghost_messaging/plugins/live_captions.dart';
+import 'package:ghost_messaging/plugins/record_call.dart';
+import 'package:ghost_messaging/plugins/registry.dart';
+import 'package:ghost_messaging/plugins/watch_together.dart';
 import 'package:ghost_messaging/ui/call_layouts.dart';
+import 'package:ghost_messaging/ui/circles/new_circle.dart' show circleHueInk;
 import 'package:ghost_messaging/ui/hangout_screen.dart';
+import 'package:ghost_messaging/ui/recording_ui.dart' show RecordingStudio;
 import 'package:ghost_messaging/ui/ripple_avatar.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
-import 'package:ghost_messaging/ui/voice_screen.dart' show VoiceScreen;
+import 'package:ghost_messaging/ui/voice_screen.dart' show CallPanel, VoiceScreen;
+import 'package:ghost_messaging/voice/call_wait.dart';
+import 'package:ghost_messaging/voice/captions.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:ghost_messaging/voice/recorder.dart' show CallRecorder;
+import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/rtc.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:ghost_messaging/voice/watch_together.dart';
 import 'package:glacier/glacier.dart';
 
 import 'support/call_crowd.dart';
@@ -609,6 +623,9 @@ void main() {
         }, of: _under(const {'SpaceCallPage', 'HangoutChat'}));
         _perf(id, 'widgets of the call\'s page built again for one message $where', (built['SpaceCallPage'] ?? 0) / said, 'widgets');
         _perf(id, 'times the whole call is read afresh for one message $where', SpaceCall.reads / said, 'reads');
+        // Until 2026-12-21: 626 widgets, and the call read twice, for every one of them.
+        expect(built['SpaceCallPage'] ?? 0, 0, reason: 'words $where are nothing to the call');
+        expect(SpaceCall.reads, 0);
         if (identical(people, w.here)) expect(built['HangoutChat'] ?? 0, greaterThan(0), reason: 'the message itself is drawn, in the chat under the call');
       }
       for (final (what, act) in [
@@ -618,6 +635,7 @@ void main() {
         SpaceCall.reads = 0;
         final built = await _built(() => _said(tester, act), of: _under(const {'SpaceCallPage'}));
         _perf('calls4', 'widgets of the call\'s page built again for $what in the call\'s own space', built['SpaceCallPage'] ?? 0, 'widgets');
+        expect(built['SpaceCallPage'] ?? 0, 0);
       }
       expect(find.textContaining('Another word', findRichText: true), findsWidgets);
       // Someone hangs up, and then this device does: the space is as it was before its call.
@@ -682,6 +700,8 @@ void main() {
       expect(room.messages, hasLength(before + said));
       _perf('calls4', 'widgets of a group call\'s page built again for one message in a space', (built['VoiceScreen'] ?? 0) / said, 'widgets');
       _perf('calls4', 'times a group\'s whole call is read afresh for one message in a space', SpaceCall.reads / said, 'reads');
+      expect(built['VoiceScreen'] ?? 0, 0);
+      expect(SpaceCall.reads, 0);
       expect(tester.takeException(), isNull);
     });
   });
@@ -706,8 +726,315 @@ void main() {
       _perf('calls5', 'widgets of a silent call\'s page built again in ten seconds', built['SpaceCallPage'] ?? 0, 'widgets');
       _perf('lens-timers2', 'frames drawn in ten seconds of a silent call', frames, 'frames');
       _perf('lens-timers2', 'times the whole call is read afresh in ten seconds of a silent call', SpaceCall.reads, 'reads');
+      // Until 2026-12-21 the whole page once a second, for a clock its header no longer had.
+      expect(built['SpaceCallPage'] ?? 0, 0);
+      expect(frames, 0);
+      expect(SpaceCall.reads, 0);
       expect(find.text('12 in voice'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
+
+  // What the page used to catch up with at its next second, or with the next word said anywhere: each shown one frame
+  // after whatever says it, the test's clock standing still.
+  group('calls4 and calls5: the call\'s page still shows', () {
+    /// This device in the call of a space of no circle with the space's owner, Maya, and with Sam, who has muted himself:
+    /// everyone's chat room open and past its first history, and [screen] up, its people in a list.
+    Future<({HangoutRoom owner, HangoutRoom other, HangoutRoom room, VoiceSession session, AppState app})> page(WidgetTester tester, {VoiceChannel? channel, Widget screen = const SpaceCallPage(inline: true), bool micLive = true}) async {
+      ListPhone(const []).install();
+      final hub = _Hub();
+      final keys = [for (var i = 0; i < 3; i++) NetKeys.generate()];
+      final c = channel ?? VoiceChannel.make('Friday hang', owner: NetCrypto.hex(keys[0].public));
+      final app = AppState()..set(CallLayout.pref, CallLayout.list.name);
+      final v = Voice.instance
+        ..testRoute = _Route(hub, keys[2].id)
+        ..testApp = app;
+      HangoutRoom theirs(int i) => HangoutRoom(channel: c, route: _Route(hub, keys[i].id), name: crowdNames[i], signer: KeysSigner(keys[i]), store: MemoryHangoutStore());
+      final owner = theirs(0), other = theirs(1), room = v.hangoutFor(c)!;
+      addTearDown(() async {
+        v
+          ..session = null
+          ..media = null
+          ..viewing = null
+          ..own = [];
+        for (final r in [owner, other]) {
+          await r.close();
+        }
+        await v.release(c);
+        v
+          ..clearHangouts()
+          ..testRoute = null
+          ..testApp = null;
+        await Circles.instance.clear();
+      });
+      await tester.runAsync(() async {
+        // Held as the lists of spaces hold them: a page that goes does not close it.
+        await v.hold(c);
+        for (final r in [owner, other]) {
+          await r.open();
+        }
+        for (var i = 0; i < 200 && [room, owner, other].any((r) => r.receivingHistory); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        }
+      });
+      final session = _joined(c, [owner.me, other.me], micLive: micLive);
+      await pumpScreen(tester, await loadSheet(tester), screen, app, size: const Size(1280, 800), platform: 'desktop');
+      await settle(tester);
+      return (owner: owner, other: other, room: room, session: session, app: app);
+    }
+
+    Future<void> gone(WidgetTester tester) async {
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+
+    Color? inkOf(WidgetTester tester, String name) => tester.widget<Text>(find.text(name).first).style?.color;
+
+    /// What a plugin puts over the call is laid out unseen first, and shown in the frame after (CallBanners).
+    Future<void> over(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump();
+    }
+
+    testWidgets('who is in the call, their mutes and hands, and the name a friend goes by', (tester) async {
+      final c = await page(tester);
+      final v = Voice.instance;
+      expect(find.text('3 in voice'), findsOneWidget);
+      expect(find.text('muted'), findsOneWidget, reason: 'Sam');
+      c.session.members['riley'] = const VoiceMember('riley', name: 'Riley');
+      v.notifyListeners();
+      await tester.pump();
+      expect(find.text('4 in voice'), findsOneWidget);
+      expect(find.text('Riley'), findsOneWidget);
+      c.session.members['riley'] = const VoiceMember('riley', name: 'Riley', muted: true, hand: true);
+      v.notifyListeners();
+      await tester.pump();
+      expect(find.text('✋ Riley'), findsOneWidget);
+      expect(find.text('muted'), findsNWidgets(2));
+      c.session.setMuted(true);
+      await tester.pump();
+      expect(find.text('muted'), findsNWidgets(3), reason: 'this device too, by its own button');
+      c.session.setMuted(false);
+      // Someone who said no name in the call goes by a friend's, which nothing in the call says has changed.
+      c.session.members['riley'] = const VoiceMember('riley');
+      v.notifyListeners();
+      await tester.pump();
+      expect(find.text('Someone'), findsOneWidget);
+      addTearDown(() => Buddies.instance.all = []);
+      Buddies.instance
+        ..all = const [Buddy(username: 'riley', id: 'riley', key: 'k', name: 'Riley Park')]
+        ..notifyListeners();
+      await tester.pump();
+      expect(find.text('Riley Park'), findsOneWidget);
+      c.session.members.remove('riley');
+      v.notifyListeners();
+      await tester.pump();
+      expect(find.text('3 in voice'), findsOneWidget);
+      await gone(tester);
+    });
+
+    testWidgets('a role given, a mute for everyone and a stage, as the space\'s owner has them', (tester) async {
+      final c = await page(tester);
+      final plain = inkOf(tester, 'Sam Ortiz');
+      Future<void> says(Future<bool> Function() what) => _said(tester, () => unawaited(what()));
+      await says(() => c.owner.setRole(c.other.me, Role.moderator));
+      expect(inkOf(tester, 'Sam Ortiz'), isNot(plain));
+      await says(() => c.owner.muteForAll(c.other.me, true));
+      expect(find.text('muted for everyone'), findsOneWidget);
+      await says(() => c.owner.muteForAll(c.other.me, false));
+      expect(find.text('muted for everyone'), findsNothing);
+      await says(() => c.owner.setStage(true));
+      expect(find.byKey(const ValueKey('tg-stage-line')), findsOneWidget);
+      await gone(tester);
+      // The same call as a panel (an open space's, the People page of a group's).
+      await pumpScreen(tester, await loadSheet(tester), CallPanel(session: c.session), c.app, size: const Size(700, 900), platform: 'desktop');
+      expect(find.textContaining('muted for everyone', findRichText: true), findsNothing);
+      await says(() => c.owner.muteForAll(c.other.me, true));
+      expect(find.textContaining('muted for everyone', findRichText: true), findsOneWidget);
+      await gone(tester);
+    });
+
+    testWidgets('that the microphone has had long enough, by its own timer alone', (tester) async {
+      final c = await page(tester, micLive: false);
+      c.session.since = DateTime.now().subtract(const Duration(seconds: 5));
+      Voice.instance.notifyListeners();
+      await tester.pump();
+      expect(find.text('Connecting…'), findsOneWidget);
+      // The test's clock moves timers and not DateTime.now(): the seconds the page waits, as if they had passed for both.
+      c.session.since = DateTime.now().subtract(CallWait.micPatience);
+      await tester.pump(const Duration(milliseconds: 3100));
+      expect(find.text('Connecting…'), findsNothing);
+      expect(find.text('3 in voice'), findsOneWidget);
+      // And that is all: nothing looks again.
+      await settle(tester);
+      SpaceCall.reads = 0;
+      await tester.pump(const Duration(seconds: 9));
+      expect(SpaceCall.reads, 0);
+      await gone(tester);
+    });
+
+    testWidgets('that the microphone is heard, before that', (tester) async {
+      await page(tester, micLive: false);
+      expect(find.text('Connecting…'), findsOneWidget);
+      Voice.instance.media!.micLive.value = true;
+      await tester.pump();
+      expect(find.text('3 in voice'), findsOneWidget);
+      await gone(tester);
+    });
+
+    testWidgets('something watched together, captions and the recording\'s buttons, as each is turned on', (tester) async {
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(const MethodChannel('ghost/captions'), (_) async => null);
+      final c = await page(tester);
+      final registry = PluginRegistry.instance, store = AppStore(c.app), watch = WatchTogether.instance;
+      addTearDown(() => watch.followSession(null));
+      final film = SpaceFile.fromJson({'id': '0123456789abcdef' * 2, 'n': 'Film.mkv', 'z': 1000, 'm': 'video/x-matroska', 'k': base64Encode(List.filled(32, 7)), 'p': base64Encode(List.filled(8, 1))}, by: 'maya')!;
+      const watching = WatchTogetherPlugin(), captions = LiveCaptionsPlugin(), recording = RecordCallPlugin();
+      // One added or taken away: whatever it has for a call is asked for again.
+      SpaceCall.reads = 0;
+      registry.notifyListeners();
+      await tester.pump();
+      expect(SpaceCall.reads, greaterThan(0));
+      registry.setOn(watching, store, true);
+      await tester.pump();
+      watch
+        ..followSession(c.session)
+        ..start(film, c.session.channel);
+      await over(tester);
+      expect(find.byType(WatchingLine), findsOneWidget);
+      expect(find.textContaining('Film.mkv'), findsOneWidget);
+      registry.setOn(watching, store, false);
+      await over(tester);
+      expect(find.byType(WatchingLine), findsNothing);
+      registry.setOn(watching, store, true);
+      await over(tester);
+      expect(find.byType(WatchingLine), findsOneWidget);
+      watch.stop();
+      await over(tester);
+      expect(find.byType(WatchingLine), findsNothing);
+
+      // The captions are laid out unseen until there is a word in them.
+      final panel = find.byType(CaptionsPanel, skipOffstage: false);
+      registry.setOn(captions, store, true);
+      CallCaptions.instance.follow();
+      await over(tester);
+      expect(panel, findsNothing);
+      // Said by the call itself, so the captions are not among what the page goes by: they say every word.
+      CallCaptions.instance.setOn(true);
+      await over(tester);
+      expect(panel, findsOneWidget);
+      SpaceCall.reads = 0;
+      c.session.onCaption!(c.owner.me, 'So where were we', false);
+      await over(tester);
+      expect(find.textContaining('So where were we', findRichText: true), findsOneWidget);
+      expect(SpaceCall.reads, 0, reason: 'a word in the captions is theirs to draw');
+      CallCaptions.instance.setOn(false);
+      await over(tester);
+      expect(panel, findsNothing);
+
+      if (CallRecorder.supported) {
+        expect(find.byType(RecordingStudio), findsNothing);
+        registry.setOn(recording, store, true);
+        await tester.pump();
+        expect(find.byType(RecordingStudio), findsOneWidget);
+      }
+      await gone(tester);
+      Voice.instance.session = null;
+      CallCaptions.instance.follow();
+    });
+
+    testWidgets('what the circle it is in says: a role\'s colour, and a plugin on for everyone', (tester) async {
+      final lounge = CircleSpace(seed: '9b' * 32, name: 'Lounge');
+      final first = CircleManifest(owner: '', version: 1, name: 'Night Owls', spaces: [lounge]);
+      Circles.instance.join(Circle(seed: '9' * 64, owner: '', manifest: first));
+      Circle now() => Circles.instance.bySeed('9' * 64)!;
+      final c = await page(tester, channel: now().channelOf(lounge));
+      final watch = WatchTogether.instance;
+      addTearDown(() => watch.followSession(null));
+      final film = SpaceFile.fromJson({'id': '0123456789abcdef' * 2, 'n': 'Film.mkv', 'z': 1000, 'm': 'video/x-matroska', 'k': base64Encode(List.filled(32, 7)), 'p': base64Encode(List.filled(8, 1))}, by: 'maya')!;
+      watch
+        ..followSession(c.session)
+        ..start(film, c.session.channel);
+      await over(tester);
+      expect(find.byType(WatchingLine), findsNothing, reason: 'not on in this circle');
+      void put(Map<String, Object?> extra) => Circles.instance.putForTest(Circle(seed: now().seed, owner: '', manifest: now().manifest.next(extra: extra)));
+      put(now().manifest.withPlugin('watch', on: true));
+      await over(tester);
+      expect(find.byType(WatchingLine), findsOneWidget);
+      watch.stop();
+      final leads = CircleRole.make('Leads', hue: 'rose');
+      final rose = circleHueInk(tester.element(find.text('Sam Ortiz')).tokens, 'rose');
+      expect(inkOf(tester, 'Sam Ortiz'), isNot(rose));
+      put(now().manifest.withRoles(roles: [leads], assignments: {c.other.me: [leads.id]}));
+      await tester.pump();
+      expect(inkOf(tester, 'Sam Ortiz'), rose);
+      // A circle says something of itself for much else: none of it is the call's.
+      SpaceCall.reads = 0;
+      Circles.instance.notifyListeners();
+      await tester.pump();
+      expect(SpaceCall.reads, 0);
+      await gone(tester);
+    });
+
+    testWidgets('nothing once the call is over: its page goes, from under a sheet too', (tester) async {
+      final opened = GlobalKey();
+      final c = await page(tester, screen: Center(key: opened, child: const Text('The page under it')));
+      Future<void> open() async {
+        openSpaceCall(opened.currentContext!);
+        await settle(tester);
+        expect(find.byType(SpaceCallPage), findsOneWidget);
+        expect(find.text('3 in voice'), findsOneWidget);
+      }
+
+      void over() => Voice.instance
+        ..session = null
+        ..notifyListeners();
+      await open();
+      over();
+      await settle(tester);
+      expect(find.byType(SpaceCallPage), findsNothing);
+      expect(find.text('The page under it'), findsOneWidget);
+
+      Voice.instance
+        ..session = c.session
+        ..notifyListeners();
+      await open();
+      unawaited(Navigator.of(opened.currentContext!).push(PageRouteBuilder<void>(opaque: false, pageBuilder: (_, _, _) => const Center(child: Text('A sheet')))));
+      await settle(tester);
+      over();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.text('A sheet'), findsOneWidget, reason: 'the sheet is not what closes');
+      expect(find.text('Sam Ortiz'), findsNothing, reason: 'nor is a call that is over left on the screen under it');
+      Navigator.of(opened.currentContext!).pop();
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(find.byType(SpaceCallPage), findsNothing);
+      expect(find.text('The page under it'), findsOneWidget);
+      await gone(tester);
+    });
+
+    testWidgets('in the list of spaces: who comes into a call, and a space made', (tester) async {
+      final c = await page(tester, screen: const VoiceScreen());
+      final v = Voice.instance;
+      v
+        ..session = null
+        ..own = [c.session.channel]
+        ..notifyListeners();
+      await tester.pump();
+      expect(find.text('Friday hang'), findsOneWidget);
+      expect(find.text('Join'), findsOneWidget);
+      v.putLook(c.session.channel.room, [c.owner.me]);
+      await tester.pump();
+      expect(find.text('Join · 1'), findsOneWidget);
+      v
+        ..own = [...v.own, VoiceChannel.make('Book club')]
+        ..notifyListeners();
+      await tester.pump();
+      expect(find.text('Book club'), findsOneWidget);
+      v.putLook(c.session.channel.room, const []);
+      await gone(tester);
     });
   });
 

@@ -66,7 +66,8 @@ class VoiceScreen extends StatelessWidget implements UsagePage {
   Widget build(BuildContext context) {
     final v = Voice.instance;
     return ListenableBuilder(
-      listenable: v,
+      // The calls, the spaces and who is in them; what is written in a space is its own page's to follow.
+      listenable: v.people,
       builder: (context, _) {
         final s = v.session;
         // In a call this page is the call's: nothing floats over it while it is on the screen (GMFB-64).
@@ -249,7 +250,7 @@ class CallPanel extends StatelessWidget {
     // The levels are listened to by each face alone (GMFB-6): the whole panel, video tiles and all, rebuilt at every
     // reading while anyone spoke.
     return ListenableBuilder(
-      listenable: Listenable.merge([session, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?v.hangoutFor(session.channel), VideoShapes.changes]),
+      listenable: Listenable.merge([session, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?v.hangoutFor(session.channel)?.shape, VideoShapes.changes]),
       builder: (context, _) {
         // A shared screen in the camera's place (GMFB-27), this device's own included.
         // A hangout's: each person's role beside their name, where it is not the one everyone starts with.

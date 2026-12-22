@@ -9,6 +9,8 @@ import 'package:glacier/glacier.dart';
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
+import '../../circles/circles.dart';
+import '../../friends/buddies.dart';
 import '../../kit/settings_type.dart';
 import '../../sms.dart';
 import '../../voice/call_sound.dart';
@@ -275,8 +277,11 @@ class SpaceCall {
       people: people,
       whispers: s.whispers,
       levels: callLevels(s),
-      // The ways through and the microphone too: what the call is waiting for follows them ([wait]).
-      changes: Listenable.merge([v, s, ?room, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?media?.links, ?media?.micLive, CallRecorder.instance, SpotifyMusic.instance, VideoShapes.changes, CallPin.who]),
+      // Who is in the spaces and what they say of themselves, and never a word written in them: a busy space had the
+      // call's page built again for every message. The call's own room by itself too, which Voice says nothing of while
+      // its history comes in. The ways through and the microphone too: what the call is waiting for follows them
+      // ([wait]). And what no call says: its plugins, and the name of a friend who said none here (Voice.nameOf).
+      changes: Listenable.merge([v.people, s, ?room?.shape, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?media?.links, ?media?.micLive, CallRecorder.instance, SpotifyMusic.instance, VideoShapes.changes, CallPin.who, CallPlugins.changes, Buddies.instance]),
       chatBelow: chatBelow,
       chatShown: chatShown,
       onChatBelow: onChatBelow,
@@ -350,8 +355,8 @@ class SpaceCall {
   /// waves. Changes several times a second; listen to it where the picture should move.
   final ValueListenable<Map<String, double>> levels;
 
-  /// Anything else in the call changing (who is in it, mute, video, the chat): build the page again from
-  /// [SpaceCall.live] when it fires (SpaceCallPage does).
+  /// Anything else in the call changing (who is in it, mute, video, its plugins), and nothing for what is written in the
+  /// chat, which follows its room itself: build the page again from [SpaceCall.live] when it fires (SpaceCallPage does).
   final Listenable changes;
 
   /// The space's chat and roles; null for a group's channel.
@@ -577,7 +582,12 @@ class _SpaceCallPageState extends State<SpaceCallPage> {
   /// Whose shared screen was put away with Back to call (GMFB-27): theirs stays a line over the call, with View,
   /// until they share again or someone else does.
   String? _putAway;
-  Timer? _tick;
+
+  /// The next look at what nothing says of itself ([_arm]).
+  Timer? _again;
+
+  /// The circle's list as last read here: the plugins it holds and its roles' colours are on this page.
+  CircleManifest? _circle;
 
   @override
   void initState() {
@@ -587,15 +597,48 @@ class _SpaceCallPageState extends State<SpaceCallPage> {
       _held = s.channel;
       unawaited(Voice.instance.hold(s.channel));
     }
-    // The clock in a call's header, a second at a time.
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
-    Voice.instance.addListener(_changed);
+    _circle = _circleNow;
+    Circles.instance.addListener(_circleChanged);
+    Voice.instance.shape.addListener(_changed);
+    _arm();
+  }
+
+  /// Looks again by the clock only where nothing will say when: once the microphone has had long enough, for "Connecting…"
+  /// goes then (CallWait.micPatience, as ConnectingBanner looks), and each second once the call is over, until this
+  /// page, which a sheet may stand over ([_close]), has gone too. All else it shows is in [SpaceCall.changes]: until
+  /// 2026-12-21 it was built again every second, for a clock its header no longer has.
+  void _arm() {
+    _again?.cancel();
+    _again = null;
+    final v = Voice.instance, s = v.session;
+    if (s == null) {
+      _again = Timer(const Duration(seconds: 1), () {
+        setState(() {});
+        _changed();
+      });
+      return;
+    }
+    final since = s.since;
+    if (since == null || !s.joined || (v.media?.micLive.value ?? true)) return;
+    final left = CallWait.micPatience - DateTime.now().difference(since);
+    if (left > Duration.zero) _again = Timer(left + const Duration(milliseconds: 50), _changed);
+  }
+
+  CircleManifest? get _circleNow {
+    final s = Voice.instance.session;
+    return s == null ? null : Circles.instance.circleOf(s.channel)?.manifest;
+  }
+
+  void _circleChanged() {
+    final now = _circleNow;
+    if (identical(now, _circle)) return;
+    _circle = now;
+    _changed();
   }
 
   void _changed() {
     if (!mounted) return;
+    _arm();
     if (Voice.instance.session == null) {
       if (!widget.inline && !widget.chatBelow) _close();
       return;
@@ -615,8 +658,9 @@ class _SpaceCallPageState extends State<SpaceCallPage> {
 
   @override
   void dispose() {
-    _tick?.cancel();
-    Voice.instance.removeListener(_changed);
+    _again?.cancel();
+    Voice.instance.shape.removeListener(_changed);
+    Circles.instance.removeListener(_circleChanged);
     final held = _held;
     if (held != null) unawaited(Voice.instance.release(held));
     super.dispose();
