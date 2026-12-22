@@ -820,7 +820,7 @@ class TldrDay extends ChangeNotifier {
       ..told = false
       ..read = _counted;
     final messages = n.shownMessages(c.id);
-    if (stands && listEquals(messages, kept.messages)) return had.what;
+    if (stands && messages.length == kept.count && listEquals(messages, kept.messages)) return had.what;
     DateTime? until;
     final people = <String, String?>{};
     for (final m in messages) {
@@ -843,6 +843,7 @@ class TldrDay extends ChangeNotifier {
       // The same objects again where the network keeps them. Where it makes them anew at each asking none would ever be
       // the same, and no more than the first is held on to.
       ..messages = messages.isNotEmpty && identical(messages.first, kept.messages.firstOrNull) ? List.of(messages) : messages.take(1).toList()
+      ..count = messages.length
       ..made = _Made(_conversations(n, c, messages, from, direct: direct, mentions: mentions).toList(), of: of, since: from, until: until);
     return kept.made!.what;
   }
@@ -1356,4 +1357,8 @@ class _ChatCards {
   /// The messages it had, and whom they were from or mention, each by the name drawn (none where only mentioned).
   List<InboxMessage> messages = const [];
   Map<String, String?> people = const {};
+
+  /// How many messages it had, of which [messages] may be only the first: a chat with nothing left but that one is
+  /// not as it was.
+  int count = 0;
 }
