@@ -258,12 +258,13 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   /// What the list is drawn by that comes with a reading and is in none of the conversations read: how the plugins have
   /// sorted them, of which nobody is told where it is done as a lot is handed over (TagStore.take: a plugin just switched
-  /// on, a long list still being sorted), and whether the phone this computer is paired with deletes for one, which it
-  /// says once it is reached ([Sms.can], lib/desktop/remote.dart: the chosen ones' bar and the cleaner's Clean up).
-  (int, bool) get _besides => (_plugins.tags.version, Sms.can('deleteThreads'));
+  /// on, a long list still being sorted); whether the phone this computer is paired with deletes for one, which it
+  /// says once it is reached ([Sms.can], lib/desktop/remote.dart: the chosen ones' bar and the cleaner's Clean up); and
+  /// whether this phone's texts are off, which Settings turns on without a word to the list ([Sms.textsOff]).
+  (int, bool, bool) get _besides => (_plugins.tags.version, Sms.can('deleteThreads'), Sms.textsOff);
 
   /// [_besides] as the list was last drawn.
-  (int, bool)? _drawnBesides;
+  (int, bool, bool)? _drawnBesides;
   String _query = '';
   StreamSubscription<int>? _changes;
   StreamSubscription<int>? _readsHere;
@@ -1759,7 +1760,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final beside = AppShell.wideOf(context) ? open : null;
     // A Signal or Telegram chat open beside the list is marked as a conversation of texts is.
     final besideChat = AppShell.wideOf(context) ? AppShell.showingOf(context) : null;
-    final status = AppShell.statusOf(context);
     final framed = _shell != null;
     // Dial-Up: the list is a window called Chat List (the era's own name for it is another company's mark), its rows flat in a white well (lib/ui/dialup/), still newest
     // first (the design's critique: "ship v1 as a pure re-skin of the recency list ... and add groups later").
@@ -2259,7 +2259,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               // In the list's first row (lead above), but in Dial-Up's window, where they stay.
               if (dialup && !widget.archived && !_selecting) _quickRows(t, unreadHere),
               // What the frame keeps under the search: on a computer, how the phone is connected.
-              if (status != null) Padding(padding: EdgeInsetsDirectional.fromSTEB(gutter, 0, gutter, t.space(2)), child: status),
+              const _FrameStatus(),
               // The tabs: "Messages" and each section that has conversations in it, as one toggle, and beside them
               // the button that marks the tab shown as read (_tabsRow).
               if (graphite && !widget.archived && _devPluginOn())
@@ -2434,6 +2434,20 @@ class HistoryPartNotice extends StatelessWidget {
         ]),
       ),
     );
+  }
+}
+
+/// What the frame keeps under the search ([AppShell.statusOf]), if anything: asked for here and not by the list, so that
+/// it comes and goes by itself, whatever else the list is drawn for.
+class _FrameStatus extends StatelessWidget {
+  const _FrameStatus();
+
+  @override
+  Widget build(BuildContext context) {
+    final status = AppShell.statusOf(context);
+    if (status == null) return const SizedBox.shrink();
+    final t = context.tokens;
+    return Padding(padding: EdgeInsetsDirectional.fromSTEB(t.space(4), 0, t.space(4), t.space(2)), child: status);
   }
 }
 

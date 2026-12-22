@@ -434,8 +434,8 @@ void main() {
       _perf('mend1', 'lines still saying that a phone is awaited, two seconds after it is back with nothing new', left, 'lines');
       _perf('mend1', 'frames asked for by the resting window in the second after that', frames, 'frames');
       _perf('mend1', 'times the list of conversations was built for the phone being back', built.list, 'widget builds');
-      expect(left, 1); // fails here
-      expect(frames, greaterThan(50)); // fails here
+      expect(left, 0);
+      expect(frames, lessThan(10));
       expect(built.list, 0);
       await _shut(tester);
     });
@@ -450,7 +450,7 @@ void main() {
       });
       _perf('mend3', 'lines saying that the phone is awaited, once the frame is told and nothing else is', _line.evaluate().length, 'lines');
       _perf('mend3', 'times the list of conversations was built for that', built.list, 'widget builds');
-      expect(_line, findsNothing); // fails here
+      expect(_line, findsOneWidget);
       expect(built.list, 0);
       // A conversation pressed, which draws the list: it is there in any case.
       await tester.tap(find.text('Friend 3'));
@@ -463,7 +463,7 @@ void main() {
         await _twoSeconds(tester);
       });
       _perf('mend3', 'lines left two seconds after the phone is back, a conversation having been opened meanwhile', _line.evaluate().length, 'lines');
-      expect(_line, findsOneWidget); // fails here
+      expect(_line, findsNothing);
       expect(built.list, 0);
 
       // The archive, a page of its own over the list.
@@ -479,7 +479,10 @@ void main() {
       _perf('mend2', 'lines in the archive saying that the phone is awaited, once the frame is told', line.evaluate().length, 'lines');
       _perf('mend2', 'times a list was built for that, the archive\'s or the one under it', built.list, 'widget builds');
       expect(built.list, 0);
-      expect(line, findsNothing); // fails here
+      expect(line, findsOneWidget);
+      status.value = null;
+      await _drawn(tester);
+      expect(_line, findsNothing);
       await _shut(tester);
     });
 
@@ -506,7 +509,35 @@ void main() {
       Sms.instance.changes.add(-1);
       await _twoSeconds(tester);
       _perf('mend1', 'the same in the computer\'s own window, two seconds after its phone is reached', _line.evaluate().length, 'lines');
-      expect(_line, findsOneWidget); // fails here
+      expect(_line, findsNothing);
+
+      final built = await _built(tester, () async {
+        // Lost for less than a second, as most of the time: the list stays where it is.
+        link.connectedBy(null);
+        for (var i = 1; i <= 9; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(_line, findsNothing, reason: '${i * 100} ms after it was lost');
+        }
+        link.connectedBy('relay');
+        await _twoSeconds(tester);
+        expect(_line, findsNothing);
+        // For longer: said after that second, and gone in the first frame with the phone back.
+        link.connectedBy(null);
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(_line, findsNothing);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(_line, findsOneWidget);
+        link.connectedBy('local');
+        await tester.pump();
+        expect(_line, findsNothing);
+        // Turned away by a phone that has the pairing no longer: said at once.
+        link.refused = true;
+        link.connectedBy(null);
+        await tester.pump();
+        expect(find.text('Your phone no longer has this pairing'), findsOneWidget);
+      });
+      _perf('mend1', 'times the list was built for a phone lost three times and found twice', built.list, 'widget builds');
+      expect(built.list, 0);
       await _shut(tester);
     });
 
@@ -524,7 +555,7 @@ void main() {
       Sms.instance.changes.add(-1);
       await _twoSeconds(tester);
       _perf('mend2', 'rows offering Clean up, once a paired phone has said that it deletes for the computer', cleaner.evaluate().length, 'rows');
-      expect(cleaner, findsNothing); // fails here
+      expect(cleaner, findsOneWidget);
       await _shut(tester);
     });
 
@@ -538,7 +569,8 @@ void main() {
       Sms.instance.changes.add(-1);
       await _twoSeconds(tester);
       _perf('mend3', 'buttons still offering to turn on texts that are on', find.text('Turn on texts').evaluate().length, 'buttons');
-      expect(find.text('Turn on texts'), findsOneWidget); // fails here
+      expect(find.text('Turn on texts'), findsNothing);
+      expect(find.text('No conversations yet'), findsOneWidget);
       await _shut(tester);
     });
   });
@@ -813,7 +845,7 @@ void main() {
       await settle(tester);
       final there = _tickets.evaluate().length;
       _perf('mend11', 'tabs of a section one was sorted into by a reading with nothing new, a plugin just switched on', there, 'tabs');
-      expect(there, 0); // fails here
+      expect(there, 1);
       await _shut(tester);
     });
 
@@ -831,7 +863,7 @@ void main() {
       await _twoSeconds(tester);
       final there = _tickets.evaluate().length;
       _perf('mend12', 'the same far down a list of two hundred, a text having come while the app opened', there, 'tabs');
-      expect(there, 0); // fails here
+      expect(there, 1);
       // And nothing is drawn for a reading that neither finds nor sorts anything.
       final was = ConversationsScreen.searchChanges.value;
       Sms.instance.changes.add(1);

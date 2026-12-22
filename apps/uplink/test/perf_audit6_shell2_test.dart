@@ -152,8 +152,8 @@ final _asks = <String, Object? Function(BuildContext)>{
   'filesSidebar': AppShell.filesSidebarOf,
 };
 
-/// Beside them, the one made with their being told apart.
-final _allAsks = {..._asks, 'toggle': AppShell.canToggleSideOf};
+/// Beside them, the one made with their being told apart, and the one that asked without being told.
+final _allAsks = {..._asks, 'toggle': AppShell.canToggleSideOf, 'status': AppShell.statusOf};
 final _asked = <String, int>{};
 
 /// What each was last told.
