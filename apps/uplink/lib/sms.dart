@@ -28,8 +28,8 @@ class Person {
   /// contacts, so what is sorted and hushed for someone unknown is for it too.
   final String? business;
 
-  /// Whether [o] says of them all that this does: every field above.
-  bool same(Person o) => address == o.address && name == o.name && photo == o.photo && business == o.business && gmGroup == o.gmGroup;
+  /// Whether [other] says everything this does: every field above.
+  bool same(Person other) => address == other.address && name == other.name && photo == other.photo && business == other.business && gmGroup == other.gmGroup;
 
   /// What they are called on the screen: their name in the contacts, else a business's name, else the number.
   String get label => (name != null && name!.isNotEmpty) ? name! : (business != null && business!.isNotEmpty) ? business! : address;
