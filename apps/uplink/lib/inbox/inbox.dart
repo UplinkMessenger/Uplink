@@ -817,8 +817,20 @@ class Inbox {
   /// The networks signed in, whose chats the list shows.
   List<InboxNetwork> get ready => [for (final n in networks) if (!n.soon && n.state == InboxState.ready) n];
 
-  /// Told whenever any network changes.
-  Listenable get changes => Listenable.merge([...networks, HelperStore.instance]);
+  /// Told whenever any network changes. The same object each time it is asked for, so what listens to it from a
+  /// build is not made to leave every network and listen again at each one (the sixth performance audit, shell4); made
+  /// anew only where the helper store is another, as a test's is.
+  Listenable get changes {
+    final store = HelperStore.instance;
+    if (!identical(store, _changesWith)) {
+      _changesWith = store;
+      _changes = Listenable.merge([...networks, store]);
+    }
+    return _changes!;
+  }
+
+  Listenable? _changes;
+  HelperStore? _changesWith;
 
   /// Starts every network that is to start. Each has its choices from the first moment and starts on its own: a
   /// network slow to start (no connection, a helper that doesn't answer) once held up every one after it, and until

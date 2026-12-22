@@ -358,7 +358,10 @@ class CircleRelays extends ChangeNotifier {
 
   // --- kept with the device's choices (`circle_relays`) -------------------------------------------------------------
 
-  void _keep() => _c._app?.set('circle_relays', jsonEncode({
+  /// Kept without telling the whole app: every screen that draws a circle's relays hears this or [Circles], told by
+  /// [_changed]. Each offer and grant heard, and each one read back as the app starts ([_load]), told the whole app too
+  /// (the sixth performance audit, lens-state4).
+  void _keep() => _c._app?.keep('circle_relays', jsonEncode({
         for (final e in _heard.entries) e.key: [for (final r in e.value.values) ...[?r.offer?.raw, ?r.grant?.raw, ?r.withdraw?.raw]],
       }));
 

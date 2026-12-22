@@ -95,6 +95,7 @@ import 'swipe_back.dart';
 import 'tldr/tldr_dashboard.dart' show TldrDashboard, TldrPane, TldrSwitch;
 import 'username_prompt.dart' show maybePromptUsername;
 import 'voice_screen.dart';
+import 'watched.dart' show Look;
 import 'wallet/wallet_home.dart' show WalletHome;
 import 'whats_new.dart' show showWhatsNewIfUpdated;
 import 'window_chrome.dart';
@@ -271,6 +272,23 @@ class AppShell extends StatefulWidget {
 
   @override
   State<AppShell> createState() => AppShellState();
+}
+
+/// A page's animation on its curves: easing out as it comes, easing in as it goes, by which way [parent] is going as
+/// it is read. What a curved animation made anew at each frame gave (AppShellState._slid), a page turned back half way
+/// included, with nothing of its own listening to [parent], so nothing to dispose.
+class _SlideCurve extends Animation<double> with AnimationWithParentMixin<double> {
+  _SlideCurve(this.parent);
+
+  @override
+  final Animation<double> parent;
+
+  @override
+  double get value {
+    final t = parent.value;
+    if (t == 0.0 || t == 1.0) return t;
+    return (parent.status == AnimationStatus.reverse ? Curves.easeInCubic : Curves.easeOutCubic).transform(t);
+  }
 }
 
 /// How large the pill is once the list under it is scrolled down, of its own size: Ghost.md's dock's
@@ -683,7 +701,40 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   }
 
   /// The number on the Archive ring: archived conversations with something unread, texts and networks' alike.
-  int get _archiveBadge => archivedUnread.value + Inbox.instance.ready.fold<int>(0, (n, net) => n + net.archivedChats.where((c) => c.unread > 0).length);
+  int get _archiveBadge => archivedUnread.value + _archivedElsewhere;
+
+  /// The networks' share of [_archiveBadge].
+  int get _archivedElsewhere => Inbox.instance.ready.fold<int>(0, (n, net) => n + net.archivedChats.where((c) => c.unread > 0).length);
+
+  /// Goes up when what the rail and the pill draw from the linked networks is another ([_networkFacts]), and only then.
+  /// The networks tell of every message, receipt, typing and presence in every chat of every server, and the whole
+  /// rail was built again for each of them, on a phone under a page that covers it too (the sixth performance audit,
+  /// shell1).
+  final _networkNews = ValueNotifier<int>(0);
+  Look? _networkLook;
+  Listenable? _networksLooked;
+
+  /// Everything the navigation drawn now takes from the linked networks. A pill: how many archived chats are unread,
+  /// the number on its Archive ring. The rail, which has no such ring ([_archiveRing]): each workspace on it with its
+  /// network, its counts and whether it is muted now.
+  List<Object?> _networkFacts() => _archiveRing
+      ? [_archivedElsewhere]
+      : [
+          for (final (n, ws, counts) in railWorkspaceCounts()) ...[n, ws, ws.domain, ws.url, ws.me, ws.myName, ws.mutedNow, counts],
+        ];
+
+  /// [_networkNews], following the networks the app has now: asked for as the navigation is built, so other networks
+  /// or another helper store put in their place (a test's) are followed from the frame's next build, as they were. The
+  /// rail and the pill say what they have drawn as they are built (Look.drawn), whatever built them.
+  Listenable get _networksDrawn {
+    final changes = Inbox.instance.changes;
+    if (!identical(changes, _networksLooked)) {
+      _networkLook?.dispose();
+      _networksLooked = changes;
+      _networkLook = Look(changes, _networkFacts, () => _networkNews.value++);
+    }
+    return _networkNews;
+  }
 
   /// The same number, for the Archived row at the foot of Messages, which is the way to the archive beside the rail
   /// (lib/ui/conversations.dart): the rail has no Archive ring.
@@ -1125,6 +1176,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     closed.dispose();
     archived.dispose();
     _badgeListenable?.removeListener(_updateBadge);
+    _networkLook?.dispose();
+    _networkNews.dispose();
     if (PlatformInfo.isMacOS) unawaited(MacPlatform.setBadge(0));
     archivedUnread.dispose();
     messagesUnread.dispose();
@@ -1145,17 +1198,24 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// Whether a page is over the list, where a finger can pull it off (SwipeBackRoute), rather than beside it.
   static bool _overList(BuildContext context) => !AppShell.wideOf(context);
 
-  /// [a] on its curves as a page comes and goes; straight while a finger is pulling it, so it stays under the finger,
-  /// and on until it settles (SwipeBackRoute.swiping).
-  static Animation<double> _slid(BuildContext context, Animation<double> a) {
+  /// Where a page is as [a] goes, on its curves as it comes and goes; straight while a finger is pulling it, so it stays
+  /// under the finger, and on until it settles (SwipeBackRoute.swiping).
+  ///
+  /// One of each for a route's animation, kept with it: a route's transition is built again at every frame of its own
+  /// slide and of any page's over it, and each time a new curved animation was made, listening to the route's animation
+  /// until the route went, never disposed (the sixth performance audit, shell5).
+  static Animation<Offset> _slid(BuildContext context, Animation<double> a) {
     final route = ModalRoute.of(context);
-    if (route is SwipeBackRoute && route.swiping) return a;
-    return CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+    if (route is SwipeBackRoute && route.swiping) return _straight[a] ??= _fromEnd.animate(a);
+    return _curved[a] ??= _fromEnd.animate(_SlideCurve(a));
   }
+
+  static final _fromEnd = Tween(begin: const Offset(1, 0), end: Offset.zero);
+  static final _curved = Expando<Animation<Offset>>(), _straight = Expando<Animation<Offset>>();
 
   /// A page slid in from the window's end, as a phone's pages are.
   static Widget _slide(BuildContext context, Animation<double> a, Animation<double> _, Widget child) => SlideTransition(
-        position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(_slid(context, a)),
+        position: _slid(context, a),
         child: child,
       );
 
@@ -1749,6 +1809,31 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// How the app is got round, as chosen in Settings › Developer (lib/ui/nav_style.dart).
   NavStyle get _style => NavStyle.of(AppState.of(context));
 
+  /// How many merged listenables the navigation (the rail, the pill, the profile panel) has been given so far: each
+  /// one made is every one of its notifiers left and listened to again. Counted for test/perf_audit6_shell_test.dart.
+  @visibleForTesting
+  static int navMerges = 0;
+
+  /// [all] as one listenable for [what] of the navigation: the same object from one build of the frame to the next
+  /// while [all] are the same notifiers. One made anew at each build (a window dragged wider, a page opened, a choice
+  /// written) made whatever listened leave every one of them and listen again (the sixth performance audit, shell4).
+  Listenable _merged(String what, List<Listenable> all) {
+    final had = _merges[what];
+    if (had != null && had.$1.length == all.length) {
+      var same = true;
+      for (var i = 0; same && i < all.length; i++) {
+        same = identical(had.$1[i], all[i]);
+      }
+      if (same) return had.$2;
+    }
+    navMerges++;
+    final made = Listenable.merge(all);
+    _merges[what] = (all, made);
+    return made;
+  }
+
+  final _merges = <String, (List<Listenable>, Listenable)>{};
+
   /// The rings the app's own navigation has, in the pill's order: New, Messages, Contacts, Archive and Settings.
   List<NavItem> _appRings(int archivedCount) => [
         // A plain plus that says New: it starts a chat, a group or a space.
@@ -1778,8 +1863,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         valueListenable: archivedUnread,
         builder: (context, _, _) => ListenableBuilder(
           // Not what is said in the spaces: each circle's ring follows its own counts (lib/ui/nav_rail.dart).
-          listenable: Listenable.merge([Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, Inbox.instance.changes, messagesUnread, Account.instance]),
+          listenable: _merged('rail', [Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread, Account.instance]),
           builder: (context, _) {
+            _networkLook?.drawn();
             final rings = _appRings(_archiveBadge);
             final files = _railFiles;
             return NavRail(
@@ -1811,11 +1897,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               onCircleMenu: (c, folders) => showCircleMenu(context, c, folders: folders),
               // The networks' workspaces after the circles (lib/inbox/workspaces.dart).
               workspaces: [
-                for (final (n, ws) in railWorkspaces())
-                  () {
-                    final counts = workspaceCounts(n, ws);
-                    return RailWorkspace(network: n, workspace: ws, unread: counts.unread, mentions: counts.mentions);
-                  }(),
+                for (final (n, ws, counts) in railWorkspaceCounts())
+                  RailWorkspace(network: n, workspace: ws, unread: counts.unread, mentions: counts.mentions),
               ],
               openWorkspace: _workspace != null ? _workspaceKey : null,
               onWorkspace: _railWorkspace,
@@ -1864,7 +1947,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// (lib/ui/profile_bubble.dart). [call] is the call you
   /// are in, for the island that panel now is to hold (lib/ui/profile_island.dart), while its bar would be shown.
   Widget _profilePanel({Widget? call}) => ListenableBuilder(
-        listenable: Listenable.merge([Me.instance, MarketState.instance]),
+        listenable: _merged('panel', [Me.instance, MarketState.instance]),
         builder: (context, _) => ProfilePanel(
           key: const ValueKey('shell-profile-panel'),
           call: call,
@@ -1975,8 +2058,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         valueListenable: archivedUnread,
         builder: (context, _, _) => ListenableBuilder(
           // What is said in the spaces changes nothing here: the Messages ring's count is [messagesUnread].
-          listenable: Listenable.merge([Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, Inbox.instance.changes, messagesUnread]),
+          listenable: _merged('pill', [Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread]),
           builder: (context, _) {
+            _networkLook?.drawn();
             // A circle in the list's place: its own dock, Home first (lib/ui/circles/circle_dock.dart).
             // Not where every page has the same navigation (NavStyle.unified): the app's own rings stay.
             final circle = circleOpen && _circleSeed != null && !_style.unified ? Circles.instance.bySeed(_circleSeed!) : null;

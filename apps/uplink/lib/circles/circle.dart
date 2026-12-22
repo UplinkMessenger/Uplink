@@ -1131,8 +1131,23 @@ class Circle {
     return VoiceChannel(seed: space.seed, name: space.name, kind: space.kind, owner: guest?.hostOwner ?? owner, circle: seed, blend: blend, adminsOnlyBy: only ? manifest.owner : null, web: space.web == null ? null : (space.webOpen && manifest.extra['pay'] == null ? space.web : 0));
   }
 
-  /// Every space of the circle, as spaces.
-  List<VoiceChannel> get channels => [for (final s in spaces) channelOf(s)];
+  /// How many times a circle's spaces have been made into channels ([channels]) so far: counted for
+  /// test/perf_audit6_shell_test.dart.
+  @visibleForTesting
+  static int channelsMade = 0;
+
+  /// Every space of the circle, as spaces: made once for a circle and kept with it, never to be changed in place. A
+  /// circle that changes is another [Circle], and has its own. The rail asks each circle for them twice at every
+  /// message in any space, to count what is unread, and each asking sorted the spaces and made every channel anew (the
+  /// sixth performance audit, lens-state6).
+  List<VoiceChannel> get channels => _channels[this] ??= _makeChannels();
+
+  static final _channels = Expando<List<VoiceChannel>>();
+
+  List<VoiceChannel> _makeChannels() {
+    channelsMade++;
+    return List.unmodifiable([for (final s in spaces) channelOf(s)]);
+  }
 
   /// The space of this circle whose seed is [seed], where it has one.
   CircleSpace? space(String seed) => manifest.spaces.where((s) => s.seed == seed).firstOrNull;

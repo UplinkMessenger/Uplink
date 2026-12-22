@@ -267,6 +267,8 @@ class Voice extends ChangeNotifier {
     media?.setPeerVolume(id, _volumes[id]!);
     session?.whispers.check();
     _keepPeople();
+    // Only the person's own page draws a loudness, and it hears Voice itself.
+    _roomSaid();
   }
 
   /// Silences [id] for this device alone, or hears them again.
@@ -276,12 +278,13 @@ class Voice extends ChangeNotifier {
     // And what the hangout's roster says on top (someone muted for everyone stays silent).
     _enforce();
     _keepPeople();
-  }
-
-  void _keepPeople() {
-    _app?.set('voice_people', jsonEncode({'v': _volumes, 'm': _silenced.toList()}));
     notifyListeners();
   }
+
+  /// Kept without telling the whole app (AppState.keep): nothing reads these from the choices but [start], and
+  /// whatever draws a loudness or a mute hears Voice. A volume slider dragged built every screen again at each step of
+  /// it (the sixth performance audit, shell2).
+  void _keepPeople() => _app?.keep('voice_people', jsonEncode({'v': _volumes, 'm': _silenced.toList()}));
 
   /// When each channel (by room) last had someone in it, as this device saw: what the list sorts channels by among
   /// conversations.
