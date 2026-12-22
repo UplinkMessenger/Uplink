@@ -1193,6 +1193,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     final was = history;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (identical(NavHistory.live.value, was)) NavHistory.live.value = null;
+      // Left as it was, the same channel opened first in the next shell would be no news to its workspace's list, which
+      // marks it.
+      AppShell.paneShown.value = live?.paneShowing;
     });
     Voice.instance.shape.removeListener(_voiceChanged);
     Circles.instance.removedFrom.removeListener(_removed);
