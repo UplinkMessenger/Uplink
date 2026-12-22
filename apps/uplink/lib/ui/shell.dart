@@ -207,11 +207,15 @@ class AppShell extends StatefulWidget {
   static AppShellState? maybeOf(BuildContext context) => context.getInheritedWidgetOfExactType<_ShellScope>()?.shell;
 
   /// Whether the list and the pane are side by side. The page asking is built again when that changes.
-  static bool wideOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>()?.wide ?? false;
+  static bool wideOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.wide)?.wide ?? false;
+
+  /// Whether the list can be put away or brought back now ([AppShellState.canToggleSide]): for a page that shows the
+  /// way to. The page asking is built again when that changes.
+  static bool canToggleSideOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.toggle)?.canToggle ?? false;
 
   /// The sidebar belonging to the current My files route. Null on a phone or when the sidebar is hidden.
   static ValueNotifier<Widget?>? filesSidebarOf(BuildContext context) {
-    final scope = context.dependOnInheritedWidgetOfExactType<_ShellScope>();
+    final scope = context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.filesSidebar);
     return scope != null && ModalRoute.of(context) == scope.shell._open ? scope.filesSidebar : null;
   }
 
@@ -232,16 +236,16 @@ class AppShell extends StatefulWidget {
 
   /// What is in the aside at the window's end, by its [ShellAside.id] (a thread's: lib/ui/thread_aside.dart); null
   /// with nothing there or no shell. The page asking is built again when that changes.
-  static String? asideOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>()?.aside;
+  static String? asideOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.aside)?.aside;
 
   /// Whether the pill stands up at the window's right, not along the list's foot: a wide phone's window, tall
   /// enough for it. The page asking is built again when that changes.
-  static bool railOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>()?.rail ?? false;
+  static bool railOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.rail)?.rail ?? false;
 
   /// How much of its end a list in the list's place leaves clear for the pill: the pill's own height and room
   /// where it floats there, a step where it stands at the window's right instead.
   static double pillRoom(BuildContext context) {
-    final scope = context.dependOnInheritedWidgetOfExactType<_ShellScope>();
+    final scope = context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.pillRoom);
     final t = context.tokens;
     // Dial-Up's taskbar stands under the list rather than floating over it: the list's own well ends above it. With
     // the rail there is no taskbar, and the well runs to the window's foot as the pane beside it does.
@@ -258,14 +262,14 @@ class AppShell extends StatefulWidget {
 
   /// Whether the pill stands up in the corner of a phone's narrow screen (a folding phone folded), floating over
   /// the list's end as Ghost.md's dock floats over its page. The page asking is built again when that changes.
-  static bool dockedOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>()?.docked ?? false;
+  static bool dockedOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.docked)?.docked ?? false;
 
   /// The conversation open in the pane, or null. The page asking is built again when that changes.
-  static int? threadOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>()?.thread;
+  static int? threadOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.thread)?.thread;
 
   /// What else is open in the pane by its name (a Signal or Telegram chat: `inbox:<network>:<chat>`), or null. The
   /// page asking is built again when that changes.
-  static String? showingOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>()?.showing;
+  static String? showingOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>(aspect: _Ask.showing)?.showing;
 
   /// What is kept under the list's search field ([status]), or null.
   static Widget? statusOf(BuildContext context) => context.getInheritedWidgetOfExactType<_ShellScope>()?.shell.widget.status;
@@ -651,6 +655,17 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   /// What is in the aside by its [ShellAside.id]; null with nothing there.
   String? get asideOpen => _asideNow?.id;
+
+  /// [asideOpen], for a chat to listen to: only one of its messages is drawn otherwise beside its thread, and told as
+  /// whoever asks the frame is ([AppShell.asideOf]), it drew them all.
+  final asideShown = ValueNotifier<String?>(null);
+
+  /// Nothing is put in the aside or taken out of it, nor the page it is beside opened or closed, but in here.
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    asideShown.value = asideOpen;
+  }
 
   /// Puts [aside] in the aside at the window's end, in place of whatever is there. False, and nothing done, where the
   /// pane is empty: an aside is beside something, and whoever asked shows it some other way.
@@ -1199,6 +1214,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     settingsSection.dispose();
     _paneBack.dispose();
     _sideBack.dispose();
+    asideShown.dispose();
     super.dispose();
   }
 
@@ -2251,6 +2267,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         openingCircle: _landing != null,
         filesSidebar: filesSidebar,
         wide: wide,
+        canToggle: canHide,
         rail: rail,
         panel: panel,
         docked: docked,
@@ -2709,10 +2726,15 @@ class _WithFilesSidebar extends StatelessWidget {
   }
 }
 
-/// What the frame tells the pages under it, and tells again only when one of these changes: found by [AppShell]'s
-/// static lookups.
-class _ShellScope extends InheritedWidget {
-  const _ShellScope({this.filesSidebar, this.dashboard, required this.shell, required this.wide, required this.openingCircle, required this.rail, this.panel = false, required this.docked, required this.open, required this.thread, this.showing, this.aside, this.rings = 5, required super.child});
+/// What a page asks of the frame, one for each of [AppShell]'s static lookups.
+enum _Ask { wide, toggle, filesSidebar, aside, rail, pillRoom, docked, thread, showing }
+
+/// What the frame tells the pages under it: found by [AppShell]'s static lookups, each of which is told again only
+/// when what it asked of changes. Told of everything, the chat being left drew every message on the screen again for
+/// the page opened in its place (the sixth performance audit, shell22). A lookup of the scope itself, with no [_Ask],
+/// is still told of everything.
+class _ShellScope extends InheritedModel<_Ask> {
+  const _ShellScope({this.filesSidebar, this.dashboard, required this.shell, required this.wide, required this.canToggle, required this.openingCircle, required this.rail, this.panel = false, required this.docked, required this.open, required this.thread, this.showing, this.aside, this.rings = 5, required super.child});
   final bool openingCircle;
   final TldrScope? dashboard;
 
@@ -2729,6 +2751,7 @@ class _ShellScope extends InheritedWidget {
   final ValueNotifier<Widget?>? filesSidebar;
   final AppShellState shell;
   final bool wide;
+  final bool canToggle;
   final bool rail;
 
   /// Your profile panel is laid over the list's foot (ProfilePanel): a list leaves its room ([AppShell.pillRoom]).
@@ -2741,7 +2764,22 @@ class _ShellScope extends InheritedWidget {
   final int? thread;
 
   @override
-  bool updateShouldNotify(_ShellScope old) => old.dashboard != dashboard || old.open != open || old.openingCircle != openingCircle || old.filesSidebar != filesSidebar || old.wide != wide || old.rail != rail || old.panel != panel || old.docked != docked || old.thread != thread || old.showing != showing || old.aside != aside || old.rings != rings;
+  bool updateShouldNotify(_ShellScope old) => old.dashboard != dashboard || old.open != open || old.openingCircle != openingCircle || old.filesSidebar != filesSidebar || old.wide != wide || old.canToggle != canToggle || old.rail != rail || old.panel != panel || old.docked != docked || old.thread != thread || old.showing != showing || old.aside != aside || old.rings != rings;
+
+  @override
+  bool updateShouldNotifyDependent(_ShellScope old, Set<_Ask> asked) => asked.any((ask) => switch (ask) {
+        _Ask.wide => old.wide != wide,
+        _Ask.toggle => old.canToggle != canToggle,
+        // Whether the page asking is the one open is part of the answer.
+        _Ask.filesSidebar => old.filesSidebar != filesSidebar || old.showing != showing || old.open != open,
+        _Ask.aside => old.aside != aside,
+        _Ask.rail => old.rail != rail,
+        // All that the pill's and the profile panel's places are worked out from.
+        _Ask.pillRoom => old.rail != rail || old.panel != panel || old.docked != docked || old.rings != rings,
+        _Ask.docked => old.docked != docked,
+        _Ask.thread => old.thread != thread,
+        _Ask.showing => old.showing != showing || old.open != open,
+      });
 }
 
 /// A page open in the pane: it draws its way back only while the list is not beside it.

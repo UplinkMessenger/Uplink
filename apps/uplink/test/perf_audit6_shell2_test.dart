@@ -140,7 +140,7 @@ List<HangoutMessage> _said(String space, int n) {
 const _maya = [Person(address: '+15551230001', name: 'Maya Chen')], _sam = [Person(address: '+15551230002', name: 'Sam')];
 
 /// Who reads what of the frame, built again as Flutter says it changed: one asker for each of [AppShell]'s lookups.
-final _asks = <String, void Function(BuildContext)>{
+final _asks = <String, Object? Function(BuildContext)>{
   'wide': AppShell.wideOf,
   'rail': AppShell.railOf,
   'docked': AppShell.dockedOf,
@@ -150,17 +150,23 @@ final _asks = <String, void Function(BuildContext)>{
   'pillRoom': AppShell.pillRoom,
   'filesSidebar': AppShell.filesSidebarOf,
 };
+
+/// Beside them, the one made with their being told apart.
+final _allAsks = {..._asks, 'toggle': AppShell.canToggleSideOf};
 final _asked = <String, int>{};
+
+/// What each was last told.
+final _answers = <String, Object?>{};
 
 class _Askers extends StatelessWidget {
   const _Askers();
   @override
   Widget build(BuildContext context) => Column(children: [
-        for (final ask in _asks.entries)
+        for (final ask in _allAsks.entries)
           Builder(
             key: ValueKey('ask-${ask.key}'),
             builder: (context) {
-              ask.value(context);
+              _answers[ask.key] = ask.value(context);
               _asked[ask.key] = (_asked[ask.key] ?? 0) + 1;
               return const SizedBox.shrink();
             },
@@ -604,6 +610,14 @@ void main() {
       final left = await _opening(tester, () => shell.openThread(1, _maya));
       say('a conversation opened in its place', left);
       expect(find.byType(HangoutChat), findsNothing);
+      // Beside its thread, only the message the thread hangs from, for its line held down; every line is still laid out
+      // for the width that is left.
+      for (final c in [thread, closed]) {
+        expect((c.inChat['_Message'], c.inChat['SpaceComposer'], c.inChat['HangoutChat']), (1, null, null), reason: '${c.inChat}');
+        expect(c.inChat['FlatLine'], greaterThanOrEqualTo(rows), reason: '${c.inChat}');
+      }
+      // On its way out, none of it.
+      expect((left.inChat['_Message'], left.inChat['SpaceComposer'], left.inChat['HangoutChat']), (null, null, null), reason: '${left.inChat}');
       expect(tester.takeException(), isNull);
     });
 
@@ -615,6 +629,8 @@ void main() {
       room.messages = [...room.messages, HangoutMessage(id: 'other-answer', from: root.from, name: root.name, text: 'Another answer', at: DateTime.now().millisecondsSinceEpoch, thread: root.id)];
       shell.openCircle(c);
       await settle(tester);
+      // What the chat listens to is what the frame says to whoever asks.
+      void same() => expect(shell.asideShown.value, AppShell.asideOf(listOf(tester)));
       Finder line(String words) => find.byWidgetPredicate((w) => w is ThreadLine && w.words == words);
       List<String> held() => [for (final e in find.byType(ThreadLine).evaluate()) if ((e.widget as ThreadLine).open) (e.widget as ThreadLine).words];
       Future<void> open(String words) async {
@@ -623,6 +639,7 @@ void main() {
         expect(held(), [words], reason: 'from the first frame');
         await settle(tester);
         expect(held(), [words]);
+        same();
       }
 
       const first = 'An answer in Night Owls 0', second = 'Another answer';
@@ -636,16 +653,19 @@ void main() {
       await tester.pump();
       expect(find.byType(CircleMembersAside), findsOneWidget);
       expect(held(), isEmpty);
+      same();
       await open(first);
       expect(find.byType(CircleMembersAside), findsNothing);
       shell.closeAside();
       await tester.pump();
       expect(held(), isEmpty);
+      same();
       await open(second);
       // Another space of the circle: the thread goes with the one it was opened in.
       openCircleSpace(listOf(tester), c.channels[1]);
       await tester.pump();
       expect(held(), isEmpty);
+      same();
       await settle(tester);
       expect(line('An answer in Night Owls 1'), findsOneWidget);
       expect(held(), isEmpty);
@@ -698,41 +718,63 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('each lookup, and what it is told of', (tester) async {
-      final shell = await window(tester, const []);
+    /// Over the list, one asker for each lookup: who of them is told as something changes.
+    Future<Future<Map<String, int>> Function(void Function())> askers(WidgetTester tester) async {
       _asked.clear();
       Navigator.of(tester.element(find.byType(ConversationsScreen))).push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => const _Askers()));
       await settle(tester);
-      Future<Map<String, int>> told(void Function() change) async {
+      return (change) async {
         final was = {..._asked};
         change();
         await settle(tester);
-        return {for (final k in _asks.keys) if ((_asked[k] ?? 0) != (was[k] ?? 0)) k: _asked[k]! - (was[k] ?? 0)};
-      }
+        // Whoever was not told has nothing to be told.
+        for (final MapEntry(key: k, value: ask) in _allAsks.entries) {
+          expect(_answers[k], ask(tester.element(find.byKey(ValueKey('ask-$k'), skipOffstage: false))), reason: k);
+        }
+        return {for (final k in _allAsks.keys) if (_asked[k] != was[k]) k: _asked[k]! - was[k]!};
+      };
+    }
 
+    testWidgets('the room a list leaves for your profile, told as the list is put away and brought back', (tester) async {
+      state.setTheme('light');
+      final shell = await window(tester, const []);
+      final told = await askers(tester);
+      await told(() => shell.openThread(1, _maya));
+      final over = _answers['pillRoom'];
+      for (final room in [lessThan(over as num), over]) {
+        expect((await told(() => expect(shell.toggleSide(), isTrue))).keys, unorderedEquals(['pillRoom']));
+        expect(_answers['pillRoom'], room);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('each lookup, and what it is told of', (tester) async {
+      final shell = await window(tester, const []);
+      final told = await askers(tester);
       final thread = await told(() => shell.openThread(1, _maya));
-      _perf('shell22', 'of ${_asks.length} askers, built again as a conversation of texts opened', thread.length, 'askers');
+      _perf('shell22', 'of ${_asks.length} askers, built again as a conversation of texts opened', thread.keys.where(_asks.containsKey).length, 'askers');
       final other = await told(() => shell.openThread(2, _sam));
-      _perf('shell22', 'of ${_asks.length} askers, built again from one conversation to another', other.length, 'askers');
+      _perf('shell22', 'of ${_asks.length} askers, built again from one conversation to another', other.keys.where(_asks.containsKey).length, 'askers');
       final page = await told(() => shell.show(const SizedBox.expand(), showing: 'probe'));
-      _perf('shell22', 'of ${_asks.length} askers, built again as a page with a name took its place', page.length, 'askers');
+      _perf('shell22', 'of ${_asks.length} askers, built again as a page with a name took its place', page.keys.where(_asks.containsKey).length, 'askers');
       final aside = await told(() => shell.openAside(ShellAside(id: 'probe', builder: (_, _) => const SizedBox.expand())));
-      _perf('shell22', 'of ${_asks.length} askers, built again as something opened in the aside', aside.length, 'askers');
+      _perf('shell22', 'of ${_asks.length} askers, built again as something opened in the aside', aside.keys.where(_asks.containsKey).length, 'askers');
       final away = await told(() => expect(shell.toggleSide(), isTrue));
-      _perf('shell22', 'of ${_asks.length} askers, built again as the list was put away', away.length, 'askers');
+      _perf('shell22', 'of ${_asks.length} askers, built again as the list was put away', away.keys.where(_asks.containsKey).length, 'askers');
       await told(() => expect(shell.toggleSide(), isTrue));
       final narrow = await told(() => tester.view.physicalSize = const Size(412, 892) * 2.0);
-      _perf('shell22', 'of ${_asks.length} askers, built again as the window became a phone\'s', narrow.length, 'askers');
+      _perf('shell22', 'of ${_asks.length} askers, built again as the window became a phone\'s', narrow.keys.where(_asks.containsKey).length, 'askers');
       final dock = await told(() => state.set(NavStyle.pref, NavStyle.dock.name));
-      _perf('shell22', 'of ${_asks.length} askers, built again as the rail gave way to the dock', dock.length, 'askers');
-      // Whoever asked for what changed is told, however few are.
-      expect(thread.keys, contains('thread'));
-      expect(other.keys, contains('thread'));
-      expect(page.keys, containsAll(['thread', 'showing']));
-      expect(aside.keys, contains('aside'));
-      expect(away, isEmpty, reason: 'nothing they asked of: this look has no profile over the list\'s foot');
-      expect(narrow.keys, contains('wide'));
+      _perf('shell22', 'of ${_asks.length} askers, built again as the rail gave way to the dock', dock.keys.where(_asks.containsKey).length, 'askers');
+      // Whoever asked for what changed is told, and nobody else.
+      expect(thread.keys, unorderedEquals(['thread', 'showing', 'filesSidebar', 'toggle']), reason: 'a page where there was none');
+      expect(other.keys, unorderedEquals(['thread']));
+      expect(page.keys, unorderedEquals(['thread', 'showing', 'filesSidebar']));
+      expect(aside.keys, unorderedEquals(['aside']));
+      expect(away, isEmpty, reason: 'this look has no profile over the list\'s foot');
+      expect(narrow.keys, unorderedEquals(['wide', 'toggle']));
       expect(dock.keys, containsAll(['rail', 'pillRoom']));
+      expect(dock.keys, isNot(contains('thread')));
       expect(tester.takeException(), isNull);
     });
   });
