@@ -695,6 +695,60 @@ void main() {
       expect(shown, isNull, reason: 'here and saying they have none: noticed at the next arrival, as before');
       room.present.remove('a1');
     });
+
+    testWidgets('a picture nobody answers for: asked for again at the next notice, and never by a window out of sight', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final buddies = Buddies(_KeptBuddies(const []));
+      await tester.runAsync(buddies.start);
+      Buddies.instance = buddies;
+      addTearDown(() => Buddies.instance = null);
+      final keys = NetKeys.generate();
+      final channel = VoiceChannel(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), name: 'unanswered', owner: NetCrypto.hex(NetKeys.generate().public), kind: SpaceKind.text);
+      final route = _Route(keys.id, channel.key);
+      final room = HangoutRoom(channel: channel, route: route, name: 'Me', signer: KeysSigner(keys), store: MemoryHangoutStore()..keepRoster(channel.chatRoom, Roster.first(channel.owner)));
+      await tester.runAsync(room.open);
+      addTearDown(() => tester.runAsync(room.close));
+      int asked() => route.said.where((m) => m['t'] == 'pic?' && m['to'] == 'a0').length;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      void notice() => buddies.notifyListeners();
+      final picture = _weight(400, 31);
+      room.present['a0'] = HangoutPerson('a0', name: 'Ann', pictureHash: ProfilePictures.hashOf(picture));
+      await pumpScreen(tester, h.sheet, faces(room, ['a0']), AppState());
+      expect(asked(), 1);
+      // No answer within its six seconds: once more at the next notice, however many come together.
+      await tester.pump(const Duration(seconds: 7));
+      notice();
+      notice();
+      await tester.pump();
+      expect(asked(), 2);
+      await tester.pump(const Duration(seconds: 7));
+
+      // The window covered, minimised, or a phone's app put away: no frame is drawn, and nobody is asked for anything.
+      void sight(AppLifecycleState state) {
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+
+      addTearDown(() => sight(AppLifecycleState.resumed));
+      sight(AppLifecycleState.hidden);
+      for (var i = 0; i < 10; i++) {
+        notice();
+        await tester.binding.delayed(const Duration(seconds: 7));
+      }
+      _perf('lens-images4', 'times a picture nobody answers for is asked for by a window out of sight, over 10 notices 7 s apart', asked() - 2, 'requests');
+      expect(asked(), 2, reason: 'as before the faces looked for themselves');
+      // Seen again: asked for once, and its picture, come while it was out of sight the next time, is there at once.
+      sight(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(asked(), 3);
+      expect(given['a0'], isNull);
+      sight(AppLifecycleState.hidden);
+      ProfilePictures.instance.keep('a0', picture);
+      sight(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(given['a0'], picture);
+      await tester.pump(const Duration(seconds: 7));
+    });
   });
 
   // ---------------------------------------------------------------------------------------------------------------
