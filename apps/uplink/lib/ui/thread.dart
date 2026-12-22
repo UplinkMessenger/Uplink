@@ -2288,12 +2288,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   Widget _linesIn(Tokens t, String title) {
     final c = DialupColors.of(t);
     final msgs = _folded.messages;
-    final items = <Widget>[];
     // A day heading belongs to its message, so the map always addresses
     // exactly one row per message across the transcript.
-    void finishDay(Message m, Message? older) {
-      if (older != null && _sameDay(older.date, m.date)) return;
-      items.last = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [HostLine.day(m.date), items.last]);
+    Widget dayOver(Message m, Message? older, Widget row) {
+      if (older != null && _sameDay(older.date, m.date)) return row;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [HostLine.day(m.date), row]);
     }
     final mediaWidth = math.min(MediaQuery.sizeOf(context).width * 0.7, 320.0);
     String? lastOutgoingKey;
@@ -2301,54 +2300,42 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (m.outgoing && !_isLine(m)) { lastOutgoingKey = m.key; break; }
     }
     String nameOf(Message m) => m.outgoing ? 'You' : (_senders[m.address]?.label ?? (_people.length == 1 ? _people.first.label : (m.address.isEmpty ? 'They' : m.address)));
-    for (var i = 0; i < msgs.length; i++) {
+    // One message as its row, made as it comes near the screen, as [_list]'s are: every message held was made its
+    // line's widgets at every build (120 at first, 300 more a page).
+    Widget lineAt(int i) {
       ThreadScreen.debugLinesMade++;
       final m = msgs[i];
       final newer = i > 0 ? msgs[i - 1] : null;
       final older = i < msgs.length - 1 ? msgs[i + 1] : null;
       if (!_notes && m.body.startsWith('🔐 Shared login')) {
         final card = vaultMessage(context, m.body, _soulsFriend, m.outgoing);
-        if (card != null) {
-          items.add(card);
-          if (older == null || !_sameDay(older.date, m.date)) items.add(HostLine.day(m.date));
-          continue;
-        }
+        if (card != null) return dayOver(m, older, card);
       }
       // Pictures and files to or from a friend (lib/friends/file_card.dart), under the name of whoever sent them.
       final filed = _fileCardOf(m);
       if (filed != null) {
-        items.add(Padding(
+        return dayOver(m, older, Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(8, 4, 8, 4),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Text('${nameOf(m)}:', style: pageText(t, t.fontSize('sm'), weight: 'bold', color: m.outgoing ? c.nameMine : c.nameTheirs)),
             _fileCard(t, filed, m, maxWidth: PhotoStack.maxAcross(context), ground: c.chrome, ink: c.onChrome),
           ]),
         ));
-        finishDay(m, older);
-        continue;
       }
       // Souls sent, as the room's speaker says it (lib/ui/souls_send.dart; GMFB-39).
       final souls = _soulsCardOf(m);
       if (souls != null) {
-        items.add(_soulsCard(souls, msgs, i, line: (words) => HostLine(words, onLongPress: () => _messageMenu(m))));
-        finishDay(m, older);
-        continue;
+        return dayOver(m, older, _soulsCard(souls, msgs, i, line: (words) => HostLine(words, onLongPress: () => _messageMenu(m))));
       }
       // The Wallet plugin's cards, as the room's speaker says them (lib/ui/wallet/wallet_cards.dart).
       final coins = _walletCard(m, msgs, i, line: (words) => HostLine(words, onLongPress: () => _messageMenu(m)));
-      if (coins != null) {
-        items.add(coins);
-        finishDay(m, older);
-        continue;
-      }
+      if (coins != null) return dayOver(m, older, coins);
       if (_isLine(m)) {
         final who = nameOf(m);
-        items.add(HostLine(
+        return dayOver(m, older, HostLine(
           m.notice == 'group' || m.notice == 'call' ? m.body : (m.notice == 'key' ? (m.outgoing ? 'You sent your encryption key.' : '$who sent an encryption key.') : '$who changed the chat background.'),
           onLongPress: () => _messageMenu(m),
         ));
-        finishDay(m, older);
-        continue;
       }
       final failed = m.state == 'failed';
       // A time only where a run from one person ends, as under bubbles; most of the era's rooms showed none at all.
@@ -2390,7 +2377,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           ),
       ];
       final reactions = _folded.reactions[m.key] ?? const <Reaction>[];
-      items.add(Poof(
+      return dayOver(m, older, Poof(
         key: ValueKey('poof-${m.key}'),
         gone: _poofing.contains(m.key),
         side: m.outgoing ? AxisDirection.right : AxisDirection.left,
@@ -2421,15 +2408,16 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           onLongPress: (at) => _messageMenu(m, at),
         )),
       ));
-      finishDay(m, older);
     }
-    if (_older) {
-      items.add(SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: _group || _flatChat, row: _bone));
-    } else {
-      // The top of the conversation, where the era's room said who you had walked in on.
-      if (_e2e.on) items.add(const HostLine('Messages here are sealed end to end.'));
-      items.add(HostLine('*** You are in "$title". ***'));
-    }
+    final tail = <Widget>[
+      if (_older)
+        SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: _group || _flatChat, row: _bone)
+      else ...[
+        // The top of the conversation, where the era's room said who you had walked in on.
+        if (_e2e.on) const HostLine('Messages here are sealed end to end.'),
+        HostLine('*** You are in "$title". ***'),
+      ],
+    ];
     ThreadScreen.debugMarksMade += msgs.length;
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
@@ -2446,8 +2434,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           controller: _scroll, chat: _spot,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           marks: [for (final m in msgs) ChatMapData.text(m, nameOf(m))],
-          itemCount: items.length,
-          itemBuilder: (_, i) => items[i],
+          itemCount: msgs.length + tail.length,
+          itemBuilder: (_, i) => i < msgs.length ? lineAt(i) : tail[i - msgs.length],
         ),
       ),
     );

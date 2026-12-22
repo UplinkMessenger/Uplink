@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/rendering.dart' show SliverMultiBoxAdaptorParentData;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +26,7 @@ import 'package:ghost_messaging/ui/message_hover_bar.dart';
 import 'package:ghost_messaging/ui/message_line.dart';
 import 'package:ghost_messaging/ui/skeleton.dart' show SkeletonChat;
 import 'package:ghost_messaging/ui/thread.dart';
+import 'package:ghost_messaging/vault/exchange.dart' show VaultCard;
 import 'package:glacier/glacier.dart' show TokenSheet;
 
 import 'support/chat_vault.dart';
@@ -567,6 +569,8 @@ void main() {
       _perf('thread3', 'mark of the lines drawn (name, words, status), to compare runs', _mark([for (final l in after) '${l.name}|${l.body}|${l.status}']), 'fnv32');
       _perf('thread3', 'how far the transcript scrolls', list(tester).maxScrollExtent.round(), 'pixels');
       expect(after.length, lines.length);
+      expect(ThreadScreen.debugLinesMade, lessThan(80), reason: 'the lines near the screen, whatever is held');
+      expect(debugSentWithScans, lessThan(20), reason: 'none for a message far from the screen');
 
       // To the top: the earlier ones are read (there are none), and the room says where it starts.
       for (var i = 0; i < 4; i++) {
@@ -578,6 +582,43 @@ void main() {
       expect(top, contains('*** ${dayHeading(DateTime(2026, 11, 16))} ***'), reason: 'the first day\'s heading over the oldest message');
       expect(find.textContaining('Text 0, long enough', findRichText: true), findsOneWidget);
       expect(find.byType(SkeletonChat), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a shared login that opens a day has the day\'s heading in its own row, over it, so each mark is its message\'s row', (tester) async {
+      Buddies.instance = _Buddies()..all = [const Buddy(username: 'maya', id: '0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a', key: '', name: 'Maya')];
+      addTearDown(() => Buddies.instance = null);
+      final today = DateTime(2026, 11, 17, 9), yesterday = DateTime(2026, 11, 16, 9);
+      Map<String, Object?> from(int i, String body, DateTime at) => {'id': 190 + i, 'kind': 'sms', 'address': friend.address, 'body': body, 'date': at.millisecondsSinceEpoch + i * 60000, 'outgoing': false, 'state': 'received', 'read': true};
+      phone.messages[19] = [
+        from(5, 'After it', today),
+        from(4, VaultCard('aa' * 16, true, 0).text, today),
+        from(3, 'Three', yesterday),
+        from(2, 'Two', yesterday),
+        from(1, 'One', yesterday),
+      ];
+      final sheet = await transcriptSheet(tester);
+      await pumpScreen(tester, sheet, const ThreadScreen(thread: 19, people: [friend]), AppState());
+      await settle(tester);
+
+      /// The row of the list that [found] is in.
+      int row(Finder found) {
+        RenderObject at = tester.renderObject(found);
+        while (at.parentData is! SliverMultiBoxAdaptorParentData) {
+          at = at.parent!;
+        }
+        return (at.parentData! as SliverMultiBoxAdaptorParentData).index!;
+      }
+
+      final marks = tester.widget<ChatRail>(find.byType(ChatRail)).marks;
+      expect(find.byType(MessageLine), findsNWidgets(4));
+      for (final line in tester.widgetList<MessageLine>(find.byType(MessageLine))) {
+        expect(marks[row(find.byWidget(line))].text, line.body);
+      }
+      final card = find.textContaining('From @maya'), heading = find.byWidgetPredicate((w) => w is HostLine && w.text == '*** ${dayHeading(today)} ***');
+      expect(row(card), 1);
+      expect(row(heading), 1);
+      expect(tester.getBottomLeft(heading).dy, lessThanOrEqualTo(tester.getTopLeft(card).dy), reason: 'over the card, as it was');
       expect(tester.takeException(), isNull);
     });
 
