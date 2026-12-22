@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show Brightness, SystemUiOverlayStyle, Ha
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'motion/motion.dart';
 import '../account/account.dart' show Account;
 import '../analytics/analytics.dart' show AnalyticsWatch, UsageLayer;
 import '../app_lock/app_lock.dart';
@@ -70,7 +71,6 @@ import 'contacts.dart';
 import 'conversations.dart';
 import 'dialup/dialup.dart';
 import 'files_space/my_files.dart' show MyFilesScreen, myFilesHere;
-import 'interaction_motion.dart';
 import 'launch_gate.dart' show PhoneSplash;
 import 'market/marketplace_screen.dart';
 import 'message_banner.dart';
@@ -591,6 +591,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// The circle whose members are in the aside at the window's end, by its seed; null with none there.
   String? get circleMembersOpen => _membersOf;
   String? _membersOf;
+
+  /// How wide what stands at the window's end is, or was: it keeps its width while it leaves.
+  double _asideW = 0;
 
   /// Opens [c]'s members in the aside, or puts the aside away where it is theirs already.
   void toggleCircleMembers(Circle c) => setState(() {
@@ -1160,12 +1163,11 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// slides across it, as a phone's pages do.
   static Widget _arrive(BuildContext context, Animation<double> a, Animation<double> b, Widget child) {
     if (!AppShell.wideOf(context)) return _slide(context, a, b, child);
-    final motion = UiMotion.of(context);
     return FadeTransition(
       opacity: a.drive(CurveTween(curve: const Interval(0, .55))),
-      child: SlideTransition(
-        position: Tween(begin: Offset(motion == UiMotion.playful ? .018 : .008, 0), end: Offset.zero).animate(a.drive(CurveTween(curve: motion.curve))),
-        textDirection: Directionality.of(context),
+      child: AnimatedBuilder(
+        animation: a,
+        builder: (_, child) => Transform.translate(offset: Offset(0, Pace.rise * (1 - Pace.arrive.transform(a.value))), child: child),
         child: child,
       ),
     );
@@ -2068,6 +2070,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
           : aside == null
               ? 0.0
               : (asideBeside ? AppShell.threadWidthAt(paneRoom, _threadDragged) : paneRoom);
+      if (membersOf != null || aside != null) _asideW = asideW;
       // A wide phone has the pill stood up at its right, where the window is tall enough for it (not a small phone
       // on its side). The strip is as wide as the pill and its room, and clear of anything cut into the screen's edge.
       final edges = MediaQuery.paddingOf(context);
@@ -2389,23 +2392,33 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               // A circle's members in an aside at the window's end (lib/ui/circles/members_drawer.dart): beside the chat
               // on a wide window, a line between them; on a phone over the page's end, the rest of the page dimmed
               // and a touch on it putting the aside away.
-              if (membersOf != null && !membersBeside)
-                Positioned.fill(
-                  child: GestureDetector(
+              Positioned.fill(
+                key: const ValueKey('members-scrim-place'),
+                child: Unfold(
+                  room: false,
+                  rise: 0,
+                  child: membersOf == null || membersBeside ? null : GestureDetector(
                     key: const ValueKey('circle-members-scrim'),
                     behavior: HitTestBehavior.opaque,
                     onTap: closeCircleMembers,
                     child: ColoredBox(color: t.sheetScrim),
                   ),
                 ),
+              ),
               if (membersOf != null && membersBeside) PositionedDirectional(end: asideW, top: 0, bottom: 0, width: 1, child: ColoredBox(color: t.color('app-rule'))),
-              if (membersOf != null)
-                PositionedDirectional(
-                  end: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: asideW,
-                  child: CircleMembersAside(
+              // The page takes or gives its room at once; the aside itself comes in from the window's end over it, and
+              // leaves the same way (lib/ui/motion/unfold.dart).
+              PositionedDirectional(
+                key: const ValueKey('members-place'),
+                end: 0,
+                top: 0,
+                bottom: 0,
+                width: _asideW,
+                child: Unfold(
+                  room: false,
+                  from: Alignment(Directionality.of(context) == TextDirection.rtl ? -1 : 1, 0),
+                  rise: 28,
+                  child: membersOf == null ? null : CircleMembersAside(
                     key: ValueKey('members-aside-${membersOf.seed}'),
                     seed: membersOf.seed,
                     onClose: closeCircleMembers,
@@ -2417,18 +2430,28 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                     },
                   ),
                 ),
+              ),
               // A thread in the aside (lib/ui/thread_aside.dart): at the window's end beside the page, a line between
               // them, or in the page's place where the pane has no room for both. Told its own size, as the pane is.
               if (asideBeside) PositionedDirectional(end: asideW, top: 0, bottom: 0, width: 1, child: ColoredBox(color: t.color('app-rule'))),
-              if (aside != null)
-                PositionedDirectional(
-                  key: const ValueKey('shell-aside'),
-                  end: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: asideW,
-                  child: _sized(KeyedSubtree(key: ValueKey('aside-${aside.id}'), child: aside.builder(context, closeAside))),
+              PositionedDirectional(
+                key: const ValueKey('aside-place'),
+                end: 0,
+                top: 0,
+                bottom: 0,
+                width: _asideW,
+                child: Unfold(
+                  room: false,
+                  from: Alignment(Directionality.of(context) == TextDirection.rtl ? -1 : 1, 0),
+                  rise: 28,
+                  child: aside == null
+                      ? null
+                      : KeyedSubtree(
+                          key: const ValueKey('shell-aside'),
+                          child: _sized(KeyedSubtree(key: ValueKey('aside-${aside.id}'), child: aside.builder(context, closeAside))),
+                        ),
                 ),
+              ),
               // The line between the list and the pane, dragged to make the list wider or narrower; double clicked,
               // as it was made. Over both, so the pointer finds it on either side of the line. Not while a circle's
               // members are over the page, the list dimmed under them.

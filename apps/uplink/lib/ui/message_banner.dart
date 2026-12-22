@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'motion/motion.dart';
 import '../app_lock/app_lock.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
@@ -11,7 +12,6 @@ import '../island_notice.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import 'common.dart';
-import 'interaction_motion.dart';
 import 'profile_card.dart' show ProfileFace;
 import 'shell.dart' show AppShell;
 
@@ -53,11 +53,28 @@ class _MessageBannerState extends State<MessageBanner> {
 
   @override
   Widget build(BuildContext context) {
+    // Locked, what was said is gone in that frame, not on its way out.
+    return ListenableBuilder(
+      listenable: AppLock.instance,
+      builder: (context, _) => AppLock.instance.locked
+          ? const SizedBox.shrink()
+          : Unfold(
+              room: false,
+              from: Alignment(Directionality.of(context) == TextDirection.rtl ? -1 : 1, -1),
+              rise: 14,
+              scale: .97,
+              onInsert: true,
+              child: _banner(context),
+            ),
+    );
+  }
+
+  Widget? _banner(BuildContext context) {
     final notice = _notice;
-    if (notice == null) return const SizedBox.shrink();
+    if (notice == null) return null;
     final app = AppState.of(context);
     if (!app.flag('notif_island') || (notice.thread != null && (widget.hasIsland || AppShell.threadOf(context) == notice.thread))) {
-      return const SizedBox.shrink();
+      return null;
     }
     final t = context.tokens;
     return SafeArea(
@@ -67,20 +84,10 @@ class _MessageBannerState extends State<MessageBanner> {
         alignment: AlignmentDirectional.topEnd,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 388),
-          child: ListenableBuilder(
-            listenable: AppLock.instance,
-            builder: (context, _) {
-              if (AppLock.instance.locked) return const SizedBox.shrink();
+          child: Builder(
+            builder: (context) {
               final words = app.flag('notif_preview') ? notice.said : DeskNotices.hidden;
-              return TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: 1),
-                duration: UiMotion.of(context).time(175),
-                curve: Curves.easeOutCubic,
-                builder: (context, value, child) => Opacity(
-                  opacity: value,
-                  child: Transform.translate(offset: Offset(0, -8 * (1 - value)), child: child),
-                ),
-                child: DecoratedBox(
+              return DecoratedBox(
                   key: const ValueKey('message-banner'),
                   decoration: BoxDecoration(
                     color: t.color('app-paper-2'),
@@ -129,8 +136,7 @@ class _MessageBannerState extends State<MessageBanner> {
                       ),
                     ],
                   ),
-                ),
-              );
+                );
             },
           ),
         ),
