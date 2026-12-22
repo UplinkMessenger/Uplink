@@ -4,11 +4,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/files/file_platform.dart';
+import 'package:ghost_messaging/account/account_crypto.dart';
+import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
-import 'package:ghost_messaging/plugins/bundled.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/settings.dart';
 import 'package:ghost_messaging/ui/circles/circle_settings.dart';
@@ -16,8 +16,6 @@ import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/ui/files_space/my_files.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
-import 'package:ghost_messaging/voice/channels.dart';
-import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:glacier/glacier.dart';
 
@@ -76,7 +74,7 @@ void main() {
   }, () => data);
 
   film('files-places', 'Travel and settle: the files sidebar', (f) async {
-    const drive = VoiceChannel(seed: '7777777777777777777777777777777777777777777777777777777777777777', name: 'My files', kind: SpaceKind.files);
+    final drive = Drive.channelOf(Me.mineKeyOf(AccountCrypto.newWords()));
     SpaceFile file(int n, String name, int size, {String? folder}) => SpaceFile(
       id: n.toRadixString(16).padLeft(32, '0'), name: name, size: size, mime: FileKind.mimeOf(name), sha: '', key: Uint8List(32), prefix: Uint8List(8),
       by: 'me', byName: 'You', at: DateTime.now().subtract(Duration(hours: n)).millisecondsSinceEpoch, folder: folder);
@@ -93,7 +91,6 @@ void main() {
     await f.open(size: const Size(1290, 880));
     f.app.show(MyFilesScreen(drive: () async => drive, store: store), showing: 'files:mine');
     await f.rest();
-    debugPrint([for (final e in find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('drive-')).evaluate()) '${e.widget.key}'].join(' '));
     f.place(const Offset(300, 420));
     await f.shoot('files-places', const Rect.fromLTWH(70, 0, 700, 520), () async {
       await f.roll(150);

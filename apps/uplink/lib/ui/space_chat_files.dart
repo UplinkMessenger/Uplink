@@ -20,7 +20,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'media_menu.dart';
-import 'interaction_motion.dart';
+import 'motion/motion.dart';
 
 import '../art/app_icon.dart';
 import '../appearance/backgrounds.dart';
@@ -543,9 +543,9 @@ class SpacePickedStrip extends StatelessWidget {
     final side = t.lenOf('4rem');
     return SizedBox(
       height: side + t.space(2),
-      child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsetsDirectional.only(bottom: t.space(2), start: t.space(1)), children: [
-        for (final (i, p) in files.indexed)
-          MotionCue(delay: 24 * i, ms: 160, child: draftAttachment(context, p.path, () => onRemove(p), Padding(
+      child: SingleChildScrollView(scrollDirection: Axis.horizontal, padding: EdgeInsetsDirectional.only(bottom: t.space(2), start: t.space(1)), child: Comings(axis: Axis.horizontal, cross: CrossAxisAlignment.start, children: [
+        for (final p in files)
+          KeyedSubtree(key: ValueKey(p.path), child: draftAttachment(context, p.path, () => onRemove(p), Padding(
               padding: EdgeInsetsDirectional.only(end: t.space(2)),
               child: Builder(builder: (context) {
                 final name = p.path.split(PlatformInfo.pathSeparator).last.split('/').last;
@@ -561,7 +561,7 @@ class SpacePickedStrip extends StatelessWidget {
                 ]);
               }),
             ))),
-      ]),
+      ])),
     );
   }
 

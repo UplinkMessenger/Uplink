@@ -480,7 +480,7 @@ extension on _WorkspaceScreenState {
         onLongPress: menu,
         child: DiscordVoiceTile(channel: c, here: session != null, onPress: open),
       ),
-      if (c.people.isNotEmpty) DiscordVoicePeople(channel: c, helper: _voiceHelper!, session: session, onPress: open),
+      Unfold(from: Alignment.topCenter, child: c.people.isEmpty ? null : DiscordVoicePeople(channel: c, helper: _voiceHelper!, session: session, onPress: open)),
     ]));
   }
 }

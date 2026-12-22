@@ -16,6 +16,7 @@ class Unfold extends StatefulWidget {
     this.scale = 1,
     this.ms = Pace.medium,
     this.onInsert = false,
+    this.onGone,
   });
 
   final Widget? child;
@@ -32,6 +33,9 @@ class Unfold extends StatefulWidget {
   /// Whether what is there in the first frame opens too. Off, it is simply there, as a page that opens with it has it.
   final bool onInsert;
 
+  /// It has gone: what stood for it can be let go.
+  final VoidCallback? onGone;
+
   @override
   State<Unfold> createState() => _UnfoldState();
 }
@@ -43,7 +47,9 @@ class _UnfoldState extends State<Unfold> with SingleTickerProviderStateMixin {
 
   AnimationController get _c => _clock ??= AnimationController(vsync: this, value: widget.child == null ? 0 : 1)
     ..addStatusListener((s) {
-      if (s == AnimationStatus.dismissed && mounted) setState(() => _held = null);
+      if (s != AnimationStatus.dismissed || !mounted) return;
+      setState(() => _held = null);
+      widget.onGone?.call();
     });
 
   @override

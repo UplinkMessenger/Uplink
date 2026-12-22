@@ -474,7 +474,7 @@ class CircleSpaceList extends StatelessWidget {
                     ),
                   ),
                   // Who is in its call, each a row under it.
-                  if (s.people.isNotEmpty || s.music != null) CircleVoicePeople(space: s, onPress: () => view.onOpen(s), onLongPress: view.onSpaceMenu == null ? null : () => view.onSpaceMenu!(s)),
+                  Unfold(from: Alignment.topCenter, child: s.people.isEmpty && s.music == null ? null : CircleVoicePeople(space: s, onPress: () => view.onOpen(s), onLongPress: view.onSpaceMenu == null ? null : () => view.onSpaceMenu!(s))),
                   // Its latest threads, each a row under it (GMFB-102).
                   ..._threadRows(view, s),
                 ]),

@@ -3969,10 +3969,11 @@ class SpaceComposerState extends State<SpaceComposer> {
     _text.style = mentionStyle(t);
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       // Who an "@…" being written finds, over the box.
-      if (_command)
-        AccessSuggestions(items: _commands, index: _commandIndex, close: _text.clear, controller: _commandScroll)
-      else if (_query != null && _found.isNotEmpty)
-        MentionSuggestions(people: _found, chosen: _chosen, onPick: _pickMention, inkOf: (p) => spaceNameInk(t, widget.room, p.id)),
+      Unfold(ms: Pace.small, child: _command
+          ? AccessSuggestions(items: _commands, index: _commandIndex, close: _text.clear, controller: _commandScroll)
+          : _query != null && _found.isNotEmpty
+              ? MentionSuggestions(people: _found, chosen: _chosen, onPick: _pickMention, inkOf: (p) => spaceNameInk(t, widget.room, p.id))
+              : null),
       if (!_command) EmojiSuggestions(suggester: _shortcodes),
       SyncedDraft(chat: 'space:${widget.room.channel.chatRoom}:${widget.thread ?? ''}', controller: _text,
         editing: () => _editing != null || _command, restore: (text) {
@@ -3994,7 +3995,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       if (_editing == null) TypingLine(chat: room.typingChat, nameOf: _nameOf, me: room.me, trailing: room.channel.blend ? BlendWritingAs(room: room, circles: widget.circles) : null),
       if (slow > 0 && _editing == null) _SlowModeLine(seconds: slow, left: left),
       if (readOnly && _editing == null) const ReadOnlyAdminLine(),
-      if (_editing == null && _picked.isNotEmpty) SpacePickedStrip(files: _picked, onRemove: _unpick),
+      Unfold(child: _editing != null || _picked.isEmpty ? null : SpacePickedStrip(files: [..._picked], onRemove: _unpick)),
       if (_editing == null && widget.thread == null) ScheduledStrip(to: schedule),
       ComposerBox(
         draft: (_text, _focus),
@@ -4093,7 +4094,11 @@ class _PinnedBar extends StatelessWidget {
     final t = context.tokens;
     final id = room.pinned;
     final m = id == null ? null : room.messages.where((x) => x.id == id).firstOrNull;
-    if (m == null) return const SizedBox.shrink();
+    // One that was pinned before the space was opened is simply there: only a pin put up or taken down here moves.
+    return Unfold(key: ValueKey(room.messages.isEmpty), from: Alignment.topCenter, child: m == null ? null : _bar(context, t, m));
+  }
+
+  Widget _bar(BuildContext context, Tokens t, HangoutMessage m) {
     final words = m.text.isEmpty ? m.what : m.text.replaceAll('\n', ' ');
     return Padding(
       padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), 0),

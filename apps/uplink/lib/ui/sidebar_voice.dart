@@ -8,6 +8,7 @@ import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../voice/voice.dart';
+import 'motion/motion.dart';
 import 'ripple_avatar.dart';
 import 'sidebar_space.dart';
 import 'space_designs/space_design.dart' show callLevels;
@@ -97,7 +98,8 @@ class SidebarVoicePeople extends StatelessWidget {
       ));
     }
 
-    Widget rows(Map<String, double> levels) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+    // Someone who joins opens a row of their own, and one who leaves closes theirs up.
+    Widget rows(Map<String, double> levels) => Comings(children: [
       if (listening != null)
         Padding(
           key: ValueKey('$prefix-stage'),

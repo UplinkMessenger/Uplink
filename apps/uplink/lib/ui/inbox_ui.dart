@@ -19,7 +19,6 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
-import 'interaction_motion.dart';
 import 'motion/motion.dart';
 
 import '../voice/voice_changer.dart';
@@ -2128,9 +2127,9 @@ class _FilesStrip extends StatelessWidget {
     final side = t.lenOf('4rem');
     return SizedBox(
       height: side + t.space(2),
-      child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsetsDirectional.only(bottom: t.space(2), start: t.space(1)), children: [
-        for (final (i, f) in files.indexed)
-          MotionCue(delay: 24 * i, ms: 160, child: draftAttachment(context, f, () => onRemove(f), Padding(
+      child: SingleChildScrollView(scrollDirection: Axis.horizontal, padding: EdgeInsetsDirectional.only(bottom: t.space(2), start: t.space(1)), child: Comings(axis: Axis.horizontal, cross: CrossAxisAlignment.start, children: [
+        for (final f in files)
+          KeyedSubtree(key: ValueKey(f), child: draftAttachment(context, f, () => onRemove(f), Padding(
               padding: EdgeInsetsDirectional.only(end: t.space(2)),
               child: Stack(children: [
                 ClipRRect(
@@ -2152,7 +2151,7 @@ class _FilesStrip extends StatelessWidget {
                 PositionedDirectional(top: 0, end: 0, child: IconTap(icon: Lucide.x, label: 'Take off ${f.split('/').last}', size: 14, box: t.lenOf('1.5rem'), onPressed: () => onRemove(f))),
               ]),
             ))),
-      ]),
+      ])),
     );
   }
 }
@@ -3298,15 +3297,15 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           if (_query!=null && !_channelQuery && _helper?.channelOf(widget.chatId)!=null)
             Align(alignment:Alignment.centerLeft,child:WorkspaceButton(small:true,onPressed:_groups,
               child:Text(_helper?.id=='slack'?'Find user groups':'Find roles'))),
-          if (_people.isNotEmpty && _suggestionScope == _currentScope)
+          Unfold(ms: Pace.small, child: _people.isEmpty || _suggestionScope != _currentScope ? null :
             MentionSuggestions(people:_people,chosen:_choice,onPick:_pick,
               faceOf: (p) => p.id.contains(':') || _n.faceOf(p.id)==null ? null :
-                InboxFace(network:_n,chat:widget.chatId,id:p.id,name:p.name,mine:false,size:26))
-          else if (_n.canSendEmoji) EmojiSuggestions(suggester: _shortcodes),
+                InboxFace(network:_n,chat:widget.chatId,id:p.id,name:p.name,mine:false,size:26))),
+          if (_n.canSendEmoji && (_people.isEmpty || _suggestionScope != _currentScope)) EmojiSuggestions(suggester: _shortcodes),
           // The network's choices for what is written next (the Claude chat's model and effort).
           if (_n.picksIn(widget.chatId, thread: widget.thread) case final picks when picks.isNotEmpty)
             InboxPicksRow(picks: picks, start: _n is ClaudeNetwork && widget.thread == null && _replying == null && _editing == null ? _startTask : null),
-          if (_editing == null && _files.isNotEmpty) _FilesStrip(files: _files, onRemove: (f) => setState(() => _files.remove(f))),
+          Unfold(child: _editing != null || _files.isEmpty ? null : _FilesStrip(files: [..._files], onRemove: (f) => setState(() => _files.remove(f)))),
           if (widget.thread == null) ScheduledStrip(to: schedule),
           ComposerBox(
           draft: (_text, _focus),

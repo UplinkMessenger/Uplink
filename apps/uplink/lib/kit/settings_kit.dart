@@ -9,6 +9,7 @@ import 'package:glacier/glacier.dart';
 import '../analytics/analytics.dart' show UsageLabeled;
 import '../art/app_icon.dart';
 import '../l10n/words.dart';
+import '../ui/motion/motion.dart';
 import 'fold.dart';
 import 'graphite.dart';
 import 'settings_icons.dart';
@@ -506,12 +507,10 @@ class PaneSection extends StatelessWidget {
     final panel = compact && t.raw('app-settings-group') == 'panel';
     final side = EdgeInsets.symmetric(horizontal: compact ? (panel ? 14 : _rowInset) : t.space(2));
 
-    final rows = <Widget>[];
-    for (var i = 0; i < children.length; i++) {
-      final child = children[i];
-      final ruled = i > 0 && _isRow(child) && _isRow(children[i - 1]);
-      rows.add(ruled ? DecoratedBox(position: DecorationPosition.foreground, decoration: _RowRule(t), child: Padding(padding: EdgeInsets.only(top: t.len('glacier-hairline')), child: child)) : child);
-    }
+    // A row that comes with a switch opens under it, and closes up when the switch goes back.
+    final rows = Comings(group: title, same: _Ruled.same, children: [
+      for (var i = 0; i < children.length; i++) _Ruled(line: i > 0 && _isRow(children[i]) && _isRow(children[i - 1]), child: children[i]),
+    ]);
 
     Widget section = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -536,13 +535,13 @@ class PaneSection extends StatelessWidget {
                 border: Border.all(color: t.color('app-card-rule')),
                 borderRadius: BorderRadius.circular(t.radius('lg')),
               ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: rows),
+              child: rows,
             ),
           )
         else if (compact && settingsStandard(t))
           GlacierScope(
             classes: const {'setk__card'},
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: rows),
+            child: rows,
           )
         else GlacierScope(
           classes: const {'setk__card'},
@@ -558,7 +557,7 @@ class PaneSection extends StatelessWidget {
               borderRadius: BorderRadius.circular(t.radius('lg')),
               child: ColoredBox(
                 color: t.color('app-paper-2'),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: rows),
+                child: rows,
               ),
             ),
           ),
@@ -575,6 +574,26 @@ class PaneSection extends StatelessWidget {
   }
 
   static bool _isRow(Widget child) => child is PaneRow;
+}
+
+/// One row of a card, with the hairline over it where it follows another.
+class _Ruled extends StatelessWidget {
+  const _Ruled({required this.line, required this.child});
+  final bool line;
+  final Widget child;
+
+  /// Two rows are the same one where they are of one kind and say the same.
+  static bool same(Widget a, Widget b) {
+    final x = (a as _Ruled).child, y = (b as _Ruled).child;
+    return Widget.canUpdate(x, y) && (x is! SettingRow || x.key != null || x.label == (y as SettingRow).label);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    if (!line) return child;
+    return DecoratedBox(position: DecorationPosition.foreground, decoration: _RowRule(t), child: Padding(padding: EdgeInsets.only(top: t.len('glacier-hairline')), child: child));
+  }
 }
 
 /// The heading over a card ([PaneSection.title]), and over the plugins' pages on Settings' list: small muted capitals.
@@ -812,9 +831,11 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
 
     bool stacked(double width) => layout == SettingRowLayout.stacked ||
         (layout == SettingRowLayout.adaptive && width < t.lenOf('30rem'));
-    Widget main(double width) => Row(
+    // A Copy says it was done where it was pressed.
+    final copies = onPress != null && glyph is AppIcon && glyph.icon == Lucide.copy && !_bevel(t);
+    Widget main(double width, bool said) => Row(
           children: [
-            if (chip != null) ...[chip, SizedBox(width: gap)],
+            if (chip != null) ...[copies ? CopyMark(said: said, size: graphite ? 18 : glyph.size, color: glyph.color ?? (accent == null || !compact ? t.color(compact ? 'app-ink-3' : 'app-ink') : settingsIconInk(t, accent)), child: chip) : chip, SizedBox(width: gap)],
             Expanded(child: text),
             if (value != null) ...[
               SizedBox(width: gap),
@@ -841,7 +862,7 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
           ],
         );
 
-    Widget content() => ConstrainedBox(
+    Widget content([bool said = false]) => ConstrainedBox(
       constraints: BoxConstraints(minHeight: graphite ? 52 : compact ? (desktop ? 44 : 48) : 0),
       child: Padding(
         padding: padding,
@@ -851,7 +872,7 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              main(box.maxWidth),
+              main(box.maxWidth, said),
               if (trailing != null && stacked(box.maxWidth)) Padding(padding: EdgeInsets.only(top: gap), child: trailing),
             ],
           ),
@@ -862,14 +883,15 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
     final Widget row;
     if (onPress != null) {
       // The pressable row is its own button but draws exactly like the others.
-      row = Opacity(
-        opacity: _off ? 0.5 : 1,
-        child: GlacierPressable(
-          onPressed: _off ? null : onPress,
-          onLongPress: onMenu ?? (pressIsMenu ? onPress : null),
-          builder: (context, state) => settingsRowSurface(context, state, content()),
-        ),
+      Widget pressable([bool said = false, VoidCallback? say]) => GlacierPressable(
+        onPressed: _off ? null : say == null ? onPress : () {
+          say();
+          onPress!();
+        },
+        onLongPress: onMenu ?? (pressIsMenu ? onPress : null),
+        builder: (context, state) => settingsRowSurface(context, state, content(said)),
       );
+      row = Opacity(opacity: _off ? 0.5 : 1, child: copies ? CopyAnswer(builder: (_, said, say) => pressable(said, say)) : pressable());
     } else {
       final plain = content();
       final held = onMenu == null ? plain : GestureDetector(behavior: HitTestBehavior.translucent, onLongPress: onMenu, onSecondaryTap: onMenu, child: plain);

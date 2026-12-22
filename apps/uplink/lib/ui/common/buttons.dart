@@ -130,6 +130,19 @@ class IconTap extends StatelessWidget implements UsageLabeled {
       if (RetroIcons.of(context)) return RetroButton(onPressed: onPressed, icon: mark == null ? icon : null, semanticLabel: label, padding: EdgeInsets.zero, child: mark);
       return DialupTool(icon: icon, mark: mark, label: label, onPressed: onPressed, size: size, color: color, box: box);
     }
+    // A Copy says it was done where it was pressed (lib/ui/motion/copy_mark.dart).
+    final press = onPressed;
+    if (icon == Lucide.copy && mark == null && press != null) {
+      final ink = color ?? t.color(filled ? 'app-on-accent' : 'app-ink');
+      return CopyAnswer(builder: (context, said, say) => IconTap(
+        icon: icon, label: this.label, size: size, color: color, filled: filled, box: this.box,
+        mark: CopyMark(said: said, size: size, color: ink, child: AppIcon(icon, size: size, color: ink)),
+        onPressed: () {
+          say();
+          press();
+        },
+      ));
+    }
     final motion = UiMotion.of(context);
     // A generous tap target can surround a smaller tool. Keep the wash inside
     // that target even in a tight header or at the edge of a banner.
