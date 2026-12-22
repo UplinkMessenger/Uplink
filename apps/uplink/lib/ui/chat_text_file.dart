@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_notes/uplink_notes.dart' show MarkdownView;
 
+import '../account/account.dart' show Account;
 import '../art/app_icon.dart';
 import '../files/file_kinds.dart';
 import '../files/file_platform.dart';
@@ -110,14 +111,52 @@ class ChatTextFile extends StatefulWidget {
   final int size;
   final bool received, held, onDevice;
 
+  /// Lets go of the previews kept. For a network signed out of: once it is signed in again, perhaps as someone else, the
+  /// same file ids may name other files.
+  static void forgetPreviews() => _ChatTextFileState._kept = {};
+
   @override
   State<ChatTextFile> createState() => _ChatTextFileState();
 }
 
 class _ChatTextFileState extends State<ChatTextFile> {
+  /// The previews read last, so that a row scrolled away and back has its own in its first frame and nothing in the
+  /// chat moves (as a link's card has, Embeds.now). Each is kept under its row's own key, which says whose file it is
+  /// and which one, with its name and size, so two files of one name never share one. In memory alone, and for one
+  /// account at a time.
+  static const _mostKept = 64;
+  static Map<(Key, String, int), String> _kept = {};
+  static String? _keptFor;
+
+  static Map<(Key, String, int), String> _previews() {
+    final account = Account.instance.address;
+    if (account != _keptFor) {
+      _keptFor = account;
+      _kept = {};
+    }
+    return _kept;
+  }
+
   Future<String?>? _fetch;
-  late final Future<String?> _preview = _peek();
+  late final String? _known = _recall();
+  late final Future<String?>? _preview = _known == null ? _peek() : null;
   bool _busy = false;
+
+  /// Whether it is read for its preview. Opening a chat must not start a large or unbounded download.
+  bool get _peeks => widget.local != null || widget.onDevice || (widget.size > 0 && widget.size <= 256 * 1024);
+
+  (Key, String, int)? get _id => switch (widget.key) {
+    final key? when _peeks => (key, widget.name, widget.size),
+    _ => null,
+  };
+
+  String? _recall() {
+    final id = _id, kept = _previews();
+    final text = kept.remove(id);
+    // The last asked for goes last, and the first is let go of first.
+    if (id != null && text != null) kept[id] = text;
+    return text;
+  }
 
   Future<String?> _path() async {
     if (widget.local case final path?) return path;
@@ -132,14 +171,26 @@ class _ChatTextFileState extends State<ChatTextFile> {
   }
 
   Future<String?> _peek() async {
-    // Opening a chat must not start a large or unbounded download.
-    if (widget.local == null && !widget.onDevice && (widget.size <= 0 || widget.size > 256 * 1024)) return null;
+    if (!_peeks) return null;
+    // Those of the account it is read for: where another signs in meanwhile, it goes with them.
+    final id = _id, kept = _previews();
     await Future<void>.microtask(() {});
     if (!mounted) return null;
     final path = await _path();
     if (path == null || !mounted) return null;
-    final page = await readChatText(path, start: 0, limit: 4096, held: widget.held);
-    return page.text.split('\n').take(16).join('\n').trimRight();
+    String text;
+    try {
+      final page = await readChatText(path, start: 0, limit: 4096, held: widget.held);
+      text = page.text.split('\n').take(16).join('\n').trimRight();
+    } on FormatException {
+      // Not text, whatever its name says: nothing to show, now or the next time.
+      text = '';
+    }
+    if (id != null) {
+      kept[id] = text;
+      if (kept.length > _mostKept) kept.remove(kept.keys.first);
+    }
+    return text;
   }
 
   Future<void> _open({bool download = false}) async {
@@ -183,6 +234,7 @@ class _ChatTextFileState extends State<ChatTextFile> {
         children: [
           if (!Boned.within(context))
             FutureBuilder<String?>(
+              initialData: _known,
               future: _preview,
               builder: (context, snapshot) {
                 final text = snapshot.data;

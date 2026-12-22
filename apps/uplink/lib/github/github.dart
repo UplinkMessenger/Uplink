@@ -12,6 +12,19 @@ typedef GitHubResponse = ({int status, Map data});
 typedef GitHubSend = Future<GitHubResponse> Function(Uri uri, String? token, Map<String, String>? form);
 typedef _Account = ({int id, String login, String token, String? refreshToken});
 
+/// A link's card, from when it is asked for until it is asked for again.
+class _Card {
+  _Card(this.until, this.shown);
+
+  /// Three minutes after it was asked for, or after its repository was where that came first.
+  DateTime until;
+
+  /// What it came to; until it has, what the one it takes the place of came to. Null where nothing is known, or it
+  /// could not be read.
+  GitHubPreview? shown;
+  late final Future<GitHubPreview> result;
+}
+
 enum GitHubProblem {
   refused('GitHub couldn’t verify this account. Try signing in again.'),
   missing('Repository or item unavailable. Check your GitHub accounts and access.'),
@@ -82,7 +95,18 @@ class GitHub extends ChangeNotifier {
   final _accounts = <_Account>[];
   final _renewals = <_Account, Future<_Account?>>{};
   final _invalid = <int>{};
-  final _cards = <String, ({DateTime until, Future<GitHubPreview> result})>{};
+  final _cards = <String, _Card>{};
+
+  /// The repositories links go into, as each account sees them (null: with none), so that ten links into one ask for it
+  /// once: shared while it is asked for, and kept like the cards where it could be read. Never where it could not:
+  /// access given or a limit lifted since is to show at once.
+  final _repos = <(String, int?), ({DateTime until, Future<GitHubResponse> answer})>{};
+  static const _keep = Duration(minutes: 3);
+
+  /// What time it is, moved on by a test (test/perf_audit6_cards_test.dart).
+  @visibleForTesting
+  DateTime Function() now = DateTime.now;
+
   int _version = 0;
   int get version => _version;
   bool _closed = false;
@@ -96,6 +120,7 @@ class GitHub extends ChangeNotifier {
     _closed = true;
     _accounts.clear();
     _cards.clear();
+    _repos.clear();
     _version++;
     // A different Uplink account can first be observed during a widget build.
     scheduleMicrotask(notifyListeners);
@@ -104,6 +129,7 @@ class GitHub extends ChangeNotifier {
   void _invalidate() {
     _version++;
     _cards.clear();
+    _repos.clear();
     notifyListeners();
   }
 
@@ -220,7 +246,8 @@ class GitHub extends ChangeNotifier {
     return response.data;
   }
 
-  Future<GitHubResponse> _request(String path, String? token) => _send(Uri.https('api.github.com', path), token, null);
+  Future<GitHubResponse> _request(String path, String? token, [GitHubSend? send]) =>
+      (send ?? _send)(Uri.https('api.github.com', path), token, null);
 
   Future<_Account?> _renew(_Account account) async {
     final result = await _post('/login/oauth/access_token', {
@@ -237,11 +264,11 @@ class GitHub extends ChangeNotifier {
     return next;
   }
 
-  Future<GitHubResponse> _readAs(String path, _Account? account) async {
-    if (account == null) return _request(path, null);
+  Future<GitHubResponse> _readAs(String path, _Account? account, GitHubSend send) async {
+    if (account == null) return _request(path, null, send);
     _Account current() => _accounts.firstWhere((a) => a.id == account.id, orElse: () => throw GitHubProblem.cancelled);
     final used = current();
-    final response = await _request(path, used.token);
+    final response = await _request(path, used.token, send);
     if (response.status != 401 || used.refreshToken == null || clientId.isEmpty) return response;
     // Several visible cards can encounter the same expired credential. A
     // refresh token is single-use, so share the exchange and retry only once.
@@ -255,23 +282,60 @@ class GitHub extends ChangeNotifier {
             }),
           );
     if (renewed == null) return response;
-    return _request(path, renewed.token);
+    return _request(path, renewed.token, send);
   }
 
-  void forget(GitHubLink link) => _cards.remove(link.path.toLowerCase());
+  /// [link]'s repository as [account] sees it, for [card].
+  Future<GitHubResponse> _repository(GitHubLink link, _Account? account, _Card card, GitHubSend send) async {
+    final key = (link.repoPath.toLowerCase(), account?.id), time = now();
+    var repo = _repos[key];
+    if (repo == null || !time.isBefore(repo.until)) {
+      _repos.removeWhere((_, repo) => !time.isBefore(repo.until));
+      if (_repos.length >= 32) _repos.remove(_repos.keys.first);
+      repo = _repos[key] = (until: time.add(_keep), answer: _readAs(link.repoPath, account, send));
+    }
+    if (repo.until.isBefore(card.until)) card.until = repo.until;
+    var read = false;
+    try {
+      final answer = await repo.answer;
+      read = answer.status == 200;
+      return answer;
+    } finally {
+      if (!read && identical(_repos[key]?.answer, repo.answer)) _repos.remove(key);
+    }
+  }
+
+  void forget(GitHubLink link) {
+    _cards.remove(link.path.toLowerCase());
+    final path = link.repoPath.toLowerCase();
+    _repos.removeWhere((key, _) => key.$1 == path);
+  }
+
+  /// What [link]'s card last came to, for its first frame, once [preview] has been asked for it.
+  GitHubPreview? shown(GitHubLink link) => _cards[link.path.toLowerCase()]?.shown;
 
   Future<GitHubPreview> preview(GitHubLink link) {
     final key = link.path.toLowerCase();
     final cached = _cards[key];
-    if (cached != null && DateTime.now().isBefore(cached.until)) return cached.result;
-    final result = _fetch(link, _version);
+    if (cached != null && now().isBefore(cached.until)) return cached.result;
+    final card = _Card(now().add(_keep), cached?.shown);
+    // One client for the card's requests, which go one after the other, so the second goes on the first one's
+    // connection. For this card alone: which way out a connection takes (a VPN, Tor) is settled as it is made.
+    HttpClient? client;
+    Future<GitHubResponse> once(Uri uri, String? token, Map<String, String>? form) => _http(uri, token, form, client ??= HttpClient());
+    card.result = _fetch(link, _version, card, identical(_send, _http) ? once : _send).whenComplete(() => client?.close(force: true));
+    card.result.then((preview) {
+      card.shown = preview;
+    }, onError: (_) {
+      card.shown = null;
+    });
     _cards.remove(key);
     if (_cards.length >= 96) _cards.remove(_cards.keys.first);
-    _cards[key] = (until: DateTime.now().add(const Duration(minutes: 3)), result: result);
-    return result;
+    _cards[key] = card;
+    return card.result;
   }
 
-  Future<GitHubPreview> _fetch(GitHubLink link, int version) async {
+  Future<GitHubPreview> _fetch(GitHubLink link, int version, _Card card, GitHubSend send) async {
     void check() {
       if (version != _version || _closed) throw GitHubProblem.cancelled;
     }
@@ -290,9 +354,9 @@ class GitHub extends ChangeNotifier {
       if (account != null && _invalid.contains(account.id)) continue;
       final GitHubResponse repo, item;
       try {
-        repo = await _readAs(link.repoPath, account);
+        repo = await _repository(link, account, card, send);
         check();
-        item = repo.status == 200 && link.kind != GitHubKind.repository ? await _readAs(link.path, account) : repo;
+        item = repo.status == 200 && link.kind != GitHubKind.repository ? await _readAs(link.path, account, send) : repo;
       } on GitHubProblem catch (error) {
         check();
         problem = error;
@@ -325,9 +389,9 @@ class GitHub extends ChangeNotifier {
     throw problem;
   }
 
-  static Future<GitHubResponse> _http(Uri uri, String? token, Map<String, String>? form) async {
+  static Future<GitHubResponse> _http(Uri uri, String? token, Map<String, String>? form, [HttpClient? shared]) async {
     const timeout = Duration(seconds: 15);
-    final client = HttpClient()..connectionTimeout = timeout;
+    final client = (shared ?? HttpClient())..connectionTimeout = timeout;
     try {
       final req = await client.openUrl(form == null ? 'GET' : 'POST', uri).timeout(timeout);
       req.followRedirects = false;
@@ -342,7 +406,11 @@ class GitHub extends ChangeNotifier {
       final limited =
           response.statusCode == 403 &&
           (response.headers.value('x-ratelimit-remaining') == '0' || response.headers.value('retry-after') != null);
-      if (response.statusCode != 200) return (status: limited ? 429 : response.statusCode, data: const {});
+      if (response.statusCode != 200) {
+        // Read to its end where another request may follow: only then does that one go on this connection.
+        if (shared != null) await response.drain<void>().timeout(timeout).catchError((_) {});
+        return (status: limited ? 429 : response.statusCode, data: const {});
+      }
       final bytes = BytesBuilder(copy: false);
       await for (final chunk in response.timeout(timeout)) {
         if (bytes.length + chunk.length > 2 << 20) throw GitHubProblem.offline;
@@ -352,7 +420,7 @@ class GitHub extends ChangeNotifier {
     } catch (_) {
       throw GitHubProblem.offline;
     } finally {
-      client.close(force: true);
+      if (shared == null) client.close(force: true);
     }
   }
 }

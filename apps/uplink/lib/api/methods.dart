@@ -691,8 +691,7 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
         }
         final msgs = mgr().readMessages(
           rec,
-          spaceId: spaceId,
-          circleId: circleId,
+          resolved,
           limit: _int(p, 'limit', 50),
           after: (p['after'] as num?)?.toInt(),
           afterId: p['afterId'] as String?,
@@ -700,7 +699,7 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
         );
         final chatRoom = resolved.circle.channelOf(resolved.space).chatRoom;
         return [
-          for (final m in msgs ?? const <HangoutMessage>[])
+          for (final m in msgs)
             _spaceMessageJson(m, circleSeed: resolved.circle.seed, spaceSeed: resolved.space.seed, chatRoom: chatRoom),
         ];
       },
@@ -731,22 +730,21 @@ List<ApiMethod> agentApiMethods({AgentsManager? manager}) {
           throw const ApiError('unauthorized', 'Space is not accessible to this agent.');
         }
         final combined = <Map<String, Object?>>[];
+        // Nothing may be awaited from here to the last read: that [targets] may be read was settled just now.
         for (final entry in targets) {
           final sId = AgentDelegation.spaceHandle(entry.space.seed);
           final cId = AgentDelegation.circleHandle(entry.circle.seed);
           final chatRoom = entry.circle.channelOf(entry.space).chatRoom;
           // Fetch cap + 1 per space oldest-first so we can detect hasMore accurately.
           final msgs = mgr().readMessages(
-                rec,
-                spaceId: sId,
-                circleId: cId,
-                limit: cap,
-                after: after,
-                afterId: afterId,
-                excludeSelf: excludeSelf,
-                lookAhead: true,
-              ) ??
-              const [];
+            rec,
+            entry,
+            limit: cap,
+            after: after,
+            afterId: afterId,
+            excludeSelf: excludeSelf,
+            lookAhead: true,
+          );
           for (final m in msgs) {
             combined.add({
               'circleId': cId,
