@@ -166,6 +166,26 @@ class HangoutRoom extends ChangeNotifier {
     if (st is HangoutVotesStore) (st as HangoutVotesStore).keepVotes('${channel.chatRoom}:$suffix', value);
   }
 
+  /// What writes this space's reactions, votes and deletions, each kept whole, where they changed in this turn: once as
+  /// it ends, before anything else can happen, and not at each. Their seals are checked up to [SpaceSeals.batch] at a
+  /// time and answered in one go, and each answer had all of them made into JSON and written again
+  /// (test/perf_audit6_history_test.dart). What else is kept of a space comes in packets that are each a turn of
+  /// their own, and is written with each.
+  final Set<void Function()> _journals = {};
+
+  void _keepSoon(void Function() write) {
+    if (_journals.isEmpty) scheduleMicrotask(_flushJournals);
+    _journals.add(write);
+  }
+
+  void _flushJournals() {
+    final due = _journals.toList();
+    _journals.clear();
+    for (final write in due) {
+      write();
+    }
+  }
+
   /// The most messages a device keeps of one space's chat: a month of it, as the relay keeps (relay/lib/hub.dart
   /// roomKeepFor, roomKeepFrames), where it keeps them in files (lib/voice/space_history.dart); the newest 300 where
   /// they go in the app's choices (a browser), as every device kept before.
@@ -859,6 +879,7 @@ class HangoutRoom extends ChangeNotifier {
       await Future.wait(_processing.toList());
     }
     if (_failedReplay) throw StateError('Incomplete history');
+    _flushJournals();
     await SpaceHistory.instance.checkpoint(channel.chatRoom);
   }
 
@@ -1018,6 +1039,8 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Leaves the chat room. What is held (messages, roster) stays, for the list and the next [open].
   Future<void> close() async {
+    // Another room over the same store reads them as it is made.
+    _flushJournals();
     if (!opened) return;
     opened = false;
     _retryKept?.cancel();
@@ -1255,17 +1278,30 @@ class HangoutRoom extends ChangeNotifier {
 
   /// [m] as [change] makes it, where it is held, and saved.
   void _changeMessage(String id, HangoutMessage Function(HangoutMessage x) change) {
-    var any = false;
+    final changed = <HangoutMessage>[];
+    var edited = false;
     final next = <HangoutMessage>[];
     for (final x in messages) {
       final y = x.id == id ? change(x) : x;
-      if (!identical(x, y)) any = true;
+      if (!identical(x, y)) {
+        changed.add(y);
+        edited = edited || x.edited != y.edited;
+      }
       next.add(y);
     }
-    if (!any) return;
+    if (changed.isEmpty) return;
     messages = next;
-    store.keepMessages(channel.chatRoom, messages);
+    _keepMessages(changed: changed, now: edited);
     if (!_closedForPay) _said();
+  }
+
+  /// Saves [messages], of which [changed] are new or other than they were and those in [gone] no longer held: that
+  /// alone is written, where the store can. [now], where words were taken back: they are not to stay on the disk.
+  void _keepMessages({Iterable<HangoutMessage> changed = const [], Iterable<String> gone = const [], bool now = false}) {
+    final st = store;
+    st is HangoutChangesStore
+        ? (st as HangoutChangesStore).keepChanges(channel.chatRoom, messages, changed: changed, gone: gone, now: now)
+        : st.keepMessages(channel.chatRoom, messages);
   }
 
   /// Who signs what this device says here: [signer], where its key is this device's own name in the room ([me]); null
@@ -1595,7 +1631,9 @@ class HangoutRoom extends ChangeNotifier {
     if (!list.any((t) => t.id == tip)) list.add(TipSaid(id: tip, by: by, n: n));
   }
 
-  void _keepReactions() {
+  void _keepReactions() => _keepSoon(_writeReactions);
+
+  void _writeReactions() {
     final s = store;
     // Kept with the polls' votes, under a key of their own; their seals under another (`:rs`).
     if (s is HangoutVotesStore) {
@@ -1698,7 +1736,9 @@ class HangoutRoom extends ChangeNotifier {
   Map<String, Object> _voteSealsOf(Map<String, Object> votes) => _votes.sealsJson(votes);
 
   /// Saves the votes, where the store keeps them: those of at most [pollsKept] polls.
-  void _keepVotes() {
+  void _keepVotes() => _keepSoon(_writeVotes);
+
+  void _writeVotes() {
     final s = store;
     if (s is! HangoutVotesStore) return;
     final here = {for (final m in messages) if (m.poll != null) m.id};
@@ -1976,6 +2016,10 @@ class HangoutRoom extends ChangeNotifier {
     while (_tombs.length > tombsKept) {
       _tombs.removeAt(0);
     }
+    _keepSoon(_writeTombs);
+  }
+
+  void _writeTombs() {
     final st = store;
     if (st is HangoutVotesStore) (st as HangoutVotesStore).keepVotes('${channel.chatRoom}:d', jsonEncode([for (final t in _tombs) {'id': t.id, 'by': t.by, 'sl': ?t.seal, 'of': ?t.of}]));
   }
@@ -2134,8 +2178,10 @@ class HangoutRoom extends ChangeNotifier {
     _ordered = true;
     messages = kept(all);
     more.forEach(_countMessage);
+    final past = <String>[];
     for (var i = 0; i < all.length - messages.length; i++) {
       final m = all[i];
+      past.add(m.id);
       _messageIds.remove(m.id);
       final left = _senderCounts[m.from]! - 1;
       if (left == 0) {
@@ -2145,7 +2191,7 @@ class HangoutRoom extends ChangeNotifier {
       }
     }
     _indexed = true;
-    store.keepMessages(channel.chatRoom, messages);
+    _keepMessages(changed: more, gone: past);
     _firstHistory?.received();
     changedPeople ? notifyListeners() : _said(came: true);
     onFresh?.call(more);
@@ -2156,7 +2202,7 @@ class HangoutRoom extends ChangeNotifier {
     final gone = messages.where((m) => m.id == id).firstOrNull;
     if (gone == null) return;
     messages = [for (final m in messages) if (m.id != id) m];
-    store.keepMessages(channel.chatRoom, messages);
+    _keepMessages(gone: [id], now: true);
     // The last of what someone wrote here: they are no longer among who has ([shape]).
     gone.from == me || !messages.any((m) => m.from == gone.from) ? notifyListeners() : _said();
   }
@@ -3740,7 +3786,14 @@ class HangoutMessage {
   static String? _sealField(Object? v, int most) => v is String && v.isNotEmpty && v.length <= most ? v : null;
 
   /// As kept on the device and handed over in a history: [toJson] with who wrote it (`f`).
-  Map<String, Object> toStored() => {...toJson(), 'f': from};
+  Map<String, Object> toStored() {
+    assert(++storedMade > 0);
+    return {...toJson(), 'f': from};
+  }
+
+  /// How many times [toStored] was asked for on this isolate, for a test that counts them.
+  @visibleForTesting
+  static int storedMade = 0;
 }
 
 /// A file on its way up for a message in a space's chat ([OutgoingMessage]): where it is here, and how far it has got.
@@ -3976,6 +4029,13 @@ abstract class HangoutStore {
   void keepMessages(String room, List<HangoutMessage> messages);
   Roster? roster(String room);
   void keepRoster(String room, Roster roster);
+}
+
+/// A store that can keep what changed of a space's messages without all the others being written again: [messages] is
+/// all of them, as [HangoutStore.keepMessages] is given, [changed] those new or other than they were, [gone] the ids
+/// of those no longer held. [now], where words were taken back: what was kept of them goes at once.
+abstract class HangoutChangesStore {
+  void keepChanges(String room, List<HangoutMessage> messages, {Iterable<HangoutMessage> changed, Iterable<String> gone, bool now});
 }
 
 /// A store that keeps everything in memory only: what a room has where it is given none, and what tests use.

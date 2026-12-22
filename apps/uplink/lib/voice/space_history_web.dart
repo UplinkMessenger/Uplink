@@ -8,13 +8,19 @@ class SpaceHistory {
 
   Future<void> ready() async {}
 
+  List<Object?>? rows(String room) => null;
+
   String? read(String room) => null;
 
   void write(String room, String json) {}
 
-  void writeLater(String room, String Function() make) {}
+  void writeLater(String room, String Function() make, {int rows = 0}) {}
+
+  void writeChanges(String room, Map<String, Object Function()?> changes, String Function() make, {int rows = 0, bool now = false}) {}
 
   Future<void> checkpoint(String room) async {}
+
+  Future<void> putAway() async {}
 
   Future<void> flush() async {}
 }

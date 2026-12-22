@@ -161,7 +161,7 @@ Future<void> _startDesktop({
   final env = PlatformInfo.environment;
   final store = await DeskStore.forLaunch(macOS: PlatformInfo.isMacOS, folder: folder ?? env['GHOST_DESK_DIR']);
   if (PlatformInfo.isMacOS) {
-    MacQuit([TdJson.shutdown, SpaceHistory.instance.flush, store.flushPrefs]).attach();
+    MacQuit([TdJson.shutdown, SpaceHistory.instance.putAway, store.flushPrefs]).attach();
   }
   // Closed to every other account on the computer before anything is written in it (DeskStore.closeFolder).
   await store.closeFolder();
