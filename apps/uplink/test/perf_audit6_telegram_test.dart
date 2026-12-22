@@ -887,7 +887,8 @@ void main() {
     });
 
     // Whatever is read of a message as it comes is read again when it is edited: every field read must be one kept
-    // (Telegram._readAgain), or an edit would lose it.
+    // (Telegram._readAgain), or an edit would lose it. All but its content, which an edit brings or leaves as it is
+    // shown, and its reactions, which it leaves (test/perf_audit6_tele2_test.dart).
     test('every field read of a message is kept for its edit', () async {
       final (tg, td) = await signedIn();
       final chat = _groupAt(0);
@@ -911,7 +912,7 @@ void main() {
         await settle();
         missed.addAll({for (final k in message.read) if (message.containsKey(k)) k}.difference(tg.debugRaw['$chat/${100 + i}']!.keys.toSet()));
       }
-      expect(missed, isEmpty);
+      expect(missed, {'content', 'interaction_info'});
       expect(tg.messagesOf('$chat'), hasLength(said.length));
     });
 
