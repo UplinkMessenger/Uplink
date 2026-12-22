@@ -300,6 +300,10 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
   /// Each group that was gone through to its end, by chat; null for a chat that is not as it was, or gone, since. In
   /// memory alone, and gone with the owner, the topics and the words these are followed from.
   final _read = <String, Map<String, _Read?>>{};
+
+  /// The chats the topics are followed from, by group, each with its stamp as its message was asked for: at the start of
+  /// a look, which may come to the chat itself only after something there has changed.
+  final _asked = <String, Map<String, Object?>>{};
   int _clients = 0;
   late final _accounts = FollowedTopics.accounts;
   final _listeners = <Listenable, VoidCallback>{};
@@ -394,6 +398,7 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     _timer?.cancel();
     _timer = null;
     _seeds = '';
+    _asked.clear();
     _threads.clear();
     _edits.clear();
     _forget();
@@ -513,10 +518,15 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Whether [group] was gone through as it is [now].
+  /// Whether [group] is [now] as it was when it was gone through, and when what the topics are followed from there was
+  /// asked for.
   bool _same(String group, Map<String, Object>? now) {
-    final read = _read[group];
-    return read != null && now != null && now.length == read.length && now.entries.every((e) => read[e.key]?.stamp == e.value);
+    final read = _read[group], asked = _asked[group] ?? const <String, Object?>{};
+    return read != null &&
+        now != null &&
+        now.length == read.length &&
+        now.entries.every((e) => read[e.key]?.stamp == e.value) &&
+        asked.entries.every((e) => now[e.key] == e.value);
   }
 
   /// Where [group] is [now] not as it was read, that is forgotten, and what was found there. Texts are not read by chat,
@@ -548,14 +558,13 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _scan() async {
     final epoch = _epoch;
     if (!_current(epoch)) return;
-    // What was told during the last look may have been gone through after it. What the topics are followed from was asked
-    // for before that, at its start, so it is asked for again whoever told of something.
-    final told = {..._heard}, groups = {..._dirty, ...told.where((g) => !_same(g, _now(g)))};
+    // What was told during the last look may have been gone through after it.
+    final groups = {..._dirty, ..._heard.where((g) => !_same(g, _now(g)))};
     _dirty.clear();
     _heard.clear();
     final threads = {..._threads};
     _threads.clear();
-    if (groups.isEmpty && threads.isEmpty && told.isEmpty) return;
+    if (groups.isEmpty && threads.isEmpty) return;
     _busy = true;
     assert(++debugLooks > 0);
     try {
@@ -567,7 +576,12 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
       };
       final rows = await store.resolveAll(refs.values.toList());
       if (!_current(epoch) || !store.active) return;
-      told.clear();
+      // Each network and space was read in one go just before this, and nothing ran in between.
+      _asked.clear();
+      for (final group in {for (final r in refs.values) r.provider}) {
+        final now = _now(group);
+        _asked[group] = {for (final r in refs.values) if (r.provider == group) r.chat: now?[r.chat]};
+      }
       for (final t in topics) {
         _edits[t.name] = t.refs.where((r) => rows[r.id] != null && rows[r.id]!.ref.version != r.version).length;
       }
@@ -641,7 +655,7 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
       final more = _waiting || epoch != _epoch;
       if (epoch == _epoch) {
         // Cut short as the window was left: the rest is gone through on the return.
-        _dirty.addAll(groups.followedBy(told));
+        _dirty.addAll(groups);
         _threads.addAll(threads);
       }
       if (more) _schedule();
