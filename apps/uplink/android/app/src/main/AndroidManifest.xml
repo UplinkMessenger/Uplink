@@ -223,21 +223,71 @@
         <!-- A reminder about a conversation coming due (Reminders.kt). -->
         <receiver android:name=".ReminderReceiver" android:exported="false" />
         <receiver android:name=".InstallReceiver" android:exported="false" />
-        <!-- The home screen widgets (GhostWidgets.kt): how many are unread, the newest conversations, and who was
-             written with last. Exported as every widget's receiver must be, for the launcher to ask it to draw. -->
-        <receiver android:name=".UnreadWidget" android:exported="true" android:label="@string/widget_unread_name">
+        <!-- Keep the original three component names for installed home screens. -->
+        <activity android:name=".WidgetChoice" android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
+        <receiver android:name=".BriefWidget" android:exported="false" android:label="@string/widget_brief_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_brief" />
+        </receiver>
+        <receiver android:name=".UnreadWidget" android:exported="false" android:label="@string/widget_unread_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_unread" />
         </receiver>
-        <receiver android:name=".ChatsWidget" android:exported="true" android:label="@string/widget_chats_name">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_chats" />
-        </receiver>
-        <receiver android:name=".PeopleWidget" android:exported="true" android:label="@string/widget_people_name">
+        <receiver android:name=".PeopleWidget" android:exported="false" android:label="@string/widget_people_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_people" />
         </receiver>
-        <service android:name=".ChatsWidgetService" android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS" />
+        <receiver android:name=".RepliesWidget" android:exported="false" android:label="@string/widget_replies_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_replies" />
+        </receiver>
+        <receiver android:name=".MentionsWidget" android:exported="false" android:label="@string/widget_mentions_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_mentions" />
+        </receiver>
+        <receiver android:name=".DraftsWidget" android:exported="false" android:label="@string/widget_drafts_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_drafts" />
+        </receiver>
+        <receiver android:name=".SpaceWidget" android:exported="false" android:label="@string/widget_space_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_space" />
+        </receiver>
+        <receiver android:name=".LoungeWidget" android:exported="false" android:label="@string/widget_lounge_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_lounge" />
+        </receiver>
+        <receiver android:name=".RewindWidget" android:exported="false" android:label="@string/widget_rewind_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_rewind" />
+        </receiver>
+        <receiver android:name=".ChangesWidget" android:exported="false" android:label="@string/widget_changes_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_changes" />
+        </receiver>
+        <receiver android:name=".UpcomingWidget" android:exported="false" android:label="@string/widget_next_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_next" />
+        </receiver>
+        <receiver android:name=".FollowUpsWidget" android:exported="false" android:label="@string/widget_followups_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_followups" />
+        </receiver>
+        <receiver android:name=".NetworksWidget" android:exported="false" android:label="@string/widget_networks_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_networks" />
+        </receiver>
+        <receiver android:name=".ChatsWidget" android:exported="false" android:label="@string/widget_chats_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_chats" />
+        </receiver>
+        <receiver android:name=".ChatMapWidget" android:exported="false" android:label="@string/widget_map_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_map" />
+        </receiver>
+
 
         <!-- Required of a default SMS app: "respond via message" from the incoming-call screen. -->
         <service

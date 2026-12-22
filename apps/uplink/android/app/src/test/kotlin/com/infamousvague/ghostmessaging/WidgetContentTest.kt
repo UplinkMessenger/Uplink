@@ -1,0 +1,51 @@
+package com.infamousvague.ghostmessaging
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class WidgetContentTest {
+    private fun feed(kind: String): JSONObject = JSONObject().put(kind, JSONArray(
+        listOf("a","b","c").mapIndexed { i, tap -> JSONObject().put("tap",tap).put("at",100+i).put("count",i+1) }
+    ))
+
+    @Test fun everyProviderHasFourResponsiveLayouts() {
+        assertEquals(15, WidgetCatalog.all.map { it.key }.distinct().size)
+        assertEquals(15, WidgetCatalog.all.map { it.provider }.distinct().size)
+        assertEquals(WidgetSize.COMPACT, widgetSize(110f, 48f))
+        assertEquals(WidgetSize.SQUARE, widgetSize(169f, 110f))
+        assertEquals(WidgetSize.STRIP, widgetSize(225f, 109f))
+        assertEquals(WidgetSize.FULL, widgetSize(350f, 192f))
+    }
+
+    @Test fun aRemovedPinNeverFallsBackToADifferentConversation() {
+        for (kind in listOf("space","lounge","map")) {
+            val data = feed(kind)
+            assertEquals("c", widgetRows(data,kind,"c",0,true).single().tap)
+            assertTrue(widgetRows(data,kind,"d",0,true).isEmpty())
+            assertTrue(widgetRows(data,kind,null,0,false).isEmpty())
+        }
+    }
+
+    @Test fun pinnedNetworksKeepTheirOrderAndMissingOnesAreSkipped() {
+        assertEquals(listOf("c","a","b"), widgetRows(feed("networks"),"networks","c,d,a",0,true).map { it.tap })
+    }
+
+    @Test fun anIdleVoiceRoomCanBePinnedWithoutBeingShownAsLive() {
+        val data = feed("lounge").put("generatedAt",100)
+        data.rows("lounge").first().put("count",0)
+        assertTrue(widgetRows(data,"lounge","a",101,true).isEmpty())
+        assertEquals(2, widgetRows(data,"lounge",null,101,true).size)
+        assertTrue(widgetRows(data,"lounge",null,1800100,true).isEmpty())
+    }
+
+    @Test fun expiredPlansAndStaleDataDisappear() {
+        assertEquals("c", widgetRows(feed("next"),"next",null,101,true).single().tap)
+        val data = feed("chats").put("generatedAt",300).toString()
+        assertNull(widgetSnapshot("invalid",500))
+        assertNull(widgetSnapshot(data,299))
+        assertNull(widgetSnapshot(data,86400300))
+        assertEquals(data, widgetSnapshot(data,500))
+    }
+}

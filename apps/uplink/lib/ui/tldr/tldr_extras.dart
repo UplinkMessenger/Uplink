@@ -181,6 +181,43 @@ class _LiveState extends State<_Live> {
   }
 }
 
+List<({DashboardMessage m, DateTime at})> _followUpMessages(TldrDay day, List<DashboardMessage> items, TldrOptions options) {
+  final z = Snoozed.instance;
+  final scheduled = [
+    for (final m in items.where((m) => m.event.id != null))
+      if (z.followUpAt(_chatOf(m), m.event.id!) case final at?) (m: m, at: at),
+  ];
+  // Older reminders keep working after the day rolls over. Resolve the
+  // destination against current access and never replay an old, possibly
+  // removed or blocked, message body from notification storage.
+  if (options.hours == 0) {
+    final seen = {for (final entry in scheduled) Snoozed.message(_chatOf(entry.m), entry.m.event.id!)};
+    final missing = z.followUps.where((r) => !seen.contains(Snoozed.message(r.chat, r.id))).toList();
+    if (missing.isNotEmpty) {
+      final filter = DashboardFilter(options, day.now);
+      for (final card in day.conversations.where(filter.accepts)) {
+        final spaces = card.circle?.channels ?? (card.opens is VoiceChannel ? [card.opens as VoiceChannel] : <VoiceChannel>[]);
+        for (final r in missing) {
+          final space = spaces.where((v) => Snoozed.space(v.room) == r.chat).firstOrNull;
+          if (space == null && card.sourceId != r.chat ||
+              space != null &&
+                  (Voice.instance.archived(space) ||
+                      Snoozed.instance.hides(r.chat) ||
+                      space.blend && Circles.instance.blends.outOf(space.seed))) {
+            continue;
+          }
+          if (!seen.add(Snoozed.message(r.chat, r.id))) continue;
+          final at = z.followUpAt(r.chat, r.id)!;
+          final event = TldrEvent((who: '', text: 'Open thread'.t, at: at, mine: false), id: r.id, space: space);
+          scheduled.add((m: (card: card, event: event), at: at));
+        }
+      }
+    }
+  }
+  scheduled.sort((a, b) => a.at.compareTo(b.at));
+  return scheduled;
+}
+
 class _FollowUps extends StatelessWidget {
   const _FollowUps(this.items, this.options, this.day);
   final TldrDay day;
@@ -193,38 +230,7 @@ class _FollowUps extends StatelessWidget {
     return ListenableBuilder(
       listenable: z,
       builder: (context, _) {
-        final scheduled = [
-          for (final m in items)
-            if (z.followUpAt(_chatOf(m), m.event.id!) case final at?) (m: m, at: at),
-        ];
-        // Older reminders keep working after the day rolls over. Resolve the
-        // destination against current access and never replay an old, possibly
-        // removed or blocked, message body from notification storage.
-        if (options.hours == 0) {
-          final seen = {for (final entry in scheduled) Snoozed.message(_chatOf(entry.m), entry.m.event.id!)};
-          final missing = z.followUps.where((r) => !seen.contains(Snoozed.message(r.chat, r.id))).toList();
-          if (missing.isNotEmpty) {
-            final filter = DashboardFilter(options, day.now);
-            for (final card in day.conversations.where(filter.accepts)) {
-              final spaces = card.circle?.channels ?? (card.opens is VoiceChannel ? [card.opens as VoiceChannel] : <VoiceChannel>[]);
-              for (final r in missing) {
-                final space = spaces.where((v) => Snoozed.space(v.room) == r.chat).firstOrNull;
-                if (space == null && card.sourceId != r.chat ||
-                    space != null &&
-                        (Voice.instance.archived(space) ||
-                            Snoozed.instance.hides(r.chat) ||
-                            space.blend && Circles.instance.blends.outOf(space.seed))) {
-                  continue;
-                }
-                if (!seen.add(Snoozed.message(r.chat, r.id))) continue;
-                final at = z.followUpAt(r.chat, r.id)!;
-                final event = TldrEvent((who: '', text: 'Open thread'.t, at: at, mine: false), id: r.id, space: space);
-                scheduled.add((m: (card: card, event: event), at: at));
-              }
-            }
-          }
-        }
-        scheduled.sort((a, b) => a.at.compareTo(b.at));
+        final scheduled = _followUpMessages(day, items, options);
         return _Panel(
           id: TldrWidget.followUps,
           count: scheduled.length,

@@ -600,8 +600,10 @@ class UpdateState {
 
 /// What a notification or another app asked to open.
 class OpenRequest {
-  const OpenRequest({this.thread, this.addresses = const [], this.body, this.computers = false, this.pairing, this.inbox, this.circle, this.add, this.relay});
+  const OpenRequest({this.homeWidget, this.thread, this.addresses = const [], this.body, this.computers = false, this.pairing, this.inbox, this.circle, this.add, this.relay});
   final int? thread;
+
+  final String? homeWidget;
 
   /// A chat on Signal or Telegram (`network:chat`), from its notification (lib/inbox/alerts.dart).
   final String? inbox;
@@ -650,6 +652,7 @@ class OpenRequest {
                                   ? 'share'
                                   : 'conversation';
   factory OpenRequest.from(Map m) => OpenRequest(
+        homeWidget: m['homeWidget'] as String?,
         thread: (m['thread'] as num?)?.toInt(),
         addresses: [for (final a in (m['addresses'] as List? ?? const [])) a as String],
         body: m['body'] as String?,
@@ -1005,6 +1008,7 @@ class Sms {
   }
 
   /// The person's choices were changed from Android's side (a chat background someone shared): read them again.
+  final widgetsChanged = StreamController<void>.broadcast();
   final prefsChanged = StreamController<void>.broadcast();
 
   /// Something about the computers paired with this phone changed: one connected, a pairing moved on.
@@ -1040,6 +1044,7 @@ class Sms {
       if (m['type'] == 'changed') changes.add((m['thread'] as num?)?.toInt() ?? -1);
       if (m['type'] == 'open') opens.add(OpenRequest.from(m));
       if (m['type'] == 'update' && !StoreBuild.on) updates.add(_heardUpdate(UpdateState.from(m)));
+      if (m['type'] == 'widgets') widgetsChanged.add(null);
       if (m['type'] == 'prefs') prefsChanged.add(null);
       if (m['type'] == 'leaveCall') leaveCall.add(null);
       if (m['type'] == 'ringAction' && m['do'] is String) ringAction.add(m['do'] as String);
