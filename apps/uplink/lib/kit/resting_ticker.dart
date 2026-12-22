@@ -6,12 +6,13 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 /// As [SingleTickerProviderStateMixin], for something small that moves for a long time: the ticker rests after each step,
-/// so it takes thirty steps a second whatever the screen's rate, and asks for no frame in between. A plain ticker asks
-/// for one at every refresh, 60 or 120 a second, and each is the whole window drawn again.
+/// so it takes about thirty steps a second whatever the screen's rate, and asks for no frame in between. A plain ticker
+/// asks for one at every refresh, 60 or 120 a second, and each is the whole window drawn again.
 ///
-/// It steps in the same frames as the clock of the names and plates (IonClock), but has no rule of its own about other
-/// windows, where that clock stops: it goes on for as long as its animation is let. It keeps a ticker's own time, so an
-/// animation is at each step where it would have been.
+/// A step is a whole number of refreshes: thirty a second at 60, 90 or 120 Hz, but 25 at 75 or 100. Where there are thirty
+/// it steps in the same frames as the clock of the names and plates (IonClock), elsewhere in many of them. It has no rule
+/// of its own about other windows, where that clock stops: it goes on for as long as its animation is let. It keeps a
+/// ticker's own time, so an animation is at each step where it would have been.
 mixin RestingTicker<T extends StatefulWidget> on State<T> implements TickerProvider {
   _RestingTicker? _ticker;
   ValueListenable<TickerModeData>? _mode;
