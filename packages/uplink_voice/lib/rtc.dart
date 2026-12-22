@@ -270,6 +270,10 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   static const linkEvery = Duration(seconds: 3);
   DateTime? _linksReadAt;
 
+  /// The time [linkEvery] goes by; a test's own otherwise.
+  @visibleForTesting
+  DateTime Function() clock = DateTime.now;
+
   /// Whether the call is on: between [start] and [stop].
   bool _on = false;
 
@@ -449,7 +453,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     if (_mic?.getAudioTracks().any((t) => t.enabled) == false) next['me'] = 0;
     // A connection's statistics: for the level of a voice the native half does not measure, at every reading; and for
     // everyone's round trip, every [linkEvery].
-    final now = DateTime.now();
+    final now = clock();
     final linksDue = _linksReadAt == null || now.difference(_linksReadAt!) >= linkEvery;
     if (linksDue) _linksReadAt = now;
     final fallback = [for (final id in _peers.keys) if (!tapped.contains(id)) id];
