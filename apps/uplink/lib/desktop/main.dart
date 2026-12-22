@@ -217,6 +217,8 @@ Future<void> _startDesktop({
       // What it keeps couldn't be read: said, and nothing started, so nothing is written over it.
       return runApp(const StoreUnreadableNotice(device: 'computer'));
     }
+    // A worker makes a long record ([StandaloneCalls]), and a quit asked for meanwhile would leave it unwritten.
+    MacQuit.also(mine.flushed);
     final named = '${(await mine.invokeMethod<Map>('prefs'))?['me_username'] ?? ''}'.isNotEmpty;
     if (!paired || named) {
       alone = true;
