@@ -1826,8 +1826,20 @@ class _ChoiceFsStore implements FsStore {
   final AppState app;
   @override
   Future<String?> read(String name) async => app.choice(name, '');
+
+  /// A computer's store writes what changes often apart from the rest, all of it again with each change until the next
+  /// time it writes everything (lib/desktop/store.dart). So a long list of what came, written when its short one is
+  /// full, would go with every envelope after it: a count that isn't kept apart changes with it, and everything is
+  /// written, once.
   @override
-  Future<void> write(String name, String value) async => app.keep(name, value);
+  Future<void> write(String name, String value) async {
+    app.keep(name, value);
+    if (value.length > 16 * 1024 && (name == ForwardSecrecy.seenName || name.startsWith('${SeenEnvelopes.name}_'))) {
+      app.keep(_wholeName, '${(int.tryParse(app.choice(_wholeName, '')) ?? 0) + 1}');
+    }
+  }
+
+  static const _wholeName = 'seen_whole';
 }
 
 class _PhoneSigner implements NetSigner {

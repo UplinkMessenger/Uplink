@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
@@ -45,8 +46,15 @@ class _Kept extends MemoryFsStore {
   /// Every write in the order it came, those of one save together ([next]).
   final List<List<(String, String)>> saves = [[]];
 
+  /// How many more writes reach it, where set: the app is gone after them, in the middle of a save.
+  int? takes;
+
   @override
   Future<void> write(String name, String value) {
+    if (takes case final left?) {
+      if (left == 0) return Future.value();
+      takes = left - 1;
+    }
     times[name] = (times[name] ?? 0) + 1;
     size[name] = (size[name] ?? 0) + value.length;
     saves.last.add((name, value));
@@ -105,6 +113,50 @@ class _Here {
     next.book.all.addAll(book.all);
     return next.open();
   }
+
+  /// The same where time passes only as [async] is told to.
+  _Here again(FakeAsync async) {
+    late _Here next;
+    unawaited(crashed().then((n) => next = n));
+    async.flushMicrotasks();
+    return next;
+  }
+}
+
+/// The list of envelopes seen as it was kept until this audit, to hold the new way to: each day whole, two seconds after
+/// something came.
+class _Whole {
+  _Whole(this.now);
+  final DateTime Function() now;
+  Map<int, Set<String>> _days = {}, _kept = {};
+  Timer? _timer;
+
+  int get _today => now().millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+  bool had(String name) => _days.values.any((d) => d.contains(name));
+
+  bool take(String name) {
+    if (had(name)) return false;
+    (_days[_today] ??= {}).add(name);
+    _timer ??= Timer(const Duration(seconds: 2), save);
+    return true;
+  }
+
+  void save() {
+    _timer?.cancel();
+    _timer = null;
+    _days.removeWhere((d, _) => _today - d > 40);
+    _kept = {for (final e in _days.entries) e.key: {...e.value}};
+  }
+
+  /// The app gone, and started again.
+  void again() {
+    _timer?.cancel();
+    _timer = null;
+    _kept.removeWhere((d, _) => _today - d > 40);
+    _days = {for (final e in _kept.entries) e.key: {...e.value}};
+  }
+
+  Map<int, int> get sizes => {for (final e in _days.entries) e.key: e.value.length};
 }
 
 /// The two accounts, the packets between them (sealed once, for every test here), and the lists at the size the owner's
@@ -154,6 +206,16 @@ class _World {
     final by = from ?? friend;
     return Packet.wrap(from: by.id, sealed: true, fs: true, payload: ForwardSecrecy.seal(from: by.id, to: me.id, pairKey: by == me ? me.mineKey : pairKey, clear: e.encode(), targets: [bundle]));
   }
+
+  /// The tag the one-off key of the packet [p] is known by, and the one the envelope [e] of [by] is.
+  static String keyTag(Uint8List p) => NetCrypto.hex(NetCrypto.sha256(Packet.parse(p)!.payload.sublist(1, 34)).sublist(0, 8));
+  static String nameTag(Account by, Envelope e) => NetCrypto.hex(NetCrypto.sha256(utf8.encode('${by.id}:${e.id}')).sublist(0, 8));
+
+  /// The two short lists as [sent] by the friend leave them.
+  Map<String, String> short(Iterable<(Envelope, Uint8List)> sent, {int? on}) => {
+        ForwardSecrecy.tailName: jsonEncode([for (final (_, p) in sent) [keyTag(p), prekey]]),
+        SeenEnvelopes.tailName: '${on ?? day}:${[for (final (e, _) in sent) nameTag(friend, e)].join()}',
+      };
 
   /// Three hundred messages from a friend, each two seconds and a bit after the last.
   late final List<(Envelope, Uint8List)> words = [
@@ -211,6 +273,14 @@ void main() {
         body(async, h);
       });
 
+  /// That [h] knows each of the friend's [sent] for one that came before, by either list alone.
+  void known(_Here h, Iterable<(Envelope, Uint8List)> sent) {
+    for (final (e, p) in sent) {
+      expect(h.fs.open(from: world.friend.id, to: world.me.id, pairKey: world.pairKey, payload: Packet.parse(p)!.payload).result, FsResult.replay);
+      expect(h.seen.take('${world.friend.id}:${e.id}', e.at, aged: false), Seen.before);
+    }
+  }
+
   /// Hands [h] the first [n] of the friend's messages, the next one 2.1 seconds after the last: each is a save of its own.
   void hear(FakeAsync async, _Here h, int n, {int from = 0}) {
     for (final (_, p) in world.words.skip(from).take(n)) {
@@ -227,11 +297,200 @@ void main() {
       at(world.here(clock), (async, h) {
         hear(async, h, 200);
         expect(h.got, hasLength(200));
-        final big = [ForwardSecrecy.seenName, _World.dayName];
+        final big = [ForwardSecrecy.seenName, _World.dayName].fold(0, (n, name) => n + (h.kept.times[name] ?? 0));
         _perf('seen1', 'characters given to the store for 200 messages, each a save of its own (5,000 one-off keys and 2,500 envelopes of the day held)', h.kept.bytes, 'characters');
-        _perf('seen1', 'times one of the two whole lists was written for those 200 messages', big.fold(0, (n, name) => n + (h.kept.times[name] ?? 0)), 'writes');
+        _perf('seen1', 'times one of the two whole lists was written for those 200 messages', big, 'writes');
         _perf('seen1', 'writes of any kind for those 200 messages', h.kept.written, 'writes');
+        expect(big, 0, reason: 'only the short lists are written as messages come');
+        expect(h.kept.written, lessThanOrEqualTo(400), reason: 'the two short lists, once for each save');
+        expect(h.kept.bytes, lessThan(1100000));
+        final sent = world.words.take(200).toList();
+        expect({for (final n in [ForwardSecrecy.tailName, SeenEnvelopes.tailName]) n: h.kept.kept[n]}, world.short(sent));
+        // The app gone with nothing more written: every one of them is refused by either list, and none is handed over.
+        final next = h.again(async);
+        known(next, sent);
+        for (final (_, p) in sent.take(20)) {
+          next.hub.take(p, from: world.friend.id);
+        }
+        async.flushMicrotasks();
+        expect(next.got, isEmpty);
+        // One not come before is: the lists refuse nothing else.
+        hear(async, next, 1, from: 200);
+        expect(next.got.single.envelope.id, world.words[200].$1.id);
       });
+    });
+
+    test('full, a short list goes into its whole one; an app gone at any write of that has forgotten nothing', () {
+      final before = world.words.take(256).toList(), last = world.words[256];
+      // As it is on most days, and with no file for the day yet: the list of days is written too.
+      for (final start in [world.full(), world.full()..kept.remove(_World.dayName)..kept[SeenEnvelopes.name] = '[${_World.day - 1}]']) {
+        start.kept.addAll(world.short(before));
+        final held = start.kept[_World.dayName] ?? '';
+        for (var writes = 0, done = false; !done; writes++) {
+          final clock = Clock()..t = _World.morning;
+          at(world.here(clock, kept: start.left()), (async, h) {
+            h.kept.takes = writes;
+            hear(async, h, 1, from: 256);
+            expect(h.got, hasLength(1));
+            done = h.kept.takes! > 0;
+            final next = h.again(async);
+            for (final (e, _) in before) {
+              expect(next.seen.had('${world.friend.id}:${e.id}'), isTrue, reason: 'gone after $writes writes');
+            }
+            known(next, [before.first, before[100], before.last]);
+            if (!done) return;
+            // All of it written: the whole lists are as they were always written, character for character, the oldest
+            // one-off keys gone for the new, and the short ones are empty.
+            known(next, [last]);
+            expect(h.kept.kept[ForwardSecrecy.seenName], jsonEncode([for (final t in _World.tags(5000).skip(257)) [t, world.prekey], for (final (_, p) in [...before, last]) [_World.keyTag(p), world.prekey]]));
+            expect(h.kept.kept[_World.dayName], held + [for (final (e, _) in [...before, last]) _World.nameTag(world.friend, e)].join());
+            expect(h.kept.kept[SeenEnvelopes.name], jsonEncode([_World.day - 1, _World.day]));
+            expect([h.kept.kept[ForwardSecrecy.tailName], h.kept.kept[SeenEnvelopes.tailName]], ['', '']);
+          });
+        }
+      }
+    });
+
+    test('the lists written whole hold what the short ones did, and those are empty', () {
+      final clock = Clock()..t = _World.morning, sent = world.words.take(5).toList();
+      at(world.here(clock), (async, h) {
+        hear(async, h, 5);
+        unawaited(h.fs.flush());
+        unawaited(h.seen.flush());
+        async.flushMicrotasks();
+        expect(h.kept.kept[ForwardSecrecy.seenName], jsonEncode([for (final t in _World.tags(5000).skip(5)) [t, world.prekey], for (final (_, p) in sent) [_World.keyTag(p), world.prekey]]));
+        expect(h.kept.kept[_World.dayName], _World.tags(2500, first: 'c').join() + [for (final (e, _) in sent) _World.nameTag(world.friend, e)].join());
+        expect([h.kept.kept[ForwardSecrecy.tailName], h.kept.kept[SeenEnvelopes.tailName]], ['', '']);
+        known(h.again(async), sent);
+      });
+    });
+
+    test('at the end of a day the short list goes into that day\'s file, whether or not the app was open then', () {
+      for (final open in [true, false]) {
+        final clock = Clock()..t = DateTime.utc(2026, 12, 21, 23, 59, 50);
+        at(world.here(clock), (async, first) {
+          hear(async, first, 3);
+          var h = first;
+          if (!open) h = h.again(async);
+          _pass(async, clock, const Duration(minutes: 1));
+          hear(async, h, 1, from: 3);
+          expect(h.kept.kept[_World.dayName], _World.tags(2500, first: 'c').join() + [for (final (e, _) in world.words.take(3)) _World.nameTag(world.friend, e)].join());
+          expect(h.kept.kept[SeenEnvelopes.tailName], world.short([world.words[3]], on: _World.day + 1)[SeenEnvelopes.tailName]);
+          known(h.again(async), world.words.take(4));
+        });
+      }
+    });
+
+    test('a short list of a day past forty is dropped, and one of a day ahead (the clock set back) is not', () {
+      final e = world.words.first.$1, name = '${world.friend.id}:${e.id}';
+      for (final (off, there) in [(-41, false), (-40, true), (5, true)]) {
+        final clock = Clock()..t = _World.morning;
+        final start = world.full()..kept[SeenEnvelopes.tailName] = world.short([world.words.first], on: _World.day + off)[SeenEnvelopes.tailName]!;
+        at(world.here(clock, kept: start), (async, h) {
+          expect(h.seen.had(name), there);
+          // Dropped, it is emptied too; kept, it goes into its own day's file with the next envelope.
+          hear(async, h, there ? 1 : 0, from: 1);
+          _pass(async, clock, const Duration(milliseconds: 2100));
+          expect(h.kept.kept['${SeenEnvelopes.name}_${_World.day + off}'], there ? _World.nameTag(world.friend, e) : null);
+          expect(h.kept.kept[SeenEnvelopes.tailName], there ? world.short([world.words[1]])[SeenEnvelopes.tailName] : '');
+          expect(h.again(async).seen.had(name), there);
+        });
+      }
+    });
+
+    test('a build from before that ran in between: what it knew and what it didn\'t are both known after', () {
+      final clock = Clock()..t = _World.morning;
+      at(world.here(clock), (async, h) {
+        hear(async, h, 3);
+        // That build reads the whole lists alone, and writes them again with what came to it.
+        final kept = h.kept.left();
+        final (e, p) = world.words[3];
+        kept.kept[ForwardSecrecy.seenName] = jsonEncode([for (final t in _World.tags(5000).skip(1)) [t, world.prekey], [_World.keyTag(p), world.prekey]]);
+        kept.kept[_World.dayName] = kept.kept[_World.dayName]! + _World.nameTag(world.friend, e);
+        late _Here next;
+        unawaited(world.here(clock, kept: kept).open().then((n) => next = n));
+        async.flushMicrotasks();
+        known(next, world.words.take(4));
+      });
+    });
+
+    test('what a deleted prekey opened leaves both lists of one-off keys, and signing out leaves neither anything', () {
+      final clock = Clock()..t = _World.morning;
+      at(world.here(clock), (async, h) {
+        hear(async, h, 3);
+        expect(h.kept.kept[ForwardSecrecy.tailName], isNotEmpty);
+        clock.pass(ForwardSecrecy.keepFor);
+        unawaited(h.fs.refresh());
+        async.flushMicrotasks();
+        _pass(async, clock, const Duration(milliseconds: 2100));
+        expect([h.kept.kept[ForwardSecrecy.seenName], h.kept.kept[ForwardSecrecy.tailName]], ['[]', '']);
+      });
+      final again = Clock()..t = _World.morning;
+      at(world.here(again), (async, h) {
+        hear(async, h, 3);
+        h.hub.take(world.words[3].$2, from: world.friend.id);
+        async.flushMicrotasks();
+        unawaited(h.fs.wipe());
+        unawaited(h.seen.wipe());
+        async.flushMicrotasks();
+        expect(h.kept.kept.values.where((v) => v.isNotEmpty), isEmpty);
+        _pass(async, again, const Duration(minutes: 6));
+        expect(h.kept.kept.values.where((v) => v.isNotEmpty), isEmpty, reason: 'nothing that waited is written after');
+        final next = h.again(async);
+        for (final (e, _) in world.words.take(4)) {
+          expect(next.seen.had('${world.friend.id}:${e.id}'), isFalse);
+        }
+      });
+    });
+
+    test('whatever comes and whenever the app stops, the same envelopes are known as when each day was kept whole', () {
+      for (var seed = 0; seed < 40; seed++) {
+        fakeAsync((async) {
+          final rnd = Random(seed), clock = Clock()..t = _World.morning, whole = _Whole(clock.now);
+          var kept = _Kept(), seen = SeenEnvelopes(store: kept, now: clock.now);
+          unawaited(seen.load());
+          async.flushMicrotasks();
+          final names = <String>[];
+          for (var i = 0; i < 200; i++) {
+            switch (rnd.nextInt(20)) {
+              case < 11:
+                for (var k = rnd.nextInt(seed.isEven ? 4 : 120); k >= 0; k--) {
+                  final name = names.isNotEmpty && rnd.nextInt(4) == 0 ? names[rnd.nextInt(names.length)] : 'a:${names.length}';
+                  expect(seen.take(name, clock.t.millisecondsSinceEpoch), whole.take(name) ? Seen.fresh : Seen.before);
+                  names.add(name);
+                }
+              case < 15:
+                _pass(async, clock, Duration(milliseconds: rnd.nextInt(5000)));
+              case 15:
+                _pass(async, clock, Duration(hours: rnd.nextInt(80)));
+              case 16:
+                // The clock set wrong, or right again.
+                clock.pass(Duration(days: rnd.nextInt(30) - 12));
+              case 17:
+                unawaited(seen.flush());
+                whole.save();
+                async.flushMicrotasks();
+              default:
+                // Gone at any moment, with whatever had yet to be written.
+                kept = kept.left();
+                seen = SeenEnvelopes(store: kept, now: clock.now);
+                unawaited(seen.load());
+                async.flushMicrotasks();
+                whole.again();
+                for (var k = 1; k <= 100 && k <= names.length; k++) {
+                  expect(seen.had(names[names.length - k]), whole.had(names[names.length - k]), reason: 'seed $seed, step $i');
+                }
+            }
+          }
+          unawaited(seen.flush());
+          whole.save();
+          async.flushMicrotasks();
+          expect({
+            for (final d in jsonDecode(kept.kept[SeenEnvelopes.name] ?? '[]') as List)
+              if (kept.kept['${SeenEnvelopes.name}_$d'] case final file? when file.isNotEmpty) d: file.length ~/ 16,
+          }, whole.sizes, reason: 'seed $seed');
+        });
+      }
     });
 
     test('three hundred, on a paired computer: what its store writes to the disk', () async {
@@ -266,6 +525,10 @@ void main() {
         }
         _perf('seen1', 'bytes a paired computer writes to its disk for 300 messages, each a save of its own (its other choices are 2 MB)', disk.bytes, 'bytes');
         _perf('seen1', 'times all of its choices were written for those 300 messages', disk.whole, 'writes');
+        expect(disk.bytes, lessThan(15000000));
+        // Once as a short list was full (both here, at the same message), so that its whole list isn't written again
+        // with every envelope after; and once at the start, as before.
+        expect(disk.whole, lessThanOrEqualTo(3));
         // Whichever way it was written, everything is there when the computer starts again.
         final back = await DeskStore(dir).prefs();
         final again = await world.here(clock, kept: _Kept()..kept.addAll(back)).open();
@@ -294,13 +557,37 @@ void main() {
         _pass(async, clock, const Duration(milliseconds: 2100));
         _perf('seen1', 'times everything others\' devices offered was written, for 100 devices heard in one turn', h.kept.times[ForwardSecrecy.peersName] ?? 0, 'writes');
         _perf('seen1', 'characters of it given to the store for those 100 devices', h.kept.size[ForwardSecrecy.peersName] ?? 0, 'characters');
+        expect(h.kept.times[ForwardSecrecy.peersName], 1);
         // Kept, all of them, two seconds after.
-        late _Here next;
-        unawaited(h.crashed().then((n) => next = n));
-        async.flushMicrotasks();
+        final next = h.again(async);
         for (final o in offered) {
           expect(next.fs.targets(o.peer), hasLength(1));
         }
+        // Someone forgotten is forgotten at once, with what had yet to be written; and what a device says anew beside the
+        // same prekey, or no longer (silent past its time), is written as what it offers is.
+        h.kept.again();
+        expect(h.fs.heard(offered[1].peer, {...offered[1].bundle, 'w': 1}), isFalse);
+        h.fs.forget(offered.first.peer);
+        async.flushMicrotasks();
+        expect(h.kept.times[ForwardSecrecy.peersName], 1);
+        final after = h.again(async);
+        expect([after.fs.targets(offered.first.peer), after.fs.targets(offered[1].peer).single.wants], [isEmpty, isTrue]);
+        _pass(async, clock, const Duration(milliseconds: 2100));
+        expect(h.kept.times[ForwardSecrecy.peersName], 1, reason: 'nothing waits any more');
+        clock.pass(ForwardSecrecy.useFor);
+        expect(h.fs.targets(offered[2].peer), isEmpty);
+        expect(h.fs.targets(offered[3].peer), isEmpty);
+        _pass(async, clock, const Duration(milliseconds: 2100));
+        expect(h.kept.times[ForwardSecrecy.peersName], 2);
+        expect((jsonDecode(h.kept.kept[ForwardSecrecy.peersName]!) as Map).keys, isNot(anyOf(contains(offered[2].peer), contains(offered[3].peer))));
+      });
+      // Heard before what is kept is read, none is written: it would take the place of what is.
+      fakeAsync((async) {
+        final kept = _Kept()..kept[ForwardSecrecy.peersName] = '{"kept":{}}';
+        final fs = ForwardSecrecy(device: '5' * 32, secrets: MemoryFsStore(), plain: kept, now: clock.now);
+        fs.heard(offered.first.peer, offered.first.bundle);
+        async.elapse(const Duration(minutes: 6));
+        expect(kept.written, 0);
       });
     });
   });
