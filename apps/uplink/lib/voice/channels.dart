@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../app_seen.dart';
 import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart' show Friends;
@@ -334,12 +335,8 @@ class Voice extends ChangeNotifier {
     // The relay its phone last said it uses, on a computer paired with one.
     if (Sms.paired) _phoneHub = hubFromPhone(app.choice(phoneHubName, ''));
     Net.instance.addListener(_follow);
-    // A computer paired with a phone asks it for its spaces now and every 8 seconds.
-    if (Sms.paired) {
-      unawaited(Circles.instance.readInitialList(syncNow));
-      _sync?.cancel();
-      _sync = Timer.periodic(const Duration(seconds: 8), (_) => syncNow());
-    }
+    // A computer paired with a phone asks it for its spaces now and, while its window can be seen, every 8 seconds.
+    if (Sms.paired) askPhone();
     Groups.instance.addListener(_look);
     Net.instance.listen(_received);
     _follow();
@@ -391,7 +388,8 @@ class Voice extends ChangeNotifier {
         return Circles.instance.answerDesk(what);
       default:
         final me = Me.instance;
-        // In a word where the computer has all of this already ([stampedFor]): it asks every eight seconds.
+        // In a word where the computer has all of this already ([stampedFor]): it asks every eight seconds while its
+        // window can be seen.
         return stampedFor(what['have'], {
           // A circle's spaces go with their circle ('circles'), not one by one.
           'channels': [
@@ -428,13 +426,50 @@ class Voice extends ChangeNotifier {
   @visibleForTesting
   DateTime Function() deskClock = DateTime.now;
 
-  /// On a computer: asks the phone for its channels now, and every few seconds while the app is open.
+  /// Whether the last asking failed; and whether the last turn went by without one ([_turn]).
+  bool _askFailed = false, _turnMissed = false;
+
+  /// On a computer: asks the phone for its channels now, and from here on every eight seconds where that is due ([_turn]).
+  @visibleForTesting
+  void askPhone() {
+    unawaited(Circles.instance.readInitialList(syncNow));
+    stopAsking();
+    _sync = Timer.periodic(const Duration(seconds: 8), (_) => _turn());
+    AppSeen.follow();
+    AppSeen.now.addListener(_windowSeen);
+  }
+
+  /// Ends what [askPhone] began.
+  @visibleForTesting
+  void stopAsking() {
+    _sync?.cancel();
+    AppSeen.now.removeListener(_windowSeen);
+  }
+
+  /// Asks the phone where that is due. With the window hidden, one that answered is let be for [deskFullEvery]: each
+  /// asking wakes its radio, nearly always to say that nothing changed, and they came every eight seconds all day. Not in
+  /// a call, which is left here once its space is removed on the phone.
+  void _turn() {
+    final taken = _phoneTaken;
+    // abs: a clock set back since is not waited for.
+    final due = AppSeen.now.value || session != null || _askFailed || taken == null || deskClock().difference(taken).abs() >= deskFullEvery;
+    _turnMissed = !due;
+    if (due) unawaited(syncNow());
+  }
+
+  /// The window is seen again: asked at once where a turn was missed, as if none had been.
+  void _windowSeen() {
+    if (_turnMissed) _turn();
+  }
+
+  /// On a computer: asks the phone for its channels now.
   Future<void> syncNow() async {
     if (!Sms.paired) return;
     try {
       final now = deskClock();
       final said = _phoneSaid;
       var got = await Sms.instance.voiceSync({'op': 'list', if (said != null && now.difference(said.at) < deskWholeEvery) 'have': said.stamp});
+      _askFailed = false;
       if (got['same'] == 1) {
         // Nothing has changed on the phone since the list this computer has (unless another came meanwhile).
         if (said == null || said.stamp != _phoneSaid?.stamp || now.difference(_phoneTaken!) < deskFullEvery) return;
@@ -481,7 +516,8 @@ class Voice extends ChangeNotifier {
       Circles.instance.fromPhone(got);
       if (changed) _look();
     } catch (_) {
-      // The phone is away or older: the computer keeps what it last heard.
+      // The phone is away or older: the computer keeps what it last heard, and asks again at the next turn.
+      _askFailed = true;
     }
   }
 
@@ -594,14 +630,25 @@ class Voice extends ChangeNotifier {
     for (final room in _hangouts.values) {
       unawaited(room.useRoute(route));
     }
-    _subs.add(route.looks.listen((l) {
-      _in[l.room] = l.members;
-      movedAway.looked(l.room, l.members);
-      if (l.members.isNotEmpty) _saw(l.room);
-      notifyListeners();
-    }));
+    _subs.add(route.looks.listen((l) => lookAnswered(l.room, l.members, signedInAt: route.hub.signedInAt)));
     _look();
   }
+
+  /// Who is in [room]'s call now, as the hub says, which this device signed in to at [signedInAt]. That a call is
+  /// empty as it was is no news: as it signs in the hub answers for every space there is, and most are. But the first
+  /// answer since is told whatever it says, to those who wait for the relay to be back (FilesStore).
+  @visibleForTesting
+  void lookAnswered(String room, List<String> members, {int signedInAt = 0}) {
+    final was = _in[room], first = _looksSince != signedInAt;
+    _in[room] = members;
+    _looksSince = signedInAt;
+    movedAway.looked(room, members);
+    if (members.isNotEmpty) _saw(room);
+    if (first || members.isNotEmpty || (was?.isNotEmpty ?? false)) notifyListeners();
+  }
+
+  /// When this device had signed in to the hub as it last answered who is in a call.
+  int _looksSince = -1;
 
   /// A paired computer's key of its own for the hub while it has no identity to speak as ([separateKey]), kept with its
   /// choices (and kept after, for [carryOver]).
@@ -709,7 +756,9 @@ class Voice extends ChangeNotifier {
       if (want.containsKey(seed)) continue;
       _listening.remove(seed);
       final room = _hangouts[seed];
-      if (room != null) unawaited(release(room.channel));
+      if (room == null) continue;
+      _letGo.add(seed);
+      unawaited(release(room.channel));
     }
     for (final c in want.values) {
       // A circle's space made another kind (or renamed): its room, held already, follows, so its roles and its
@@ -717,6 +766,7 @@ class Voice extends ChangeNotifier {
       final held = _hangouts[c.seed];
       if (held != null && (held.channel.kind != c.kind || held.channel.name != c.name || held.channel.blend != c.blend || held.channel.owner != c.owner || held.channel.web != c.web)) held.updateChannel(c);
       if (!_listening.add(c.seed)) continue;
+      _letGo.remove(c.seed);
       // A space first listened to starts read: what was said in it before is not news.
       if (!_readAt.containsKey(c.seed)) {
         _readAt[c.seed] = _newestAt(c) ?? DateTime.now().millisecondsSinceEpoch;
@@ -1032,6 +1082,10 @@ class Voice extends ChangeNotifier {
   /// How many holders each space's chat room has ([hold], [release]): it closes when the last lets go.
   final Map<String, int> _holds = {};
 
+  /// The spaces this device is no longer in (their circle left, or taken away), by seed: the chat room of each goes with
+  /// its last holder ([release]).
+  final Set<String> _letGo = {};
+
   /// Says who this device is again in every space's chat it holds: its game began or ended (lib/games/game_activity.dart).
   void sayMeEverywhere() {
     for (final room in _hangouts.values) {
@@ -1047,7 +1101,8 @@ class Voice extends ChangeNotifier {
       _hangouts[c.seed]?.loadingHistory ?? (_route == null && _app != null && c.hangout && _messagesOf(c).isEmpty);
 
   /// [c]'s chat and roles: made on first need, kept for as long as the app runs (its messages and roster are kept
-  /// with the device's choices between runs). Null for a group's channel, or before the relay is connected.
+  /// with the device's choices between runs), or until this device is no longer in the space ([release]). Null for a
+  /// group's channel, or before the relay is connected.
   HangoutRoom? hangoutFor(VoiceChannel c) {
     if (!c.hangout) return null;
     final have = _hangouts[c.seed];
@@ -1088,11 +1143,10 @@ class Voice extends ChangeNotifier {
         return circle == null ? AutomodRules.defaults : Circles.instance.automodOf(circle);
       };
       room.moderates = (id) => Circles.instance.moderatesIn(room.channel, id);
-      Circles.instance.addListener(room.automodChanged);
-      // Open to websites: the circle's bans and rules said in the space too, in the signed words a page reads.
-      Circles.instance.addListener(() {
-        if (identical(_hangouts[c.seed], room)) _mirrorToWeb(room);
-      });
+      if (!_hearsCircles) {
+        _hearsCircles = true;
+        Circles.instance.addListener(_circlesChanged);
+      }
     }
     // A moderator's model, where they chose one: a second look at what is held (lib/automod/automod_ai.dart).
     AutomodAssistant.instance.watch(room);
@@ -1147,6 +1201,19 @@ class Voice extends ChangeNotifier {
       if (!room.receivingHistory) _people.say();
     });
     return _hangouts[c.seed] = room;
+  }
+
+  /// Whether [_circlesChanged] is told of the circles' changes: from the first of their spaces on.
+  bool _hearsCircles = false;
+
+  /// A circle's list may have changed: in each space of a circle its rules are looked at again and, where the space is
+  /// open to websites, its bans and rules said there too, in the signed words a page reads.
+  void _circlesChanged() {
+    for (final room in [..._hangouts.values]) {
+      if (room.circleAutomod == null) continue;
+      room.automodChanged();
+      _mirrorToWeb(room);
+    }
   }
 
   void _mirrorToWeb(HangoutRoom room) {
@@ -1216,7 +1283,12 @@ class Voice extends ChangeNotifier {
       return;
     }
     _holds.remove(c.seed);
-    await _hangouts[c.seed]?.close();
+    final room = _hangouts[c.seed];
+    await room?.close();
+    // Of a space this device is no longer in nothing is kept here either, unless it is back in it or still in its call.
+    // Not disposed of: a page on its way out may still draw it.
+    if (_holds.containsKey(c.seed) || session?.channel.seed == c.seed || !identical(_hangouts[c.seed], room) || !_letGo.remove(c.seed)) return;
+    _hangouts.remove(c.seed);
   }
 
   String get _myName => _deskName != null ? bareName(_deskName!) : Me.instance.shownName;

@@ -367,6 +367,28 @@ void main() {
       expect(circles.all.map((c) => c.inviteWord), everyElement(isNull));
     });
 
+    // What comes from elsewhere does not wait its turn.
+    test('a word taken away on another device, or its circle left, while its key is being made is not claimed again', () async {
+      final signer = KeysSigner(NetKeys.generate()), circles = Circles.forTest(signer: signer);
+      final club = (await circles.make(name: 'Club', extra: {'iw': 'club'}))!, other = (await circles.make(name: 'Other', extra: {'iw': 'other'}))!;
+      final without = await club.manifest.next(extra: {...club.manifest.extra}..remove('iw')).signedBy(signer.id, signer.publicKey, signer.sign);
+      final relay = _Words();
+      var renewing = circles.renewInviteWords(words: relay.words);
+      await _begun();
+      expect(relay.asked, isEmpty, reason: 'its key is still being made');
+      circles.join(Circle(seed: club.seed, owner: club.owner, manifest: without));
+      await renewing;
+      expect(relay.asked, ['word-set']);
+      expect(relay.held.keys, [inviteWordHash('other')]);
+
+      relay.asked.clear();
+      renewing = circles.renewInviteWords(words: relay.words);
+      await _begun();
+      await circles.leave(other);
+      await renewing;
+      expect(relay.asked, isEmpty);
+    });
+
     test('of two words chosen one after the other the last stays, and the first is let go', () async {
       final circles = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
       final club = (await circles.make(name: 'Club'))!;

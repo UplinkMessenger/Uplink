@@ -1776,6 +1776,10 @@ Future<void> _gone(BuildContext context, Circle c, Future<void> Function() away,
   if (open) shell?.go('messages');
 }
 
+// How many words chosen before are still being set or taken away: a second or more each (Circles.setInviteWord), in
+// which the word a circle has is not yet the one last chosen for it.
+var _choosingWords = 0;
+
 /// Sets [c]'s invite word to [raw] (tidied), or removes it where null, saying how it went.
 Future<void> chooseCircleInviteWord(BuildContext context, Circle c, String? raw, {InviteWords? words}) async {
   final have = Circles.instance.bySeed(c.seed) ?? c;
@@ -1784,13 +1788,16 @@ Future<void> chooseCircleInviteWord(BuildContext context, Circle c, String? raw,
     final problem = inviteWordProblem(raw);
     if (problem != null) return toast(context, problem, tone: GlacierToastTone.danger);
     word = tidyInviteWord(raw)!;
-    if (word == have.inviteWord) return;
+    if (word == have.inviteWord && _choosingWords == 0) return;
   }
+  _choosingWords++;
   try {
     await Circles.instance.setInviteWord(have, word, words: words);
     if (context.mounted) toast(context, word == null ? 'Invite word removed' : 'uplinkmessenger.com/c/$word is ${have.name}\'s now');
   } catch (e) {
     if (context.mounted) toast(context, e is InviteRelayError ? e.message : (e is StateError ? e.message : 'Couldn\'t set the word: $e'), tone: GlacierToastTone.danger);
+  } finally {
+    _choosingWords--;
   }
 }
 

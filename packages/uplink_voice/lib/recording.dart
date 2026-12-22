@@ -77,6 +77,9 @@ class RecordingMeter extends ChangeNotifier {
   /// Samples in what a meter shows as "now": a twentieth of a second, so a meter moves as the voice does.
   static const window = 2400;
 
+  /// The most of a voice's file read at once, in bytes: ten seconds of it, a hundred whole steps. An hour is 346 MB.
+  static const piece = step * 2 * 100;
+
   /// At or over this a sample is at the top of what the file holds: the voice is clipping.
   static const clipAt = 0.985;
 
@@ -182,18 +185,27 @@ class RecordingMeter extends ChangeNotifier {
       final whole = ((length - from) ~/ (step * 2)) * step * 2;
       if (whole <= 0) continue;
       raf.setPositionSync(from);
-      final bytes = raf.readSync(whole);
-      final d = ByteData.sublistView(bytes);
       final out = levels.putIfAbsent(e.key, () => <double>[]);
-      for (var at = 0; at + step * 2 <= bytes.length; at += step * 2) {
-        var peak = 0;
-        for (var i = at; i < at + step * 2; i += 2) {
-          final v = d.getInt16(i, Endian.little).abs();
-          if (v > peak) peak = v;
+      // In pieces, all read into the same bytes, but all of it now: the timeline works a step of the mix out once, as
+      // soon as anyone has it.
+      final bytes = Uint8List(math.min(piece, whole)), d = ByteData.sublistView(bytes);
+      var got = 0, n = 0;
+      while (got < whole && (n = raf.readIntoSync(bytes, 0, math.min(piece, whole - got))) > 0) {
+        for (var at = 0; at + step * 2 <= n; at += step * 2) {
+          var peak = 0;
+          // The time someone missed is silence, half an hour of it when they are first heard, and that is known eight
+          // bytes at a time.
+          if (Int64List.sublistView(bytes, at, at + step * 2).any((v) => v != 0)) {
+            for (var i = at; i < at + step * 2; i += 2) {
+              final v = d.getInt16(i, Endian.little).abs();
+              if (v > peak) peak = v;
+            }
+          }
+          out.add(peak / 32768);
         }
-        out.add(peak / 32768);
+        got += n;
       }
-      _read[e.key] = from + bytes.length;
+      _read[e.key] = from + got;
       any = true;
     }
     if (any) notifyListeners();

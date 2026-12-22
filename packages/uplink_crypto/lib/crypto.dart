@@ -156,12 +156,20 @@ class NetCrypto {
   /// What was sealed, or null when [sealed] was changed, cut short, or made under another key.
   static Uint8List? open(List<int> key, List<int> sealed) {
     if (sealed.length < 12 + 16) return null;
+    assert(++openings > 0);
     try {
       return FastGcm(key).open(Uint8List.fromList(sealed.sublist(0, 12)), _aad, Uint8List.fromList(sealed.sublist(12)));
     } catch (_) {
       return null;
     }
   }
+
+  /// How often [open] has been asked, for a test that counts it; only where asserts run.
+  static int openings = 0;
+
+  /// [sealed] in its parts, for a browser to open as [open] does (SealAsync.openEach); null where it is too short.
+  static GcmBox? boxOf(Uint8List key, Uint8List sealed) =>
+      sealed.length < 12 + 16 ? null : (key: key, nonce: Uint8List.sublistView(sealed, 0, 12), aad: _aad, sealed: Uint8List.sublistView(sealed, 12));
 
   // What a packet sealed for one direction is bound to, and what its key is made with.
   static final Uint8List _aad2 = Uint8List.fromList(utf8.encode('ghost-net-v2'));
@@ -236,3 +244,7 @@ class NetCrypto {
     }
   }
 }
+
+/// Something sealed with AES-256-GCM, in its parts: the key, the nonce, what it is bound to, and the sealed bytes with
+/// their tag after them.
+typedef GcmBox = ({Uint8List key, Uint8List nonce, Uint8List aad, Uint8List sealed});

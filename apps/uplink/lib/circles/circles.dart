@@ -704,7 +704,9 @@ class Circles extends ChangeNotifier {
         // The word it has by then: it may be changed or taken away while another is being claimed.
         await _oneWord(() async {
           final c = bySeed(had.seed), word = c?.inviteWord;
-          if (c != null && word != null && can(c, CirclePerm.circle)) await w.claim(word, c.link);
+          if (c == null || word == null || !can(c, CirclePerm.circle)) return;
+          // And its word still once the key is made: taken away on another device, or the circle left, meanwhile.
+          await w.claim(word, c.link, still: () => bySeed(c.seed)?.inviteWord == word);
         });
       } catch (_) {}
     }
@@ -773,7 +775,14 @@ class Circles extends ChangeNotifier {
 
   /// [c]'s automod rules, for every one of its spaces: as its signed list says (`am`), else the default's (on, at
   /// standard). A build from before keeps the key as it came.
-  AutomodRules automodOf(Circle c) => AutomodRules.fromJson((bySeed(c.seed) ?? c).manifest.extra['am']);
+  AutomodRules automodOf(Circle c) {
+    final am = (bySeed(c.seed) ?? c).manifest.extra['am'];
+    return am is Map ? _automods[am] ??= AutomodRules.fromJson(am) : AutomodRules.defaults;
+  }
+
+  /// The rules read from each circle's list, by what it says of them, which never changes in a list: each message heard
+  /// or drawn asks for them.
+  static final _automods = Expando<AutomodRules>();
 
   /// Sets [c]'s automod rules, for everyone in it; false where this install may not change the circle.
   Future<bool> setAutomod(Circle c, AutomodRules rules) {

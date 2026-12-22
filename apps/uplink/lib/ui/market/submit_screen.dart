@@ -24,6 +24,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
+import '../../kit/gradient_fill.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../market/market_api.dart';
@@ -686,7 +687,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
     return Container(
       width: 20,
       height: 20,
-      decoration: BoxDecoration(gradient: c.gradient, shape: BoxShape.circle, border: chosen ? Border.all(color: t.color('app-ink'), width: 2) : null),
+      decoration: GradientBox(gradient: c.gradient, shape: BoxShape.circle, border: chosen ? Border.all(color: t.color('app-ink'), width: 2) : null),
     );
   }
 

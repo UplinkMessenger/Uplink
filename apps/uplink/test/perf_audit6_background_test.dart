@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/desk_stamp.dart';
@@ -30,6 +31,8 @@ import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
+import 'package:ghost_messaging/standalone/store.dart';
+import 'package:ghost_messaging/ui/conversations.dart';
 import 'package:ghost_messaging/ui/relay_pill.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -235,6 +238,12 @@ class _Link extends PhoneLink {
   }
 }
 
+/// The account a phone is signed in to, as far as its answer to a handover reads it.
+class _Account extends Fake implements Account {
+  @override
+  String? get address => 'local-fixture';
+}
+
 /// The phone at the other end of the link, answering a handover with the phone's own code (lib/friends/handover.dart)
 /// over the phone's own friends. What crosses is counted as the JSON it crosses as.
 class _PhoneEnd extends LinkCalls {
@@ -250,6 +259,10 @@ class _PhoneEnd extends LinkCalls {
   /// Done while the answer is on its way back.
   Future<void> Function()? onTheWay;
 
+  /// The account the phone's own code finds it in, whose key it reads as it answers; and what comes to it meanwhile.
+  Account? signedIn;
+  VoidCallback? meanwhile;
+
   @override
   Set<String> get caps => const {'handover'};
 
@@ -262,12 +275,15 @@ class _PhoneEnd extends LinkCalls {
     // Both ends are in this one process: the phone's friends stand as the app's while its answer begins.
     final computers = Buddies.instance;
     Buddies.instance = friends;
+    if (signedIn != null) Account.instance = signedIn;
     final Future<Object?> answering;
     try {
       answering = answerHandover(what);
     } finally {
       Buddies.instance = computers;
+      if (signedIn != null) Account.instance = null;
     }
+    meanwhile?.call();
     final answer = {...await answering as Map, 'account': account};
     if (!marks) answer.remove('stamp');
     final said = jsonEncode(answer);
@@ -287,13 +303,16 @@ class _Conversations extends Fake implements Friends {
 const _clubs = {'Book club', 'Night owls', 'Climbers', 'Choir'};
 
 /// A phone answering its computer's asking for its spaces and circles (Voice.answerDesk) every eight seconds.
-class _VoicePhone implements SmsCalls, OwnNetworkCalls {
+class VoicePhone implements SmsCalls, OwnNetworkCalls {
   List<Map<String, Object?>> channels = [], circles = [];
   List<String> gone = [];
 
   /// Whether it gives marks (lib/desk_stamp.dart), as one from before does not; and whether it is out of reach.
   bool marks = true, away = false;
-  int lists = 0, whole = 0, bytes = 0;
+
+  /// How often it was asked for its list, how often it gave the whole of it, and what it said in all; and how often it
+  /// was asked in vain, out of reach.
+  int lists = 0, whole = 0, bytes = 0, missed = 0;
 
   /// What the computer told it besides asking for the list, by what it was.
   final told = <Map>[];
@@ -302,8 +321,11 @@ class _VoicePhone implements SmsCalls, OwnNetworkCalls {
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
     if (method != 'voice') return null;
-    if (away) throw StateError('out of reach');
     final what = jsonDecode(jsonEncode((arguments as Map)['what'])) as Map;
+    if (away) {
+      if (what['op'] == 'list') missed++;
+      throw StateError('out of reach');
+    }
     if (what['op'] != 'list') {
       told.add(what);
       return {'ok': true} as T;
@@ -316,6 +338,30 @@ class _VoicePhone implements SmsCalls, OwnNetworkCalls {
     bytes += text.length;
     return jsonDecode(text) as T;
   }
+}
+
+/// An iPhone of its own, as far as a test on a computer can be one (Sms.computer).
+class _Phone extends StandaloneCalls implements PhoneSide {
+  _Phone(super.store) : super.on();
+}
+
+/// What a device of its own keeps, in memory: a widget's test moves the time itself, and a file's never comes back in it.
+class _Memory extends Fake implements StandaloneStore {
+  String? _state, _identity;
+  @override
+  Future<void> open() async {}
+  @override
+  Future<String?> readState() async => _state;
+  @override
+  Future<void> writeState(String text) async => _state = text;
+  @override
+  Future<String?> readIdentity() async => _identity;
+  @override
+  Future<void> writeIdentity(String hex, {bool imported = false}) async => _identity = hex;
+  @override
+  Future<String?> readSecret(String name) async => null;
+  @override
+  void close() {}
 }
 
 Buddy _friend(int i, {String state = 'yes', String picture = '', int? at}) => Buddy(username: 'friend$i', id: '$i'.padLeft(32, '0'), key: 'key$i', name: 'Friend $i', state: state, at: at ?? 1000 + i, picture: picture);
@@ -635,6 +681,21 @@ void main() {
       expect(phone.friends.byId(_friend(61).id)?.username, 'friend61');
     });
 
+    test('a friend heard of while the phone reads its account\'s key as it answers reaches the computer', () async {
+      phone.signedIn = _Account();
+      phone.meanwhile = () {
+        phone.meanwhile = null;
+        phone.friends.all = [...phone.friends.all, _friend(62)];
+      };
+      await linked();
+      expect(phone.meanwhile, isNull);
+      await again();
+      expect(mac.byId(_friend(62).id)?.username, 'friend62');
+      // And nothing more is sent for it.
+      await again();
+      expect(phone.asks.last.containsKey('buddies'), isFalse);
+    });
+
     test('the phone\'s account followed: another key kept, one taken back let go of', () async {
       await linked();
       await again();
@@ -724,7 +785,7 @@ void main() {
   });
 
   group('background3: the phone\'s spaces and circles asked for by its computer', () {
-    late _VoicePhone phone;
+    late VoicePhone phone;
     late SmsCalls before;
     late DateTime clock;
     final voice = Voice.instance, circles = Circles.instance;
@@ -732,7 +793,7 @@ void main() {
 
     setUp(() async {
       before = Sms.calls;
-      Sms.calls = phone = _VoicePhone();
+      Sms.calls = phone = VoicePhone();
       // Hours after whatever the test before this one asked last, so each starts by asking for the whole list.
       clock = DateTime(2026, 12, 21).add(Duration(hours: 5 * ++hours));
       voice.deskClock = () => clock;
@@ -1359,6 +1420,41 @@ void main() {
       await Sms.instance.buddiesKeep(list);
       await pumpEventQueue();
       expect(events, 1);
+    });
+
+    testWidgets('a friend\'s new picture is drawn in an iPhone\'s list of conversations as it comes', (tester) async {
+      // Two pictures, each one pixel.
+      const first = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+      const second = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+      final calls = _Phone(_Memory()), before = Sms.calls;
+      await calls.load();
+      Sms.calls = calls;
+      Sms.standalone = true;
+      Buddies.instance = null;
+      final state = classicListState();
+      // As lib/main.dart has it.
+      final heard = Sms.instance.prefsChanged.stream.listen((_) => state.reload());
+      addTearDown(() {
+        heard.cancel();
+        calls.close();
+        Buddies.instance = null;
+        Sms.standalone = false;
+        Sms.calls = before;
+      });
+      Future<void> looks(String picture) => Buddies.instance.takeAll(jsonEncode([_friend(1, picture: picture).toJson()]));
+      List<String> drawn() => [
+            for (final i in tester.widgetList<Image>(find.descendant(of: find.byType(ConversationRow), matching: find.byType(Image))))
+              if (i.image case ResizeImage(imageProvider: MemoryImage(:final bytes)) || MemoryImage(:final bytes)) base64Encode(bytes),
+          ];
+
+      await looks(first);
+      calls.chats.textIn('@friend1', 'Hello', DateTime.now().millisecondsSinceEpoch);
+      await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), state);
+      expect(find.text('Friend 1'), findsOneWidget);
+      expect(drawn(), [first]);
+      await looks(second);
+      await settle(tester);
+      expect(drawn(), [second]);
     });
   });
 }

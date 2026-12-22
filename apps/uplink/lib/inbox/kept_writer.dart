@@ -14,7 +14,7 @@ import '../aside.dart';
 /// The file is written beside itself and moved into place, so it is whole or the one before. [flush] writes at once
 /// on the calling thread, for the app going and for a test.
 class KeptWriter {
-  KeptWriter({required this.file, required this.snapshot, this.wait = const Duration(seconds: 2), this.most = const Duration(seconds: 10)});
+  KeptWriter({required this.file, required this.snapshot, this.put = putWhole, this.done, this.wait = const Duration(seconds: 2), this.most = const Duration(seconds: 10)});
 
   /// Where it is kept.
   final File Function() file;
@@ -22,6 +22,13 @@ class KeptWriter {
   /// What is to be kept, as it stands when asked: maps, lists, strings, numbers, booleans and nulls only (JSON's, and
   /// what one isolate may hand another).
   final Object? Function() snapshot;
+
+  /// Writes what [snapshot] gave, for the file at a path; how much that was, in characters. It goes to the other isolate
+  /// with them, so it holds nothing.
+  final int Function(String path, Object? data) put;
+
+  /// Told how each write went: what [snapshot] gave for it, and how much was written, or null where it couldn't be.
+  final void Function(Object? data, int? written)? done;
 
   /// How long after the last change it is written, and the longest a first change waits while more keep coming.
   final Duration wait;
@@ -58,25 +65,34 @@ class KeptWriter {
       return;
     }
     // One write after another: a later one never lands before an earlier.
-    _last = _last.then((_) => holdForTest?.call()).then((_) => _elsewhere(path, data)).catchError((_) {
+    _last = _last.then((_) => holdForTest?.call()).then<int?>((_) => _elsewhere(put, path, data)).catchError((_) {
       // The other isolate could not be had (or the data not handed over): written here, as it always was.
       try {
-        _put(path, data);
-      } catch (_) {}
+        return put(path, data);
+      } catch (_) {
+        return null;
+      }
+    }).then((n) {
+      assert((written += n ?? 0) >= 0);
+      done?.call(data, n);
     });
   }
 
   // A function of its own, so what is handed to the other isolate is the path and the data and nothing of this object.
-  static Future<void> _elsewhere(String path, Object? data) => runAside(() => _put(path, data));
+  static Future<int> _elsewhere(int Function(String, Object?) put, String path, Object? data) => runAside(() => put(path, data));
 
-  /// Writes [data] as JSON beside [path] and moves it into place.
-  static void _put(String path, Object? data) {
+  /// Writes [data] as JSON beside [path] and moves it into place; how long it is.
+  static int putWhole(String path, Object? data) {
     final at = File(path);
     at.parent.createSync(recursive: true);
-    final tmp = File('$path.tmp');
-    tmp.writeAsStringSync(jsonEncode(data));
+    final tmp = File('$path.tmp'), text = jsonEncode(data);
+    tmp.writeAsStringSync(text);
     tmp.renameSync(path);
+    return text.length;
   }
+
+  /// How much has been written by every one of them, in characters, for a test that counts it; only where asserts run.
+  static int written = 0;
 
   /// Whether a change waits to be written.
   bool get waiting => _timer?.isActive ?? false;
@@ -88,7 +104,13 @@ class KeptWriter {
     _timer = null;
     _since = null;
     try {
-      _put(file().path, snapshot());
+      final path = file().path, data = snapshot();
+      int? n;
+      try {
+        n = put(path, data);
+      } catch (_) {}
+      assert((written += n ?? 0) >= 0);
+      done?.call(data, n);
     } catch (_) {}
   }
 

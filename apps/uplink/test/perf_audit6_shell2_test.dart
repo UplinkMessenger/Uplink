@@ -21,7 +21,7 @@ import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/thread_aside.dart' show ThreadLine;
 import 'package:ghost_messaging/ui/voice_screen.dart' show CallBanner;
-import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen;
+import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceChatTile, WorkspaceScreen;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -207,7 +207,7 @@ void main() {
 
   /// The app's own window over [circles], every space of theirs with [each] messages in it. One that is to be [dragged]
   /// keeps its theme until its size has stood still, as the computer's does (lib/desktop/main.dart, deskResizeSettle).
-  Future<AppShellState> window(WidgetTester tester, List<Circle> circles, {Size size = const Size(1400, 900), String platform = 'desktop', int each = _each, bool dragged = false}) async {
+  Future<AppShellState> window(WidgetTester tester, List<Circle> circles, {Size size = const Size(1400, 900), String platform = 'desktop', int each = _each, bool dragged = false, Widget shell = const AppShell()}) async {
     Voice.instance.testRoute = FakeRoute(FakeHub(), NetKeys.generate().id);
     for (final c in circles) {
       Circles.instance.join(c);
@@ -223,7 +223,6 @@ void main() {
       }
     });
     final sheet = await loadSheet(tester);
-    const shell = AppShell();
     final screen = dragged ? GlacierTheme(sheet: sheet, attrs: {'theme': 'light', ...ghostAttrs(state, platform)}, resizeSettle: const Duration(milliseconds: 120), child: shell) : shell;
     await pumpScreen(tester, sheet, screen, state, size: size, platform: platform);
     await settle(tester);
@@ -231,6 +230,39 @@ void main() {
   }
 
   BuildContext listOf(WidgetTester tester) => tester.element(find.byType(CircleScreen));
+
+  /// Signed in to Discord, to one server there with three channels of 25 messages, more than are asked for again once
+  /// held; and signed out again at the end of a test.
+  Future<AccountHelper> discord(WidgetTester tester) async {
+    final link = FakeHelper()..linked = true;
+    link.answer = (r) => switch (r['op']) {
+          'workspaces' => [
+              {'id': '100', 'name': 'Book Club', 'domain': '', 'url': 'https://discord.com/channels/100', 'me': '9', 'connected': true},
+            ],
+          'chats' => [
+              for (var i = 0; i < 3; i++) {'id': 'guild:100:$i', 'title': 'Book Club › #room-$i', 'group': true, 'team': '100', 'kind': 'channel', 'name': 'room-$i', 'unread': 0},
+            ],
+          'history' => {
+              'messages': [for (var i = 0; i < 25; i++) {'id': 'm$i', 'from': 'jo-1', 'name': 'Jo', 'ts': 1763200000000 + i * 1000, 'text': 'Message $i'}],
+            },
+          _ => const [],
+        };
+    final n = AccountHelper(discordService, link: () async => link, folder: dir.path)..listStore = state;
+    Inbox.instance = Inbox.of([n]);
+    await tester.runAsync(() async {
+      await n.start(state);
+      await helper.settle();
+    });
+    return n;
+  }
+
+  Future<void> signOut(WidgetTester tester, AccountHelper n) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() async {
+      n.dispose();
+      await helper.settle();
+    });
+  }
 
   group('shell21: how often one opening draws the frame', () {
     testWidgets('on a computer, a circle of twenty spaces and three hundred people with its members beside the chat', (tester) async {
@@ -413,22 +445,7 @@ void main() {
     });
 
     testWidgets('a workspace\'s arrow leaves it, opened in a wide window and pressed there or once the window is a phone\'s', (tester) async {
-      final link = FakeHelper()..linked = true;
-      link.answer = (r) => switch (r['op']) {
-            'workspaces' => [
-                {'id': '100', 'name': 'Book Club', 'domain': '', 'url': 'https://discord.com/channels/100', 'me': '9', 'connected': true},
-              ],
-            'chats' => [
-                for (var i = 0; i < 3; i++) {'id': 'guild:100:$i', 'title': 'Book Club › #room-$i', 'group': true, 'team': '100', 'kind': 'channel', 'name': 'room-$i', 'unread': 0},
-              ],
-            _ => const [],
-          };
-      final n = AccountHelper(discordService, link: () async => link, folder: dir.path)..listStore = state;
-      Inbox.instance = Inbox.of([n]);
-      await tester.runAsync(() async {
-        await n.start(state);
-        await helper.settle();
-      });
+      final n = await discord(tester);
       final shell = await window(tester, const []);
       Finder arrow() => find.descendant(of: find.byType(WorkspaceScreen), matching: find.byWidgetPredicate((w) => w is IconTap && w.label == 'Back'));
       for (final narrowed in [false, true]) {
@@ -449,11 +466,51 @@ void main() {
         expect(shell.openWorkspaceKey, isNull);
       }
       expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(() async {
-        n.dispose();
-        await helper.settle();
-      });
+      await signOut(tester, n);
+    });
+
+    testWidgets('a channel is marked in its workspace\'s list in the next window too, opened there first', (tester) async {
+      final n = await discord(tester);
+      Finder tile(int i) => find.byKey(ValueKey('workspace-chat-guild:100:$i'));
+      bool marked(int i) => tester.widget<WorkspaceChatTile>(tile(i)).selected;
+      for (final which in const ['the first window', 'the next']) {
+        final shell = await window(tester, const []);
+        shell.openWorkspace(n, n.workspaces.single, bare: true);
+        await settle(tester);
+        expect((marked(0), marked(1)), (false, false), reason: which);
+        tester.widget<WorkspaceChatTile>(tile(1)).onPress();
+        await tester.pump();
+        expect((marked(0), marked(1)), (false, true), reason: '$which, in its first frame');
+        await settle(tester);
+        expect((marked(0), marked(1)), (false, true), reason: which);
+        // Held and read from here on, so in the next window the service has nothing to say of it as it is opened.
+        expect(n.messagesOf('guild:100:1'), hasLength(25), reason: which);
+        // The window gone with the channel open in it, as it is while an account is started over.
+        await tester.pumpWidget(const SizedBox());
+        await settle(tester);
+      }
+      expect(tester.takeException(), isNull);
+      await signOut(tester, n);
+    });
+
+    testWidgets('how a computer reaches its phone is said under the Archive\'s search as it changes', (tester) async {
+      final said = ValueNotifier<String?>(null);
+      addTearDown(said.dispose);
+      // As the computer's own frame gives it (lib/desktop/ui/shell.dart).
+      final shell = await window(tester, const [], shell: ValueListenableBuilder(valueListenable: said, builder: (_, words, _) => AppShell(status: words == null ? null : Text(words))));
+      shell.go('archive');
+      await settle(tester);
+      final archive = find.byWidgetPredicate((w) => w is ConversationsScreen && w.archived);
+      expect(archive, findsOneWidget);
+      const away = 'Looking for your phone', refused = 'Your phone turned this computer away';
+      for (final words in const [away, refused, null]) {
+        said.value = words;
+        await tester.pump();
+        for (final w in const [away, refused]) {
+          expect(find.descendant(of: archive, matching: find.text(w)), w == words ? findsOneWidget : findsNothing, reason: '$words');
+        }
+      }
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('a page in the pane that draws from the choices and is told of none is still drawn again when one changes', (tester) async {

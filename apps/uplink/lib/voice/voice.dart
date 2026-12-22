@@ -155,8 +155,18 @@ class VoiceChannel {
   String get chatToken => _hexOf('hangout token');
 
   /// A group's channel, from the group's id.
-  factory VoiceChannel.ofGroup(String groupId, String name) =>
-      VoiceChannel(seed: NetCrypto.hex(NetCrypto.sha256(utf8.encode('ghost-voice group|$groupId'))), name: name, group: groupId);
+  factory VoiceChannel.ofGroup(String groupId, String name) => VoiceChannel(seed: _seedOf(groupId), name: name, group: groupId);
+
+  /// Hashed once for each group: the list of channels ([Voice.channels]) asks for every group's at each look at it.
+  static String _seedOf(String groupId) => _groupSeeds.putIfAbsent(groupId, () {
+        assert(++groupSeedsMade > 0);
+        return NetCrypto.hex(NetCrypto.sha256(utf8.encode('ghost-voice group|$groupId')));
+      });
+  static final Map<String, String> _groupSeeds = {};
+
+  /// How many groups' seeds were hashed, for a test to count (test/perf_audit6_circles2_test.dart).
+  @visibleForTesting
+  static int groupSeedsMade = 0;
 
   /// A new channel of this phone's.
   factory VoiceChannel.make(String name, {String owner = '', SpaceKind kind = SpaceKind.voice}) => VoiceChannel(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), name: name, mine: true, owner: owner, kind: kind);
@@ -1169,9 +1179,10 @@ class VoiceSession extends ChangeNotifier {
   }
 
   /// Whether [id] sends only silence: their microphone is off, by the last they said ([QuietMedia]). Not known while
-  /// the relay is lost, when they may have unmuted unheard; nor in another app's call ([SessionRoute]), where whoever
-  /// is only deafened is said to be muted too, and a music bot that is plays on.
-  bool _silent(String id) => !_lost && route is! SessionRoute && (members[id]?.muted ?? false);
+  /// the relay is lost or a key of the call's is awaited ([_keyWanted]), when they may have unmuted unheard; nor in
+  /// another app's call ([SessionRoute]), where whoever is only deafened is said to be muted too, and a music bot that
+  /// is plays on.
+  bool _silent(String id) => !_lost && !_keyWanted && route is! SessionRoute && (members[id]?.muted ?? false);
 
   /// How the connection to [id] stands: true through, false finding its way, null none or failed. Media that can't say
   /// counts a connection there is as through.

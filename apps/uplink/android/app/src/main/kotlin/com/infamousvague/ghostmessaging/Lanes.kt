@@ -14,8 +14,9 @@ import java.util.concurrent.Executors
  * rest is on [io] still, in the order it was asked. A send goes as it did, after all that was asked before it and after
  * the sends before it, so texts leave in the order they were written. And what a send must not be overtaken by waits:
  *
- * - The messages of the chat it is in are read once it has gone: a picture message half written would be drawn beside
- *   the bubble that stands for it (lib/ui/thread.dart, _settlePending).
+ * - The messages of the chat it is in, and that chat's row in the list ([READS]), are read once it has gone: a picture
+ *   message half written would be drawn beside the bubble that stands for it (lib/ui/thread.dart, _settlePending), and
+ *   would leave the row without words (Store.latestSnippet keeps what it found).
  * - What would take something from under it, or change what it says or whether it goes sealed ([HOLDS]), waits for it in
  *   its own place on [io], and what was asked after that waits too, as it did. Were a chat deleted later than it was
  *   asked to be, what its friend wrote in the meantime would go with it.
@@ -26,6 +27,7 @@ internal class Lanes(private val io: Executor) {
     companion object {
         val THINKS = setOf("summaryStatus", "summaryPrepare", "summarize", "smartReplies")
         val SENDS = setOf("send", "sendGmGroup", "resendMms", "voiceSend", "sendSticker", "shareBackground")
+        val READS = setOf("messages", "conversation")
         // e2eOffer sends too, and stays whole in its place: what it writes down once it has sent, the calls after it go by.
         val HOLDS = setOf(
             "e2eOffer", "e2eOff", "e2eReset", "identityImport", "deleteThread", "deleteThreads", "deleteMessage", "editMessage",
@@ -53,7 +55,7 @@ internal class Lanes(private val io: Executor) {
                 io.execute { sending.execute { try { work.run() } finally { synchronized(going) { going -= send }; send.over.countDown() } } }
             }
             method in HOLDS -> io.execute { for (send in before) send.over.await(); work.run() }
-            method == "messages" && before.any { it.thread == null || it.thread == thread } -> io.execute { sending.execute(work) }
+            method in READS && before.any { it.thread == null || it.thread == thread } -> io.execute { sending.execute(work) }
             else -> io.execute(work)
         }
     }

@@ -108,7 +108,7 @@ class LanesTest {
         // The three that do not say which chat they are in could be in the one that is read, and e2eOffer stays in its place.
         val every = sends.sumOf { (method, thread) -> answeredDuring(Held(method, thread)) }
         perf("calls for another chat answered while something is being sent (5 asked during each of the 7 kinds of send)", every, "calls")
-        assertEquals("nor for another kind of send", 27, every)
+        assertEquals("nor for another kind of send", 24, every)
     }
 
     // --- what still waits ---------------------------------------------------------------------------------------------
@@ -136,14 +136,15 @@ class LanesTest {
 
     @Test
     fun aChatIsReadOnceWhatIsBeingSentInItHasGone() {
-        // Half a picture message, read while it is being written, would stand beside the bubble that is drawn for it.
+        // Half a picture message, read while it is being written, would stand beside the bubble that is drawn for it, and
+        // the chat's row in the list would be left without its words.
         for ((method, thread) in sends) {
             val going = Held(method, thread)
-            ask("messages", 7)
+            ask("messages", 7); ask("conversation", 7)
             settle(going)
             assertEquals("read during $method", emptyList<String>(), done.toList())
             going.letGo(); finish()
-            assertEquals(listOf("$method${thread ?: ""}", "messages7"), done.toList())
+            assertEquals(listOf("$method${thread ?: ""}", "messages7", "conversation7"), done.toList())
             done.clear()
         }
     }

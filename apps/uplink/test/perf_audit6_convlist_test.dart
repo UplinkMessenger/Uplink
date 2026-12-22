@@ -555,6 +555,72 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('a run of changes before one frame is looked at once, and the last of each is drawn', (tester) async {
+      final net = _Net('signal', 'Signal', _chats('signal', 30))..listStore = app;
+      Inbox.instance = Inbox.of([net]);
+      await net.archive('c29', true);
+      await open(tester);
+      final made = net.made;
+      final run = await _built(tester, () async {
+        // Each heard by itself, as a helper's events are when it tells of all its chats.
+        for (var i = 0; i < 50; i++) {
+          net.change('c${i % 5}', (c) => c.copyWith(snippet: 'word $i'));
+          await tester.idle();
+        }
+        await _frame(tester);
+      });
+      _perf('convlist2', 'chats of a network made for 50 changes of it before one frame, one chat archived', net.made - made, 'makings');
+      expect(run.screen, 1);
+      // The chats shown and the archived ones, for the look at the first change and for the frame: not for each change.
+      expect(net.made - made, lessThanOrEqualTo(4));
+      for (var i = 45; i < 50; i++) {
+        expect(find.text('word $i'), findsOneWidget);
+      }
+      // Drawn, it looks again at each word.
+      expect(await _draws(tester, net.tell), 0);
+      expect(await _draws(tester, () => net.change('c0', (c) => c.copyWith(snippet: 'and one more'))), 1);
+      expect(find.text('and one more'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('with the window hidden a network\'s words cost the list nothing, and it is drawn once on coming back', (tester) async {
+      final net = _Net('signal', 'Signal', _chats('signal', 6))..listStore = app;
+      Inbox.instance = Inbox.of([net]);
+      await net.archive('c5', true);
+      await open(tester);
+      Future<void> go(List<AppLifecycleState> states) async {
+        states.forEach(tester.binding.handleAppLifecycleStateChanged);
+        await _frame(tester);
+      }
+
+      const away = [AppLifecycleState.inactive, AppLifecycleState.hidden], back = [AppLifecycleState.inactive, AppLifecycleState.resumed];
+      addTearDown(() => back.forEach(tester.binding.handleAppLifecycleStateChanged));
+      await go(away);
+      final made = net.made;
+      final hidden = await _built(tester, () async {
+        for (var i = 0; i < 20; i++) {
+          net.tell();
+          await _frame(tester);
+        }
+        net.change('c1', (c) => c.copyWith(snippet: 'said while hidden', unread: 1));
+        await _frame(tester);
+      });
+      _perf('convlist2', 'chats of a network made for 21 words of it with the window hidden, one chat archived', net.made - made, 'makings');
+      // Nothing is drawn there, so nothing is looked at for it.
+      expect(net.made - made, 0);
+      expect(hidden.screen, 0);
+      expect(find.text('said while hidden'), findsNothing);
+      expect((await _built(tester, () => go(back))).screen, 1);
+      expect(find.text('said while hidden'), findsOneWidget);
+      // Shown, it is as it was: drawn for what it draws alone.
+      expect(await _draws(tester, net.tell), 0);
+      expect(await _draws(tester, () => net.change('c2', (c) => c.copyWith(snippet: 'said since'))), 1);
+      expect(find.text('said since'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
     testWidgets('the Messages ring counts a network\'s unread chat as it comes and goes', (tester) async {
       final net = _Net('signal', 'Signal', _chats('signal', 6))..listStore = app;
       Inbox.instance = Inbox.of([net]);

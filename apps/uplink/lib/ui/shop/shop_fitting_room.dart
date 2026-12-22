@@ -148,7 +148,7 @@ class _TryOn extends StatelessWidget {
             fallback: Image.asset('assets/art/shop-$scene.webp', fit: BoxFit.cover, alignment: const Alignment(.64, 0), excludeFromSemantics: true),
           ),
           const DecoratedBox(
-            decoration: BoxDecoration(
+            decoration: GradientBox(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,

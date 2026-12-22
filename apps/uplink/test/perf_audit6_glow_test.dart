@@ -11,12 +11,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/desktop/ui/launch_splash.dart';
 import 'package:ghost_messaging/market/market_state.dart';
+import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/tldr/tldr_layout.dart';
 import 'package:ghost_messaging/ui/conversations.dart' show ConversationsScreen;
 import 'package:ghost_messaging/ui/open_space_view.dart';
 import 'package:ghost_messaging/ui/shell.dart' show AppShell;
+import 'package:ghost_messaging/ui/shop/shop_page.dart';
 import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
 import 'package:ghost_messaging/voice/open_space.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -133,6 +135,24 @@ void main() {
     expect(find.byKey(const ValueKey('plugins-card-humancheck')), findsOneWidget);
     final shapes = gradientShapes();
     _say('the Plugins page in a window of 1280 by 860', shapes);
+    expect(shapes, isEmpty);
+  });
+
+  testWidgets('the Shop: its banner, its cards and the fitting room', (tester) async {
+    phone();
+    addTearDown(() {
+      Me.instance.asking = null;
+      Me.instance.forgetOwned();
+      Me.instance.seedSouls(0);
+    });
+    Me.instance
+      ..seedSouls(7200)
+      ..asking = (_) async => {'ok': false};
+    await pumpScreen(tester, await loadSheet(tester), const ShopPage(), AppState(), size: const Size(1440, 900), platform: 'desktop');
+    await settle(tester);
+    expect(find.byKey(const ValueKey('shop-fitting-room')), findsOneWidget);
+    final shapes = gradientShapes();
+    _say('the Shop in a window of 1440 by 900', shapes);
     expect(shapes, isEmpty);
   });
 

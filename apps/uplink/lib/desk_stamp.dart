@@ -7,7 +7,8 @@
 /// Android's battery page saying "High CPU usage" under the app; docs/performance-audit.md, "A paired computer").
 /// Now the computer says the mark it was last given (`have`), and a phone whose answer still has that mark says
 /// `same` in its place. A phone or a computer from before knows nothing of marks and goes on as it did: the one
-/// ignores `have` and answers in full, the other never sends it.
+/// ignores `have` and answers in full, the other never sends it. The word wakes the phone's radio all the same, so with
+/// its window hidden a computer asks for its spaces every two minutes instead (Voice.askPhone).
 ///
 /// The mark is FNV-1a over everything in the answer, in the order it is written: a millisecond or two for a few
 /// hundred kilobytes, and nothing like sending them. It is only ever compared with one this same device made.

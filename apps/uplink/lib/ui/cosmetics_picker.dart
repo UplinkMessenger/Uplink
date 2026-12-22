@@ -4,6 +4,7 @@ import 'package:glacier/glacier.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../friends/buddies.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/settings_kit.dart';
 import '../me/cosmetics.dart';
 import '../me/me.dart';
@@ -164,7 +165,7 @@ class _Preview extends StatelessWidget {
                 end: 0,
                 top: 0,
                 height: bannerH,
-                child: CosmeticBanner(id: cosmetics.banner, picture: banner, fallback: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: hues)))),
+                child: CosmeticBanner(id: cosmetics.banner, picture: banner, fallback: GradientFill(LinearGradient(colors: hues))),
               ),
               PositionedDirectional(
                 start: t.space(4),

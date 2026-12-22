@@ -67,14 +67,9 @@ final class CallRecorder: NSObject {
     }
 
     private func padLocked(to: Int64) {
-      var gap = to - written
-      guard gap > 0 else { return }
-      let zeros = Data(count: CallRecorder.rate * 2)
-      while gap > 0 {
-        let n = min(gap, Int64(CallRecorder.rate))
-        handle.write(zeros.prefix(Int(n) * 2))
-        gap -= n
-      }
+      // The file is made longer, which reads as silence and is written nowhere: half an hour missed is 173 MB, and this
+      // runs on the sound's own thread, or on the main one at the stop.
+      guard to > written, (try? handle.truncate(atOffset: UInt64(to) * 2)) != nil else { return }
       written = to
     }
 

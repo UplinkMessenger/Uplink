@@ -134,6 +134,49 @@ class _Mine extends Buddies {
 /// The account's other device: its routes, the account's own room as it is in it, and what it is told, by either.
 typedef _Phone = ({Switchboard board, HubCarrier hub, OwnRoom own, List<Received> got});
 
+/// One end of a link straight between two of the account's devices (the local network's), while it has an [other].
+class _Link implements Carrier, LiveLinks {
+  _Link(this.me);
+  final String me;
+  _Link? other;
+  final _came = StreamController<Arrived>.broadcast();
+
+  @override
+  String get id => 'lan';
+  @override
+  String get name => 'Local network';
+  @override
+  String get about => '';
+  @override
+  CarrierTraits get traits => const CarrierTraits(maxPacket: HubCarrier.maxPacket);
+  @override
+  final ValueNotifier<CarrierState> state = ValueNotifier(CarrierState.up);
+  @override
+  String? get problem => null;
+  @override
+  Stream<Arrived> get arrived => _came.stream;
+  @override
+  Future<void> start() async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  bool reaches(Peer peer) => peer.id == me;
+  @override
+  bool linked(Peer peer) => other != null && peer.id == me;
+  @override
+  bool get linkedToSomeone => false;
+  @override
+  Future<Handed> send(Peer peer, Uint8List packet) => sendLinked(peer, packet);
+  @override
+  Future<Handed> sendOn(Peer peer, Object? line, Uint8List packet) => sendLinked(peer, packet);
+  @override
+  Future<Handed> sendLinked(Peer peer, Uint8List packet) async {
+    if (!linked(peer)) throw CarrierError('no link to them is open');
+    other!._came.add(Arrived(id, packet, from: me));
+    return Handed.passed;
+  }
+}
+
 /// A device's own call.
 class _Here extends ChangeNotifier implements RemoteCallHere {
   VoiceChannel? channel;
@@ -582,6 +625,29 @@ void main() {
       expect([for (final s in asks.said) (s.body['t'], s.live)], [('rcq', true)]);
       expect(phone.got.lastWhere((x) => x.envelope.body['t'] == 'rcq').via, OwnRoom.liveId);
       expect(relay.hub.heldFor(keys.id), held, reason: 'and nothing of it is kept');
+    });
+
+    test('a device that can\'t reach a relay, linked straight to this one, hears what the task is doing by that, as ever', () async {
+      final (:relay, :dm, :task, here: _, call: _) = await atWork();
+      final near = _Link(keys.id), far = _Link(keys.id);
+      Net.instance.board!.add(near);
+      final board = Switchboard(me: keys.id, peers: _Book(Peer(id: keys.id, key: mine)), carriers: [far]);
+      stops.add(board.dispose);
+      final heard = <Object?>[];
+      board.received.listen((r) {
+        if (r.envelope.kind == 'claude-dm-live') heard.add((r.envelope.body['s'] as Map)['d']);
+      });
+      await gone(relay, live: 1);
+      final held = relay.hub.heldFor(keys.id);
+      dm.say(dm.stateOf(task).copyWith(doing: 'Running make'), live: true);
+      await gone(relay, live: 2);
+      near.other = far;
+      far.other = near;
+      dm.say(dm.stateOf(task).copyWith(doing: 'Running tests'), live: true);
+      await _until(() => heard.isNotEmpty, 'the linked device heard nothing');
+      expect(heard, ['Running tests'], reason: 'by a link that is open, and none is dialled for a line');
+      await gone(relay, live: 3);
+      expect(relay.hub.heldFor(keys.id), held + 2, reason: 'the two marks alone');
     });
 
     test('where this device is not in the account\'s own room just now, the relay carries them as ever', () async {
