@@ -511,12 +511,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         n.name,
         n.heldIds,
         if (n.state == InboxState.ready) ...[
-          _ChatsSeen(n.shownChats, apart: workspacesOf(n) != null),
-          _ChatsSeen(n.archivedChats),
+          ChatsSeen(n.shownChats, apart: workspacesOf(n) != null),
+          ChatsSeen(n.archivedChats),
           n.localList('pinned'),
           n.localList('notspam'),
           // As the build read them, where it is the build that asks ([_tabChats]).
-          if (identical(n, tab)) _ChatsSeen(_tabChats ?? n.chats),
+          if (identical(n, tab)) ChatsSeen(_tabChats ?? n.chats),
         ],
       ],
     ];
@@ -2320,8 +2320,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 /// A network's chats as the list drew them ([_ConversationsScreenState._inboxNow]): equal to another while every
 /// row they give is drawn the same and stands in the same place. The chats are copied, since some networks hand back
 /// the one list they keep and change it in place.
-class _ChatsSeen {
-  _ChatsSeen(List<InboxChat> chats, {bool apart = false})
+@visibleForTesting
+class ChatsSeen {
+  ChatsSeen(List<InboxChat> chats, {bool apart = false})
       : chats = List.of(chats, growable: false),
         apart = apart ? [for (final c in chats) workspaceOnly(c)] : null;
   final List<InboxChat> chats;
@@ -2332,7 +2333,7 @@ class _ChatsSeen {
 
   @override
   bool operator ==(Object other) {
-    if (other is! _ChatsSeen || other.chats.length != chats.length || (other.apart == null) != (apart == null)) return false;
+    if (other is! ChatsSeen || other.chats.length != chats.length || (other.apart == null) != (apart == null)) return false;
     for (var i = 0; i < chats.length; i++) {
       if (apart != null && apart![i] != other.apart![i]) return false;
       final a = chats[i], b = other.chats[i];
