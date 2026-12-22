@@ -293,6 +293,10 @@ void main() {
         _perf('$name, the same $saves saves: flushes of the marker\'s file', flushes, 'flushes');
         _perf('$name, the same $saves saves: files renamed over the marker\'s', renames, 'renames');
         _perf('$name, the same $saves saves: written to the marker\'s file', bytes, 'bytes');
+        // Before: 100 programs on Windows and 20 on Linux, 40 flushes, 20 renames and 600 bytes.
+        expect(did.waited, 0);
+        expect(did.beside, programs.windows ? saves : 0, reason: 'the folder looked at, at each');
+        expect(did.disk, (0, 0, 0));
 
         // Each is kept as before: the last words in the vault, nothing of them in the folder, and found again.
         expect(vault, {'standalone-secret-$secret': 'words $saves'});
@@ -314,6 +318,7 @@ void main() {
         ('a part of the marker', (f) => f.writeAsStringSync(VaultFiles.marker.substring(0, 9)), (2, 1, 9 + n)),
         ('as many letters as the marker has', (f) => f.writeAsStringSync('Uplink-vault-v1'), (2, 1, 2 * n)),
         ('as many bytes that are no text', (f) => f.writeAsBytesSync(List.filled(n, 0xff)), (2, 1, 2 * n)),
+        ('the marker behind a byte order mark', (f) => f.writeAsBytesSync([0xef, 0xbb, 0xbf, ...utf8.encode(VaultFiles.marker)]), (2, 1, 2 * n + 3)),
       ]) {
         test('in the marker\'s place, $what: the marker is written', () async {
           await files.writeSecret(secret, 'words 0');
@@ -369,11 +374,27 @@ void main() {
         }
       });
 
+      test('several secrets saved at once find it open: it is closed, and each of them kept', () async {
+        final names = ['one', 'two', 'three'];
+        for (final n in names) {
+          programs.acl.seed('${dir.path}/secret-$n.key', ['$owner:(F)']);
+          await files.writeSecret(n, 'words 0');
+        }
+        openFolder(true);
+        await Future.wait([for (final n in names) files.writeSecret(n, 'words 1')]);
+        expectClosed();
+        for (final n in names) {
+          expect(await files.readSecret(n), 'words 1');
+          expect(File('${dir.path}/secret-$n.key').readAsStringSync(), VaultFiles.marker);
+        }
+      });
+
       test('a folder that can\'t be closed, or is a link, fails the save as it did', () async {
         await files.writeSecret(secret, 'words 0');
         openFolder(true);
         programs.refuse = true;
         await expectLater(files.writeSecret(secret, 'words 1'), throwsA(isA<PrivateFileException>()));
+        expectMarked();
         programs.refuse = false;
         await files.writeSecret(secret, 'words 2');
         expectClosed();
@@ -486,6 +507,7 @@ void main() {
       await k.flushed();
       _perf('$n changes to a device\'s circle keys in one turn: times all of them were written', hers.written.length, 'writes');
       _perf('the same $n changes: given to the vault', hers.bytes, 'bytes');
+      expect(hers.written, hasLength(1), reason: '$n before');
       expect(hers.written.last.length, greaterThan(100000), reason: 'all it knows of its circles\' keys is written each time');
       for (final c in many) {
         expect(k.known(c.seed), weeks + 1);
@@ -508,6 +530,7 @@ void main() {
       hers.held = null;
       await k.flushed();
       _perf('$n changes while a write is on its way: times all of them were written, with that one', hers.written.length, 'writes');
+      expect(hers.written, hasLength(2), reason: '${n + 1} before');
       await expectKept(k, hers);
 
       // A key made in the middle of such a burst, which is said to the circle's members at once: when it is kept.
@@ -523,7 +546,9 @@ void main() {
       hers.held!.complete();
       hers.held = null;
       await k.flushed();
-      _perf('a key made in the middle of such a burst: writes until it is kept', hers.written.indexWhere((t) => t.contains(key.commit)) + 1, 'writes');
+      final until = hers.written.indexWhere((t) => t.contains(key.commit)) + 1;
+      _perf('a key made in the middle of such a burst: writes until it is kept', until, 'writes');
+      expect(until, inInclusiveRange(1, 2), reason: '37 before');
       await expectKept(k, hers);
     });
 
@@ -550,6 +575,7 @@ void main() {
       hers.held = null;
       await k.flushed();
       _perf('a device handed ${many.length} circles: times its circle keys were written', hers.written.length, 'writes');
+      expect(hers.written, hasLength(2), reason: '24 before');
       await expectKept(k, hers);
     });
 
@@ -574,6 +600,7 @@ void main() {
       _perf('Windows, $n changes to a device\'s circle keys in one turn: programs the app stood still for', programs.waited, 'programs');
       _perf('Windows, the same $n changes: programs run while the app went on', programs.beside, 'programs');
       _perf('Windows, the same $n changes: writes to the vault and readings back', vaultCalls, 'calls');
+      expect((programs.waited, programs.beside, vaultCalls), (0, 1, 2), reason: '180, 0 and 72 before');
       expect(File('${dir.path}/secret-$secret.key').readAsStringSync(), VaultFiles.marker);
       final again = CircleKeys(secrets: _InFiles(StandaloneFiles(dir)))..clock = () => now;
       await again.load();

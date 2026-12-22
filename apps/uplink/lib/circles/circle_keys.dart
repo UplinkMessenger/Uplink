@@ -252,9 +252,14 @@ class CircleKeys {
     if (kemMade || _dropOldInboxes()) await _save();
   }
 
-  /// Keeps everything, as [load] reads it; writes go one after another.
+  /// The save asked for that hasn't begun, one at most: whoever asks meanwhile shares it.
+  Future<void>? _waiting;
+
+  /// Keeps everything, as [load] reads it; writes go one after another. Each writes what is held as it begins, so
+  /// changes made in one turn, or while the write before is on its way, are one write, and each is kept by the time
+  /// its own save is done.
   Future<void> _save() {
-    final text = jsonEncode({
+    String text() => jsonEncode({
       'd': device,
       'i': NetCrypto.hex(_inbox.scalar),
       'iq': NetCrypto.hex(_inboxKem),
@@ -273,7 +278,10 @@ class CircleKeys {
       'kh': _hinted,
       'ss': _said,
     });
-    return _writing = _writing.catchError((_) {}).then((_) => _secrets.write(secretsName, text));
+    return _waiting ??= _writing = _writing.catchError((_) {}).then((_) {
+      _waiting = null;
+      return _secrets.write(secretsName, text());
+    });
   }
 
   /// Everything written, for a test.

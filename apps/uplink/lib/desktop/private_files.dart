@@ -58,6 +58,9 @@ class VaultFiles {
       return;
     }
     await writeVerified(account, value);
+    // Marked already, as at every save but a secret's first: nothing is written again, and the folder alone is seen to
+    // be closed, as the writer sees to it each time. On Windows that is a program run, which the app goes on beside.
+    if (_markers && _left(file)) return PrivateFiles.closeDir(file.parent);
     _retire(file);
   }
 
@@ -79,6 +82,20 @@ class VaultFiles {
   static void _leave(File file) {
     if (file.existsSync()) _blank(file);
     PrivateFiles.writeSync(file, marker);
+  }
+
+  /// Whether [file] is as [_leave] leaves it: a file of its own, no link, with the [marker] in it to the byte, and
+  /// closed to others where its mode says so. (On Windows only a program could say, and the marker is nothing secret:
+  /// a secret written in its place later comes in a new file, closed before a word goes in.)
+  static bool _left(File file) {
+    try {
+      if (FileSystemEntity.typeSync(file.path, followLinks: false) != FileSystemEntityType.file) return false;
+      final stat = file.statSync();
+      if (PrivateFiles.accessModel == PrivateAccessModel.posix && (stat.mode & 0x1ff) != PrivateFiles.fileMode) return false;
+      return stat.size == marker.length && file.readAsStringSync() == marker;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// [file] overwritten, then deleted.
