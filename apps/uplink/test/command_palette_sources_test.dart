@@ -578,6 +578,16 @@ void main() {
     await close(t);
   });
 
+  test('weekday searches run at nine and skip the weekend across a month boundary', () {
+    final friday = DateTime(2026, 1, 30, 9);
+    final monday = DateTime(2026, 2, 2, 9);
+    expect(nextWeekdaySearch(DateTime(2026, 1, 30, 8, 59, 59)), friday);
+    expect(nextWeekdaySearch(friday), monday);
+    expect(nextWeekdaySearch(DateTime(2026, 1, 31, 7)), monday);
+    expect(nextWeekdaySearch(DateTime(2026, 2, 1, 19)), monday);
+    expect(nextWeekdaySearch(DateTime(2026, 2, 2, 12)), DateTime(2026, 2, 3, 9));
+  });
+
   testWidgets('Due reminders are acknowledged once when a weekday rule is scheduled', (t) async {
     final pref = 'local_search_v1_${paletteId(['|'])}';
     final library = SearchLibrary((raw) => app.keep(pref, raw));
