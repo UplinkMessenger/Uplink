@@ -342,7 +342,9 @@ void main() {
       perf('foldersync2', 'bytes of state read and decoded on the drawing thread by a pass over 2,000 files with nothing changed', disk.loaded, 'bytes');
       perf('foldersync2', 'whole records written by a pass over 2,000 files with nothing changed', disk.wholes, 'writes');
       perf('foldersync2', 'bytes of state written by a pass over 2,000 files with nothing changed', disk.written, 'bytes');
-      expect((disk.written, disk.steps.length), (0, 0));
+      // The folder itself is looked at first, and no more.
+      expect(disk.calls, lessThan(5));
+      expect((disk.loaded, disk.written, disk.steps.length), (0, 0, 0));
       expect((record.readAsStringSync(), record.lastModifiedSync()), (kept, when));
       perf('foldersync2', 'longest such a pass held the drawing thread in one go (the least of 15 passes)', await _held(15, engine().run), 'ms');
     });
@@ -650,6 +652,16 @@ void main() {
       state.save(root);
       expect(kept(), of(state.entries));
       expect(kept(), contains('6.txt'));
+    });
+
+    test('Stop syncing while the folder is read: the pass ends there, and writes nothing', () async {
+      // Nothing to move, so nothing else would ask; and four files forgotten, which the end of a pass writes.
+      final before = record.readAsStringSync();
+      final r = await FolderSyncEngine(root: root, drive: drive, state: SyncState(record), now: _soon, stopped: () => true).run();
+      expect((r.stopped, r.moved), ('stopped.', 0));
+      expect(record.readAsStringSync(), before);
+      expect((await engine().run()).stopped, isNull);
+      expect(kept(), isEmpty);
     });
   });
 }

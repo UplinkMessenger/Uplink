@@ -48,6 +48,7 @@ import 'package:flutter/foundation.dart';
 
 import '../desktop/store.dart' show DeskStore;
 import '../analytics/analytics.dart';
+import '../aside.dart';
 import '../net/file_seal.dart';
 import '../platform_info.dart';
 import '../voice/channels.dart' show Voice;
@@ -219,6 +220,7 @@ class SyncState {
     }
   }
 
+  @visibleForTesting
   void load() => _take(read(file.path));
 
   void _take(SyncKept kept) {
@@ -409,10 +411,23 @@ class FolderSyncEngine {
     return null;
   }
 
-  /// The local files, by path with forward slashes: size and modified time.
-  Map<String, ({int size, int modified})> _walk(SyncReport r) {
+  /// What a pass reads before it plans, on another isolate, since a folder of thousands of files or one on a slow disk
+  /// held the window still each time: the state at [state]; the files here ([_walk]) and what was left out; and of the
+  /// drive's paths ([listed]) those that can't be written here ([_safe]), and those where there is something the walk
+  /// left out.
+  static Future<({SyncKept kept, Map<String, ({int size, int modified})> local, SyncReport walked, Set<String> unsafe, Set<String> taken})> _read(String state, String root, List<String> listed, {required int soon, required int walkMost, required String driveName}) =>
+      runAside(() {
+        final walked = SyncReport();
+        final local = _walk(walked, root, soon: soon, walkMost: walkMost, driveName: driveName);
+        final unsafe = {for (final p in listed) if (!_safe(p)) p};
+        final taken = {for (final p in listed) if (!local.containsKey(p) && !unsafe.contains(p) && FileSystemEntity.typeSync(_at(root, p), followLinks: false) != FileSystemEntityType.notFound) p};
+        return (kept: SyncState.read(state), local: local, walked: walked, unsafe: unsafe, taken: taken);
+      });
+
+  /// The local files, by path with forward slashes: size and modified time. One changed after [soon] is taken to be still
+  /// being written.
+  static Map<String, ({int size, int modified})> _walk(SyncReport r, String root, {required int soon, required int walkMost, required String driveName}) {
     final out = <String, ({int size, int modified})>{};
-    final soon = now().subtract(quiet).millisecondsSinceEpoch;
     void into(Directory d, String? rel, int depth) {
       List<FileSystemEntity> list;
       try {
@@ -466,7 +481,8 @@ class FolderSyncEngine {
     return out;
   }
 
-  String _local(String path) => '$root$_sep${path.replaceAll('/', _sep)}';
+  static String _at(String root, String path) => '$root$_sep${path.replaceAll('/', _sep)}';
+  String _local(String path) => _at(root, path);
 
   /// Whether [path] from the drive may be written in the folder: every name holdable and not hidden, none of dots.
   static bool _safe(String path) {
@@ -597,12 +613,17 @@ class FolderSyncEngine {
     if (FileSystemEntity.typeSync(root, followLinks: false) != FileSystemEntityType.directory) throw const SyncStop('the folder isn\'t there any more.');
     final listed = await drive.list();
     if (listed == null) throw SyncStop('$driveName can\'t be reached right now.');
-    state.load();
+    final read = await _read(state.file.path, root, [for (final f in listed) f.path], soon: now().subtract(quiet).millisecondsSinceEpoch, walkMost: walkMost, driveName: driveName);
+    // Stop syncing, or out of the account, while it was read.
+    if (stopped?.call() ?? false) throw const SyncStop('stopped.');
+    state._take(read.kept);
     // Kept, as the person said: as never synced, so each goes up or comes down again.
     for (final p in forget) {
       state.entries.remove(p);
     }
-    final local = _walk(r);
+    final local = read.local;
+    r.skipped.addAll(read.walked.skipped);
+    r.capped = read.walked.capped;
     // A folder in it that couldn't be read: its files look gone, so nothing is removed from the drive this pass.
     final unread = r.skipped.containsKey('can\'t be read');
     final lower = {for (final p in local.keys) p.toLowerCase(): p};
@@ -621,7 +642,7 @@ class FolderSyncEngine {
     final refused = <String>{};
     final stale = <String>{};
     for (final f in listed) {
-      if (!_safe(f.path)) {
+      if (read.unsafe.contains(f.path)) {
         if (refused.add(f.path)) r.skip('with a name this computer can\'t hold');
         continue;
       }
@@ -675,7 +696,7 @@ class FolderSyncEngine {
         }
       } else if (l == null && d != null) {
         // Something there the walk left out (still being written, a folder, a link) is left alone.
-        if (FileSystemEntity.typeSync(_local(p), followLinks: false) != FileSystemEntityType.notFound) continue;
+        if (read.taken.contains(p)) continue;
         if (synced && !driveChanged) {
           // Gone from here and unchanged in the drive: removed there too; never where part of the folder couldn't be
           // read.
