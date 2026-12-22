@@ -226,7 +226,7 @@ class FriendCalls {
         return true;
       case 'cancel':
         final ring = v.ringing;
-        if (ring == null || ring.call != id) return true;
+        if (ring == null || ring.callId != id) return true;
         final buddy = Buddies.instance.byId(r.peer.id);
         v.clearRing(ring);
         if (buddy != null) _missed(buddy, ring);
@@ -246,7 +246,7 @@ class FriendCalls {
         // Another device of this account answered or declined: this one stops ringing, with no missed call kept.
         if (!mine) return true;
         final ring = v.ringing;
-        if (ring != null && ring.call == id) v.clearRing(ring);
+        if (ring != null && ring.callId == id) v.clearRing(ring);
         return true;
     }
     return false;
@@ -256,14 +256,14 @@ class FriendCalls {
 
   /// The friend's ring answered here: the other devices of this account stop ringing.
   void answered(VoiceRing ring) {
-    final id = ring.call;
+    final id = ring.callId;
     if (id == null) return;
     unawaited(_port.sendMine(Envelope(kind: 'voice', body: {'t': 'answered', 'i': id})).catchError((_) {}));
   }
 
   /// The friend's ring declined here: the caller is told, and this account's other devices stop ringing.
   void decline(VoiceRing ring) {
-    final id = ring.call, caller = ring.caller;
+    final id = ring.callId, caller = ring.caller;
     if (id == null || caller == null) return;
     final peer = _port.peerOf(caller);
     if (peer != null) unawaited(_port.send(peer, Envelope(kind: 'voice', body: {'t': 'decline', 'i': id})).catchError((_) => false));

@@ -294,7 +294,7 @@ class _HeldRow extends StatelessWidget implements PaneRow {
         ? 'Asking your model…'.t
         : said == null
             ? null
-            : '${switch (said.call) {
+            : '${switch (said.answer) {
                 AutomodAiCall.fine => 'Your model: fine'.t,
                 AutomodAiCall.breaks => 'Your model: breaks the rules'.t,
                 AutomodAiCall.unsure => 'Your model: unsure'.t,

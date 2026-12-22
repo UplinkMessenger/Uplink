@@ -1163,7 +1163,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   Future<void> _ringAction(String what) async {
     final v = Voice.instance;
     final r = v.ringing;
-    if (r == null || r.call == null) return;
+    if (r == null || r.callId == null) return;
     if (what == 'decline') return v.dismissRing();
     try {
       await v.join(r.channel, video: r.video);

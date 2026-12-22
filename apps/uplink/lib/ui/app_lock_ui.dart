@@ -654,7 +654,7 @@ class _CallStrip extends StatelessWidget {
       listenable: v,
       builder: (context, _) {
         final r = v.ringing;
-        final ring = r != null && r.call != null ? r : null;
+        final ring = r != null && r.callId != null ? r : null;
         final inCall = v.session != null;
         if (ring == null && !inCall) return const SizedBox.shrink();
         Widget button(String label, Color color, VoidCallback onPressed, Key key) => GlacierPressable(
