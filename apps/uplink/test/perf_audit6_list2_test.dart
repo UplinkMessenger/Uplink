@@ -14,7 +14,12 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/notes/notes_doc.dart';
+import 'package:ghost_messaging/plugins/cleaner.dart';
+import 'package:ghost_messaging/plugins/plugin.dart';
+import 'package:ghost_messaging/plugins/registry.dart';
+import 'package:ghost_messaging/plugins/ui.dart' show SectionTabs;
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/conversations.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart' show HangoutScreen;
 import 'package:ghost_messaging/ui/shell.dart';
@@ -27,6 +32,7 @@ import 'package:uplink_notes/src/editor/view/syntax_tree.dart' show SyntaxWork;
 import 'package:uplink_notes/uplink_notes.dart' show MarkdownView;
 
 import 'support/list_harness.dart';
+import 'support/test_plugins.dart' show TicketsPlugin;
 
 /// The sixth performance audit's second pass in the list of conversations (lib/ui/conversations.dart,
 /// lib/chat/conversation_feed.dart), each finding measured by a count: `PERF|<finding>|<what>|<number>|<unit>`.
@@ -229,6 +235,43 @@ class _Away implements SmsCalls, PhoneSide {
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async => throw 'no answer';
 }
+
+/// A computer's phone, which says what it does for one ([caps]) once it is reached.
+class _Paired implements SmsCalls, CapableCalls {
+  _Paired(this.phone);
+  final SmsCalls phone;
+  @override
+  Set<String> caps = {};
+  @override
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) => phone.invokeMethod<T>(method, arguments);
+}
+
+/// A plugin that takes as long over each conversation as a slice of sorting may (TagStore): exactly sixty-four are sorted
+/// as a lot is handed over, and one at a time between frames, however fast the machine.
+class _SlowTickets extends TicketsPlugin {
+  @override
+  List<Classifier> get classifiers => [
+        for (final classify in super.classifiers)
+          (facts) {
+            for (final taken = Stopwatch()..start(); taken.elapsedMilliseconds < 2;) {}
+            return classify(facts);
+          },
+      ];
+}
+
+/// The phone behind the list: [of] conversations, a minute apart, the newest first; number [ticket] says a ticket's
+/// number and is with someone unknown, which gives it to [TicketsPlugin]'s section.
+ListPhone _withTicket(int ticket, {required int of}) => ListPhone([
+      for (var i = 1; i <= of; i++)
+        i == ticket ? ListPhone.conversation(i, '70001', 'Your ticket 4411 is ready', minutes: i) : ListPhone.conversation(i, '+1555123${'$i'.padLeft(4, '0')}', 'See you at $i', name: 'Friend $i', minutes: i),
+    ])
+      ..install();
+
+/// The Tickets section's chip over the list.
+final Finder _tickets = find.descendant(
+  of: find.byType(SectionTabs),
+  matching: find.byWidgetPredicate((w) => w is Semantics && (w.properties.label == 'Tickets' || (w.properties.label ?? '').startsWith('Tickets, '))),
+);
 
 /// The fields class [name] of lib/sms.dart declares, whatever their types: the names at the end of each declaration.
 Set<String> _fieldsOf(String name) {
@@ -699,6 +742,95 @@ void main() {
       await turn();
       expect(notice, findsNothing, reason: 'taken off the phone');
       await _shut(tester);
+    });
+
+    // What the list is drawn by and no conversation says: none of what is read again below is new.
+    group('though it is in none of the conversations:', () {
+      late PluginRegistry shipped;
+      late SmsCalls calls;
+      setUp(() {
+        shipped = PluginRegistry.instance;
+        calls = Sms.calls;
+      });
+      tearDown(() {
+        PluginRegistry.instance = shipped;
+        Sms.calls = calls;
+      });
+
+      /// How often the list is told as [thread] is said to have changed, and nothing has.
+      Future<int> told(WidgetTester tester, int thread) async {
+        final was = ConversationsScreen.searchChanges.value;
+        Sms.instance.changes.add(thread);
+        await settle(tester);
+        return ConversationsScreen.searchChanges.value - was;
+      }
+
+      testWidgets('one sorted as the newest are read again, a plugin having been switched on meanwhile', (tester) async {
+        final plugin = _SlowTickets();
+        PluginRegistry.instance = PluginRegistry([plugin]);
+        final phone = _withTicket(80, of: 100);
+        final state = classicListState()..setFlag(PluginRegistry.switchKey(plugin), false);
+        await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), state);
+        phone.held.add('conversationsPage');
+        expect(await told(tester, 1), 0);
+        // Sixty-four are sorted as the list is drawn with the plugin on, and the rest as the phone's answer is handed over.
+        state.setFlag(PluginRegistry.switchKey(plugin), true);
+        await tester.pump();
+        expect(_tickets, findsNothing);
+        phone.release();
+        await tester.pump();
+        await settle(tester);
+        expect(_tickets, findsOneWidget);
+        expect(await told(tester, 1), 0);
+        await _shut(tester);
+      });
+
+      testWidgets('one far down a long list, sorted as the newest are read again for a text that came while the app opened', (tester) async {
+        PluginRegistry.instance = PluginRegistry([_SlowTickets()]);
+        final phone = _withTicket(140, of: 200)..held.add('conversationsPage');
+        await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), classicListState());
+        expect(await told(tester, 1), 0);
+        phone.release();
+        // The list is drawn as it was read, a hundred and four of it sorted, before what waits has its turn: the sorting
+        // of the rest, and the newest read again.
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('See you at 1'), findsOneWidget);
+        expect(_tickets, findsNothing);
+        await _twoSeconds(tester);
+        expect(_tickets, findsOneWidget);
+        expect(await told(tester, 1), 0);
+        await _shut(tester);
+      });
+
+      testWidgets('what the phone a computer is paired with does for one: deleting, by the cleaner and of those chosen', (tester) async {
+        PluginRegistry.instance = PluginRegistry([TicketsPlugin(), const CleanerPlugin()]);
+        _withTicket(2, of: 3);
+        final paired = _Paired(calls);
+        Sms.calls = paired;
+        await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), classicListState());
+        final cleaner = find.byKey(const ValueKey('quick-Clean up'));
+        final delete = find.byWidgetPredicate((w) => w is IconTap && w.label == 'Delete');
+        expect(cleaner, findsNothing);
+        paired.caps = {'deleteThreads'};
+        expect(await told(tester, -1), 1);
+        expect(cleaner, findsOneWidget);
+        expect(await told(tester, -1), 0);
+        paired.caps = {};
+        expect(await told(tester, -1), 1);
+        expect(cleaner, findsNothing);
+
+        await tester.longPress(find.text('See you at 1'));
+        await settle(tester);
+        await tester.tap(find.text('Select').last);
+        await settle(tester);
+        expect(find.text('1 selected'), findsOneWidget);
+        expect(delete, findsNothing);
+        paired.caps = {'deleteThreads'};
+        expect(await told(tester, -1), 1);
+        expect(delete, findsOneWidget);
+        await _shut(tester);
+      });
     });
   });
 
