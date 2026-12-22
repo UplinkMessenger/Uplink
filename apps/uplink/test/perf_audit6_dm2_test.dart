@@ -341,8 +341,8 @@ void main() {
       // The largest as a phone's camera has it, a JPEG.
       final photograph = img.encodeJpg(img.Image(width: 3024, height: 4032)..clear(img.ColorRgb8(0x33, 0x66, 0x99)), quality: 80);
       for (final (w, h, album, to) in [
-        (1200, 1600, false, (720, 960)), (1179, 2556, false, (590, 1278)), (3024, 4032, false, (756, 1008)), (1600, 1200, false, (1280, 960)), //
-        (1600, 900, false, (1444, 812)), (1200, 1600, true, (720, 960)),
+        (1200, 1600, false, (750, 1000)), (1179, 2556, false, (590, 1278)), (3024, 4032, false, (756, 1008)), (1600, 1200, false, (1400, 1050)), //
+        (1600, 900, false, (1444, 812)), (1200, 1600, true, (750, 1000)),
       ]) {
         final phone = _Phone()
           ..messages.add(_line('', id: 1, from: _number.address, parts: [
@@ -363,12 +363,12 @@ void main() {
       }
 
       await online(() async {
-        await one('an album of a friend\'s files', 1200, 1600, friendsFiles([for (var n = 1; n <= 3; n++) spaceFile(1200, 1600, n)]), (720, 960));
+        await one('an album of a friend\'s files', 1200, 1600, friendsFiles([for (var n = 1; n <= 3; n++) spaceFile(1200, 1600, n)]), (750, 1000));
         // One whose size its message tells was unpacked as it is drawn already.
         await one('a friend\'s card by itself', 1200, 1600, friendsFiles([spaceFile(1200, 1600, 4)]), (707, 942));
-        await one('a message on its way to a space', 1200, 1600, goingUp(1200, 1600), (720, 960));
-        await one('a network\'s album', 1200, 1600, networkPage(1200, 1600), (720, 960));
-        await one('a link to a picture', 1200, 1600, link(1200, 1600), (720, 960));
+        await one('a message on its way to a space', 1200, 1600, goingUp(1200, 1600), (750, 1000));
+        await one('a network\'s album', 1200, 1600, networkPage(1200, 1600), (750, 1000));
+        await one('a link to a picture', 1200, 1600, link(1200, 1600), (750, 1000));
         await one('a network\'s card', 1200, 1600, networkCard(1200, 1600), (600, 800));
         // Cropped to fill its place, it needs all of its width.
         await one('the page of all an album\'s pictures', 1200, 1600, networkPage(1200, 1600, fit: BoxFit.cover), (1200, 1600));
@@ -377,7 +377,7 @@ void main() {
     });
 
     test('none is unpacked so small that it would be seen', () async {
-      final jpeg = MemoryImage(Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0])), other = MemoryImage(_flat(200, 300));
+      final jpeg = MemoryImage(Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0])), other = MemoryImage(_flat(200, 300)), internet = NetworkImage(Embeds.pictureAt(address(20, 30))!);
       ImageProvider file(String name) => FileImage(File('${dir.path}/$name')..writeAsBytesSync([1, 2, 3, 4]));
 
       /// What is asked for of [picture], one of [w] by [h], for a place [across] wide and [tall] high.
@@ -401,19 +401,24 @@ void main() {
       expect(await asked(other, 1290, 2796, 1444, 960), (645, 1398));
       expect(await asked(file('IMG_0002.heic'), 1290, 2796, 1444, 960), (645, 1398));
       expect(await asked(other, 3024, 4032, 1444, 960), (1444, 1925));
-      for (final picture in [jpeg, other]) {
+      // One from the internet, or in a file that doesn't say what it is, may be a JPEG: of a size it is read at as well.
+      debugNetworkImageHttpClientProvider = _Relay.new;
+      addTearDown(() => debugNetworkImageHttpClientProvider = null);
+      expect(await asked(internet, 1059, 1412, 1472, 960), (795, 1059));
+      expect(await asked(file('330240540'), 1059, 1412, 1472, 960), (795, 1059));
+      expect(await asked(internet, 3024, 4032, 1472, 960), (1472, 1962));
+      for (final picture in <ImageProvider>[jpeg, other, internet]) {
         for (final (w, h) in [(1179, 2556), (1200, 1600), (1080, 1920), (2448, 3264), (3024, 4032), (4284, 5712), (4000, 6000), (6048, 8064), (3000, 3000), (4032, 3024), (500, 600), (300, 200)]) {
           for (final (across, tall) in [(722, 480), (1444, 960), (1545, 1008), (920, 1440)]) {
             final (a, b) = await asked(picture, w, h, across, tall);
-            final reason = '$w by $h in $across by $tall, ${picture == jpeg ? 'a JPEG' : 'no JPEG'}: $a by $b';
+            final reason = '$w by $h in $across by $tall, ${picture == jpeg ? 'a JPEG' : picture == other ? 'no JPEG' : 'from the internet'}: $a by $b';
             final was = math.min(w, across);
             expect(a, lessThanOrEqualTo(was), reason: reason);
             if (a == was) continue;
             expect(a / b, closeTo(w / h, 0.005), reason: reason);
             expect(b, greaterThanOrEqualTo(tall), reason: reason);
             // As the engine reads a JPEG, which is not made smaller after it, and nothing larger than need be.
-            if (picture == jpeg) expect([for (var n = 1; n <= 8; n++) if (h * n / 8 >= tall) ((w * n / 8).ceil(), (h * n / 8).ceil())].first, (a, b), reason: reason);
-            if (picture == other) expect(b, math.max(tall, (h / 2).ceil()), reason: reason);
+            expect([for (var n = picture == jpeg ? 1 : 4; n <= 8; n++) if (h * n / 8 >= tall) ((w * n / 8).ceil(), (h * n / 8).ceil())].first, (a, b), reason: reason);
           }
         }
       }
@@ -527,23 +532,26 @@ void main() {
           child: RepaintBoundary(key: key, child: Builder(builder: (context) => ConstrainedBox(constraints: BoxConstraints(maxHeight: PhotoStack.maxHeight(context)), child: picture(context)))));
 
       Uint8List png(img.Image scene) => img.encodePng(scene, level: 1);
+      Uint8List jpeg(img.Image scene) => img.encodeJpg(scene, quality: 92);
       final looks = <(String, double, double)>[];
-      for (final (name, scene, kept) in [
-        ('an upright photograph', _photograph(1200, 1600), png), ('a lying photograph', _photograph(1600, 1200), png), ('a square photograph', _photograph(1400, 1400), png), //
-        ('a screenshot of words', _words(1179, 2556), png),
+      debugNetworkImageHttpClientProvider = _Relay.new;
+      for (final (name, scene, kept, byLink) in [
+        ('an upright photograph', _photograph(1200, 1600), png, false), ('a lying photograph', _photograph(1600, 1200), png, false), //
+        ('a square photograph', _photograph(1400, 1400), png, false), ('a screenshot of words', _words(1179, 2556), png, false),
         // A JPEG is read at the nearest eighth of its size, which can be fewer pixels than are asked for.
-        ('a page a camera took', _words(2142, 2856), (img.Image scene) => img.encodeJpg(scene, quality: 92)),
+        ('a page a camera took', _words(2142, 2856), jpeg, false), ('a page by a link', _words(1059, 1412), jpeg, true),
       ]) {
-        final bytes = kept(scene), id = part(bytes);
-        for (final ratio in [1.0, 2.0, 3.0]) {
+        final bytes = kept(scene), id = part(bytes), wide = byLink ? 736.0 : 722.0;
+        if (byLink) _Relay.given[address(scene.width, scene.height)] = bytes;
+        for (final ratio in byLink ? [1.5, 2.0] : [1.0, 2.0, 3.0]) {
           await show(t, [
-            framed(now, (_) => threadPictureForTest(id: id, maxWidth: 722)),
+            framed(now, (_) => byLink ? link(scene.width, scene.height) : threadPictureForTest(id: id, maxWidth: wide)),
             framed(was, (context) => ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 722, maxHeight: 722 * 1.3), //
-                child: Image.memory(bytes, fit: BoxFit.contain, cacheWidth: (722 * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048)))),
+                constraints: BoxConstraints(maxWidth: wide, maxHeight: wide * 1.3), //
+                child: Image.memory(bytes, fit: BoxFit.contain, cacheWidth: (wide * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048)))),
           ], ratio: ratio);
           await _until(t, () => renders(t).length == 2, '$name at $ratio');
-          final isNow = await shot(now, ratio), itWas = await shot(was, ratio), at = '$name at ${ratio.toInt()} pixels a point';
+          final isNow = await shot(now, ratio), itWas = await shot(was, ratio), at = '$name at ${ratio == 1.5 ? ratio : ratio.toInt()} pixels a point';
           final moved = await apart(isNow, itWas), asSharp = await sharp(isNow) / await sharp(itWas);
           looks.add((at, moved, asSharp));
           _perf('dm23', 'mean difference of $at from how it was drawn', moved, 'of 255');
@@ -552,10 +560,12 @@ void main() {
           itWas.dispose();
         }
       }
+      debugNetworkImageHttpClientProvider = null;
       // Unpacked by their places alone, the words of the screenshot frayed, 10.4 from how they were drawn, and those of the
-      // camera's page were two thirds as sharp.
+      // camera's page were two thirds as sharp; and so were those of the page by a link, while it was not known for a JPEG.
+      // (The smallest words drawn as well from other pixels are some 6 from what they were.)
       for (final (at, moved, asSharp) in looks) {
-        expect(moved, lessThan(5), reason: '$at, of 255 from how it was drawn');
+        expect(moved, lessThan(7), reason: '$at, of 255 from how it was drawn');
         expect(asSharp, inInclusiveRange(0.75, 1.25), reason: '$at, as sharp as it was');
       }
       await _close(t);
@@ -790,12 +800,13 @@ class _Computer implements SmsCalls {
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) => const MethodChannel('ghost_messaging/sms').invokeMethod<T>(method, arguments);
 }
 
-/// The relay's pictures, for whoever asks for one: flat ones, as large as their address says.
+/// The relay's pictures, for whoever asks for one: those [given], and else flat ones, as large as their address says.
 class _Relay extends Fake implements HttpClient {
+  static final given = <String, Uint8List>{};
   @override
   Future<HttpClientRequest> getUrl(Uri url) async {
-    final size = RegExp(r'/(\d+)x(\d+)\.png$').firstMatch(url.queryParameters['u']!)!;
-    return _Asked(_flat(int.parse(size[1]!), int.parse(size[2]!)));
+    final address = url.queryParameters['u']!, size = RegExp(r'/(\d+)x(\d+)\.png$').firstMatch(address)!;
+    return _Asked(given[address] ?? _flat(int.parse(size[1]!), int.parse(size[2]!)));
   }
 }
 

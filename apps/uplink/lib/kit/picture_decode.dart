@@ -38,6 +38,7 @@ ResizeImage fittedPicture(ImageProvider picture, int across, [int? tall]) =>
 class _FittedPicture extends ResizeImage {
   const _FittedPicture(super.imageProvider, {required super.width, required super.height}) : super(policy: ResizeImagePolicy.fit);
 
+  /// Known for a JPEG, by its first bytes or by its file's name.
   bool get _jpeg => switch (imageProvider) {
         MemoryImage(:final bytes) => bytes.length > 1 && bytes[0] == 0xFF && bytes[1] == 0xD8,
         FileImage(:final file) => RegExp(r'\.jpe?g$', caseSensitive: false).hasMatch(file.path),
@@ -48,23 +49,17 @@ class _FittedPicture extends ResizeImage {
   ImageStreamCompleter loadImage(ResizeImageKey key, ImageDecoderCallback decode) =>
       super.loadImage(key, (buffer, {getTargetSize}) => decode(buffer, getTargetSize: _size));
 
-  /// What a picture [w] by [h] is unpacked to.
+  /// What a picture [w] by [h] is unpacked to: an eighth of its size, or two, three and so on, the first that is tall
+  /// enough, as it is. A JPEG is read at whichever of these is nearest to what is asked for, and then made what is asked
+  /// for: from the one below, a photograph was soft. Any picture may be one, for of one from the internet nothing says
+  /// here what it is.
+  ///
+  /// Whatever may be no JPEG is not made less than half its size: it is read whole, and each new pixel is made of the
+  /// four nearest to it, so under half some are never looked at, and the words of a screenshot fray.
   ui.TargetImageSize _size(int w, int h) {
-    final wide = math.min(w, width!);
-    final int across, tall;
-    if (_jpeg) {
-      // Read at an eighth of its size, or at two, three and so on, whichever is nearest to what is asked for, and then
-      // made what is asked for: from the one below, a photograph was soft. So the first that is tall enough, as it is.
-      final eighths = (height! * 8 / h).ceil();
-      across = (w * eighths / 8).ceil();
-      tall = (h * eighths / 8).ceil();
-    } else {
-      // Read whole, and each new pixel is made of the four nearest to it: under half its size some are never looked at,
-      // and the words of a screenshot fray.
-      tall = math.max(height!, (h / 2).ceil());
-      across = (w * tall / h).round();
-    }
-    return across < wide ? ui.TargetImageSize(width: across, height: tall) : ui.TargetImageSize(width: wide);
+    final wide = math.min(w, width!), eighths = math.max(_jpeg ? 1 : 4, (height! * 8 / h).ceil());
+    final across = (w * eighths / 8).ceil();
+    return across < wide ? ui.TargetImageSize(width: across, height: (h * eighths / 8).ceil()) : ui.TargetImageSize(width: wide);
   }
 }
 
