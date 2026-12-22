@@ -800,6 +800,7 @@ void main() {
       hand([for (final m in fresh) m.toStored()]);
       await heard();
       _perf('circles8', 'held messages compared to take a lot of 200 new messages into a room holding 5,000', HangoutRoom.historyLookups, 'comparisons');
+      expect(HangoutRoom.historyLookups, 5000, reason: 'one pass over what is held for the whole lot: before audit 6, 1,000,000 comparisons');
       // The newest 5,000 are kept: the oldest 200 made room.
       expect(r.messages, hasLength(5000));
       expect(said(r), [
@@ -829,6 +830,7 @@ void main() {
         for (final m in held)
           if (edited.contains(m.id)) '${m.id}|$ann|${m.text}, put right|${m.at + 5}' else '${m.id}|${m.from}|${m.text}|0',
       ], reason: 'exactly the ten edits, and nothing else changed');
+      expect(HangoutRoom.historyLookups, 5000, reason: 'one pass over what is held for the whole lot: before audit 6, 799,200 comparisons');
     });
 
     test('200 new messages to a circle\'s space open to websites holding 5,000', () async {
@@ -859,6 +861,7 @@ void main() {
         for (final m in fresh) '${m.id}|$ann|${m.text}|0',
       ]);
       expect([for (final m in r.messages) if (!r.circleOnly(m)) m.id], ['asked', 'new0000'], reason: 'the circle\'s own is all of it but what a page heard or wrote');
+      expect(HangoutRoom.historyLookups, 5000, reason: 'one pass over what is held for the whole lot: before audit 6, 1,995,000 comparisons');
     });
 
     test('one lot after another into a room holding 5,000 (a noisy timing)', () async {
