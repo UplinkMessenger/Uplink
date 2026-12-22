@@ -631,28 +631,34 @@ void main() {
       expect(said('Club'), 'Maya: Anyone about?');
       expect(_row('Club').unreadCount, 1);
 
-      // A friend's picture, drawn as the friends are told of.
+      // A word of the spaces' that no row shows: someone else comes into one of one's own, or goes again.
+      HangoutRoom? sam;
+      Future<int> word() async {
+        final here = sam;
+        sam = here == null ? _someone(hub, 'Sam', [club]).single : null;
+        return (await _hears(tester, () => unawaited(here == null ? sam!.open() : here.close()))).list;
+      }
+
+      expect([await word(), await word()], [0, 0]);
+      // A friend's picture, which tells nobody: drawn with the next word of any space.
       Finder face() => find.descendant(of: find.byWidgetPredicate((w) => w is ConversationRow && w.conversation.title == 'Friend 2'), matching: find.byType(Image));
-      Future<int> friends(List<Buddy> now) => draws(() {
-            Buddies.instance.all = now;
-            // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-            Buddies.instance.notifyListeners();
-          });
       expect(face(), findsNothing);
-      expect(await friends([const Buddy(username: 'pal', id: 'pal', key: '', picture: _png)]), 1);
+      Buddies.instance.all = [const Buddy(username: 'pal', id: 'pal', key: '', picture: _png)];
+      expect(await word(), 1);
       expect(face(), findsOneWidget);
-      expect(await friends([const Buddy(username: 'pal', id: 'pal', key: '')]), 1);
+      Buddies.instance.all = [const Buddy(username: 'pal', id: 'pal', key: '')];
+      expect(await word(), 1);
       expect(face(), findsNothing);
       // A new friend, and one heard from again, who is put last among them and is as they were.
       const ada = Buddy(username: 'ada', id: 'ada', key: '');
-      expect(await friends([ada, ...Buddies.instance.all]), 1);
-      expect(await friends([Buddies.instance.all.last, ada.copyWith(status: 'Out')]), 0);
+      Buddies.instance.all = [ada, ...Buddies.instance.all];
+      expect(await word(), 1);
+      Buddies.instance.all = [Buddies.instance.all.last, ada.copyWith(status: 'Out')];
+      expect(await word(), 0);
 
       // And the first word of a new day, by which every row says its time.
-      final sam = _someone(hub, 'Sam', [club]).single;
-      expect((await _hears(tester, () => unawaited(sam.open()))).list, 0);
       ListHold.clock = () => DateTime.now().add(const Duration(days: 1));
-      expect((await _hears(tester, () => unawaited(sam.close()))).list, 1);
+      expect(await word(), 1);
       expect(tester.takeException(), isNull);
       await _shut(tester);
     });
