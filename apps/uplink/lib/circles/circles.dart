@@ -294,6 +294,11 @@ class Circles extends ChangeNotifier {
     for (final c in [...all]) {
       final room = _rooms[c.seed];
       if (room == null || !c.manifest.canSign(s.id) || _renewing.contains(c.seed)) continue;
+      // Heard before this device could change the key: how many there are counts, so they are checked first.
+      if (room.unchecked.isNotEmpty) {
+        unawaited(room.checkInboxes().then((_) => lookRenewKeys()));
+        continue;
+      }
       final signers = {s.id, ...room.present}.where(c.manifest.canSign).toList()..sort();
       final mine = int.tryParse(k.device.substring(0, 4), radix: 16) ?? 0;
       final wait = renewTurn * signers.indexOf(s.id) + Duration(minutes: mine % 30);
@@ -2017,6 +2022,11 @@ class Circles extends ChangeNotifier {
     // Not made by any device yet (CircleKeys.makes): taken where a device that makes them hands one over.
     if (k == null || s == null || !CircleKeys.makes) return false;
     final room = _rooms[c.seed];
+    // Heard before this device could change the key: checked first, for a key is sealed to none that isn't.
+    if (room != null && room.unchecked.isNotEmpty && c.manifest.canSign(s.id)) {
+      await room.checkInboxes();
+      return rotateKey(bySeed(c.seed) ?? c);
+    }
     final to = [for (final i in room?.inboxes.values ?? const <CircleInbox>[]) if (mayHaveKey(c.seed, i.id)) i];
     final said = await k.rotate(c, s, to);
     if (said == null) return false;
@@ -2631,7 +2641,7 @@ class Circles extends ChangeNotifier {
 ///   one that has it as `sync?` is. These four are sealed with the seed's key, since they are what a device without the
 ///   newest key must read; everything else is sealed with the newest key held ([CircleKeys.seal]).
 class CircleRoom {
-  CircleRoom({required this.circle, required this.route, required this.onManifest, this.onWas, this.onMove, this.onJoined, this.keys, this.signerOf, this.mayHaveKey, this.onOut, this.onSplit, this.epochsAfter, this.onRelay, this.onAsked, this.onReady});
+  CircleRoom({required Circle circle, required this.route, required this.onManifest, this.onWas, this.onMove, this.onJoined, this.keys, this.signerOf, this.mayHaveKey, this.onOut, this.onSplit, this.epochsAfter, this.onRelay, this.onAsked, this.onReady}) : _circle = circle;
 
   /// A first join or a reconnect can unblock queued relay changes.
   final VoidCallback? onReady;
@@ -2694,15 +2704,34 @@ class CircleRoom {
   /// Whether [id] may be handed the circle's key: not banned, not kicked since they last came in.
   final bool Function(String id)? mayHaveKey;
 
-  /// The inboxes heard in the room, by `id:device`: who a new key is sealed to.
+  /// The inboxes heard in the room, by `id:device`, their signatures checked: who a new key is sealed to.
   final Map<String, CircleInbox> inboxes = {};
+
+  /// Those heard while this device can't change the circle's key, as they were said: two signatures each, of every
+  /// device that comes in, checked only once this device is an admin's ([checkInboxes]), which most never are. Apart from
+  /// [inboxes], so that none of these takes the place of one that was checked, or is sealed to.
+  final Map<String, SaidInbox> unchecked = {};
+  Future<void>? _checking;
 
   /// When this device last asked for the key, and the newest epoch it knew of then ([_askKey]).
   DateTime? _askedKey;
   int _askedFor = 0;
 
   /// The circle as it stands here: changed by its manager as its manifest changes.
-  Circle circle;
+  Circle get circle => _circle;
+  Circle _circle;
+  set circle(Circle c) {
+    _circle = c;
+    // This device made an admin's: what it heard till now is checked at once, so that its first new key needn't wait.
+    if (unchecked.isNotEmpty && _mayChangeKey) unawaited(checkInboxes());
+  }
+
+  /// Whether this device may change the circle's key, or it isn't known yet (its identity may come after the room).
+  bool get _mayChangeKey {
+    final s = signer;
+    return s == null || circle.manifest.canSign(s.id);
+  }
+
   final VoiceRoute route;
   final void Function(Circle circle, CircleManifest manifest) onManifest;
 
@@ -2958,12 +2987,35 @@ class CircleRoom {
 
   /// Keeps [i] among the inboxes, at most [mostInboxes] for one id (the oldest go).
   void _keepInbox(CircleInbox i) {
-    final name = '${i.id}:${i.device}';
-    inboxes.remove(name);
-    inboxes[name] = i;
-    final theirs = [for (final e in inboxes.entries) if (e.value.id == i.id) e.key];
+    // Newer than what that device said before, if that waits to be checked.
+    unchecked.remove('${i.id}:${i.device}');
+    _keepNewest(inboxes, i.id, i.device, i);
+  }
+
+  static void _keepNewest<T>(Map<String, T> among, String id, String device, T i) {
+    final whose = '$id:', name = '$whose$device';
+    among.remove(name);
+    among[name] = i;
+    final theirs = [for (final n in among.keys) if (n.startsWith(whose)) n];
     for (final n in theirs.take((theirs.length - mostInboxes).clamp(0, theirs.length))) {
-      inboxes.remove(n);
+      among.remove(n);
+    }
+  }
+
+  /// Checks the signatures of all that is [unchecked], and keeps those that hold among the [inboxes]: before a new key
+  /// is sealed to any ([Circles.rotateKey]). One going on already is waited for.
+  Future<void> checkInboxes() => _checking ??= _checkInboxes().whenComplete(() => _checking = null);
+
+  Future<void> _checkInboxes() async {
+    while (unchecked.isNotEmpty) {
+      final said = [...unchecked.entries];
+      final checked = await CircleKeys.checkInboxes(circle.seed, [for (final e in said) e.value]);
+      for (final (n, e) in said.indexed) {
+        // The same device said another meanwhile: that one stands, or is checked next.
+        if (!identical(unchecked[e.key], e.value)) continue;
+        unchecked.remove(e.key);
+        if (checked[n] case final i?) _keepInbox(i);
+      }
     }
   }
 
@@ -3029,6 +3081,11 @@ class CircleRoom {
         } catch (_) {}
       case 'ik':
         if (keys == null) return;
+        if (!_mayChangeKey) {
+          final i = CircleKeys.inboxHeard(from, m);
+          if (i != null) _keepNewest(unchecked, i.id, i.device, i);
+          return;
+        }
         final i = CircleKeys.inboxOf(circle.seed, from, m);
         if (i != null) _keepInbox(i);
       case 'rk' || 'kb':
