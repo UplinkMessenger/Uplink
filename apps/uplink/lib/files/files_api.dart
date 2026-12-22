@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart' show immutable, kIsWeb;
 import '../net/crypto.dart' show NetCrypto;
 import '../net/file_seal_async.dart';
 import '../net/hub_carrier.dart' show NetSigner;
+import '../voice/seal_check.dart' show signSeal;
 import 'files_http.dart';
 
 /// Why the files server said no: its words, and what it answered (a 409 says where an upload has got to in [have]).
@@ -72,7 +73,8 @@ class FilesApi {
       final time = DateTime.now().millisecondsSinceEpoch;
       final sha = await bodySha(signBody);
       final words = 'ghost-files v1\n$method\n$path\n$time\n$sha';
-      final sig = await signer.sign(utf8.encode(words));
+      // By the browser itself in one, where signing in Dart holds the page still (lib/voice/seal_check.dart).
+      final sig = await signSeal(signer, utf8.encode(words));
       headers
         ..['x-ghost-key'] = base64Encode(signer.publicKey)
         ..['x-ghost-time'] = '$time'

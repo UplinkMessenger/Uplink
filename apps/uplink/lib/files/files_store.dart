@@ -25,6 +25,7 @@ import '../net/hub_carrier.dart' show NetSigner;
 import '../net/official_relays.dart' show sharedHubHere;
 import '../voice/channels.dart';
 import '../voice/roles.dart';
+import '../voice/seal_check.dart' show signSeal;
 import '../voice/hangout.dart' show ChatUploads, OutgoingFile;
 import '../voice/voice.dart';
 import '../net/file_seal_async.dart';
@@ -37,6 +38,7 @@ import 'file_stream.dart';
 import 'files_api.dart';
 import 'files_http.dart';
 import 'files_model.dart';
+import 'kept_log.dart';
 import 'received_file.dart' show markFromInternet;
 import '../analytics/analytics.dart';
 
@@ -217,17 +219,21 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// [waiting] where it was sealed under a key of the circle this device doesn't hold yet and a newer key is known
   /// than it holds (named in the circle's signed manifest): the log is read no further until the key comes. An entry
   /// under a key no signed manifest names is skipped as one that doesn't open, so nobody holding the seed can stop
-  /// the log with one.
-  ({Map<String, Object?>? op, bool waiting}) _openEntry(VoiceChannel c, Uint8List key, List<int> sealed) {
+  /// the log with one. [clear] where the browser has opened it already ([_openPage]).
+  ({Map<String, Object?>? op, bool waiting}) _openEntry(VoiceChannel c, Uint8List key, List<int> sealed, [Uint8List? clear]) {
     final circle = c.circle, k = circleKeys;
+    if (clear != null) return (op: FileOp.read(clear), waiting: false);
     if (circle == null || k == null || c.blend) return (op: FileOp.open(key, sealed), waiting: false);
     final o = k.open(circle, key, 'files', sealed);
-    if (o.clear == null) return (op: null, waiting: o.unknown && k.lacking(circle));
-    try {
-      return (op: (jsonDecode(utf8.decode(o.clear!)) as Map).cast<String, Object?>(), waiting: false);
-    } catch (_) {
-      return (op: null, waiting: false);
-    }
+    return (op: FileOp.read(o.clear), waiting: o.clear == null && o.unknown && k.lacking(circle));
+  }
+
+  /// What is in each of [sealed], a page of [c]'s log, opened by the browser itself beside the page (SealAsync.openEach):
+  /// in Dart a photo's entry holds the page still for some tens of milliseconds. Only what opens under the keys held now;
+  /// null for the rest, which [_openEntry] is asked of in its turn: it alone says that one waits for a key.
+  Future<List<Uint8List?>> _openPage(VoiceChannel c, Uint8List key, List<Uint8List> sealed) {
+    final circle = c.circle, k = circleKeys;
+    return SealAsync.openEach([for (final s in sealed) circle == null || k == null || c.blend ? NetCrypto.boxOf(key, s) : k.boxOf(circle, key, 'files', s)]);
   }
   String? _meOf(VoiceChannel c) => Drive.signerOf(c)?.id ?? _me();
 
@@ -775,7 +781,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     Future<Uint8List> sealed(Map<String, Object?> o, int rv) async {
       final last = s._log.lastOrNull;
       final ph = last != null && last.seq == s.seq ? last.sh ?? '' : '';
-      return _sealEntry(c, key, await FileOp.sign(o, space: room, prev: s.seq, prevHash: ph, rv: rv, publicKey: signer.publicKey, sign: signer.sign));
+      return _sealEntry(c, key, await FileOp.sign(o, space: room, prev: s.seq, prevHash: ph, rv: rv, publicKey: signer.publicKey, sign: (words) => signSeal(signer, Uint8List.fromList(words))));
     }
 
     var wrote = 0;
@@ -2165,9 +2171,8 @@ class FilesSpace {
     // A browser keeps no list: it is read from the relay as the space opens.
     if (_store.browser) return;
     try {
-      final f = _file;
-      if (!f.existsSync()) return;
-      final j = jsonDecode(f.readAsStringSync()) as Map;
+      final j = _keptLog.read(_file);
+      if (j == null) return;
       final room = FileSeal.filesRoom(channel.seed);
       // What was kept was checked as it came (and says how far it is believed), but for what 0.9.2 kept unchecked.
       _log = [
@@ -2179,6 +2184,7 @@ class FilesSpace {
         prefix++;
       }
       if (prefix < _log.length) _log = _log.take(prefix).toList();
+      _keptLog.loaded(_log);
       seq = prefix;
       _strictAfter = (j['sa'] as num?)?.toInt();
       if (j['info'] is Map) info = FilesInfo.from((j['info'] as Map).cast<String, dynamic>());
@@ -2189,13 +2195,19 @@ class FilesSpace {
 
   /// The log is kept by another isolate, soon after it changes (lib/inbox/kept_writer.dart): the whole of it, which
   /// only grows, was made JSON and written on the thread that draws at each refresh and each packet
-  /// (docs/performance-audit.md, finding 4).
+  /// (docs/performance-audit.md, finding 4). Of a long one, what came since the last time alone ([KeptLog]).
   late final KeptWriter _writer = KeptWriter(
     file: () => _file,
-    snapshot: () => {'seq': seq, 'log': [for (final e in _log) e.toJson()], 'sa': ?_strictAfter, if (info != null) 'info': info!.toJson()},
+    snapshot: () => _keptLog.next(_log, seq: seq, strict: _strictAfter, info: info?.toJson()),
+    put: KeptLog.put,
+    done: (data, written) {
+      if (_keptLog.done(data, written)) _save();
+    },
     wait: const Duration(milliseconds: 300),
     most: const Duration(seconds: 2),
   );
+
+  final _keptLog = KeptLog();
 
   /// Has the log written soon ([_writer]). Not once the store has let this space go ([_dispose]).
   void _save() {
@@ -2358,19 +2370,16 @@ class FilesSpace {
         fresh = [];
         continue;
       }
-      for (final o in page.ops) {
+      // What is new of it: a relay from before `?after=` hands over the whole log each time.
+      final ops = [for (final o in page.ops) if ((o['s'] as num) > cursor) o], sealed = [for (final o in ops) _sealedOf(o)];
+      final clear = _store.browser ? await _store._openPage(channel, key, sealed) : null;
+      for (final (i, o) in ops.indexed) {
         final s = (o['s'] as num).toInt();
         if (s <= cursor) continue;
         if (s != cursor + 1) throw FilesError(0, 'Incomplete files log.');
-        List<int> sealed;
-        try {
-          sealed = base64Decode(o['o'] as String);
-        } catch (_) {
-          sealed = const [];
-        }
         // Under a key of the circle not here yet (D10): read no further, so nothing after it is taken out of order,
         // and read again from here once the key comes.
-        final opened = _store._openEntry(channel, key, sealed);
+        final opened = _store._openEntry(channel, key, sealed[i], clear?[i]);
         if (opened.waiting) {
           waiting = true;
           break;
@@ -2381,7 +2390,7 @@ class FilesSpace {
           at: (o['at'] as num?)?.toInt() ?? 0,
           op: opened.op,
           relayRv: (o['rv'] as num?)?.toInt(),
-          sh: FileOp.sealedHash(sealed),
+          sh: FileOp.sealedHash(sealed[i]),
           cas: o['c'] == 1,
         ));
         cursor = s;
@@ -2392,9 +2401,11 @@ class FilesSpace {
     }
     _waitKey(waiting);
     // Each entry's signature, author and place checked as it comes (FileOp.check): a few at once here, a page of them
-    // on another isolate.
+    // on another isolate; in a browser, which has none, the signatures by the browser itself (checkAllBy).
     final room = FileSeal.filesRoom(channel.seed);
-    if (fresh.length > 8) {
+    if (_store.browser) {
+      fresh = await checkAllBy(fresh, room);
+    } else if (fresh.length > 8) {
       fresh = await _checkAside(fresh, room);
     } else {
       fresh = checkAll(fresh, room);
@@ -2408,6 +2419,15 @@ class FilesSpace {
     info = got;
     // Heard for the first time that this relay takes `?after=`: from here on, a signed entry out of its place was moved.
     if (info!.cas && _strictAfter == null) _strictAfter = seq;
+  }
+
+  /// An entry of the log as the relay hands it over, sealed; empty where it is none.
+  static Uint8List _sealedOf(Map<String, dynamic> o) {
+    try {
+      return base64Decode(o['o'] as String);
+    } catch (_) {
+      return Uint8List(0);
+    }
   }
 
   /// Whether the log is read no further just now for a key of the circle this device doesn't hold yet (D10); the
