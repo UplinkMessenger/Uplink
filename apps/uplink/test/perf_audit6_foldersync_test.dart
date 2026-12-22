@@ -527,6 +527,51 @@ void main() {
       // So 330 ms each, but for 4 seconds in all, and with those no more than 585 in a minute.
       expect(all.elapsedMilliseconds, greaterThanOrEqualTo(30 * 330 - 4000 - 1));
     });
+
+    /// Does [then] a moment after the one upload there is first says [state], and is over once that is done.
+    Future<void> after(TransferState state, void Function(Transfer t) then) {
+      final done = Completer<void>();
+      void look() {
+        final t = store.transfers.lastOrNull;
+        if (t?.state != state) return;
+        store.removeListener(look);
+        Timer(const Duration(milliseconds: 50), () {
+          then(t!);
+          done.complete();
+        });
+      }
+
+      store.addListener(look);
+      return done.future;
+    }
+
+    test('stops where the relay can\'t be reached, though the store soon tries again', () async {
+      // So many that the next has to wait for its turn, as below.
+      await sent([mine], 20);
+      line.cut = true;
+      // As it does whenever Voice says something changed, which is many times a minute.
+      final again = after(TransferState.waiting, (t) {
+        line
+          ..cut = false
+          ..late = const Duration(seconds: 2);
+        if (store.transfers.contains(t)) store.retry(t);
+      });
+      await expectLater(StoreDrive(store, mine).upload((File('$root/put off.txt')..writeAsStringSync('put off')).path, null, 'put off.txt'), throwsA(isA<SyncStop>()));
+      await again;
+      expect(store.transfers, isEmpty);
+    });
+
+    test('keeps no second copy of a file changed as soon as it is up', () async {
+      final engine = FolderSyncEngine(root: root, drive: _Late(store, mine, () => sent([mine], 20)), state: SyncState(record), now: _soon);
+      final notes = File('$root/notes.txt')..writeAsStringSync('one');
+      final changed = after(TransferState.done, (_) => notes.writeAsStringSync('two, and longer'));
+      expect((await engine.run()).up, 1);
+      await changed;
+      final r = await engine.run();
+      expect((r.up, r.both, r.skipped.length), (1, 0, 0));
+      expect([for (final f in Directory(root).listSync()) f.path], [notes.path]);
+      expect([for (final f in store.of(mine).files.values) (f.name, f.size)], [('notes.txt', 15)]);
+    });
   });
 
   group('a stop between any two steps of a pass', () {
@@ -745,18 +790,33 @@ class _Whole extends SyncState {
   void end(String root) => save(root);
 }
 
-/// A line to the relay on which each request takes [late] more.
+/// A line to the relay on which each request takes [late] more, or that is [cut].
 class _Line extends IoFilesHttp {
   _Line(this.late);
-  final Duration late;
+  Duration late;
+  bool cut = false;
 
   /// What was asked over it, the space's own path left out: "POST blobs".
   final List<String> asked = [];
   @override
   Future<FilesAnswer> send(String method, Uri url, Map<String, String> headers, List<int>? body) async {
     asked.add('$method ${url.pathSegments.skip(2).join('/')}');
+    if (cut) throw FilesError(0, 'Can\'t reach the files server.');
     await Future<void>.delayed(late);
     return super.send(method, url, headers, body);
+  }
+}
+
+/// The app's own drive, with [first] before its first upload.
+class _Late extends StoreDrive {
+  _Late(super.store, super.channel, this.first);
+  Future<void> Function()? first;
+  @override
+  Future<DriveFile?> upload(String local, String? folder, String name) async {
+    final before = first;
+    first = null;
+    await before?.call();
+    return super.upload(local, folder, name);
   }
 }
 

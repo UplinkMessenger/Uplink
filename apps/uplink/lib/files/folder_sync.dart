@@ -887,7 +887,7 @@ class StoreDrive implements SyncDrive {
   static Duration _turn = Duration.zero;
   static final Stopwatch _clock = Stopwatch()..start();
 
-  /// Counts [writes] more; what it gives is waited before the next, where it is more than zero.
+  /// Counts [writes] more; what it gives is waited before they are made, where it is more than zero.
   static Duration _counted(int writes) {
     final now = _clock.elapsed, most = now + _ahead;
     _turn = (_turn < now ? now : _turn > most ? most : _turn) + _write * writes;
@@ -933,6 +933,10 @@ class StoreDrive implements SyncDrive {
 
   @override
   Future<DriveFile?> upload(String local, String? folder, String name) async {
+    // Its turn is waited for first, and nothing once it has ended. What was put off is soon sent again by the store,
+    // and would be stopped half way as if it had failed; and a file changed after it was read would be kept twice.
+    final early = _counted(3);
+    if (early > Duration.zero) await Future<void>.delayed(early);
     // One already going up from before (the store keeps its queue over a restart) is waited for, not sent twice.
     var t = store.transfers.where((t) => t.up && !t.chat && t.path == local && t.space.seed == channel.seed && (t.state == TransferState.queued || t.state == TransferState.running)).firstOrNull;
     if (t == null) {
@@ -954,8 +958,6 @@ class StoreDrive implements SyncDrive {
     await ended.future;
     again.cancel();
     store.removeListener(look);
-    final early = _counted(3);
-    if (early > Duration.zero) await Future<void>.delayed(early);
     if (t.state != TransferState.done) {
       final why = t.error ?? '';
       final waiting = t.state == TransferState.waiting;
