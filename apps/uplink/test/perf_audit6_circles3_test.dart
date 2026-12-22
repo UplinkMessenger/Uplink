@@ -22,6 +22,7 @@ import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/tldr/tldr.dart' show TldrDay;
 import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleBanner;
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart' show circlePeople;
@@ -1056,14 +1057,19 @@ void main() {
       await settle(tester);
       expect([for (final c in all) Circles.instance.unread(c)], List.filled(circles, spaces * unread));
 
+      // Every unread message once. The TL;DR beside, which leaves out whoever is blocked, goes through them so by itself, a
+      // moment after a run of changes: one of these counts may fall in any of the three below.
+      const whole = circles * spaces * unread;
       Voice.unreadMessagesVisited = 0;
       await until(() => room.present[maya.id]?.inVoice ?? false, 'her greeting did not come', first: () => person.sayMe(inVoice: true));
       _perf('circles36', 'unread messages gone through for one greeting in one space, with $circles circles of $spaces spaces and $unread unread in each', Voice.unreadMessagesVisited, 'messages');
+      expect(Voice.unreadMessagesVisited, lessThan(3 * whole));
 
       final was = room.messages.length, dock = AppShellState.live!.dockCount;
       Voice.unreadMessagesVisited = 0;
       await until(() => room.messages.length > was, 'her message did not come', first: () => person.send('See you there'));
       _perf('circles36', 'unread messages gone through for one new message there', Voice.unreadMessagesVisited, 'messages');
+      expect(Voice.unreadMessagesVisited, allOf(greaterThan(unread), lessThan(3 * whole)), reason: 'the one space whose messages are another list now');
       expect(Circles.instance.unread(all.first), spaces * unread + 1);
       expect(AppShellState.live!.dockCount, dock + 1);
 
@@ -1080,6 +1086,22 @@ void main() {
       }
       expect(news, greaterThanOrEqualTo(10));
       _perf('circles36', 'unread messages gone through as a linked network tells of ten messages, which change no circle${Platform.isMacOS ? '' : ' (the dock icon is a Mac\'s)'}', Voice.unreadMessagesVisited, 'messages');
+      expect(Voice.unreadMessagesVisited, lessThan(5 * whole));
+      // And with the TL;DR's count over, one more telling goes through none.
+      var cost = -1;
+      for (var i = 0; i < 5 && cost != 0; i++) {
+        await tester.runAsync(() => Future<void>.delayed(TldrDay.settle * 1.5));
+        await tester.pump(TldrDay.settle * 1.5);
+        Voice.unreadMessagesVisited = 0;
+        await tester.runAsync(() async {
+          link.event(helper.msg('guild:100:1', 'more-$i', 'And', mine: true, ts: 1763200001000 + i));
+          await helper.settle();
+        });
+        await tester.pump();
+        cost = Voice.unreadMessagesVisited;
+      }
+      expect(news, greaterThanOrEqualTo(11));
+      expect(cost, 0);
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(() async {
         discord.dispose();

@@ -817,12 +817,33 @@ class Voice extends ChangeNotifier {
   /// not counted.
   int unreadIn(VoiceChannel c, {bool Function(String from)? but}) {
     final room = _hangouts[c.seed];
-    return room == null ? 0 : _since(c, room).where((m) => m.from != room.me && !(but?.call(m.from) ?? false)).length;
+    if (room == null) return 0;
+    return but == null ? _unreadOf(c, room).count : _since(c, room).where((m) => m.from != room.me && !but(m.from)).length;
   }
 
+  /// [room]'s unread messages from others, counted once for each list of its messages (it makes a new one for every
+  /// change), read mark and [HangoutRoom.me]: every circle's ring, every folder and the Mac's dock icon ask at each word
+  /// said anywhere, and went through all that is unread for it.
+  _Unread _unreadOf(VoiceChannel c, HangoutRoom room) {
+    final all = room.messages, since = _readAt[c.seed] ?? 0, me = room.me;
+    // Not kept: one empty list may be several rooms'.
+    if (all.isEmpty) return (length: 0, since: since, me: me, count: 0, naming: const []);
+    final kept = _unread[all];
+    if (kept != null && kept.length == all.length && kept.since == since && kept.me == me) return kept;
+    var count = 0;
+    final naming = <HangoutMessage>[];
+    for (final m in _since(c, room)) {
+      if (m.from == me) continue;
+      count++;
+      if (m.mentions.isNotEmpty) naming.add(m);
+    }
+    return _unread[all] = (length: all.length, since: since, me: me, count: count, naming: naming);
+  }
+
+  static final _unread = Expando<_Unread>();
+
   /// [room]'s messages since this device last read it, the newest first: from the end of what it holds (oldest first)
-  /// back to the first already read, and not the month behind it. Counted for every circle's ring and every space's row
-  /// at each message that comes.
+  /// back to the first already read, and not the month behind it.
   Iterable<HangoutMessage> _since(VoiceChannel c, HangoutRoom room) sync* {
     final since = _readAt[c.seed] ?? 0, all = room.messages;
     for (var i = all.length - 1; i >= 0 && all[i].at > since; i--) {
@@ -834,7 +855,10 @@ class Voice extends ChangeNotifier {
   /// How many of [c]'s unread messages ([unreadIn]) mention this device: what an "@" on its unread mark counts.
   int mentionsIn(VoiceChannel c, {bool Function(String from)? but}) {
     final room = _hangouts[c.seed];
-    return room == null ? 0 : _since(c, room).where((m) => m.from != room.me && room.mentionsMe(m) && !(but?.call(m.from) ?? false)).length;
+    if (room == null) return 0;
+    // Asked of those that mention anyone each time: the usernames it hangs on are learned as they are said.
+    if (but == null) return _unreadOf(c, room).naming.where(room.mentionsMe).length;
+    return _since(c, room).where((m) => m.from != room.me && room.mentionsMe(m) && !but(m.from)).length;
   }
 
   /// [c]'s chat is read to its newest message, its threads' replies with it ([_newestAt]), and this account's other
@@ -1773,6 +1797,10 @@ class SpaceThreadEntry {
 
   String get id => root.id;
 }
+
+/// What of a space's messages, [length] of them read up to [since] by [me], is unread and from others: how many, and
+/// those that mention anyone ([Voice.unreadIn], [Voice.mentionsIn]).
+typedef _Unread = ({int length, int since, String me, int count, List<HangoutMessage> naming});
 
 /// [Voice.shape]'s teller, and [Voice.people]'s.
 class _Said extends ChangeNotifier {
