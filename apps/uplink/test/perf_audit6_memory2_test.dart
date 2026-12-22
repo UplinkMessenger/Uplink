@@ -3,6 +3,7 @@
 // Each measurement prints one line, `PERF|<finding>|<what was counted>|<number>|<unit>`. Decoded pictures are counted
 // as dart:ui makes and disposes of them, not by any cache's own count. A megabyte is 1,048,576 bytes, as Flutter's
 // limit has it, and is worked out from the sizes of the pictures counted. Every number is exact; none is a timing.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -586,6 +587,63 @@ void main() {
         await Sms.instance.part(id);
       }
       expect(asked, hasLength(40), reason: 'the newest are not asked for again');
+      // Budget: sixteen megabytes.
+      expect(held, (pictures: 16, bytes: 16 * _megabyte));
+    });
+
+    testWidgets('memory24: more of them on the screen than are kept are drawn on, asked for and decoded once', (tester) async {
+      final asked = <int>[];
+      final photo = _png(560, 640, bytes: 5 * _megabyte);
+      _phone((_) => Uint8List.fromList(photo), asked: asked);
+      final sheet = await loadSheet(tester);
+      final state = AppState();
+      final decoded = _Decoded(across: 200);
+      const many = 6;
+      late StateSetter build;
+      Widget chat() => StatefulBuilder(builder: (context, set) {
+        build = set;
+        return SingleChildScrollView(child: Column(children: [for (var k = 1; k <= many; k++) threadPictureForTest(id: 5300 + k, maxWidth: 300)]));
+      });
+      await pumpScreen(tester, sheet, chat(), state);
+      await _until(tester, () => _drawn(tester) == many, 'the pictures to be decoded');
+      expect((await Sms.instance.partsHeld()).bytes, lessThanOrEqualTo(16 * _megabyte), reason: 'and there are thirty megabytes of them');
+      for (var frame = 0; frame < 60; frame++) {
+        // Built again as a chat is when anything in it changes, every third frame.
+        if (frame % 3 == 0) build(() {});
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(_drawn(tester), many);
+        expect(find.byKey(const ValueKey('picture-waiting')), findsNothing);
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
+      }
+      // Left and come back to, they are found in the image cache, being the same files.
+      await pumpScreen(tester, sheet, const SizedBox(), state);
+      await pumpScreen(tester, sheet, chat(), state);
+      expect(_drawn(tester), many);
+      expect(asked, hasLength(many));
+      expect(decoded.pictures, hasLength(many));
+    });
+
+    test('memory24: one larger than all of them may be, one still being read, and one being sent', () async {
+      final asked = <int>[];
+      final slow = Completer<Uint8List>();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+        final id = ((call.arguments as Map)['id'] as num).toInt();
+        asked.add(id);
+        return switch (id) { 5201 => await slow.future, 5230 => Uint8List(17 * _megabyte), _ => Uint8List(_megabyte) };
+      });
+      final read = Sms.instance.part(5201);
+      final sending = Uint8List(3 * _megabyte);
+      Sms.instance.holdPart(-7, Future.value(sending));
+      for (var id = 5202; id <= 5230; id++) {
+        await Sms.instance.part(id);
+      }
+      expect(await Sms.instance.part(5230), hasLength(17 * _megabyte), reason: 'the last stays however large it is');
+      expect(await Sms.instance.part(-7), same(sending), reason: 'the phone does not have it yet');
+      expect(Sms.instance.part(5201), same(read), reason: 'still being read');
+      slow.complete(Uint8List(_megabyte));
+      await read;
+      expect(asked, [for (var id = 5201; id <= 5230; id++) id], reason: 'each once');
+      expect(await Sms.instance.partsHeld(), (pictures: 2, bytes: 4 * _megabyte));
     });
 
     test('memory24: forty of a megabyte asked for on a computer linked to the phone', () async {
