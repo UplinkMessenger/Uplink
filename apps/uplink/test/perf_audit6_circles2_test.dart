@@ -507,6 +507,8 @@ void _standingStill() {
         final still = await tenSeconds(tester, f.session, f.words);
         _perf('circles22', 'frames drawn in ten seconds of an open space where $others others stand still', still.frames, 'frames');
         _perf('circles22', 'widgets built in ten seconds of an open space where $others others stand still', still.builds, 'widgets');
+        expect(still.frames, lessThanOrEqualTo(2), reason: 'nobody moved: there is nothing to draw');
+        expect(still.builds, lessThanOrEqualTo(2));
 
         Offset stands(String id) => tester.getCenter(find.byKey(ValueKey('open-person-$id')));
         final was = stands('p3'), other = stands('p4');
@@ -544,6 +546,7 @@ void _standingStill() {
       final gain = media.gains['a'];
       final again = says({'x': 900, 'y': 700, 'd': 0});
       _perf('circles22', 'times the floor is told that someone stands where they stood', again, 'times');
+      expect(again, 0);
       expect(media.gains['a'], gain, reason: 'as loud as they were');
       // Each of what they say, changed alone, is news: across, down, which way they face, whether they walk.
       expect(says({'x': 910, 'y': 700, 'd': 0}), 1);
@@ -593,14 +596,11 @@ void _standingStill() {
       final box = find.byKey(const ValueKey('open-say'));
       expect(box, findsOneWidget);
 
-      /// The circle's roles say otherwise, and the time the others take to say where they stand once more.
+      /// The circle's roles say otherwise, everyone on the floor standing where they stood.
       Future<void> says(bool on) async {
         may = on;
         // Any change of any circle is told to whoever listens to them.
         circles.join(Circle(seed: (on ? 'e7' : 'e8') * 32, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Another')));
-        for (final w in f.words.entries) {
-          f.session.onPlace!(w.key, {...w.value});
-        }
         await tester.pump(const Duration(milliseconds: 50));
         await tester.pump(const Duration(milliseconds: 50));
       }

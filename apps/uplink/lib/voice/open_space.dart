@@ -405,7 +405,11 @@ class OpenSpace extends ChangeNotifier {
       case 'os':
         final x = m['x'], y = m['y'], d = m['d'];
         if (x is! num || y is! num || !x.isFinite || !y.isFinite) return;
-        _places[from] = Place(Offset2(OpenWorld.clampX(x.toDouble()), OpenWorld.clampY(y.toDouble())), facing: d is num && d.isFinite ? d * math.pi / 180 : 0, walking: m['w'] == 1);
+        final place = Place(Offset2(OpenWorld.clampX(x.toDouble()), OpenWorld.clampY(y.toDouble())), facing: d is num && d.isFinite ? d * math.pi / 180 : 0, walking: m['w'] == 1);
+        // Said again while they stand still ([beatEvery]), for whoever missed it: where they stood already is no news.
+        final had = _places[from];
+        if (had != null && had.at == place.at && had.facing == place.facing && had.walking == place.walking) return;
+        _places[from] = place;
         _settle();
         notifyListeners();
       case 'osg':

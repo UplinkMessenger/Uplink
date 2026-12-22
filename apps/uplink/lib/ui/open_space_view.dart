@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../circles/circles.dart';
 import '../art/app_icon.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
@@ -115,7 +116,11 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
   /// The floor and the call as one thing to listen to: made once for each floor, never anew at each drawing, so a
   /// floor let go of while this is still on the screen for a frame is not listened to again.
   late FloorBubbles _bubbles = FloorBubbles(widget.floor);
-  late Listenable _both = Listenable.merge([widget.floor, widget.session, _bubbles]);
+  late Listenable _both = _drawnFrom();
+
+  /// What the view is drawn from: the floor, who is in the call, the bubbles, and the circle, whose roles and rules say
+  /// whether this device may write from here.
+  Listenable _drawnFrom() => Listenable.merge([widget.floor, widget.session, _bubbles, Circles.instance]);
 
   /// What is being written to the space's chat from the floor.
   final TextEditingController _saying = TextEditingController();
@@ -155,7 +160,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
     widget.floor.addListener(_wake);
     _bubbles.dispose();
     _bubbles = FloorBubbles(widget.floor);
-    _both = Listenable.merge([widget.floor, widget.session, _bubbles]);
+    _both = _drawnFrom();
     _shown.clear();
     _radius.clear();
     _wake();
