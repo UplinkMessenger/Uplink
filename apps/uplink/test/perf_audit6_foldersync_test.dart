@@ -242,6 +242,8 @@ void main() {
       expect(r.stopped, isNull);
       expect(r.capped, isTrue);
       expect(r.moved, 0);
+      // One look at a set for each file here; it was one at every name in the drive.
+      expect(FolderSyncEngine.debugNamesCompared, 2000);
       perf('foldersync1', 'longest such a pass held the drawing thread in one go (the least of 9 passes)', await _held(9, engine(most: 0).run), 'ms');
     });
 
@@ -336,6 +338,7 @@ void main() {
       var r = await disk.run(() => engine().run());
       expect(r.down, 3);
       perf('foldersync1', 'bytes checked on the drawing thread for three files of 1 MB brought down', disk.read, 'bytes');
+      expect(disk.read, 0);
       for (var i = 0; i < 3; i++) {
         drive.put('film $i.bin', '${i + 5}' * (1 << 20));
       }
@@ -344,6 +347,7 @@ void main() {
       expect(r.down, 3);
       expect(r.both, 0);
       perf('foldersync1', 'bytes checked on the drawing thread for three files of 1 MB replaced by newer ones', disk.read, 'bytes');
+      expect(disk.read, 0);
       for (var i = 0; i < 3; i++) {
         expect(File('$root/film $i.bin').readAsStringSync(), '${i + 5}' * (1 << 20));
       }

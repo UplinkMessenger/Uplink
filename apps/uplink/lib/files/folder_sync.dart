@@ -235,7 +235,7 @@ class FolderSyncEngine {
   /// The start of a temporary file's name: hidden, so no pass takes one for a file.
   static const partStart = '.ghost-sync-';
 
-  /// How many of the drive's names the files here were compared with, counted for test/perf_audit6_foldersync_test.dart.
+  /// How many times a file's name here was compared with the drive's, for test/perf_audit6_foldersync_test.dart.
   @visibleForTesting
   static int debugNamesCompared = 0;
 
@@ -377,7 +377,9 @@ class FolderSyncEngine {
     return true;
   }
 
-  static Future<String> shaOf(String path) async => (await crypto.sha256.bind(File(path).openRead()).first).toString();
+  /// The SHA-256 of the file at [path]: worked out on another isolate, but for a small file, which takes no longer than
+  /// the isolate would.
+  static Future<String> shaOf(String path) async => (await File(path).length()) > 256 * 1024 ? shaOfFileAside(path) : (await crypto.sha256.bind(File(path).openRead()).first).toString();
 
   ({int size, int modified})? _stat(String path) {
     try {
@@ -516,8 +518,10 @@ class FolderSyncEngine {
     }
     final clash = <String>{};
     final seen = <String, String>{};
+    final remoteLower = <String>{};
     for (final p in remote.keys.toList()..sort()) {
       final l = p.toLowerCase();
+      remoteLower.add(l);
       final same = lower[l] ?? seen[l];
       if (same != null && same != p) {
         clash.add(p);
@@ -536,13 +540,11 @@ class FolderSyncEngine {
     for (final p in paths) {
       if (clash.contains(p)) continue;
       final l = local[p], d = remote[p], s = state.entries[p];
-      if (l != null &&
-          d == null &&
-          remote.keys.any((k) {
-            assert(++debugNamesCompared > 0);
-            return k != p && k.toLowerCase() == p.toLowerCase();
-          })) {
-        continue;
+      if (l != null && d == null) {
+        assert(++debugNamesCompared > 0);
+        // Looked up in a set: this file's name was compared with every one in the drive, millions in one go for a
+        // folder of thousands.
+        if (remoteLower.contains(p.toLowerCase())) continue;
       }
       final synced = s != null && s.id.isNotEmpty;
       final localChanged = l != null && (s == null || s.size != l.size || s.modified != l.modified);
