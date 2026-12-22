@@ -24,6 +24,12 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.17', '2026-12-21', [
+    'Choose from 15 Android home screen widgets. Long-press your home screen, open Widgets and find Uplink. Resize a widget to see more or less detail.',
+    'Catch up with a TL;DR brief, unread counts and a chat map. Jump to a mention, an unanswered question or a saved draft.',
+    'Pin a space, see who is in voice and revisit a moment from a saved call. Keep plans, reminders and shortcuts to linked apps close by.',
+    'Home screen widgets follow your notification preview and app lock settings.',
+  ]),
   ReleaseNotes('0.15.16', '2026-12-21', [
     'Paste a GitHub link to add the plugin and preview repositories, issues, pull requests and commits. Connect multiple GitHub accounts for private previews.',
     'On your phone, tap the grid beside search or swipe left across the empty search bar to open your TL;DR dashboard.',
