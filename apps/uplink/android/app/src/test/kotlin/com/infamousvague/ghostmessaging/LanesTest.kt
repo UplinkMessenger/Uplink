@@ -124,6 +124,18 @@ class LanesTest {
     }
 
     @Test
+    fun wordsForAFriendKeepTheirPlaceAmongWhatIsSent() {
+        // They leave once they are written down, and are dated as they are: written down while a picture sent to that friend
+        // before them is still being made ready, they would stand before it.
+        val picture = Held("send", 7)
+        ask("netTextOut"); ask("send", 7); ask("netTextOut"); ask("netTextOut"); ask("deleteThread", 7)
+        settle(picture)
+        assertEquals(emptyList<String>(), done.toList())
+        picture.letGo(); finish()
+        assertEquals(listOf("send7", "netTextOut", "send7", "netTextOut", "netTextOut", "deleteThread7"), done.toList())
+    }
+
+    @Test
     fun aSendGoesAfterWhatWasAskedBeforeIt() {
         // The draft is put away, and a chat's older messages deleted, before the text that follows them goes.
         val before = Held("setDraft", 7)
