@@ -16,6 +16,7 @@ import '../circles/circles.dart';
 import '../claude/claude_network.dart';
 import '../chat/chat.dart';
 import '../files/drive.dart' show Drive;
+import '../friends/buddies.dart' show Buddies;
 import '../friends/file_card.dart';
 import '../friends/groups.dart';
 import '../inbox/chat_links.dart';
@@ -445,6 +446,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // out there, say): Messages' row goes by that too. It was counted again only as Messages was read, and said two
     // once the archive was empty (review, 2026-12-04).
     if (!widget.archived) _shell?.archived.addListener(_archivedHeard);
+    // Someone blocked, or no longer: what was summed up of their words is on their row no more ([Summaries.ignored]).
+    _blocks = Look(Buddies.instance, () => [for (final b in Buddies.instance.blocked) b.id], _summed);
     // A summary made comes into its row; who is in a voice channel comes into its.
     Summaries.instance.addListener(_summed);
     // Who is in a voice channel comes into its row, and what is said in a space into the space's: only where a row here
@@ -565,6 +568,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     _recount = Timer(const Duration(milliseconds: 600), _countArchived);
   }
 
+  /// Who is blocked, whose words are summed up on no row.
+  late final Look _blocks;
+
   void _summed() {
     if (mounted) setState(() {});
   }
@@ -609,6 +615,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   @override
   void dispose() {
     if (identical(ConversationsScreen.live, this)) ConversationsScreen.live = null;
+    _blocks.dispose();
     Summaries.instance.removeListener(_summed);
     Voice.instance.people.removeListener(_summed);
     _spoken.dispose();

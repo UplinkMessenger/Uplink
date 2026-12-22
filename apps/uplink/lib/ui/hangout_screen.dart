@@ -1001,6 +1001,11 @@ class _HangoutChatState extends State<HangoutChat> {
   int _around = 0;
   void _aroundChanged() => _around++;
 
+  /// Moves as someone is blocked, or no longer: the map's marks go by that ([_marksFor]) and no message's row does, so it
+  /// is no change [_around] them.
+  final _blocksMoved = ValueNotifier<int>(0);
+  late final Look _blocks;
+
   @override
   void setState(VoidCallback fn) {
     _around++;
@@ -1052,6 +1057,7 @@ class _HangoutChatState extends State<HangoutChat> {
     Circles.instance.addListener(_aroundChanged);
     widget.circles?.addListener(_aroundChanged);
     Voice.instance.shape.addListener(_voiceChanged);
+    _blocks = Look(Buddies.instance, () => ChatMapData.blockedIds().toList()..sort(), () => _blocksMoved.value++);
     AppSeen.follow();
     AppSeen.front.addListener(_frontChanged);
     _roomChanged(first: true);
@@ -1102,6 +1108,8 @@ class _HangoutChatState extends State<HangoutChat> {
     Circles.instance.removeListener(_aroundChanged);
     widget.circles?.removeListener(_aroundChanged);
     Voice.instance.shape.removeListener(_voiceChanged);
+    _blocks.dispose();
+    _blocksMoved.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -1376,7 +1384,8 @@ class _HangoutChatState extends State<HangoutChat> {
   Map<String, String> _marksNames = const {};
 
   /// The map's marks for [rows], in their order. Who is blocked, and who the nameless are, is asked again each time, as
-  /// it was for every message: this page is told of neither changing, and shows it when it is next built.
+  /// it was for every message: this page is told of the first changing ([_blocks]) and not of the second, which it shows
+  /// when it is next built.
   List<RailMark> _marksFor(List<Object> rows, String me) {
     Set<String>? blocked;
     Set<String> blockedNow() => blocked ??= ChatMapData.blockedIds();
@@ -1410,7 +1419,7 @@ class _HangoutChatState extends State<HangoutChat> {
     return ListenableBuilder(
       // The circle's roles colour names. The beveled transcript also lists
       // callers, whose arrival and departure need not change the chat.
-      listenable: Listenable.merge([room, Circles.instance, ?asideShown, if (isDialup(context)) Voice.instance.shape]),
+      listenable: Listenable.merge([room, Circles.instance, _blocksMoved, ?asideShown, if (isDialup(context)) Voice.instance.shape]),
       builder: (context, _) {
         final circles = widget.circles ?? Circles.instance;
         final circle = circles.circleOf(room.channel);

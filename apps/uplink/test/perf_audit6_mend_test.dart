@@ -709,7 +709,7 @@ void main() {
       _perf('mend9', 'messages of someone just blocked that an open space\'s map goes on quoting and summing up, of their five', after, 'messages');
       _perf('mend9', 'times the chat went through its rows for the block', HangoutChat.rowPasses, 'passes');
       expect(HangoutChat.rowPasses, 0);
-      expect(after, 5); // fails here
+      expect(after, 0);
       friends.are([spam]);
       await _drawn(tester);
       expect(quoted(), 5);
@@ -737,7 +737,10 @@ void main() {
       await _drawn(tester);
       final after = quoted();
       _perf('mend9', 'the same in an open thread of the space\'s, of their two', after, 'messages');
-      expect(after, 2); // fails here
+      expect(after, 0);
+      friends.are([spam]);
+      await _drawn(tester);
+      expect(quoted(), 2);
       await _shut(tester);
     });
 
@@ -759,7 +762,7 @@ void main() {
       await _drawn(tester);
       final after = summary.evaluate().length;
       _perf('mend9', 'summaries of someone just blocked still on their row of Messages', after, 'lines');
-      expect(after, 1); // fails here
+      expect(after, 0);
       friends.are([spam]);
       await _drawn(tester);
       expect(summary, findsOneWidget);
