@@ -473,6 +473,13 @@ void main() {
       return out;
     }
 
+    /// The pointer over one card draws that one again, once a frame at most, and none of the others; and few enough
+    /// [objects] in all.
+    void onlyOne(({int objects, int cards, int backdrops}) painted, {required int objects}) {
+      expect(painted.cards, inInclusiveRange(1, 10));
+      expect(painted.objects, lessThan(objects));
+    }
+
     /// The first plugin in the grid under the spotlight.
     String inGrid(WidgetTester tester) => tester
         .widgetList(_cards)
@@ -483,19 +490,23 @@ void main() {
       testWidgets('the pointer comes over one card of the catalog, $theme', (tester) async {
         final coming = await catalog(tester, theme: theme);
         perf('spaces24', 'render objects painted in the 40 frames after the catalog opened, $theme look', coming.objects, 'objects');
+        expect(coming.objects, lessThan(8000));
         perf('spaces24', 'cards on the catalog, $theme look', _cards.evaluate().length, 'cards');
         final grid = await hover(tester, inGrid(tester));
         perf('spaces24', 'cards painted as the pointer comes over one card of the grid, over 10 frames, $theme look', grid.cards, 'card paints');
         perf('spaces24', 'render objects painted as the pointer comes over one card of the grid, 10 frames, $theme look', grid.objects, 'objects');
         perf('spaces24', 'times the spotlight\'s backdrop was painted for it, $theme look', grid.backdrops, 'paints');
+        onlyOne(grid, objects: 2500);
         final small = await hover(tester, featuredPlugins[1]);
         perf('spaces24', 'cards painted as the pointer comes over a small spotlight card, over 10 frames, $theme look', small.cards, 'card paints');
         perf('spaces24', 'render objects painted as the pointer comes over a small spotlight card, 10 frames, $theme look', small.objects, 'objects');
         perf('spaces24', 'times the spotlight\'s backdrop was painted for that, $theme look', small.backdrops, 'paints');
+        onlyOne(small, objects: 2500);
         final lead = await hover(tester, featuredPlugins.first);
         perf('spaces24', 'cards painted as the pointer comes over the spotlight\'s large card, over 10 frames, $theme look', lead.cards, 'card paints');
         perf('spaces24', 'render objects painted as the pointer comes over the spotlight\'s large card, 10 frames, $theme look', lead.objects, 'objects');
         perf('spaces24', 'times its own backdrop was painted for that, $theme look', lead.backdrops, 'paints');
+        onlyOne(lead, objects: 2500);
       });
     }
 
@@ -509,6 +520,7 @@ void main() {
       final one = await hover(tester, id);
       perf('spaces24', 'cards painted as the pointer comes over one card of the shelves, over 10 frames, Sharp look', one.cards, 'card paints');
       perf('spaces24', 'render objects painted as the pointer comes over one card of the shelves, 10 frames, Sharp look', one.objects, 'objects');
+      onlyOne(one, objects: 6500);
     });
 
     testWidgets('a card still lifts under the pointer, is ringed past its own edge with the keyboard, and says it is added', (tester) async {
@@ -569,6 +581,7 @@ void main() {
       }
       perf('spaces24', 'plugins on the catalog that is searched', marketPlugins(PluginRegistry.instance, market).length, 'plugins');
       perf('spaces24', 'times the query was split into its words while six letters were typed', pluginQueriesSplit, 'times');
+      expect(pluginQueriesSplit, 6);
       await tester.enterText(field, 'zzzz');
       await settle(tester);
       expect(found(), isEmpty);
@@ -601,6 +614,11 @@ void main() {
 
       final each = timed(() => hundred.where((p) => pluginMatches(p, 'record')).length);
       perf('spaces24', 'noisy timing: 100 plugins searched, the query split for each, the median of 50 (debug build)', _median(each), 'microseconds');
+      final once = timed(() => hundred.where(pluginMatcher('record')).length);
+      perf('spaces24', 'noisy timing: the same 100 searched, the query split once, the median of 50 (debug build)', _median(once), 'microseconds');
+      for (final query in ['record', 'a', 'voice mail', 'zzzz', '?!']) {
+        expect(hundred.where(pluginMatcher(query)).toList(), hundred.where((p) => pluginMatches(p, query)).toList(), reason: query);
+      }
     });
   });
 }
