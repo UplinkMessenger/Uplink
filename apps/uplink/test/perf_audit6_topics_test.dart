@@ -15,6 +15,9 @@ import 'package:ghost_messaging/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/desktop/link/link.dart';
+import 'package:ghost_messaging/desktop/remote.dart';
+import 'package:ghost_messaging/desktop/store.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
@@ -294,6 +297,25 @@ class _Asked extends MapBase<int, List<Map<String, Object?>>> {
   Iterable<int> get keys => phone.texts.keys;
   @override
   List<Map<String, Object?>>? remove(Object? key) => phone.texts.remove(key);
+}
+
+/// A computer's link to [texts], up.
+class _Link extends PhoneLink {
+  _Link(this.texts) : super(store: _NoPairing(), name: 'A Mac');
+  final _Phone texts;
+  @override
+  bool get online => true;
+  @override
+  Future<dynamic> request(String method, [Map<String, dynamic>? args, Duration timeout = const Duration(seconds: 20)]) async => switch (method) {
+        'conversationsPage' => {'items': texts.conversations, 'next': null},
+        'messages' => texts.texts[args!['thread']] ?? const [],
+        _ => null,
+      };
+}
+
+class _NoPairing implements LinkStore {
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
 // --- the lock --------------------------------------------------------------------------------------------------------
@@ -823,6 +845,87 @@ void main() {
       expect(_which(_hits(engine)), unorderedEquals([...all, 'lamps', 'ropes', 'doors']));
       expect(_hits(engine), await _afresh(tester, app));
     });
+
+    testWidgets('what comes, and goes again while it is gone through, is not shown', (tester) async {
+      final net = _Chats(app, chats: 6, each: 20, about: _news(10))..state = InboxState.unavailable;
+      Inbox.instance = Inbox.of([net]);
+      final engine = await follow(tester);
+      await _looked(tester, engine);
+      Future<void> during(String what, void Function() comes, void Function() goes) async {
+        final had = _hits(engine);
+        net.onAsked = () {
+          net.onAsked = null;
+          goes();
+        };
+        comes();
+        await _looked(tester, engine);
+        expect(net.onAsked, isNull, reason: '$what: while the network was gone through');
+        expect(_hits(engine), had, reason: what);
+        expect(had, await _afresh(tester, app), reason: what);
+      }
+
+      /// A chat that says something of the show, told of alone.
+      void comes(String chat) {
+        net.held[chat] = [(id: '$chat-0', text: 'Friday show moved to 11 PM', from: 'u1', at: _day.add(const Duration(hours: 5)).millisecondsSinceEpoch, mine: false, edited: false)];
+        net.mute(chat, false);
+      }
+
+      await during('a network signed in to, and out of', () => net.stands(InboxState.ready), () => net.stands(InboxState.signedOut));
+      expect(engine.changeCount, 0);
+      net.stands(InboxState.ready);
+      await _looked(tester, engine);
+      expect(_which(_hits(engine)), unorderedEquals(['0-10', '1-10', '2-10', '3-10', '4-10']));
+      await during('a new chat, muted', () => comes('c6'), () => net.mute('c6', true));
+      await during('a new chat, muted as the window is left for a moment', () => comes('c7'), () {
+        _leave(tester);
+        net.mute('c7', true);
+        _return(tester);
+      });
+    });
+
+    // A computer keeps a conversation of its phone's once it is opened there, and tells nobody of the first time.
+    for (final own in [false, true]) {
+      testWidgets('a conversation of the phone\'s opened for the first time on ${own ? 'a computer of its own' : 'a computer that is the phone\'s'}', (tester) async {
+        Inbox.instance = Inbox.of([_Chats(app, chats: 0)]);
+        for (var t = 2; t <= 12; t++) {
+          phone.say(t, '@p$t', t == 12 ? 'Friday show at the front door, 8:30 PM' : 'Message of conversation $t', before + t * 60000 + 5);
+        }
+        final engine = await follow(tester);
+        phone.conversations.sort((a, b) => (a['id']! as int).compareTo(b['id']! as int));
+        for (final (i, c) in phone.conversations.indexed) {
+          c['date'] = before + 9000000 - i * 1000;
+        }
+        final was = Sms.calls, dir = Directory.systemTemp.createTempSync('topics');
+        Sms.calls = LinkCalls(_Link(phone), DeskStore(dir, keychain: false));
+        Sms.standalone = Sms.phoneTexts = own;
+        addTearDown(() {
+          Sms.calls = was;
+          Sms.standalone = Sms.phoneTexts = false;
+          dir.deleteSync(recursive: true);
+        });
+        // The list is drawn: the conversations at its top are kept from now on, with their messages.
+        await Sms.instance.conversations();
+        await tester.pump(const Duration(seconds: 1));
+        await _looked(tester, engine);
+        expect(engine.forTopic(_name), isEmpty);
+
+        final told = <int>[];
+        final changes = Sms.instance.changes.stream.listen(told.add);
+        expect(await Sms.instance.messages(12), hasLength(1));
+        await tester.pump(const Duration(seconds: 1));
+        unawaited(changes.cancel());
+        expect(told, isEmpty);
+        for (var i = 0; i < 2; i++) {
+          _leave(tester);
+          _return(tester);
+          // What was found stays while it is looked for again.
+          expect(_which(_hits(engine)), [if (i > 0) 'sms:12000']);
+          await _looked(tester, engine);
+          expect(_which(_hits(engine)), ['sms:12000']);
+          expect(_hits(engine), await _afresh(tester, app));
+        }
+      });
+    }
 
     testWidgets('a day\'s messages told one by one in a network that had nothing about it: its chats are compared once', (tester) async {
       final net = _Chats(app, chats: 6, each: 20);

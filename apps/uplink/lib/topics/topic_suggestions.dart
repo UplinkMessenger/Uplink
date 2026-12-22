@@ -375,6 +375,8 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     if (_foreground == was || _texts == null) return;
     _tell();
     if (_foreground) {
+      // A computer keeps a conversation of its phone's from when it is first opened there, and nobody is told.
+      if (Sms.paired || Sms.phoneTexts) _dirty.add('text');
       _groups.forEach(_told);
       if (_waiting) _schedule();
     } else {
@@ -475,7 +477,8 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     // It is to be gone through already and nothing of it is shown: a network may tell of a day's messages one by one.
     if (_heard.contains(group) && !(_results[group]?.values.any((hits) => hits.isNotEmpty) ?? false)) return;
     final now = _now(group);
-    if (_same(group, now)) return;
+    // While a look goes on it is noted either way: that one may have read a chat that came since the last, and is gone.
+    if (!_busy && _same(group, now)) return;
     _drop(group, now);
     _heard.add(group);
     _schedule();
