@@ -10,6 +10,7 @@ import '../art/app_icon.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import 'dialup/dialup.dart';
+import 'logo_signal.dart';
 import 'motion/rail_count.dart';
 
 /// One place the navigation pill goes to: one ring.
@@ -229,6 +230,9 @@ class _RingState extends State<_Ring> {
   bool _open = false;
   List<Widget> _rows = const [];
 
+  /// How often its logo was pressed ([LogoSignal]).
+  int _sent = 0;
+
   /// On the ring, for its menu to hang from.
   final GlobalKey _ringKey = GlobalKey(debugLabel: 'navigation ring');
 
@@ -272,9 +276,12 @@ class _RingState extends State<_Ring> {
   }
 
   /// A logo in a ring's room: the mark itself, its own outline (246 of its box's 256 across) as wide as the ring, in
-  /// the page's ink where it is the page shown and a step softer where not; a press shrinks it a little, the pointer on
-  /// it brings it to the ink. No ring, no fill.
-  Widget _logo(Tokens t, LucideIcon icon, double ring, bool shown, PressState state) => GlacierFocusRing(
+  /// the page's ink where it is the page shown and a step softer where not. A pointer and a press are answered by a line
+  /// round it in its own ink ([LogoSignal]); a press shrinks it a little too, outside Graphite. No ring, no fill.
+  Widget _logo(Tokens t, LucideIcon icon, double ring, bool shown, PressState state) {
+    final ink = t.color(shown ? 'app-ink' : 'app-ink-2');
+    return HoverShape.none(
+      child: GlacierFocusRing(
         visible: state.focused,
         offset: 3,
         color: t.color('app-ink'),
@@ -286,21 +293,35 @@ class _RingState extends State<_Ring> {
             key: const ValueKey('nav-logo'),
             width: ring,
             height: ring,
-            child: OverflowBox(
-              maxWidth: double.infinity,
-              maxHeight: double.infinity,
-              child: AppIcon(icon, size: ring * 256 / 246, color: t.color(shown ? 'app-ink' : 'app-ink-2'), wash: false),
+            child: LogoSignal(
+              pointed: state.hovered,
+              sent: _sent,
+              color: ink,
+              // The pill is cut close round its rings; the rail leaves a step more.
+              far: widget.beside ? 60 : 42,
+              child: OverflowBox(
+                maxWidth: double.infinity,
+                maxHeight: double.infinity,
+                child: AppIcon(icon, size: ring * 256 / 246, color: ink, wash: false),
+              ),
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 
   Widget _round(BuildContext context) {
     final t = context.tokens;
     if (isBevelChrome(t)) return _task(context, t);
     final item = widget.item;
     final shown = widget.shown;
-    final onPressed = widget.onPressed;
+    final onPressed = !item.logo
+        ? widget.onPressed
+        : () {
+            setState(() => _sent++);
+            widget.onPressed();
+          };
     final onMenu = item.menu == null ? null : _showMenu;
     // On the profile panel a step smaller, for room round it ([NavRing.onPanel]).
     final ring = t.len(widget.ringToken) - (widget.onPanel ? t.space(1) : 0);

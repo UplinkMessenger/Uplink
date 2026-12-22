@@ -24,6 +24,12 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.21', '2026-12-22', [
+    'Point at the Uplink logo and a line climbs around it. Click it and the line goes out like a signal.',
+    'A busy chat does far less work for each new message, and spaces with many approved messages open sooner.',
+    'Long member lists, invites and the new message screen draw only the people on screen, so they stay smooth.',
+    'When a network drops, Uplink closes the connections it gave up on instead of leaving them open.',
+  ]),
   ReleaseNotes('0.15.20', '2026-12-22', [
     'One soft highlight now follows your pointer around Uplink. It slides from one chat, button or setting to the next and fades when you move away.',
     'More of Uplink moves with what you do: translations, voice messages, link cards, scheduled messages, sorted files, shared screens and pairing a device.',

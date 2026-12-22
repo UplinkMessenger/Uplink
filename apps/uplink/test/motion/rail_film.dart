@@ -40,4 +40,25 @@ void main() {
       await f.roll(900);
     });
   }, () => data);
+
+  film('logo-signal', 'Signal: the logo pointed at and pressed', (f) async {
+    await f.open();
+    final home = find.byKey(const ValueKey('rail-home'));
+    await f.tester.tap(find.byKey(ValueKey('rail-circle-${data.circle.seed}')));
+    await f.rest();
+    f.place(const Offset(150, 200));
+    await f.shoot('logo-signal', const Rect.fromLTWH(0, 0, 220, 140), () async {
+      await f.roll(200);
+      await f.moveTo(f.tester.getCenter(home), ms: 320);
+      await f.roll(900);
+      await f.press();
+      await f.roll(1000);
+      await f.moveTo(const Offset(150, 200), ms: 320);
+      await f.roll(500);
+      await f.moveTo(f.tester.getCenter(home), ms: 320);
+      await f.roll(700);
+      await f.moveTo(const Offset(150, 200), ms: 320);
+      await f.roll(500);
+    });
+  }, () => data);
 }
