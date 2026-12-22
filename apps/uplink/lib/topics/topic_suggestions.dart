@@ -5,15 +5,18 @@ import 'package:flutter/widgets.dart' show WidgetsBinding, WidgetsBindingObserve
 
 import '../app_state.dart';
 import '../circles/circles.dart' show Circles;
+import '../effects.dart' show sentWith;
 import '../friends/buddies.dart';
 import '../inbox/inbox.dart';
 import '../inbox/merged_chats.dart';
 import '../sms.dart';
 import '../chat/snooze.dart';
+import '../standalone/chat_notice.dart' show ChatNotice;
 import '../summaries.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/recorder.dart' show CallRecorder;
 import '../voice/scribe.dart' show CallScribe;
+import '../voice/voice.dart' show VoiceChannel;
 import 'followed_topics.dart';
 
 /// The index only retains references. The timeline checks them again to
@@ -153,6 +156,28 @@ class _Details {
   }
 }
 
+/// Something said: where, when and in which words. Most of it goes with no topic, and its words alone say so. Whether it
+/// may be shown at all, and what it is named by (walks of its chat, four hashes), is asked of its kind's one gate
+/// ([TopicSource]) only once its words go with a topic.
+class _Said {
+  _Said(this.provider, this.chat, this.at, String words, this._source, [this.fits]) : details = _Details(words);
+  final String provider, chat;
+  final int at;
+  final _Details details;
+  final TopicSource? Function() _source;
+
+  /// Told that its words go with a topic, whether or not it may be shown.
+  final VoidCallback? fits;
+
+  /// What it is named by, asked once for all topics; null where it may not be shown.
+  late final TopicRef? ref = _named();
+  TopicRef? _named() {
+    final s = _source();
+    assert(s == null || s.ref.provider == provider && s.ref.chat == chat && s.ref.at == at && s.words.toLowerCase() == details.words);
+    return s?.ref;
+  }
+}
+
 class _Profile {
   _Profile(this.topic, List<TopicSource> sources)
     : title = _terms(topic.name),
@@ -164,10 +189,9 @@ class _Profile {
   final List<({TopicRef ref, _Details details})> examples;
   final hits = <TopicHit>[];
 
-  void consider(TopicSource source, _Details next) {
-    final ref = source.ref;
-    if (ids.contains(ref.id) || topic.dismissed.contains(ref.version)) return;
-    if (examples.any((e) => e.ref.at == ref.at && e.details.words == next.words)) return;
+  void consider(_Said said) {
+    final next = said.details;
+    if (examples.any((e) => e.ref.at == said.at && e.details.words == next.words)) return;
     final named = title.intersection(next.terms);
     final exact =
         title.isNotEmpty &&
@@ -181,7 +205,7 @@ class _Profile {
     for (final sample in examples) {
       final old = sample.details;
       final common = old.terms.intersection(next.terms);
-      final sameChat = sample.ref.provider == ref.provider && sample.ref.chat == ref.chat;
+      final sameChat = sample.ref.provider == said.provider && sample.ref.chat == said.chat;
       final sameLandmark =
           next.place != null &&
           old.place != null &&
@@ -204,12 +228,15 @@ class _Profile {
       final baseline = confirmed ?? sample;
       if (!compared && !baseline.details.tentative) {
         compared = true;
-        if (ref.at <= baseline.ref.at) continue;
+        if (said.at <= baseline.ref.at) continue;
         flag = next.changedFrom(baseline.details);
         if (flag != null) before = baseline.ref;
       }
     }
     if (score == 0) return;
+    said.fits?.call();
+    final ref = said.ref;
+    if (ref == null || ids.contains(ref.id) || topic.dismissed.contains(ref.version)) return;
     hits.add((ref: ref, before: before, flag: flag, score: score));
     if (hits.length > TopicSuggestions.limit * 2) _trim(hits);
   }
@@ -222,6 +249,24 @@ void _trim(List<TopicHit> hits) {
     return b.score.compareTo(a.score);
   });
   if (hits.length > TopicSuggestions.limit) hits.length = TopicSuggestions.limit;
+}
+
+/// A chat, a space or a call that was gone through. Its [stamp] is another once anything in it may read otherwise; till
+/// then only the messages of [fits] have words that go with a topic. Whether one may be shown is asked at every look, and
+/// not kept.
+typedef _Read = ({Object stamp, Set<String> fits});
+
+/// Whether a space may be shown, and what was recorded there, as far as [Voice] alone tells of it.
+Object _gate(VoiceChannel c) {
+  final voice = Voice.instance, room = voice.heldHangout(c);
+  return (c.circle, c.adminsOnlyBy, voice.archived(c), room?.putOut, room?.outOfBlend);
+}
+
+/// A room's messages are replaced, never changed in place. A space with no room yet is read from its file at each asking:
+/// that is never known to be the same.
+Object _spaceStamp(VoiceChannel c) {
+  final messages = Voice.instance.heldHangout(c)?.messages;
+  return messages == null ? Object() : (_gate(c), messages, messages.length);
 }
 
 /// Owned by the app's topic surfaces. They share a single scan. Listen only
@@ -248,6 +293,13 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
   final _threads = <int>{};
   final _edits = <String, int>{};
   final _dirty = <String>{};
+
+  /// Groups that told of something, gone through again only where they are not as they were [_read].
+  final _heard = <String>{};
+
+  /// Each group that was gone through to its end, by chat; null for a chat that is not as it was, or gone, since. In
+  /// memory alone, and gone with the owner, the topics and the words these are followed from.
+  final _read = <String, Map<String, _Read?>>{};
   int _clients = 0;
   late final _accounts = FollowedTopics.accounts;
   final _listeners = <Listenable, VoidCallback>{};
@@ -311,11 +363,29 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     _snapshot = '';
   }
 
+  /// While another window is in front nothing is shown and nothing gone through, but what was found stays for as long as
+  /// its owner does: the return shows it at once, and only what changed meanwhile is gone through.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final was = _foreground;
     _foreground = state == AppLifecycleState.resumed;
     _settings();
+    // A phone's messages may change while the app is put away, and nobody tell of it.
+    if (state == AppLifecycleState.paused) _invalidate('text');
+    if (_foreground == was || _texts == null) return;
+    _tell();
+    if (_foreground) {
+      _groups.forEach(_told);
+      if (_waiting) _schedule();
+    } else {
+      _timer?.cancel();
+      _timer = null;
+    }
   }
+
+  void _tell() => scheduleMicrotask(() {
+    if (hasListeners) notifyListeners();
+  });
 
   void _reset() {
     ++_epoch;
@@ -324,8 +394,9 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     _seeds = '';
     _threads.clear();
     _edits.clear();
-    _results.clear();
+    _forget();
     _dirty.clear();
+    _heard.clear();
     _texts?.cancel();
     _texts = null;
     for (final e in _listeners.entries) {
@@ -334,17 +405,20 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     _listeners.clear();
   }
 
+  void _forget() {
+    _results.clear();
+    _read.clear();
+  }
+
   void _settings() {
     final store = FollowedTopics(app);
-    final owner = _foreground ? FollowedTopics.owner : null;
+    final owner = FollowedTopics.owner;
     final snapshot = owner == null ? '' : store.snapshot;
     if (_owner == owner && snapshot == _snapshot) return;
     _owner = owner;
     _snapshot = snapshot;
     _reset();
-    scheduleMicrotask(() {
-      if (hasListeners) notifyListeners();
-    });
+    _tell();
     if (owner == null || !store.all.any((t) => t.suggest)) return;
     _texts = Sms.instance.changes.stream.listen((thread) {
       if (thread == -1) {
@@ -354,24 +428,38 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
         _schedule();
       }
     });
-    for (final network in Inbox.instance.networks) {
-      if (network is! MergedChats) _listen(network, () => _invalidate(network.id));
+    for (final network in _networks) {
+      _listen(network, () => _told(network.id));
     }
-    _listen(Voice.instance, () => _invalidate('space'));
-    _listen(Circles.instance, refresh);
+    _listen(Voice.instance, () => const ['space', 'call'].forEach(_told));
     _listen(CallRecorder.instance, () => _invalidate('call'));
     _listen(CallScribe.instance, () => _invalidate('call'));
-    _listen(Buddies.instance, refresh);
-    _listen(Snoozed.instance, refresh);
-    _schedule();
+    // What a network's messages ask before they are shown is none of these three.
+    _listen(Circles.instance, () => const ['space', 'call'].forEach(_invalidate));
+    void people() => const ['space', 'call', 'text'].forEach(_invalidate);
+    _listen(Snoozed.instance, people);
+    List<Object> friends() => [for (final b in Buddies.instance.all) (b.id, b.state, b.username)];
+    var known = friends();
+    _listen(Buddies.instance, () {
+      final now = friends();
+      if (listEquals(now, known)) return;
+      known = now;
+      people();
+    });
+    refresh();
   }
+
+  Iterable<InboxNetwork> get _networks => Inbox.instance.networks.where((n) => n is! MergedChats);
+  Iterable<String> get _groups => _networks.map((n) => n.id).followedBy(const ['space', 'call', 'text']);
 
   void refresh() => _invalidate('*');
 
+  /// [group] is gone through again, and nothing found in it is shown until then: what its messages ask before they are
+  /// shown changed, or something no stamp tells.
   void _invalidate(String group) {
     if (_texts == null) return;
     if (group == '*') {
-      _results.clear();
+      _forget();
     } else {
       _results.remove(group);
     }
@@ -379,25 +467,92 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     _schedule();
   }
 
+  /// [group] told of something. Someone typing, or a word in a muted chat, changes nothing here. Else what was found in a
+  /// chat that is not as it was goes at once, and what was found in the others stays. While another window is in front
+  /// nothing is made of it: at the return every group is asked this.
+  void _told(String group) {
+    if (_texts == null || !_foreground) return;
+    // It is to be gone through already and nothing of it is shown: a network may tell of a day's messages one by one.
+    if (_heard.contains(group) && !(_results[group]?.values.any((hits) => hits.isNotEmpty) ?? false)) return;
+    final now = _now(group);
+    if (_same(group, now)) return;
+    _drop(group, now);
+    _heard.add(group);
+    _schedule();
+  }
+
+  /// What [group] is gone through in, each with its stamp now; null where it can not be read.
+  Map<String, Object>? _now(String group) {
+    try {
+      switch (group) {
+        case 'text':
+          return const {};
+        case 'call':
+          final gates = {for (final c in Voice.instance.channels) c.seed: _gate(c)};
+          return {for (final r in CallRecorder.instance.kept) r.id: gates[r.seed] ?? ()};
+        case 'space':
+          return {
+            for (final c in Voice.instance.channels)
+              if (c.hangout) c.chatRoom: _spaceStamp(c),
+          };
+      }
+      final n = Inbox.instance.ready.where((n) => n.id == group).firstOrNull;
+      if (n == null) return const {};
+      // A list is the very same until it changes, which another device makes it do with nobody told.
+      final blocked = n.localList('blocked');
+      return {
+        for (final c in n.shownChats)
+          if (!c.muted && !c.service && !blocked.contains(c.id)) c.id: (n.stampFor(c.id), blocked, n.localList('deleted_msg_${c.id}')),
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Whether [group] was gone through as it is [now].
+  bool _same(String group, Map<String, Object>? now) {
+    final read = _read[group];
+    return read != null && now != null && now.length == read.length && now.entries.every((e) => read[e.key]?.stamp == e.value);
+  }
+
+  /// Where [group] is [now] not as it was read, that is forgotten, and what was found there. Texts are not read by chat,
+  /// and are no part of this.
+  void _drop(String group, Map<String, Object>? now) {
+    final read = _read[group];
+    if (read == null) {
+      _results.remove(group);
+      return;
+    }
+    read.updateAll((chat, was) => was?.stamp == now?[chat] ? was : null);
+    for (final hits in _results[group]?.values ?? const <List<TopicHit>>[]) {
+      hits.removeWhere((h) => read.containsKey(h.ref.chat) && read[h.ref.chat] == null);
+    }
+  }
+
+  bool get _waiting => _dirty.isNotEmpty || _heard.isNotEmpty || _threads.isNotEmpty;
+
   void _schedule() {
-    if (_busy || _timer != null || _texts == null) return;
+    if (_busy || _timer != null || _texts == null || !_foreground) return;
     _timer = Timer(const Duration(milliseconds: 220), () {
       _timer = null;
       unawaited(_scan());
     });
   }
 
-  bool _current(int epoch) => epoch == _epoch && _texts != null && _clients != 0;
+  bool _current(int epoch) => epoch == _epoch && _foreground && _texts != null && _clients != 0;
 
   Future<void> _scan() async {
     final epoch = _epoch;
     if (!_current(epoch)) return;
-    _busy = true;
-    assert(++debugLooks > 0);
-    final groups = {..._dirty};
+    // What was told during the last look may have been gone through after it.
+    final groups = {..._dirty, ..._heard.where((g) => !_same(g, _now(g)))};
     _dirty.clear();
+    _heard.clear();
     final threads = {..._threads};
     _threads.clear();
+    if (groups.isEmpty && threads.isEmpty) return;
+    _busy = true;
+    assert(++debugLooks > 0);
     try {
       final store = FollowedTopics(app);
       final topics = store.all.where((t) => t.suggest).toList();
@@ -411,98 +566,140 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
         _edits[t.name] = t.refs.where((r) => rows[r.id] != null && rows[r.id]!.ref.version != r.version).length;
       }
       final seeds = rows.values.map((s) => s?.ref.version ?? '-').join(',');
-      if (_seeds != seeds || (groups.isEmpty && threads.isEmpty)) {
+      if (_seeds != seeds) {
         _seeds = seeds;
-        _results.clear();
+        _forget();
         groups.add('*');
       }
       final sources = <String, List<TopicSource>>{
         for (final t in topics) t.name: [for (final ref in t.refs) ?rows[ref.id]],
       };
       final active = topics.where((t) => sources[t.name]!.isNotEmpty).toList();
-      if (active.isEmpty) return;
+      if (active.isEmpty) {
+        groups.clear();
+        threads.clear();
+        return;
+      }
       // On a new text, only revisit the affected conversations. A changed
       // seed or a general invalidation still requires a full scan.
       final partial = threads.isNotEmpty && !groups.contains('*') && !groups.contains('text');
-      if (partial) groups.add('text');
-      final partitions = <String, Stream<TopicSource> Function()>{
-        for (final n in Inbox.instance.ready)
-          if (n is! MergedChats) n.id: () => _linked(n, epoch),
-        'space': () => _spaces(epoch),
-        'call': () => _calls(epoch),
-        'text': () => partial ? _updatedThreads(threads, epoch) : _messages(epoch),
+      final partitions = <String, Stream<_Said> Function(Map<String, _Read?> had, Map<String, _Read?> now)>{
+        for (final n in _networks) n.id: (had, now) => _linked(n, epoch, had, now),
+        'space': (had, now) => _spaces(epoch, had, now),
+        'call': (_, now) => _calls(epoch, now),
+        'text': (_, _) => partial ? _updatedThreads(threads, epoch) : _messages(epoch),
       };
+      if (groups.remove('*')) groups.addAll(partitions.keys);
       for (final part in partitions.entries) {
         if (!_current(epoch) || !store.active) return;
-        if (!groups.contains('*') && !groups.contains(part.key)) continue;
+        final some = partial && part.key == 'text';
+        if (!some && !groups.contains(part.key)) continue;
         final profiles = [for (final t in active) _Profile(t, sources[t.name]!)];
+        final read = <String, _Read?>{};
         try {
-          await for (final source in part.value()) {
+          await for (final said in part.value(_read[part.key] ?? const {}, read)) {
             if (!_current(epoch)) return;
             assert(++debugRead > 0);
-            final next = _Details(source.words);
             for (final profile in profiles) {
-              profile.consider(source, next);
+              profile.consider(said);
             }
           }
         } catch (_) {
           // One unavailable provider must not prevent the others from working.
+          // It is asked again at its next word, or on the return.
+          if (!some) _results.remove(part.key);
+          _read.remove(part.key);
+          groups.remove(part.key);
           continue;
         }
         if (!_current(epoch) || !store.active) return;
+        groups.remove(part.key);
         if (!_dirty.contains(part.key) && !_dirty.contains('*')) {
           for (final p in profiles) {
-            if (part.key == 'text' && partial) {
+            if (some) {
               final held = _results['text']?[p.topic.name] ?? const <TopicHit>[];
               p.hits.addAll(held.where((h) => !threads.contains(int.tryParse(h.ref.chat))));
             }
             _trim(p.hits);
           }
           _results[part.key] = {for (final p in profiles) p.topic.name: p.hits};
+          if (!some) _read[part.key] = read;
+          if (_heard.contains(part.key)) _drop(part.key, _now(part.key));
         }
       }
+      groups.clear();
+      threads.clear();
     } finally {
       _busy = false;
       if (_current(epoch)) notifyListeners();
-      if (_dirty.isNotEmpty || _threads.isNotEmpty || epoch != _epoch) _schedule();
+      final more = _waiting || epoch != _epoch;
+      if (epoch == _epoch) {
+        // Cut short as the window was left: the rest is gone through on the return.
+        _dirty.addAll(groups);
+        _threads.addAll(threads);
+      }
+      if (more) _schedule();
     }
   }
 
-  Stream<TopicSource> _linked(InboxNetwork n, int epoch) async* {
+  /// [had] is what was read before, and [now] takes each chat once it is gone through, with its stamp from before the
+  /// first of them was: one that changes meanwhile is gone through again.
+  Stream<_Said> _linked(InboxNetwork n, int epoch, Map<String, _Read?> had, Map<String, _Read?> now) async* {
     final budget = Stopwatch()..start();
+    final stamps = _now(n.id)!;
+    if (stamps.isEmpty) return;
     for (final c in n.shownChats) {
       if (!_current(epoch) || n.state != InboxState.ready) return;
-      if (c.muted || c.service || n.isBlocked(c.id)) continue;
-      for (final m in n.shownMessages(c.id).reversed.take(recent)) {
-        final s = TopicSource.linked(n, c.id, m, visible: c);
-        if (s != null) yield s;
-        if (budget.elapsedMilliseconds >= 6) {
-          await Future<void>.delayed(Duration.zero);
-          if (!_current(epoch)) return;
-          budget.reset();
+      final stamp = stamps[c.id];
+      if (stamp == null) continue;
+      final before = had[c.id], same = before?.stamp == stamp;
+      final fits = same ? before!.fits : <String>{};
+      if (!same || fits.isNotEmpty) {
+        for (final m in n.shownMessages(c.id).reversed.take(recent)) {
+          if (!same || fits.contains(m.id)) {
+            yield _Said(
+              n.id,
+              c.id,
+              m.date.millisecondsSinceEpoch,
+              m.shownText,
+              () => TopicSource.linked(n, c.id, m, visible: c),
+              () => fits.add(m.id),
+            );
+          }
+          if (budget.elapsedMilliseconds >= 6) {
+            await Future<void>.delayed(Duration.zero);
+            if (!_current(epoch)) return;
+            budget.reset();
+          }
         }
       }
+      now[c.id] = (stamp: stamp, fits: fits);
     }
   }
 
-  Stream<TopicSource> _spaces(int epoch) async* {
+  Stream<_Said> _spaces(int epoch, Map<String, _Read?> had, Map<String, _Read?> now) async* {
     for (final c in Voice.instance.channels) {
       if (!_current(epoch)) return;
       if (!c.hangout) continue;
+      final stamp = _spaceStamp(c), before = had[c.chatRoom], same = before?.stamp == stamp;
+      final fits = same ? before!.fits : <String>{};
+      now[c.chatRoom] = (stamp: stamp, fits: fits);
+      if (same && fits.isEmpty) continue;
       final seen = <String>{};
       final blocked = {
         for (final b in Buddies.instance.all)
           if (seen.add(b.id) && b.state == 'blocked') b.id,
       };
       for (final m in Voice.instance.messagesIn(c).reversed.take(recent)) {
-        final s = TopicSource.inSpace(c, m, blocked: blocked);
-        if (s != null) yield s;
+        if (same && !fits.contains(m.id)) continue;
+        yield _Said('space', c.chatRoom, m.at, m.text, () => TopicSource.inSpace(c, m, blocked: blocked), () => fits.add(m.id));
       }
       await Future<void>.delayed(Duration.zero);
     }
   }
 
-  Stream<TopicSource> _calls(int epoch) async* {
+  Stream<_Said> _calls(int epoch, Map<String, _Read?> now) async* {
+    _now('call')!.forEach((id, stamp) => now[id] = (stamp: stamp, fits: const {}));
     for (final recording in CallRecorder.instance.kept) {
       if (!_current(epoch)) return;
       final read = TopicSource.transcriptReader(recording);
@@ -511,14 +708,13 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
       if (transcript == null) continue;
       for (final (i, line) in transcript.lines.indexed) {
         if (!_current(epoch)) return;
-        final s = read(line);
-        if (s != null) yield s;
+        yield _Said('call', recording.id, recording.at.add(line.start).millisecondsSinceEpoch, line.text, () => read(line));
         if (i % 50 == 49) await Future<void>.delayed(Duration.zero);
       }
     }
   }
 
-  Stream<TopicSource> _updatedThreads(Set<int> threads, int epoch) async* {
+  Stream<_Said> _updatedThreads(Set<int> threads, int epoch) async* {
     for (final id in threads) {
       if (!_current(epoch)) return;
       try {
@@ -530,18 +726,23 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Stream<TopicSource> _thread(Conversation c, int epoch) async* {
+  Stream<_Said> _thread(Conversation c, int epoch) async* {
     if (c.archived || Summaries.ignored(c) || Snoozed.instance.hides(Snoozed.text(c.id))) return;
     final messages = await Sms.instance.messages(c.id, limit: recent, localOnly: true);
     if (!_current(epoch)) return;
+    final budget = Stopwatch()..start();
     for (final m in messages.take(recent)) {
-      final s = TopicSource.text(c, m);
-      if (s != null) yield s;
+      yield _Said('text', '${c.id}', m.date.millisecondsSinceEpoch, ChatNotice.words(sentWith(m.body).text), () => TopicSource.text(c, m));
+      if (budget.elapsedMilliseconds >= 6) {
+        await Future<void>.delayed(Duration.zero);
+        if (!_current(epoch)) return;
+        budget.reset();
+      }
     }
     await Future<void>.delayed(Duration.zero);
   }
 
-  Stream<TopicSource> _messages(int epoch) async* {
+  Stream<_Said> _messages(int epoch) async* {
     final seen = <int>{};
     var offset = 0;
     while (_current(epoch)) {

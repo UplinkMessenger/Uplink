@@ -158,12 +158,18 @@ class _Chats extends InboxNetwork {
   final held = <String, List<_Row>>{};
   final muted = <String, bool>{};
 
+  /// How often its chats were asked for, all of them.
+  int listed = 0;
+
   /// How often it was asked for a message's account, and what is run as it is asked, before it answers.
   int asked = 0;
   void Function()? onAsked;
 
-  /// The chat whose messages can not be read, where there is one.
+  /// The chat whose messages can not be read, where there is one; 'all' for none of the network's chats.
   String? broken;
+
+  /// The chat the network itself marks a scam, where there is one.
+  String? scam;
 
   /// [text] comes into [chat], and the network says so of that chat alone, as it does of every change below.
   void come(String chat, String text, {String from = 'u1', String? id}) {
@@ -189,6 +195,11 @@ class _Chats extends InboxNetwork {
   /// Someone is typing, or a receipt says nothing new: told to everyone, and nothing of the chats is otherwise.
   void typing() => tellAside(notifyListeners);
 
+  void marks(String? chat) {
+    scam = chat;
+    notifyListeners();
+  }
+
   void stands(InboxState now) {
     state = now;
     notifyListeners();
@@ -212,10 +223,15 @@ class _Chats extends InboxNetwork {
   }
 
   @override
-  List<InboxChat> get chats => [
-        for (final MapEntry(key: chat, value: said) in held.entries)
-          InboxChat(network: id, id: chat, title: 'Chat $chat', date: DateTime.fromMillisecondsSinceEpoch(said.last.at), snippet: said.last.text, muted: muted[chat]!),
-      ]..sort((a, b) => b.date.compareTo(a.date));
+  List<InboxChat> get chats {
+    listed++;
+    if (broken == 'all') throw StateError('not to be read');
+    return [
+      for (final MapEntry(key: chat, value: said) in held.entries)
+        InboxChat(network: id, id: chat, title: 'Chat $chat', date: DateTime.fromMillisecondsSinceEpoch(said.last.at), snippet: said.last.text, muted: muted[chat]!, flag: chat == scam ? 'Marked as a scam' : null),
+    ]..sort((a, b) => b.date.compareTo(a.date));
+  }
+
   @override
   List<InboxMessage> messagesOf(String chatId) => chatId == broken
       ? throw StateError('not to be read')
@@ -417,17 +433,24 @@ void main() {
         phone.read.clear();
       }
 
-      void count(String when) {
-        perf('topics1', 'looks begun: $when', TopicSuggestions.debugLooks, 'looks');
-        perf('topics1', 'messages whose words were gone through: $when', TopicSuggestions.debugRead, 'messages');
-        perf('topics1', 'hashes (SHA-256): $when', FollowedTopics.debugDigests, 'hashes');
-        perf('topics1', 'times a network was asked whose account a message is of: $when', net.asked, 'askings');
-        perf('topics1', 'conversations of texts read: $when', phone.read.length, 'readings');
+      /// Prints what it took, and holds it to the most it may be.
+      void count(String when, {int looks = 0, int messages = 0, int hashes = 0, int asked = 0, int texts = 0}) {
+        for (final (what, number, most, unit) in [
+          ('looks begun', TopicSuggestions.debugLooks, looks, 'looks'),
+          ('messages whose words were gone through', TopicSuggestions.debugRead, messages, 'messages'),
+          ('hashes (SHA-256)', FollowedTopics.debugDigests, hashes, 'hashes'),
+          ('times a network was asked whose account a message is of', net.asked, asked, 'askings'),
+          ('conversations of texts read', phone.read.length, texts, 'readings'),
+        ]) {
+          perf('topics1', '$what: $when', number, unit);
+          expect(number, lessThanOrEqualTo(most), reason: '$what: $when');
+        }
       }
 
       zero();
       await _looked(tester, engine);
-      count('the first look');
+      // Every message's words, and for the few about the show (and one with a sign-in code) the rest.
+      count('the first look', looks: 1, messages: 5050, hashes: 60, asked: 6, texts: 51);
       final found = _hits(engine);
       expect(_which(found), unorderedEquals(['0-50', '1-50', '2-50', '3-50', '4-50', 's0-40', 'sms:7000']));
 
@@ -437,12 +460,14 @@ void main() {
         await _looked(tester, engine);
         await tester.pump(const Duration(seconds: 1));
       }
-      count('three messages in one of 40 chats, a second apart');
+      // The chat it came into, and what was found in the others; the followed text is read at each look.
+      count('three messages in one of 40 chats, a second apart', looks: 3, messages: 330, hashes: 120, asked: 18, texts: 3);
       expect(_hits(engine), found);
 
       zero();
       for (var i = 0; i < 3; i++) {
         net.typing();
+        expect(engine.debugLooking, isFalse, reason: 'not even a look that finds nothing to do');
         await _looked(tester, engine);
         await tester.pump(const Duration(seconds: 1));
       }
@@ -452,6 +477,7 @@ void main() {
       zero();
       for (var i = 0; i < 3; i++) {
         _tells(rooms[3]);
+        expect(engine.debugLooking, isFalse, reason: 'not even a look that finds nothing to do');
         await _looked(tester, engine);
         await tester.pump(const Duration(seconds: 1));
       }
@@ -461,7 +487,7 @@ void main() {
       zero();
       _said(rooms[3], 'late', 'See you at the station');
       await _looked(tester, engine);
-      count('a message in one of ten spaces');
+      count('a message in one of ten spaces', looks: 1, messages: 110, hashes: 30, texts: 1);
       expect(_hits(engine), found);
 
       zero();
@@ -474,7 +500,8 @@ void main() {
       // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
       Circles.instance.notifyListeners();
       await _looked(tester, engine);
-      count('news of a circle');
+      // What a space's messages ask before they are shown may have changed: what was found is asked again.
+      count('news of a circle', looks: 1, messages: 10, hashes: 30, texts: 1);
       expect(_hits(engine), found);
 
       net.mute('c30', true);
@@ -493,6 +520,7 @@ void main() {
       _return(tester);
       await tester.pump();
       perf('topics1', 'hits shown as the window is come back to, before any look', engine.forTopic(_name).length, 'hits');
+      expect(_hits(engine), found);
       await _looked(tester, engine);
       count('the window left and come back to, nothing changed');
       expect(_hits(engine), found);
@@ -503,7 +531,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       _return(tester);
       await _looked(tester, engine);
-      count('the window left, a text come, and the window come back to');
+      count('the window left, a text come, and the window come back to', looks: 1, messages: 1, hashes: 30, texts: 2);
       expect(_hits(engine), found);
 
       zero();
@@ -511,18 +539,20 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       _return(tester, phone: true);
       await _looked(tester, engine);
-      count('a phone\'s app put away and come back to, nothing changed');
+      // Nobody tells of what changes among a phone's texts meanwhile, so those are gone through; the rest is known.
+      count('a phone\'s app put away and come back to, nothing changed', looks: 1, messages: 50, hashes: 30, texts: 51);
       expect(_hits(engine), found);
 
       zero();
       engine.refresh();
       await _looked(tester, engine);
-      count('everything asked for again on the page');
+      count('everything asked for again on the page', looks: 1, messages: 4950, hashes: 60, asked: 6, texts: 51);
       expect(_hits(engine), found);
 
       // The first of these is about the show and is in another chat than the hits.
       net.come('c20', 'Friday show, bring the lights');
       perf('topics1', 'hits shown right after a message in another chat, before any look', engine.forTopic(_name).length, 'hits');
+      expect(_hits(engine), found);
       await _looked(tester, engine);
       expect(engine.forTopic(_name), hasLength(8));
     });
@@ -561,7 +591,7 @@ void main() {
 
       Future<List<String>> then(String what, FutureOr<void> Function() change) async {
         await change();
-        final atOnce = [for (final h in _hits(engine)) if (h.startsWith('net ') || h.startsWith('space ')) h];
+        final atOnce = [for (final h in _hits(engine)) if (!h.startsWith('text ')) h];
         await _looked(tester, engine);
         final found = _hits(engine);
         expect(_which(found), containsAll(_which(atOnce)), reason: '$what: what is no longer to be shown goes at once, not at the next look');
@@ -593,6 +623,8 @@ void main() {
       expect(await then('and let back', () => net.block('c4', name: 'Chat 4', on: false)), contains('4-10'));
       expect(await then('a chat muted', () => net.mute('c4', true)), isNot(contains('4-10')));
       expect(await then('and unmuted', () => net.mute('c4', false)), contains('4-10'));
+      expect(await then('a chat marked a scam', () => net.marks('c4')), isNot(contains('4-10')));
+      expect(await then('and no longer', () => net.marks(null)), contains('4-10'));
       expect(await then('a chat held back by the Human check', () {
         InboxNetwork.holding = (n) => n.id == 'net' ? _held : const {};
         net.typing();
@@ -600,6 +632,12 @@ void main() {
       expect(await then('and passed', () {
         InboxNetwork.holding = null;
         net.typing();
+      }), contains('4-10'));
+      expect(await then('a chat archived on another device and brought back, all before the next look', () {
+        for (final archived in ['c4', '']) {
+          app.set('inbox_net_archived', archived);
+          net.typing();
+        }
       }), contains('4-10'));
       expect(await then('a chat archived on another device, and someone typing', () {
         app.set('inbox_net_archived', 'c4');
@@ -610,6 +648,9 @@ void main() {
         app.set('inbox_net_deleted_msg_c0', '0-10');
         net.typing();
       }), allOf(contains('4-10'), isNot(contains('0-10'))));
+      // The followed message can not be had while its chat is muted, and others are found by the text alone.
+      expect(await then('the chat of a followed message muted', () => net.mute('c5', true)), contains('4-10'));
+      expect(await then('and that unmuted', () => net.mute('c5', false)), contains('4-10'));
       expect(await then('the network gone', () => net.stands(InboxState.unavailable)), everyElement(isNot(startsWith('4-'))));
       expect(await then('and back', () => net.stands(InboxState.ready)), contains('4-10'));
 
@@ -626,6 +667,20 @@ void main() {
       }), isNot(contains('s1-11')));
       expect(await then('a space snoozed', () => Snoozed.instance.snooze(Snoozed.space(rooms[2].channel.room), DateTime.now().add(const Duration(days: 1)))), isNot(contains('s-new')));
       expect(await then('and woken', () => Snoozed.instance.unsnooze(Snoozed.space(rooms[2].channel.room))), contains('s-new'));
+      expect(await then('put out of a space', () {
+        rooms[2].putOut = 'You were removed from this space.';
+        _heard();
+      }), isNot(contains('s-new')));
+      expect(await then('and let back into it', () {
+        rooms[2].putOut = null;
+        _heard();
+      }), contains('s-new'));
+      expect(await then('a space archived and brought back, all before the next look', () {
+        Voice.instance.archive(rooms[0].channel, true);
+        // What was found in its call goes with it.
+        expect(_which(_hits(engine)), allOf(isNot(contains('s0-10')), isNot(contains('0:5000')), contains('s-new')));
+        Voice.instance.archive(rooms[0].channel, false);
+      }), allOf(contains('s0-10'), contains('0:5000')));
       expect(await then('someone in a space blocked, and with them every call', () => friends.put(blocked: ['p4'])), allOf(isNot(contains('s-new')), isNot(contains('0:5000'))));
       expect(await then('and let back in', () => friends.put()), allOf(contains('s-new'), contains('0:5000')));
 
@@ -769,6 +824,43 @@ void main() {
       expect(_hits(engine), await _afresh(tester, app));
     });
 
+    testWidgets('a day\'s messages told one by one in a network that had nothing about it: its chats are compared once', (tester) async {
+      final net = _Chats(app, chats: 6, each: 20);
+      Inbox.instance = Inbox.of([net]);
+      final engine = await follow(tester);
+      await _looked(tester, engine);
+      expect(engine.forTopic(_name), isEmpty);
+
+      // Two hundred in one breath, the last but one about the show.
+      void breath(String what) {
+        net.listed = 0;
+        for (var i = 0; i < 200; i++) {
+          net.come('c${i % 6}', i == 198 ? 'Friday show, bring the $what' : 'See you at the station, number $i', id: '$what-$i');
+        }
+        expect(net.listed, lessThanOrEqualTo(2));
+      }
+
+      breath('lights');
+      await _looked(tester, engine);
+      expect(_which(_hits(engine)), ['lights-198']);
+      expect(_hits(engine), await _afresh(tester, app));
+      net.takeAway('c0', 'lights-198');
+      expect(engine.forTopic(_name), isEmpty);
+      await _looked(tester, engine);
+      expect(engine.forTopic(_name), isEmpty);
+
+      // The same as a look has just begun.
+      phone.onRead = (_) {
+        phone.onRead = null;
+        breath('ropes');
+      };
+      net.come('c5', 'See you at the station');
+      await _looked(tester, engine);
+      expect(phone.onRead, isNull);
+      expect(_which(_hits(engine)), ['ropes-198']);
+      expect(_hits(engine), await _afresh(tester, app));
+    });
+
     testWidgets('a network that can not be read for once is asked again, and a space with no room yet is read from its file', (tester) async {
       final net = _Chats(app, chats: 6, each: 20, about: _news(10));
       Inbox.instance = Inbox.of([net]);
@@ -784,11 +876,12 @@ void main() {
       expect(_which(_hits(engine)), unorderedEquals(['0-10', '1-10', '2-10', '3-10', '4-10', 'file-1']));
 
       // A chat in the middle can not be read: nothing of its network is shown, until its next word or the next return.
-      Future<void> once(void Function() again) async {
-        net.broken = 'c2';
+      Future<void> once(void Function() again, {String broken = 'c2'}) async {
+        net.broken = broken;
         net.come('c0', 'Friday show, bring the lights');
         await _looked(tester, engine);
-        expect(_which(_hits(engine)), ['file-1']);
+        // Where the chats can not be listed for once, the network has those it listed last (InboxNetwork.shownChats).
+        expect(_which(_hits(engine)), broken == 'all' ? contains('file-1') : ['file-1']);
         net.broken = null;
         again();
         await _looked(tester, engine);
@@ -797,6 +890,7 @@ void main() {
       }
 
       await once(net.typing);
+      await once(net.typing, broken: 'all');
       await once(() {
         _leave(tester);
         _return(tester);
@@ -882,6 +976,19 @@ void main() {
       await _looked(tester, engine);
       expect(_hits(engine), now);
       expect(_hits(engine), await _afresh(tester, app));
+      // The same in the middle of a look through everything, wherever that has come to.
+      for (final at in [1, 4, 6]) {
+        engine.refresh();
+        phone.onRead = (t) {
+          if (t != at) return;
+          phone.onRead = null;
+          _leave(tester);
+          _return(tester);
+        };
+        await _looked(tester, engine);
+        expect(phone.onRead, isNull);
+        expect(_hits(engine), now, reason: 'left and come back to at conversation $at');
+      }
     });
 
     testWidgets('another account, or the lock, while the window is another\'s: nothing is left of what was found', (tester) async {
@@ -910,11 +1017,13 @@ void main() {
       net.come('c0', 'Friday show, bring the lights');
       await _looked(tester, engine);
       expect(engine.forTopic(_name), isEmpty);
-      // The first one again, whose topics are its own.
+      // The first one again, whose topics are its own: every message is gone through anew.
       _leave(tester);
       Net.instance.id = 'this-device';
       _return(tester);
+      TopicSuggestions.debugRead = 0;
       await _looked(tester, engine);
+      expect(TopicSuggestions.debugRead, greaterThan(6 * 20));
       expect(_hits(engine), hasLength(6));
       expect(_hits(engine), await _afresh(tester, app));
 
@@ -929,9 +1038,11 @@ void main() {
       net.come('c1', 'Friday show, bring the lamps');
       await _looked(tester, engine);
       expect(engine.forTopic(_name), isEmpty);
+      TopicSuggestions.debugRead = 0;
       expect(await lock.unlockWith('482915'), isTrue);
       expect(lock.locked, isFalse);
       await _looked(tester, engine);
+      expect(TopicSuggestions.debugRead, greaterThan(6 * 20));
       expect(_hits(engine), hasLength(7));
       expect(_hits(engine), await _afresh(tester, app));
       // And locked with the window in front.
