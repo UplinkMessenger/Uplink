@@ -437,8 +437,9 @@ class StandaloneCalls implements SmsCalls {
       case 'threadFor':
         final addresses = ((a['addresses'] as List?) ?? const []).map((x) => '$x').toList();
         if (addresses.length != 1) return -1;
-        final t = chats.threadWith(addresses.first);
-        _save();
+        final had = chats.threads.length, t = chats.threadWith(addresses.first);
+        // One that was there is only looked up.
+        if (chats.threads.length > had) _save();
         return t.id;
       case 'send':
         final addresses = ((a['addresses'] as List?) ?? const []).map((x) => '$x').toList();

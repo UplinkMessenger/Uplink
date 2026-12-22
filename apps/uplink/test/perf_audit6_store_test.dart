@@ -31,9 +31,10 @@ import 'support/list_harness.dart';
 ///
 /// Each measurement prints one line, `PERF|<finding>|<what>|<number>|<unit>`.
 
-void _perf(String id, String what, Object n, String unit) {
+void _perf(String id, String what, int n, String unit, {int? most}) {
   // ignore: avoid_print
   print('PERF|$id|$what|$n|$unit');
+  if (most != null) expect(n, lessThanOrEqualTo(most), reason: what);
 }
 
 /// As many characters of settings and lists as the record of someone who uses the app every day holds.
@@ -307,7 +308,7 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         await settle(tester);
       }
-      _perf('store2', 'ten friends\' chats opened and left with nothing typed: whole records written', store.states.length, 'writes');
+      _perf('store2', 'ten friends\' chats opened and left with nothing typed: whole records written', store.states.length, 'writes', most: 0);
     });
   });
 
@@ -350,7 +351,7 @@ void main() {
 
       await kept();
       final thread = calls.chats.threadWith('@bee').id;
-      _perf('store3', 'computer of its own, thirty calls that change nothing: whole records written', await thirty(calls, thread, kept), 'writes');
+      _perf('store3', 'computer of its own, thirty calls that change nothing: whole records written', await thirty(calls, thread, kept), 'writes', most: 0);
       await calls.invokeMethod<void>('setDraft', {'thread': thread, 'text': 'half a thought'});
       expect(await kept(), 1, reason: 'a changed draft is kept');
       final again = await open(store);
@@ -374,7 +375,7 @@ void main() {
 
       expect(await kept(), 1);
       final thread = calls.chats.threadWith('@bee').id;
-      _perf('store3', 'friends\' chats beside a phone\'s, thirty calls that change nothing: whole files written', await thirty(calls, thread, kept), 'writes');
+      _perf('store3', 'friends\' chats beside a phone\'s, thirty calls that change nothing: whole files written', await thirty(calls, thread, kept), 'writes', most: 0);
       await calls.invokeMethod<void>('setDraft', {'thread': thread, 'text': 'half a thought'});
       expect(await kept(), 1, reason: 'a changed draft is kept');
       File('${file.path}.last').renameSync(file.path);
