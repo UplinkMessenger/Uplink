@@ -218,6 +218,10 @@ class Attachment {
 
   /// One of Uplink's stickers (android Sender.sendSticker names them so): drawn small, on the page.
   bool get isSticker => isImage && (name ?? '').split('/').last.startsWith('ghost-sticker');
+
+  /// Whether [other] says everything this does: each field is here, and a new one belongs here too
+  /// (test/perf_audit6_dm_test.dart fails until it is).
+  bool same(Attachment other) => id == other.id && type == other.type && name == other.name;
 }
 
 /// A lot of conversations, and the row of Android's list the next lot starts at: null at the end.
@@ -320,6 +324,29 @@ class Message {
   /// What the message is known by across the kinds.
   String get key => '$kind:$id';
 
+  /// Whether [other] says everything this does: a conversation read again keeps the messages it had, so that only the
+  /// rows of those that changed are drawn (lib/ui/thread.dart). Each field is here, and a new one belongs here too
+  /// (test/perf_audit6_dm_test.dart fails until it is).
+  bool same(Message other) =>
+      id == other.id &&
+      kind == other.kind &&
+      address == other.address &&
+      body == other.body &&
+      date == other.date &&
+      outgoing == other.outgoing &&
+      state == other.state &&
+      attachments.length == other.attachments.length &&
+      attachments.indexed.every((a) => a.$2.same(other.attachments[a.$1])) &&
+      edited == other.edited &&
+      original == other.original &&
+      encrypted == other.encrypted &&
+      notice == other.notice &&
+      why == other.why &&
+      missing == other.missing &&
+      via == other.via &&
+      read == other.read &&
+      listEquals(reactions, other.reactions);
+
   factory Message.from(Map m) => Message(
         id: (m['id'] as num).toInt(),
         kind: m['kind'] as String,
@@ -373,6 +400,18 @@ class MmsStatus {
         waiting: (m['waiting'] as num?)?.toInt() ?? 0,
       );
 
+  /// Whether [other] says everything this does: each field is here, and a new one belongs here too
+  /// (test/perf_audit6_dm_test.dart fails until it is).
+  bool same(MmsStatus other) =>
+      dataOn == other.dataOn &&
+      carrier == other.carrier &&
+      sim == other.sim &&
+      allowed == other.allowed &&
+      maxBytes == other.maxBytes &&
+      (lastSend?.same(other.lastSend) ?? other.lastSend == null) &&
+      (lastDownload?.same(other.lastDownload) ?? other.lastDownload == null) &&
+      waiting == other.waiting;
+
   /// What would stop one going, in a line; null where nothing is seen to.
   String? get obstacle => !sim
       ? 'There is no SIM for texts'
@@ -402,6 +441,10 @@ class MmsAttempt {
   final DateTime at;
   final bool ok;
   final String detail;
+
+  /// Whether [other] says everything this does.
+  bool same(MmsAttempt? other) => other != null && at == other.at && ok == other.ok && detail == other.detail;
+
   factory MmsAttempt.from(Map m) => MmsAttempt(at: DateTime.fromMillisecondsSinceEpoch((m['at'] as num).toInt()), ok: m['ok'] == true, detail: (m['detail'] as String?) ?? '');
   /// The attempt in a line, with its time to the minute.
   String get line => '${ok ? 'worked' : 'failed'}: $detail (${at.toIso8601String().substring(0, 16).replaceFirst('T', ' ')})';
