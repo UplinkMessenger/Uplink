@@ -360,6 +360,7 @@ void main() {
       _perf('tldr21', '$typing: the day gone through for its links (Link echoes)', debugLinks, 'times');
       _perf('tldr21', '$typing: a circle\'s room hashed from its seed', Circle.roomHashes, 'hashes');
       _perf('tldr21', '$typing: plots painted again', typed.plots, 'paints');
+      expect((debugTopics, debugLinks, Circle.roomHashes, typed.plots), (0, 0, 0, 0));
 
       none();
       for (var i = 1; i <= 10; i++) {
@@ -369,6 +370,7 @@ void main() {
       const dragged = 'Ten steps of the window\'s edge over 500 circle messages';
       _perf('tldr21', '$dragged: the day gone through for its topics', debugTopics, 'times');
       _perf('tldr21', '$dragged: the day gone through for its links', debugLinks, 'times');
+      expect((debugTopics, debugLinks), (0, 0));
 
       // A message changes all three, once.
       none();
@@ -385,6 +387,9 @@ void main() {
       final rooms = {for (var i = 0; i < 1000; i++) circle.room};
       expect(rooms, hasLength(1));
       _perf('tldr21', 'A circle\'s room asked for 1,000 times: hashed', Circle.roomHashes, 'hashes');
+      expect(Circle.roomHashes, 0, reason: 'once for its seed, when the dashboard first asked');
+      expect(Circle(seed: '7' * 64, owner: '', manifest: circle.manifest).room, isNot(circle.room));
+      expect(Circle.roomHashes, 1);
     });
 
     final start = DateTime(2026, 3, 1, 12);
@@ -408,6 +413,7 @@ void main() {
         now = now.add(const Duration(seconds: 1));
       }
       _perf('tldr21', 'A filtered timeline asked for 20 times, the same cards and options: lists made', lists.length, 'lists');
+      expect(lists, hasLength(1));
     });
 
     test('and at any minute it is what filtering afresh gives', () {

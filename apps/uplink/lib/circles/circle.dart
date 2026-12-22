@@ -1118,7 +1118,11 @@ class Circle {
   // The circle's room on the hub, the token to join it, and the key what is said there is sealed with: each made
   // from the seed, so holding the seed is all it takes.
   Uint8List get _seed => NetCrypto.unhex(seed);
-  String get room {
+
+  // Worked out once for a seed and kept, as a space's is ([VoiceChannel.room]): TL;DR asks for it for every message.
+  static final Map<String, String> _rooms = {};
+  String get room => _rooms[seed] ??= _hashRoom();
+  String _hashRoom() {
     assert(++roomHashes > 0);
     return NetCrypto.hex(NetCrypto.derive(_seed, 'circle room').sublist(0, 16));
   }

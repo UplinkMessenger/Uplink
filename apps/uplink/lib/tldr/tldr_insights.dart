@@ -41,12 +41,34 @@ class DashboardFilter {
   // The reader replaces its list on refresh. All widgets on that dashboard
   // share one timeline instead of re-sorting messages on each keystroke.
   static final _timelines = Expando<List<DashboardMessage>>();
+
+  // What each widget's options left of it. A window of hours moves with the clock, so what was made for one stands
+  // until the window has gone past the first message or card in it (until).
+  static final _filtered = Expando<Map<TldrOptions, ({DateTime? since, DateTime? until, List<DashboardMessage> items})>>();
+
+  /// The messages of [cards] this lets through, the newest first. The list is shared: no one changes it.
   List<DashboardMessage> timeline(List<TldrCard> cards) {
     final all = _timelines[cards] ??= _ordered(cards);
     if (since == null && options.sources.isEmpty && options.networks.isEmpty && _people.isEmpty && _keywords.isEmpty && _exclude.isEmpty) {
       return all;
     }
-    return all.where((m) => accepts(m.card) && matches(m.event, m.card)).toList();
+    final kept = _filtered[cards] ??= {}, had = kept[options], from = since;
+    if (had != null && (from == null || !from.isBefore(had.since!) && (had.until == null || !had.until!.isBefore(from)))) return had.items;
+    final accepted = Map<TldrCard, bool>.identity();
+    final items = [
+      for (final m in all)
+        if ((accepted[m.card] ??= accepts(m.card)) && matches(m.event, m.card)) m,
+    ];
+    DateTime? until;
+    if (from != null) {
+      for (final m in items) {
+        for (final at in [m.event.line.at, m.card.last]) {
+          if (until == null || at.isBefore(until)) until = at;
+        }
+      }
+    }
+    kept[options] = (since: from, until: until, items: items);
+    return items;
   }
 
   List<DashboardMessage> messages(Iterable<TldrCard> cards) => timeline(cards.toList());
