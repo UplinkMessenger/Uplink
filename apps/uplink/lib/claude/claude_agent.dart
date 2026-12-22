@@ -251,13 +251,18 @@ class ClaudeAgent {
       doing?.call('Thinking');
       ({int status, String body}) r;
       try {
-        final call = send('POST', Uri.parse(codex ? '${OpenAI.api}/responses' : '$api/v1/messages'), headers, _json(body));
+        final url = Uri.parse(codex ? '${OpenAI.api}/responses' : '$api/v1/messages');
+        // A long conversation's JSON is made on another isolate, within the same wait: where the wait is cut short before
+        // it is made, nothing is asked.
+        var letGo = false;
+        final call = isLong(messages) ? _jsonAside(body).then((json) => letGo ? throw StateError('let go') : send('POST', url, headers, json)) : send('POST', url, headers, _json(body));
         final poke = poked?.call();
         final got = poke == null
             ? await call
             // The person writing in the thread, or Stop, ends the wait: the answer, when it comes, is let go.
             : await Future.any<({int status, String body})?>([call, poke.then((_) => null)]);
         if (got == null) {
+          letGo = true;
           unawaited(call.then((_) {}, onError: (_) {}));
           if (stopped()) return ClaudeOutcome(text: '', cost: cost);
           final more = await heard?.call();
@@ -894,11 +899,35 @@ class ClaudeAgent {
     return utf8.encode(body);
   }
 
+  /// From how many characters a conversation is long ([isLong]): past it, making its JSON or its bytes can hold the
+  /// screen for more than a frame (tens of milliseconds at a few megabytes, as one with pictures or many steps is), so
+  /// it is done on another isolate. Below it that would cost more than it saves.
+  static const longFrom = 256 << 10;
+
+  /// Whether [conversation]'s words and pictures come to [longFrom] characters: looked at no further than that.
+  @visibleForTesting
+  static bool isLong(Object? conversation) {
+    var left = longFrom;
+    bool past(Object? x) => switch (x) {
+          final String s => (left -= s.length) <= 0,
+          final List<Object?> l => l.any(past),
+          final Map<Object?, Object?> m => m.values.any(past),
+          _ => false,
+        };
+    return past(conversation);
+  }
+
+  // Functions of their own, so what the other isolate is handed is the request alone: as it stands when this is called,
+  // whatever is changed in the conversation after. Where no other isolate can be had it is done here.
+  static Future<String> _jsonAside(Map<String, Object?> body) => runAside(() => _json(body)).catchError((Object _) => _json(body));
+  static Future<Uint8List> _bytesAside(String body) => runAside(() => _bytes(body)).catchError((Object _) => _bytes(body));
+
   static Future<({int status, String body})> _ask(HttpClient client, String method, Uri url, Map<String, String> headers, String? body) async {
+    // Before the connection is opened, so none waits open while they are made.
+    final bytes = body == null ? null : body.length < longFrom ? _bytes(body) : await _bytesAside(body);
     final req = await client.openUrl(method, url);
     headers.forEach(req.headers.set);
-    if (body != null) {
-      final bytes = _bytes(body);
+    if (bytes != null) {
       req.contentLength = bytes.length;
       req.add(bytes);
     }

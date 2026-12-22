@@ -716,6 +716,8 @@ void main() {
       final r = await turn(_conversation(pictures: 1, length: 4000000));
       perf('assistants4', 'times the whole conversation is gone through on the isolate that draws, to send it (a turn of two requests, 4 MB)', r.sending, 'passes');
       perf('assistants4', 'times it is gone through there in that turn to send it and to keep it', r.sending + r.keeping, 'passes');
+      // Before: twice for each request, and twice for each of the three times it is kept.
+      expect([r.sending, r.keeping], [0, 0]);
       // What was sent is the conversation as it stood at each request, in JSON's own form.
       for (final (i, bytes) in r.api.asked.indexed) {
         final body = utf8.decode(bytes);
@@ -728,6 +730,70 @@ void main() {
       final r = await turn(_conversation(pictures: 1, length: 50000));
       perf('assistants4', 'times a small conversation (50 KB) is gone through there to send it, in the same turn', r.sending, 'passes');
       expect(r.sending, 4, reason: 'in place, where another isolate would cost more than it saves');
+    });
+
+    test('assistants4: how long a conversation is, told by its words and pictures wherever they are', () {
+      expect(ClaudeAgent.isLong(_conversation(pictures: 1, length: 50000)), isFalse);
+      expect(ClaudeAgent.isLong(_conversation(pictures: 1, length: 300000)), isTrue, reason: 'a picture in a tool\'s answer');
+      expect(ClaudeAgent.isLong([{'role': 'user', 'content': 'w' * 300000}]), isTrue);
+      expect(ClaudeAgent.isLong([for (var i = 0; i < 100; i++) {'role': 'user', 'content': [{'type': 'text', 'text': 'w' * 3000}]}]), isTrue, reason: 'many short ones');
+      expect(ClaudeAgent.isLong(const <Object?>[]), isFalse);
+    });
+
+    // The wait for an answer, with a long conversation whose request is still being made on the other isolate.
+    ({String body, int status}) done() => (
+          status: 200,
+          body: jsonEncode({'model': 'claude-opus-5-5', 'content': [{'type': 'text', 'text': 'Done.'}], 'stop_reason': 'end_turn', 'usage': {'input_tokens': 10, 'output_tokens': 10}}),
+        );
+
+    test('assistants4: words written meanwhile are in the request, and none goes without them', () async {
+      final bodies = <String>[];
+      var waits = 0;
+      final out = await _agent((_, _, _, body) async {
+        bodies.add(body!);
+        return done();
+      }).work(
+        _conversation(pictures: 1, length: 1000000),
+        system: '',
+        stopped: () => false,
+        poked: () => ++waits == 1 ? Future<void>.value() : Completer<void>().future,
+        heard: () async => (words: waits == 1 ? ['Only the first page'] : const <String>[], blocks: const <Map<String, Object?>>[]),
+      );
+      expect(out.text, 'Done.');
+      expect(waits, 2);
+      expect(bodies, hasLength(1), reason: 'the request let go of before it was made is never sent');
+      expect(bodies.single, contains('Only the first page'));
+      // A small one is made and sent at once, as ever, and its answer let go of.
+      bodies.clear();
+      waits = 0;
+      await _agent((_, _, _, body) async {
+        bodies.add(body!);
+        return bodies.length == 1 ? Completer<({int status, String body})>().future : done();
+      }).work(
+        _conversation(pictures: 1, length: 1000),
+        system: '',
+        stopped: () => false,
+        poked: () => ++waits == 1 ? Future<void>.value() : Completer<void>().future,
+        heard: () async => (words: waits == 1 ? ['Only the first page'] : const <String>[], blocks: const <Map<String, Object?>>[]),
+      );
+      expect([for (final b in bodies) b.contains('Only the first page')], [false, true]);
+    });
+
+    test('assistants4: Stop meanwhile ends the turn at once, with nothing asked', () async {
+      var stopped = false, sent = 0;
+      final out = await _agent((_, _, _, _) async {
+        sent++;
+        return done();
+      }).work(
+        _conversation(pictures: 1, length: 4000000),
+        system: '',
+        stopped: () => stopped,
+        poked: () => Future<void>.microtask(() => stopped = true),
+      );
+      expect([out.text, out.error, out.cost], ['', false, 0]);
+      // Long after the request would have been made.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(sent, 0);
     });
 
     test('assistants5: one write of a conversation with 24 pictures of 600 KB', () async {
