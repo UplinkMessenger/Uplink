@@ -223,7 +223,8 @@ class Store(private val context: Context) {
      *
      * [pinnedToo] adds what heads the screen however old it is, for the first lot: the pinned conversations, and the
      * newest few unread ones ([UNREAD_TOO]; the list shows unread ones first, and they used to arrive lot by lot under
-     * the eyes). [only]: these conversations alone (the archived ones' page, or one by its id).
+     * the eyes). [only]: these conversations alone (the archived ones' page, or one by its id). [heard]: with what each
+     * person not in the contacts last sent, which the app sorts them by and no widget shows.
      *
      * Every lot is whole in itself (Matt, 2026-11-26: "they don't always show the last message"): each row has the
      * newest words of its conversation whether Android's database or Google Messages' bridge holds them, and a
@@ -231,7 +232,7 @@ class Store(private val context: Context) {
      * used to be brought up to date by the bridge, and a later lot's row for the same conversation, as Android has it
      * (its last SMS, however old), was then laid over it.
      */
-    fun conversationsPage(limit: Int = 0, offset: Int = 0, pinnedToo: Boolean = false, only: Set<Long>? = null): Map<String, Any?> {
+    fun conversationsPage(limit: Int = 0, offset: Int = 0, pinnedToo: Boolean = false, only: Set<Long>? = null, heard: Boolean = true): Map<String, Any?> {
         val out = ArrayList<Map<String, Any?>>()
         var next: Int? = null
         if (only != null && only.isEmpty()) return mapOf("items" to out, "next" to null)
@@ -290,7 +291,7 @@ class Store(private val context: Context) {
                     "people" to people,
                     // What someone not in the contacts last sent, for sorting the conversation by (lib/plugins):
                     // the newest message may be your own reply, which says nothing of what they are.
-                    "heard" to if (group == null && people.size == 1 && people[0]["name"] == null) latestHeard(id, "$date:$count") else null,
+                    "heard" to if (heard && group == null && people.size == 1 && people[0]["name"] == null) latestHeard(id, "$date:$count") else null,
                     // A picture message's summary in Android's list is its subject, often empty: its words, or
                     // what it is, instead.
                     "snippet" to summary.ifBlank { latestSnippet(id, "$date:$count") },
@@ -701,6 +702,22 @@ class Store(private val context: Context) {
         withBridgedMessages(thread, out, limit)
         val originals = try { localTexts.originals(ids) } catch (_: Exception) { emptyMap() }
         return finalizeMessagesPage(out, hiddenMessages(), originals, limit, mmsSenders)
+    }
+
+    /**
+     * How many of the newest [limit] messages of [thread] came and are not read: of the same messages [messages] reads,
+     * without what is in them. Which of Google Messages' own (GmBridge) Android has too is told by their words, so a
+     * conversation with any of those is read whole.
+     */
+    fun unread(thread: Long, limit: Int): Int {
+        if (try { GmBridge.Db.get(context).messagesOfThread(thread, 1).isNotEmpty() } catch (_: Exception) { false }) return unreadOf(messages(thread, limit))
+        val rows = ArrayList<Map<String, Any?>>()
+        fun read(kind: String, uri: Uri, box: String, inbox: Int, unit: Long) = resolver.query(uri, arrayOf("_id", "date", box, "read"), "thread_id IN ($thread)", null, "date DESC LIMIT $limit")?.use { c ->
+            while (c.moveToNext()) rows += mapOf("id" to c.getLong(0), "kind" to kind, "date" to c.getLong(1) * unit, "outgoing" to (c.getInt(2) != inbox), "read" to (c.getInt(3) != 0))
+        }
+        read("sms", Telephony.Sms.CONTENT_URI, "type", Telephony.Sms.MESSAGE_TYPE_INBOX, 1)
+        read("mms", Telephony.Mms.CONTENT_URI, "msg_box", Telephony.Mms.MESSAGE_BOX_INBOX, 1000)
+        return unreadOf(newest(rows, hiddenMessages(), limit))
     }
 
     /** The texts that arrived since [since], opened where they were sealed: their words and when, newest first. */
@@ -1640,6 +1657,16 @@ class Store(private val context: Context) {
         const val NOTICE_DOWNLOADING = 129
         const val NOTICE_FAILED = 130
 
+        /** The newest [limit] of a conversation's [messages] but the [hidden] ones ("kind:id"), the newest first. */
+        internal fun newest(messages: MutableList<Map<String, Any?>>, hidden: Set<String>, limit: Int): List<Map<String, Any?>> {
+            if (hidden.isNotEmpty()) messages.removeAll { "${it["kind"]}:${it["id"]}" in hidden }
+            messages.sortByDescending { it["date"] as Long }
+            return if (messages.size > limit) messages.subList(0, limit) else messages
+        }
+
+        /** How many of [messages] came and are not read. */
+        internal fun unreadOf(messages: List<Map<String, Any?>>): Int = messages.count { !(it["outgoing"] as Boolean) && !(it["read"] as Boolean) }
+
         internal fun finalizeMessagesPage(
             messages: MutableList<Map<String, Any?>>,
             hidden: Set<String>,
@@ -1647,10 +1674,7 @@ class Store(private val context: Context) {
             limit: Int,
             senders: MmsSenderLookup,
         ): List<Map<String, Any?>> {
-            if (hidden.isNotEmpty()) messages.removeAll { "${it["kind"]}:${it["id"]}" in hidden }
-            messages.sortByDescending { it["date"] as Long }
-            val page = if (messages.size > limit) messages.subList(0, limit) else messages
-            val resolved = senders.applyToPage(page)
+            val resolved = senders.applyToPage(newest(messages, hidden, limit))
             return if (originals.isEmpty()) resolved else resolved.map { m ->
                 val original = originals["${m["kind"]}:${m["id"]}"]
                 if (original == null) m else m + mapOf("edited" to true, "original" to original)

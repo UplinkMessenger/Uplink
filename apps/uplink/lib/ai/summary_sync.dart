@@ -100,10 +100,34 @@ class SummarySync extends ChangeNotifier {
 
   // Some devices use different local thread ids, even for the same texts.
   // The kind and exact speaker-labelled input must both agree.
-  static String key(SummaryKind kind, String lines) => sha256.convert(utf8.encode(jsonEncode([
-    'recap-v1', kind.name, lines,
-    if (kind != SummaryKind.actions && SummaryLanguage.code.isNotEmpty) SummaryLanguage.code,
-  ]))).toString();
+  static String key(SummaryKind kind, String lines) {
+    final language = SummaryLanguage.code;
+    if (language != _keysIn) _keys.clear();
+    _keysIn = language;
+    final input = (kind, lines), kept = _keys.remove(input) ?? _hash(kind, lines);
+    _keys[input] = kept;
+    if (_keys.length > _mostKeys) _keys.remove(_keys.keys.first);
+    return kept;
+  }
+
+  // The inputs lately hashed, the last asked for at the end. The dashboard and the map ask for the same ones again at
+  // every change, and most say what they said. Room for more than a dashboard's cards and a chat's sections together:
+  // with less, going through them in turn would let go of each just before it is asked for.
+  static final _keys = <(SummaryKind, String), String>{};
+  static const _mostKeys = 512;
+  static String? _keysIn;
+
+  static String _hash(SummaryKind kind, String lines) {
+    debugKeys++;
+    return sha256.convert(utf8.encode(jsonEncode([
+      'recap-v1', kind.name, lines,
+      if (kind != SummaryKind.actions && SummaryLanguage.code.isNotEmpty) SummaryLanguage.code,
+    ]))).toString();
+  }
+
+  /// How many inputs have been hashed ([key]), for a test to count.
+  @visibleForTesting
+  static int debugKeys = 0;
 
   void start(AppState app) {
     if (identical(_app, app) || PlatformInfo.isWeb) return;

@@ -31,7 +31,7 @@ abstract final class CallSeen {
 /// Settings › Voice has it ([_audioAsked]), and sent as Opus at the rate chosen there, 510 kb/s unless changed.
 /// Each connection carries one sound and one picture both ways from its start; turning video on or off
 /// puts the camera's picture in or takes it out, with nothing to work out again between the two.
-class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMedia, LinkedMedia, CameraMedia, SoundMedia, PlacedMedia, PictureMedia {
+class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMedia, LinkedMedia, QuietMedia, CameraMedia, SoundMedia, PlacedMedia, PictureMedia {
   RtcMedia({this.relay, this.settings = const VoiceSettings(), this.light = false, this.keepsMicMuted = _never});
 
   static bool _never() => false;
@@ -270,6 +270,10 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   static const linkEvery = Duration(seconds: 3);
   DateTime? _linksReadAt;
 
+  /// The time [linkEvery] goes by; a test's own otherwise.
+  @visibleForTesting
+  DateTime Function() clock = DateTime.now;
+
   /// Whether the call is on: between [start] and [stop].
   bool _on = false;
 
@@ -389,6 +393,22 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   @visibleForTesting
   static PeerLink linkFor(double roundTrip) => roundTrip > poorAfter ? PeerLink.poor : PeerLink.connected;
 
+  /// Says who sends only silence ([QuietMedia]); null outside a call, where nothing is known of anyone.
+  bool Function(String id)? _quiet;
+  @override
+  set quiet(bool Function(String id) says) => _quiet = says;
+
+  /// The connections in the order one reading asks them: as they were made; and where someone is [quiet], those that
+  /// are through before the rest, and the quiet after the others of each. A quiet one is asked for this device's own
+  /// level alone, and only while no report before has had it: so it is had from one that is asked anyway, or else from
+  /// one that is through, since one still finding its way is handed none of the microphone's sound.
+  List<MapEntry<String, _RtcPeer>> _inTurn(Set<String> quiet) {
+    final all = _peers.entries.toList();
+    if (quiet.isEmpty) return all;
+    int turn(String id) => (linkUp(id) == true ? 0 : 2) + (quiet.contains(id) ? 1 : 0);
+    return [for (var t = 0; t < 4; t++) for (final e in all) if (turn(e.key) == t) e];
+  }
+
   /// One reading: this device's own level, then each connection's, into [levels].
   Future<void> _readLevelsOnce() async {
     final next = <String, double>{};
@@ -449,13 +469,16 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     if (_mic?.getAudioTracks().any((t) => t.enabled) == false) next['me'] = 0;
     // A connection's statistics: for the level of a voice the native half does not measure, at every reading; and for
     // everyone's round trip, every [linkEvery].
-    final now = DateTime.now();
+    final now = clock();
     final linksDue = _linksReadAt == null || now.difference(_linksReadAt!) >= linkEvery;
     if (linksDue) _linksReadAt = now;
     final fallback = [for (final id in _peers.keys) if (!tapped.contains(id)) id];
     final batch = levelBatch(fallback, _levelStart);
     if (!linksDue && fallback.isNotEmpty) _levelStart = (_levelStart + batch.length) % fallback.length;
-    for (final e in _peers.entries.toList()) {
+    // Whoever sends only silence is at rest when their turn comes, with nothing asked. They keep their turn, so in a
+    // large call the others' faces follow them no faster and no slower for it.
+    final quiet = {for (final id in fallback) if (_quiet?.call(id) ?? false) id};
+    for (final e in _inTurn(quiet)) {
       final made = e.value._pc;
       if (made == null) continue;
       final byStats = !tapped.contains(e.key);
@@ -463,6 +486,11 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
         // A skipped peer keeps the previous meter reading for this tick.
         if (byStats && levels.value.containsKey(e.key)) next[e.key] = levels.value[e.key]!;
         continue;
+      }
+      final silent = quiet.contains(e.key);
+      if (silent) {
+        next[e.key] = 0;
+        if (!linksDue && next.containsKey('me')) continue;
       }
       try {
         final pc = await made;
@@ -473,7 +501,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
           if (r.type == 'candidate-pair' && (v['nominated'] == true || v['state'] == 'succeeded') && v['currentRoundTripTime'] is num) {
             rtt = math.max(rtt ?? 0, (v['currentRoundTripTime'] as num).toDouble());
           }
-          if (byStats && r.type == 'inbound-rtp' && v['kind'] == 'audio' && v['audioLevel'] is num) next[e.key] = (v['audioLevel'] as num).toDouble();
+          if (byStats && !silent && r.type == 'inbound-rtp' && v['kind'] == 'audio' && v['audioLevel'] is num) next[e.key] = (v['audioLevel'] as num).toDouble();
           if (r.type == 'media-source' && v['kind'] == 'audio' && v['audioLevel'] is num && !next.containsKey('me')) next['me'] = (v['audioLevel'] as num).toDouble();
         }
         final link = links.value[e.key];

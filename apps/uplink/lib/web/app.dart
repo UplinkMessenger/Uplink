@@ -24,6 +24,7 @@ import '../net/carrier.dart' show CarrierState;
 import '../net/hub_carrier.dart' show HubCarrier;
 import '../net/net.dart';
 import '../people.dart';
+import '../pictures_away.dart';
 import '../sounds.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins;
 import '../plugins/registry.dart' show PluginRegistry, logPluginError;
@@ -63,6 +64,7 @@ import '../ui/settings_panes.dart' show appVersion;
 Future<void> webMain({Browser? browser, void Function(AppState, Browser) startServices = startBrowserServices}) async {
   Analytics.launchedAt = DateTime.now();
   WidgetsFlutterBinding.ensureInitialized();
+  PicturesAway.start();
   RightClick.watch();
   // A call's media (packages/uplink_voice) reads only while the page can be seen: told how to know that.
   AppSeen.lendToCalls();

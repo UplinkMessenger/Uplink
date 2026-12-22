@@ -982,6 +982,44 @@ void main() {
       expect([local.connections, local.clients], [2, 2]);
     });
 
+    test('once more on a new connection, where the one kept is closed as the next request goes out on it', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final asked = <String>[], answered = <int>{};
+      var most = 1;
+      server.listen((request) async {
+        final path = request.uri.path.split('/').last;
+        asked.add(path);
+        // One answer on each connection and no word of closing it, for as many connections as there may be.
+        if (answered.length == most || !answered.add(request.connectionInfo!.remotePort)) {
+          return (await request.response.detachSocket(writeHeaders: false)).destroy();
+        }
+        request.response
+          ..write(jsonEncode(path == '7' ? _pullOf(path) : _public))
+          ..close();
+      });
+      final local = _LocalOnly(server.port);
+      Future<GitHubPreview> card() {
+        asked.clear();
+        answered.clear();
+        local.connections = local.clients = 0;
+        return HttpOverrides.runWithHttpOverrides(() => GitHub(read: () async => null, write: (_) async {}).preview(_link('/pull/7')), local);
+      }
+
+      most = 2;
+      expect((await card()).title, 'Pull 7');
+      expect(asked, ['client', '7', '7']);
+      expect([local.connections, local.clients], [2, 1]);
+
+      // Closed on the new one too, or on the first of all: nothing is to be had, and it isn't asked for over and over.
+      most = 1;
+      await expectLater(card(), throwsA(GitHubProblem.offline));
+      expect(asked, ['client', '7', '7']);
+      most = 0;
+      await expectLater(card(), throwsA(GitHubProblem.offline));
+      expect(asked, ['client']);
+    });
+
     test('for a repository once by each account, where it could be read, and no longer than its cards last', () async {
       final repo = '/repos/octo/client';
       var answer = _missing;

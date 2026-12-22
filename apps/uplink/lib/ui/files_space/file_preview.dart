@@ -36,6 +36,7 @@ import '../video_engine.dart';
 import '../video_screen.dart';
 import 'file_badge.dart';
 import 'files_screen.dart' show fileAction, fileWho, showFileMenu;
+import 'held_picture.dart';
 import '../skeleton.dart' show SkeletonPicture;
 
 /// Whether this device plays video in the app's own player (lib/ui/video_engine.dart): every one, Windows too since
@@ -91,8 +92,7 @@ class _InspectorPictureState extends State<InspectorPicture> {
       path = await store.fetch(widget.channel, file);
     }
     if (!store.browser) return FileImage(File(path));
-    final bytes = await HeldFiles.bytes(path);
-    return bytes == null ? null : MemoryImage(bytes);
+    return HeldFiles.has(path) ? HeldPicture(path) : null;
   }
 
   @override

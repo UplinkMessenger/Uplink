@@ -265,26 +265,59 @@ class EffectSprites {
   /// The props: many, small.
   final List<EffectSprite> props;
 
-  /// The pictures decoded, or being decoded, in the order they were last asked for: the first is the first to go.
-  static final _held = <ScreenEffect, Future<EffectSprites?>>{};
-
-  /// How many effects' pictures are kept decoded: the one playing and the ones just played.
-  static const _kept = 3;
-
-  /// [effect]'s pictures, decoded the first time they are asked for; null where it has none.
-  static Future<EffectSprites?> of(ScreenEffect effect) {
-    final had = _held.remove(effect);
-    final sprites = had ?? _load(effect);
-    _held[effect] = sprites;
-    while (_held.length > _kept) {
-      _held.remove(_held.keys.first);
+  /// Gives their memory back: nothing draws them any more.
+  void dispose() {
+    for (final sprite in [...heroes, ...props]) {
+      sprite.image.dispose();
     }
-    return sprites;
+  }
+
+  /// The pictures decoded, or being decoded, in the order they were last asked for.
+  static final _held = <ScreenEffect, _HeldSprites>{};
+
+  /// How many layers there are for an effect to play on (a conversation's, Settings' page of them).
+  static int _layers = 0;
+
+  /// How many effects' pictures are kept now, for a test to count (test/perf_audit6_memory2_test.dart).
+  @visibleForTesting
+  static int get held => _held.length;
+
+  /// [effect]'s pictures, decoded the first time they are asked for; null where it has none. Held until another's are
+  /// asked for, and then left to whoever has them: a layer [_take]s its pictures instead, and says when it is done.
+  static Future<EffectSprites?> of(ScreenEffect effect) {
+    final held = _ask(effect)..given = true;
+    _tidy();
+    return held.sprites;
+  }
+
+  static _HeldSprites _ask(ScreenEffect effect) => _held[effect] = _held.remove(effect) ?? _HeldSprites(_load(effect));
+
+  /// [effect]'s pictures for a layer to play, which it gives back once it draws them no more ([_giveBack]).
+  static _HeldSprites _take(ScreenEffect effect) {
+    final held = _ask(effect)..plays += 1;
+    _tidy();
+    return held;
+  }
+
+  static void _giveBack(_HeldSprites? held) {
+    held?.plays -= 1;
+    _tidy();
+  }
+
+  /// Lets go of every effect's pictures that no layer plays, but for the last asked for, which the same effect again
+  /// finds decoded; and of those too once there is no layer. Some 8 MB an effect, outside Flutter's own image cache.
+  static void _tidy() {
+    for (final MapEntry(key: effect, value: held) in [..._held.entries]) {
+      if (held.plays > 0 || effect == _held.keys.last && (_layers > 0 || held.given)) continue;
+      _held.remove(effect);
+      if (!held.given) held.sprites.then((sprites) => sprites?.dispose());
+    }
   }
 
   /// Finds [effect]'s pictures among the app's assets by their names and decodes them, in the order of their
   /// numbers. Null where there are none, or where one cannot be read.
   static Future<EffectSprites?> _load(ScreenEffect effect) async {
+    final decoded = <ui.Image>[];
     try {
       final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
       // -h1… the characters, -p1… the props, and -a1… a character's six drawings in a row (tool/generators/effect_anims.py),
@@ -295,7 +328,13 @@ class EffectSprites {
       Future<ui.Image> picture(String asset) async {
         final data = await rootBundle.load(asset);
         final codec = await ui.instantiateImageCodec(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
-        return (await codec.getNextFrame()).image;
+        try {
+          final image = (await codec.getNextFrame()).image;
+          decoded.add(image);
+          return image;
+        } finally {
+          codec.dispose();
+        }
       }
 
       final moving = {for (final f in found) if (f.$2!.group(1) == 'a') f.$2!.group(2)!};
@@ -308,9 +347,25 @@ class EffectSprites {
       final props = [for (final f in found) if (f.$2!.group(1) == 'p') EffectSprite(await picture(f.$1))];
       return heroes.isEmpty && props.isEmpty ? null : EffectSprites(heroes, props);
     } catch (_) {
+      for (final image in decoded) {
+        image.dispose();
+      }
       return null;
     }
   }
+}
+
+/// One effect's pictures as [EffectSprites] holds them.
+class _HeldSprites {
+  _HeldSprites(this.sprites);
+  final Future<EffectSprites?> sprites;
+
+  /// How many plays have them, playing now or waiting for them to be decoded.
+  int plays = 0;
+
+  /// Given to one that is no layer ([EffectSprites.of]): when that is done with them nobody says, so they are never
+  /// disposed of here.
+  bool given = false;
 }
 
 /// One picture of an effect: a prop or a character as a still, or a character drawn [frames] times side by side in
@@ -400,6 +455,9 @@ class EffectLayerState extends State<EffectLayer> with SingleTickerProviderState
   EffectSprites? _sprites;
   int _plays = 0;
 
+  /// What this layer has taken: the pictures it draws, and those of an effect to start once they are decoded.
+  _HeldSprites? _drawn, _coming;
+
   /// The overlays added as files (`assets/effects/NAME.webp`, an animated WebP with transparency): one of these
   /// plays in place of the effect drawn here. See docs/effects.md.
   static Set<String>? _overlays;
@@ -407,6 +465,7 @@ class EffectLayerState extends State<EffectLayer> with SingleTickerProviderState
   @override
   void initState() {
     super.initState();
+    EffectSprites._layers++;
     if (_overlays == null) {
       AssetManifest.loadFromAssetBundle(rootBundle).then((m) {
         _overlays = m.listAssets().where((a) => a.startsWith('assets/effects/') && a.endsWith('.webp')).toSet();
@@ -422,12 +481,25 @@ class EffectLayerState extends State<EffectLayer> with SingleTickerProviderState
     // Nothing plays for someone who has asked the system for less motion.
     if (MediaQuery.disableAnimationsOf(context)) return;
     final play = ++_plays;
-    EffectSprites.of(effect).then((sprites) {
+    final overtaken = _coming;
+    final held = _coming = EffectSprites._take(effect);
+    EffectSprites._giveBack(overtaken);
+    held.sprites.then((sprites) {
       if (mounted && play == _plays) _start(effect, text, sprites);
     });
   }
 
+  /// Gives back what this layer drew, after the frame that draws without it.
+  void _drawnNoMore() {
+    final held = _drawn;
+    _drawn = null;
+    if (held != null) WidgetsBinding.instance.addPostFrameCallback((_) => EffectSprites._giveBack(held));
+  }
+
   void _start(ScreenEffect effect, String text, EffectSprites? sprites) {
+    _drawnNoMore();
+    _drawn = _coming;
+    _coming = null;
     setState(() {
       _effect = effect;
       _text = text;
@@ -437,13 +509,21 @@ class EffectLayerState extends State<EffectLayer> with SingleTickerProviderState
     _run
       ..duration = effectDuration(effect)
       ..forward(from: 0).whenCompleteOrCancel(() {
-        if (mounted && _run.status == AnimationStatus.completed) setState(() => _effect = null);
+        if (!mounted || _run.status != AnimationStatus.completed) return;
+        setState(() {
+          _effect = null;
+          _sprites = null;
+        });
+        _drawnNoMore();
       });
   }
 
   @override
   void dispose() {
     _run.dispose();
+    EffectSprites._layers--;
+    EffectSprites._giveBack(_drawn);
+    EffectSprites._giveBack(_coming);
     super.dispose();
   }
 

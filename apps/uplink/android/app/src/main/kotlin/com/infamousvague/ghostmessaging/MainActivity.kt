@@ -19,7 +19,8 @@ import java.util.concurrent.Executors
 /**
  * The one screen, Flutter's. Two channels: `ghost_messaging/sms` (calls: the provider, sending, the SMS role,
  * permissions) and `ghost_messaging/events` (a conversation changed; a notification or another app asked for one).
- * Every provider call runs on one background thread, in order.
+ * Every provider call runs on one background thread, in order, but for what the phone's model is asked and what is sent
+ * (Lanes.kt).
  */
 open class MainActivity : FlutterActivity() {
     companion object {
@@ -111,6 +112,9 @@ open class MainActivity : FlutterActivity() {
     protected open val screenless: Boolean = false
 
     private val io = Executors.newSingleThreadExecutor()
+
+    /** Which of these threads a call is answered on, by its name (Lanes.kt). */
+    private val lanes = Lanes(io)
 
     /**
      * Translation (Translate.kt) on a thread of its own: identifying a language, loading a model and translating can
@@ -319,15 +323,16 @@ open class MainActivity : FlutterActivity() {
             val timed = android.util.Log.isLoggable("GhostPerf", android.util.Log.VERBOSE)
             fun on(executor: java.util.concurrent.Executor, work: () -> Any?) = executor.execute {
                 val began = android.os.SystemClock.elapsedRealtime()
-                try { val v = work(); main.post { result.success(v) } }
-                catch (e: Exception) {
+                // Answered from the thread it was done on, as Flutter allows (what is told of itself, on [events], is not):
+                // packing up a chat's messages or a picture for Dart held up the thread the app is drawn on.
+                answerOnce(work, result::success) { e ->
                     // What a call could not do goes in the app's own log (Settings › Developer) as well as back to the screen.
                     DevLog.add(applicationContext, "call", "${call.method}: ${e.javaClass.simpleName}: ${e.message ?: ""}")
-                    main.post { result.error("failed", e.message ?: e.toString(), null) }
+                    result.error("failed", e.message ?: e.toString(), null)
                 }
                 if (timed) android.util.Log.v("GhostPerf", "${call.method} ${android.os.SystemClock.elapsedRealtime() - began} ms")
             }
-            fun bg(work: () -> Any?) = on(io, work)
+            fun bg(work: () -> Any?) = on({ lanes.run(call.method, ((call.arguments as? Map<*, *>)?.get("thread") as? Number)?.toLong(), it) }, work)
             if (screenless && call.method in NEEDS_SCREEN) { result.error("no-screen", "Open Uplink first.", null); return@setMethodCallHandler }
             when (call.method) {
                 "homeWidgetKinds" -> bg { GhostWidgets.installed(applicationContext) }
@@ -404,11 +409,16 @@ open class MainActivity : FlutterActivity() {
                 }
                 "voiceLevel" -> result.success(Voice.level())
                 "voiceCancel" -> { Voice.cancel(); result.success(null) }
-                "voiceSend" -> bg {
-                    val recorded = Voice.stop() ?: throw IllegalStateException("That was too short to send")
-                    try {
-                        mapOf("thread" to Sender.sendVoice(applicationContext, call.argument<List<String>>("addresses")!!, recorded.first), "millis" to recorded.second)
-                    } finally { recorded.first.delete() }
+                "voiceSend" -> {
+                    // The microphone stops now, not once what is still being sent has gone.
+                    val stopped = java.util.concurrent.FutureTask { Voice.stop() }
+                    io.execute(stopped)
+                    bg {
+                        val recorded = stopped.get() ?: throw IllegalStateException("That was too short to send")
+                        try {
+                            mapOf("thread" to Sender.sendVoice(applicationContext, call.argument<List<String>>("addresses")!!, recorded.first), "millis" to recorded.second)
+                        } finally { recorded.first.delete() }
+                    }
                 }
                 "voicePlay" -> { Voice.play(applicationContext, call.argument<Number>("part")!!.toLong()); result.success(null) }
                 "voicePause" -> { Voice.pause(); result.success(null) }
@@ -439,9 +449,9 @@ open class MainActivity : FlutterActivity() {
                 "markRead" -> bg {
                     val t = call.argument<Number>("thread")!!.toLong()
                     // Read, its notification goes; a bubble of it stays on the side of the screen (Notifier.seen).
-                    store.markRead(t); Notifier.seen(applicationContext, t); null
+                    store.markRead(t); Notifier.putAway(applicationContext, t); null
                 }
-                "deleteThread" -> bg { val t = call.argument<Number>("thread")!!.toLong(); store.deleteThread(t); Notifier.cancel(applicationContext, t); null }
+                "deleteThread" -> bg { val t = call.argument<Number>("thread")!!.toLong(); store.deleteThread(t); Notifier.putAway(applicationContext, t, deleted = true); null }
                 "deleteMessage" -> bg { store.deleteMessage(call.argument<String>("kind")!!, call.argument<Number>("id")!!.toLong()); null }
                 "editMessage" -> bg {
                     store.editMessage(call.argument<String>("kind")!!, call.argument<Number>("id")!!.toLong(), call.argument<String>("body") ?: "")
@@ -549,10 +559,13 @@ open class MainActivity : FlutterActivity() {
                         result.success(false)
                     } else {
                         result.success(true)
-                        Handler(Looper.getMainLooper()).postDelayed({
+                        fun restart() {
+                            // Not while a text that has come is being said (InTurn): it would go without its notification.
+                            if (InTurn.texts.busy) { main.postDelayed(::restart, 50); return }
                             startActivity(again)
                             android.os.Process.killProcess(android.os.Process.myPid())
-                        }, 250)
+                        }
+                        main.postDelayed(::restart, 250)
                     }
                 }
                 "blockedNumbers" -> bg { store.blockedNumbers() }
@@ -680,11 +693,11 @@ open class MainActivity : FlutterActivity() {
                 // app's open conversation and the keyboard's colour stay the app's.
                 "setOpenThread" -> if (bubble) {
                     val t = call.argument<Number>("thread")?.toLong() ?: -1
-                    if (t >= 0) io.execute { Notifier.seen(applicationContext, t) }
+                    if (t >= 0) io.execute { Notifier.putAway(applicationContext, t, redraw = false) }
                     result.success(null)
                 } else {
                     openThread = call.argument<Number>("thread")?.toLong() ?: -1
-                    if (openThread >= 0) { val t = openThread; io.execute { Notifier.seen(applicationContext, t) } }
+                    if (openThread >= 0) { val t = openThread; io.execute { Notifier.putAway(applicationContext, t, redraw = false) } }
                     // Ghost Keyboard wears the open conversation's colour (AccentSync.now).
                     AccentSync.nowChanged(this)
                     result.success(null)
@@ -747,7 +760,7 @@ open class MainActivity : FlutterActivity() {
                 "openRcsOff" -> result.success(Arriving.openRcsOff(this))
                 "deleteThreads" -> bg {
                     val threads = (call.argument<List<Number>>("threads") ?: emptyList()).map { it.toLong() }
-                    for (t in threads) { store.deleteThread(t); Notifier.cancel(applicationContext, t) }
+                    for (t in threads) { store.deleteThread(t); Notifier.putAway(applicationContext, t, deleted = true) }
                     Bus.changed(-1)
                     threads.size
                 }

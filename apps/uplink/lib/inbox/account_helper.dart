@@ -932,12 +932,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         _heardTyping('${m['chat'] ?? ''}', '${m['from'] ?? ''}');
       case 'presence':
         final who = '${m['id'] ?? ''}';
-        final word = '${m['presence'] ?? ''}';
-        // The word already held is no news; a new one changes no chat's row, so only who draws it is told.
-        if (who.isNotEmpty && _presence[who] != word) {
-          _presence[who] = word;
-          memberPresenceChanges.changed();
-        }
+        if (who.isNotEmpty) _hearPresence({who: '${m['presence'] ?? ''}'});
       case 'thread_sync':
         if (id != 'discord') break;
         final team = '${m['team']}';
@@ -2451,23 +2446,43 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     };
   }
 
+  /// How many listed channels have been gone through to find a channel by its id ([channelOf]), counted in a test
+  /// (test/perf_audit6_workspace_test.dart).
+  @visibleForTesting
+  static int debugListedRead = 0;
+
+  static bool _listedRead() {
+    debugListedRead++;
+    return true;
+  }
+
+  static final _listedById = Expando<({Map<String, WorkspaceChannel> first, Map<String, WorkspaceChannel> last})>();
+
+  /// The channels of a workspace's [list] by their chat's id: the first of an id and the last, the same map where none
+  /// is listed twice. Worked out at the first look into the list and kept with it: a list in [_channelList] is never
+  /// changed, only put in the place of another.
+  static ({Map<String, WorkspaceChannel> first, Map<String, WorkspaceChannel> last}) _byId(List<WorkspaceChannel> list) => _listedById[list] ??= () {
+        final last = <String, WorkspaceChannel>{};
+        for (final ch in list) {
+          assert(_listedRead());
+          last[ch.chatId] = ch;
+        }
+        return (first: last.length == list.length ? last : {for (final ch in list.reversed) ch.chatId: ch}, last: last);
+      }();
+
   @override
   WorkspaceChannel? channelOf(String chatId) {
     final kind = kindOf(chatId);
     if (kind != WorkspaceChatKind.channel && kind != WorkspaceChatKind.private) {
       // One listed but not yet said as a chat (not joined).
       for (final l in _channelList.values) {
-        for (final ch in l.list) {
-          if (ch.chatId == chatId) return ch;
-        }
+        if (_byId(l.list).first[chatId] case final ch?) return ch;
       }
       return null;
     }
     final c = _chats[chatId]!;
-    WorkspaceChannel? listed;
-    for (final ch in _channelList[_teamOf(chatId)]?.list ?? const <WorkspaceChannel>[]) {
-      if (ch.chatId == chatId) listed = ch;
-    }
+    final list = _channelList[_teamOf(chatId)]?.list;
+    final listed = list == null ? null : _byId(list).last[chatId];
     final title = '${c['title'] ?? ''}';
     int? number(String k) => (c[k] as num?)?.toInt();
     return WorkspaceChannel(
@@ -2614,11 +2629,14 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   WorkspaceMember _member(Map p) {
+    final who = '${p['id'] ?? ''}', name = _names[who], face = _avatars[who], word = _presence[who];
     final m = WorkspaceMember.of(p);
     if (m.name.isNotEmpty && m.name != _names[m.id] || m.avatar != null && m.avatar != _avatars[m.id]) touch();
     if (m.name.isNotEmpty) _names[m.id] = m.name;
     if (m.avatar != null) _avatars[m.id] = m.avatar!;
     if (m.presence.isNotEmpty) _presence[m.id] = m.presence;
+    if (_names[who] != name || _avatars[who] != face) _untold = true;
+    if (_presence[who] != word && !_disposed) memberPresenceChanges.changed();
     final avatar = m.avatar ?? _avatars[m.id];
     return avatar == m.avatar && m.presence.isNotEmpty ? m : WorkspaceMember.of({...p, 'avatar': avatar, 'presence': m.presence.isNotEmpty ? m.presence : (_presence[m.id] ?? '')});
   }
@@ -2634,11 +2652,26 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (who.isEmpty) return const {};
     final a = await _ask('presence', {'team': workspace, 'who': who.take(50).toList()}) as Map? ?? const {};
     final out = {for (final e in a.entries) '${e.key}': '${e.value}'};
-    final news = out.entries.any((e) => _presence[e.key] != e.value);
-    _presence.addAll(out);
-    if (news && !_disposed) memberPresenceChanges.changed();
+    _hearPresence(out);
     return out;
   }
+
+  /// Keeps who is on, by id, as the service says it. The word already held is no news; a new one changes no chat's
+  /// row, so only who draws it is told ([memberPresenceChanges]).
+  void _hearPresence(Map<String, String> words) {
+    final news = words.entries.any((e) => _presence[e.key] != e.value);
+    _presence.addAll(words);
+    if (_untold) {
+      _untold = false;
+      notifyListeners();
+    }
+    if (news && !_disposed) memberPresenceChanges.changed();
+  }
+
+  /// A name or a picture came with a list of people or a profile ([_member]) and nobody was told. Chats' rows and lines
+  /// show both, so the network is told with the next word of who is on ([_hearPresence]). Not at once: the box for
+  /// writing asks for people at each letter of a mention.
+  bool _untold = false;
 
   @override
   String memberPresence(String who) => _presence[who] ?? '';

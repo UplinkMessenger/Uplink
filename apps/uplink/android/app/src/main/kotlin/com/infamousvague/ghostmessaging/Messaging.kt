@@ -422,15 +422,20 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             }
         } catch (e: Exception) { Log.e(TAG, "shared background", e) }
         store.setArchived(thread, false)
-        Notifier.incoming(context, thread)
-        // Encryption is on with them and this came without it: said once, as the first one comes (E2e.arrived).
-        try { if (E2e.arrived(context, address, body)) Notifier.plainWhileEncrypted(context, thread) } catch (e: Exception) { Log.e(TAG, "e2e plain", e) }
-        // A paired computer hears of it through the service, which Android may have stopped since: a text arriving is
-        // one of the few moments it lets a stopped app start one again.
-        DeskService.sync(context)
-        Bus.changed(thread)
-        // A sign-in code: Ghost Keyboard, if it is watching, asks for it now (Codes.kt).
-        try { Codes.arrived(context, E2e.read(context, address, body).first) } catch (e: Exception) { Log.e(TAG, "code", e) }
+        // It is kept, and so is what it brought. That it came is said off the thread the app is drawn on (InTurn): whose text
+        // it is can mean reading every contact. Until that has ended the broadcast goes on, so Android neither stops the app
+        // nor hands it the next text.
+        InTurn.texts.take(goAsync()::finish) {
+            Notifier.incoming(context, thread)
+            // Encryption is on with them and this came without it: said once, as the first one comes (E2e.arrived).
+            try { if (E2e.arrived(context, address, body)) Notifier.plainWhileEncrypted(context, thread) } catch (e: Exception) { Log.e(TAG, "e2e plain", e) }
+            // A paired computer hears of it through the service, which Android may have stopped since: a text arriving is
+            // one of the few moments it lets a stopped app start one again.
+            DeskService.sync(context)
+            Bus.changed(thread)
+            // A sign-in code: Ghost Keyboard, if it is watching, asks for it now (Codes.kt).
+            try { Codes.arrived(context, E2e.read(context, address, body).first) } catch (e: Exception) { Log.e(TAG, "code", e) }
+        }
     }
 }
 

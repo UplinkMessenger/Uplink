@@ -20,6 +20,7 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/circles/circle_face.dart' show CircleFace, CircleFulls, SpaceKindBadge, circleIconOf, pictureWidthOf;
 import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleBanner;
 import 'package:ghost_messaging/ui/circles/circle_picture.dart';
+import 'package:ghost_messaging/ui/files_space/held_picture.dart';
 import 'package:ghost_messaging/voice/hangout.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel;
 import 'package:glacier/glacier.dart' show TokenSheet;
@@ -652,7 +653,7 @@ void main() {
         addTearDown(() => HeldFiles.release(url));
         uploads.path = url;
         await banner(tester, c);
-        expect(providers(tester).whereType<MemoryImage>().any((p) => p.bytes.length == full.length), isTrue);
+        expect(providers(tester), contains(HeldPicture(url)));
       });
 
       testWidgets('removing a failed banner allows the same file to be fetched when it returns', (tester) async {

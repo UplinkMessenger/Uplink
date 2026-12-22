@@ -143,6 +143,9 @@ class Files extends CachingAssetBundle {
 
   /// A file that cannot be read.
   String? missing;
+
+  /// Files that are not there until the test says so.
+  final held = <String, Completer<void>>{};
   var most = 0;
   var _now = 0;
 
@@ -152,6 +155,7 @@ class Files extends CachingAssetBundle {
     if (key == missing) throw FlutterError('Unable to load asset: "$key".');
     most = math.max(most, ++_now);
     try {
+      await held[key]?.future;
       return ByteData.sublistView(await assetFile(key).readAsBytes());
     } finally {
       _now--;
@@ -596,6 +600,29 @@ void main() {
         files.missing = null;
         await Words.instance.use('fr');
         expect(Words.instance.language, 'fr');
+      }
+    });
+
+    // Each language is read on its own, so one chosen first can be there after one chosen since.
+    test('startup4: a language still being read when another is chosen is not drawn over it', () async {
+      final files = Files();
+      final app = AppState()..set(Words.key, 'en');
+      await Words.instance.follow(app, bundle: files);
+      Future<void> overtaken(String next) async {
+        final german = files.held[arbKey('de')] = Completer<void>();
+        app.set(Words.key, 'de');
+        final read = Words.instance.settled;
+        app.set(Words.key, next);
+        if (Words.instance.language != next) await Words.instance.settled;
+        german.complete();
+        await read;
+        expect(Words.instance.language, next, reason: 'chosen after German');
+        expect('Appearance'.t, arb(next)[arb('en').entries.firstWhere((e) => e.value == 'Appearance').key]);
+      }
+
+      // Back to the language drawn all along, on to another, and back to that one.
+      for (final next in ['en', 'fr', 'fr']) {
+        await overtaken(next);
       }
     });
 

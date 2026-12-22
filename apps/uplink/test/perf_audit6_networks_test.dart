@@ -15,6 +15,7 @@ import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/alerts.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/ui/conversations.dart';
+import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatRow;
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart' show WorkspaceMembersPage, WorkspacePersonFace;
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
@@ -78,6 +79,18 @@ Future<int> _listBuilds(Future<void> Function() during) async {
   }
   return built;
 }
+
+/// What a helper said, heard and drawn.
+Future<void> _heard(WidgetTester tester) async {
+  await tester.runAsync(settle);
+  for (var i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+/// Whether [who]'s row of the People page has the dot of someone who is on.
+bool _on(WidgetTester tester, String who) =>
+    tester.widget<WorkspacePersonFace>(find.descendant(of: find.byKey(ValueKey('people-row-$who')), matching: find.byType(WorkspacePersonFace))).active;
 
 // Its own function, so what goes to the other isolate is the data and nothing of a test.
 Future<int> _encodedAside(Object? data) => Isolate.run(() => utf8.encode(jsonEncode(data)).length);
@@ -188,11 +201,11 @@ void main() {
       n.memberPresenceChanges.addListener(() => members++);
       final stamp = n.stamp;
       expect(await n.presence('T1', ['U2', 'U3']), {'U2': 'active', 'U3': 'away'});
-      expect(members, 1);
+      final first = members;
       expect(await n.presence('T1', ['U2', 'U3']), {'U2': 'active', 'U3': 'away'});
-      expect(members, 1, reason: 'the same answer again is no news');
       perf('convlist1', 'whole-network notifications for the same presence answer given twice', general, 'notifications');
       perf('convlist1', 'rise of the network stamp for those two answers', n.stamp - stamp, 'bumps');
+      expect((first, members), (1, 1), reason: 'the same answer again is no news');
       // Before: 2 and 2.
       expect(general, 0);
       expect(n.stamp, stamp);
@@ -238,13 +251,8 @@ void main() {
             'presence' => {for (final w in r['who'] as List) '$w': w == 'U2' ? 'active' : 'away'},
             _ => null,
           })))!;
-      Future<void> heard() async {
-        await tester.runAsync(settle);
-        for (var i = 0; i < 6; i++) {
-          await tester.pump(const Duration(milliseconds: 50));
-        }
-      }
-      bool on(String who) => tester.widget<WorkspacePersonFace>(find.descendant(of: find.byKey(ValueKey('people-row-$who')), matching: find.byType(WorkspacePersonFace))).active;
+      Future<void> heard() => _heard(tester);
+      bool on(String who) => _on(tester, who);
 
       await pumpScreen(tester, await loadSheet(tester), WorkspaceMembersPage(network: n, workspace: 'T1'), AppState());
       await heard();
@@ -264,6 +272,142 @@ void main() {
     });
   });
 
+  // A list of people, or someone's profile, brings names, pictures and who is on, kept as they come: whoever draws them
+  // still hears of it now that a word of who is on is not told to the whole network.
+  group('convlist1: what is learnt of people from a list of them', () {
+    testWidgets('a People row\'s dot follows the event that says what their profile said first', (tester) async {
+      final (n, helper) = (await tester.runAsync(() => _slack(dir, chats: 3, held: 1, answer: (r) => switch (r['op']) {
+            'people' => [
+                {'id': 'U3', 'name': 'Sam Lee', 'handle': 'sam'},
+              ],
+            'presence' => {for (final w in r['who'] as List) '$w': 'away'},
+            'profile' => {'id': 'U3', 'name': 'Sam Lee', 'handle': 'sam', 'presence': 'active'},
+            _ => null,
+          })))!;
+      await pumpScreen(tester, await loadSheet(tester), WorkspaceMembersPage(network: n, workspace: 'T1'), AppState());
+      await _heard(tester);
+      expect(_on(tester, 'U3'), isFalse, reason: 'as the answer said');
+      // They come on. Their profile, opened over the page, is asked of Slack afresh and knows it before Slack's stream
+      // says so.
+      await tester.runAsync(() => n.profile('T1', 'U3'));
+      helper.event({'ev': 'presence', 'id': 'U3', 'presence': 'active'});
+      await _heard(tester);
+      expect(n.memberPresence('U3'), 'active');
+      expect(_on(tester, 'U3'), isTrue);
+      n.dispose();
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the People page given another network follows that one', (tester) async {
+      Object? answer(Map<String, Object?> r) => switch (r['op']) {
+            'people' => [
+                {'id': 'U3', 'name': 'Sam Lee', 'handle': 'sam'},
+              ],
+            'presence' => {for (final w in r['who'] as List) '$w': 'away'},
+            _ => null,
+          };
+      final (one, first) = (await tester.runAsync(() => _slack(Directory('${dir.path}/one'), chats: 1, held: 1, answer: answer)))!;
+      final (two, second) = (await tester.runAsync(() => _slack(Directory('${dir.path}/two'), chats: 1, held: 1, answer: answer)))!;
+      final shown = ValueNotifier<InboxNetwork>(one);
+      addTearDown(shown.dispose);
+      await pumpScreen(tester, await loadSheet(tester),
+          ValueListenableBuilder(valueListenable: shown, builder: (context, n, _) => WorkspaceMembersPage(network: n, workspace: 'T1')), AppState());
+      await _heard(tester);
+      first.event({'ev': 'presence', 'id': 'U3', 'presence': 'active'});
+      await _heard(tester);
+      expect(_on(tester, 'U3'), isTrue);
+      shown.value = two;
+      await _heard(tester);
+      expect(_on(tester, 'U3'), isFalse, reason: 'nobody is on there');
+      second.event({'ev': 'presence', 'id': 'U3', 'presence': 'active'});
+      await _heard(tester);
+      expect(_on(tester, 'U3'), isTrue);
+      one.dispose();
+      two.dispose();
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    test('a name and a picture are in the chats\' rows with the next word of who is on, and told of once', () async {
+      final (n, helper) = await _slack(dir, chats: 2, held: 1, answer: (r) => switch (r['op']) {
+            'channel_members' => {
+                'members': [
+                  {'id': 'U2', 'name': 'Jo Bloggs', 'handle': 'jo', 'avatar': 'jo.png'},
+                ],
+                'next': '',
+              },
+            'profile' => {'id': 'U3', 'name': 'Sam Lee', 'handle': 'sam', 'avatar': 'sam.png'},
+            'presence' => {for (final w in r['who'] as List) '$w': 'away'},
+            _ => null,
+          });
+      addTearDown(n.dispose);
+      // Two direct messages with people Slack has named by their ids alone.
+      for (final (chat, who) in const [('T1-D8', 'U2'), ('T1-D9', 'U3')]) {
+        helper.event({'ev': 'chat', 'id': chat, 'group': false, 'team': 'T1', 'kind': 'dm', 'members': [{'id': who}], 'last': _t0});
+      }
+      await settle();
+      (String, String?) row(String chat) {
+        final c = n.shownChats.singleWhere((c) => c.id == chat);
+        return (c.title, c.avatar);
+      }
+
+      expect([row('T1-D8'), row('T1-D9')], [('Slack chat', null), ('Slack chat', null)]);
+      var general = 0;
+      n.addListener(() => general++);
+      // As a channel's members page asks: who they are, then which of them are on.
+      await n.channelMembers('T1-C1');
+      expect(general, 0, reason: 'told with the word of who is on, not at once: a mention asks for people at each letter');
+      await n.presence('T1', ['U2']);
+      expect(row('T1-D8'), ('Jo Bloggs', 'jo.png'));
+      // Someone's profile, then any word of who is on, one already held too.
+      await n.profile('T1', 'U3');
+      helper.event({'ev': 'presence', 'id': 'U2', 'presence': 'away'});
+      await settle();
+      expect(row('T1-D9'), ('Sam Lee', 'sam.png'));
+      expect(general, 2);
+      // The same again brings nothing new to a row, and the network is not told of it (before: twice more).
+      await n.channelMembers('T1-C1');
+      await n.profile('T1', 'U3');
+      await n.presence('T1', ['U2', 'U3']);
+      helper.event({'ev': 'presence', 'id': 'U2', 'presence': 'active'});
+      await settle();
+      perf('convlist1', 'whole-network notifications when a members page and a profile already seen are asked for again and someone comes on', general - 2, 'notifications');
+      expect(general, 2);
+    });
+
+    testWidgets('a picture brought by a channel\'s members is drawn in the list of conversations', (tester) async {
+      final picture = File('${dir.path}/jo.png')
+        ..writeAsBytesSync(base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+      final (n, helper) = (await tester.runAsync(() => _slack(dir, chats: 3, held: 1, answer: (r) => switch (r['op']) {
+            'channel_members' => {
+                'members': [
+                  {'id': 'U2', 'name': 'Jo Bloggs', 'handle': 'jo', 'avatar': picture.path},
+                ],
+                'next': '',
+              },
+            'presence' => {for (final w in r['who'] as List) '$w': 'away'},
+            // Nothing for `who`, which each row without a picture asks: it could not be had then.
+            _ => null,
+          })))!;
+      helper.event({'ev': 'chat', 'id': 'T1-D9', 'title': 'Jo Bloggs', 'group': false, 'team': 'T1', 'kind': 'dm', 'members': [{'id': 'U2', 'name': 'Jo Bloggs'}], 'last': _t0 + 9000});
+      await tester.runAsync(settle);
+      final was = Inbox.instance;
+      Inbox.instance = Inbox.of([n]);
+      addTearDown(() => Inbox.instance = was);
+      ListPhone(const []).install();
+      await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), AppState());
+      String? drawn() => tester.widgetList<InboxChatRow>(find.byType(InboxChatRow)).singleWhere((w) => w.chat.id == 'T1-D9').chat.avatar;
+      expect(drawn(), isNull);
+      await tester.runAsync(() async {
+        await n.channelMembers('T1-C1');
+        await n.presence('T1', ['U2']);
+      });
+      await _heard(tester);
+      expect(drawn(), picture.path);
+      n.dispose();
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
   group('lens-state7: the alerts\' look at a network\'s chats', () {
     test('one new message among 200 chats: keys written out, and what is told and taken away', () async {
       final (n, helper) = await _slack(dir, held: 2);
@@ -274,17 +418,18 @@ void main() {
       InboxAlerts.debugKeys = 0;
       helper.event({'ev': 'message', 'chat': 'T1-D5', 'group': false, 'id': '1963200000.000001', 'from': 'U9', 'name': 'Nia', 'mine': false, 'ts': soon, 'text': 'Are you about?', 'media': const <Object?>[]});
       await settle();
-      perf('lens-state7', 'alert keys written out for one new message among 200 chats', InboxAlerts.debugKeys, 'strings');
-      // Before: 200, one for every chat looked at.
-      expect(InboxAlerts.debugKeys, 1);
+      final forNew = InboxAlerts.debugKeys;
+      perf('lens-state7', 'alert keys written out for one new message among 200 chats', forNew, 'strings');
       expect(told.map((a) => (a.key, a.title, a.body, a.count)), [('slack:T1-D5\u001e1963200000.000001', 'Person 5', 'Are you about?', 1)]);
       expect(cancelled, isEmpty);
       // Read in Slack's own app: the notification goes, by the name it was told under.
       InboxAlerts.debugKeys = 0;
       helper.event({'ev': 'receipt', 'chat': 'T1-D5', 'from': 'U1', 'id': '1963200000.000001', 'kind': 'read'});
       await settle();
-      perf('lens-state7', 'alert keys written out for one chat read among 200', InboxAlerts.debugKeys, 'strings');
-      expect(InboxAlerts.debugKeys, 1);
+      final forRead = InboxAlerts.debugKeys;
+      perf('lens-state7', 'alert keys written out for one chat read among 200', forRead, 'strings');
+      // Before: 200 each, one for every chat looked at.
+      expect((forNew, forRead), (1, 1));
       expect(n.chatById('T1-D5')!.unread, 0);
       expect(cancelled, ['slack:T1-D5\u001e1963200000.000001']);
       expect(told, hasLength(1));
@@ -292,8 +437,9 @@ void main() {
   });
 
   // Not made (see the batch's report): handing the whole store to another isolate, as KeptWriter does, copies every
-  // map and list of it on the calling thread first, and with a store this size that copy takes the calling thread
-  // about as long as making the JSON did. This keeps the measurement, and what a timed save writes.
+  // map and list of it on the calling thread first, so it saves only a part of the time, and less the bigger the store
+  // (compiled ahead of time, noisy: two thirds of it at 0.6 to 2.5 MB of messages, a tenth at 12 MB). This keeps the
+  // measurement, and what a timed save writes.
   group('lens-state2: the kept store of a helper\'s account', () {
     test('a timed save of 200 chats of 200 messages: what it writes, and what handing it to another isolate would cost', () async {
       final after = AccountHelper.saveAfter, within = AccountHelper.saveWithin;

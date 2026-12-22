@@ -66,8 +66,13 @@ class SpotlightBackdrop extends CustomPainter {
   final bool compact;
   final TextDirection direction;
 
+  /// How many times it has been drawn, counted in a test (test/perf_audit6_workspace_test.dart).
+  @visibleForTesting
+  static int debugPaints = 0;
+
   @override
   void paint(Canvas canvas, Size size) {
+    debugPaints++;
     final w = size.width, h = size.height;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
