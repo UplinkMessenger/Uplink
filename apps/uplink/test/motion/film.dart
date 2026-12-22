@@ -1,0 +1,298 @@
+// Films the app's own screens for a motion review: the real shell, sample people, one scripted moment, frame by
+// frame. Each film is written as raw frames and turned into a GIF and an MP4 by tool/motion/film.mjs.
+//
+//   node tool/motion/film.mjs              every film
+//   node tool/motion/film.mjs mark-travel  one of them
+//
+// Nothing here is imported by the app, and an ordinary test run skips it.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/files/files_store.dart';
+import 'package:ghost_messaging/appearance/looks.dart' show ghostAttrs;
+import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
+import 'package:ghost_messaging/ui/inbox_ui.dart';
+import 'package:ghost_messaging/ui/shell.dart';
+import 'package:glacier/glacier.dart';
+
+import '../studio/fixtures.dart';
+import '../support/list_harness.dart';
+
+const _root = '../..';
+
+/// Where tool/motion/film.mjs asks for its frames. Unset, the films are skipped.
+final filmOut = Platform.environment['MOTION_FILM'];
+final _only = Platform.environment['MOTION_ONLY'];
+
+/// Fonts, faces and the sample account, once for a file of films.
+Future<StudioData> filmSet() async {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  for (final (family, path) in [
+    ('Inter Variable', 'fonts/InterVariable-latin.ttf'),
+    ('Arimo', 'fonts/ArimoVariable.ttf'),
+    ('JetBrains Mono Variable', 'fonts/JetBrainsMonoVariable-latin.ttf'),
+    ('Ghost Emoji Noto', 'emoji/NotoColor.ttf'),
+  ]) {
+    await (FontLoader(family)..addFont(rootBundle.load('assets/$path'))).load();
+  }
+  final data = StudioData();
+  final held = Directory.systemTemp.createTempSync('uplink-film');
+  FilesStore.instance = FilesStore.forTest(base: null, signer: KeysSigner(data.keys), data: held);
+  String encode(String name) => base64Encode(File(name).readAsBytesSync());
+  await data.start(
+    images: {
+      for (var i = 0; i < names.length; i++) '$i': encode('$_root/tool/design-studio/faces/$i.jpg'),
+      'cover': encode('$_root/.github/readme/orbit-voice.webp'),
+    },
+  );
+  addInboxSettings();
+  return data;
+}
+
+/// One moment of the app on film.
+class Film {
+  Film(this.tester, this.state);
+  final WidgetTester tester;
+  final AppState state;
+  final frame = GlobalKey();
+  final shell = GlobalKey<AppShellState>();
+  final _pointer = ValueNotifier<Offset?>(null);
+  final _pressed = ValueNotifier(false);
+  TestGesture? _mouse;
+
+  static const step = Duration(milliseconds: 20);
+
+  AppShellState get app => shell.currentState!;
+
+  /// Puts the shell (or [screen]) on a stage of [size], drawn as the app draws itself.
+  Future<void> open({Size size = const Size(1180, 760), String platform = 'desktop', Widget? screen, double ratio = 2}) async {
+    tester.view.devicePixelRatio = ratio;
+    tester.view.physicalSize = size * ratio;
+    final sheet = await loadSheet(tester);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: frame,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ListenableBuilder(
+                listenable: state,
+                builder: (context, _) => AppScope(
+                  state: state,
+                  child: WidgetsApp(
+                    color: const Color(0xff151515),
+                    debugShowCheckedModeBanner: false,
+                    pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder b) =>
+                        PageRouteBuilder<T>(settings: s, pageBuilder: (c, _, _) => b(c)),
+                    builder: (_, child) => GlacierTheme(
+                      sheet: sheet,
+                      attrs: ghostAttrs(state, platform),
+                      typography: ghostTypography('noto'),
+                      child: InkOverrides(child: GlacierToastProvider(child: child!)),
+                    ),
+                    home: screen ?? AppShell(key: shell),
+                  ),
+                ),
+              ),
+              if (platform == 'desktop')
+                IgnorePointer(
+                  child: ListenableBuilder(
+                    listenable: Listenable.merge([_pointer, _pressed]),
+                    builder: (_, _) => CustomPaint(painter: _Arrow(_pointer.value, _pressed.value)),
+                  ),
+                )
+              else
+                IgnorePointer(
+                  child: ListenableBuilder(
+                    listenable: Listenable.merge([_pointer, _pressed]),
+                    builder: (_, _) => CustomPaint(painter: _Finger(_pointer.value, _pressed.value)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await rest();
+  }
+
+  /// Lets the screen, its pictures and its reads come to rest off camera.
+  Future<void> rest([int times = 3]) async {
+    for (var i = 0; i < times; i++) {
+      await settle(tester);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+    }
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  // The camera.
+
+  RandomAccessFile? _reel;
+  Rect _view = Rect.zero;
+  int _count = 0;
+
+  /// Films [view] (points of the stage) while [act] runs, and hands the frames to tool/motion/film.mjs.
+  Future<void> shoot(String name, Rect view, Future<void> Function() act, {String title = ''}) async {
+    final out = Directory('$filmOut')..createSync(recursive: true);
+    _view = view;
+    _count = 0;
+    // Written synchronously: a sink opened under the test's own clock never flushes.
+    _reel = File('${out.path}/$name.rgba').openSync(mode: FileMode.write);
+    try {
+      await act();
+    } finally {
+      _reel!.closeSync();
+      _reel = null;
+    }
+    final ratio = tester.view.devicePixelRatio;
+    File('${out.path}/$name.json').writeAsStringSync(
+      jsonEncode({
+        'name': name,
+        'title': title,
+        'width': (view.width * ratio).round(),
+        'height': (view.height * ratio).round(),
+        'frames': _count,
+        'ms': step.inMilliseconds,
+      }),
+    );
+  }
+
+  Future<void> _snap() async {
+    if (_reel == null) return;
+    final surface = frame.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    await tester.runAsync(() async {
+      final layer = surface.debugLayer! as OffsetLayer;
+      final image = await layer.toImage(_view, pixelRatio: tester.view.devicePixelRatio);
+      final bytes = (await image.toByteData())!;
+      image.dispose();
+      _reel!.writeFromSync(bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes));
+    });
+    _count++;
+  }
+
+  /// Rolls for [ms].
+  Future<void> roll(int ms) async {
+    for (var t = 0; t < ms; t += step.inMilliseconds) {
+      await tester.pump(step);
+      await _snap();
+    }
+  }
+
+  // The hand.
+
+  /// Moves the pointer to [to] over [ms], as a hand does: quick away, slow in.
+  Future<void> moveTo(Offset to, {int ms = 420}) async {
+    final from = _pointer.value ?? to + const Offset(60, 90);
+    final mouse = _mouse ??= await tester.createGesture(kind: PointerDeviceKind.mouse);
+    if (_pointer.value == null) await mouse.addPointer(location: from);
+    final steps = ms ~/ step.inMilliseconds;
+    for (var i = 1; i <= steps; i++) {
+      final at = Offset.lerp(from, to, Curves.easeInOutCubic.transform(i / steps))!;
+      _pointer.value = at;
+      await mouse.moveTo(at);
+      await tester.pump(step);
+      await _snap();
+    }
+  }
+
+  Future<void> press() async {
+    _pressed.value = true;
+    await _mouse!.down(_pointer.value!);
+    await roll(80);
+    await _mouse!.up();
+    _pressed.value = false;
+  }
+
+  Future<void> click(Finder what, {int ms = 420}) async {
+    await moveTo(tester.getCenter(what.first), ms: ms);
+    await press();
+  }
+
+  /// Takes the pointer off the stage without a frame of it leaving.
+  void hideHand() => _pointer.value = null;
+
+  Future<void> close() async {
+    await _mouse?.removePointer();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+    tester.view.reset();
+  }
+}
+
+/// A film: skipped in an ordinary run, or when another one was asked for by name.
+void film(String name, String title, Future<void> Function(Film f) body, StudioData Function() data) {
+  testWidgets(
+    '$name · $title',
+    (tester) async {
+      final shadows = debugDisableShadows;
+      debugDisableShadows = false;
+      final f = Film(tester, data().state);
+      try {
+        await body(f);
+        await f.close();
+      } finally {
+        debugDisableShadows = shadows;
+      }
+    },
+    skip: filmOut == null || (_only != null && _only!.isNotEmpty && !_only!.split(',').contains(name)),
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+}
+
+class _Arrow extends CustomPainter {
+  _Arrow(this.at, this.down);
+  final Offset? at;
+  final bool down;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = at;
+    if (p == null) return;
+    canvas.save();
+    canvas.translate(p.dx, p.dy);
+    if (down) canvas.scale(.9);
+    final arrow = Path()
+      ..moveTo(0, 0)
+      ..lineTo(0, 16.5)
+      ..lineTo(4.2, 12.8)
+      ..lineTo(7, 19)
+      ..lineTo(9.6, 17.9)
+      ..lineTo(6.9, 11.9)
+      ..lineTo(12.2, 11.6)
+      ..close();
+    canvas.drawPath(arrow.shift(const Offset(.6, 1.2)), Paint()..color = const Color(0x66000000)..maskFilter = const ui.MaskFilter.blur(BlurStyle.normal, 1.6));
+    canvas.drawPath(arrow, Paint()..color = const Color(0xff101010));
+    canvas.drawPath(arrow, Paint()..color = const Color(0xffffffff)..style = PaintingStyle.stroke..strokeWidth = 1.3..strokeJoin = StrokeJoin.round);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_Arrow old) => old.at != at || old.down != down;
+}
+
+class _Finger extends CustomPainter {
+  _Finger(this.at, this.down);
+  final Offset? at;
+  final bool down;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (at == null) return;
+    canvas.drawCircle(at!, down ? 15 : 18, Paint()..color = Color(down ? 0x55ffffff : 0x26ffffff));
+    canvas.drawCircle(at!, down ? 15 : 18, Paint()..color = const Color(0x59ffffff)..style = PaintingStyle.stroke..strokeWidth = 1);
+  }
+
+  @override
+  bool shouldRepaint(_Finger old) => old.at != at || old.down != down;
+}
