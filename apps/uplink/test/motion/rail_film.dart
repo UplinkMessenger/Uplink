@@ -47,7 +47,7 @@ void main() {
     await f.tester.tap(find.byKey(ValueKey('rail-circle-${data.circle.seed}')));
     await f.rest();
     f.place(const Offset(150, 200));
-    await f.shoot('logo-signal', const Rect.fromLTWH(0, 40, 250, 170), () async {
+    await f.shoot('logo-signal', const Rect.fromLTWH(0, 0, 220, 140), () async {
       await f.roll(200);
       await f.moveTo(f.tester.getCenter(home), ms: 320);
       await f.roll(900);
