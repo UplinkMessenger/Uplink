@@ -518,6 +518,8 @@ void main() {
       final kept = jsonDecode(state.choice('voice_people', '{}')) as Map;
       expect(((kept['v'] as Map)['perf-person'] as num).toDouble(), closeTo(1.0, 1e-9));
       expect(phone.prefs['voice_people'], state.choice('voice_people', ''), reason: 'written through as before');
+      expect(app, 0);
+      expect(shape, 0);
       // Someone muted for me is drawn on their picture and in a call's cards, which follow its shape: they are told.
       shape = 0;
       Voice.instance.setSilenced('perf-person', true);
@@ -547,6 +549,10 @@ void main() {
       // The frame's own widgets (its stack, the list's and the pane's places), then all of the window's.
       _perf('shell2', 'widgets of the frame itself built for $ticks ticks of one person\'s volume slider, desktop', built['AppShell'] ?? 0, 'widget builds');
       _perf('shell2', 'widgets built in all for those $ticks ticks (frame, rail, conversations, profile panel)', built.values.fold<int>(0, (a, b) => a + b), 'widget builds');
+      // What is left is one small widget a tick over the list, which hears Voice itself and builds nothing under it
+      // (LiveChats, lib/ui/circles/live_chat_card.dart).
+      expect({...built}..remove('ConversationsScreen'), isEmpty);
+      expect(built['ConversationsScreen'] ?? 0, lessThanOrEqualTo(ticks));
       Voice.instance.setVolume('perf-person', 1.0);
       await tester.pumpWidget(const SizedBox());
     });
