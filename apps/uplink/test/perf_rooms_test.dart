@@ -11,7 +11,7 @@ import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
 import 'package:ghost_messaging/tldr.dart' show TldrDay;
 import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleList;
-import 'package:ghost_messaging/ui/circles/live_chat_card.dart' show LiveChatCard;
+import 'package:ghost_messaging/ui/circles/live_chat_card.dart' show LiveChatCard, LiveChats;
 import 'package:ghost_messaging/ui/circles/members_drawer.dart' show CircleMembersList;
 import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/nav_rail.dart' show NavRail;
@@ -282,18 +282,32 @@ void main() {
     expect(Circles.instance.unread(w.busy), 60);
     expect(onRail('60'), findsOneWidget);
     await _does(tester, () => w.people.first.send('One more'));
-    Finder excerpt(String words) => find.descendant(of: find.byType(LiveChatCard), matching: find.textContaining(words, findRichText: true));
-    expect(excerpt('One more'), findsOneWidget);
-    expect(excerpt('Message number 59'), findsOneWidget);
-    expect(excerpt('Message number 57'), findsNothing);
-    await _does(tester, () => w.people.first.edit(w.people.first.messages.last, 'Last one'));
-    expect(excerpt('Last one'), findsOneWidget);
-    expect(excerpt('One more'), findsNothing);
+    expect(find.byType(LiveChatCard, skipOffstage: false), findsNothing);
     expect(onRail('61'), findsOneWidget);
     expect(onRail('60'), findsNothing);
+    await _does(tester, () => w.people.first.edit(w.people.first.messages.last, 'Last one'));
+    expect(onRail('61'), findsOneWidget);
     await _does(tester, () => Circles.instance.markRead(w.busy));
     expect(onRail('61'), findsNothing);
   });
+
+  for (final inSheet in [true, false]) {
+    testWidgets('live excerpts update on new messages and edits (invite sheet: $inSheet)', (tester) async {
+      final w = await _window(tester, inSpace: false);
+      final preview = inSheet ? LiveChats(channel: w.busy.channels.first) : LiveChats(circleSeed: w.busy.seed);
+      await pumpScreen(tester, await loadSheet(tester), ListView(children: [preview]),
+          AppState(), size: const Size(900, 800), platform: 'desktop');
+      await settle(tester);
+      await _does(tester, () => w.people.first.send('One more'));
+      Finder excerpt(String words) => find.descendant(of: find.byType(LiveChatCard), matching: find.textContaining(words, findRichText: true));
+      expect(excerpt('One more'), findsOneWidget);
+      expect(excerpt('Message number 59'), findsOneWidget);
+      expect(excerpt('Message number 57'), findsNothing);
+      await _does(tester, () => w.people.first.edit(w.people.first.messages.last, 'Last one'));
+      expect(excerpt('Last one'), findsOneWidget);
+      expect(excerpt('One more'), findsNothing);
+    });
+  }
 
   test('a room\'s shape is told of its people and its settings, and of nobody else\'s words', () async {
     final hub = _Hub();

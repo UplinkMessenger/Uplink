@@ -14,16 +14,18 @@ import 'package:image/image.dart' as img;
 import 'support/mcp_images.dart';
 
 class _Mock implements McpImageTools {
-  _Mock(this.result, {this.tool = 'generate_image'});
+  _Mock(this.result, {this.tool = 'generate_image', this.schema = const {}});
   final String tool;
-  final Map result;
+  final Map result, schema;
   final List<String> calls = [];
+  final arguments = <Map<String, Object>>[];
   bool closed = false;
   @override
-  Future<Map<String, Map>> discover() async => {tool: {}, 'get_task_status': {}};
+  Future<Map<String, Map>> discover() async => {tool: schema, 'get_task_status': {}};
   @override
   Future<Map> call(String name, Map<String, Object> args) async {
     calls.add(name);
+    arguments.add(args);
     return result;
   }
 
@@ -129,6 +131,56 @@ void main() {
     final result = img.decodePng(await client.generate(McpImageKind.sticker, ' A whale '))!;
     expect((result.width, result.height), (512, 256));
     expect(tools, ['generate_image', 'get_task_status']);
+  });
+
+  test('only stickers ask for supported transparency and PNG options, once per generation', () async {
+    final result = {'type': 'image', 'data': base64Encode(png)};
+    for (final (fields, expected) in <(Map, Map)>[
+      (
+        {
+          'background': {
+            'enum': ['auto', 'transparent'],
+          },
+          'transparent_background': {'type': 'boolean'},
+          'output_format': {
+            'enum': ['jpeg', 'png'],
+          },
+        },
+        {'background': 'transparent', 'output_format': 'png'},
+      ),
+      (
+        {
+          'transparent_background': {'type': 'boolean'},
+        },
+        {'transparent_background': true},
+      ),
+      (
+        {
+          'background': {
+            'enum': ['opaque'],
+          },
+          'transparent_background': {'type': 'string'},
+          'output_format': {
+            'enum': ['jpeg'],
+          },
+        },
+        {},
+      ),
+    ]) {
+      final bridge = _Mock(
+        result,
+        schema: {
+          'inputSchema': {'properties': fields},
+        },
+      );
+      final client = McpImageClient(fixtureProvider, '', bridge: bridge);
+      addTearDown(client.close);
+      for (final kind in McpImageKind.values) {
+        await client.generate(kind, 'A moon');
+        expect(bridge.arguments.last, {'prompt': '${kind.direction}\nA moon', if (kind == McpImageKind.sticker) ...expected});
+      }
+      expect(bridge.calls, List.filled(McpImageKind.values.length, 'generate_image'));
+    }
   });
 
   test('a different image tool works through the same client and an endpoint change gets no saved token', () async {

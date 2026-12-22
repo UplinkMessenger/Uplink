@@ -2331,7 +2331,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                 child: _sideTone(Offstage(
                   offstage: covered || hidden,
                   child: TickerMode(
-                    enabled: !covered,
+                    // A collapsed list stays mounted. Pause its voice meters until it is visible again.
+                    enabled: !covered && !hidden,
                     // The list is at the window's left: on the Mac its header leaves the window's three buttons room.
                     child: TopBarLights(child: HeaderCover(
                       covered: !wide && _open != null,

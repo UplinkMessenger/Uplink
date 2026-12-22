@@ -24,6 +24,7 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  // Next release: Stickers made with image plugins now have transparent edges when a service draws a checkerboard behind them.
   ReleaseNotes('0.15.19', '2026-12-22', [
     'Uplink can now connect to reviewed image plugins on Android and desktop. Preview a picture, sticker or reaction before adding it to your draft.',
     'The chat and circle sidebars have more room for conversations. You can still join voice and invite people from the space.',
