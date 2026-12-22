@@ -2326,7 +2326,9 @@ class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, B
 
   @override
   Future<void> keep(String json) async {
-    await Sms.instance.buddiesKeep(json, quiet: true);
+    // Not quietly on an iPhone: what is drawn from the choices is drawn again there at that word (lib/main.dart), and
+    // the list of conversations hears nowhere else that a friend has another picture.
+    await Sms.instance.buddiesKeep(json, quiet: Sms.computer || Sms.browser);
     await Net.instance.refresh();
   }
 
