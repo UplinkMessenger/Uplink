@@ -334,6 +334,9 @@ void main() {
       perf('rail1', 'spaces gone through for those five recounts', TldrDay.debugSpaces, 'spaces');
       perf('rail1', 'messages gone through for those five recounts', TldrDay.debugSpaces * 400, 'messages');
       perf('rail1', 'cards\' words hashed (SHA-256) for those five recounts, which change no card', SummarySync.debugKeys, 'hashes');
+      expect(friends.byIds, 0, reason: 'the blocked are gathered once for a count');
+      expect(TldrDay.debugSpaces, 5, reason: 'the one space each reaction was in');
+      expect(SummarySync.debugKeys, 0, reason: 'no card says anything new');
       expect(_cards(day), before);
       expect(told, 0, reason: 'a reaction changes no card');
       day.dispose();
@@ -354,6 +357,8 @@ void main() {
       await tester.pump(TldrDay.settle);
       perf('rail1', 'spaces gone through when a message comes into one of twelve', TldrDay.debugSpaces, 'spaces');
       perf('rail1', 'cards\' words hashed (SHA-256) when a message comes into one of twelve spaces', SummarySync.debugKeys, 'hashes');
+      expect(TldrDay.debugSpaces, 1);
+      expect(SummarySync.debugKeys, 1);
       expect(day.cards.first.key, 'space:${room.channel.seed}');
       expect(day.cards.first.lines.last.text, 'Just in');
       expect(day.cards.first.unread, 1);
@@ -511,6 +516,9 @@ void main() {
       perf('rail1', 'chats asked for their messages over ten recounts, each after a message in one chat of 40', busy.reads, 'calls');
       perf('rail1', 'chats whose cards were made again over those ten recounts', TldrDay.debugChats, 'chats');
       perf('rail1', 'cards\' words hashed (SHA-256) over those ten recounts', SummarySync.debugKeys, 'hashes');
+      expect(busy.reads, 10, reason: 'the one chat each message came into');
+      expect(TldrDay.debugChats, 10);
+      expect(SummarySync.debugKeys, 10);
       expect(day.cards.first.unread, 10);
       expect(_cards(day), _afresh(day, DateTime.now));
       // Another network's word, or a word of this one's that is of no chat's messages.
@@ -520,6 +528,7 @@ void main() {
         await tester.pump(TldrDay.settle);
       }
       perf('rail1', 'chats asked for their messages over five recounts that something other than the network called for', busy.reads, 'calls');
+      expect(busy.reads, 0);
       busy.reads = TldrDay.debugChats = SummarySync.debugKeys = 0;
       for (var i = 0; i < 5; i++) {
         busy.said();
@@ -527,6 +536,9 @@ void main() {
       }
       perf('rail1', 'chats asked for their messages over five recounts after a word from the network that is of no one chat', busy.reads, 'calls');
       perf('rail1', 'chats whose cards were made again over those five recounts', TldrDay.debugChats, 'chats');
+      // Each is looked at every time. The first time it is found that the network keeps its messages as it made them.
+      expect(busy.reads, 200);
+      expect(TldrDay.debugChats, lessThanOrEqualTo(40));
       expect(_cards(day), _afresh(day, DateTime.now));
       day.dispose();
     });
@@ -646,6 +658,12 @@ void main() {
         busy.come('c6', 'Are you five?', at: now);
       }, toWork: false);
       expect(day.cards.singleWhere((c) => c.networkId == 'slack').events.any((e) => e.tagged), isTrue);
+      expect(day.cards.singleWhere((c) => c.networkId == 'slack').mentioned, isFalse);
+      await then('a mention the channel counts, told of another network', () {
+        other.channel = const WorkspaceChannel(chatId: 'c0', name: 'general', member: true, unread: 1, mentions: 1);
+        busy.come('c6', 'Have you seen it?', at: now);
+      }, toWork: false);
+      expect(day.cards.singleWhere((c) => c.networkId == 'slack').mentioned, isTrue);
       // One that changes the list it hands out, rather than hand out another, and says only that something changed.
       await then('a list with one more in it', () {
         other.held['c0']!.add(InboxMessage(id: 'more', text: 'One more', senderId: 'u1', date: now, mine: false));
@@ -747,6 +765,9 @@ void main() {
       perf('rail1', 'Slack: messages made for five recounts, each after a message in one conversation of 40', slack.made, 'messages');
       perf('rail1', 'Slack: conversations asked for their messages over those five recounts', slack.reads, 'calls');
       perf('rail1', 'Slack: cards\' words hashed (SHA-256) over those five recounts', SummarySync.debugKeys, 'hashes');
+      expect(slack.reads, 5);
+      expect(slack.made, 101 + 102 + 103 + 104 + 105);
+      expect(SummarySync.debugKeys, 5);
       expect(_cards(day), _afresh(day, DateTime.now));
       day.dispose();
       slack.dispose();
@@ -777,6 +798,7 @@ void main() {
       perf('rail1', 'app window: spaces gone through for five reactions in one of 12', TldrDay.debugSpaces, 'spaces');
       perf('rail1', 'app window: network chats gone through for those five reactions', TldrDay.debugChats, 'chats');
       perf('rail1', 'app window: cards\' words hashed (SHA-256) for those five reactions', SummarySync.debugKeys, 'hashes');
+      expect((TldrDay.debugSpaces, TldrDay.debugChats, SummarySync.debugKeys), (5, 0, 0));
       TldrDay.debugSpaces = TldrDay.debugChats = SummarySync.debugKeys = 0;
       for (var i = 0; i < 5; i++) {
         busy.come('c5', 'Word $i in the window');
@@ -785,6 +807,7 @@ void main() {
       perf('rail1', 'app window: network chats gone through for five messages in one chat of 40', TldrDay.debugChats, 'chats');
       perf('rail1', 'app window: spaces gone through for those five messages', TldrDay.debugSpaces, 'spaces');
       perf('rail1', 'app window: cards\' words hashed (SHA-256) for those five messages', SummarySync.debugKeys, 'hashes');
+      expect((TldrDay.debugSpaces, TldrDay.debugChats, SummarySync.debugKeys), (0, 5, 5));
       expect(find.descendant(of: find.byType(TldrDashboard), matching: find.textContaining('Word 4 in the window', findRichText: true)), findsWidgets);
     });
 
@@ -1280,13 +1303,14 @@ void main() {
   });
 }
 
-/// A Slack of one channel, for what a workspace says of itself: who this person is in it ([me]). It hands out the very
-/// list it keeps.
+/// A Slack of one channel, for what a workspace says of itself: who this person is in it ([me]), and what of the channel
+/// ([channel]). It hands out the very list it keeps.
 class _Many extends _Busy implements InboxWorkspaces {
   _Many(DateTime now) : super(chats: 1, each: 10, now: now) {
     held['c0'] = [...held['c0']!, InboxMessage(id: 'at-u5', text: '@five look', senderId: 'u1', date: now, mine: false, mentions: const [InboxMention(start: 0, length: 5, user: 'u5')])];
   }
   String me = '';
+  WorkspaceChannel? channel;
 
   @override
   String get id => 'slack';
@@ -1303,7 +1327,7 @@ class _Many extends _Busy implements InboxWorkspaces {
   @override
   WorkspaceChatKind kindOf(String chatId) => WorkspaceChatKind.channel;
   @override
-  WorkspaceChannel? channelOf(String chatId) => null;
+  WorkspaceChannel? channelOf(String chatId) => channel;
   @override
   List<String> typingIn(String chatId) => const [];
   @override
