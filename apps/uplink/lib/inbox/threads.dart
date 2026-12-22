@@ -1,3 +1,5 @@
+import 'package:meta/meta.dart' show visibleForTesting;
+
 import 'inbox.dart';
 
 /// A chat's messages told apart: the
@@ -11,8 +13,17 @@ import 'inbox.dart';
 class InboxThreads {
   InboxThreads._(this.timeline, this._replies, this.strays);
 
+  /// How often a chat's messages were told apart, for a test to count (test/perf_audit6_inbox3_test.dart); counted in
+  /// asserts only.
+  @visibleForTesting
+  static int debugMade = 0;
+
   /// [messages] in the order they are shown in, oldest first.
   factory InboxThreads.of(List<InboxMessage> messages) {
+    assert(() {
+      debugMade++;
+      return true;
+    }());
     final held = {for (final m in messages) m.id};
     final timeline = <InboxMessage>[];
     final replies = <String, List<InboxMessage>>{};
