@@ -65,12 +65,19 @@ class _Tapped implements HubSocket {
         if (said is List<int> && said.isNotEmpty) heard(said.first, said.length);
         return said;
       });
+  /// Closed by the relay: Dart says a WebSocket is open until the far end answers its Close, but nothing more may be
+  /// written to it from then on, as the relay's own connections have it (_WebSocketHubSocket, services/relay/lib/hub.dart).
+  bool _closing = false;
+
   @override
   void add(Object data) => _ws.add(data);
   @override
-  bool get isOpen => _ws.readyState == WebSocket.open;
+  bool get isOpen => !_closing && _ws.readyState == WebSocket.open;
   @override
-  Future<void> close([int? code, String? reason]) => _ws.close(code, reason);
+  Future<void> close([int? code, String? reason]) {
+    _closing = true;
+    return _ws.close(code, reason);
+  }
 }
 
 /// A relay on this machine, over real WebSockets, counting the packets each connection to it says.
