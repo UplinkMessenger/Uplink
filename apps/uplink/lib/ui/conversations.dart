@@ -448,8 +448,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // once the archive was empty (review, 2026-12-04).
     if (!widget.archived) _shell?.archived.addListener(_archivedHeard);
     // Someone blocked, or no longer: what was summed up of their words is on their row no more ([Summaries.ignored]).
-    // And the names a circle's row, or a space's, says of friends (CircleRow).
-    _blocks = Look(Buddies.instance, () => [for (final b in Buddies.instance.blocked) b.id, for (final c in _spacesHere()) ...namesIn(c)], _summed);
+    // What friends are called and look like, which their conversations' rows are drawn with; and the names a circle's
+    // row, or a space's, says of them (CircleRow).
+    _friends = Look(Buddies.instance, _friendsNow, _summed);
+    _untilMidnight();
     // A summary made comes into its row; who is in a voice channel comes into its.
     Summaries.instance.addListener(_summed);
     // Who is in a voice channel comes into its row, and what is said in a space into the space's: only where a row here
@@ -586,8 +588,23 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     _recount = Timer(const Duration(milliseconds: 600), _countArchived);
   }
 
-  /// Who is blocked, whose words are summed up on no row.
-  late final Look _blocks;
+  /// Who is blocked, whose words are summed up on no row, and all else a row says of a friend.
+  late final Look _friends;
+  List<Object?> _friendsNow() => [
+        // By their ids: whoever was heard from last is put at the end of the friends.
+        for (final b in [...Buddies.instance.all]..sort((a, b) => a.id.compareTo(b.id))) (b.id, b.state, b.name, b.username, b.picture),
+        for (final c in _spacesHere()) ...namesIn(c),
+      ];
+
+  /// Every row says its time by the day ("Yesterday"), and nothing tells of midnight: the list is drawn again then.
+  Timer? _midnight;
+  void _untilMidnight() {
+    final now = ListHold.clock();
+    _midnight = Timer(DateTime(now.year, now.month, now.day + 1).difference(now) + const Duration(seconds: 1), () {
+      _untilMidnight();
+      _summed();
+    });
+  }
 
   void _summed() {
     if (mounted) setState(() {});
@@ -598,15 +615,13 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// and in the Circles tab every circle's spaces, whose row says the newest of them all. Off the rail that tab's
   /// button counts the circles anyone is talking in. A relay lost empties the calls and tells only the rooms.
   ///
-  /// And what tells nothing here, which any word of a space drew: the day, by which every row says its time, and what
-  /// friends are called and look like.
+  /// And the day, by which every row says its time: after a sleep the first word of a space may come before the timer
+  /// ([_untilMidnight]).
   late final Look _spoken;
   List<Object?> _spokenNow() {
     final v = Voice.instance, tab = _section == circlesTab;
     return [
       ListHold.clock().day,
-      // By their ids: whoever was heard from last is put at the end of the friends.
-      for (final b in [...Buddies.instance.all]..sort((a, b) => a.id.compareTo(b.id))) (b.id, b.state, b.name, b.username, b.picture),
       ...Groups.instance.all,
       if (!_railed) for (final c in Circles.instance.all) Circles.instance.liveSpaces(c).isNotEmpty,
       for (final c in [...v.channels, if (tab) for (final c in Circles.instance.all) ...c.channels])
@@ -656,7 +671,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   @override
   void dispose() {
     if (identical(ConversationsScreen.live, this)) ConversationsScreen.live = null;
-    _blocks.dispose();
+    _friends.dispose();
+    _midnight?.cancel();
     Summaries.instance.removeListener(_summed);
     Voice.instance.shape.removeListener(_summed);
     _spoken.dispose();

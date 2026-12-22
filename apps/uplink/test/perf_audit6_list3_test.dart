@@ -398,17 +398,24 @@ List<HangoutRoom> _someone(FakeHub hub, String name, Iterable<VoiceChannel> chan
   return rooms;
 }
 
-/// What is built of the list for [what], done elsewhere and heard here before the next frame.
-Future<_Count> _hears(WidgetTester tester, void Function() what) async {
+/// What is built of the list for [what], done elsewhere and heard here before the next frame. Where [greeting] is given,
+/// [what] is that person's greeting saying the same as their last: it comes, and nobody is told.
+Future<_Count> _hears(WidgetTester tester, void Function() what, {HangoutPerson? Function()? greeting}) async {
   var told = 0;
   void tell() => told++;
   Voice.instance.people.addListener(tell);
+  final had = greeting?.call();
   try {
     final built = await _built(() async {
-      await _does(tester, what, heard: () => told > 0);
+      await _does(tester, what, heard: () => greeting == null ? told > 0 : !identical(greeting(), had));
       await _frame(tester);
     });
-    expect(told, greaterThan(0), reason: 'it was heard here');
+    if (greeting == null) {
+      expect(told, greaterThan(0), reason: 'it was heard here');
+    } else {
+      expect(greeting(), isNot(same(had)), reason: 'it was heard here');
+      expect(told, 0, reason: 'and is no news');
+    }
     return built;
   } finally {
     Voice.instance.people.removeListener(tell);
@@ -511,11 +518,14 @@ void main() {
       await settle(tester);
       await settle(tester);
       expect((await _built(() => settle(tester))).widgets, 0, reason: 'nothing is drawn while nothing happens');
+      // Her first word as someone who was here already, which tells more of her than the one she came with.
+      await _hears(tester, () => maya.first.sayMe());
+      await settle(tester);
 
       for (final (where, down) in [('at its top', 0.0), ('scrolled down', 700.0)]) {
         _scroll().jumpTo(down);
         await settle(tester);
-        final greets = await _hears(tester, () => maya.first.sayMe());
+        final greets = await _hears(tester, () => maya.first.sayMe(), greeting: () => rooms.first.present[maya.first.me]);
         _perf('list31', 'times the conversation list was built when a member of a circle greeted its space again, the list $where', greets.list, 'builds');
         _perf('list31', 'widgets built in the list for that greeting, the list $where', greets.widgets, 'widgets');
         _perf('list31', 'conversation rows built for that greeting, the list $where', greets.rows, 'rows');
@@ -621,26 +631,49 @@ void main() {
       expect(said('Club'), 'Maya: Anyone about?');
       expect(_row('Club').unreadCount, 1);
 
-      // A friend's picture, which tells nobody: drawn with the next word of any space.
+      // A friend's picture, drawn as the friends are told of.
       Finder face() => find.descendant(of: find.byWidgetPredicate((w) => w is ConversationRow && w.conversation.title == 'Friend 2'), matching: find.byType(Image));
+      Future<int> friends(List<Buddy> now) => draws(() {
+            Buddies.instance.all = now;
+            // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+            Buddies.instance.notifyListeners();
+          });
       expect(face(), findsNothing);
-      Buddies.instance.all = [const Buddy(username: 'pal', id: 'pal', key: '', picture: _png)];
-      expect((await _hears(tester, () => maya.last.sayMe())).list, 1);
+      expect(await friends([const Buddy(username: 'pal', id: 'pal', key: '', picture: _png)]), 1);
       expect(face(), findsOneWidget);
-      Buddies.instance.all = [const Buddy(username: 'pal', id: 'pal', key: '')];
-      expect((await _hears(tester, () => maya.last.sayMe())).list, 1);
+      expect(await friends([const Buddy(username: 'pal', id: 'pal', key: '')]), 1);
       expect(face(), findsNothing);
       // A new friend, and one heard from again, who is put last among them and is as they were.
       const ada = Buddy(username: 'ada', id: 'ada', key: '');
-      Buddies.instance.all = [ada, ...Buddies.instance.all];
-      expect((await _hears(tester, () => maya.last.sayMe())).list, 1);
-      Buddies.instance.all = [Buddies.instance.all.last, ada.copyWith(status: 'Out')];
-      expect((await _hears(tester, () => maya.last.sayMe())).list, 0);
+      expect(await friends([ada, ...Buddies.instance.all]), 1);
+      expect(await friends([Buddies.instance.all.last, ada.copyWith(status: 'Out')]), 0);
 
       // And the first word of a new day, by which every row says its time.
+      final sam = _someone(hub, 'Sam', [club]).single;
+      expect((await _hears(tester, () => unawaited(sam.open()))).list, 0);
       ListHold.clock = () => DateTime.now().add(const Duration(days: 1));
-      expect((await _hears(tester, () => maya.last.sayMe())).list, 1);
+      expect((await _hears(tester, () => unawaited(sam.close()))).list, 1);
       expect(tester.takeException(), isNull);
+      await _shut(tester);
+    });
+
+    testWidgets('a new day is drawn as it begins, with nothing heard', (tester) async {
+      _phone(5);
+      final hub = FakeHub();
+      _device(hub, const []);
+      var now = DateTime(2026, 12, 22, 23, 59, 50);
+      ListHold.clock = () => now;
+      await _window(tester);
+      await settle(tester);
+      Future<int> passes(int seconds) async => (await _built(() async {
+            now = now.add(Duration(seconds: seconds));
+            await tester.pump(Duration(seconds: seconds));
+            await _frame(tester);
+          }))
+              .list;
+      expect(await passes(5), 0);
+      expect(await passes(7), 1);
+      expect(await passes(60), 0);
       await _shut(tester);
     });
 
