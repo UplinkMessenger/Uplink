@@ -2042,12 +2042,12 @@ class Circles extends ChangeNotifier {
     // An id that started over is never handed a key again: whoever copied its device holds its inbox (section 6).
     if (Moves.instance.retired(id)) return false;
     final who = sameAs(id);
-    if (m.removed.contains(id) || m.removed.contains(who)) return false;
+    if (m.isRemoved(id) || m.isRemoved(who)) return false;
     final seen = id == signer?.id || m.canSign(id) || m.canSign(who) || [id, who].any((x) => (_seen[seed]?.containsKey(x) ?? false) || (_joins[seed]?.containsKey(x) ?? false) || (_lastJoin[seed]?.containsKey(x) ?? false));
     if (!seen) return false;
     // A paid circle: only who may read it (paidMay).
     if (!paidMay(m, id)) return false;
-    final kicked = m.kicked[id] ?? m.kicked[who];
+    final kicked = m.kickedAt(id) ?? m.kickedAt(who);
     if (kicked == null) return true;
     final came = _lastJoin[seed]?[who] ?? _lastJoin[seed]?[id] ?? 0;
     return came > kicked;
@@ -2130,8 +2130,8 @@ class Circles extends ChangeNotifier {
   bool isOut(Circle c, String id) {
     final m = (bySeed(c.seed) ?? c).manifest;
     final who = sameAs(id);
-    if (m.removed.contains(id) || m.removed.contains(who)) return true;
-    final kicked = m.kicked[id] ?? m.kicked[who];
+    if (m.isRemoved(id) || m.isRemoved(who)) return true;
+    final kicked = m.kickedAt(id) ?? m.kickedAt(who);
     if (kicked == null) return false;
     final came = _lastJoin[c.seed]?[who] ?? _lastJoin[c.seed]?[id] ?? 0;
     if (came > kicked) return false;
@@ -2143,7 +2143,7 @@ class Circles extends ChangeNotifier {
   int _epochsAfter(String seed, String id) {
     final m = bySeed(seed)?.manifest;
     final who = sameAs(id);
-    if (m == null || (m.kicked[id] ?? m.kicked[who]) == null) return 0;
+    if (m == null || (m.kickedAt(id) ?? m.kickedAt(who)) == null) return 0;
     return _lastJoin[seed]?[who] ?? _lastJoin[seed]?[id] ?? 0;
   }
 
@@ -2181,7 +2181,7 @@ class Circles extends ChangeNotifier {
   }
 
   /// Whether [id] was put out of the circle [space] is in: not heard there (lib/voice/channels.dart).
-  bool putOutOf(VoiceChannel space, String id) => circleOf(space)?.manifest.removed.contains(id) ?? false;
+  bool putOutOf(VoiceChannel space, String id) => circleOf(space)?.manifest.isRemoved(id) ?? false;
 
   /// Tells listeners something changed (for lib/circles/blends.dart, which is no ChangeNotifier).
   void _tell() => notifyListeners();
