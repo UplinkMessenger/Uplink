@@ -23,8 +23,10 @@ import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/pictures_away.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleBanner;
+import 'package:ghost_messaging/ui/files_space/file_badge.dart' show FileTilePicture;
 import 'package:ghost_messaging/ui/files_space/file_preview.dart' show InspectorPicture;
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/ui/files_space/tile_picture.dart' show TilePicture;
 import 'package:ghost_messaging/ui/thread.dart' show threadPictureForTest;
 import 'package:ghost_messaging/voice/recorder.dart' show CallRecorder;
 import 'package:ghost_messaging/voice/voice.dart';
@@ -475,6 +477,7 @@ void main() {
       final sheet = await loadSheet(tester);
       final state = AppState()..set('files_view', 'grid');
       final before = HeldFiles.reads;
+      final cached = <int>[];
       keys.clear();
       for (var visit = 1; visit <= 3; visit++) {
         await pumpScreen(tester, sheet, FilesSpaceScreen(key: ValueKey(visit), channel: space, store: store), state, size: const Size(1160, 3600));
@@ -482,9 +485,50 @@ void main() {
         await see(tester);
         await pumpScreen(tester, sheet, const SizedBox(), state);
         _perf('memory23', 'pictures in the image cache after visit $visit to a grid of $many', cache.currentSize, 'pictures');
+        cached.add(cache.currentSize);
       }
       _perf('memory23', 'whole files read out of the tab over three visits to a grid of $many', HeldFiles.reads - before, 'files');
       _perf('memory23', 'whole files of a megabyte the image cache still holds after them, uncounted', pinned(), 'files');
+      // Budget: each read and decoded once.
+      expect((cached, HeldFiles.reads - before, pinned()), ([many, many, many], many, 0));
+    });
+
+    testWidgets('memory23: a picture the tab let go of, and held anew', (tester) async {
+      final sheet = await loadSheet(tester);
+      final state = AppState();
+      final f = file(88);
+      store.put(space, [f]);
+      // Let go of before it was drawn: the small picture stands in its place, until the tab has it again.
+      HeldFiles.release(hold(f));
+      late StateSetter build;
+      await pumpScreen(tester, sheet, StatefulBuilder(builder: (context, set) {
+        build = set;
+        return Center(child: SizedBox(width: 160, height: 140, child: TilePicture(channel: space, file: f, store: store)));
+      }), state);
+      await _until(tester, () => find.byType(FileTilePicture).evaluate().isNotEmpty, 'the small picture');
+      expect(_drawn(tester), 0);
+      expect(PaintingBinding.instance.imageCache.pendingImageCount, 0);
+      final url = hold(f);
+      build(() {});
+      await _until(tester, () => _drawn(tester) == 1, 'the picture');
+      expect(find.byType(FileTilePicture), findsNothing);
+      // Let go of while it is on the screen it stays there, and it is in every frame while it is decoded anew.
+      HeldFiles.release(url);
+      build(() {});
+      await tester.pump();
+      expect(_drawn(tester), 1);
+      final read = HeldFiles.reads;
+      hold(f);
+      var frames = 0;
+      do {
+        build(() {});
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(_drawn(tester), 1);
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      } while (++frames < 1000 && PaintingBinding.instance.imageCache.pendingImageCount > 0);
+      expect((HeldFiles.reads - read, PaintingBinding.instance.imageCache.currentSize), (1, 2));
+      await tester.pump();
+      expect(_drawn(tester), 1);
     });
 
     testWidgets('memory23: a picture selected twice in the columns, and a circle\'s banner come back to', (tester) async {
@@ -521,6 +565,7 @@ void main() {
         _perf('memory23', 'whole files read out of the tab for $what, seen twice', HeldFiles.reads - before, 'files');
         _perf('memory23', 'pictures in the image cache for $what, seen twice', cache.currentSize - cached, 'pictures');
         _perf('memory23', 'whole files the image cache still holds for $what, seen twice', pinned(), 'files');
+        expect((HeldFiles.reads - before, cache.currentSize - cached, pinned()), (1, 1, 0));
       }
     });
   });

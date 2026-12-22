@@ -17,6 +17,9 @@ class HeldFiles {
   @visibleForTesting
   static int reads = 0;
 
+  /// Whether anything is held under [url].
+  static bool has(String url) => _held.containsKey(url);
+
   /// The bytes held under [url] (its first [most], where given); null where it was let go. A copy at each call, as a
   /// Blob gives in a browser.
   static Future<Uint8List?> bytes(String url, {int? most}) async {

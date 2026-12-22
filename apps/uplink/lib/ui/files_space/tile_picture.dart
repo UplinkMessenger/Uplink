@@ -15,6 +15,7 @@ import '../skeleton.dart' show SkeletonPicture;
 import '../space_chat_files.dart' show autoFetchMost;
 import 'file_badge.dart';
 import 'file_preview.dart' show browserShowsHere;
+import 'held_picture.dart';
 
 /// [file]'s own copy where it is on this device, else brought down once through the store's ordinary download while its
 /// tile is drawn, as a chat's pictures are: none over [autoFetchMost] (in a browser, [browserShowsHere]), which wait to
@@ -58,8 +59,9 @@ class _TilePictureState extends State<TilePicture> {
       _picture = null;
       _coming = _shown = false;
       _find(ask: true);
-    } else if (!_coming && (_picture == null || old.file.name != widget.file.name)) {
-      // Opened or saved meanwhile, or its copy renamed with it: only looked for, never asked for again by a rebuild.
+    } else if (!_coming && (_picture == null || widget.store.browser || old.file.name != widget.file.name)) {
+      // Opened or saved meanwhile, or its copy renamed with it (or, in a browser, held anew elsewhere in the tab): only
+      // looked for, never asked for again by a rebuild.
       _find(ask: false);
     }
   }
@@ -77,7 +79,11 @@ class _TilePictureState extends State<TilePicture> {
       _picture = FileImage(File(path));
       return;
     }
-    if (path == null && (!ask || f.size > autoFetchMost || _gone.contains(f.id) || (store.browser && !browserShowsHere(f)))) return;
+    if (path != null) {
+      _picture = HeldPicture(path);
+      return;
+    }
+    if (!ask || f.size > autoFetchMost || _gone.contains(f.id) || (store.browser && !browserShowsHere(f))) return;
     _coming = true;
     _waiting.add(this);
     // After this build: the store tells its listeners, this grid among them, that a download has begun.
@@ -101,8 +107,7 @@ class _TilePictureState extends State<TilePicture> {
     try {
       final path = await store.fetch(widget.channel, f);
       if (store.browser) {
-        final bytes = await HeldFiles.bytes(path);
-        if (bytes != null) picture = MemoryImage(bytes);
+        picture = HeldPicture(path);
       } else {
         // By the name it has now, in case it was renamed on its way.
         picture = FileImage(File((mounted && widget.file.id == f.id ? store.cached(widget.file) : null) ?? path));

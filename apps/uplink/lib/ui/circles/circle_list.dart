@@ -36,6 +36,7 @@ import '../common.dart';
 import '../community_dashboard.dart';
 import '../dialup/bevel.dart';
 import '../dialup/parts.dart' show voiceCorner;
+import '../files_space/held_picture.dart';
 import '../flat_line.dart' show pictureOfSpace;
 import '../hangout_screen.dart' show SpacePicture;
 import '../ripple_avatar.dart';
@@ -297,26 +298,19 @@ class _CircleBannerState extends State<CircleBanner> {
     _asked = f.id;
     _failed = null;
     _full = null;
-    if (!store.browser && have != null) {
-      _full = FileImage(File(have));
+    if (have != null && (!store.browser || HeldFiles.has(have))) {
+      _full = store.browser ? HeldPicture(have) : FileImage(File(have));
       return;
     }
-    _load(c, f, store, have);
+    _load(c, f, store);
   }
 
-  Future<void> _load(Circle circle, SpaceFile f, FilesStore store, String? have) async {
+  Future<void> _load(Circle circle, SpaceFile f, FilesStore store) async {
     try {
-      final path = have ?? await store.fetch(circle.bannerChannel, f);
+      final path = await store.fetch(circle.bannerChannel, f);
       if (!mounted || _asked != f.id) return;
-      final ImageProvider provider;
-      if (store.browser) {
-        final bytes = await HeldFiles.bytes(path);
-        if (bytes == null) throw StateError('Banner is no longer in the tab');
-        provider = MemoryImage(bytes);
-      } else {
-        provider = FileImage(File(path));
-      }
-      if (mounted && _asked == f.id) setState(() => _full = provider);
+      if (store.browser && !HeldFiles.has(path)) throw StateError('Banner is no longer in the tab');
+      setState(() => _full = store.browser ? HeldPicture(path) : FileImage(File(path)));
     } catch (_) {
       if (!mounted || _asked != f.id) return;
       setState(() => _failed = f.id);
