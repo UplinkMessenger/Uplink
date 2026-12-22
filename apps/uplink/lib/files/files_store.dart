@@ -449,6 +449,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         if (dir.existsSync()) dir.deleteSync(recursive: true);
       } catch (_) {}
     }
+    _seen.clear();
   }
 
   // The drives of accounts this device left during this run, by seed ([leaveDrives]).
@@ -603,13 +604,20 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   Timer? _notifySoon;
 
+  @override
+  void notifyListeners() {
+    _seen.clear();
+    super.notifyListeners();
+  }
+
   void _changed() => notifyListeners();
 
   /// Told at most every 120 ms while a transfer moves.
   void _moved() {
     _notifySoon ??= Timer(const Duration(milliseconds: 120), () {
       _notifySoon = null;
-      notifyListeners();
+      // Only how far it has got: every file is where it was ([cachedSeen]).
+      super.notifyListeners();
     });
   }
 
@@ -1476,14 +1484,39 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   // --- coming down ---------------------------------------------------------------------------------------------------
 
   /// Where [f] is kept on this device once it has come down: a folder of its own, under its own name.
-  String cachedPath(SpaceFile f) => '${_cache().path}/${f.id}/${f.name.replaceAll(RegExp(r'[/\\:]'), '_')}';
+  String cachedPath(SpaceFile f) => '${_cache().path}/${f.id}/${f.name.replaceAll(_unsafe, '_')}';
+  static final _unsafe = RegExp(r'[/\\:]');
 
   /// Where [f] is written while it comes down ([_runDownload]).
   String _partPath(SpaceFile f) => '${_cache().path}/${f.id}.part';
 
+  /// Where each file a row or tile asked after was found ([cachedSeen]), by its id, with the name it was looked for
+  /// under; null where it isn't here. Kept until the store next tells of a change.
+  final Map<String, (String, String?)> _seen = {};
+
+  /// [cached] for what is drawn: a row or tile asks at each build, on the thread that draws, and the disk is slow to
+  /// ask. Looked for once, and again after the store next tells of a change (a download ended, an upload's own copy
+  /// was kept, the list was read again as it is every [poll]), but not for how far a transfer has got. Whatever opens,
+  /// saves or sends the file asks [cached].
+  String? cachedSeen(SpaceFile f) {
+    if (browser) return cached(f);
+    final seen = _seen[f.id];
+    if (seen != null && seen.$1 == f.name) return seen.$2;
+    final path = cached(f);
+    _seen[f.id] = (f.name, path);
+    return path;
+  }
+
   /// [f]'s file on this device, where it has come down already.
   String? cached(SpaceFile f) {
     if (browser) return _held[f.id];
+    final path = _look(f);
+    // What rows and tiles go by is put right by any later look.
+    if (_seen[f.id]?.$1 == f.name) _seen[f.id] = (f.name, path);
+    return path;
+  }
+
+  String? _look(SpaceFile f) {
     final p = cachedPath(f);
     if (File(p).existsSync()) return p;
     // Renamed since it came down: the one there under its old name.
@@ -1509,6 +1542,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       final dir = Directory('${_cache().path}/${f.id}');
       if (dir.existsSync()) dir.deleteSync(recursive: true);
     } catch (_) {}
+    _seen.remove(f.id);
     _deleteQuietly(_partPath(f));
     _deleteQuietly('${_cache().path}/${f.id}.stream');
     _deleteQuietly('${_cache().path}/${f.id}.chunks');

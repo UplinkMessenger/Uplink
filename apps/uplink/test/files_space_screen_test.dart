@@ -66,6 +66,8 @@ class _PictureStore extends Fake implements FilesStore {
 
   @override
   String? cached(SpaceFile f) => null;
+  @override
+  String? cachedSeen(SpaceFile f) => cached(f);
 
   @override
   Future<String> fetch(VoiceChannel c, SpaceFile f) => (requests[f.id] = Completer<String>()).future;

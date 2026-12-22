@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart' show RenderObject, debugOnProfilePaint;
 import 'package:flutter/widgets.dart';
@@ -235,7 +236,7 @@ void main() {
       LocalThumbs.instance.reset();
       // What a test that failed left under way ends with nothing: its clock has stopped.
       await store.clear().timeout(const Duration(seconds: 2), onTimeout: () {});
-      dir.deleteSync(recursive: true);
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
     });
   });
 
@@ -306,6 +307,7 @@ void main() {
       final looks = await disk.asked(() async => drawn = await _Drawn.during(() => tenPieces(tester)));
       expect(tester.widget<GlacierProgressBar>(bar(report)).value!, greaterThan(from + 80), reason: 'the bar goes along with the bytes');
       _perf('spaces21', 'disk asked if a file is here, while drawing 10 steps of a download, $view of 200 documents ($built drawn)', looks, 'looks');
+      expect(looks, 0, reason: 'no file has come or gone');
       _perf('spaces22', 'the whole Files page built again in 10 steps of a download, $view', drawn.pages, 'builds');
       _perf('spaces22', 'file ${grid ? 'tiles' : 'rows'} built again in 10 steps of a download, $view of 200 documents ($built drawn)', grid ? drawn.tiles : drawn.rows, 'builds');
       _perf('spaces22', 'widgets built again in 10 steps of a download, $view', drawn.widgets, 'widgets');
@@ -324,6 +326,7 @@ void main() {
         }
       });
       _perf('spaces21', 'disk asked if a file is here, while calls and rooms say 10 things, $view of 200 documents ($built drawn)', told, 'looks');
+      expect(told, 0);
       expect(tick(report), findsOneWidget);
       await leave(tester);
     });
@@ -334,6 +337,7 @@ void main() {
       await begin(tester);
       final looks = await disk.asked(() => tenPieces(tester));
       _perf('spaces21', 'disk asked if a file is here, while drawing 10 steps of a download, $view of 200 pictures without small ones ($built drawn)', looks, 'looks');
+      expect(looks, 0);
       await finish(tester);
       expect(tick(report), findsOneWidget);
       await leave(tester);
@@ -415,10 +419,115 @@ void main() {
   testWidgets('one look for a file that is not here, as a row takes it', (tester) async {
     store.put(space, documents);
     IOOverrides.global = null;
-    String? look(SpaceFile f) => store.cached(f);
+    String? look(SpaceFile f) => store.cachedSeen(f);
     var i = 0;
     final micros = _micros(50, 200, () => look(documents[i++ % documents.length]));
     _perf('spaces21', 'one row\'s look for a file that is not here (noisy timing, median of 50 runs of 200)', double.parse(micros.toStringAsFixed(2)), 'microseconds');
+  });
+
+  group('where a file is, as its row and tile go by it, is looked for again', () {
+    // The report, mine to rename and delete.
+    final mine = file(1, 'Report 1.pdf', by: me.id);
+
+    testWidgets('as the list is next read, for a copy deleted behind the app\'s back', (tester) async {
+      await open(tester, documents, grid: false);
+      await begin(tester);
+      await finish(tester);
+      expect(tick(report), findsOneWidget);
+      File(store.cachedPath(report)).deleteSync();
+      await tester.pump(store.poll);
+      await tester.pump();
+      expect(tick(report), findsNothing);
+      await leave(tester);
+    });
+
+    testWidgets('for a file renamed, whose copy goes by its new name', (tester) async {
+      await open(tester, [mine, ...documents.skip(1)], grid: false);
+      await begin(tester);
+      await finish(tester);
+      expect(tick(mine), findsOneWidget);
+      unawaited(store.rename(space, mine, 'Minutes.pdf'));
+      await until(tester, () => store.of(space).files[mine.id]!.name == 'Minutes.pdf');
+      await tester.pump();
+      expect(within(mine, find.text('Minutes.pdf')), findsOneWidget);
+      expect(tick(mine), findsOneWidget);
+      expect(File(store.cachedPath(store.of(space).files[mine.id]!)).existsSync(), isTrue);
+      await leave(tester);
+    });
+
+    test('for a file being opened or saved, which asks the disk itself', () {
+      store.put(space, documents);
+      final copy = File(store.cachedPath(report));
+      expect(store.cachedSeen(report), isNull);
+      copy
+        ..createSync(recursive: true)
+        ..writeAsStringSync('a copy');
+      expect(store.cachedSeen(report), isNull, reason: 'nobody has said a word of it');
+      expect(store.cached(report), copy.path);
+      expect(store.cachedSeen(report), copy.path);
+      copy.deleteSync();
+      expect(store.cached(report), isNull);
+      expect(store.cachedSeen(report), isNull);
+    });
+
+    test('for a file deleted, and once everything kept here is', () async {
+      final other = documents[1];
+      relay.start = 2;
+      store.put(space, [mine, other], info: relay.info);
+      for (final f in [mine, other]) {
+        File(store.cachedPath(f))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('a copy');
+      }
+      // Something on the screen that shows both, and so looks at each word of a change.
+      store.addListener(() => [mine, other].forEach(store.cachedSeen));
+      expect(store.cachedSeen(mine), store.cachedPath(mine));
+      expect(await store.delete(space, mine), isTrue);
+      expect(store.cachedSeen(mine), isNull);
+      expect(store.cachedSeen(other), store.cachedPath(other));
+      await store.wipe();
+      expect(store.cachedSeen(other), isNull);
+    });
+
+    /// A picture sent without a small one, and what the relay holds of it.
+    Future<(SpaceFile, Uint8List)> beach(WidgetTester tester) async {
+      final png = (await tester.runAsync(() async {
+        final r = ui.PictureRecorder();
+        ui.Canvas(r).drawPaint(ui.Paint()..color = const Color(0xFF3366CC));
+        return (await (await r.endRecording().toImage(64, 40)).toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+      }))!;
+      final f = file(1, 'Beach.png', size: png.length);
+      return (f, FileSeal.sealRun(SealRun(key: f.key, prefix: f.prefix, fileId: f.id, size: png.length, first: 0, plain: png)));
+    }
+
+    testWidgets('for a picture in the list, which shows its own small one once it has come down', (tester) async {
+      final (photo, bytes) = await beach(tester);
+      await open(tester, [photo, ...documents.skip(1)], grid: false);
+      expect(within(photo, find.byType(Image)), findsNothing);
+      unawaited(store.fetch(space, photo));
+      await until(tester, () => relay.blob.hasListener);
+      relay.blob.add(bytes);
+      await until(tester, () => within(photo, find.byType(Image)).evaluate().isNotEmpty);
+      expect(tick(photo), findsOneWidget);
+      await leave(tester);
+    });
+
+    testWidgets('for a picture in the grid that didn\'t come by itself, once it has been brought down', (tester) async {
+      final (photo, bytes) = await beach(tester);
+      final original = find.byKey(ValueKey('tile-original-${photo.id}'));
+      relay.blob.addError(const SocketException('Out of reach'));
+      await open(tester, [photo, ...documents.skip(1)], grid: true);
+      await until(tester, () => store.downloading(photo) != null);
+      await until(tester, () => store.downloading(photo) == null, step: const Duration(milliseconds: 20));
+      await tester.pump();
+      expect(original, findsNothing);
+      expect(tick(photo), findsNothing);
+      relay.blob = StreamController<List<int>>()..add(bytes);
+      unawaited(store.fetch(space, photo));
+      await until(tester, () => original.evaluate().isNotEmpty);
+      expect(tick(photo), findsOneWidget);
+      await leave(tester);
+    });
   });
 
   group('a QR code', () {

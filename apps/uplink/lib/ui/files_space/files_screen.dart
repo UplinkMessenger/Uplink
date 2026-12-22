@@ -806,7 +806,7 @@ class FileRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final coming = store.downloading(file);
-    final here = coming == null && store.cached(file) != null;
+    final here = coming == null && store.cachedSeen(file) != null;
     final detail = '${file.kind.label} · ${fileSize(file.size)}';
     return _BrowserEntry(
       name: file.name,
@@ -994,7 +994,7 @@ class FileTile extends StatelessWidget {
                 FileTilePicture(file: file),
               if (coming != null)
                 PositionedDirectional(start: t.space(2), end: t.space(2), bottom: t.space(2), child: GlacierProgressBar(value: coming.progress * 100, size: GlacierProgressBarSize.sm, ariaLabel: 'Coming down')),
-              if (coming == null && store.cached(file) != null)
+              if (coming == null && store.cachedSeen(file) != null)
                 PositionedDirectional(top: 6, end: 6, child: _Corner(child: Padding(padding: const EdgeInsets.all(3), child: AppIcon(Lucide.circleCheck, size: 14, color: t.color('app-ink-2'), wash: false, semanticLabel: 'On this device')))),
             ]),
           ),
