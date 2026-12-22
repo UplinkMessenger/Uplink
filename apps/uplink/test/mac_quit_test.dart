@@ -104,7 +104,6 @@ void main() {
     final standalone = Sms.standalone, texts = Sms.phoneTexts;
     DesktopLaunch? started;
     CallRecorder.folderForTest = Directory('${dir.path}/recordings');
-    SpaceHistory.instance.dirForTest = null;
     addTearDown(() {
       started?.desktop.calls.dispose();
       started?.desktop.link.dispose();
@@ -119,8 +118,11 @@ void main() {
       dir.deleteSync(recursive: true);
     });
     late final String left;
+    final asked = Stopwatch();
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() async {
+      // First asked for in here: made in the test's own time, its part of a quit would never be over.
+      SpaceHistory.instance.dirForTest = null;
       final before = StandaloneCalls(record.parent, keychain: false);
       await before.load();
       await before.invokeMethod<void>('setPref', {'key': 'cold', 'value': 'q' * 300000});
@@ -135,13 +137,16 @@ void main() {
           started = launch;
           Sms.calls.invokeMethod<void>('setPref', {'key': 'theme', 'value': 'light'});
           // The app ends as this is answered.
+          asked.start();
           expect(await binding.handleRequestAppExit(), AppExitResponse.exit);
           left = record.readAsStringSync();
+          asked.stop();
           return () {};
         },
       );
     });
     expect((jsonDecode(left) as Map)['prefs'], containsPair('theme', 'light'));
+    expect(asked.elapsed, lessThan(const Duration(seconds: 5)), reason: 'waited for, not given up on');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 2));
   });
