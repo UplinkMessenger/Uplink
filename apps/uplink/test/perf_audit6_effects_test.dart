@@ -92,6 +92,12 @@ void main() {
     }))!;
   }
 
+  /// The screen says it refreshes [hz] times a second, as a real one does (the test's own always says 60).
+  void screenSays(WidgetTester tester, double hz) {
+    tester.view.display.refreshRate = hz;
+    addTearDown(tester.view.display.resetRefreshRate);
+  }
+
   /// A second of the screen at [hz]: the frames produced and the pictures FxCache made in it.
   Future<({int frames, int drawn})> aSecond(WidgetTester tester, int hz) async {
     final f = _frames, d = FxCache.drawn;
@@ -116,9 +122,18 @@ void main() {
   group('cosmetics1: the clock asks for a frame only when its pieces change', () {
     const plate = NameTag('Matt Wisniewski', id: 'galaxy-5-prismatic-uplink', style: TextStyle(fontSize: 15));
 
+    /// Runs the clock, refresh by refresh, to [early] microseconds before one of its own moments.
+    Future<void> toItsMoment(WidgetTester tester, {int early = 0}) async {
+      final seconds = IonClock.instance.seconds, next = ((seconds * IonClock.fps).round() + 1) / IonClock.fps;
+      for (var left = ((next - seconds) * 1e6).round() - early; left > 0; left -= 16667) {
+        await tester.pump(Duration(microseconds: left < 16667 ? left : 16667));
+      }
+    }
+
     for (final hz in [60, 120]) {
       testWidgets('one moving nameplate, a second at $hz Hz', (tester) async {
         _countFrames(tester);
+        screenSays(tester, hz.toDouble());
         await tester.pumpWidget(await host(tester, plate));
         await tester.pump();
         final clock = IonClock.instance;
@@ -138,6 +153,41 @@ void main() {
         expect(clock.users, 0);
         expect(clock.running, isFalse);
         expect(tester.binding.transientCallbackCount, 0);
+      });
+    }
+
+    // A screen's refreshes are not a whole number of microseconds apart. At 60 or 120 a second they fall on the clock's
+    // own moments, some microseconds to one side or the other; at 59.94 they drift past them, once round in 17 seconds.
+    // The clock alone, with one thing on it: how many frames it asks for, and how many times it ticks.
+    for (final (says, hz, seconds) in [
+      ('a 60 Hz screen, its refreshes 5 microseconds before the clock\'s moments', 60.0, 1),
+      ('a 120 Hz screen, its refreshes 5 microseconds before the clock\'s moments', 120.0, 1),
+      ('a 59.94 Hz screen, its refreshes drifting past the clock\'s moments, over 17 seconds', 59.94, 17),
+    ]) {
+      testWidgets('the frames the clock asks for on $says', (tester) async {
+        _countFrames(tester);
+        screenSays(tester, hz.roundToDouble());
+        await tester.pumpWidget(const SizedBox());
+        final clock = IonClock.instance;
+        var ticks = 0;
+        void tick() => ticks++;
+        clock
+          ..addListener(tick)
+          ..attach();
+        addTearDown(() => clock.removeListener(tick));
+        await tester.pump();
+        await toItsMoment(tester, early: 5);
+        final f = _frames, n = (hz * seconds).round();
+        ticks = 0;
+        int at(int i) => (i * 1e6 / hz).floor();
+        for (var i = 0; i < n; i++) {
+          await tester.pump(Duration(microseconds: at(i + 1) - at(i)));
+        }
+        _perf('cosmetics1', 'frames a second the clock asks for on $says', ((_frames - f) / seconds * 10).round() / 10, 'frames');
+        _perf('cosmetics1', 'ticks a second it makes on $says (30 is its rate)', (ticks / seconds * 10).round() / 10, 'ticks');
+        expect(ticks / seconds, closeTo(IonClock.fps, 1));
+        clock.detach();
+        expect(clock.running, isFalse);
       });
     }
 
@@ -440,6 +490,36 @@ void main() {
         }
         await tester.pumpWidget(const SizedBox());
         expect(clock.users, 0);
+      });
+    }
+
+    // The Star Spine, the coded frame round a whole profile card: the largest of these pictures by far.
+    Widget card(String id) => CardFrame(id: id, child: const SizedBox(width: 320, height: 480));
+    for (final id in ['star-spine-1-prismatic', 'star-spine-3-moonfae', 'star-spine-5-prismatic', 'star-spine-5-moonfae']) {
+      testWidgets('a profile card in the Star Spine ($id): pictures made a moment, and their size', (tester) async {
+        var bytes = 0;
+        void made(ObjectEvent e) {
+          if (e is! ObjectCreated) return;
+          if (e.object case final ui.Image i) bytes += i.width * i.height * 4;
+        }
+
+        NameTag.debugTime = 3.2;
+        FxCache.clear();
+        final start = FxCache.drawn;
+        final key = GlobalKey();
+        await tester.pumpWidget(await host(tester, RepaintBoundary(key: key, child: Padding(padding: const EdgeInsets.all(40), child: card(id)))));
+        final first = FxCache.drawn - start;
+        debugPrint('PIXELS|$id|${_digest(await shot(tester, key))}');
+        FlutterMemoryAllocations.instance.addListener(made);
+        addTearDown(() => FlutterMemoryAllocations.instance.removeListener(made));
+        NameTag.debugTime = 3.5;
+        await tester.pump();
+        final next = FxCache.drawn - start - first;
+        _perf('cosmetics5', 'pictures made each moment for a profile card in the $id frame', next, 'pictures');
+        _perf('cosmetics5', 'megabytes of picture made in a second (30 moments) for a 320 by 480 profile card in the $id frame, at 2 pixels a point', (bytes * IonClock.fps / 1e6).round(), 'MB');
+        expect(next, first, reason: 'each moment the same passes');
+        FlutterMemoryAllocations.instance.removeListener(made);
+        await tester.pumpWidget(const SizedBox());
       });
     }
 
