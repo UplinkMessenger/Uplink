@@ -305,21 +305,25 @@ void _paidTerms() {
       expect(find.byType(HangoutChat), findsOneWidget);
       expect(rows, findsWidgets);
       _perf('circles21', 'signature checks as a paid circle\'s space of 60 messages is opened in the app\'s window', opened, 'checks');
+      expect(opened, 0, reason: 'the terms are the very ones found to be the owner\'s as the circle was joined');
 
       final shown = room.messages.last;
       final reacted = await checked(() => _does(tester, () => people[3].react(people[3].messages.last, '👍')));
       expect(room.reactionsOn(shown).single.count, 1);
       _perf('circles21', 'signature checks as one reaction comes to the open space of a paid circle', reacted, 'checks');
+      expect(reacted, 0);
 
       final heard = await checked(() => _does(tester, () => people[5].send('One more')));
       expect(room.messages, hasLength(61));
       _perf('circles21', 'signature checks as one message comes to the open space of a paid circle', heard, 'checks');
+      expect(heard, 0);
 
       final scrolled = await checked(() async {
         await tester.drag(find.byType(HangoutChat), const Offset(0, 1500));
         await settle(tester);
       });
       _perf('circles21', 'signature checks as older messages of a paid circle\'s space are scrolled into view', scrolled, 'checks');
+      expect(scrolled, 0);
       expect(tester.takeException(), isNull);
     });
 
@@ -339,6 +343,7 @@ void _paidTerms() {
         }
       });
       _perf('circles21', 'signature checks as a paid circle\'s history of 100 messages comes in', history, 'checks');
+      expect(history, lessThanOrEqualTo(1));
 
       final people = {for (var i = 0; i < 225; i++) i.toRadixString(16).padLeft(32, '0'): 'Member $i'};
       circles.noteSeen(circle, people);
@@ -353,6 +358,7 @@ void _paidTerms() {
         }
       });
       _perf('circles21', 'signature checks as a paid circle\'s new key is handed to 225 members', keyed, 'checks');
+      expect(keyed, 0);
       // Someone put out is given none, whatever they paid.
       expect(circles.paidMay(circle.manifest, owner.id), isTrue);
     });
