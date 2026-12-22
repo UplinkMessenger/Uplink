@@ -444,6 +444,21 @@ void main() {
       });
     });
 
+    test('what a deleted prekey opened pushes nothing out where the app was gone before the short list was written without it', () {
+      // The whole list had been: without those three, and full again with what came since.
+      final clock = Clock()..t = _World.morning, start = world.full(), whole = start.kept[ForwardSecrecy.seenName];
+      start.kept[ForwardSecrecy.tailName] = jsonEncode([for (final t in _World.tags(3, first: 'd')) [t, 'deleted0']]);
+      at(world.here(clock, kept: start), (async, h) {
+        // The next that comes pushes out the oldest one, as ever, and is alone on the short list.
+        hear(async, h, 1);
+        expect(h.kept.kept[ForwardSecrecy.seenName], whole);
+        expect(h.kept.kept[ForwardSecrecy.tailName], world.short(world.words.take(1))[ForwardSecrecy.tailName]);
+        unawaited(h.fs.flush());
+        async.flushMicrotasks();
+        expect(h.kept.kept[ForwardSecrecy.seenName], jsonEncode([for (final t in _World.tags(5000).skip(1)) [t, world.prekey], [_World.keyTag(world.words.first.$2), world.prekey]]));
+      });
+    });
+
     test('whatever comes and whenever the app stops, the same envelopes are known as when each day was kept whole', () {
       for (var seed = 0; seed < 40; seed++) {
         fakeAsync((async) {

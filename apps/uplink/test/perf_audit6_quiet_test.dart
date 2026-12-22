@@ -4,7 +4,10 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -54,9 +57,9 @@ void main() {
   });
 
   /// The computer's app opened, as Voice.start leaves it, and [then] with it open. A day after the one before, so each
-  /// begins by asking for the whole list.
+  /// begins by asking for the whole list; and years ago, so that what is timed by the device's own clock is later.
   void open(void Function(FakeAsync async) then) => fakeAsync((async) {
-        final from = DateTime(2026, 12, 21).add(Duration(days: ++days));
+        final from = DateTime(2020).add(Duration(days: ++days));
         voice.deskClock = () => from.add(async.elapsed);
         voice.askPhone();
         async.flushMicrotasks();
@@ -196,6 +199,44 @@ void main() {
         async.elapse(const Duration(minutes: 20));
         _perf('quiet1', 'a space made on the computer told to a phone without it in twenty minutes, the window hidden', phone.toldOf('add').length, 'times');
         expect(phone.toldOf('add'), hasLength(10));
+      });
+    });
+
+    test('a circle joined on the phone, the window hidden: what is said in it before it is here is not taken as read', () async {
+      final made = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
+      final clubs = [for (final name in const ['Book club', 'Climbers']) (await made.make(name: name))!];
+      await made.clear();
+      phone.told.clear();
+      // Connected to a relay, where a space is listened to as soon as it is heard of, and starts read.
+      voice
+        ..testApp = AppState()
+        ..testRoute = FakeRoute(FakeHub(), 'me');
+      addTearDown(() => voice
+        ..testRoute = null
+        ..testApp = null
+        ..clearHangouts()
+        ..clearRead());
+      open((async) {
+        int now() => voice.deskClock().millisecondsSinceEpoch;
+        // Joined on the phone and heard of here: up to when each of its spaces starts read.
+        List<int> joined(Circle c, void Function() meanwhile) {
+          phone.circles.add(c.toJson());
+          meanwhile();
+          until(async, () => Circles.instance.bySeed(c.seed) != null);
+          return [for (final s in c.channels) voice.readMarks[s.seed]!];
+        }
+
+        expect(joined(clubs.first, () {}), everyElement(greaterThan(now())), reason: 'in sight: up to now');
+        hide();
+        async.elapse(const Duration(seconds: 30));
+        // Eight seconds on, by when it always was here.
+        var said = 0;
+        final marks = joined(clubs.last, () {
+          async.elapse(const Duration(seconds: 8));
+          said = now();
+        });
+        expect(marks, isNotEmpty);
+        expect(marks, everyElement(lessThan(said)), reason: 'what is said from then on is not read');
       });
     });
 

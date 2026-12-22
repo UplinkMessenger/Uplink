@@ -17,6 +17,7 @@ import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
 import '../../circles/sms_space.dart' show smsTexterOf;
 import '../../files/files_store.dart';
+import '../../friends/buddies.dart' show Buddies;
 import '../../plugins/spotify.dart' show SpotifyPlugin;
 import '../../voice/spotify.dart' show SpotifyMusic;
 import '../../voice/channels.dart';
@@ -175,10 +176,15 @@ class CircleScreen extends StatelessWidget implements UsagePage {
         }
         // Of the files only how many its Files spaces hold, whether that is still being read, and the circle's own
         // picture where it came late: the store tells of every piece of a file on its way too, and of one that fails.
+        // Of the friends only the names said here.
         final shelves = [for (final s in c.spaces) if (s.kind == SpaceKind.files) c.channelOf(s)];
         return Watched(
-          listenable: FilesStore.instance,
-          of: () => [for (final f in shelves) ...[FilesStore.instance.loadingCount(f), FilesStore.instance.heldCount(f)], CircleFulls.cameAfterAll(c)],
+          listenable: Listenable.merge([FilesStore.instance, Buddies.instance]),
+          of: () => [
+            for (final f in shelves) ...[FilesStore.instance.loadingCount(f), FilesStore.instance.heldCount(f)],
+            CircleFulls.cameAfterAll(c),
+            for (final s in c.spaces) ...namesIn(c.channelOf(s)),
+          ],
           builder: (context) {
             // The window is named for the circle while its list is open (lib/ui/window_title.dart).
             // One for each time this is drawn: every row is drawn again with it, and until the next only the rows of the
@@ -214,6 +220,15 @@ List<Object?> spokenIn(VoiceChannel channel) {
   final voice = Voice.instance;
   if (voice.loadingHistory(channel)) return const [true];
   return [voice.unreadIn(channel), voice.mentionsIn(channel), voice.lastMessage(channel), for (final th in voice.threadsIn(channel)) ...[th.root, th.count, th.lastAt]];
+}
+
+/// The names a row says of [channel]'s people that this device knows itself, not the space ([Voice.nameOf]): who is in
+/// its call, and who wrote last where the message has no name with it. A friend takes another while the row is on the
+/// screen, and someone in the call becomes known, neither of which the space tells.
+List<String> namesIn(VoiceChannel channel) {
+  final voice = Voice.instance;
+  final last = voice.loadingHistory(channel) ? null : voice.lastMessage(channel);
+  return [for (final id in voice.inChannel(channel)) voice.nameOf(id), if (last != null && last.name.isEmpty) voice.nameOf(last.from)];
 }
 
 /// What plays in the call this device is in, changing only as the song does: the music itself says where it is every

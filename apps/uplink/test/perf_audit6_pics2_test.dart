@@ -722,12 +722,18 @@ void main() {
       Navigator.of(t.element(find.byType(PictureOverlay)), rootNavigator: true).pop();
       await settle(t);
       expect(find.byType(PictureOverlay), findsNothing);
+      round.onSecondaryTap!();
+      await settle(t);
+      await t.tap(find.byKey(const ValueKey('choice-Save image')));
+      final said = find.textContaining('Saved to');
+      await _until(t, () => saves.files.isNotEmpty && said.evaluate().isNotEmpty);
+      expect(saves.files.single.lengthSync(), 3 * mb, reason: 'the whole file, not the start it was drawn from');
+      saves.files.single.deleteSync();
       // And its own.
       await t.tap(pill);
       await settle(t);
       await t.tap(find.byKey(const ValueKey('choice-Save')));
-      final said = find.textContaining('Saved to');
-      await _until(t, () => said.evaluate().isNotEmpty);
+      await _until(t, () => saves.files.isNotEmpty);
       expect(said, findsWidgets);
       expect(saves.files.single.path, endsWith('/tools.dmg'));
       expect(saves.files.single.lengthSync(), 3 * mb);
@@ -815,6 +821,18 @@ void main() {
       final group = await held();
       _perf('pics25', 'whole pictures held after two were sent to a group on Google Messages', group.files, 'files');
       expect(group.files, 0);
+      await _away(t);
+    });
+
+    testWidgets('pics25: a picture that cannot be read, attached and removed', (t) async {
+      final phone = _Phone({'/pictures/gone.jpg': picture(mb)})..unreadable.add('/pictures/gone.jpg');
+      await open(t, phone);
+      await attach(t, phone, const ['/pictures/gone.jpg']);
+      await t.tap(cross);
+      await _real(t);
+      expect(cross, findsNothing);
+      expect((await held()).files, 0);
+      expect(t.takeException(), isNull);
       await _away(t);
     });
 
@@ -1064,6 +1082,9 @@ class _Phone {
   final sent = <List<String>>[];
   bool refuses = false;
 
+  /// The files that are there and cannot be read.
+  final unreadable = <String>{};
+
   /// A send waits for this, where there is one.
   Completer<void>? holding;
 
@@ -1076,6 +1097,7 @@ class _Phone {
         case 'pickImages':
           return picks;
         case 'photo':
+          if (unreadable.contains(a['uri'])) throw PlatformException(code: 'photo', message: 'It is gone');
           final whole = files[a['uri']] ?? Uint8List.fromList(const [1, 2, 3]);
           // Its first bytes, where no more is asked for, as the app's own answers (lib/standalone/standalone.dart).
           final head = (a['head'] as num?)?.toInt();

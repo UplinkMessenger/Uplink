@@ -361,12 +361,14 @@ class MergedChats extends InboxNetwork {
     final members = membersOf(chatId);
     // A network's member by its own chat's stamp ([InboxNetwork.stampFor]): by the whole network's, a word in any other
     // chat there had every message of these put together again, and every row of the open page drawn again (the sixth
-    // performance audit, list35). With it the list of its messages left out here, as another device's word changes that
-    // without telling anyone.
+    // performance audit, list35). With it what changes without telling anyone: which list of them it hands out
+    // ([_listIn]), and the list of those left out here, as by another device's word. Two chats of one network go by the
+    // whole of it, as they did: it may not hold both, and each asking would then make both anew.
     final key = [
       for (final m in members)
         '${m.address}@${switch (m.network) {
-          final n? => '${n.stampFor(m.chatId)}/${identityHashCode(n.localList('deleted_msg_${m.chatId}'))}',
+          final n? when members.any((o) => o.network == n && o.chatId != m.chatId) => n.stamp,
+          final n? => '${n.stampFor(m.chatId)}/${_listIn(n, m.chatId)}/${identityHashCode(n.localList('deleted_msg_${m.chatId}'))}',
           null => '${viaOf(m.address)}/${identityHashCode(_textMessages[m.address])}',
         }}',
     ].join('|');
@@ -399,6 +401,16 @@ class MergedChats extends InboxNetwork {
 
   @override
   List<InboxMessage> shownMessages(String chatId) => messagesOf(chatId);
+
+  /// Which list of [chatId]'s messages [n] hands out now; 0 while there are none. It is another once a picture of
+  /// theirs is found on this device, which nobody is told of: [InboxNetwork.stampFor] moves for that only where the
+  /// network holds the chat's messages ([InboxNetwork.touchFile]), and one that holds as many as it may does not, so
+  /// the picture stayed in bones here. Read twice running, by which a network knows a chat that is open and holds it.
+  static int _listIn(InboxNetwork n, String chatId) {
+    n.messagesOf(chatId);
+    final now = n.messagesOf(chatId);
+    return now.isEmpty ? 0 : identityHashCode(now);
+  }
 
   InboxMessage _as(InboxMessage x, {required String id, required String via, required String address, bool renumber = true}) => InboxMessage(
         id: id,
