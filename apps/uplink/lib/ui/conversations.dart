@@ -2532,6 +2532,10 @@ class _RcsNotice extends StatelessWidget {
 /// What Notes' row says to a screen reader for its preview (which says nothing itself): the note's first words with
 /// their Markdown marks off, a heading's hashes, a list's bullets and boxes, a quote's bar, emphasis.
 String notePreviewWords(String note, {int most = 200}) {
+  assert(() {
+    notePreviewRead += note.length;
+    return true;
+  }());
   final lead = RegExp(r'^\s*(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+|>\s*)+');
   final words = [
     for (final line in note.split('\n'))
@@ -2539,6 +2543,10 @@ String notePreviewWords(String note, {int most = 200}) {
   ].join(' ').replaceAll(RegExp(r'\s+'), ' ');
   return words.length <= most ? words : '${words.substring(0, most).trimRight()}…';
 }
+
+/// How many characters of notes [notePreviewWords] has read: for a test to count, in debug builds alone.
+@visibleForTesting
+int notePreviewRead = 0;
 
 /// What a conversation's row says of its newest message, from its [snippet]: a reaction in words, a card without the
 /// line that is the app's, the marks of formatting gone, all on one line.
