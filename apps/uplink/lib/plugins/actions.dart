@@ -163,6 +163,34 @@ List<MessageAction> actionsIn(String text, DateTime now, {bool fromContact = tru
   return out;
 }
 
+/// As much of a clock as [actionsIn] reads: the day it is, and whether a time written to the minute has gone. The
+/// minute it is in, whether it stands exactly on it, and its zone say both.
+typedef _Clock = (int minute, bool exactly, Duration zone);
+
+/// What [actionsIn] found in a message's words, by the words, and the clock it was found at. Every message near the
+/// screen asks at each build of its conversation, and an asking is a dozen patterns.
+final _found = <String, (_Clock, List<MessageAction>)>{};
+const _foundKept = 500;
+
+/// [actionsIn], searched for once for the same words in the same minute, so a button for a time still turns over the
+/// moment the time has gone. The list is kept, and not to be changed.
+List<MessageAction> _actionsAt(String text, DateTime now) {
+  final us = now.microsecondsSinceEpoch;
+  final clock = (us ~/ Duration.microsecondsPerMinute, us % Duration.microsecondsPerMinute == 0, now.timeZoneOffset);
+  final had = _found[text];
+  if (had != null && had.$1 == clock) return had.$2;
+  ActionsPlugin.debugScans++;
+  final found = List<MessageAction>.unmodifiable(actionsIn(text, now));
+  _found
+    ..remove(text)
+    ..[text] = (clock, found);
+  // The oldest go first.
+  while (_found.length > _foundKept) {
+    _found.remove(_found.keys.first);
+  }
+  return found;
+}
+
 class ActionsPlugin extends UplinkPlugin {
   const ActionsPlugin({this.now})
       : super(
@@ -200,8 +228,7 @@ class ActionsPlugin extends UplinkPlugin {
   @override
   List<SlotFill> get slots => [
         Slots.underMessage.fill((context, place, prefs) {
-          debugScans++;
-          final found = actionsIn(place.facts.text, (now ?? DateTime.now)());
+          final found = _actionsAt(place.facts.text, (now ?? DateTime.now)());
           // A computer has no calendar or map of the phone's: what it can do is copy and open links.
           final here = Sms.remote ? found.where((a) => a.kind == 'code' || a.kind == 'track').toList() : found;
           return here.isEmpty ? const [] : [ActionChips(actions: here)];

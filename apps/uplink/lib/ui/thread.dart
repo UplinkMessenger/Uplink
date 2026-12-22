@@ -1358,9 +1358,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   }
 
   /// The facts the plugins are asked [m]'s words by (a translation): its words as its bubble shows them, and none while
-  /// it is invisible ink not yet tapped open, whose words a card over it would give away.
-  MessageFacts? _wordsFacts(Message m) {
-    final sent = sentWith(m.body);
+  /// it is invisible ink not yet tapped open, whose words a card over it would give away. [sent]: [sentWith] of them.
+  MessageFacts? _wordsFacts(Message m, SentWith sent) {
     if (sent.bubble == BubbleEffect.invisibleInk && !_revealed.contains(m.key)) return null;
     return _plugins.words(m, sent.text);
   }
@@ -2218,6 +2217,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           ),
         ));
       }
+      final sent = sentWith(m.body);
       items.add(Poof(
         key: ValueKey('poof-${m.key}'),
         gone: _poofing.contains(m.key),
@@ -2225,9 +2225,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         onDone: () => _gone(m),
         // What the plugins show its words as (a translation, lib/plugins/translate.dart): drawn inline.
         child: _hover(m, ShownWords(
-        facts: _wordsFacts(m),
+        facts: _wordsFacts(m, sent),
         builder: (_, shown) => _Bubble(
         message: m,
+        sent: sent,
         shown: shown,
         flat: flat,
         sender: _group && !m.outgoing && firstOfRun ? (_senders[m.address]?.label ?? m.address) : null,
@@ -2395,7 +2396,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         side: m.outgoing ? AxisDirection.right : AxisDirection.left,
         onDone: () => _gone(m),
         child: ShownWords(
-          facts: _wordsFacts(m),
+          facts: _wordsFacts(m, sent),
           builder: (_, shown) => MessageLine(
           name: nameOf(m),
           // Yours in your colour, the other person's in theirs; in a group each keeps one of six, picked by their address.
@@ -2933,9 +2934,13 @@ class _Bubble extends StatelessWidget {
     this.busy = false,
     this.thread,
     this.shown,
+    this.sent,
   });
 
   final Message message;
+
+  /// [sentWith] of its words, where whoever draws it has asked already.
+  final SentWith? sent;
   final bool flat;
 
   /// What a plugin shows its words as (lib/ui/translated_card.dart): the bubble says [ShownView.bubble].
@@ -2988,7 +2993,7 @@ class _Bubble extends StatelessWidget {
     final t = context.tokens;
     final m = message;
     // The words without an iPhone's "(sent with Slam)" at their end, which is played and not shown.
-    final sent = sentWith(m.body);
+    final sent = this.sent ?? sentWith(m.body);
     // Sealed, and the key that opens it is not on this phone (a reinstall, a new key since): said in its place.
     final unopened = m.notice == 'undecryptable';
     // An answer (GMFB-93): the start of the message it answers quoted over it, the answer in the bubble.

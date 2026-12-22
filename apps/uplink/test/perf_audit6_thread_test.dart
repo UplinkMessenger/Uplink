@@ -408,11 +408,17 @@ void main() {
       _perf('thread1', 'messages searched for dates, addresses and numbers, one change with nothing new', same.actions, 'scans');
       _perf('thread1', 'messages searched for links for their cards, one change with nothing new', same.links, 'scans');
       _perf('thread1', 'messages searched for "(sent with …)", one change with nothing new', same.sentWith, 'scans');
+      expect(same.switches, same.builds, reason: 'worked out once for all the rows of a build');
+      expect(same.on, lessThan(same.rows * plugins.plugins.length * 3 ~/ 4), reason: 'a row asks only the plugins with something to say of a message');
+      expect(same.actions, 0, reason: 'the same words in the same minute');
+      expect(same.links, 0, reason: 'the same words');
+      expect(same.sentWith, lessThanOrEqualTo(same.withBracket * same.builds), reason: 'once a row, and only where there is a bracket');
 
       // A minute on, the time said has gone today: every button is worked out again, and says tomorrow.
       now = now.add(const Duration(minutes: 1));
       final later = await change();
       _perf('thread1', 'messages searched for dates, addresses and numbers, the first change in a new minute', later.actions, 'scans');
+      expect(later.actions, later.rows, reason: 'each row once more, as the minute turned');
       expect(find.text('Tomorrow 7:30 PM'), findsOneWidget, reason: 'a button for a time still rolls over as the minute turns');
       expect(find.text('Today 7:30 PM'), findsNothing);
 

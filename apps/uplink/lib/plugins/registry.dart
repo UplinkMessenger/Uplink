@@ -630,7 +630,9 @@ class PluginRegistry with ChangeNotifier {
   /// The widgets the plugins that are on put at [slot]; those of [only] alone, where given.
   List<Widget> widgets<P>(WidgetSlot<P> slot, BuildContext context, P place, PluginStore store, {GhostPlugin? only}) {
     final out = <Widget>[];
-    for (final e in _on(store)) {
+    // Only the few with something for this slot are asked whether they are on: a conversation asks what goes under
+    // every message near the screen at each build.
+    for (final e in _entries.where((e) => e.slots.any((f) => f is WidgetFill<P> && f.slot.name == slot.name) && isOn(e.plugin, store))) {
       if (only != null && !identical(only, e.plugin)) continue;
       for (final fill in e.slots) {
         if (fill is! WidgetFill<P> || fill.slot.name != slot.name) continue;
@@ -649,8 +651,8 @@ class PluginRegistry with ChangeNotifier {
   /// The text rules of the plugins that are on, in order, each with its plugin's choices: the first to answer has the
   /// bubble (shown_store.dart asks them and keeps the answers).
   List<BoundText> textRules(PluginStore store) => [
-        for (final e in _on(store))
-          if (e.text.isNotEmpty)
+        for (final e in _entries)
+          if (e.text.isNotEmpty && isOn(e.plugin, store))
             for (final rule in e.text) BoundText(e.plugin, rule, prefsOf(e.plugin, store)),
       ];
 

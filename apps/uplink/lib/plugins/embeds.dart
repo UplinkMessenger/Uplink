@@ -342,6 +342,24 @@ abstract final class Embeds {
   }
 }
 
+/// The first two addresses linked in a message's words, by the words: every message near the screen asks at each build
+/// of its conversation. Kept here and not by [MessageLink.find], which the composer asks at every letter typed.
+final _linked = <String, List<String>>{};
+const _linkedKept = 500;
+
+List<String> _linksIn(String text) {
+  final had = _linked[text];
+  if (had != null) return had;
+  EmbedsPlugin.debugScans++;
+  final links = List<String>.unmodifiable(MessageLink.find(text).map((l) => l.address).toSet().take(2));
+  _linked[text] = links;
+  // The oldest go first.
+  while (_linked.length > _linkedKept) {
+    _linked.remove(_linked.keys.first);
+  }
+  return links;
+}
+
 class EmbedsPlugin extends UplinkPlugin {
   const EmbedsPlugin()
       : super(
@@ -375,9 +393,7 @@ class EmbedsPlugin extends UplinkPlugin {
   @override
   List<SlotFill> get slots => [
         Slots.underMessage.fill((context, place, prefs) {
-          debugScans++;
-          final links = MessageLink.find(place.facts.text).map((l) => l.address).toSet().take(2);
-          return [for (final url in links) EmbedCard(url: url, others: prefs.flag('others'))];
+          return [for (final url in _linksIn(place.facts.text)) EmbedCard(url: url, others: prefs.flag('others'))];
         }),
       ];
 
