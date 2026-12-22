@@ -35,6 +35,7 @@ import 'call_mini.dart' show MiniWords, toggleCallMini;
 import '../desktop/mini_window.dart' show CallMini;
 import 'connecting_banner.dart';
 import 'headset_line.dart';
+import 'motion/motion.dart';
 import '../voice/rtc.dart';
 import 'shell.dart';
 import 'nav_bar.dart';
@@ -1037,14 +1038,20 @@ class RingCard extends StatelessWidget {
       listenable: v.shape,
       builder: (context, _) {
         final r = v.ringing;
-        if (r == null) return const SizedBox.shrink();
-        return Padding(
+        // Down from the window's edge, and back up to it once it is answered or put away.
+        return Unfold(from: Alignment.topCenter, room: false, rise: 28, onInsert: true, child: r == null ? null : _card(context, t, v, r));
+      },
+    );
+  }
+
+  Widget _card(BuildContext context, Tokens t, Voice v, VoiceRing r) => Padding(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(3), MediaQuery.paddingOf(context).top + t.space(2), t.space(3), 0),
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: t.lenOf('30rem')),
-              child: ClipRRect(
+              // While it rings, light runs along its edge; an invite, which waits for nobody, has none.
+              child: TraceBorder(state: r.invite ? Trace.none : Trace.busy, color: t.online, radius: t.radius('xl'), width: 2, child: ClipRRect(
                 borderRadius: BorderRadius.circular(t.radius('xl')),
                 child: ColoredBox(
                   color: t.color('app-ink'),
@@ -1091,13 +1098,10 @@ class RingCard extends StatelessWidget {
                     ]),
                   ),
                 ),
-              ),
+              )),
             ),
           ),
         );
-      },
-    );
-  }
 }
 
 /// A voice channel among the conversations: a card like a

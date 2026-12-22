@@ -42,6 +42,7 @@ import 'space_designs/space_design.dart';
 import 'spotify_panel.dart' show SongCover;
 import 'tile_grid.dart';
 import 'voice_screen.dart' show LinkBadge, TileTool, TileTools, callFace, ownVideoTools;
+import 'motion/motion.dart';
 
 /// The ways a call's people are laid out, each with the name, the line and the icon the call's view menu shows for it
 /// ([CallViewMenu], which draws the name and the line in the language the app is in).
@@ -974,7 +975,10 @@ class _PersonTile extends StatelessWidget {
                 color: green,
                 reach: small ? 8 : 14,
                 corner: corner,
-                builder: (context, _) => Container(
+                // The edge warms as they start and cools as they stop.
+                builder: (context, _) => AnimatedContainer(
+                  duration: Pace.time(context, talking ? Pace.touch : Pace.medium),
+                  curve: Pace.arrive,
                   decoration: BoxDecoration(
                     color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
                     borderRadius: BorderRadius.circular(corner),
@@ -1000,7 +1004,13 @@ class _PersonTile extends StatelessWidget {
                               decoration: BoxDecoration(color: t.color('glacier-bg').withValues(alpha: 0.82), borderRadius: BorderRadius.circular(t.radius('full'))),
                               child: Row(mainAxisSize: MainAxisSize.min, children: [
                                 // Which mute it is (GMFB-49): a moderator's, this device's own of them, or theirs.
-                                if (p.muted) ...[AppIcon(SpaceWords.mutedIcon(p), size: 12, wash: false, color: t.danger), const SizedBox(width: 3)],
+                                Unfold(
+                                  axis: Axis.horizontal,
+                                  from: Alignment.centerLeft,
+                                  rise: 0,
+                                  ms: Pace.small,
+                                  child: p.muted ? Row(mainAxisSize: MainAxisSize.min, children: [AppIcon(SpaceWords.mutedIcon(p), size: 12, wash: false, color: t.danger), const SizedBox(width: 3)]) : null,
+                                ),
                                 Flexible(child: ExcludeSemantics(child: Text(p.shown, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: _nameInk(t, call, p))))),
                                 // The name keeps the larger part of the chip.
                                 if (quiet != null) ...[
@@ -1079,11 +1089,16 @@ class _FaceCell extends StatelessWidget {
               )
             else
               ExcludeSemantics(child: _Face(call: call, person: p, size: face)),
-            if (p.muted)
-              PositionedDirectional(
-                end: -2,
-                bottom: -2,
-                child: Container(
+            PositionedDirectional(
+              end: -2,
+              bottom: -2,
+              child: Unfold(
+                room: false,
+                from: Alignment.center,
+                rise: 0,
+                scale: .6,
+                ms: Pace.small,
+                child: !p.muted ? null : Container(
                   width: mark,
                   height: mark,
                   decoration: BoxDecoration(shape: BoxShape.circle, color: t.color('glacier-bg'), border: Border.all(color: t.color('app-rule'))),
@@ -1091,6 +1106,7 @@ class _FaceCell extends StatelessWidget {
                   child: AppIcon(SpaceWords.mutedIcon(p), size: mark * 0.58, wash: false, color: t.danger),
                 ),
               ),
+            ),
           ]),
         ),
         const SizedBox(height: 4),

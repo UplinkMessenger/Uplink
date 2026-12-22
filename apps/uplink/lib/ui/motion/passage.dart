@@ -28,7 +28,7 @@ ui.Image? lastSeen(GlobalKey boundary, double ratio) {
 /// way you went: [at] is where a place stands on its line, so a folder inside this one comes from the end, and the way
 /// back from the start. What leaves is a picture of itself, so nothing is ever built twice.
 class Passage extends StatefulWidget {
-  const Passage({super.key, required this.place, required this.child, this.at = 0, this.axis = Axis.horizontal, this.reach = 20, this.ms = Pace.medium});
+  const Passage({super.key, required this.place, required this.child, this.at = 0, this.axis = Axis.horizontal, this.reach = 20, this.ms = Pace.medium, this.dissolve = false});
   final Object? place;
   final num at;
   final Axis axis;
@@ -36,6 +36,9 @@ class Passage extends StatefulWidget {
   /// How far a page comes, in points.
   final double reach;
   final int ms;
+
+  /// The new page is whole from its first frame, and the old one fades from over it.
+  final bool dissolve;
   final Widget child;
 
   @override
@@ -86,7 +89,7 @@ class _PassageState extends State<Passage> with SingleTickerProviderStateMixin {
     final clock = _clock;
     final sign = widget.axis == Axis.horizontal && Directionality.of(context) == TextDirection.rtl ? -_way : _way;
     return CustomPaint(
-      foregroundPainter: _last == null || clock == null ? null : _Leaving(clock, _last!, _ratio, widget.axis, sign * widget.reach),
+      foregroundPainter: _last == null || clock == null ? null : _Leaving(clock, _last!, _ratio, widget.axis, sign * widget.reach, widget.dissolve),
       child: RepaintBoundary(
         key: _page,
         child: AnimatedBuilder(
@@ -97,7 +100,7 @@ class _PassageState extends State<Passage> with SingleTickerProviderStateMixin {
             final p = Pace.arrive.transform(raw);
             final off = sign * widget.reach * (1 - p);
             return Opacity(
-              opacity: Curves.easeOut.transform((raw / .6).clamp(0.0, 1.0)),
+              opacity: widget.dissolve ? 1 : Curves.easeOut.transform((raw / .6).clamp(0.0, 1.0)),
               child: Transform.translate(offset: widget.axis == Axis.horizontal ? Offset(off, 0) : Offset(0, off), child: child),
             );
           },
@@ -108,7 +111,8 @@ class _PassageState extends State<Passage> with SingleTickerProviderStateMixin {
 }
 
 class _Leaving extends CustomPainter {
-  _Leaving(this.clock, this.last, this.ratio, this.axis, this.reach) : super(repaint: clock);
+  _Leaving(this.clock, this.last, this.ratio, this.axis, this.reach, this.slow) : super(repaint: clock);
+  final bool slow;
   final Animation<double> clock;
   final ui.Image last;
   final double ratio, reach;
@@ -116,8 +120,8 @@ class _Leaving extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Gone in the first third, so the two are never read together.
-    final p = (clock.value / .36).clamp(0.0, 1.0);
+    // Gone in the first third, so the two are never read together; bones take as long as there is.
+    final p = slow ? Curves.easeOut.transform(clock.value) : (clock.value / .36).clamp(0.0, 1.0);
     if (p >= 1) return;
     final off = -reach * .5 * Pace.leave.transform(p);
     canvas.save();
@@ -144,5 +148,5 @@ class Arrived extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Passage(place: waiting, reach: 0, ms: Pace.small, child: child);
+  Widget build(BuildContext context) => Passage(place: waiting, reach: 0, ms: Pace.medium, dissolve: true, child: child);
 }

@@ -5,7 +5,6 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey, PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
-import 'interaction_motion.dart';
 
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
@@ -15,6 +14,7 @@ import 'common.dart';
 import 'media_menu.dart';
 import 'text_attachment.dart' show textAttachmentFile, textFileName;
 import '../kit/semantic_colors.dart';
+import 'motion/motion.dart';
 
 /// Voice messages on the screen: the
 /// row the composer becomes while one is being recorded, and the player a message's sound is drawn as. The phone's
@@ -67,7 +67,7 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
   final List<double> _levels = [];
   Timer? _timer;
   StreamSubscription<void>? _fullSub;
-  int _beats = 0;
+  int _beats = 0, _heard = 0;
   bool _full = false;
 
   /// Holds the keyboard while it records: the message field it took the place of had it.
@@ -121,6 +121,7 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
     if (!mounted) return;
     setState(() {
       _levels.add(level);
+      _heard++;
       if (_levels.length > _kept) _levels.removeAt(0);
     });
   }
@@ -146,7 +147,7 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
         }
         return KeyEventResult.ignored;
       },
-      child: MotionCue(origin: AlignmentDirectional.centerEnd, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      child: _Opening(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           IconTap(icon: Lucide.trash2, label: 'Discard the recording', onPressed: widget.onDiscard),
           SizedBox(width: t.space(1)),
@@ -160,10 +161,16 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
                   label: _full ? 'Recording stopped at ${voiceClock(_elapsed)}' : 'Recording, ${voiceClock(_elapsed)}',
                   excludeSemantics: true,
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Container(
+                    // The light is as wide as the voice is loud: it hears you.
+                    AnimatedContainer(
+                      duration: Pace.time(context, Pace.touch),
                       width: t.lenOf('0.6rem'),
                       height: t.lenOf('0.6rem'),
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: _full ? t.color('app-ink-3') : red),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _full ? t.color('app-ink-3') : red,
+                        boxShadow: [BoxShadow(color: red.withValues(alpha: _full ? 0 : .22), spreadRadius: _full || _levels.isEmpty || Pace.still(context) ? 0 : 7 * math.sqrt(_levels.last.clamp(0.0, 1.0)))],
+                      ),
                     ),
                     SizedBox(width: t.space(2)),
                     SizedBox(
@@ -175,7 +182,7 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
                 Expanded(
                   child: SizedBox(
                     height: t.lenOf('1.6rem'),
-                    child: CustomPaint(painter: _LevelsPainter(List<double>.of(_levels), t.color('app-ink-2'))),
+                    child: _Levels(levels: _levels, count: _heard, beat: _beat, color: t.color('app-ink-2')),
                   ),
                 ),
                 SizedBox(width: t.space(2)),
@@ -197,25 +204,101 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
   }
 }
 
-/// How loud the last few seconds were: one bar a beat, the newest at the right.
+/// The recorder opens from its button, at the end of the box, where the press was.
+class _Opening extends StatelessWidget {
+  const _Opening({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: Pace.time(context),
+    curve: Pace.arrive,
+    child: child,
+    builder: (context, v, child) => Opacity(
+      opacity: v,
+      child: v == 1 ? child : ClipRect(clipper: _FromEnd(v, Directionality.of(context)), child: child),
+    ),
+  );
+}
+
+class _FromEnd extends CustomClipper<Rect> {
+  const _FromEnd(this.value, this.direction);
+  final double value;
+  final TextDirection direction;
+
+  @override
+  Rect getClip(Size size) {
+    final wide = size.width * (.35 + .65 * value);
+    return direction == TextDirection.ltr ? Rect.fromLTWH(size.width - wide, 0, wide, size.height) : Rect.fromLTWH(0, 0, wide, size.height);
+  }
+
+  @override
+  bool shouldReclip(_FromEnd old) => old.value != value || old.direction != direction;
+}
+
+/// How loud the last few seconds were: one bar a beat, the newest at the right. Between two beats the bars glide on
+/// and the newest grows to its height, so it runs as a voice does and not as a clock.
+class _Levels extends StatefulWidget {
+  const _Levels({required this.levels, required this.count, required this.beat, required this.color});
+  final List<double> levels;
+
+  /// How many were heard in all, which says when a new one came.
+  final int count;
+  final Duration beat;
+  final Color color;
+
+  @override
+  State<_Levels> createState() => _LevelsState();
+}
+
+class _LevelsState extends State<_Levels> with SingleTickerProviderStateMixin {
+  late final _step = AnimationController(vsync: this, value: 1);
+
+  @override
+  void didUpdateWidget(_Levels old) {
+    super.didUpdateWidget(old);
+    if (widget.count == old.count) return;
+    if (Pace.still(context)) {
+      _step.value = 1;
+    } else {
+      _step
+        ..duration = widget.beat
+        ..forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _step.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ClipRect(child: CustomPaint(size: Size.infinite, painter: _LevelsPainter(List<double>.of(widget.levels), widget.color, _step)));
+}
+
 class _LevelsPainter extends CustomPainter {
-  _LevelsPainter(this.levels, this.ink);
+  _LevelsPainter(this.levels, this.ink, this.step) : super(repaint: step);
   final List<double> levels;
   final Color ink;
+  final Animation<double> step;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const step = 5.0;
+    const gap = 5.0;
     const width = 3.0;
-    final room = (size.width / step).floor();
+    // One more than fits, on its way out at the start.
+    final room = (size.width / gap).floor() + 1;
     final shown = levels.length > room ? levels.sublist(levels.length - room) : levels;
     final paint = Paint()..color = ink;
-    var x = size.width - shown.length * step;
-    for (final level in shown) {
+    var x = size.width - shown.length * gap + gap * (1 - step.value);
+    for (final (i, level) in shown.indexed) {
       // Speech sits low on a microphone's scale: the root brings it up where it can be seen.
-      final h = math.max(3.0, math.sqrt(level.clamp(0.0, 1.0)) * size.height);
+      final full = math.max(3.0, math.sqrt(level.clamp(0.0, 1.0)) * size.height);
+      final h = i == shown.length - 1 ? 3 + (full - 3) * Curves.easeOut.transform(step.value) : full;
       canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x, (size.height - h) / 2, width, h), const Radius.circular(1.5)), paint);
-      x += step;
+      x += gap;
     }
   }
 
