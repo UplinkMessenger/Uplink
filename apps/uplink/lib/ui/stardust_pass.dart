@@ -4,6 +4,7 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../app_seen.dart';
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
@@ -37,6 +38,17 @@ class _StardustPassState extends State<StardustPass> with TickerProviderStateMix
   void initState() {
     super.initState();
     _tilt = createTicker(_follow);
+    AppSeen.follow();
+    AppSeen.front.addListener(_float);
+  }
+
+  /// The jewel drifts while the app is in front, and rests behind another window where it was.
+  void _float() {
+    if (!_active || !AppSeen.front.value) {
+      _drift.stop();
+    } else if (!_drift.isAnimating) {
+      _drift.repeat();
+    }
   }
 
   @override
@@ -45,10 +57,8 @@ class _StardustPassState extends State<StardustPass> with TickerProviderStateMix
     final enabled = TickerMode.valuesOf(context).enabled && UiMotion.of(context) != UiMotion.off;
     if (_active == enabled) return;
     _active = enabled;
-    if (enabled) {
-      _drift.repeat();
-    } else {
-      _drift.stop();
+    _float();
+    if (!enabled) {
       _target = null;
       _tilt.stop();
       _pose.value = (Offset.zero, 0.0);
@@ -57,6 +67,7 @@ class _StardustPassState extends State<StardustPass> with TickerProviderStateMix
 
   @override
   void dispose() {
+    AppSeen.front.removeListener(_float);
     _drift.dispose();
     _tilt.dispose();
     _pose.dispose();

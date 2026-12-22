@@ -293,6 +293,8 @@ class TeamsBridge extends OfficeBridge implements TeamsConnection {
   @override
   void wantFile(int fileId) => unawaited(fileOf(fileId));
   @override
+  Future<String?>? bring(int fileId) => fileOf(fileId);
+  @override
   Future<String?> fileOf(int fileId) async {
     final path = await _ask('file', {'file': fileId});
     if (path == null || path != '$_folder/$fileId.img') return null;

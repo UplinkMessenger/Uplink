@@ -2,7 +2,26 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../app_seen.dart';
 import '../me/cosmetics.dart';
+
+/// Art that plays by itself, moving only while the app is in front, as the pieces on the shared clock do
+/// (lib/ui/ion_name.dart): behind another window it holds the picture it had. An image looks at the ticker mode alone.
+class MovesInFront extends StatelessWidget {
+  const MovesInFront({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    AppSeen.follow();
+    return ValueListenableBuilder<bool>(
+      valueListenable: AppSeen.front,
+      builder: (context, front, child) => TickerMode(enabled: front, child: child!),
+      child: child,
+    );
+  }
+}
 
 /// Draw the animation at its native pixel scale before fitting the result.
 /// That keeps the end caps intact at any size and lets Flutter share the
@@ -28,15 +47,17 @@ class _SlicedArt extends StatelessWidget {
         return RepaintBoundary(
           child: FittedBox(
             fit: BoxFit.fill,
-            child: Image.asset(
-              file,
-              key: ValueKey('${piece.kind.wire}-art-${piece.id}'),
-              width: size.width,
-              height: size.height,
-              fit: BoxFit.fill,
-              centerSlice: slice,
-              gaplessPlayback: true,
-              excludeFromSemantics: true,
+            child: MovesInFront(
+              child: Image.asset(
+                file,
+                key: ValueKey('${piece.kind.wire}-art-${piece.id}'),
+                width: size.width,
+                height: size.height,
+                fit: BoxFit.fill,
+                centerSlice: slice,
+                gaplessPlayback: true,
+                excludeFromSemantics: true,
+              ),
             ),
           ),
         );
