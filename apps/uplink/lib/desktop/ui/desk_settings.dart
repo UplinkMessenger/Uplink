@@ -67,8 +67,10 @@ class DeskSettings extends ChangeNotifier {
     });
   }
 
-  /// What Settings is drawn again for.
+  /// What Settings is drawn again for; and what it shows that is told of among the phone's changes alone: whether Google
+  /// Messages can be here, and how many texts wait for the phone.
   List<Listenable> get watch => [this, link, ?updates];
+  List<Object?> aside(SettingsModel _) => [GmWeb.instance.available, calls.waiting];
 
   /// Before the app's own sections: the phone.
   List<SettingsSection> first() => [

@@ -459,8 +459,9 @@ void main() {
         expect(Net.instance.ledger!.sentTo(sam.id), hasLength(51));
         _perf('settings2', 'times 50 texts to a friend tell Settings to draw again, with Direct on', all, 'times');
         _perf('settings2', 'of those, by way of Direct\'s own news (the ledger)', Net.instance.direct.value - before, 'times');
-        // What is left is the ledger's (lib/net/ledger.dart), which says so at every message it lists.
-        expect(all, Net.instance.direct.value - before);
+        // The ledger (lib/net/ledger.dart) tells of what it found of a relay, not of each message it lists.
+        expect(all, 0);
+        expect(Net.instance.direct.value, before);
       });
 
       testWidgets('Lately shows the route a packet came by as it comes', (tester) async {

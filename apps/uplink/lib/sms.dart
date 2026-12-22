@@ -510,6 +510,20 @@ class SmsStatus {
   /// The app can run: the default, or beside Google Messages.
   bool get usable => isDefault || beside;
 
+  /// Whether [other] says everything this does: each field is here, and a new one belongs here too, as in the other
+  /// answers that Settings compares with the last ones (test/perf_audit6_settings2_test.dart fails until it is).
+  bool same(SmsStatus other) =>
+      battery == other.battery &&
+      isDefault == other.isDefault &&
+      contacts == other.contacts &&
+      notifications == other.notifications &&
+      phone == other.phone &&
+      gmInstalled == other.gmInstalled &&
+      bridge == other.bridge &&
+      sms == other.sms &&
+      gmDefault == other.gmDefault &&
+      bubbles == other.bubbles;
+
   factory SmsStatus.from(Map m) => SmsStatus(
         isDefault: m['isDefault'] == true,
         contacts: m['contacts'] == true,
@@ -645,6 +659,20 @@ class Arriving {
   /// RCS is worth talking about: the app being left keeps RCS chats, and is still on the phone.
   bool get rcsLikely => oldHasRcs && oldInstalled;
 
+  /// Whether [other] says everything this does ([SmsStatus.same]).
+  bool same(Arriving other) =>
+      old == other.old &&
+      oldLabel == other.oldLabel &&
+      oldInstalled == other.oldInstalled &&
+      oldHasRcs == other.oldHasRcs &&
+      texts == other.texts &&
+      recentTexts == other.recentTexts &&
+      pictures == other.pictures &&
+      lastReceived == other.lastReceived &&
+      samsungChats == other.samsungChats &&
+      sideloaded == other.sideloaded &&
+      android == other.android;
+
   factory Arriving.from(Map m) => Arriving(
         old: m['old'] as String?,
         oldLabel: m['oldLabel'] as String?,
@@ -675,6 +703,18 @@ class UpdateState {
 
   /// The oldest version still let on, where apk.json names one its own release meets (lib/net/required_version.dart).
   final String? required;
+
+  /// Whether [other] says everything this does ([SmsStatus.same]).
+  bool same(UpdateState other) =>
+      phase == other.phase &&
+      current == other.current &&
+      available == other.available &&
+      progress == other.progress &&
+      error == other.error &&
+      auto == other.auto &&
+      canInstall == other.canInstall &&
+      source == other.source &&
+      required == other.required;
 
   factory UpdateState.from(Map m) => UpdateState(
         phase: (m['phase'] as String?) ?? 'idle',
@@ -767,6 +807,9 @@ class Computer {
 
   /// How it is connected now: local, relay, or null when it is not.
   final String? via;
+
+  /// Whether [other] says everything this does ([SmsStatus.same]).
+  bool same(Computer other) => id == other.id && name == other.name && mode == other.mode && relay == other.relay && since == other.since && seen == other.seen && via == other.via;
 
   factory Computer.from(Map m) => Computer(
         id: (m['id'] as String?) ?? '',
