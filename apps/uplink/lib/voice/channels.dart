@@ -415,11 +415,15 @@ class Voice extends ChangeNotifier {
   /// phone a channel made here that it never heard of, and tells it again of one removed here while it was away.
   static const deskFullEvery = Duration(minutes: 2);
 
+  /// What [syncNow] reads the time from: the device's clock, or a test's.
+  @visibleForTesting
+  DateTime Function() deskClock = DateTime.now;
+
   /// On a computer: asks the phone for its channels now, and every few seconds while the app is open.
   Future<void> syncNow() async {
     if (!Sms.paired) return;
     try {
-      final now = DateTime.now();
+      final now = deskClock();
       final full = _phoneStamp == null || _phoneFullAt == null || now.difference(_phoneFullAt!) >= deskFullEvery;
       final got = await Sms.instance.voiceSync({'op': 'list', if (!full) 'have': _phoneStamp});
       // Nothing has changed on the phone since the list this computer has.

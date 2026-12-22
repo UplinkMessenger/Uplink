@@ -1,0 +1,852 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/desk_stamp.dart';
+import 'package:ghost_messaging/desktop/link/link.dart';
+import 'package:ghost_messaging/desktop/main.dart' show watchDeskHandover;
+import 'package:ghost_messaging/desktop/own_calls.dart';
+import 'package:ghost_messaging/desktop/remote.dart';
+import 'package:ghost_messaging/desktop/store.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/friends/friends.dart';
+import 'package:ghost_messaging/friends/handover.dart';
+import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/net/added_relays.dart';
+import 'package:ghost_messaging/net/carrier.dart';
+import 'package:ghost_messaging/net/circle_fallback.dart';
+import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/net/net.dart';
+import 'package:ghost_messaging/net/official_relays.dart';
+import 'package:ghost_messaging/net/packet.dart';
+import 'package:ghost_messaging/net/relay_choice.dart';
+import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/relay_pill.dart';
+import 'package:ghost_messaging/voice/channels.dart';
+import 'package:ghost_messaging/voice/voice.dart';
+
+import 'support/hub_pair.dart';
+import 'support/list_harness.dart';
+import 'support/relay_actions.dart';
+
+/// The sixth performance audit's "background" batch: what is asked and told in the background, counted.
+///
+/// Each measurement prints one line, `PERF|<finding>|<what>|<number>|<unit>`.
+void _perf(String finding, String what, num n, String unit) {
+  // ignore: avoid_print
+  print('PERF|$finding|$what|$n|$unit');
+}
+
+/// Uplink's relays, each asked counted. The real [forSelection] gives a round back for eight seconds by the device's
+/// clock, which no test's time moves: here each look is ten seconds after the last, so each is a round of its own.
+class _Relays extends OfficialRelays {
+  _Relays._(this.probes, {super.outOfSight})
+      : super(ask: (r) async {
+          probes.add(r.code);
+          return (ms: 20, mesh: null);
+        }) {
+    current = () => officialRelays.first;
+  }
+  factory _Relays({bool Function()? outOfSight}) => _Relays._([], outOfSight: outOfSight);
+
+  /// The relays asked, in order.
+  final List<String> probes;
+  int rounds = 0;
+
+  @override
+  Future<void> forSelection() {
+    rounds++;
+    return refresh();
+  }
+}
+
+/// Friends by username kept in memory: each save counted, and what is sent answered as the relay would answer it.
+class _Port implements BuddiesPort {
+  _Port(this.name) : keys = NetKeys.generate();
+  final String name;
+  final NetKeys keys;
+  final hellos = StreamController<({String from, Envelope envelope})>.broadcast();
+  final sealed = StreamController<({String from, Envelope envelope})>.broadcast();
+
+  /// The relay's directory, and how often it was asked.
+  final directory = <String, ({String id, String key})>{};
+  int lookups = 0;
+
+  String list = '[]';
+  int keeps = 0;
+
+  /// What was sent; and whether the routes take it.
+  final sent = <({String to, Envelope envelope})>[];
+  bool takes = true;
+
+  @override
+  Future<({String id, String key})> me() async => (id: keys.id, key: base64Encode(keys.public));
+  @override
+  String? get username => name;
+  @override
+  String get displayName => name;
+  @override
+  String get bio => '';
+  @override
+  Future<({String id, String key})?> whois(String username) async {
+    lookups++;
+    return directory[username];
+  }
+
+  @override
+  Future<void> keep(String json) async {
+    keeps++;
+    list = json;
+  }
+
+  @override
+  Future<String> kept() async => list;
+  @override
+  Future<bool> send(String id, Envelope envelope, {bool sealed = true}) async {
+    sent.add((to: id, envelope: envelope));
+    return takes;
+  }
+
+  @override
+  Stream<({String from, Envelope envelope})> get received => sealed.stream;
+  @override
+  Stream<({String from, Envelope envelope})> get greetings => hellos.stream;
+}
+
+/// Writes to the files a paired computer keeps beside its identity, counted by their names.
+final class _Disk extends IOOverrides {
+  final writes = <String, int>{};
+
+  @override
+  File createFile(String path) {
+    final real = super.createFile(path), name = path.split(Platform.pathSeparator).last;
+    return const {'buddies.json', 'phone_account.json'}.contains(name) ? _Watched(real, () => writes[name] = (writes[name] ?? 0) + 1) : real;
+  }
+}
+
+class _Watched extends Fake implements File {
+  _Watched(this.real, this.written);
+  final File real;
+  final void Function() written;
+  @override
+  String get path => real.path;
+  @override
+  bool existsSync() => real.existsSync();
+  @override
+  void deleteSync({bool recursive = false}) => real.deleteSync(recursive: recursive);
+  @override
+  Future<String> readAsString({Encoding encoding = utf8}) => real.readAsString(encoding: encoding);
+  @override
+  String readAsStringSync({Encoding encoding = utf8}) => real.readAsStringSync(encoding: encoding);
+  @override
+  void writeAsStringSync(String contents, {FileMode mode = FileMode.write, Encoding encoding = utf8, bool flush = false}) {
+    written();
+    real.writeAsStringSync(contents, mode: mode, encoding: encoding, flush: flush);
+  }
+}
+
+/// A paired computer's own calls, with its key store in memory and each thing asked of it counted by its name.
+class _Own extends DeskOwnCalls {
+  _Own(super.link, super.dir) : super(keychain: false);
+  final asked = <String, int>{};
+  final secrets = <String, String>{};
+
+  @override
+  Future<Object?> answerOwn(String method, Map a) async {
+    asked[method] = (asked[method] ?? 0) + 1;
+    switch (method) {
+      case 'secretKeep':
+        secrets['${a['name']}'] = '${a['value'] ?? ''}';
+        return null;
+      case 'secretRead':
+        final kept = secrets['${a['name']}'] ?? '';
+        return kept.isEmpty ? null : kept;
+    }
+    return super.answerOwn(method, a);
+  }
+}
+
+class _Link extends PhoneLink {
+  _Link(DeskStore store) : super(store: store, name: 'Desktop');
+
+  void connectedBy(String? via) {
+    shownVia = via;
+    notifyListeners();
+  }
+}
+
+/// The phone at the other end of the link, answering a handover with the phone's own code (lib/friends/handover.dart)
+/// over the phone's own friends. What crosses is counted as the JSON it crosses as.
+class _PhoneEnd extends LinkCalls {
+  _PhoneEnd(super.link, super.store, this.friends);
+  final Buddies friends;
+  Map<String, Object?> account = {'a': 'local-fixture', 'u': 'maya', 'm': 'ab' * 32};
+  final asks = <Map<String, Object?>>[];
+  int bytes = 0;
+
+  /// Done while the answer is on its way back.
+  Future<void> Function()? onTheWay;
+
+  @override
+  Set<String> get caps => const {'handover'};
+
+  @override
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
+    if (method != 'handover') return null;
+    final sent = jsonEncode((arguments as Map)['what']);
+    final what = (jsonDecode(sent) as Map).cast<String, Object?>();
+    asks.add(what);
+    // Both ends are in this one process: the phone's friends stand as the app's while its answer begins.
+    final computers = Buddies.instance;
+    Buddies.instance = friends;
+    final Future<Object?> answering;
+    try {
+      answering = answerHandover(what);
+    } finally {
+      Buddies.instance = computers;
+    }
+    final said = jsonEncode({...await answering as Map, 'account': account});
+    bytes += sent.length + said.length;
+    await onTheWay?.call();
+    return jsonDecode(said) as T;
+  }
+}
+
+class _Conversations extends Fake implements Friends {
+  @override
+  void nowOfAccount() {}
+  @override
+  void catchUpAgain() {}
+}
+
+const _clubs = {'Book club', 'Night owls', 'Climbers', 'Choir'};
+
+/// A phone answering its computer's asking for its spaces and circles (Voice.answerDesk) every eight seconds.
+class _VoicePhone implements SmsCalls, OwnNetworkCalls {
+  List<Map<String, Object?>> channels = [], circles = [];
+  List<String> gone = [];
+
+  /// Whether it gives marks (lib/desk_stamp.dart), as one from before does not; and whether it is out of reach.
+  bool marks = true, away = false;
+  int lists = 0, whole = 0, bytes = 0;
+
+  /// What the computer told it besides asking for the list, by what it was.
+  final told = <Map>[];
+  List<Map> toldOf(String op) => [for (final t in told) if (t['op'] == op) t];
+
+  @override
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
+    if (method != 'voice') return null;
+    if (away) throw StateError('out of reach');
+    final what = jsonDecode(jsonEncode((arguments as Map)['what'])) as Map;
+    if (what['op'] != 'list') {
+      told.add(what);
+      return {'ok': true} as T;
+    }
+    lists++;
+    final answer = <String, Object?>{'channels': channels, 'circles': circles, 'circles_gone': const <String>[], 'gone': gone, 'name': 'Maya', 'u': 'maya'};
+    final said = marks ? stampedFor(what['have'], answer) : answer;
+    if (said['same'] != 1) whole++;
+    final text = jsonEncode(said);
+    bytes += text.length;
+    return jsonDecode(text) as T;
+  }
+}
+
+Buddy _friend(int i, {String state = 'yes', String picture = ''}) => Buddy(username: 'friend$i', id: '$i'.padLeft(32, '0'), key: 'key$i', name: 'Friend $i', state: state, at: 1000 + i, picture: picture);
+
+Future<void> _until(bool Function() ok, String what) async {
+  for (var i = 0; i < 800 && !ok(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+  expect(ok(), isTrue, reason: what);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  /// The title bar's relay pill, drawn as the strip draws it.
+  Future<void> pill(WidgetTester tester, OfficialRelays relays, {AppState? app, AddedRelays? added}) async {
+    ListPhone([]).install();
+    final state = app ?? AppState();
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      Align(
+        alignment: AlignmentDirectional.topEnd,
+        child: ListenableBuilder(
+          listenable: state,
+          builder: (context, _) {
+            // The strip above it is made again by a changed choice, and by the window's size (lib/desktop/main.dart,
+            // lib/desktop/ui/desk_title_bar.dart).
+            MediaQuery.sizeOf(context);
+            return RelayPill(under: () => null, relays: relays, added: added, app: state, net: RelayChoices());
+          },
+        ),
+      ),
+      state,
+      size: const Size(900, 700),
+      platform: 'desktop',
+    );
+  }
+
+  group('background1: every relay asked while the relay connection is down', () {
+    final circle = Circle(seed: 'c1' * 32, owner: '', manifest: CircleManifest(owner: '', name: 'Book club'));
+
+    testWidgets('ten minutes of it, no circle here having a relay of its own', (tester) async {
+      var hidden = false;
+      for (final (where, shown, away) in [('the relay pill in sight', true, false), ('the window hidden', true, true), ('nothing showing a relay', false, false)]) {
+        hidden = false;
+        final relays = _Relays(outOfSight: () => hidden);
+        if (shown) await pill(tester, relays);
+        hidden = away;
+        final f = CircleFallback(relays: relays, circles: () => [circle], relaysFor: (_) => const [], hubUrl: () => Net.defaultHub, isOfficial: (_) => true, busy: () => false);
+        relays.probes.clear();
+        for (var i = 0; i < 60; i++) {
+          expect(await f.look(), isNull, reason: 'nowhere to move to');
+          await tester.pump(const Duration(seconds: 10));
+        }
+        _perf('background1', 'relays asked in ten minutes with the relay connection down, $where', relays.probes.length, 'asks');
+        _perf('background1', 'rounds of all twenty relays in those ten minutes, $where', relays.rounds, 'rounds');
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    test('where a circle has a relay of its own, asked and moved to as ever', () async {
+      var clock = DateTime(2026, 12, 21, 12), here = Net.defaultHub;
+      var asks = 0, rounds = 0;
+      // None of Uplink's answers.
+      final relays = _Down(() => asks++, () => rounds++)..current = () => officialRelays.first;
+      final theirs = 'ghost-relay://${'a' * 32}?via=${Uri.encodeQueryComponent(Net.defaultHub)}';
+      final f = CircleFallback(
+        relays: relays,
+        circles: () => [circle],
+        relaysFor: (_) => [CircleRelayRoute(name: 'a' * 32, address: theirs, host: 'ana-id', hostName: 'Ana', direct: 'd' * 64)],
+        answers: (_) async => true,
+        hubUrl: () => here,
+        isOfficial: (u) => u == Net.defaultHub,
+        busy: () => false,
+        now: () => clock,
+        me: () => 'me',
+        move: (url, {via}) async => here = url,
+      )..confirm = (_) async => true;
+      final moved = <int>[];
+      for (var i = 0; i < 60; i++) {
+        if (await f.look() != null) moved.add(i);
+        clock = clock.add(const Duration(seconds: 10));
+      }
+      _perf('background1', 'rounds of all twenty relays in ten minutes, a circle here having a relay of its own', rounds, 'rounds');
+      expect((rounds, asks), (60, 60 * officialRelays.length));
+      expect(moved, [3], reason: 'onto the circle\'s relay once none of Uplink\'s has answered for 30 s');
+    });
+  });
+
+  group('background2: a paired computer and phone exchanging their friends', () {
+    late Directory dir;
+    late _Link link;
+    late _PhoneEnd phone;
+    late _Port phonePort;
+    late _Own own;
+    late Buddies mac;
+    late SmsCalls before;
+    late _Disk disk;
+    late int events, told, phoneTold;
+    VoidCallback? stop;
+
+    setUp(() async {
+      final previous = IOOverrides.current;
+      IOOverrides.global = disk = _Disk();
+      dir = Directory.systemTemp.createTempSync('uplink-test-background-');
+      final store = DeskStore(dir, keychain: false);
+      final list = [for (var i = 0; i < 20; i++) _friend(i, picture: 'A' * 6000)];
+      phonePort = _Port('maya');
+      final phoneFriends = Buddies(phonePort)..all = [...list];
+      link = _Link(store);
+      phone = _PhoneEnd(link, store, phoneFriends);
+      before = Sms.calls;
+      own = _Own(phone, Directory('${dir.path}/own')..createSync());
+      File('${dir.path}/own/buddies.json').writeAsStringSync(jsonEncode([for (final b in list) b.toJson()]));
+      await own.load();
+      Sms.calls = own;
+      final net = Net.instance, was = net.id;
+      net.id = 'fixture-phone';
+      Friends.instance = _Conversations();
+      Buddies.instance = null;
+      mac = Buddies.instance;
+      await mac.takeAll(own.buddyJson);
+      events = told = phoneTold = 0;
+      final heard = Sms.instance.prefsChanged.stream.listen((_) => events++);
+      mac.addListener(() => told++);
+      phoneFriends.addListener(() => phoneTold++);
+      disk.writes.clear();
+      own.asked.clear();
+      phonePort.keeps = 0;
+      addTearDown(() async {
+        stop?.call();
+        stop = null;
+        await heard.cancel();
+        link.dispose();
+        net.forgetMine();
+        net.id = was;
+        Friends.instance = null;
+        Buddies.instance = null;
+        Sms.calls = before;
+        IOOverrides.global = previous;
+        dir.deleteSync(recursive: true);
+      });
+    });
+
+    /// The two linked, and the exchange that starts with it done.
+    Future<void> linked() async {
+      stop = watchDeskHandover(link, phone, own, own.dir, false, AppState());
+      link.connectedBy('local');
+      await pumpEventQueue();
+    }
+
+    /// The exchange that comes round every few minutes.
+    Future<void> again() async {
+      DeskHandover.retry!();
+      await pumpEventQueue();
+    }
+
+    test('an hour and more of exchanges, nothing changed on either side', () async {
+      await linked();
+      expect(phone.asks, hasLength(1));
+      phone.asks.clear();
+      phone.bytes = 0;
+      events = told = phoneTold = phonePort.keeps = 0;
+      disk.writes.clear();
+      own.asked.clear();
+      for (var i = 0; i < 12; i++) {
+        await again();
+      }
+      _perf('background2', 'crossing the link in twelve exchanges with nothing changed, twenty friends with pictures of 6 KB', phone.bytes, 'bytes');
+      _perf('background2', 'asks carrying the computer\'s whole list, in those twelve exchanges', phone.asks.where((a) => a.containsKey('buddies')).length, 'asks');
+      _perf('background2', 'whole writes of the computer\'s list, in those twelve exchanges', disk.writes['buddies.json'] ?? 0, 'writes');
+      _perf('background2', 'the computer\'s choices said to have changed, in those twelve exchanges', events, 'events');
+      _perf('background2', 'the computer\'s friends told their listeners, in those twelve exchanges', told, 'notifies');
+      _perf('background2', 'writes of the phone\'s account on the computer, in those twelve exchanges', disk.writes['phone_account.json'] ?? 0, 'writes');
+      _perf('background2', 'the account\'s key kept again on the computer, in those twelve exchanges', own.asked['secretKeep'] ?? 0, 'writes');
+      _perf('background2', 'whole saves of the phone\'s list, in those twelve exchanges', phonePort.keeps, 'writes');
+      _perf('background2', 'the phone\'s friends told their listeners, in those twelve exchanges', phoneTold, 'notifies');
+      expect(own.secrets[Me.mineSecret], 'ab' * 32);
+      expect(own.phoneAccount?.username, 'maya');
+      expect(jsonDecode(own.buddyJson), hasLength(20));
+    });
+
+    test('a friend made on either side reaches the other at the next exchange, and one taken away on one side alone comes back', () async {
+      await linked();
+      await again();
+      // Made on the phone.
+      phone.friends.all = [...phone.friends.all, _friend(50)];
+      await again();
+      expect(mac.byId(_friend(50).id)?.username, 'friend50');
+      expect(own.buddyJson, contains('friend50'));
+      // Made on the computer.
+      await mac.takeFromAccount([_friend(51).toJson()]);
+      await again();
+      expect(phone.friends.byId(_friend(51).id)?.username, 'friend51');
+      expect(phonePort.list, contains('friend51'));
+      // Further along on one: accepted there.
+      phone.friends.all = [...phone.friends.all, _friend(52, state: 'asked')];
+      await again();
+      expect(mac.byId(_friend(52).id)?.state, 'asked');
+      phone.friends.all = [for (final b in phone.friends.all) b.username == 'friend52' ? _friend(52) : b];
+      await again();
+      expect(mac.byId(_friend(52).id)?.state, 'yes');
+      // Taken away on one side alone, without the other hearing: back from the other, as it always was.
+      phone.friends.all = [for (final b in phone.friends.all) if (b.username != 'friend50') b];
+      await again();
+      expect(phone.friends.byId(_friend(50).id)?.username, 'friend50');
+      await mac.takeAll(jsonEncode([for (final b in mac.all) if (b.username != 'friend51') b.toJson()]));
+      await again();
+      expect(mac.byId(_friend(51).id)?.username, 'friend51');
+      // Settled again: both hold the same people.
+      await again();
+      expect({for (final b in mac.all) b.id}, {for (final b in phone.friends.all) b.id});
+    });
+
+    test('a friend made on the computer while the lists cross goes with the next exchange', () async {
+      await linked();
+      await again();
+      phone.friends.all = [...phone.friends.all, _friend(60)];
+      phone.onTheWay = () async {
+        phone.onTheWay = null;
+        await mac.takeFromAccount([_friend(61).toJson()]);
+      };
+      await again();
+      expect([mac.byId(_friend(60).id)?.username, mac.byId(_friend(61).id)?.username], ['friend60', 'friend61']);
+      await again();
+      expect(phone.friends.byId(_friend(61).id)?.username, 'friend61');
+    });
+
+    test('the phone\'s account followed: another key kept, one taken back let go of', () async {
+      await linked();
+      await again();
+      expect(own.secrets[Me.mineSecret], 'ab' * 32);
+      phone.account = {'a': 'local-fixture', 'u': 'maya2', 'm': 'cd' * 32};
+      await again();
+      expect(own.secrets[Me.mineSecret], 'cd' * 32);
+      expect(own.phoneAccount?.username, 'maya2');
+      expect(Net.instance.byId('fixture-phone'), isNotNull);
+      phone.account = {'a': '', 'u': ''};
+      await again();
+      expect(own.secrets[Me.mineSecret], isEmpty);
+      expect(own.phoneAccount, isNull);
+      expect(Net.instance.byId('fixture-phone'), isNull);
+      // In an account again.
+      phone.account = {'a': 'local-fixture', 'u': 'maya', 'm': 'ab' * 32};
+      await again();
+      expect(own.secrets[Me.mineSecret], 'ab' * 32);
+      expect(Net.instance.byId('fixture-phone'), isNotNull);
+    });
+  });
+
+  group('background3: the phone\'s spaces and circles asked for by its computer', () {
+    late _VoicePhone phone;
+    late SmsCalls before;
+    late DateTime clock;
+    final voice = Voice.instance, circles = Circles.instance;
+    var hours = 0;
+
+    setUp(() async {
+      before = Sms.calls;
+      Sms.calls = phone = _VoicePhone();
+      // Hours after whatever the test before this one asked last, so each starts by asking for the whole list.
+      clock = DateTime(2026, 12, 21).add(Duration(hours: 5 * ++hours));
+      voice.deskClock = () => clock;
+      final made = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
+      // Four circles with pictures: 79 KB in all, as the owner's (a picture is at most 24,000 characters).
+      for (final name in _clubs) {
+        phone.circles.add((await made.make(name: name, picture: 'A' * 19000))!.toJson());
+      }
+      phone.told.clear();
+      phone.channels.add({'s': 'e1' * 32, 'n': 'Studio', 'm': 1});
+      addTearDown(() async {
+        voice.own = [];
+        await made.clear();
+        await circles.clear();
+        voice.deskClock = DateTime.now;
+        Sms.calls = before;
+      });
+    });
+
+    /// The ask that comes every eight seconds.
+    Future<void> ask([int times = 1]) async {
+      for (var i = 0; i < times; i++) {
+        await voice.syncNow();
+        clock = clock.add(const Duration(seconds: 8));
+      }
+    }
+
+    test('an hour of asking, nothing changed', () async {
+      await ask(450);
+      expect(phone.lists, 450);
+      _perf('background3', 'whole answers from the phone in an hour with nothing changed', phone.whole, 'answers');
+      _perf('background3', 'answered by the phone in that hour, 79 KB of circles', phone.bytes, 'bytes');
+      expect(circles.all.map((c) => c.name).toSet(), _clubs);
+      expect(voice.channels.map((c) => c.name), contains('Studio'));
+    });
+
+    test('what is made or taken away here is told the phone again within two minutes, and a change there is taken at the next ask', () async {
+      await ask(20);
+      phone.told.clear();
+      // A space made here, a circle made here, one taken away here, none of which the phone took.
+      voice.own = [VoiceChannel(seed: 'e2' * 32, name: 'Made here', mine: true)];
+      final mine = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
+      final here = (await mine.make(name: 'Made here'))!;
+      addTearDown(mine.clear);
+      phone.told.clear();
+      circles.all = [...circles.all, here];
+      await ask(16);
+      expect(phone.toldOf('add').map((t) => t['s']).toSet(), {'e2' * 32});
+      expect(phone.toldOf('circle').map((t) => (t['c'] as Map)['s']).toSet(), {here.seed});
+      _perf('background3', 'a space made on the computer told to a phone without it, in the next 128 seconds', phone.toldOf('add').length, 'times');
+      // Told again while the phone lacks it, as often as ever.
+      phone.told.clear();
+      await ask(150);
+      _perf('background3', 'and in the twenty minutes after, the phone not taking it', phone.toldOf('add').length, 'times');
+      expect(phone.toldOf('add').length, inInclusiveRange(9, 11));
+      // Changed on the phone: here at the next ask.
+      phone.channels.add({'s': 'e3' * 32, 'n': 'Made there', 'm': 1});
+      await ask();
+      expect(voice.channels.map((c) => c.name), contains('Made there'));
+      phone.channels.removeLast();
+      phone.gone.add('e3' * 32);
+      await ask();
+      expect(voice.channels.map((c) => c.name), isNot(contains('Made there')));
+    });
+
+    test('a phone from before marks is asked for the whole list each time, as it was', () async {
+      phone.marks = false;
+      await ask(30);
+      expect((phone.lists, phone.whole), (30, 30));
+    });
+  });
+
+  group('background4: a computer woken from sleep with its relay connection dead', () {
+    late MemoryHub memory;
+    late HubCarrier hub;
+    late DateTime clock;
+    var pings = 0;
+
+    setUp(() async {
+      memory = MemoryHub();
+      HubCarrier.nudgeWait = const Duration(milliseconds: 150);
+      hub = HubCarrier(url: memory.url, signer: KeysSigner(NetKeys.generate()), retry: const Duration(milliseconds: 20), dial: memory.dial);
+      clock = DateTime(2026, 12, 21, 9);
+      pings = 0;
+      await hub.start();
+      await _until(() => hub.state.value == CarrierState.up, hub.problem ?? 'it never signed in');
+      memory.pairs.single.dropToHub = (said) {
+        if (said is String && said.contains('"ping"')) pings++;
+        return false;
+      };
+    });
+    tearDown(() async {
+      HubCarrier.nudgeWait = const Duration(seconds: 3);
+      await hub.stop();
+    });
+
+    /// What a computer does of its own at each look (every ten seconds: CircleFallback's): nothing. Net.resume, which
+    /// asks the relay whether it is there, is called by the phone's app alone (lib/main.dart).
+    void look() {}
+
+    test('an hour of looks on time', () async {
+      for (var i = 0; i < 360; i++) {
+        look();
+        clock = clock.add(const Duration(seconds: 10));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      _perf('background4', 'the relay asked whether it is there, in an hour of looks on time', pings, 'pings');
+      expect((pings, memory.pairs.length), (0, 1));
+    });
+
+    test('the lid opened an hour later', () async {
+      look();
+      // The relay's end went while the computer slept: nothing it says comes any more, and nothing says so.
+      memory.pairs.single.dropToApp = (_) => true;
+      clock = clock.add(const Duration(hours: 1));
+      look();
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      _perf('background4', 'dead connections still held 0.7 s after the first look, the computer an hour asleep', memory.pairs.length == 1 ? 1 : 0, 'connections');
+    });
+  });
+
+  group('background5: what the closed relay pill asks', () {
+    testWidgets('fifty choices changed, and the window resized through sixty sizes', (tester) async {
+      final app = AppState(), relays = _Relays();
+      addTearDown(relays.dispose);
+      await pill(tester, relays, app: app);
+      expect(relays.probes, [officialRelays.first.code], reason: 'the relay in use, asked as the pill is first drawn');
+      for (var i = 0; i < 50; i++) {
+        app.set('a_choice', '$i');
+        await tester.pump();
+      }
+      _perf('background5', 'the relay in use asked, the pill drawn and then fifty choices changed', relays.probes.length, 'asks');
+      relays.probes.clear();
+      for (var i = 0; i < 60; i++) {
+        tester.view.physicalSize = Size(900.0 + i * 8, 700.0 + i * 4) * 2.0;
+        await tester.pump();
+      }
+      _perf('background5', 'the relay in use asked while the window goes through sixty sizes', relays.probes.length, 'asks');
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('three relays added by hand, the window hidden for ten minutes', (tester) async {
+      final greeted = <String>[];
+      var kept = jsonEncode(['wss://one.example.com/hub', 'wss://two.example.com/hub', 'wss://three.example.com/hub']);
+      final added = AddedRelays(
+        read: () => kept,
+        write: (v) => kept = v,
+        check: (u) async {
+          greeted.add(u);
+          return const RelayCheck.answered(Duration(milliseconds: 20));
+        },
+      );
+      addTearDown(added.dispose);
+      void heard() {}
+      added.addListener(heard);
+      await tester.pump();
+      expect(greeted, hasLength(3), reason: 'all asked as something begins to show them');
+      greeted.clear();
+      void goes(List<AppLifecycleState> through) => through.forEach(tester.binding.handleAppLifecycleStateChanged);
+      goes([AppLifecycleState.inactive, AppLifecycleState.hidden]);
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(seconds: 30));
+      }
+      _perf('background5', 'added relays greeted while the window is hidden for ten minutes, three added', greeted.length, 'greetings');
+      goes([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+      await tester.pump();
+      added.removeListener(heard);
+    });
+  });
+
+  group('background6: a friend request nobody has answered', () {
+    const day = Duration(hours: 24);
+
+    /// Asks [port]'s friend once and lets the app run on; what the timer sent after that is what is left in `sent`.
+    Future<void> asked(FakeAsync async, _Port port, void Function(Buddies b, String theirs) then) async {
+      final them = NetKeys.generate();
+      port.directory['sam'] = (id: them.id, key: base64Encode(them.public));
+      final b = Buddies(port);
+      unawaited(b.start());
+      async.flushMicrotasks();
+      unawaited(b.add('sam'));
+      async.flushMicrotasks();
+      expect(b.asked.single.username, 'sam');
+      async.elapse(Buddies.startWait);
+      expect(port.sent.where((s) => s.envelope.body['buddy'] == 'ask'), hasLength(2), reason: 'as it was asked, and a little after the app started');
+      port.sent.clear();
+      then(b, them.id);
+      b.dispose();
+    }
+
+    List<Envelope> asks(_Port port) => [for (final s in port.sent) if (s.envelope.kind == 'hello' && s.envelope.body['buddy'] == 'ask') s.envelope];
+
+    test('sent again by the timer in a day, the relay holding it', () {
+      fakeAsync((async) {
+        final port = _Port('maya');
+        // A profile with both its pictures as large as they go.
+        final me = MemoryMeStore()
+          ..set('me_picture', 'A' * 14000)
+          ..set('me_picture_sharp', 'B' * 40000);
+        unawaited(Me.instance.start(me, ValueNotifier(0), () => null));
+        addTearDown(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
+        unawaited(asked(async, port, (b, _) {
+          async.elapse(day);
+          _perf('background6', 'a friend request held by the relay, sent again in a day', asks(port).length, 'envelopes');
+          _perf('background6', 'sent for it in that day, with both pictures', asks(port).fold<int>(0, (n, e) => n + jsonEncode(e.body).length), 'bytes');
+        }));
+        async.flushMicrotasks();
+      });
+    });
+
+    test('sent again by the timer in a day, the routes not taking it', () {
+      fakeAsync((async) {
+        final port = _Port('maya')..takes = false;
+        unawaited(asked(async, port, (b, _) {
+          async.elapse(day);
+          _perf('background6', 'a friend request the routes do not take, sent again in a day', asks(port).length, 'envelopes');
+          expect(asks(port), hasLength(288));
+        }));
+        async.flushMicrotasks();
+      });
+    });
+  });
+
+  group('background7: the friends\' list written for word that changes nothing', () {
+    late _Port port;
+    late Buddies b;
+    late NetKeys maya;
+    late int told;
+
+    setUp(() async {
+      port = _Port('sam');
+      maya = NetKeys.generate();
+      port.directory['maya'] = (id: maya.id, key: base64Encode(maya.public));
+      b = Buddies(port);
+      await b.start();
+      told = 0;
+      b.addListener(() => told++);
+    });
+    tearDown(() => b.dispose());
+
+    /// Maya's friend request comes, saying [more] of her.
+    Future<void> comes([Map<String, Object?> more = const {}]) async {
+      port.hellos.add((from: maya.id, envelope: Envelope(kind: 'hello', body: {'buddy': 'ask', 'k': base64Encode(maya.public), 'u': 'maya', 'n': 'Maya', 'b': '', 'p': 'A' * 6000, 'st': 'Out', 'l': const <String, String>{}, 'cx': const <String, Object>{}, ...more})));
+      await pumpEventQueue();
+    }
+
+    test('a request waiting here, told again twelve times in the same words', () async {
+      await comes();
+      expect(b.requests.single.username, 'maya');
+      final first = b.requests.single.at;
+      port.keeps = told = 0;
+      await Future<void>.delayed(const Duration(milliseconds: 3));
+      for (var i = 0; i < 12; i++) {
+        await comes();
+      }
+      _perf('background7', 'whole saves of the list for twelve repeats of a request already held', port.keeps, 'writes');
+      _perf('background7', 'listeners told for those twelve repeats', told, 'notifies');
+      expect(b.requests, hasLength(1));
+      expect(b.requests.single.at, greaterThan(first));
+      // Another status, and another picture: kept and shown.
+      port.keeps = told = 0;
+      await comes({'st': 'Back'});
+      expect((port.keeps, told, b.requests.single.status), (1, 1, 'Back'));
+      await comes({'st': 'Back', 'p': 'B' * 6000});
+      expect((port.keeps, told, b.requests.single.picture), (2, 2, 'B' * 6000));
+      expect(port.list, contains('B' * 6000));
+    });
+
+    test('a friend saying again what they look like, unchanged', () async {
+      await comes();
+      await b.accept(b.requests.single);
+      Future<void> says(Map<String, Object?> body) async {
+        port.sealed.add((from: maya.id, envelope: Envelope(kind: 'buddy', body: {'n': 'Maya', 'b': '', 'p': 'A' * 6000, 'st': 'Out', 'l': const <String, String>{}, 'cx': const <String, Object>{}, ...body})));
+        await pumpEventQueue();
+      }
+
+      await says({'s': 'me'});
+      port.keeps = told = 0;
+      for (var i = 0; i < 12; i++) {
+        await says({'s': 'me'});
+      }
+      _perf('background7', 'whole saves of the list for a friend\'s profile said twelve times unchanged', port.keeps, 'writes');
+      port.keeps = told = 0;
+      await says({'s': 'me', 'st': 'Back'});
+      expect((port.keeps, told, b.friends.single.status), (1, 1, 'Back'));
+      await says({'s': 'end'});
+      expect((port.keeps, told), (2, 2));
+      expect(b.all, isEmpty);
+    });
+
+    test('a change of the friends\' list on a paired computer', () async {
+      final dir = Directory.systemTemp.createTempSync('uplink-test-background-'), before = Sms.calls;
+      final store = DeskStore(dir, keychain: false), link = _Link(store);
+      final own = _Own(_PhoneEnd(link, store, b), Directory('${dir.path}/own')..createSync());
+      Sms.calls = own;
+      Buddies.instance = null;
+      var events = 0;
+      final heard = Sms.instance.prefsChanged.stream.listen((_) => events++);
+      addTearDown(() async {
+        await heard.cancel();
+        link.dispose();
+        Buddies.instance = null;
+        Sms.calls = before;
+        dir.deleteSync(recursive: true);
+      });
+      await Buddies.instance.takeFromAccount([_friend(1).toJson()]);
+      await pumpEventQueue();
+      expect(own.buddyJson, contains('friend1'));
+      _perf('background7', 'the choices said to have changed for one friend changed, besides the routes read again', events, 'events');
+      events = 0;
+      own.takeBuddies(jsonEncode([_friend(2).toJson()]));
+      await pumpEventQueue();
+      expect(events, 1, reason: 'the phone\'s list taken in still says so: nothing else reads the routes again');
+    });
+  });
+}
+
+/// Uplink's relays, none of them answering.
+class _Down extends OfficialRelays {
+  _Down(void Function() asked, this._round)
+      : super(ask: (r) async {
+          asked();
+          return null;
+        });
+  final void Function() _round;
+
+  @override
+  Future<void> forSelection() {
+    _round();
+    return refresh();
+  }
+}
