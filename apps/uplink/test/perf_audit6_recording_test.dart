@@ -86,6 +86,11 @@ class _Desk extends CallRecorder {
     say({for (final (i, k) in _people.keys.indexed) k: 0.1 + 0.8 * ((looks * 29 + i * 17) % 41) / 41});
   }
 
+  /// What someone is called now, where it is not what they were called when it began.
+  final called = <String, String>{};
+  @override
+  List<({String key, String name, bool live})> get tracks => [for (final tr in super.tracks) (key: tr.key, name: called[tr.key] ?? tr.name, live: tr.live)];
+
   /// Every voice as loud as [peaks] has it, with nothing more written; those in [clipping] too loud.
   void say(Map<String, double> peaks, {Set<String> clipping = const {}}) =>
       meter.seed(waves, live: {for (final e in peaks.entries) e.key: (peak: e.value, rms: e.value / 2)}, clipping: {...meter.clipped, ...clipping});
@@ -623,6 +628,7 @@ void main() {
       addTearDown(p.stop);
       await aSecond(t, desk);
       _perf('calls6', 'the Studio shown, a second of a recording of four voices: text painters made', p.made, 'text painters');
+      expect(p.made, lessThan(4), reason: 'a time that comes into the ruler, and nothing that was there already');
       await close(t);
       p.stop();
     });
@@ -635,6 +641,62 @@ void main() {
       await close(t);
       p.stop();
       _perf('calls6', 'the Studio opened for a second of a recording of four voices and closed: text painters never let go of', p.made - p.gone, 'text painters');
+      expect(p.made - p.gone, 0);
+    });
+
+    /// The lanes as they are drawn, on a layer of their own.
+    Future<Uint8List> picture(WidgetTester t) async => (await t.runAsync(() async {
+          final image = await captureImage(t.element(_part('lanes')));
+          final bytes = (await image.toByteData())!.buffer.asUint8List();
+          image.dispose();
+          return bytes;
+        }))!;
+
+    testWidgets('names that find room, are changed and are zoomed, and times that pass, are drawn as they would be anew', (t) async {
+      final h = await SpaceHarness.load(t);
+      Future<void> open(_Desk desk) => pumpScreen(t, h.sheet, RecordingTimeline(key: UniqueKey(), recorder: desk, fullScreen: true, onClose: () {}), AppState(), size: const Size(700, 500));
+      for (final looks in const [6, 20, 34, 60, 500]) {
+        final desk = _Desk(steps: 0);
+        addTearDown(desk.dispose);
+        await open(desk);
+        for (var i = 0; i < looks; i++) {
+          desk.look();
+          await t.pump(frame);
+        }
+        final grown = await picture(t);
+        await open(desk);
+        expect(await picture(t), grown, reason: 'after $looks looks');
+        desk
+          ..called['a1b2c3d4'] = 'Maya Chen-Whittington'
+          ..called['me'] = 'M'
+          ..look()
+          ..look();
+        await t.pump(frame);
+        await t.tap(find.bySemanticsLabel('Zoom in'));
+        await t.pump(frame);
+        final changed = await picture(t);
+        await open(desk);
+        await t.tap(find.bySemanticsLabel('Zoom in'));
+        await t.pump(frame);
+        expect(await picture(t), changed, reason: 'changed after $looks looks');
+        expect(changed, isNot(grown));
+      }
+      await close(t);
+    });
+
+    testWidgets('a font that arrives: the words are laid out again', (t) async {
+      final p = _Painters()..listen();
+      addTearDown(p.stop);
+      await studio(t);
+      final made = p.made, gone = p.gone;
+      final c = await _count(RecordingTimeline, () async {
+        await t.binding.defaultBinaryMessenger.handlePlatformMessage('flutter/system', SystemChannels.system.codec.encodeMessage(const {'type': 'fontsChange'}), (_) {});
+        await t.pump(frame);
+      });
+      expect(c.paints('_TimelinePainter'), greaterThan(0));
+      expect(p.made - made, greaterThan(5), reason: 'five names and the ruler\'s times');
+      expect(p.gone - gone, p.made - made, reason: 'and as many let go of');
+      await close(t);
     });
   });
 

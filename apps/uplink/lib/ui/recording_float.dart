@@ -375,6 +375,25 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
   double _viewStart = 0;
   bool _saving = false;
 
+  /// The ruler's times and the clips' names, laid out.
+  final _words = _LaneWords();
+
+  @override
+  void initState() {
+    super.initState();
+    PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
+  }
+
+  @override
+  void dispose() {
+    PaintingBinding.instance.systemFonts.removeListener(_fontsChanged);
+    _words.clear();
+    super.dispose();
+  }
+
+  /// A font that arrives later is another picture of the same words.
+  void _fontsChanged() => setState(_words.clear);
+
   /// [_mixLevels] brought up to the steps [rec] has now, each at most 1; started over where the mix has changed.
   List<double> _mixed(RecordingDesk rec) {
     final levels = rec.meter.levels;
@@ -470,6 +489,8 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
             ...rec.tracks,
           ];
           final colours = [for (final tr in tracks) _colourOf(t, tr.key)];
+          final label = pageText(t, 10, weight: 'semibold', color: _Studio.ink2, mono: true);
+          final clipLabel = pageText(t, 10, weight: 'semibold', color: _Studio.ink);
           final app = AppState.maybeOf(context);
           final mixer = _mixer ??= !widget.embedded && app?.choice(_viewPref, 'timeline') == 'mixer';
           final space = played != null ? played.recording.space : (Voice.instance.session?.channel.name ?? '');
@@ -682,8 +703,9 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
                                 total: played?.at ?? total,
                                 rulerH: rulerH,
                                 laneH: laneH,
-                                label: pageText(t, 10, weight: 'semibold', color: _Studio.ink2, mono: true),
-                                clipLabel: pageText(t, 10, weight: 'semibold', color: _Studio.ink),
+                                label: label,
+                                clipLabel: clipLabel,
+                                words: _words,
                               ),
                             ),
                           );
@@ -799,9 +821,38 @@ class _ToolButton extends StatelessWidget {
   }
 }
 
+/// The words in the lanes, kept laid out from one painting to the next: the lanes are painted again at every step of
+/// the sound, and the ruler's times and the clips' names are nearly always what they were.
+class _LaneWords {
+  /// By where they stand: those of the last painting, and those this one has come to.
+  Map<Object, TextPainter> _last = {}, _now = {};
+
+  /// [words] at [at] (a second of the ruler, a track's clip), laid out again only where they, their style or the [room]
+  /// for them are other than they were.
+  TextPainter lay(Object at, String words, TextStyle style, {double room = double.infinity}) =>
+      (_now[at] ??= _last.remove(at) ?? TextPainter(textDirection: TextDirection.ltr, maxLines: 1, ellipsis: '…'))
+        ..text = TextSpan(text: words, style: style)
+        ..layout(maxWidth: room);
+
+  /// The painting is done: what the one before had and it has not is let go of.
+  void done() {
+    for (final tp in _last.values) {
+      tp.dispose();
+    }
+    _last = _now;
+    _now = {};
+  }
+
+  /// Lets go of them all.
+  void clear() {
+    done();
+    done();
+  }
+}
+
 /// The ruler, each track's clip with its waveform, and the playhead at the live end.
 class _TimelinePainter extends CustomPainter {
-  _TimelinePainter({required this.tracks, this.markers = const [], required this.start, required this.perSecond, required this.total, required this.rulerH, required this.laneH, required this.label, required this.clipLabel});
+  _TimelinePainter({required this.tracks, this.markers = const [], required this.start, required this.perSecond, required this.total, required this.rulerH, required this.laneH, required this.label, required this.clipLabel, required this.words});
 
   final List<({List<double> levels, Color colour, String name, bool out})> tracks;
 
@@ -818,6 +869,7 @@ class _TimelinePainter extends CustomPainter {
   final double laneH;
   final TextStyle label;
   final TextStyle clipLabel;
+  final _LaneWords words;
 
   /// Where a moment of the recording is across the painting, in points from its left edge.
   double _x(double second) => (second - start) * perSecond;
@@ -843,7 +895,7 @@ class _TimelinePainter extends CustomPainter {
       final big = s % every == 0;
       canvas.drawRect(Rect.fromLTWH(x, rulerH - (big ? 9 : 4), 1, big ? 9 : 4), tick);
       if (big) {
-        final tp = TextPainter(text: TextSpan(text: _rulerTime(s), style: label), textDirection: TextDirection.ltr)..layout();
+        final tp = words.lay(s, _rulerTime(s), label);
         tp.paint(canvas, Offset(x + 3, (rulerH - 9 - tp.height) / 2 + 1));
       }
     }
@@ -870,7 +922,7 @@ class _TimelinePainter extends CustomPainter {
       canvas.save();
       canvas.clipRRect(clip);
       canvas.drawRect(Rect.fromLTWH(left, top, right - left, nameH), Paint()..color = tr.colour.withValues(alpha: 0.45 * dim));
-      final tp = TextPainter(text: TextSpan(text: tr.name, style: clipLabel), textDirection: TextDirection.ltr, maxLines: 1, ellipsis: '…')..layout(maxWidth: math.max(0, right - left - 8));
+      final tp = words.lay((clip: i), tr.name, clipLabel, room: math.max(0, right - left - 8));
       tp.paint(canvas, Offset(math.max(left, 0) + 4, top + (nameH - tp.height) / 2));
       // The waveform: each point of width the loudest step in it, mirrored about the middle of the space under the
       // name.
@@ -930,6 +982,7 @@ class _TimelinePainter extends CustomPainter {
         ..close();
       canvas.drawPath(path, head);
     }
+    words.done();
   }
 
   @override
