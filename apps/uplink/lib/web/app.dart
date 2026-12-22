@@ -156,6 +156,9 @@ Future<void> _lost(Browser b, BrowserStore kept) async {
 Future<void> _start(Browser b, void Function(AppState, Browser) startServices) async {
   // Why the page was loaded again with nothing (signed out, removed, a store lost), said on the welcome.
   final note = b.takeNote();
+  // The stylesheets wait on nothing the browser keeps: asked for now, and waited for beside the person's choices, where
+  // what went wrong with them is said.
+  final accentsReady = AccentSheets.load()..ignore();
   final BrowserStore kept;
   try {
     kept = await b.openStore();
@@ -213,7 +216,6 @@ Future<void> _start(Browser b, void Function(AppState, Browser) startServices) a
   InstalledPlugins.instance = InstalledPlugins(storeAllowed: false, devAllowed: false);
 
   final state = AppState();
-  final accentsReady = AccentSheets.load();
   final preferences = state.load();
   // Start the chosen font alongside the language and sheet. FontLoader
   // invalidates text layout when it arrives, including after first paint.

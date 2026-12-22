@@ -29,14 +29,10 @@ class AccentSheets {
     CustomCss.known = ({for (final rule in base.rules) ...rule.declarations.keys}.toList()..sort());
   }
 
-  /// The kit's stylesheet and the app's, read as [loadTokenSheet] reads them.
-  static Future<AccentSheets> load({List<String> more = const ['assets/css/ink.css', 'assets/css/app.css']}) async {
-    final sources = <String>[];
-    for (final asset in [glacierTokensAsset, ...more]) {
-      sources.add(await rootBundle.loadString(asset));
-    }
-    return AccentSheets(sources);
-  }
+  /// The kit's stylesheet and the app's, in the order [loadTokenSheet] reads them, asked for all at once (in a browser
+  /// each is a request of its own). Their text is let go once read.
+  static Future<AccentSheets> load({List<String> more = const ['assets/css/ink.css', 'assets/css/app.css']}) async =>
+      AccentSheets(await Future.wait([for (final asset in [glacierTokensAsset, ...more]) rootBundle.loadString(asset, cache: false)]));
 
   /// The stylesheets' rules alone, for a sheet made again with an accent's after them: [base] is given Settings' own as
   /// the app starts ([installSettingsStyles]), which come after an accent's.

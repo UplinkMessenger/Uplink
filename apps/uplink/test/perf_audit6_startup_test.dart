@@ -31,6 +31,7 @@ import 'package:ghost_messaging/packs/resource_pack.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
+import 'package:ghost_messaging/standalone/unreadable.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
@@ -284,6 +285,8 @@ void main() {
       await loading;
       perf('startup3', 'round trips one after another before the three stylesheets are there', trips, 'round trips');
       perf('startup3', 'most stylesheets asked for at once', assets.most, 'files');
+      // Budgets: one trip for the three of them.
+      expect((trips, assets.most), (1, 3));
       expect(assets.asked.where(sheetAssets.contains), unorderedEquals(sheetAssets), reason: 'each asked for once');
       expect(ruleLines(sheets!.base), ruleLines(TokenSheet.parseAll([for (final a in sheetAssets) assetText(a)])));
     });
@@ -349,7 +352,9 @@ void main() {
         PlatformDispatcher.instance.onError = platformError;
       }
       perf('startup3', 'stylesheets asked for before a phone has read its friends and conversations', early, 'files');
+      expect(early, 3, reason: 'asked for before the phone reads anything');
       perf('startup5', 'bytes of the stylesheets\' text still held after a phone\'s whole start', sheetsKept.bytes, 'bytes');
+      expect(sheetsKept, (texts: 0, bytes: 0));
       perf('startup4', 'translation files read in a phone\'s whole start in German', reads, 'reads');
       perf('startup4', 'characters of JSON parsed on the thread that draws in a phone\'s whole start in German', parsed, 'characters');
       perf('startup4', 'bytes of translation files\' text still held after a phone\'s whole start in German', kept.bytes, 'bytes');
@@ -416,6 +421,7 @@ void main() {
         await started;
       });
       perf('startup3', 'stylesheets asked for before a computer has read its account', early, 'files');
+      expect(early, 3);
       expect(assets.count('.css'), 3, reason: 'each read once in a start');
       expect(starts.single.desktop.state.choice('theme', ''), 'light');
       expect(starts.single.desktop.sheet, same(starts.single.desktop.accents!.base));
@@ -446,6 +452,7 @@ void main() {
         PlatformDispatcher.instance.onError = platformError;
       }
       perf('startup3', 'stylesheets asked for before a browser has opened its store (each is a request of its own there)', early, 'requests');
+      expect(early, 3);
       expect(assets.count('.css'), 3, reason: 'each read once in a start');
       expect(starts, hasLength(1));
       await tester.pump();
@@ -453,6 +460,62 @@ void main() {
       expect(find.byType(WebHome), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 4));
+    });
+  });
+
+  // The stylesheets are asked for before the ways out of a start that draw a notice in the app's place: none of those
+  // waits for them any more, so what goes wrong with them there must be nobody's error.
+  group('stylesheets that cannot be read', () {
+    testWidgets('startup3: a browser that keeps nothing still says so, and nothing else', (tester) async {
+      keepProcess();
+      final assets = Assets(missing: sheetAssets.contains)..install();
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() async {
+        await webMain(browser: MemoryBrowser()..noStore = true, startServices: (_, _) => fail('started with nowhere to keep anything'));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+      expect(assets.count('.css'), 3);
+      expect(find.byType(WebNotice), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('startup3: a computer whose account cannot be read still says so, and nothing else', (tester) async {
+      final dir = Directory.systemTemp.createTempSync('uplink-sheets-damaged-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      keepProcess();
+      CallRecorder.folderForTest = Directory('${dir.path}/recordings');
+      // A split store with no history beside it, as test/desktop_launch_test.dart has it.
+      File('${dir.path}/standalone/standalone.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"history":1,"prefs":{"me_username":"local"}}');
+      final assets = Assets(missing: sheetAssets.contains)..install();
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() async {
+        await desktopMain(folder: dir.path, peers: const [], bonjour: false, updates: false);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await settle(tester);
+      expect(assets.count('.css'), 3);
+      expect(find.byType(StoreUnreadableNotice), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('startup3: where a start does wait for them, it still says what went wrong', (tester) async {
+      keepProcess();
+      final profile = await browserIn('en');
+      Assets(missing: sheetAssets.contains).install();
+      await tester.pumpWidget(const SizedBox());
+      Object? said;
+      await tester.runAsync(() async {
+        try {
+          await webMain(browser: MemoryBrowser(profile: profile), startServices: (_, _) => fail('started with no stylesheets'));
+        } catch (e) {
+          said = e;
+        }
+      });
+      expect('$said', contains('Unable to load asset'));
+      expect(tester.takeException(), isNull);
     });
   });
 
