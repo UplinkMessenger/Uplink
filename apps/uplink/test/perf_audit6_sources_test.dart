@@ -534,6 +534,24 @@ void main() {
       await close(t);
     });
 
+    testWidgets('the app shut while a rule is going through the messages', (t) async {
+      make();
+      keep((library) => library.searches.add(lamps(SearchTrigger.arrival, SearchEffect.digest)
+        ..enabledAt = now.subtract(const Duration(minutes: 30, seconds: 30)).millisecondsSinceEpoch));
+      await open(t, search: false);
+      await still(t);
+      network.slow = true;
+      final before = CommandPalette.debugMessagesRead;
+      say(5, 'fresh', 'Nothing of the kind');
+      // It looks 450 ms after the news, a chat every 8 ms.
+      await t.pump(const Duration(milliseconds: 460));
+      final read = CommandPalette.debugMessagesRead;
+      expect(read - before, inExclusiveRange(0, 930));
+      await close(t);
+      expect(t.takeException(), isNull);
+      expect(CommandPalette.debugMessagesRead, read, reason: 'it goes no further');
+    });
+
     testWidgets('a filter\'s count, a message kept by a tag, the test of a rule and a chat searched alone, as a message comes', (t) async {
       make();
       phone.conversations.add(ListPhone.conversation(1, '+15550101', 'Meet at noon', name: 'Mina', minutes: 1));

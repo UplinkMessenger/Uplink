@@ -103,7 +103,9 @@ class _PaletteTasks with WidgetsBindingObserver {
     _generation++;
     _accounts.removeListener(_identity);
     WidgetsBinding.instance.removeObserver(this);
+    // Let go of as well: rules being run at this moment plan once more as they end.
     _sourcesHeld?.dispose();
+    _sourcesHeld = null;
     _later?.cancel();
     _alarm?.cancel();
     if (_app != null) library.removeListener(_plan);
