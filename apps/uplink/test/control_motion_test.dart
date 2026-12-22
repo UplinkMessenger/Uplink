@@ -6,6 +6,7 @@ import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/plugins/ui.dart';
 import 'package:ghost_messaging/ui/inbox_selector.dart';
 import 'package:ghost_messaging/ui/interaction_motion.dart';
+import 'package:ghost_messaging/ui/motion/motion.dart' show Pose, Posed, RenderPosed;
 import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
@@ -104,14 +105,16 @@ void main() {
         ),
       ),
     );
-    final transform = find.descendant(of: find.byType(MotionCue), matching: find.byType(Transform));
+    final posed = tester.renderObject<RenderPosed>(find.descendant(of: find.byType(MotionCue), matching: find.byType(Posed)));
     expect(tester.hasRunningAnimations, isFalse);
     chosen.value = true;
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    expect(tester.widget<Transform>(transform).transform.isIdentity(), isFalse);
+    expect(posed.pose, isNot(same(Pose.still)));
+    expect(posed.lifted, isTrue);
     await tester.pumpAndSettle();
-    expect(tester.widget<Transform>(transform).transform.isIdentity(), isTrue);
+    expect(posed.pose, same(Pose.still));
+    expect(posed.lifted, isFalse);
     chosen.value = false;
     await tester.pump();
     expect(tester.hasRunningAnimations, isFalse);
@@ -128,11 +131,12 @@ void main() {
         ),
       ),
     );
+    double light() => tester.renderObject<RenderPosed>(find.byType(Posed)).pose.light ?? 1;
     await tester.pumpWidget(page(false));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 0);
+    expect(light(), 0);
     await tester.pumpWidget(page(true));
-    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+    expect(light(), 1);
     expect(tester.hasRunningAnimations, isFalse);
     await tester.pumpWidget(page(false));
     expect(tester.hasRunningAnimations, isFalse);

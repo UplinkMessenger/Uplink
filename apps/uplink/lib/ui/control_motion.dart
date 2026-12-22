@@ -33,26 +33,45 @@ enum ControlEffect {
     _ => false,
   };
 
-  Widget frame(BuildContext context, UiMotion style, double t, Widget control) {
+  Alignment get origin => switch (this) {
+    deck || suggestions => Alignment.bottomCenter,
+    pins => Alignment.topCenter,
+    _ => Alignment.center,
+  };
+
+  /// [control] while [clock] runs, 0 to 1: held as [pose] says, and what is drawn on it drawn as it goes.
+  Widget frame(BuildContext context, UiMotion style, Animation<double>? clock, Widget control) {
+    // The inbox selector animates between actual tab bounds.
+    if (this == network) return control;
+    return Posed(
+      clock: clock,
+      origin: origin,
+      touch: false,
+      way: (t) => pose(style, t),
+      child: switch (this) {
+        metrics => ClipPath(clipper: _RingSweep(clock), child: control),
+        markRead => ClipRect(clipper: _TickReveal(clock, Directionality.of(context) == TextDirection.rtl), child: control),
+        speaker => CustomPaint(foregroundPainter: _SpeakerPulse(clock), child: control),
+        _ => control,
+      },
+    );
+  }
+
+  Pose pose(UiMotion style, double t) {
     final strength = style == UiMotion.playful ? 1.25 : 1.0;
     final arc = t == 1 ? 0.0 : math.sin(math.pi * t) * strength;
     final spring = t == 1 ? 0.0 : math.sin(2 * math.pi * t) * (1 - t) * strength;
     final enter = Curves.easeOutCubic.transform(t);
     final rem = 1 - enter;
     double dx = 0, dy = 0, tilt = 0, width = 1, height = 1, opacity = 1;
-    Alignment origin = Alignment.center;
-    Widget child = control;
     switch (this) {
       case ControlEffect.metrics:
-        child = ClipPath(clipper: _RingSweep(enter), child: child);
         width = height = 1 - .10 * rem;
       case ControlEffect.deck:
         dy = 12 * rem;
         width = height = 1 - .025 * rem;
         opacity = .62 + .38 * enter;
-        origin = Alignment.bottomCenter;
       case ControlEffect.markRead:
-        child = ClipRect(clipper: _TickReveal(enter, Directionality.of(context) == TextDirection.rtl), child: child);
         width = height = 1 + .1 * arc;
       case ControlEffect.search:
         tilt = -.3 * arc;
@@ -60,7 +79,6 @@ enum ControlEffect {
       case ControlEffect.suggestions:
         dy = 10 * rem;
         opacity = enter;
-        origin = Alignment.bottomCenter;
         height = 1 - .18 * rem;
       case ControlEffect.identity:
         tilt = .17 * spring;
@@ -77,8 +95,7 @@ enum ControlEffect {
         width = 1 - .38 * rem;
         dy = 4 * rem;
       case ControlEffect.network:
-        // The inbox selector animates between actual tab bounds.
-        return child;
+        break;
       case ControlEffect.unread:
         width = height = 1 - .88 * rem + .35 * arc;
         dy = -2 * arc;
@@ -89,7 +106,6 @@ enum ControlEffect {
         tilt = -.36 * spring;
         width = height = 1 + .22 * arc;
       case ControlEffect.pins:
-        origin = Alignment.topCenter;
         dy = -10 * rem;
         tilt = .022 * spring;
         opacity = enter;
@@ -98,7 +114,6 @@ enum ControlEffect {
         tilt = -.38 * spring;
       case ControlEffect.speaker:
         width = height = 1 + .095 * arc;
-        child = CustomPaint(foregroundPainter: _SpeakerPulse(t), child: child);
       case ControlEffect.note:
         tilt = -.88 * arc;
       case ControlEffect.contact:
@@ -115,24 +130,17 @@ enum ControlEffect {
         dx = 3 * arc;
         tilt = .3 * spring;
     }
-    return Transform(
-      alignment: origin,
-      transformHitTests: false,
-      transform: Matrix4.identity()
-        ..translateByDouble(dx, dy, 0, 1)
-        ..rotateZ(tilt)
-        ..scaleByDouble(width, height, 1, 1),
-      child: fades ? Opacity(opacity: opacity, child: child) : child,
-    );
+    return Pose(by: Offset(dx, dy), turn: tilt, wide: width, tall: height, light: fades ? opacity : null);
   }
 }
 
 /// Keep the existing metric glyph visible while revealing only its outer track.
 class _RingSweep extends CustomClipper<Path> {
-  const _RingSweep(this.progress);
-  final double progress;
+  _RingSweep(this.clock) : super(reclip: clock);
+  final Animation<double>? clock;
   @override
   Path getClip(Size size) {
+    final progress = Curves.easeOutCubic.transform(clock?.value ?? 1);
     final bounds = Offset.zero & size;
     if (progress == 1) return Path()..addRect(bounds);
     return Path()
@@ -143,15 +151,16 @@ class _RingSweep extends CustomClipper<Path> {
   }
 
   @override
-  bool shouldReclip(_RingSweep old) => old.progress != progress;
+  bool shouldReclip(_RingSweep old) => old.clock != clock;
 }
 
 class _SpeakerPulse extends CustomPainter {
-  const _SpeakerPulse(this.t);
-  final double t;
+  _SpeakerPulse(this.clock) : super(repaint: clock);
+  final Animation<double>? clock;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final t = clock?.value ?? 1;
     if (t >= 1) return;
     final pen = Paint()
       ..style = PaintingStyle.stroke
@@ -161,7 +170,7 @@ class _SpeakerPulse extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SpeakerPulse old) => old.t != t;
+  bool shouldRepaint(_SpeakerPulse old) => old.clock != clock;
 }
 
 extension ControlFeedback on Widget {

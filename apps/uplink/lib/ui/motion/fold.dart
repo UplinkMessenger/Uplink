@@ -43,8 +43,10 @@ class Fold extends SingleChildRenderObjectWidget {
       renderObject.show(clock, going, from.resolve(Directionality.maybeOf(context) ?? TextDirection.ltr), room, axis, rise, scale, curve, fade);
 }
 
-class RenderFold extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
-  RenderFold(this._clock, this._going, this._from, this._room, this._axis, this._rise, this._scale, this._curve, this._fade) : _moved = _going || _clock.value < 1;
+class RenderFold extends RenderBox with RenderObjectWithChildMixin<RenderBox>, Layered, Carried {
+  RenderFold(this._clock, this._going, this._from, this._room, this._axis, this._rise, this._scale, this._curve, this._fade) : _moved = _going || _clock.value < 1 {
+    lifted = _moved && !_room;
+  }
   Animation<double> _clock;
   bool _going;
   Alignment _from;
@@ -54,7 +56,8 @@ class RenderFold extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
   Curve _curve;
   bool _fade;
 
-  /// Whether it is drawn through layers of its own just now.
+  /// Whether it is on its way just now. One that only moves is carried; one whose room opens is laid out as it goes, so
+  /// it is drawn again each time, through layers, with what is in it [Apart].
   bool _moved;
 
   void show(Animation<double> clock, bool going, Alignment from, bool room, Axis axis, double rise, double scale, Curve curve, bool fade) {
@@ -72,6 +75,7 @@ class RenderFold extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
     if (room != _room || axis != _axis) {
       _room = room;
       _axis = axis;
+      lifted = _moved && !_room;
       markNeedsLayout();
     }
     if (from != _from || rise != _rise || scale != _scale || curve != _curve || fade != _fade) {
@@ -92,9 +96,10 @@ class RenderFold extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
   void _tick() {
     if (_moved == _still) {
       _moved = !_still;
+      lifted = _moved && !_room;
       markNeedsCompositingBitsUpdate();
     }
-    _room ? markNeedsLayout() : markNeedsPaint();
+    _room ? markNeedsLayout() : carried();
   }
 
   @override
@@ -191,6 +196,9 @@ class RenderFold extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
   bool get alwaysNeedsCompositing => child != null && _moved && _fade;
 
   @override
+  (Matrix4, double?) carry() => (child == null ? Matrix4.identity() : _way(child!.size), _fade ? shown : null);
+
+  @override
   void paint(PaintingContext context, Offset offset) {
     final inner = child;
     if (inner == null) return;
@@ -199,6 +207,7 @@ class RenderFold extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
       _clip.layer = null;
       return context.paintChild(inner, offset);
     }
+    if (lifted) return paintCarried(context, offset);
     final light = _fade ? (shown.clamp(0.0, 1.0) * 255).round() : 255;
     if (light == 0) return;
     void faded(PaintingContext context, Offset offset) {
@@ -210,12 +219,7 @@ class RenderFold extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
       _layers.layer = context.pushOpacity(offset, light, (context, offset) => context.pushTransform(needsCompositing, offset, _way(inner.size), (context, offset) => context.paintChild(inner, offset)), oldLayer: _layers.layer);
     }
 
-    if (_room) {
-      _clip.layer = context.pushClipRect(needsCompositing, offset, Offset.zero & size, faded, oldLayer: _clip.layer);
-    } else {
-      _clip.layer = null;
-      faded(context, offset);
-    }
+    _clip.layer = context.pushClipRect(needsCompositing, offset, Offset.zero & size, faded, oldLayer: _clip.layer);
   }
 
   @override

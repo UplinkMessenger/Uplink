@@ -3,6 +3,7 @@
 //
 //   node tool/motion/film.mjs              every film
 //   node tool/motion/film.mjs mark-travel  one of them
+//   node tool/motion/film.mjs --cost       no pictures: what each frame of each film had to do
 //
 // Nothing here is imported by the app, and an ordinary test run skips it.
 import 'dart:convert';
@@ -32,6 +33,9 @@ const _root = '../..';
 /// Where tool/motion/film.mjs asks for its frames. Unset, the films are skipped.
 final filmOut = Platform.environment['MOTION_FILM'];
 final _only = Platform.environment['MOTION_ONLY'];
+
+/// Set, a film takes no pictures and counts instead: what was built, laid out and painted for each of its frames.
+final _cost = Platform.environment['MOTION_COST'] != null;
 
 /// Fonts, faces and the sample account, once for a file of films.
 Future<StudioData> filmSet() async {
@@ -79,6 +83,7 @@ class Film {
 
   /// Puts the shell (or [screen]) on a stage of [size], drawn as the app draws itself.
   Future<void> open({Size size = const Size(1180, 760), String platform = 'desktop', Widget? screen, double ratio = 2, Widget Function(Widget)? over}) async {
+    ratio = double.tryParse(Platform.environment['MOTION_RATIO'] ?? '') ?? ratio;
     tester.view.devicePixelRatio = ratio;
     tester.view.physicalSize = size * ratio;
     final sheet = await loadSheet(tester);
@@ -158,6 +163,7 @@ class Film {
     // On whole points: a fraction makes a picture a line taller than it says.
     _view = view = Rect.fromLTRB(view.left.roundToDouble(), view.top.roundToDouble(), view.right.roundToDouble(), view.bottom.roundToDouble());
     _count = 0;
+    if (_cost) return _weigh(name, out, act);
     // Written synchronously: a sink opened under the test's own clock never flushes.
     _reel = File('${out.path}/$name.rgba').openSync(mode: FileMode.write);
     try {
@@ -179,7 +185,37 @@ class Film {
     );
   }
 
+  final _bill = <List<int>>[];
+  int _built = 0, _laid = 0, _painted = 0;
+
+  Future<void> _weigh(String name, Directory out, Future<void> Function() act) async {
+    final print = debugPrint, paint = debugOnProfilePaint, build = debugOnRebuildDirtyWidget;
+    _bill.clear();
+    _built = _laid = _painted = 0;
+    debugOnRebuildDirtyWidget = (_, _) => _built++;
+    debugOnProfilePaint = (_) => _painted++;
+    debugPrintLayouts = true;
+    debugPrint = (String? s, {int? wrapWidth}) => s != null && s.startsWith('Laying out') ? _laid++ : print(s, wrapWidth: wrapWidth);
+    _weighing = true;
+    try {
+      await act();
+    } finally {
+      _weighing = false;
+      debugPrintLayouts = false;
+      debugPrint = print;
+      debugOnProfilePaint = paint;
+      debugOnRebuildDirtyWidget = build;
+    }
+    File('${out.path}/$name.cost').writeAsStringSync(jsonEncode({'name': name, 'ms': step.inMilliseconds, 'frames': _bill}));
+  }
+
+  bool _weighing = false;
+
   Future<void> _snap() async {
+    if (_weighing) {
+      _bill.add([_built, _laid, _painted]);
+      _built = _laid = _painted = 0;
+    }
     if (_reel == null) return;
     final surface = frame.currentContext!.findRenderObject()! as RenderRepaintBoundary;
     await tester.runAsync(() async {

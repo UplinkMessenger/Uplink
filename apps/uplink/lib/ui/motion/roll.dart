@@ -2,6 +2,20 @@ import 'package:flutter/widgets.dart';
 
 import 'motion.dart';
 
+/// The figures of one turn, each laid out once. Only what is fading is laid out again: its ink is part of it.
+class _Figures {
+  final _laid = <(String, TextStyle?), TextPainter>{};
+
+  TextPainter of(String said, TextStyle? style, TextPainter Function() lay) => _laid[(said, style)] ??= lay();
+
+  void clear() {
+    for (final p in _laid.values) {
+      p.dispose();
+    }
+    _laid.clear();
+  }
+}
+
 /// **Roll.** A number that turns to its next value: only the digits that changed move, up for more and down for less.
 /// At rest it is a plain [Text], and it is read out as the whole new number from the first frame.
 class RollText extends StatefulWidget {
@@ -20,6 +34,7 @@ class RollText extends StatefulWidget {
 
 class _RollTextState extends State<RollText> with SingleTickerProviderStateMixin {
   AnimationController? _clock;
+  final _figures = _Figures();
   String _from = '';
   bool _more = true;
 
@@ -34,19 +49,22 @@ class _RollTextState extends State<RollText> with SingleTickerProviderStateMixin
       _clock?.value = 1;
       return;
     }
+    _figures.clear();
     _from = old.text;
     _more = (widget.value ?? _read(widget.text)) >= (old.value ?? _read(old.text));
     (_clock ??= AnimationController(vsync: this)
           ..addStatusListener((s) {
-            if (s == AnimationStatus.completed && mounted) setState(() {});
+            if (s != AnimationStatus.completed || !mounted) return;
+            _figures.clear();
+            setState(() {});
           }))
-      ..duration = time
-      ..forward(from: 0);
+        .land(time, from: 0, at: .86);
   }
 
   @override
   void dispose() {
     _clock?.dispose();
+    _figures.clear();
     super.dispose();
   }
 
@@ -55,16 +73,18 @@ class _RollTextState extends State<RollText> with SingleTickerProviderStateMixin
     final text = Text(widget.text, style: widget.style, textAlign: widget.align, maxLines: 1, softWrap: false);
     final clock = _clock;
     if (clock == null || !clock.isAnimating) return text;
-    return CustomPaint(
-      foregroundPainter: _Reel(clock, _from, widget.text, DefaultTextStyle.of(context).style.merge(widget.style), _more, Directionality.of(context), MediaQuery.textScalerOf(context), widget.align),
+    return ApartPaint(
+      on: true,
+      foregroundPainter: _Reel(clock, _figures, _from, widget.text, DefaultTextStyle.of(context).style.merge(widget.style), _more, Directionality.of(context), MediaQuery.textScalerOf(context), widget.align),
       child: Opacity(opacity: 0, alwaysIncludeSemantics: true, child: text),
     );
   }
 }
 
 class _Reel extends CustomPainter {
-  _Reel(this.clock, this.from, this.to, this.style, this.more, this.direction, this.scaler, this.align) : super(repaint: clock);
+  _Reel(this.clock, this.figures, this.from, this.to, this.style, this.more, this.direction, this.scaler, this.align) : super(repaint: clock);
   final AnimationController clock;
+  final _Figures figures;
   final String from, to;
   final TextStyle style;
   final bool more;
@@ -81,7 +101,7 @@ class _Reel extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final whole = _lay(to);
+    final whole = figures.of(to, null, () => _lay(to));
     final start = switch (align) {
       TextAlign.center => (size.width - whole.width) / 2,
       TextAlign.right || TextAlign.end => size.width - whole.width,
@@ -98,9 +118,7 @@ class _Reel extends CustomPainter {
       final was = j >= 0 ? from[j] : '';
       final x = start + whole.getOffsetForCaret(TextPosition(offset: i), Rect.zero).dx;
       if (char == was) {
-        final same = _lay(char);
-        same.paint(canvas, Offset(x, top));
-        same.dispose();
+        figures.of(char, style, () => _lay(char)).paint(canvas, Offset(x, top));
         continue;
       }
       // The ones first, the tens a beat later.
@@ -117,7 +135,6 @@ class _Reel extends CustomPainter {
       }
     }
     canvas.restore();
-    whole.dispose();
   }
 
   @override
@@ -139,6 +156,7 @@ class RollFigure extends StatefulWidget {
 
 class _RollFigureState extends State<RollFigure> with SingleTickerProviderStateMixin {
   AnimationController? _clock;
+  final _figures = _Figures();
   String _from = '';
   bool _more = true;
 
@@ -154,19 +172,22 @@ class _RollFigureState extends State<RollFigure> with SingleTickerProviderStateM
       _clock?.value = 1;
       return;
     }
+    _figures.clear();
     _from = was;
     _more = widget.value >= old.value;
     (_clock ??= AnimationController(vsync: this)
           ..addStatusListener((s) {
-            if (s == AnimationStatus.completed && mounted) setState(() {});
+            if (s != AnimationStatus.completed || !mounted) return;
+            _figures.clear();
+            setState(() {});
           }))
-      ..duration = time
-      ..forward(from: 0);
+        .land(time, from: 0, at: .86);
   }
 
   @override
   void dispose() {
     _clock?.dispose();
+    _figures.clear();
     super.dispose();
   }
 
@@ -177,16 +198,18 @@ class _RollFigureState extends State<RollFigure> with SingleTickerProviderStateM
     final clock = _clock;
     if (clock == null || !clock.isAnimating) return text;
     final style = DefaultTextStyle.of(context).style;
-    return CustomPaint(
-      foregroundPainter: _FigureReel(clock, _from, [for (final p in widget.parts) (p.$1, style.merge(p.$2))], _more, Directionality.of(context), MediaQuery.textScalerOf(context)),
+    return ApartPaint(
+      on: true,
+      foregroundPainter: _FigureReel(clock, _figures, _from, [for (final p in widget.parts) (p.$1, style.merge(p.$2))], _more, Directionality.of(context), MediaQuery.textScalerOf(context)),
       child: Opacity(opacity: 0, alwaysIncludeSemantics: true, child: text),
     );
   }
 }
 
 class _FigureReel extends CustomPainter {
-  _FigureReel(this.clock, this.from, this.parts, this.more, this.direction, this.scaler) : super(repaint: clock);
+  _FigureReel(this.clock, this.figures, this.from, this.parts, this.more, this.direction, this.scaler) : super(repaint: clock);
   final Animation<double> clock;
+  final _Figures figures;
   final String from;
   final List<(String, TextStyle)> parts;
   final bool more;
@@ -210,12 +233,12 @@ class _FigureReel extends CustomPainter {
       textScaler: scaler,
       maxLines: 1,
     )..layout();
-    final whole = TextPainter(
+    final whole = figures.of(to, null, () => TextPainter(
       text: TextSpan(children: [for (final p in parts) TextSpan(text: p.$1, style: p.$2)]),
       textDirection: direction,
       textScaler: scaler,
       maxLines: 1,
-    )..layout(maxWidth: size.width);
+    )..layout(maxWidth: size.width));
     final foot = whole.computeDistanceToActualBaseline(TextBaseline.alphabetic);
     // Compared by where they stand from the point, so 9.50 to 10.50 turns no decimals.
     final dot = to.contains('.') ? to.indexOf('.') : to.length, wasDot = from.contains('.') ? from.indexOf('.') : from.length;
@@ -227,24 +250,24 @@ class _FigureReel extends CustomPainter {
       final was = j >= 0 && j < from.length ? from[j] : '';
       final x = whole.getOffsetForCaret(TextPosition(offset: i), Rect.zero).dx;
       final style = styleAt(i);
-      void put(String s, double alpha, double dy) {
+      void put(TextPainter p, double dy) => p.paint(canvas, Offset(x, foot - p.computeDistanceToActualBaseline(TextBaseline.alphabetic) + dy));
+      void fading(String s, double alpha, double dy) {
         final p = lay(s, style, alpha);
-        p.paint(canvas, Offset(x, foot - p.computeDistanceToActualBaseline(TextBaseline.alphabetic) + dy));
+        put(p, dy);
         p.dispose();
       }
 
       if (char == was) {
-        put(char, 1, 0);
+        put(figures.of(char, style, () => lay(char, style)), 0);
         continue;
       }
       final wait = (turning++ * .07).clamp(0.0, .3);
       final p = Pace.arrive.transform(((clock.value - wait) / (1 - wait)).clamp(0.0, 1.0));
       final way = (more ? 1 : -1) * whole.height * .72;
-      put(char, p.clamp(0.0, 1.0), way * (1 - p));
-      if (was.isNotEmpty && p < 1) put(was, (1 - p * 1.6).clamp(0.0, 1.0), -way * p);
+      fading(char, p.clamp(0.0, 1.0), way * (1 - p));
+      if (was.isNotEmpty && p < 1) fading(was, (1 - p * 1.6).clamp(0.0, 1.0), -way * p);
     }
     canvas.restore();
-    whole.dispose();
   }
 
   @override

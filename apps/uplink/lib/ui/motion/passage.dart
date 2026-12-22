@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
@@ -68,8 +69,7 @@ class _PassageState extends State<Passage> with SingleTickerProviderStateMixin {
           ..addStatusListener((s) {
             if (s == AnimationStatus.completed && mounted) setState(_drop);
           }))
-      ..duration = time
-      ..forward(from: 0);
+        .land(time, from: 0, at: widget.dissolve ? 1 : math.max(.62, Pace.landing(Pace.arrive, widget.reach)));
   }
 
   void _drop() {
@@ -88,22 +88,18 @@ class _PassageState extends State<Passage> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final clock = _clock;
     final sign = widget.axis == Axis.horizontal && Directionality.of(context) == TextDirection.rtl ? -_way : _way;
-    return CustomPaint(
+    return ApartPaint(
+      on: _last != null,
       foregroundPainter: _last == null || clock == null ? null : _Leaving(clock, _last!, _ratio, widget.axis, sign * widget.reach, widget.dissolve),
       child: RepaintBoundary(
         key: _page,
-        child: AnimatedBuilder(
-          animation: clock ?? kAlwaysCompleteAnimation,
-          child: widget.child,
-          builder: (context, child) {
-            final raw = clock?.value ?? 1;
-            final p = Pace.arrive.transform(raw);
-            final off = sign * widget.reach * (1 - p);
-            return Opacity(
-              opacity: widget.dissolve ? 1 : Curves.easeOut.transform((raw / .6).clamp(0.0, 1.0)),
-              child: Transform.translate(offset: widget.axis == Axis.horizontal ? Offset(off, 0) : Offset(0, off), child: child),
-            );
+        child: Posed(
+          clock: widget.dissolve ? null : clock,
+          way: (t) {
+            final off = sign * widget.reach * (1 - Pace.arrive.transform(t));
+            return Pose(by: widget.axis == Axis.horizontal ? Offset(off, 0) : Offset(0, off), light: Curves.easeOut.transform((t / .6).clamp(0.0, 1.0)));
           },
+          child: widget.child,
         ),
       ),
     );

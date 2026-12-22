@@ -1158,7 +1158,7 @@ void main() {
         await tester.pump();
       });
       expect(find.descendant(of: row, matching: _key('presence-online')), findsOneWidget);
-      _perf('faces7', 'things painted in the app\'s own window as somebody in its list of conversations comes on, Home open', all, 'render objects', most: 252, least: 1);
+      _perf('faces7', 'things painted in the app\'s own window as somebody in its list of conversations comes on, Home open', all, 'render objects', most: 251, least: 1);
       expect(tester.takeException(), isNull);
     });
 

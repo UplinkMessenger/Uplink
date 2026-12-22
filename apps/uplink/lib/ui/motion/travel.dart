@@ -11,7 +11,8 @@ import 'motion.dart';
 /// first and the other follows, so it draws out on the way and closes up as it lands.
 ///
 /// At rest the chosen thing paints its own ground and nothing ticks. While it travels the scope paints it, beneath
-/// everything in the list, wherever scrolling has put the two ends.
+/// everything in the list, wherever scrolling has put the two ends. The list is a finished picture meanwhile: only the
+/// ground is painted on the way.
 class TravelScope extends StatefulWidget {
   const TravelScope({super.key, required this.child, this.ms = Pace.large, this.axis = Axis.vertical, this.over = false});
   final Widget child;
@@ -43,7 +44,7 @@ class _TravelScopeState extends State<TravelScope> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) => _TripScope(
     trip: _trip,
-    child: _Beneath(trip: _trip, axis: widget.axis, over: widget.over, child: widget.child),
+    child: _Beneath(trip: _trip, axis: widget.axis, over: widget.over, child: Apart(child: widget.child)),
   );
 }
 
@@ -119,10 +120,15 @@ class _Trip extends ChangeNotifier {
           ..addStatusListener((s) {
             if (s == AnimationStatus.completed) holder?.markNeedsPaint();
           }))
-      ..duration = length
-      ..forward(from: 0);
+        .land(length, from: 0, at: from == null ? Pace.landed : Pace.landing(Pace.follow, _far(from, _whereIs(mark))));
+    notifyListeners();
     mark.markNeedsPaint();
   }
+
+  /// How far one of its edges has to go.
+  static double _far(Rect a, Rect? b) => b == null
+      ? 1000
+      : [a.left - b.left, a.top - b.top, a.right - b.right, a.bottom - b.bottom].map((d) => d.abs()).reduce(math.max);
 
   void let(_RenderTravelMark mark) {
     if (!identical(holder, mark)) return;
@@ -174,7 +180,7 @@ class _Beneath extends SingleChildRenderObjectWidget {
     ..over = over;
 }
 
-class _RenderBeneath extends RenderProxyBox {
+class _RenderBeneath extends RenderProxyBox with Layered {
   _RenderBeneath(this._trip, this.axis, this.over) {
     _trip.ground = this;
   }
@@ -186,13 +192,19 @@ class _RenderBeneath extends RenderProxyBox {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _trip.addListener(markNeedsPaint);
+    _trip.addListener(_moved);
   }
 
   @override
   void detach() {
-    _trip.removeListener(markNeedsPaint);
+    _trip.removeListener(_moved);
     super.detach();
+  }
+
+  void _moved() {
+    lifted = _trip.moving;
+    (child as RenderApart?)?.lifted = _trip.moving;
+    markNeedsPaint();
   }
 
   @override

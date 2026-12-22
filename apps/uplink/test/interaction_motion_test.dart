@@ -17,7 +17,7 @@ import 'package:ghost_messaging/ui/settings.dart';
 import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
-import 'package:ghost_messaging/ui/motion/motion.dart' show Fold, RenderFold;
+import 'package:ghost_messaging/ui/motion/motion.dart' show Fold, Posed, RenderFold, RenderPosed;
 
 void main() {
   testWidgets('Appearance persists the style and Off reaches Glacier without replacing the navigator', (tester) async {
@@ -58,7 +58,7 @@ void main() {
         ),
       ),
     );
-    double opacity() => tester.widget<Opacity>(find.byType(Opacity)).opacity;
+    double opacity() => tester.renderObject<RenderPosed>(find.byType(Posed)).pose.light ?? 1;
     await draw(false);
     expect(opacity(), 0);
     await tester.pump(const Duration(milliseconds: 50));
@@ -136,7 +136,7 @@ void main() {
       await tester.tap(find.text('🔥'));
       await tester.pump();
       expect(find.text('$n'), findsOneWidget);
-      expect(find.ancestor(of: find.text('$n'), matching: find.byType(CustomPaint)).first, paints..paragraph(offset: predicate<Offset>((o) => o.dy * sign > 0, 'from the side of the vote')));
+      expect(find.ancestor(of: find.text('$n'), matching: find.byWidgetPredicate((w) => w is CustomPaint)).first, paints..paragraph(offset: predicate<Offset>((o) => o.dy * sign > 0, 'from the side of the vote')));
       await settle(tester);
       expect(find.text('$n'), findsOneWidget);
       expect(tester.binding.hasScheduledFrame, isFalse);

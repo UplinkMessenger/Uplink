@@ -45,9 +45,8 @@ class _LightPassState extends State<LightPass> with SingleTickerProviderStateMix
   void _go() {
     final time = Pace.time(context, widget.ms);
     if (time == Duration.zero) return;
-    (_clock ??= AnimationController(vsync: this))
-      ..duration = time
-      ..forward(from: 0);
+    // The light has left at the last of it. A tone that is held lets go until the end.
+    (_clock ??= AnimationController(vsync: this)).land(time, from: 0, at: widget.hold > 0 ? 1 : .83);
   }
 
   @override
@@ -57,7 +56,8 @@ class _LightPassState extends State<LightPass> with SingleTickerProviderStateMix
   }
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
+  Widget build(BuildContext context) => ApartPaint(
+    clock: _clock,
     foregroundPainter: _clock == null
         ? null
         : _Band(_clock!, widget.color ?? context.tokens.color('app-ink'), widget.shape ?? BorderRadius.circular(widget.radius), widget.strength, widget.hold, Directionality.of(context) == TextDirection.rtl),
