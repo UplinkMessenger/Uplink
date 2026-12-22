@@ -158,6 +158,9 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
   /// Where a recording's voices are kept once decoded, a WAV each, to open at once the next time.
   static Directory folderFor(Recording r) => Directory('${CallRecorder.folder().path}/opened/${r.id}');
 
+  /// The files voices are being decoded into now, those of a recording that was closed while it opened among them.
+  static final _raws = <String>{};
+
   /// Decodes the voices, works out their waveforms and readies a player for each.
   Future<void> open() async {
     // One that was closed while it opened is still at a voice: this waits for that one, as the two would write over each
@@ -195,14 +198,23 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
         final pcm = '$voice.part.wav';
         // Decoded before, from this same file: used as it is.
         if (!f.existsSync() || f.lastModifiedSync().isBefore(made) || f.lengthSync() == 0) {
-          final raw = '${dir.path}/${keys[i]}.raw';
-          final got = await _channel.invokeMethod<Map>('decode', {'path': recording.path, 'track': i + 1, 'out': raw});
-          final fromRate = (got?['rate'] as num?)?.toInt() ?? rate;
-          final channels = (got?['channels'] as num?)?.toInt() ?? 1;
-          await runAside(() => toMono48k(raw, pcm, fromRate: fromRate, channels: channels));
+          // A file of its own: the device writes it as it decodes, and a recording closed while it opened goes on being
+          // decoded beside the same one opened again.
+          var raw = '${dir.path}/${keys[i]}.raw';
+          while (!_raws.add(raw)) {
+            raw = '$raw.raw';
+          }
           try {
-            File(raw).deleteSync();
-          } catch (_) {}
+            final got = await _channel.invokeMethod<Map>('decode', {'path': recording.path, 'track': i + 1, 'out': raw});
+            final fromRate = (got?['rate'] as num?)?.toInt() ?? rate;
+            final channels = (got?['channels'] as num?)?.toInt() ?? 1;
+            await runAside(() => toMono48k(raw, pcm, fromRate: fromRate, channels: channels));
+            try {
+              File(raw).deleteSync();
+            } catch (_) {}
+          } finally {
+            _raws.remove(raw);
+          }
         }
         if (!f.existsSync()) await runAside(() => _keep(pcm, voice));
         _voices.add(f.path);
@@ -532,28 +544,44 @@ void toMono48k(String raw, String out, {required int fromRate, required int chan
   File(out).writeAsBytesSync(dst.buffer.asUint8List());
 }
 
+/// Hands [give] the file at [path] a piece at a time, [RecordingMeter.piece] bytes each but the last, all of them read
+/// into the same bytes: held whole, an hour of a voice is 346 MB.
+void _inPieces(String path, void Function(Uint8List piece) give) {
+  final file = File(path).openSync();
+  try {
+    final bytes = Uint8List(math.min(file.lengthSync(), RecordingMeter.piece));
+    for (var n = 0; (n = file.readIntoSync(bytes)) > 0;) {
+      give(Uint8List.sublistView(bytes, 0, n));
+    }
+  } finally {
+    file.closeSync();
+  }
+}
+
 /// The waveform of [pcm] (48 kHz mono 16-bit) as the live recording draws it: the loudest sample of each tenth of a
 /// second, 0 to 1.
 List<double> waveform(String pcm) {
-  final d = ByteData.sublistView(File(pcm).readAsBytesSync());
-  final n = d.lengthInBytes ~/ 2;
   const step = RecordingMeter.step;
   final out = <double>[];
-  for (var at = 0; at < n; at += step) {
-    var peak = 0;
-    final end = math.min(n, at + step);
-    for (var i = at; i < end; i++) {
-      final v = d.getInt16(i * 2, Endian.little).abs();
-      if (v > peak) peak = v;
+  _inPieces(pcm, (piece) {
+    final d = ByteData.sublistView(piece);
+    final n = d.lengthInBytes ~/ 2;
+    for (var at = 0; at < n; at += step) {
+      var peak = 0;
+      final end = math.min(n, at + step);
+      for (var i = at; i < end; i++) {
+        final v = d.getInt16(i * 2, Endian.little).abs();
+        if (v > peak) peak = v;
+      }
+      out.add(peak / 32768);
     }
-    out.add(peak / 32768);
-  }
+  });
   return out;
 }
 
 /// [pcm] (48 kHz mono 16-bit samples) as a WAV file at [wav], for a player.
 void wrapWav(String pcm, String wav) {
-  final data = File(pcm).readAsBytesSync();
+  final length = File(pcm).lengthSync();
   final h = ByteData(44);
   void tag(int at, String s) {
     for (var i = 0; i < 4; i++) {
@@ -563,7 +591,7 @@ void wrapWav(String pcm, String wav) {
 
   // The 44-byte header of a plain PCM WAV: format 1, one channel, 48 kHz, 16 bits a sample.
   tag(0, 'RIFF');
-  h.setUint32(4, 36 + data.length, Endian.little);
+  h.setUint32(4, 36 + length, Endian.little);
   tag(8, 'WAVE');
   tag(12, 'fmt ');
   h.setUint32(16, 16, Endian.little);
@@ -574,11 +602,11 @@ void wrapWav(String pcm, String wav) {
   h.setUint16(32, 2, Endian.little);
   h.setUint16(34, 16, Endian.little);
   tag(36, 'data');
-  h.setUint32(40, data.length, Endian.little);
+  h.setUint32(40, length, Endian.little);
   final sink = File(wav).openSync(mode: FileMode.write);
   try {
     sink.writeFromSync(h.buffer.asUint8List());
-    sink.writeFromSync(data);
+    _inPieces(pcm, sink.writeFromSync);
   } finally {
     sink.closeSync();
   }
