@@ -60,14 +60,10 @@ class VaultFiles {
     await writeVerified(account, value);
     if (_markers && _left(file)) {
       // Marked already, as at every save but a secret's first: nothing is written again, and the folder alone is seen
-      // to be closed, as the writer sees to it each time. On Windows that is a program run, which the app goes on
-      // beside. Where two saves at once find it open, one's program can undo what the other's did: what fails is done
-      // again as the writer does it, one step after another with the app waiting, and that is the answer.
-      try {
-        await PrivateFiles.closeDir(file.parent);
-      } on PrivateFileException {
-        PrivateFiles.closeDirSync(file.parent);
-      }
+      // to be closed, as the writer sees to it each time. On Windows that takes a program, which the app goes on beside
+      // and which only looks. A folder found open is closed as the writer does it, with the app waiting: of two saves'
+      // programs changing its list at once, one could put back who the other had just taken off it.
+      if (await PrivateFiles.dirOpen(file.parent)) PrivateFiles.closeDirSync(file.parent);
       return;
     }
     _retire(file);

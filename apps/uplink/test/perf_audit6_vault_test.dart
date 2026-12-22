@@ -48,10 +48,9 @@ class _Programs {
     };
     PrivateFiles.processAsyncOverride = (exe, args) async {
       if (exe != 'whoami') beside++;
+      if (exe != 'whoami' && (!windows || args.length > 1)) changedBeside++;
       await held?.future;
-      final did = _run(exe, args);
-      after?.call(args);
-      return did;
+      return _run(exe, args);
     };
   }
 
@@ -59,11 +58,11 @@ class _Programs {
   FakeWindowsAcl acl = FakeWindowsAcl();
   int waited = 0, beside = 0;
 
+  /// Those run while the app goes on that change who may get in, rather than ask.
+  int changedBeside = 0;
+
   /// While set, a program run beside the app takes until it is completed.
   Completer<void>? held;
-
-  /// Told what a program run beside the app was asked, once it has done it.
-  void Function(List<String> args)? after;
 
   /// Whether the computer refuses to close anything to others.
   bool refuse = false;
@@ -388,28 +387,13 @@ void main() {
         openFolder(true);
         await Future.wait([for (final n in names) files.writeSecret(n, 'words 1')]);
         expectClosed();
+        // `icacls` reads a folder's list, changes it and writes it back: of two at work at once, one that read it before
+        // the other took someone off it would open the folder to them again. So the app waits for whatever changes it.
+        expect(programs.changedBeside, 0);
         for (final n in names) {
           expect(await files.readSecret(n), 'words 1');
           expect(File('${dir.path}/secret-$n.key').readAsStringSync(), VaultFiles.marker);
         }
-      });
-
-      test('opened again while it is being closed, as a second save\'s program may leave it: closed all the same, and the secret kept', () async {
-        await files.writeSecret(secret, 'words 0');
-        openFolder(true);
-        // `icacls` reads a folder's list, changes it and writes it: one that read it before another took someone off it
-        // and writes after puts them back.
-        var undone = false;
-        programs.after = (args) {
-          if (undone || !args.contains(programs.windows ? '/remove' : '700')) return;
-          undone = true;
-          openFolder(true);
-        };
-        await files.writeSecret(secret, 'words 1');
-        expect(undone, isTrue);
-        expectClosed();
-        expectMarked();
-        expect(await files.readSecret(secret), 'words 1');
       });
 
       test('a folder that can\'t be closed, or is a link, fails the save as it did', () async {
