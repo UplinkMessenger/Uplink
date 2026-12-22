@@ -728,6 +728,8 @@ void main() {
       });
       expect(once, {'members': 1});
       _perf('circles7', 'times who has which roles was read to draw 500 members once', w.given.reads, 'readings of 500 people\'s roles');
+      // Once for the list, and what each one's own way to be changed asks of the manifest (Circles.canQuickEdit).
+      expect(w.given.reads, lessThan(500 * 2 + 100));
 
       w.given.reads = 0;
       CirclePerson.rosters = 0;
@@ -738,6 +740,8 @@ void main() {
       expect(w.elsewhere.messages, hasLength(2));
       _perf('circles7', 'times the 500 members were drawn again for one message in another circle', built['members'] ?? 0, 'draws');
       _perf('circles7', 'times who has which roles was read for that message', w.given.reads, 'readings of 500 people\'s roles');
+      expect(built, isEmpty);
+      expect(w.given.reads, 0);
       expect(tester.takeException(), isNull);
     });
 
@@ -754,6 +758,7 @@ void main() {
       _perf('lens-layout3', 'rosters worked out for one letter typed in the members\' search', CirclePerson.rosters, 'rosters');
       _perf('lens-layout3', 'times who has which roles was read for that letter (300 members)', w.given.reads, 'readings of 300 people\'s roles');
       _perf('lens-layout3', 'rows of members there after it', find.byType(SettingRow).evaluate().length, 'rows');
+      expect([CirclePerson.rosters, w.given.reads], [0, 0]);
       expect(find.byType(SettingRow).evaluate().length, rows);
       expect(_key('circle-person-person-299'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -769,6 +774,7 @@ void main() {
       Circles.instance.notifyListeners();
       await tester.pump();
       _perf('lens-layout3', 'times who has which roles was read to draw one role\'s 100 members', w.given.reads, 'readings of 100 people\'s roles');
+      expect(w.given.reads, lessThan(100 + 50));
       expect(tester.takeException(), isNull);
     });
 
