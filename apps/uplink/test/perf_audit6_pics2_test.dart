@@ -344,9 +344,10 @@ void main() {
     });
   });
 
-  // pics22: the free name effects, Crystal Valley's art and the Stardust pass have clocks of their own, which went on
-  // while Uplink stood behind another window; every other moving piece rests there (IonClock).
-  group('pics22: moving pieces behind another window', () {
+  // The free name effects, Crystal Valley's art and the Stardust pass have clocks of their own. They go on in a window
+  // that is in sight without being the one in use, where the pieces on IonClock rest: stopping them there would be
+  // seen, so it waits for the owner's word (pics22).
+  group('moving pieces in a window beside the one in use', () {
     Future<void> space(WidgetTester t, {required Cosmetics maya, Cosmetics riley = Cosmetics.none}) async {
       _countFrames(t);
       final h = await SpaceHarness.load(t);
@@ -361,22 +362,16 @@ void main() {
 
     testWidgets('names in Rainbow and Shimmer', (t) async {
       await space(t, maya: const Cosmetics(name: 'rainbow'), riley: const Cosmetics(name: 'shimmer'));
-      final front = await _idle(t, 10);
-      _perf('pics22', 'frames in 10 s, a space whose people wear Rainbow and Shimmer, in front', front.frames, 'frames');
-      expect(front.frames, 625);
+      expect((await _idle(t, 1)).frames, 63);
       await _behind(t);
-      final behind = await _idle(t, 4);
-      _perf('pics22', 'frames in 4 s, the same space behind another window', behind.frames, 'frames');
-      _perf('pics22', 'objects painted in those 4 s', behind.painted, 'objects');
-      expect((behind.frames, behind.painted), (0, 0));
-      // In front again: they move with the next frame, on from where they were.
       final held = shimmer(t);
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      final from = _frames;
-      await t.pump(const Duration(milliseconds: 16));
-      await t.pump(const Duration(milliseconds: 16));
-      expect(_frames - from, 2);
-      expect((shimmer(t) - held) % 1, inInclusiveRange(0.0001, 0.02));
+      expect((await _idle(t, 4)).frames, 250, reason: 'it goes on in a window that is in sight');
+      expect((shimmer(t) - held).abs(), lessThan(0.02), reason: 'once round in four seconds');
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await t.pump(const Duration(milliseconds: 100));
+      expect((await _idle(t, 1)).frames, 0, reason: 'nothing is drawn for a window nobody can see');
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await _behind(t, on: false);
       expect((await _idle(t, 1)).frames, 63);
       await _away(t);
     });
@@ -395,16 +390,10 @@ void main() {
 
       final art = find.byWidgetPredicate((w) => w is Image && '${w.image}'.contains('crystal-valley'));
       expect(art, findsWidgets);
-      final front = await five();
-      _perf('pics22', 'frames in 5 s, a space with Crystal Valley pieces, in front', front, 'frames');
-      expect(front, greaterThan(30));
+      expect(await five(), greaterThan(30));
       await _behind(t);
-      // One may be under way as the window goes behind.
-      await _real(t, turns: 3);
-      final behind = await five();
-      _perf('pics22', 'frames in 5 s, the same behind another window', behind, 'frames');
-      expect(behind, 0);
-      expect(art, findsWidgets, reason: 'the picture it had stays');
+      expect(await five(), greaterThan(30), reason: 'it goes on in a window that is in sight');
+      expect(art, findsWidgets);
       await _behind(t, on: false);
       expect(await five(), greaterThan(30));
       await _away(t);
@@ -415,24 +404,18 @@ void main() {
       final h = await SpaceHarness.load(t);
       await _put(t, h, const GhostPage(title: 'Friends', body: Center(child: SizedBox(width: 360, child: StardustPass(headline: 'Earn up to', reward: '100 Stardust', detail: 'For each friend')))));
       Animation<double> drift() => t.widgetList<StardustIcon>(find.byType(StardustIcon)).map((i) => i.drift).whereType<Animation<double>>().single;
-      final front = await _idle(t, 10);
-      _perf('pics22', 'frames in 10 s, the Stardust pass in front', front.frames, 'frames');
-      expect(front.frames, 625);
+      expect((await _idle(t, 1)).frames, 63);
       await _behind(t);
-      final behind = await _idle(t, 4);
-      _perf('pics22', 'frames in 4 s, the pass behind another window', behind.frames, 'frames');
-      expect(behind.frames, 0);
       final held = drift().value;
-      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await t.pump(const Duration(milliseconds: 16));
-      await t.pump(const Duration(milliseconds: 16));
-      expect((drift().value - held) % 1, inInclusiveRange(0.0001, 0.005));
+      expect((await _idle(t, 4)).frames, 250, reason: 'it goes on in a window that is in sight');
+      expect((drift().value - held) % 1, closeTo(4 / 36, 0.01));
+      await _behind(t, on: false);
       expect((await _idle(t, 1)).frames, 63);
       await _away(t);
     });
   });
 
-  testWidgets('pics22: an effect put on, changed, stilled and taken off, in front and behind', (t) async {
+  testWidgets('an effect put on, changed, stilled and taken off, in the window in use and beside it', (t) async {
     _countFrames(t);
     final sheet = await loadSheet(t);
     Future<int> wear(String id, {bool still = false}) async {
@@ -453,7 +436,7 @@ void main() {
 
     expect(await wear(''), 0);
     await _behind(t);
-    expect(await wear('rainbow'), 0, reason: 'put on behind another window, it waits for its own');
+    expect(await wear('rainbow'), 63, reason: 'put on in a window that is in sight, it moves at once');
     await _behind(t, on: false);
     expect(await wear('rainbow'), 63);
     expect(await wear('rainbow', still: true), 0);
