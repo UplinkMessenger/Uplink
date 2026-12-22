@@ -13,6 +13,7 @@ import '../app_seen.dart';
 import '../effects.dart' show emojiOnly;
 import 'dart:io';
 import '../platform_info.dart';
+import '../presence.dart' show Presence;
 
 
 
@@ -60,7 +61,7 @@ import 'inbox_cards.dart';
 import '../plugins/plugin.dart' show MessageFacts;
 import 'chat_rail.dart';
 import 'chat_rows.dart';
-import 'watched.dart' show DrawnFor;
+import 'watched.dart' show DrawnFor, Told;
 import 'boned.dart';
 import 'chat_text_file.dart';
 import 'common.dart';
@@ -689,14 +690,16 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                 else
                   title,
                 // One to one: whether they are on now, or when they were, where the network says (Telegram does).
-                ListenableBuilder(
-                  listenable: _n.presenceChanges,
-                  builder: (context, _) {
+                Told(
+                  // A merged chat's people are on their own networks: it has no news of its own of who is on.
+                  listenable: merged ? Presence.changes : _n.presenceChanges,
+                  of: () {
                     final seen = chat?.group == true ? null : _n.presenceOf(widget.chatId)?.words();
                     // A merged chat says every place it is on.
                     final where = merged ? [for (final m in MergedChats.instance.membersOf(widget.chatId)) MergedChats.placeName(m.address).t].join(' · ') : _n.name;
-                    return Text(chat?.group == true ? '${_n.name} group' : (seen == null ? where : '$where · $seen'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')));
+                    return chat?.group == true ? '${_n.name} group' : (seen == null ? where : '$where · $seen');
                   },
+                  builder: (context, words) => Text(words, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                 ),
                 ]);
                 return menuTitle ? ChatTitleMenu(onOpen: openTitle, onMenu: chatMenu, child: label) : label;

@@ -18,6 +18,7 @@ import '../../sms.dart';
 import '../../standalone/chats.dart' show UsernameChats;
 import '../boned.dart';
 import '../dialup/dialup.dart';
+import '../watched.dart' show Told;
 import 'assistant_badge.dart' show ClaudeFace;
 import 'skeleton.dart' show SkeletonPicture;
 
@@ -138,16 +139,20 @@ class Avatar extends StatelessWidget {
       return badge == null ? face : _FaceMarks(size: size, face: face, badge: badge, ring: badgeRing, inSidebar: inSidebar);
     }
     final address = people.first.address;
-    return ListenableBuilder(
+    return Told(
       listenable: Presence.changes,
-      builder: (context, _) {
-        final p = Presence.of(address);
-        final shown = p != null && (p.online || p.busy || p.away);
-        if (!shown && badge == null) return face;
-        return _FaceMarks(size: size, face: face, presence: shown ? p : null, badge: badge, ring: badgeRing, inSidebar: inSidebar);
+      of: () => _markOf(Presence.of(address)),
+      builder: (context, mark) {
+        if (mark == null && badge == null) return face;
+        final shown = mark == null ? null : InboxPresence(network: mark.network, online: mark.online, busy: mark.busy, away: mark.away);
+        return _FaceMarks(size: size, face: face, presence: shown, badge: badge, ring: badgeRing, inSidebar: inSidebar);
       },
     );
   }
+
+  /// What is drawn of [p] on a face ([PresenceDot]): null for someone who is not here, whenever they last were.
+  static ({String network, bool online, bool busy, bool away})? _markOf(InboxPresence? p) =>
+      p != null && (p.online || p.busy || p.away) ? (network: p.network, online: p.online, busy: p.busy, away: p.away) : null;
 
   Widget _face(BuildContext context) {
     // Dial-Up: square, set into the page in a ring of the sunken bevel; a group is a picture of people in the first
