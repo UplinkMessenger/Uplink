@@ -68,6 +68,7 @@ import 'wallet_cards.dart' show WalletFriend, openSendCoins, shareWalletAddress;
 import 'wallet_icons.dart';
 import 'wallet_request.dart';
 import 'wallet_screen.dart';
+import '../motion/motion.dart';
 
 export '../../kit/wallet_hues.dart';
 
@@ -277,18 +278,17 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     final whole = dot < 0 ? amount : amount.substring(0, dot);
     final part = dot < 0 ? '' : amount.substring(dot);
     final strong = pageText(t, size, weight: 'bold', color: ink ?? t.color('app-ink'), height: 1.15).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+    // One line of words, whose digits turn to the next amount: only those that change.
     return Directionality(
       textDirection: TextDirection.ltr,
-      child: Text.rich(
+      child: RollFigure(
         key: key,
-        TextSpan(children: [
-          TextSpan(text: whole, style: strong),
-          if (part.isNotEmpty) TextSpan(text: part, style: strong.copyWith(color: t.color('app-ink-3'))),
-          if (symbol.isNotEmpty) TextSpan(text: ' $symbol', style: pageText(t, size * 0.55, weight: 'semibold', color: t.color('app-ink-2'))),
-        ]),
-        maxLines: 1,
-        softWrap: false,
-        overflow: TextOverflow.fade,
+        value: num.tryParse(amount.replaceAll(RegExp('[^0-9.]'), '')) ?? 0,
+        parts: [
+          (whole, strong),
+          if (part.isNotEmpty) (part, strong.copyWith(color: t.color('app-ink-3'))),
+          if (symbol.isNotEmpty) (' $symbol', pageText(t, size * 0.55, weight: 'semibold', color: t.color('app-ink-2'))),
+        ],
       ),
     );
   }
@@ -297,10 +297,17 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   Widget _holding(Tokens t, WalletAsset a, {required double size, bool symbol = true}) {
     final h = balanceFor(a);
     final key = ValueKey('wallet-home-held-${a.id}');
-    if (!h.read) return Boned(key: key, child: _figure(t, '0.2500', symbol ? a.symbol : '', size: size));
-    if (h.held == null) return Text('Couldn\'t read'.t, key: key, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-3')));
-    return _figure(t, groupedCoins(h.held!, places: a.places), symbol ? a.symbol : '', size: size, key: key);
+    // Read again (something was sent, or came in), the last figure stands until the next, and its digits turn to it.
+    final seen = '${wallet.addressOn(a.chain)}:${a.id}';
+    final held = h.held ?? (h.read ? null : _lastHeld[seen]);
+    if (!h.read && held == null) return Boned(key: key, child: _figure(t, '0.2500', symbol ? a.symbol : '', size: size));
+    if (h.held case final now?) _lastHeld[seen] = now;
+    if (held == null) return Text('Couldn\'t read'.t, key: key, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-3')));
+    return _figure(t, groupedCoins(held, places: a.places), symbol ? a.symbol : '', size: size, key: key);
   }
+
+  /// What each coin of each address was last seen to hold.
+  final _lastHeld = <String, BigInt>{};
 
   /// [children] in rows as wide as the room allows, each at least [least] across, and all of a row's the same height.
   Widget _grid(Tokens t, List<Widget> children, {double least = 160, int most = 5}) => LayoutBuilder(builder: (context, box) {
@@ -1317,14 +1324,15 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
             style: _outUnsure && !_outSending ? pageText(t, t.fontSize('xs'), color: t.color('app-ink'), weight: 'semibold', height: 1.4) : pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.4),
           ),
         ],
-        if (sent != null) ...[
-          SizedBox(height: t.space(4)),
-          Container(
+        // It opens under the button once it has gone, its ring drawn and then its tick.
+        Unfold(from: Alignment.topCenter, child: sent == null ? null : Padding(
+          padding: EdgeInsets.only(top: t.space(4)),
+          child: Container(
             key: const ValueKey('wallet-home-out-sent'),
             padding: EdgeInsets.all(t.space(3)),
             decoration: BoxDecoration(color: WalletHues.deposit.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(_r(t, 'md'))),
             child: Row(children: [
-              _disc(Lucide.circleCheck, WalletHues.deposit, size: 32),
+              DrawnSeal(key: ValueKey(sent.tx), size: 32, color: WalletHues.deposit),
               SizedBox(width: t.space(3)),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1335,7 +1343,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
               _pill(t, key: const ValueKey('wallet-home-out-tx'), icon: Lucide.externalLink, label: 'View on {explorer}'.tf({'explorer': sent.asset.chain.explorerName}), onPressed: () => _go(sent.asset.chain.txPage(sent.tx))),
             ]),
           ),
-        ],
+        )),
       ]),
     );
   }

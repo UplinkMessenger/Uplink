@@ -26,7 +26,10 @@ import '../../l10n/words.dart';
 /// Add, or that it is added: the end of a plugin's card. [onColour] is on the plugin's own colour (the featured card).
 /// [onAdd] null draws Add that can't be pressed (a listing this device can't take, its page says why); [adding] says
 /// a listing is on its way. A store pack that doesn't run has nothing here: its page has Remove.
-Widget addOrAdded(BuildContext context, GhostPlugin plugin, {required bool added, required VoidCallback? onAdd, bool onColour = false, bool adding = false}) {
+Widget addOrAdded(BuildContext context, GhostPlugin plugin, {required bool added, required VoidCallback? onAdd, bool onColour = false, bool adding = false}) =>
+    Adding(adding: adding, added: added, color: PluginHues.of(context.tokens, plugin.hue).start, child: _addOrAdded(context, plugin, added: added, onAdd: onAdd, onColour: onColour, adding: adding));
+
+Widget _addOrAdded(BuildContext context, GhostPlugin plugin, {required bool added, required VoidCallback? onAdd, bool onColour = false, bool adding = false}) {
   final t = context.tokens;
   final c = PluginHues.of(t, plugin.hue);
   if (plugin is StuckPackPlugin) return const SizedBox.shrink();

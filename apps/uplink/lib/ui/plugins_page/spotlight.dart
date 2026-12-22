@@ -234,7 +234,9 @@ Widget? _source(Tokens t, PluginCard c) => c.plugin.source == PluginSource.built
         child: Builder(builder: (context) => pluginSourceLine(context, c.plugin, labels: true, ink: t.color('app-ink-2'))!),
       );
 
-Widget _action(Tokens t, PluginCard c, {bool inverse = false}) {
+Widget _action(Tokens t, PluginCard c, {bool inverse = false}) => Adding(adding: c.adding, added: c.added, color: inverse ? const Color(0xffffffff) : PluginHues.of(t, c.plugin.hue).start, child: _act(t, c, inverse: inverse));
+
+Widget _act(Tokens t, PluginCard c, {bool inverse = false}) {
   final p = c.plugin;
   if (p is StuckPackPlugin) return AppIcon(Lucide.circleAlert, size: 18, color: t.color('app-danger'));
   if (c.added && p.home == FeatureHome.connections) {
@@ -250,7 +252,7 @@ Widget _action(Tokens t, PluginCard c, {bool inverse = false}) {
         mainAxisSize: MainAxisSize.min,
         spacing: 5,
         children: [
-          AppIcon(Lucide.circleCheck, size: 15, color: ink, wash: false),
+          AddedMark(size: 15, color: ink),
           Flexible(
             child: Text(
               'Added'.t,

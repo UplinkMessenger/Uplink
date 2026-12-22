@@ -57,6 +57,7 @@ import 'folder_sync_entry.dart';
 import 'send_to_chat.dart';
 import 'tile_picture.dart';
 import '../../l10n/words.dart';
+import '../motion/motion.dart';
 
 part 'files_views.dart';
 part 'files_sidebar.dart';
@@ -548,7 +549,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
       content = _Empty(canUpload: canUpload, onUpload: _pick, drop: FilePlatform.canDrop, mine: _mine);
     } else {
       final transfers = [
-        for (final x in going) _TransferRow(key: ValueKey('transfer-${x.id}'), transfer: x, onCancel: () => _store.cancel(x), onRetry: () => _store.retry(x)),
+        for (final x in going) Unfold(key: ValueKey('transfer-${x.id}'), onInsert: true, from: Alignment.topCenter, child: _TransferRow(transfer: x, onCancel: () => _store.cancel(x), onRetry: () => _store.retry(x))),
         for (final p in parts) _PartRow(key: ValueKey('part-${p.id}'), part: p, by: _store.unfinishedBy(_c, p), onRemove: _store.canRemoveUnfinished(_c, p) ? () => _removePart(p) : null),
       ];
       final body = switch (view) {
@@ -557,9 +558,15 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
         _FilesView.activity => _feed(t, space, searching, bottom),
       };
       // Restore each folder's scroll position when switching back. Search results always start at the top.
-      final browser = KeyedSubtree(
-        key: searching ? ValueKey((view, here, kind, q)) : PageStorageKey((view, here, kind)),
-        child: body,
+      // A folder inside this one comes from the end, and the way back from the start. The columns move by themselves,
+      // and a search is typed: those stand.
+      final browser = Passage(
+        place: view == _FilesView.columns ? view : (view, searching, here, kind),
+        at: searching ? 0 : SpaceFile.folderNames(here).length + (kind == null ? 0 : .5),
+        child: KeyedSubtree(
+          key: searching ? ValueKey((view, here, kind, q)) : PageStorageKey((view, here, kind)),
+          child: body,
+        ),
       );
       // In columns the lists scroll independently. Keep upload controls across the full width in every view.
       content = transfers.isEmpty ? browser : LayoutBuilder(builder: (context, box) => Column(children: [
@@ -586,6 +593,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
         child: content,
       );
     }
+    content = Arrived(waiting: _unread(space), child: content);
     if (d != null) content = ColoredBox(color: d.paper, child: content);
 
     final quota = space.info;
@@ -1038,7 +1046,7 @@ class _Corner extends StatelessWidget {
 
 /// A file going up: its kind's mark, its name, how far it has got, and a way to stop it (or try again).
 class _TransferRow extends StatelessWidget {
-  const _TransferRow({super.key, required this.transfer, required this.onCancel, required this.onRetry});
+  const _TransferRow({required this.transfer, required this.onCancel, required this.onRetry});
   final Transfer transfer;
   final VoidCallback onCancel;
   final VoidCallback onRetry;
@@ -1084,14 +1092,17 @@ class _TransferRow extends StatelessWidget {
               : PositionedDirectional(
                   end: -4,
                   bottom: -4,
-                  child: Container(
+                  child: AnimatedContainer(
+                    duration: Pace.time(context),
                     padding: const EdgeInsets.all(3),
                     decoration: BoxDecoration(
                       color: failed ? t.danger : (done ? t.online : t.color('app-accent')),
                       shape: BoxShape.circle,
                       border: Border.all(color: t.color('glacier-bg'), width: 2),
                     ),
-                    child: AppIcon(glyph, size: 11, strokeWidth: 2.6, color: failed || done ? const Color(0xFFFFFFFF) : t.color('app-on-accent'), wash: false),
+                    child: done
+                        ? const DrawnTick(size: 11, color: Color(0xFFFFFFFF), width: 1.8)
+                        : AppIcon(glyph, size: 11, strokeWidth: 2.6, color: failed ? const Color(0xFFFFFFFF) : t.color('app-on-accent'), wash: false),
                   ),
                 ),
         ]),
@@ -1334,15 +1345,19 @@ class _DropHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    // Its edge is drawn from the top down both sides to meet at the foot, and what it says rises into place.
     return IgnorePointer(
-      child: Container(
-        margin: EdgeInsets.all(t.space(3)),
-        decoration: BoxDecoration(
-          color: t.color('glacier-bg').withValues(alpha: 0.88),
-          borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('xl')),
-          border: Border.all(color: t.color('app-accent'), width: 2),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: Pace.time(context, Pace.large),
+        curve: Pace.arrive,
+        builder: (context, v, child) => Padding(
+          padding: EdgeInsets.all(t.space(3)),
+          child: CustomPaint(
+            painter: EdgeDrawn(v, line: t.color('app-accent'), ground: t.color('glacier-bg').withValues(alpha: 0.88 * v), radius: isBevelChrome(t) ? 0 : t.radius('xl')),
+            child: Center(child: Transform.translate(offset: Offset(0, Pace.rise * (1 - v)), child: child)),
+          ),
         ),
-        alignment: Alignment.center,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           AppIcon(Lucide.hardDriveUpload, size: 40, color: t.color('app-accent')),
           SizedBox(height: t.space(2)),

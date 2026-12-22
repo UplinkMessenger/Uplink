@@ -15,6 +15,7 @@ import '../../kit/settings_kit.dart';
 import '../../kit/graphite.dart';
 import '../dialup/bevel.dart';
 import '../dialup/retro_button.dart';
+import '../motion/motion.dart';
 
 /// A shelf's heading: its name, and a quiet word after it (how many).
 class MarketHeading extends StatelessWidget {
@@ -287,7 +288,7 @@ class MarketAdded extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            AppIcon(Lucide.circleCheck, size: 15, strokeWidth: 2.2, color: ink, wash: false),
+            AddedMark(size: 15, color: ink),
             SizedBox(width: t.space(1)),
             Text('Added', style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink)),
           ],
@@ -295,6 +296,62 @@ class MarketAdded extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Add, while it is being added and as it is: light runs round the button for as long as it takes, closes, and
+/// "Added" stands there with its tick drawn. One that was added before is simply there.
+class Adding extends StatefulWidget {
+  const Adding({super.key, required this.adding, required this.added, required this.color, required this.child});
+  final bool adding, added;
+  final Color color;
+  final Widget child;
+
+  /// Whether what is said as added just became so.
+  static bool justNow(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_JustAdded>()?.now ?? false;
+
+  @override
+  State<Adding> createState() => _AddingState();
+}
+
+class _AddingState extends State<Adding> {
+  bool _now = false;
+
+  @override
+  void didUpdateWidget(Adding old) {
+    super.didUpdateWidget(old);
+    if (widget.added != old.added) _now = widget.added;
+  }
+
+  @override
+  Widget build(BuildContext context) => _JustAdded(
+    now: _now,
+    child: TraceBorder(
+      state: widget.adding ? Trace.busy : _now ? Trace.done : Trace.none,
+      color: widget.color,
+      radius: settingsDesktop(context.tokens) ? 7 : 999,
+      child: widget.child,
+    ),
+  );
+}
+
+class _JustAdded extends InheritedWidget {
+  const _JustAdded({required this.now, required super.child});
+  final bool now;
+
+  @override
+  bool updateShouldNotify(_JustAdded old) => old.now != now;
+}
+
+/// The tick beside "Added": drawn where it just was, there otherwise.
+class AddedMark extends StatelessWidget {
+  const AddedMark({super.key, required this.size, required this.color});
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Adding.justNow(context) && !isBevelChrome(context.tokens)
+      ? DrawnSeal(size: size, color: color, width: 1.4)
+      : AppIcon(Lucide.circleCheck, size: size, strokeWidth: 2.2, color: color, wash: false);
 }
 
 /// One shelf in the page's filter: a capsule with its word, filled when it is the one chosen. Under Dial-Up, a push
