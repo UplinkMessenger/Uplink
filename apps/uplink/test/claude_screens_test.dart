@@ -351,5 +351,5 @@ class _ClockPort implements ClaudeDmPort {
   @override
   int now() => clock();
   @override
-  Future<bool> send(Map<String, Object?> body, {required bool keep}) async => true;
+  Future<bool> send(Map<String, Object?> body, {required bool keep, bool live = false}) async => true;
 }

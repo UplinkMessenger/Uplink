@@ -60,7 +60,7 @@ class AppClaudeDmPort implements ClaudeDmPort {
   int now() => DateTime.now().millisecondsSinceEpoch;
 
   @override
-  Future<bool> send(Map<String, Object?> body, {required bool keep}) async {
+  Future<bool> send(Map<String, Object?> body, {required bool keep, bool live = false}) async {
     if (assistant.isLocal) return true; // This chat never leaves this device.
     if (app == null || !Sms.ownNetwork) return false;
     try {
@@ -69,6 +69,10 @@ class AppClaudeDmPort implements ClaudeDmPort {
       // alone, to the devices in it now: by the relay it would be kept for a phone that is closed, filling its mailbox
       // and waking it (relay/lib/hub.dart's push) every beat. A phone that opens asks, and is told then.
       final here = body.containsKey('here');
+      // So does a line of what a task is doing now ([live]), at most every ClaudeRunner.doingEvery and at least every
+      // beat of it: the relay kept each of them, and handed the lot to the phone as it opened. Only where this device is
+      // not in the room just now does it go as the rest does.
+      if (live && (await Net.instance.sendMine(Envelope(kind: packetKind, body: body, ack: false), room: 'live', relay: false)).sent) return true;
       return (await Net.instance.sendMine(Envelope(kind: packetKind, body: body, ack: !here), room: keep ? 'kept' : 'live', relay: !here)).sent;
     } catch (_) {
       return false;
@@ -86,6 +90,10 @@ class AppClaudeDmPort implements ClaudeDmPort {
         dm.heard(r.envelope.body);
       } else if (r.envelope.kind == OwnRoom.helloKind) {
         unawaited(dm.ask());
+      } else if (r.envelope.kind == 'voice' && r.envelope.body['t'] == 'rcq') {
+        // A device that has just started, or has come back, asks the others after a call (lib/voice/remote_call.dart):
+        // it is told how the tasks at work here stand as well, not only at their next beat.
+        dm.sayRunning();
       }
     });
   }
