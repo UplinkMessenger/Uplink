@@ -29,7 +29,7 @@ import '../net/official_relays.dart';
 import '../net/relay_choice.dart' show RelayPlace, tidyRelayAddress;
 import 'added_relays_section.dart' show useAddedRelay;
 import 'nav_bar.dart' show HoverTip;
-import 'relay_pill.dart' show addedStatus, pickRelay, pingText, pingWords, relayHue;
+import 'relay_pill.dart' show RelaySources, addedStatus, pickRelay, pingText, pingWords, relayHue;
 import 'world_tiles.dart';
 
 /// The part of the world the web draws, in degrees: the whole of it from Alaska east, from the Arctic shores to Cape
@@ -89,8 +89,8 @@ class RelayWeb extends StatelessWidget {
     final n = net ?? Net.instance;
     final mine = added ?? AddedRelays.instance;
     final theirs = circles ?? CircleRelayPlaces.instance;
-    return ListenableBuilder(
-      listenable: Listenable.merge([rs.closely, n, mine, theirs]),
+    return RelaySources(
+      sources: [rs.closely, n, mine, theirs],
       builder: (context, _) {
         final here = officialRelayAt(n.hubUrl);
         final placed = mine.placed;

@@ -98,7 +98,12 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
     try {
       final f = File('${dir.path}/phone_account.json');
       if (account is Map && '${account['a'] ?? ''}'.isNotEmpty) {
-        f.writeAsStringSync(jsonEncode({'a': '${account['a']}', 'u': '${account['u'] ?? ''}'}));
+        final said = jsonEncode({'a': '${account['a']}', 'u': '${account['u'] ?? ''}'});
+        String? was;
+        try {
+          was = f.readAsStringSync();
+        } catch (_) {}
+        if (was != said) f.writeAsStringSync(said);
       } else if (account is Map && f.existsSync()) {
         // The phone answered, and is in no account now.
         f.deleteSync();
@@ -182,20 +187,27 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
     return jsonEncode([for (final b in out.values) b.toJson()]);
   }
 
-  /// The phone's list taken in ([mergeBuddies]).
-  void takeBuddies(String theirs) => _keepBuddyJson(mergeBuddies(_buddyJson, theirs));
+  /// The phone's list taken in ([mergeBuddies]). False, with nothing written and nobody told, where it brings nothing
+  /// that is not held here already.
+  bool takeBuddies(String theirs) {
+    final merged = mergeBuddies(_buddyJson, theirs);
+    if (merged == _buddyJson) return false;
+    _keepBuddyJson(merged);
+    return true;
+  }
 
   /// This computer's list, for the phone to take in.
   String get buddyJson => _buddyJson;
 
-  /// Takes a new list of friends: held, written to its file, and the screens told the choices changed.
-  void _keepBuddyJson(String json) {
+  /// Takes a new list of friends: held, written to its file, and the screens told the choices changed, unless [quiet]
+  /// (Sms.buddiesKeep).
+  void _keepBuddyJson(String json, {bool quiet = false}) {
     _buddyJson = json;
     keepBuddies(json);
     try {
       _buddyFile.writeAsStringSync(json);
     } catch (_) {}
-    Sms.instance.prefsChanged.add(null);
+    if (!quiet) Sms.instance.prefsChanged.add(null);
   }
 
   @override
@@ -243,7 +255,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
         return restart();
       // Friends by username, kept here.
       case 'buddiesKeep':
-        _keepBuddyJson((a['json'] as String?) ?? '[]');
+        _keepBuddyJson((a['json'] as String?) ?? '[]', quiet: a['quiet'] == true);
         return null;
       case 'buddiesKept':
         return _buddyJson;

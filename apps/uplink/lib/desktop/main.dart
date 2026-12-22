@@ -20,6 +20,7 @@ import '../appearance/accent.dart';
 import '../account/account.dart';
 import '../api/methods.dart' show startAgentsGateway;
 import '../app_lock/app_lock.dart';
+import '../app_seen.dart';
 import '../app_state.dart';
 import '../kit/settings_css.dart';
 import '../appearance/looks.dart';
@@ -29,6 +30,7 @@ import '../ui/text_scale.dart';
 import '../main.dart' show InkOverrides, ghostTypography, startAppInbox;
 import '../sounds.dart';
 import '../keys.dart';
+import '../net/circle_fallback.dart' show CircleFallback;
 import '../net/net.dart';
 import '../net/p2p/node_factory.dart';
 import '../sms.dart';
@@ -68,6 +70,7 @@ import '../circles/circles.dart';
 import '../files/folder_sync.dart';
 import 'gm_web.dart';
 import 'updates.dart';
+import 'wake_watch.dart';
 import '../people.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins;
 import '../plugins/plugin_sync.dart' show PluginSync;
@@ -337,6 +340,13 @@ Future<VoidCallback> _startServices(DesktopLaunch launch) async {
     }
     watchDeskHandover(link, calls, own, ownDir, store.keychain, state);
   }
+  // Woken from sleep, with routes of its own: the relay's connection is looked at at once, or as the window is shown.
+  if (alone || own != null) {
+    final woken = WakeWatch(resume: Net.instance.resume, hub: () => Net.instance.hub?.state.value, every: CircleFallback.instance.every);
+    CircleFallback.instance.onTick = woken.look;
+    AppSeen.follow();
+    AppSeen.now.addListener(woken.look);
+  }
   final peopleUp = Future.wait<void>(local).then<void>((_) {}, onError: (Object error) {
     debugPrint('Desktop conversation startup failed: $error');
   });
@@ -426,6 +436,11 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
   var busy = false;
   // When friends were last exchanged: not again within five minutes, unless the person asks.
   DateTime? synced;
+  // What the last whole exchange over this link left: the mark the phone gave its list (null from a phone that gives
+  // none), and this computer's list as the phone took it in. While both still stand neither list is sent again.
+  String? mark, settled;
+  // The account's key as last kept here in this run ('' where it was let go of).
+  String? keptKey;
   // Where the handover stands, for Settings › Me: waiting, old, asking, failed (with why), done.
   void say(String phase, [String? problem]) => DeskHandover.state.value = (phase: phase, problem: problem);
   Future<void> go({bool asked = false}) async {
@@ -460,14 +475,28 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
         return;
       }
       // What this computer stood at before: the friends it knew, and whether it held the account's key for copies.
-      final knew = _friendIds(own.buddyJson), keyed = _holdsMine();
+      final had = own.buddyJson, keyed = _holdsMine();
       // With this computer's name on the hub, so the phone doesn't take it for a device using the account that isn't on its
       // list (lib/account/strangers.dart): it sends the account copies as any device of it does.
-      final r = await Sms.instance.handover({'only': 'buddies', 'buddies': own.buddyJson, if (Net.instance.deviceName.isNotEmpty) 'hd': Net.instance.deviceName});
-      final theirs = '${r['buddies'] ?? ''}';
-      if (theirs.isNotEmpty) {
-        own.takeBuddies(theirs);
-        await Buddies.instance.takeAll(own.buddyJson);
+      Future<Map<String, dynamic>> ask(Map<String, Object?> lists) => Sms.instance.handover({'only': 'buddies', ...lists, if (Net.instance.deviceName.isNotEmpty) 'hd': Net.instance.deviceName});
+      var r = mark != null && settled == had ? await ask({'have': mark}) : const <String, dynamic>{};
+      // Whole, both ways, unless the phone's list is the one it gave last and this computer's the one the phone took in:
+      // the two are put together by each side, so one changed on either is put to the other's.
+      if (r['same'] != 1) {
+        mark = settled = null;
+        final sent = own.buddyJson;
+        r = await ask({'buddies': sent});
+        // A friend made here while the lists crossed is not on the phone yet.
+        final took = own.buddyJson == sent;
+        final theirs = '${r['buddies'] ?? ''}';
+        if (theirs.isNotEmpty && own.takeBuddies(theirs)) {
+          final merged = own.buddyJson;
+          await Buddies.instance.takeAll(merged);
+          if (took) settled = merged;
+        } else if (took) {
+          settled = sent;
+        }
+        if (r['stamp'] is String) mark = r['stamp'] as String;
       }
       // The phone's account, as it is now (a phone from before says nothing, and what was known stays).
       if (r.containsKey('account')) own.takePhoneAccount(r['account']);
@@ -475,13 +504,19 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
       // is sent on either then shows on the other. Taken back where the phone is in no account now.
       final acct = r['account'], who = r['me'];
       if (acct is Map && who is Map && who['id'] != null && who['id'] == Net.instance.id) {
+        // Not again while the one kept in this run is the one held, or gone already: each was a write to the key store
+        // and a read of it, every few minutes.
         final m = '${acct['m'] ?? ''}';
         if (m.length == 64) {
-          await Sms.instance.secretKeep(Me.mineSecret, m);
-          await Net.instance.rereadMine();
-        } else if ('${acct['a'] ?? ''}'.isEmpty) {
+          if (m != keptKey || !_holdsMine()) {
+            await Sms.instance.secretKeep(Me.mineSecret, m);
+            await Net.instance.rereadMine();
+            keptKey = m;
+          }
+        } else if ('${acct['a'] ?? ''}'.isEmpty && (keptKey != '' || _holdsMine())) {
           await Sms.instance.secretKeep(Me.mineSecret, '');
           await Net.instance.rereadMine();
+          keptKey = '';
         }
       }
       // And who this is, as the phone says it, where this computer has none: one lost here comes back, and a username
@@ -495,7 +530,7 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
       if (_holdsMine()) {
         if (!keyed) {
           Friends.instance.nowOfAccount();
-        } else if (_friendIds(own.buddyJson).difference(knew).isNotEmpty) {
+        } else if (own.buddyJson != had && _friendIds(own.buddyJson).difference(_friendIds(had)).isNotEmpty) {
           Friends.instance.catchUpAgain();
         }
       }
@@ -514,6 +549,8 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
   var supported = calls.caps.contains('handover');
   void changed() {
     supported = calls.caps.contains('handover');
+    // Another phone, or another Uplink on the same one, may be at the other end when the link comes back.
+    if (!link.online) mark = null;
     unawaited(go());
   }
 
