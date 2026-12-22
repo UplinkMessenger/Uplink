@@ -55,10 +55,12 @@ import 'support/list_harness.dart';
 /// The sixth performance audit, batch "sources": what the search (the command palette) goes through again, and what
 /// becomes of the row chosen in it, for news it shows nothing of; and what a server's list of channels makes anew for
 /// someone typing there, for a word from another network and for a loudness changed. Each measurement prints
-/// `PERF|<finding>|<what>|<number>|<unit>`.
-void perf(String finding, String what, num number, String unit) {
+/// `PERF|<finding>|<what>|<number>|<unit>`; a count is held to [most] or to [least].
+void perf(String finding, String what, num number, String unit, {int? most, int? least}) {
   // ignore: avoid_print
   print('PERF|$finding|$what|$number|$unit');
+  if (most != null) expect(number, lessThanOrEqualTo(most), reason: what);
+  if (least != null) expect(number, greaterThanOrEqualTo(least), reason: what);
 }
 
 /// A network whose state and account a test changes. It says that someone is typing as the networks do: aside.
@@ -442,23 +444,44 @@ void main() {
       await down(t);
       expect(chosen(t), last);
       final typing = await during(t, () => network.typing('c7'));
-      perf('sources1', 'messages gone through again as someone types in a chat, a word being searched for in 200 chats of 30 messages', typing.read, 'messages');
-      perf('sources1', 'the fewest of the 2 rows found left on the screen in any frame while that was taken in', typing.least, 'rows');
-      perf('sources1', 'times the row chosen with the arrow key gave way to another by itself for it', typing.lost, 'times');
+      perf('sources1', 'messages gone through again as someone types in a chat, a word being searched for in 200 chats of 30 messages', typing.read, 'messages', most: 0); // 6,000 before
+      perf('sources1', 'the fewest of the 2 rows found left on the screen in any frame while that was taken in', typing.least, 'rows', least: 2); // 1 before
+      perf('sources1', 'times the row chosen with the arrow key gave way to another by itself for it', typing.lost, 'times', most: 0); // 1 before
       expect(rows(), [first, last]);
-      if (chosen(t) != last) await down(t);
       expect(chosen(t), last);
       final said = await during(t, () => say(5, 'fresh', 'Nothing of the kind'));
-      perf('sources1', 'messages gone through again for one new message in another chat', said.read, 'messages');
-      perf('sources1', 'the fewest of the 2 rows found left on the screen in any frame while that message was taken in', said.least, 'rows');
-      perf('sources1', 'times the row chosen gave way to another by itself for that message', said.lost, 'times');
+      perf('sources1', 'messages gone through again for one new message in another chat', said.read, 'messages', most: 6000); // as before
+      perf('sources1', 'the fewest of the 2 rows found left on the screen in any frame while that message was taken in', said.least, 'rows', least: 2); // 1 before
+      perf('sources1', 'times the row chosen gave way to another by itself for that message', said.lost, 'times', most: 0); // 1 before
       expect(rows(), [first, last]);
+      expect(chosen(t), last);
       final helper = await during(t, HelperStore.instance.notifyListeners);
-      perf('sources1', 'messages gone through again for a word from the helper store', helper.read, 'messages');
-      // One that answers what is typed is a row of its own once it has been read.
+      perf('sources1', 'messages gone through again for a word from the helper store', helper.read, 'messages', most: 0); // 6,000 before
+      // One that answers what is typed is a row of its own once it has been read, and the one chosen stays that.
       say(6, 'found', 'A third lantern');
       await still(t);
       expect(rows(), ['msg:inbox:telegram:c6:found', first, last]);
+      expect(chosen(t), last);
+      await close(t);
+    });
+
+    testWidgets('a message found by its one letter after a longer word, and a message in another chat', (t) async {
+      make();
+      say(2, 'zebra', 'A zebra');
+      await open(t);
+      const zebra = 'msg:inbox:telegram:c2:zebra';
+      await type(t, 'zebra', [zebra]);
+      // One letter alone reads no messages, and finds those read already.
+      await t.enterText(field, 'z');
+      await still(t);
+      expect(rows(), contains(zebra));
+      for (var i = 0; i < 60 && chosen(t) != zebra; i++) {
+        await down(t);
+      }
+      expect(chosen(t), zebra);
+      final said = await during(t, () => say(5, 'fresh', 'Nothing of the kind'));
+      expect(said.lost, 0);
+      expect(chosen(t), zebra);
       await close(t);
     });
 
@@ -481,12 +504,13 @@ void main() {
       await down(t);
       expect(chosen(t), file);
       final typing = await during(t, () => network.typing('c7'));
-      perf('sources1', 'times a file of My files chosen in the search gave way to another row by itself as someone typed in a chat', typing.lost, 'times');
+      perf('sources1', 'times a file of My files chosen in the search gave way to another row by itself as someone typed in a chat', typing.lost, 'times', most: 0); // 1 before
       expect(rows(), ['msg:inbox:telegram:c1:m0', file]);
-      if (chosen(t) != file) await down(t);
+      expect(chosen(t), file);
       final said = await during(t, () => say(5, 'fresh', 'Nothing of the kind'));
-      perf('sources1', 'times that file gave way to another row for one new message in a chat', said.lost, 'times');
+      perf('sources1', 'times that file gave way to another row for one new message in a chat', said.lost, 'times', most: 0); // 1 before
       expect(rows(), ['msg:inbox:telegram:c1:m0', file]);
+      expect(chosen(t), file);
       await close(t);
     });
 
@@ -502,7 +526,7 @@ void main() {
       final read = CommandPalette.debugMessagesRead;
       network.typing('c7');
       await still(t);
-      perf('sources1', 'messages gone through again by a rule for new messages, the search shut, as someone types in a chat (31 chats of 30 newer than the rule)', CommandPalette.debugMessagesRead - read, 'messages');
+      perf('sources1', 'messages gone through again by a rule for new messages, the search shut, as someone types in a chat (31 chats of 30 newer than the rule)', CommandPalette.debugMessagesRead - read, 'messages', most: 0); // 930 before
       expect(digest(), 1);
       say(5, 'fresh', 'Another lantern');
       await still(t);
@@ -532,14 +556,14 @@ void main() {
         await t.pump(const Duration(milliseconds: 16));
         least = min(least, read());
       }
-      perf('sources1', 'times the number of messages beside a filter fell by itself as one more message came', least < 6001 ? 1 : 0, 'times');
+      perf('sources1', 'times the number of messages beside a filter fell by itself as one more message came', least < 6001 ? 1 : 0, 'times', most: 0); // 1 before
       expect(read(), 6001);
 
       // A message of a conversation's past, kept by a tag: read from the phone for the search.
       const kept = 'msg:c:1:sms:1';
       await type(t, 'tag:doors', [kept]);
       final tagged = await during(t, () => say(5, 'fresh2', 'Nothing of the kind'));
-      perf('sources1', 'the fewest of the 1 message found by its tag left on the screen in any frame while another message was taken in', tagged.least, 'rows');
+      perf('sources1', 'the fewest of the 1 message found by its tag left on the screen in any frame while another message was taken in', tagged.least, 'rows', least: 1); // 0 before
       await still(t);
       expect(rows(), [kept]);
 
@@ -555,7 +579,8 @@ void main() {
       await down(t);
       expect(said(t), 'By the lantern of 199');
       final tried = await during(t, () => say(6, 'found', 'A third lantern'));
-      perf('sources1', 'times the message chosen in the test of a rule gave way to another row by itself as another message for it came', tried.lost, 'times');
+      perf('sources1', 'times the message chosen in the test of a rule gave way to another row by itself as another message for it came', tried.lost, 'times', most: 0); // 1 before
+      expect(said(t), 'By the lantern of 199');
       await still(t);
       expect(labels(), ['Apply to 3 results', 'By the lantern of 0', 'A third lantern', 'By the lantern of 199']);
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -584,10 +609,11 @@ void main() {
           ..['snippet'] = 'Later then';
         Sms.instance.changes.add(1);
       });
-      perf('sources1', 'the fewest of the 3 messages of one conversation left on the screen in any frame while one more came to it', alone.least, 'rows');
-      perf('sources1', 'times the message chosen there gave way to another by itself for that', alone.lost, 'times');
+      perf('sources1', 'the fewest of the 3 messages of one conversation left on the screen in any frame while one more came to it', alone.least, 'rows', least: 3); // 1 before
+      perf('sources1', 'times the message chosen there gave way to another by itself for that', alone.lost, 'times', most: 0); // 1 before
       await still(t);
       expect(rows(), ['msg:c:1:sms:4', 'msg:c:1:sms:3', 'msg:c:1:sms:2', kept]);
+      expect(chosen(t), 'msg:c:1:sms:2');
       await close(t);
     });
 
@@ -596,7 +622,6 @@ void main() {
       // Older than the thirty newest of its chat, which alone are searched until older ones are asked for.
       messages['c3'] = [for (var m = 35; m > 29; m--) message('m$m', m == 33 ? 'An anchor' : 'Word $m of chat 3', now.subtract(Duration(minutes: 3, seconds: m))), ...messages['c3']!];
       await open(t);
-      await type(t, 'lantern', [first, last]);
       network.slow = true;
 
       /// A message comes, and two of the 200 chats have been read again for it.
@@ -605,12 +630,20 @@ void main() {
         await t.pump(const Duration(milliseconds: 306));
       }
 
+      // Read for the first time as one comes.
+      await t.enterText(field, 'lantern');
+      await t.pump(const Duration(milliseconds: 100));
+      await reading(7, 'early', 'An early lantern');
+      await still(t);
+      await still(t);
+      expect(rows(), ['msg:inbox:telegram:c7:early', first, last]);
+
       // One more message.
       await reading(6, 'third', 'A third lantern');
       say(8, 'fourth', 'A fourth lantern');
       await still(t);
       await still(t);
-      expect(rows(), ['msg:inbox:telegram:c8:fourth', 'msg:inbox:telegram:c6:third', first, last]);
+      expect(rows(), ['msg:inbox:telegram:c8:fourth', 'msg:inbox:telegram:c6:third', 'msg:inbox:telegram:c7:early', first, last]);
 
       // Another word.
       await reading(9, 'petals', 'The petals again');
@@ -676,11 +709,24 @@ void main() {
       await still(t);
       await still(t);
       expect(rows(), ['msg:inbox:telegram:c5:fresh', first]);
+      expect(chosen(t), first);
+      // The tag it gives has what the filters go by made anew as well, some messages at a time, while the rows are looked
+      // up by that.
+      await type(t, 'is:read lantern', ['msg:inbox:telegram:c5:fresh', first, last]);
+      await down(t);
+      await down(t);
+      expect(chosen(t), last);
+      say(6, 'found', 'A third lantern');
+      await still(t);
+      await still(t);
+      expect(rows(), ['msg:inbox:telegram:c6:found', 'msg:inbox:telegram:c5:fresh', first, last]);
+      expect(chosen(t), last);
       await close(t);
     });
 
     testWidgets('Enter pressed as it is made anew, before that is on the screen', (t) async {
       var wrong = 0;
+      final opened = <String?>[];
       for (final news in <void Function()>[
         () => network.typing('c7'),
         () => say(5, 'fresh', 'Nothing of the kind'),
@@ -696,10 +742,28 @@ void main() {
         await t.binding.delayed(const Duration(milliseconds: 302));
         await t.sendKeyEvent(LogicalKeyboardKey.enter);
         await settle(t);
+        opened.add(network.watched);
         if (network.watched != null && network.watched != 'c199') wrong++;
         await close(t);
       }
-      perf('sources1', 'times of 3 that Enter opened another row than the one shown as chosen (as someone typed, as a message came, as the chat chosen was blocked)', wrong, 'times');
+      perf('sources1', 'times of 3 that Enter opened another row than the one shown as chosen (as someone typed, as a message came, as the chat chosen was blocked)', wrong, 'times', most: 0); // 3 before
+      expect(opened, ['c199', 'c199', null], reason: 'the chat shown as chosen, and none once that is blocked');
+
+      // With the new rows on the screen it opens the one chosen there.
+      await network.block('c199', name: 'Person 199', on: false);
+      make();
+      await open(t);
+      await type(t, 'lantern', [first, last]);
+      await down(t);
+      unawaited(network.block('c199', name: 'Person 199'));
+      await t.binding.delayed(const Duration(milliseconds: 302));
+      await t.pump();
+      expect(rows(), [first]);
+      expect(chosen(t), first);
+      await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(t);
+      expect(network.watched, 'c0');
+      await close(t);
     });
 
     testWidgets('what is blocked, held back or signed out is gone from it as soon as that is looked at', (t) async {
@@ -775,12 +839,12 @@ void main() {
               if (r.id.startsWith('msg:')) r.command.label.split(' ').last,
           ]..sort();
 
-      /// Long enough for all of it to be read again more than once.
+      /// Long enough for all of it to be read again more than once, [there] in the rows in every frame.
       Future<void> through(List<String> there) async {
         for (var i = 0; i < 240; i++) {
           await t.pump(const Duration(milliseconds: 16));
+          expect(who(), there);
         }
-        expect(who(), there);
       }
 
       /// The search shut and opened again.

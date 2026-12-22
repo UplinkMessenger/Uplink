@@ -82,6 +82,7 @@ import '../plugins_page/plugins_page.dart' show marketPlugins, pluginSearchText;
 import '../settings.dart';
 import '../settings_panes.dart' show settingsSections;
 import '../shell.dart';
+import '../watched.dart' show Look;
 import '../skeleton.dart' show SkeletonPicture;
 import '../thread.dart' show callFriend, callableFriend;
 import '../tor_chip.dart' show TorChip;
