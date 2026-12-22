@@ -3269,8 +3269,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// Reads what was kept ([_file]) as the helper starts, so the chats are there before it has connected.
   void _read() {
     try {
-      if (!_file.existsSync()) return;
-      final all = jsonDecode(_file.readAsStringSync()) as Map;
+      final all = readKept(_file);
+      if (all == null) return;
       sources.restore(all['localSources'], id);
       (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = stringMap(v as Map));
       (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) stringMap(m as Map)]);
@@ -3310,10 +3310,19 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   @visibleForTesting
   static Duration saveWithin = const Duration(seconds: 10);
 
+  /// The most of the file that a timed save has made into JSON in one go, in characters, for a test
+  /// (test/perf_audit6_inbox4_test.dart).
+  @visibleForTesting
+  static int debugMadeAtOnce = 0;
+
   /// Written two seconds after the last change, off the frame: the file is written without waiting on it. And no
   /// later than ten seconds after the first, as KeptWriter does: in a busy account something changes more often than
   /// every two seconds, and a chat read was never written, so the app opened again with it unread.
   void _save() {
+    assert(() {
+      KeptWriter.debugSaves++;
+      return true;
+    }());
     final now = DateTime.now();
     _savingSince ??= now;
     final left = saveWithin - now.difference(_savingSince!);
@@ -3321,6 +3330,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _saving = Timer(left < saveAfter ? (left.isNegative ? Duration.zero : left) : saveAfter, () {
       _savingSince = null;
       final text = _kept();
+      assert(() {
+        if (text.length > debugMadeAtOnce) debugMadeAtOnce = text.length;
+        return true;
+      }());
       _writing = _writing.then((_) async {
         await KeptWriter.holdForTest?.call();
         try {

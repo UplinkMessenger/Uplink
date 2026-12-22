@@ -1070,8 +1070,8 @@ class Matrix extends InboxNetwork with HelperWatch {
   /// Reads the file back, to show what was seen before the helper has said anything.
   void _read() {
     try {
-      if (!_file.existsSync()) return;
-      final all = jsonDecode(_file.readAsStringSync()) as Map;
+      final all = readKept(_file);
+      if (all == null) return;
       _me = all['me'] as String?;
       _account = all['account'] as String?;
       _verified = all['verified'] == true;

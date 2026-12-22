@@ -482,6 +482,9 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// This account's own contacts on the network, once signed in; none where it keeps none.
   List<InboxContact> get contacts => const [];
 
+  /// How often a network has made that whole list, counted in a test (test/perf_audit6_inbox4_test.dart).
+  static int debugContactLists = 0;
+
   /// People we can message. Keep this separate from [contacts], which also
   /// determines whether an incoming message is from a stranger.
   List<InboxContact> get directory {

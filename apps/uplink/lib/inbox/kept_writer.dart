@@ -3,6 +3,21 @@ import 'dart:convert';
 import 'dart:io';
 import '../aside.dart';
 
+/// How many characters of what a network keeps have been made back into maps by this isolate ([readKept]), counted in a
+/// test (test/perf_audit6_inbox4_test.dart).
+int debugKeptRead = 0;
+
+/// What a network keeps in [file], read here and now; null where there is none.
+Map? readKept(File file) {
+  if (!file.existsSync()) return null;
+  final text = file.readAsStringSync();
+  assert(() {
+    debugKeptRead += text.length;
+    return true;
+  }());
+  return jsonDecode(text) as Map;
+}
+
 /// Keeps a network's chats in its file without holding up the screen (docs/performance-audit.md, finding 4).
 ///
 /// Signal, WhatsApp and Matrix each keep every chat and every message in one file, and each used to write the whole
@@ -36,8 +51,16 @@ class KeptWriter {
   /// way (the shared helper's writes too, account_helper.dart).
   static Future<void> Function()? holdForTest;
 
+  /// How often a network has asked for what it keeps to be written (the shared helper's `_save` too), counted in a test
+  /// (test/perf_audit6_inbox4_test.dart).
+  static int debugSaves = 0;
+
   /// Something changed: written soon.
   void save() {
+    assert(() {
+      debugSaves++;
+      return true;
+    }());
     final now = DateTime.now();
     _since ??= now;
     _timer?.cancel();

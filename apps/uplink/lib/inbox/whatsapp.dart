@@ -425,11 +425,17 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       : InboxContact(network: id, id: chat.id, name: chat.title, avatar: chat.avatar, number: _numbers[chat.id] ?? _numberOf(chat.id));
 
   @override
-  List<InboxContact> get contacts => [
-        for (final e in _contacts.entries)
-          if (e.key != _jid)
-            InboxContact(network: id, id: e.key, name: _titleOf(e.key, false), number: _numbers[e.key] ?? e.value ?? _numberOf(e.key), avatar: _avatars[e.key]),
-      ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  List<InboxContact> get contacts {
+    assert(() {
+      InboxNetwork.debugContactLists++;
+      return true;
+    }());
+    return [
+      for (final e in _contacts.entries)
+        if (e.key != _jid)
+          InboxContact(network: id, id: e.key, name: _titleOf(e.key, false), number: _numbers[e.key] ?? e.value ?? _numberOf(e.key), avatar: _avatars[e.key]),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  }
 
   /// A chat with someone on WhatsApp is named by their JID: it is in the list from the first message sent.
   @override
@@ -995,8 +1001,8 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   /// Reads the file back, to show what was seen before the helper has said anything.
   void _read() {
     try {
-      if (!_file.existsSync()) return;
-      final all = jsonDecode(_file.readAsStringSync()) as Map;
+      final all = readKept(_file);
+      if (all == null) return;
       (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = stringMap(v as Map));
       (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) stringMap(m as Map)]);
       (all['names'] as Map? ?? const {}).forEach((k, v) {
