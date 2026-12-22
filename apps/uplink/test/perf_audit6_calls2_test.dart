@@ -260,7 +260,9 @@ void main() {
         await pumpScreen(t, sheet, Center(child: talking), AppState(), platform: 'desktop');
         void louder() => level.value = level.value == 0.6 ? 0.4 : 0.6;
         await _aSecond(t, hz, again: louder);
+        final before = _frames;
         _perf('calls21', 'frames drawn in a second of a $hz Hz screen for one talking face, a new level every 150 ms', await _aSecond(t, hz, again: louder), 'frames');
+        counts['a level every 150 ms'] = _frames - before;
         level.value = 0;
         await _aSecond(t, hz);
         final still = await _aSecond(t, hz);
@@ -277,10 +279,81 @@ void main() {
         final covered = await _aSecond(t, hz);
         _perf('calls21', 'frames drawn in a second of a $hz Hz screen for a talking face, the dot and a falling bar under another page', covered, 'frames');
         expect(covered, lessThanOrEqualTo(1), reason: 'only the Studio\'s own clock, once a second');
+        shown.value = true;
+        await t.pump();
+        expect(IonClock.instance.running, isTrue, reason: 'on as the page over them goes');
         await t.pumpWidget(const SizedBox());
         expect(t.binding.transientCallbackCount, 0);
+        expect(IonClock.instance.running, isFalse);
+        // The clock's thirty a second, whatever and however many move: 60 or 120, one or all of them, until 2026-12-22.
+        expect(counts.remove('a level every 150 ms'), inInclusiveRange(25, 40), reason: 'and a frame for a level that comes between two');
+        expect(counts.values, everyElement(inInclusiveRange(25, 32)), reason: '$counts');
       });
     }
+
+    testWidgets('behind another window what moves in a call goes on, and the names stand where they were', (t) async {
+      _countFrames(t);
+      addTearDown(() => t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+      final sheet = await loadSheet(t);
+      const name = NameTag('Matt Wisniewski', id: 'galaxy-5-prismatic-uplink', style: TextStyle(fontSize: 15));
+      await pumpScreen(t, sheet, const Column(children: [name, RippleAvatar(name: 'Maya', level: 0.6, size: 56, isolate: true)]), AppState(), platform: 'desktop');
+      final clock = IonClock.instance, round = _painter(t, '_Ripples').time as ValueListenable<double>;
+      // The ticks the names are told of, each by the number a picture of a name is kept under.
+      final told = <int>[];
+      void tell() => told.add((clock.seconds * IonClock.fps).round());
+      clock.addListener(tell);
+      addTearDown(() => clock.removeListener(tell));
+      await _aSecond(t, 60);
+      told.clear();
+      await _aSecond(t, 60);
+      expect(clock.users, 1);
+      expect(told, [for (var i = 0; i < told.length; i++) told.first + i]);
+      expect(told, hasLength(inInclusiveRange(29, 31)));
+
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      final stood = clock.seconds, went = round.value;
+      told.clear();
+      for (var i = 0; i < 3; i++) {
+        expect(await _aSecond(t, 60), inInclusiveRange(25, 32));
+      }
+      expect(told, isEmpty, reason: 'no name moves');
+      expect(clock.seconds, stood);
+      expect((round.value - went) % 1, closeTo(3 / 1.8 % 1, 0.03), reason: 'the rings went on for three seconds');
+      expect(clock.running, isTrue);
+
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(clock.seconds, closeTo(stood, 1 / 60 + 1e-6), reason: 'from where they stood');
+      await _aSecond(t, 60);
+      expect(told, [for (var i = 0; i < told.length; i++) told.first + i], reason: 'a picture of its own at every tick, as before');
+      expect(told, hasLength(inInclusiveRange(29, 31)));
+      expect(clock.seconds - stood, closeTo(1, 0.05));
+
+      // Where the system asks for less motion a name does not move, and what says that someone is heard does.
+      await t.pumpWidget(const SizedBox());
+      await pumpScreen(t, sheet, const MediaQuery(data: MediaQueryData(disableAnimations: true), child: Column(children: [name, RippleAvatar(name: 'Maya', level: 0.6, size: 56, isolate: true)])), AppState(), platform: 'desktop');
+      expect((clock.users, clock.running), (0, true));
+      await t.pumpWidget(const SizedBox());
+      expect(clock.running, isFalse);
+    });
+
+    testWidgets('a talking face put on another page moves as that page does', (t) async {
+      final sheet = await loadSheet(t), key = GlobalKey();
+      Widget pages({required bool behind}) => Column(children: [
+        for (final covered in [false, true]) TickerMode(enabled: !covered, child: covered == behind ? RippleAvatar(key: key, name: 'Maya', level: 0.6, size: 56) : const SizedBox()),
+      ]);
+      final at = ValueNotifier(true);
+      await pumpScreen(t, sheet, ValueListenableBuilder(valueListenable: at, builder: (_, behind, _) => pages(behind: behind)), AppState());
+      final state = t.state(find.byType(VoiceRipples));
+      for (final behind in [true, false, true]) {
+        at.value = behind;
+        await t.pump();
+        await t.pump();
+        expect(IonClock.instance.running, !behind);
+        expect(t.state(find.byType(VoiceRipples)), same(state));
+      }
+      await t.pumpWidget(const SizedBox());
+      expect(IonClock.instance.running, isFalse);
+    });
 
     testWidgets('the rings come and go as fast on every screen as they did on one of 60 Hz', (t) async {
       final sheet = await loadSheet(t);
@@ -310,6 +383,7 @@ void main() {
           }
         }
         _perf('calls21', 'the most the rings of a voice that comes and goes were off from how strong a 60 Hz screen showed them until now, 100, 300 and 1000 ms after, on a $hz Hz screen', most.toStringAsFixed(3), 'of a whole');
+        expect(most, lessThan(0.01));
         await t.pumpWidget(const SizedBox());
       }
     });
@@ -340,7 +414,7 @@ void main() {
         frames++;
       }
       _perf('calls21', 'how long a meter\'s highest mark stood still once a voice heard for five seconds went quiet (made to be 1.5)', (frames / 60).toStringAsFixed(2), 'seconds');
-      expect(frames, lessThan(600));
+      expect(frames / 60, closeTo(1.5, 0.1), reason: 'until 2026-12-22 as much longer as the bars had been moving');
       await t.pumpWidget(const SizedBox());
     });
 
@@ -736,6 +810,7 @@ void main() {
       await pumpScreen(t, bevelled(h.sheet), const Center(child: RippleAvatar(name: 'Maya', level: 0.6, size: 44)), AppState());
       final face = await _built(find.byType(RippleAvatar), () => _sixty(t));
       _perf('calls25', 'widgets built again in 60 frames for one talking square face', _sum(face), 'widgets');
+      expect(face, isEmpty);
 
       final room = h.room();
       addTearDown(room.close);
@@ -747,6 +822,7 @@ void main() {
       _perf('calls25', 'widgets built again in 60 frames for the mark by someone talking in Dial-Up\'s People Here', _sum(built), 'widgets');
       final outside = await _paintedOutside(t.renderObject(mark), () => _sixty(t));
       _perf('calls25', 'parts of the space painted again round that mark in those 60 frames', outside, 'render objects');
+      expect((_sum(built), outside), (0, 0));
       await t.pumpWidget(const SizedBox());
     });
 
@@ -778,6 +854,7 @@ void main() {
       await _sixty(t);
       final outside = await _paintedOutside(t.renderObject(row), () => _sixty(t));
       _perf('calls25', 'parts of a circle\'s list painted again in 60 frames round the face of the music played to its call', outside, 'render objects');
+      expect(outside, 0);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
     });
@@ -864,6 +941,7 @@ void main() {
           expect([for (var i = 1; i < was.shots.length - 1; i++) _apart(was.shots[i], was.shots[i - 1])], everyElement(greaterThan(8)), reason: 'no two moments are the same picture, until the rings are gone');
           expect([for (final (i, s) in was.shots.indexed) _apart(s, now.shots[i])], everyElement(lessThanOrEqualTo(8)), reason: '$what${ringed ? ', ringed' : ''}');
           _perf('calls25', 'times the picture in $what${ringed ? ' of someone in a call' : ''} is put up as they talk once', now.mounted, 'times');
+          expect(now.mounted, 1);
         }
       });
     }

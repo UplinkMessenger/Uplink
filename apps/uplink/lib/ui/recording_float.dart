@@ -19,7 +19,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
-import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -31,6 +30,7 @@ import '../voice/recorder.dart';
 import '../voice/recording_playback.dart';
 import '../voice/channels.dart' show Voice;
 import 'common.dart';
+import 'ion_name.dart' show OnIonClock, thereAndBack;
 import 'plugins_page/plugin_art.dart' show PluginHues;
 import 'recording_ui.dart' show RecordingsScreen;
 import '../l10n/words.dart';
@@ -315,18 +315,31 @@ class _RecDot extends StatefulWidget {
   State<_RecDot> createState() => _RecDotState();
 }
 
-class _RecDotState extends State<_RecDot> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat(reverse: true);
+class _RecDotState extends State<_RecDot> with OnIonClock {
+  final _breath = ValueNotifier(0.0);
+
+  /// The frame it began in.
+  Duration? _began;
+
+  @override
+  void initState() {
+    super.initState();
+    _began = frame;
+    moving = true;
+  }
+
+  @override
+  void tick(Duration now) => _breath.value = thereAndBack(0, now - (_began ??= now), const Duration(milliseconds: 1100));
 
   @override
   void dispose() {
-    _c.dispose();
+    _breath.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => FadeTransition(
-        opacity: Tween(begin: 0.45, end: 1.0).animate(_c),
+        opacity: Tween(begin: 0.45, end: 1.0).animate(Animation.fromValueListenable(_breath)),
         child: Container(width: 10, height: 10, decoration: const BoxDecoration(color: _Studio.rec, shape: BoxShape.circle)),
       );
 }

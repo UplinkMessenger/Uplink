@@ -26,7 +26,7 @@ import '../l10n/words.dart';
 typedef OpenFigureBuilder = Widget Function(BuildContext context, OpenFigure who, Widget face);
 
 /// A person as their profile picture with the call's ripple round it while they talk.
-Widget avatarFigure(BuildContext context, OpenFigure who, Widget face) => RippleAvatar(name: who.name, level: who.level, muted: who.muted, size: who.size, child: face);
+Widget avatarFigure(BuildContext context, OpenFigure who, Widget face) => RippleAvatar(name: who.name, level: who.level, muted: who.muted, size: who.size, isolate: true, child: face);
 
 /// An open space's call wherever a call is drawn (lib/ui/hangout_screen.dart, a phone's and a computer's): its floor,
 /// from the first moment, and never the normal call in its place. The floor is made as the call is begun

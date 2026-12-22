@@ -95,14 +95,13 @@ class LevelMeter extends StatefulWidget {
   State<LevelMeter> createState() => _LevelMeterState();
 }
 
-class _LevelMeterState extends State<LevelMeter> with SingleTickerProviderStateMixin {
-  late final Ticker _ticker = createTicker(_tick);
-  Duration _last = Duration.zero;
+class _LevelMeterState extends State<LevelMeter> with OnIonClock {
+  /// The tick before, and the one from which the held peak has stood; none yet as the bars begin to move.
+  Duration? _last, _heldAt;
 
   /// What is drawn, on the meter's scale (0 to 1). The bar's painter follows it: a frame of a bar's fall is that bar
   /// painted again, and nothing built.
   final _drawn = ValueNotifier((peak: 0.0, rms: 0.0, hold: 0.0));
-  Duration _heldAt = Duration.zero;
 
   /// What the voice last was.
   double _toPeak = 0, _toRms = 0;
@@ -129,27 +128,28 @@ class _LevelMeterState extends State<LevelMeter> with SingleTickerProviderStateM
   @override
   void dispose() {
     widget.listenable.removeListener(_heard);
-    _ticker.dispose();
     _drawn.dispose();
     super.dispose();
   }
 
-  /// The voice moved: reads where the bars are to go, and starts the ticker that takes them there.
+  /// The voice moved: reads where the bars are to go, and has the clock take them there.
   void _heard() {
     final n = widget.read();
     _toPeak = _onScale(n.peak);
     _toRms = _onScale(n.rms);
     // Moving only while there is somewhere to go.
     final (:peak, :rms, :hold) = _drawn.value;
-    if (!_ticker.isActive && (_toPeak != peak || _toRms != rms || hold > peak)) {
-      _last = Duration.zero;
-      _ticker.start();
+    if (!moving && (_toPeak != peak || _toRms != rms || hold > peak)) {
+      _last = _heldAt = null;
+      moving = true;
     }
   }
 
-  /// A frame: moves the bars and the held peak towards where the voice is, and stops once they are there.
-  void _tick(Duration now) {
-    final dt = _last == Duration.zero ? 0.016 : (now - _last).inMicroseconds / 1e6;
+  /// Moves the bars and the held peak towards where the voice is, and stops once they are there.
+  @override
+  void tick(Duration now) {
+    final last = _last;
+    final dt = last == null ? 0.016 : (now - last).inMicroseconds / 1e6;
     _last = now;
     // Up at once; down at about 26 dB a second for the peaks, slower for the average, as a desk's meter falls.
     double fall(double at, double to, double perSecond) => to >= at ? to : math.max(to, at - perSecond * dt);
@@ -160,12 +160,12 @@ class _LevelMeterState extends State<LevelMeter> with SingleTickerProviderStateM
     if (peak >= hold) {
       hold = peak;
       _heldAt = now;
-    } else if (now - _heldAt > const Duration(milliseconds: 1500)) {
+    } else if (now - (_heldAt ??= now) > const Duration(milliseconds: 1500)) {
       hold = math.max(peak, hold - 0.6 * dt);
     }
     final still = peak == _toPeak && rms == _toRms && hold <= peak;
     _drawn.value = (peak: peak, rms: rms, hold: hold);
-    if (still) _ticker.stop();
+    if (still) moving = false;
   }
 
   @override
