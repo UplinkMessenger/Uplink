@@ -98,7 +98,12 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
     try {
       final f = File('${dir.path}/phone_account.json');
       if (account is Map && '${account['a'] ?? ''}'.isNotEmpty) {
-        f.writeAsStringSync(jsonEncode({'a': '${account['a']}', 'u': '${account['u'] ?? ''}'}));
+        final said = jsonEncode({'a': '${account['a']}', 'u': '${account['u'] ?? ''}'});
+        String? was;
+        try {
+          was = f.readAsStringSync();
+        } catch (_) {}
+        if (was != said) f.writeAsStringSync(said);
       } else if (account is Map && f.existsSync()) {
         // The phone answered, and is in no account now.
         f.deleteSync();
@@ -182,8 +187,14 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
     return jsonEncode([for (final b in out.values) b.toJson()]);
   }
 
-  /// The phone's list taken in ([mergeBuddies]).
-  void takeBuddies(String theirs) => _keepBuddyJson(mergeBuddies(_buddyJson, theirs));
+  /// The phone's list taken in ([mergeBuddies]). False, with nothing written and nobody told, where it brings nothing
+  /// that is not held here already.
+  bool takeBuddies(String theirs) {
+    final merged = mergeBuddies(_buddyJson, theirs);
+    if (merged == _buddyJson) return false;
+    _keepBuddyJson(merged);
+    return true;
+  }
 
   /// This computer's list, for the phone to take in.
   String get buddyJson => _buddyJson;

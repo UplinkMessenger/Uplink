@@ -139,6 +139,9 @@ class Buddy {
 
   Map<String, Object> toJson() => {'u': username, 'i': id, 'k': key, 'n': name, 'b': bio, 's': state, 'a': at, if (picture.isNotEmpty) 'p': picture, if (status.isNotEmpty) 'st': status, if (links.isNotEmpty) 'l': links, if (!cosmetics.isEmpty) 'cx': cosmetics.toJson(), 'h': ?home, if (check.isNotEmpty) 'ck': check, if (banner.isNotEmpty) 'bp': banner, if (own.isNotEmpty) 'ol': [for (final l in own) l.toJson()], if (was.isNotEmpty) 'w': was, if (wallet != null) 'sw': wallet!.toJson(), if (pay.isNotEmpty) 'py': pay};
 
+  /// [toJson] without when it was heard ([at]): the same for two that say the same.
+  Map<String, Object> toJsonUndated() => toJson()..remove('a');
+
   /// Links as sent or kept: network to handle, short strings only; null where none were said.
   static Map<String, String>? _linksOf(Object? l) {
     if (l is! Map) return null;

@@ -190,6 +190,9 @@ class _PhoneEnd extends LinkCalls {
   final asks = <Map<String, Object?>>[];
   int bytes = 0;
 
+  /// Whether it gives marks (lib/desk_stamp.dart), as one from before does not.
+  bool marks = true;
+
   /// Done while the answer is on its way back.
   Future<void> Function()? onTheWay;
 
@@ -211,7 +214,9 @@ class _PhoneEnd extends LinkCalls {
     } finally {
       Buddies.instance = computers;
     }
-    final said = jsonEncode({...await answering as Map, 'account': account});
+    final answer = {...await answering as Map, 'account': account};
+    if (!marks) answer.remove('stamp');
+    final said = jsonEncode(answer);
     bytes += sent.length + said.length;
     await onTheWay?.call();
     return jsonDecode(said) as T;
@@ -259,7 +264,7 @@ class _VoicePhone implements SmsCalls, OwnNetworkCalls {
   }
 }
 
-Buddy _friend(int i, {String state = 'yes', String picture = ''}) => Buddy(username: 'friend$i', id: '$i'.padLeft(32, '0'), key: 'key$i', name: 'Friend $i', state: state, at: 1000 + i, picture: picture);
+Buddy _friend(int i, {String state = 'yes', String picture = '', int? at}) => Buddy(username: 'friend$i', id: '$i'.padLeft(32, '0'), key: 'key$i', name: 'Friend $i', state: state, at: at ?? 1000 + i, picture: picture);
 
 Future<void> _until(bool Function() ok, String what) async {
   for (var i = 0; i < 800 && !ok(); i++) {
@@ -519,6 +524,12 @@ void main() {
       _perf('background2', 'the account\'s key kept again on the computer, in those twelve exchanges', own.asked['secretKeep'] ?? 0, 'writes');
       _perf('background2', 'whole saves of the phone\'s list, in those twelve exchanges', phonePort.keeps, 'writes');
       _perf('background2', 'the phone\'s friends told their listeners, in those twelve exchanges', phoneTold, 'notifies');
+      expect(phone.asks, hasLength(12), reason: 'asked as often as ever');
+      expect(phone.asks.where((a) => a.containsKey('buddies')), isEmpty);
+      expect(phone.bytes, lessThan(12000));
+      expect(disk.writes, isEmpty);
+      expect(own.asked['secretKeep'], isNull);
+      expect((events, told, phonePort.keeps, phoneTold), (0, 0, 0, 0));
       expect(own.secrets[Me.mineSecret], 'ab' * 32);
       expect(own.phoneAccount?.username, 'maya');
       expect(jsonDecode(own.buddyJson), hasLength(20));
@@ -589,6 +600,72 @@ void main() {
       await again();
       expect(own.secrets[Me.mineSecret], 'ab' * 32);
       expect(Net.instance.byId('fixture-phone'), isNotNull);
+      // Let go of on this computer alone: given again at the next exchange.
+      Net.instance.forgetMine();
+      expect(Net.instance.byId('fixture-phone'), isNull);
+      await again();
+      expect(Net.instance.byId('fixture-phone'), isNotNull);
+    });
+
+    test('a request told again on the phone, or its friends in another order, is no change', () async {
+      await linked();
+      phone.friends.all = [...phone.friends.all, _friend(70, state: 'invited')];
+      await again();
+      expect(mac.byId(_friend(70).id)?.state, 'invited');
+      await again();
+      phone.asks.clear();
+      for (var i = 0; i < 3; i++) {
+        phone.friends.all = [for (final b in phone.friends.all) b.username == 'friend70' ? _friend(70, state: 'invited', at: 5000 + i) : b];
+        await again();
+      }
+      phone.friends.all = phone.friends.all.reversed.toList();
+      await again();
+      expect(phone.asks, hasLength(4));
+      expect(phone.asks.where((a) => a.containsKey('buddies')), isEmpty);
+      // Another picture is one, as it was: both lists whole, once.
+      phone.friends.all = [for (final b in phone.friends.all) b.username == 'friend70' ? _friend(70, state: 'invited', picture: 'C' * 600) : b];
+      await again();
+      await again();
+      expect(phone.asks.where((a) => a.containsKey('buddies')), hasLength(1));
+    });
+
+    test('the two connected again put their whole lists together', () async {
+      await linked();
+      await again();
+      expect(phone.asks.last.containsKey('buddies'), isFalse);
+      link.connectedBy(null);
+      link.connectedBy('local');
+      await again();
+      expect(phone.asks.last.containsKey('buddies'), isTrue);
+      await again();
+      expect(phone.asks.last.containsKey('buddies'), isFalse);
+    });
+
+    test('a phone from before marks is sent the whole list each time and brings its friends, as it did', () async {
+      phone.marks = false;
+      await linked();
+      phone.friends.all = [...phone.friends.all, _friend(71)];
+      for (var i = 0; i < 3; i++) {
+        await again();
+      }
+      expect(phone.asks, hasLength(4));
+      expect(phone.asks.every((a) => a.containsKey('buddies') && !a.containsKey('have')), isTrue);
+      expect(mac.byId(_friend(71).id)?.username, 'friend71');
+      expect(disk.writes['buddies.json'], inInclusiveRange(1, 2), reason: 'the one friend it brought');
+    });
+
+    test('a computer from before marks is given the whole list each time, and what it brings is kept once', () async {
+      final theirs = jsonEncode([_friend(72).toJson()]);
+      for (var i = 0; i < 3; i++) {
+        final r = (await phone.invokeMethod<Map>('handover', {'what': {'only': 'buddies', 'buddies': theirs}}))!;
+        expect(jsonDecode('${r['buddies']}'), hasLength(21));
+        expect((r['same'], r['me'] is Map, r['account'] is Map), (null, true, true));
+      }
+      expect((phonePort.keeps, phoneTold), (1, 1));
+      // One that only reads (lib/desktop/desk_texts.dart, a phone linked for its texts) changes nothing.
+      final read = (await phone.invokeMethod<Map>('handover', {'what': {'only': 'buddies'}}))!;
+      expect(jsonDecode('${read['buddies']}'), hasLength(21));
+      expect(phonePort.keeps, 1);
     });
   });
 
