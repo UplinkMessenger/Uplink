@@ -54,8 +54,11 @@ class Drive {
   /// The drive as a Files space, for the account whose devices share [mineKey]: owned by the key its seed makes.
   static VoiceChannel channelOf(List<int> mineKey) {
     final seed = seedOf(mineKey);
-    return VoiceChannel(seed: seed, name: name, mine: true, owner: NetCrypto.hex(keysOf(seed).public), kind: SpaceKind.files);
+    return VoiceChannel(seed: seed, name: name, mine: true, owner: _owners[seed] ??= NetCrypto.hex(keysOf(seed).public), kind: SpaceKind.files);
   }
+
+  // The owner each seed makes, which never changes: worked out once a seed a run, as [_signers] is.
+  static final Map<String, String> _owners = {};
 
   // What each Files space with an owner was found to be, by seed and owner: making the key pair is a multiplication on
   // the curve, done once a space a run.

@@ -437,7 +437,16 @@ void main() {
       final before = Drive.pairs;
       final opened = [for (var i = 0; i < 3; i++) Drive.channelOf(key)];
       expect({for (final c in opened) c.owner}, hasLength(1));
-      _perf('keys2', 'key pairs made to open My files three times', Drive.pairs - before, 'times');
+      final made = Drive.pairs - before;
+      _perf('keys2', 'key pairs made to open My files three times', made, 'times');
+      // 3 before.
+      expect(made, 1);
+      // Each account's own, as its seed makes it.
+      expect(opened.first.owner, NetCrypto.hex(Drive.keysOf(opened.first.seed).public));
+      final another = Drive.channelOf(Me.mineKeyOf(AccountCrypto.wordsOf(List.filled(16, 10))));
+      expect(another.owner, NetCrypto.hex(Drive.keysOf(another.seed).public));
+      expect(another.owner, isNot(opened.first.owner));
+      expect(opened.every(Drive.isDrive) && Drive.isDrive(another), isTrue);
       final clock = Stopwatch()..start();
       for (var i = 0; i < 20; i++) {
         Drive.keysOf(opened.first.seed);
