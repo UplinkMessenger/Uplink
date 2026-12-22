@@ -107,6 +107,17 @@ class _NoMedia implements VoiceMedia {
   void setPeerMuted(String id, bool muted) {}
 }
 
+/// A device's circle keys, which count how often a circle was looked at for a new one.
+class _Looked extends CircleKeys {
+  _Looked() : super(secrets: MemoryFsStore());
+  int looked = 0;
+  @override
+  bool renewDue(String seed, {required int devices, Duration wait = Duration.zero}) {
+    looked++;
+    return super.renewDue(seed, devices: devices, wait: wait);
+  }
+}
+
 Future<void> _until(bool Function() ok, {int seconds = 5}) async {
   final end = DateTime.now().add(Duration(seconds: seconds));
   while (!ok() && DateTime.now().isBefore(end)) {
@@ -1125,11 +1136,12 @@ void main() {
       /// Sam's devices [among] those Maya's has heard, which has the owner's too.
       List<String> sams(Map<String, Object> among) => [for (final n in among.keys) if (n.startsWith(sam.id)) n];
 
-      /// Which of Sam's devices were handed a key in the room, by `id:device`, and whether with an ML-KEM secret too.
-      Map<String, bool> boxed() => {
+      /// Which of Sam's devices were handed a key in the room, by `id:device`, and whether with an ML-KEM secret too: in the
+      /// change itself (`rk`), and in an answer to one that [asked].
+      Map<String, bool> boxed({bool asked = true}) => {
             for (final b in ear.heard[c.room] ?? const <Uint8List>[])
               if (NetCrypto.open(c.key, b) case final clear?)
-                if (jsonDecode(utf8.decode(clear)) case {'t': 'rk' || 'kb', 'x': final List boxes})
+                if (jsonDecode(utf8.decode(clear)) case {'t': 'rk' || 'kb', 'x': final List boxes} && final Map said when asked || said['t'] == 'rk')
                   for (final x in boxes.cast<Map>()) if (x['i'] == sam.id) '${x['i']}:${x['d']}': x.containsKey('c'),
           };
 
@@ -1197,6 +1209,19 @@ void main() {
         expect(his.keys!.current(c.seed)!.epoch, 1);
         await _settle();
         expect(boxed(), {'${sam.id}:${his.keys!.device}': true});
+        expect(boxed(asked: false), boxed(), reason: 'with the change, as he might have been away: not only once he asked');
+      });
+
+      test('changes of the key asked for while they are checked are one, not each its own under the same number', () async {
+        late Future<List<bool>> changed;
+        await asMade(() => changed = Future.wait([for (var i = 0; i < 2; i++) hers.rotateKey(hers.bySeed(c.seed)!)]));
+        expect(await changed, [true, true]);
+        await _until(() => [his, mine].every((x) => x.keys!.current(c.seed) != null));
+        await _settle();
+        for (final x in [hers, his, mine]) {
+          expect(x.keys!.current(c.seed)!.epoch, 1);
+          expect(x.keys!.split(c.seed), isFalse);
+        }
       });
 
       test('the week\'s look the moment she is made an admin counts and seals once all are checked', () async {
@@ -1211,6 +1236,36 @@ void main() {
         expect(hers.keys!.newest(c.seed)!.epoch, 1, reason: 'one key');
       });
 
+      test('the look at many circles that are all being checked looks at each once more, not once for every other', () async {
+        // Made on a device that says nothing, so that she is an admin of them all in one breath.
+        final quiet = Circles.forTest(signer: KeysSigner(owner));
+        final keys = _Looked();
+        await keys.load();
+        final tablet = Circles.forTest(signer: KeysSigner(maya), route: _Route(hub, maya.id), keys: keys);
+        closing.addAll([quiet.clear, tablet.clear]);
+        final many = [for (var i = 0; i < 12; i++) (await quiet.make(name: 'Circle $i'))!];
+        for (final x in many) {
+          tablet.join(_copy(x));
+          expect(await quiet.grantAdmin(x, maya.id), isTrue);
+        }
+        final rooms = [for (final x in many) tablet.roomOf(x)!];
+        await _until(() => rooms.every((r) => r.inAt != null));
+        for (final x in many) {
+          ear.send(x.room, NetCrypto.seal(x.key, utf8.encode(jsonEncode(await CircleKeys.fresh().inboxSaid(x.seed, KeysSigner(sam))))));
+        }
+        await _until(() => rooms.every((r) => sams(r.unchecked).isNotEmpty));
+        for (final x in many) {
+          tablet.putForTest(_copy(quiet.bySeed(x.seed)!));
+        }
+        expect(rooms.every((r) => r.unchecked.isNotEmpty), isTrue, reason: 'still being checked');
+        expect(tablet.lookRenewKeys(), 0);
+        expect(keys.looked, 0, reason: 'none before it is checked');
+        await _until(() => rooms.every((r) => r.unchecked.isEmpty) && keys.looked > 0);
+        await _settle();
+        expect(rooms.every((r) => sams(r.inboxes).length == 1), isTrue);
+        expect(keys.looked, many.length);
+      });
+
       test('a device that says a newer inbox before the last was checked, or while it is, is sealed to by the newer', () async {
         final room = hers.roomOf(c)!;
         final device = '9' * 32, name = '${sam.id}:$device';
@@ -1221,10 +1276,20 @@ void main() {
         say(two);
         await _until(() => !identical(room.unchecked[name], was));
         expect(room.unchecked.keys.where((n) => n == name), hasLength(1));
-        await asMade(() => say(three));
+        // One that asks for the key with a newer than it said: that one is checked as it asks, and the older never is.
+        final asking = '8' * 32, its = '${sam.id}:$asking';
+        final older = await inboxOfSams(asking), newer = await inboxOfSams(asking);
+        say(older);
+        await _until(() => room.unchecked.containsKey(its));
+        say({'t': 'k?', 'ke': 0, 'ik': newer});
+        await _until(() => room.inboxes.containsKey(its));
+        expect(room.unchecked.containsKey(its), isFalse);
+        // The third heard while the second is being checked, not a moment after.
+        await asMade(() => room.unchecked[name] = CircleKeys.inboxHeard(sam.id, three)!);
         await _until(() => room.unchecked.isEmpty && NetCrypto.hex(room.inboxes[name]?.key ?? const []) == three['b']);
         await _settle();
         expect(NetCrypto.hex(room.inboxes[name]!.key), three['b']);
+        expect(NetCrypto.hex(room.inboxes[its]!.key), newer['b']);
         expect(room.unchecked, isEmpty);
       });
 
