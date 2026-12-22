@@ -619,8 +619,8 @@ class InstalledPlugins extends ChangeNotifier {
       final copies = [for (final (_, copies) in packs) ...copies];
       final asks = copies.any((c) => c.problem == null && c.approval!.v == 2) ||
           copies.isNotEmpty && _withdrawn(_readJson('${root.path}/revoked.json')).any(_byWallet);
-      // Load joins this request, or has its answer (TeamRoster).
-      if (asks && _loading == null) unawaited(team.refresh());
+      // Load waits for this, and has its answer (TeamRoster.ask).
+      if (asks && _loading == null) team.ask();
     }).ignore();
   }
 
