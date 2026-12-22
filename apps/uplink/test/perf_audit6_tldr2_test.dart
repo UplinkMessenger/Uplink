@@ -1395,6 +1395,7 @@ void main() {
       final sixty = _Sixty();
       await home(t, sixty);
       _perf('tldr26', '60 threads on Home: cards in the tree', cards.evaluate().length, 'cards');
+      expect(cards.evaluate().length, lessThanOrEqualTo(12), reason: 'five fit, and as many again are at the ready below them');
       await look(t, 'top');
 
       final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
@@ -1407,6 +1408,7 @@ void main() {
         await t.pump();
       });
       _perf('tldr26', 'The pointer going from one thread to the next: render objects painted', passed.painted, 'paints');
+      expect(passed.painted, lessThan(300));
       await mouse.moveTo(Offset.zero);
       await settle(t);
       await mouse.removePointer();
@@ -1414,6 +1416,7 @@ void main() {
       final stepped = await _drawn(() => wheel(t, 40));
       expect(at(t).pixels, 40);
       _perf('tldr26', 'One step of the wheel over the threads: render objects painted', stepped.painted, 'paints');
+      expect(stepped.painted, lessThan(300));
       await settle(t);
       await look(t, 'after-40');
       await wheel(t, 5000);
@@ -1438,6 +1441,8 @@ void main() {
         await settle(t);
       });
       _perf('tldr26', 'A conversation opened over Home: widgets built in the dashboard', opened.inside, 'builds');
+      expect(said.of('TldrCardView'), lessThanOrEqualTo(12));
+      expect(math.max(said.inside, opened.inside), lessThan(1300), reason: 'the other panels, and the threads in view');
       await t.pumpWidget(const SizedBox());
     });
 

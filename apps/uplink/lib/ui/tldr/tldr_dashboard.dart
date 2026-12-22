@@ -532,9 +532,9 @@ class _TldrDashboardState extends State<TldrDashboard> {
           const SizedBox(height: 6),
           Expanded(child: list.isEmpty
             ? _Quiet(icon: Lucide.atSign, words: 'Nothing missed'.t)
-            : _PanelScroll(
+            : _Threads(
                 key: ValueKey('tldr-inbox-$_source-$_unreadOnly-$onlyMentions'),
-                contents: Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Column(children: [
+                rows: [
                   for (final (i, c) in list.indexed)
                     TldrCardView(
                       key: ValueKey(c.key),
@@ -551,7 +551,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                       },
                       onMark: _marking ? null : () => mark([c]),
                     ),
-                ])),
+                ],
               )),
         ]),
       );
@@ -650,7 +650,7 @@ String _messages(int n) => n == 1 ? '1 message'.t : '{n} messages'.tf({'n': n});
 // A new message changes the contents of both panes. Keep the scrolling,
 // keyboard and gesture widgets mounted with the same configuration.
 class _PanelScroll extends InheritedWidget {
-  const _PanelScroll({super.key, required this.contents})
+  const _PanelScroll({required this.contents})
       : super(child: const SingleChildScrollView(primary: false, child: _ScrollBody()));
 
   final Widget contents;
@@ -664,6 +664,67 @@ class _ScrollBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_PanelScroll>()!.contents;
+}
+
+/// The threads, each made as it comes near the window: a day holds up to sixty, and the panel shows five. What scrolls
+/// them stays mounted as it is, as in [_PanelScroll].
+class _Threads extends StatefulWidget {
+  const _Threads({super.key, required this.rows});
+  final List<TldrCardView> rows;
+
+  @override
+  State<_Threads> createState() => _ThreadsState();
+}
+
+class _ThreadsState extends State<_Threads> {
+  /// The threads at the top that are read, and were not, or were not here, in the list before: their ticks are drawn in.
+  /// One made again as it is scrolled back to has had its own.
+  final _ticked = <String>{};
+  Set<String> _read = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _look();
+  }
+
+  @override
+  void didUpdateWidget(_Threads old) {
+    super.didUpdateWidget(old);
+    if (!identical(widget.rows, old.rows)) _look();
+  }
+
+  void _look() {
+    final before = _read;
+    _read = {for (final row in widget.rows) if (!row.card.missed) row.card.key};
+    _ticked.addAll(widget.rows.take(2).map((row) => row.card.key).where((key) => _read.contains(key) && !before.contains(key)));
+    if (_ticked.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _ticked.clear());
+  }
+
+  @override
+  Widget build(BuildContext context) => _ThreadRows(widget.rows, _ticked);
+}
+
+class _ThreadRows extends InheritedWidget {
+  const _ThreadRows(this.rows, this.ticked)
+      : super(
+          child: const CustomScrollView(
+            primary: false,
+            slivers: [SliverPadding(padding: EdgeInsets.symmetric(horizontal: 10), sliver: _ThreadList())],
+          ),
+        );
+  final List<TldrCardView> rows;
+  final Set<String> ticked;
+
+  @override
+  bool updateShouldNotify(_ThreadRows oldWidget) => rows != oldWidget.rows;
+}
+
+class _ThreadList extends StatelessWidget {
+  const _ThreadList();
+
+  @override
+  Widget build(BuildContext context) => SliverList.list(children: context.dependOnInheritedWidgetOfExactType<_ThreadRows>()!.rows);
 }
 
 class _Head extends StatelessWidget {
@@ -1179,7 +1240,8 @@ class TldrCardView extends StatelessWidget {
                 dimension: t.lenOf('2.75rem'),
                 child: Center(
                   child: AppIcon(Lucide.checkCheck, size: 17, wash: false, color: _accent(t, TldrKind.dm))
-                      .controlMotion(context, ControlEffect.markRead, value: c.key, order: index, onInsert: index < 2),
+                      .controlMotion(context, ControlEffect.markRead, value: c.key, order: index,
+                          onInsert: index < 2 && (context.getInheritedWidgetOfExactType<_ThreadRows>()?.ticked.contains(c.key) ?? true)),
                 ),
               ),
           ]),
