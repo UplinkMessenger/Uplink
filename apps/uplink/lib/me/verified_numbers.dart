@@ -43,6 +43,9 @@ class VerifiedNumbers extends ChangeNotifier {
     return null;
   }
 
+  /// Whether [of] has an answer for [id] that still stands, without asking for one.
+  bool knows(String id) => _fresh('i:$id') != null;
+
   /// Whether this person verified their own number (Settings › Me), for their own messages.
   bool get mine => (Me.instance.number ?? '').isNotEmpty;
 

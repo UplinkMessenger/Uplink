@@ -21,7 +21,7 @@ import '../../friends/buddies.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../voice/channels.dart';
-import '../../voice/hangout.dart' show HangoutRoom;
+import '../../voice/hangout.dart' show HangoutMessage, HangoutRoom;
 import '../../voice/voice.dart';
 import '../common.dart';
 import '../interaction_motion.dart';
@@ -650,9 +650,46 @@ class CirclePerson {
 
   String get role => owner ? 'Owner' : (admin ? 'Admin' : 'Member');
 
+  // Every field, their call by its room and name: each roster is made of new ones, and a row is drawn again only for
+  // someone of whom something changed.
+  Record get _facts => (id, name, owner, admin, guest, here, me, hue, roleName, roleId, status, room, nameplate, voice?.id, voice?.channel.room, voice?.channel.name);
+
+  @override
+  bool operator ==(Object other) => other is CirclePerson && other._facts == _facts;
+
+  @override
+  int get hashCode => _facts.hashCode;
+
   /// How many rosters [circlePeople] made and how many messages it read for them (test/perf_audit6_circleside_test.dart).
   @visibleForTesting
   static int rosters = 0, messagesRead = 0;
+}
+
+/// Who wrote [HangoutRoom.messages], for [circlePeople]: gone through once for each list of them. A room makes a new list
+/// for every change of its messages, so what was read stays right while it holds the same one; somebody arriving,
+/// leaving or saying hi anywhere read every message of the circle again.
+class _Writers {
+  _Writers(List<HangoutMessage> messages) : length = messages.length {
+    CirclePerson.messagesRead += length;
+    final had = <(String, String?)>{};
+    for (final m in messages) {
+      if (had.add((m.from, m.circle?.id))) said.add((from: m.from, circle: m.circle));
+      if (m.name.isNotEmpty) names.putIfAbsent(m.from, () => m.name);
+    }
+  }
+
+  static final _of = Expando<_Writers>();
+  static _Writers of(List<HangoutMessage> messages) {
+    final kept = _of[messages];
+    return kept != null && kept.length == messages.length ? kept : _of[messages] = _Writers(messages);
+  }
+
+  final int length;
+
+  /// Each of them once for every circle of a blend they wrote from, and each one's first name, in the messages' order:
+  /// people who are otherwise alike are listed in the order they were found.
+  final said = <({String from, BlendTag? circle})>[];
+  final names = <String, String>{};
 }
 
 /// Everyone [c] knows of: its owner and admins, whoever is in its room or one of its spaces now, and whoever has
@@ -725,15 +762,15 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
     // The live roster is also drawn when an older roster is already
     // cached. Add historical authors together when the room settles.
     if (includeVoice && room.receivingHistory) continue;
-    CirclePerson.messagesRead += room.messages.length;
-    for (final msg in room.messages) {
-      if (another(msg.circle ?? (ch.blend ? room.blendTags[msg.from] : null), own)) {
-        (ch.blend ? guests : strangers).add(msg.from);
+    final writers = _Writers.of(room.messages);
+    for (final w in writers.said) {
+      if (another(w.circle ?? (ch.blend ? room.blendTags[w.from] : null), own)) {
+        (ch.blend ? guests : strangers).add(w.from);
       } else {
-        ids.add(msg.from);
+        ids.add(w.from);
       }
-      if (msg.name.isNotEmpty) names.putIfAbsent(msg.from, () => msg.name);
     }
+    writers.names.forEach((from, name) => names.putIfAbsent(from, () => name));
   }
   // Whoever added a file to one of its Files spaces, as far as this device has the list.
   final files = FilesStore.instance;

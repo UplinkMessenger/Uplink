@@ -195,7 +195,10 @@ void main() {
       _perf('circles2', 'member rows drawn again for it ($rows on the screen or near it)', built['row'] ?? 0, 'rows');
       _perf('circles2', 'faces over the space drawn again for it', built['face over the space'] ?? 0, 'faces');
       expect(rows, greaterThan(12));
-      expect(CirclePerson.rosters, inInclusiveRange(1, 2));
+      // One for the members, one for the faces over the space, and neither from the messages again nor drawn again.
+      expect(CirclePerson.rosters, lessThan(3));
+      expect(CirclePerson.messagesRead, 0);
+      expect(built, isEmpty);
       expect(tester.takeException(), isNull);
     });
 
