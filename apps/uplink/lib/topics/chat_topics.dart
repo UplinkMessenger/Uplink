@@ -187,6 +187,10 @@ class ChatTopics extends ChangeNotifier {
   static List<ChatSection> sectionsOf(List<RailMark> marks, {bool turns = false, Set<String> bookmarks = const {}, Map<Object, List<Object>> collapsed = const {}}) {
     final messages = [for (var i = marks.length - 1; i >= 0; i--) if (!marks[i].quiet) i];
     if (messages.isEmpty) return const [];
+    // Before a chat is gone through and never during, which would let go of what is about to be asked for. The words of
+    // five chats' newest are kept ([reach]), and this one's questions with those of others.
+    if (_terms.length > 5 * reach) _terms.clear();
+    if (_questions.length > 8000 + messages.length) _questions.clear();
     RailMark at(int j) => marks[messages[j]];
     final sections = <ChatSection>[];
     var start = 0;
@@ -298,17 +302,22 @@ class ChatTopics extends ChangeNotifier {
     return sections;
   }
 
-  /// The words of a message's first 256 letters, for [sectionsOf].
-  static Set<String> _termsOf(String text) {
+  // What [sectionsOf] has found in messages, by what they say. It goes through the whole chat at each message that
+  // comes or is edited, and all the others say what they said.
+  static final _terms = <String, Set<String>>{};
+  static final _questions = <String, bool>{};
+
+  /// The words of a message's first 256 letters, for [sectionsOf]: to look at, never to change.
+  static Set<String> _termsOf(String text) => _terms[text] ??= () {
     debugWordPasses++;
     return wordsOf(text.length > 256 ? text.substring(0, 256) : text);
-  }
+  }();
 
   /// Whether a message ends on a question, for [sectionsOf].
-  static bool _asks(String text) {
+  static bool _asks(String text) => _questions[text] ??= () {
     debugQuestionPasses++;
     return SummaryKind.endsWithQuestion(text);
-  }
+  }();
 
   /// How many messages' words [sectionsOf] has gone through, and how many it has looked for a question at the end of,
   /// for a test to count.
@@ -630,6 +639,8 @@ class ChatTopics extends ChangeNotifier {
     _soon = null;
     _chats.clear();
     _working = false;
+    _terms.clear();
+    _questions.clear();
   }
 }
 

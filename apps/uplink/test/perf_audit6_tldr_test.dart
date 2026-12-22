@@ -897,6 +897,8 @@ void main() {
         final sections = map(next);
         perf('rail3', 'messages gone through for their words when one comes into a chat of $held', ChatTopics.debugWordPasses, 'messages');
         perf('rail3', 'looks for a question at a message\'s end when one comes into a chat of $held', ChatTopics.debugQuestionPasses, 'looks');
+        expect(ChatTopics.debugWordPasses, lessThan(10));
+        expect(ChatTopics.debugQuestionPasses, lessThan(10));
         expect(sections, afresh(next));
         // One in the middle is edited.
         map(next);
@@ -905,6 +907,8 @@ void main() {
         final after = map(edited);
         perf('rail3', 'messages gone through for their words when one of $held is edited', ChatTopics.debugWordPasses, 'messages');
         perf('rail3', 'looks for a question at a message\'s end when one of $held is edited', ChatTopics.debugQuestionPasses, 'looks');
+        expect(ChatTopics.debugWordPasses, lessThan(10));
+        expect(ChatTopics.debugQuestionPasses, lessThan(10));
         expect(after, afresh(edited));
         expect(after, isNot(sections));
       });
@@ -912,7 +916,7 @@ void main() {
 
     test('the same map whatever was looked at before', () {
       // One chat after another, more messages than are kept between them, then the first again.
-      final chats = [for (final n in [40, 400, 900, 2600, 41, 400]) chat(n)];
+      final chats = [for (final n in [40, 400, 900, 1400, 1900, 2600, 3200, 41, 12000, 400]) chat(n)];
       final fresh = [for (final c in chats) afresh(c)];
       ChatTopics.instance.debugReset();
       for (var round = 0; round < 3; round++) {
@@ -963,6 +967,8 @@ void main() {
       expect(find.textContaining('Another word 4 on the boathouse', findRichText: true), findsWidgets);
       perf('rail3', 'app window: messages gone through for their words over five that come into an open space of 300', ChatTopics.debugWordPasses, 'messages');
       perf('rail3', 'app window: looks for a question at a message\'s end over those five', ChatTopics.debugQuestionPasses, 'looks');
+      expect(ChatTopics.debugWordPasses, lessThan(20));
+      expect(ChatTopics.debugQuestionPasses, lessThan(20));
       ChatTopics.instance.debugReset();
     });
 
