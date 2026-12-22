@@ -273,6 +273,23 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => AppShellState();
 }
 
+/// A page's animation on its curves: easing out as it comes, easing in as it goes, by which way [parent] is going as
+/// it is read. What a curved animation made anew at each frame gave (AppShellState._slid), a page turned back half way
+/// included, with nothing of its own listening to [parent], so nothing to dispose.
+class _SlideCurve extends Animation<double> with AnimationWithParentMixin<double> {
+  _SlideCurve(this.parent);
+
+  @override
+  final Animation<double> parent;
+
+  @override
+  double get value {
+    final t = parent.value;
+    if (t == 0.0 || t == 1.0) return t;
+    return (parent.status == AnimationStatus.reverse ? Curves.easeInCubic : Curves.easeOutCubic).transform(t);
+  }
+}
+
 /// How large the pill is once the list under it is scrolled down, of its own size: Ghost.md's dock's
 /// (lib/shell/page_dock.dart `dockScrolledScale` there), and within this many pixels of the top is the top.
 const double pillScrolledScale = 0.8;
@@ -1163,17 +1180,24 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// Whether a page is over the list, where a finger can pull it off (SwipeBackRoute), rather than beside it.
   static bool _overList(BuildContext context) => !AppShell.wideOf(context);
 
-  /// [a] on its curves as a page comes and goes; straight while a finger is pulling it, so it stays under the finger,
-  /// and on until it settles (SwipeBackRoute.swiping).
-  static Animation<double> _slid(BuildContext context, Animation<double> a) {
+  /// Where a page is as [a] goes, on its curves as it comes and goes; straight while a finger is pulling it, so it stays
+  /// under the finger, and on until it settles (SwipeBackRoute.swiping).
+  ///
+  /// One of each for a route's animation, kept with it: a route's transition is built again at every frame of its own
+  /// slide and of any page's over it, and each time a new curved animation was made, listening to the route's animation
+  /// until the route went, never disposed (the sixth performance audit, shell5).
+  static Animation<Offset> _slid(BuildContext context, Animation<double> a) {
     final route = ModalRoute.of(context);
-    if (route is SwipeBackRoute && route.swiping) return a;
-    return CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+    if (route is SwipeBackRoute && route.swiping) return _straight[a] ??= _fromEnd.animate(a);
+    return _curved[a] ??= _fromEnd.animate(_SlideCurve(a));
   }
+
+  static final _fromEnd = Tween(begin: const Offset(1, 0), end: Offset.zero);
+  static final _curved = Expando<Animation<Offset>>(), _straight = Expando<Animation<Offset>>();
 
   /// A page slid in from the window's end, as a phone's pages are.
   static Widget _slide(BuildContext context, Animation<double> a, Animation<double> _, Widget child) => SlideTransition(
-        position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(_slid(context, a)),
+        position: _slid(context, a),
         child: child,
       );
 

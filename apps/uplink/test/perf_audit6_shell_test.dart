@@ -684,6 +684,9 @@ void main() {
       _perf('shell5', 'curved animations made on a page\'s own animation, $times pages opened and closed ($frames frames each way)', mine, 'objects');
       _perf('shell5', 'of those, never disposed', left, 'objects');
       _perf('shell5', 'different position animations handed to the page\'s slide over $slidFrames frames', positions, 'objects');
+      expect(mine, 0);
+      expect(left, 0);
+      expect(positions, lessThanOrEqualTo(times));
       await tester.pumpWidget(const SizedBox());
     });
 
