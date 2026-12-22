@@ -212,8 +212,13 @@ class HelperStore extends ChangeNotifier {
   static Future<String> _sha256(String path) async {
     final native = await MacPlatform.helperSha256(path);
     if (native != null) return native;
+    assert(++hashedInDart > 0);
     return compute(_sha256Of, path);
   }
+
+  /// How many files were read through Dart's own SHA-256, for a test that counts them.
+  @visibleForTesting
+  static int hashedInDart = 0;
 
   /// Deletes the copies of [name] this build no longer asks for: an update's new helper leaves the old one behind.
   Future<void> _prune(String name, {required String keep}) async {

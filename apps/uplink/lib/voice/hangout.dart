@@ -3733,6 +3733,7 @@ class HangoutMessage {
   /// From what [from] said: its id, words and time; null where it is not a message. A message whose files and sticker
   /// can't be read is shown as a build from before shows it, by its `x`.
   static HangoutMessage? fromJson(Map<String, dynamic> j, String from) {
+    assert(++parsed > 0);
     if (j['id'] is! String || j['x'] is! String || j['at'] is! int) return null;
     final at = j['at'] as int;
     final name = j['n'] is String ? bareName(j['n'] as String) : '';
@@ -3791,9 +3792,9 @@ class HangoutMessage {
     return {...toJson(), 'f': from};
   }
 
-  /// How many times [toStored] was asked for on this isolate, for a test that counts them.
+  /// How many times [toStored] was asked for on this isolate, and [fromJson], for a test that counts them.
   @visibleForTesting
-  static int storedMade = 0;
+  static int storedMade = 0, parsed = 0;
 }
 
 /// A file on its way up for a message in a space's chat ([OutgoingMessage]): where it is here, and how far it has got.

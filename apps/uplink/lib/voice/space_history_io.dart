@@ -154,6 +154,10 @@ class SpaceHistory {
   @visibleForTesting
   static int wholeWrites = 0, bytesWritten = 0;
 
+  /// How many times a space's file was read on this isolate, for a test that counts them.
+  @visibleForTesting
+  static int reads = 0;
+
   static bool _counted(int bytes, {bool whole = false}) {
     if (whole) wholeWrites++;
     bytesWritten += bytes;
@@ -293,6 +297,7 @@ class SpaceHistory {
   /// [f] and its tail as they are on the disk; null for one that isn't there. The tail first: it goes once the file
   /// has it, so read after a file that didn't yet, it could be gone already.
   static (Uint8List?, Uint8List?) _both(File f) {
+    assert(++reads > 0);
     Uint8List? bytes(File f) {
       try {
         return f.readAsBytesSync();
