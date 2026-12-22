@@ -1570,6 +1570,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (tally.isEmpty) return null;
     return TipBadge(
       key: ValueKey('tips-${m.key}'),
+      message: m.key,
       tally: tally,
       onTap: () => showTippers(context, said: said, author: author, hashOf: hashOf, nameOf: (id) => id == me ? 'You'.t : friend.shown),
     );
@@ -1585,7 +1586,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (b == null) return;
     final address = _people.first.address;
     final me = _myId;
-    await push<void>(context, (_) => TipScreen(to: b.id, name: b.shown, hashFor: (id) => tipHashInChat(me, b.id, id), said: (n, id) => Friends.instance.sendText(address, tipText(n, m, id))));
+    await push<void>(context, (_) => TipScreen(message: m.key, to: b.id, name: b.shown, hashFor: (id) => tipHashInChat(me, b.id, id), said: (n, id) => Friends.instance.sendText(address, tipText(n, m, id))));
     if (mounted) _load();
   }
 

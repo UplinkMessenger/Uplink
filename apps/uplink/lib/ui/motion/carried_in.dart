@@ -20,6 +20,16 @@ abstract final class Places {
   static Object shown(String picture) => (shown: picture);
   static Object floating(String picture) => (floating: picture);
 
+  /// What is being sent, on the page it is sent from; and the card that says so, by its own id.
+  static const sending = 'sending';
+  static Object money(String id) => (money: id);
+
+  /// Where [id] stands now, measured now; null where it is on no page.
+  static Rect? standing(Object id) {
+    final at = _here[id]?.last;
+    return at == null || !at.hasSize || at.size.isEmpty ? null : at.localToGlobal(Offset.zero) & at.size;
+  }
+
   static void _leave(Object id, Rect at) {
     if (at.isEmpty || !at.isFinite) return;
     _left[id] = at;

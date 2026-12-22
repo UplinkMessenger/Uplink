@@ -277,4 +277,112 @@ void main() {
       expect(through, isNot(paints..circle()));
     });
   });
+
+  group('what is sent is seen to arrive', () {
+    const button = Rect.fromLTWH(60, 80, 20, 20), icon = Rect.fromLTWH(300, 500, 18, 18), gold = Color(0xFFFFBD65);
+    const jewel = ValueKey('jewel');
+    late BuildContext context;
+
+    /// A page with Send on it at [button], and the card it goes into where [card].
+    Widget chat({bool card = true, Rect from = button, Rect at = icon, bool still = false, bool done = true, bool waiting = false}) => _page(
+      Overlay.wrap(child: Builder(builder: (c) {
+        context = c;
+        return Stack(children: [
+          const Positioned.fill(child: SizedBox()),
+          Positioned.fromRect(rect: from, child: const Leaving(id: Places.sending, child: SizedBox())),
+          if (card)
+            Positioned.fromRect(
+              rect: at.inflate(12),
+              child: Settled(id: Places.money('a'), waiting: waiting, done: done, color: gold, radius: 12, child: Padding(padding: const EdgeInsets.all(12), child: Leaving(id: Places.money('a'), child: const SizedBox()))),
+            ),
+        ]);
+      })),
+      still: still,
+    );
+    void send() => sendOver(context, from: Places.sending, to: Places.money('a'), color: gold, child: const SizedBox.square(key: jewel, dimension: 28));
+    Trace said(WidgetTester tester) => tester.widget<TraceBorder>(find.byType(TraceBorder)).state;
+
+    testWidgets('out of Send, round over the open middle, down into its card, which only then is settled', (tester) async {
+      await tester.pumpWidget(chat());
+      expect(said(tester), Trace.done);
+      expect(tester.hasRunningAnimations, isFalse, reason: 'one that was settled before it was seen is simply there');
+      send();
+      await tester.pump();
+      expect(tester.getCenter(find.byKey(jewel)), button.center);
+      await tester.pump();
+      expect(said(tester), Trace.busy);
+      await tester.pump(const Duration(milliseconds: 400));
+      final at = tester.getRect(find.byKey(jewel));
+      expect(at.center.dy, inExclusiveRange(button.center.dy, icon.center.dy));
+      final along = (at.center.dy - button.center.dy) / (icon.center.dy - button.center.dy);
+      expect(at.center.dx, greaterThan(button.center.dx + along * (icon.center.dx - button.center.dx) + 40), reason: 'out to the side the window is open on');
+      expect(at.width, greaterThan(28));
+      // The chat moves up under it: it comes down where the card is by then.
+      await tester.pumpWidget(chat(at: icon.translate(0, -60)));
+      await tester.pump(const Duration(milliseconds: 390));
+      expect(tester.getCenter(find.byKey(jewel, skipOffstage: false)).dy, moreOrLessEquals(icon.center.dy - 60, epsilon: 8));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(find.byKey(jewel), findsNothing);
+      await tester.pump();
+      expect(said(tester), Trace.done);
+      expect(tester.hasRunningAnimations, isTrue);
+      await tester.pump(const Duration(milliseconds: 1100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    testWidgets('one from the other side goes round the other way', (tester) async {
+      await tester.pumpWidget(chat(from: const Rect.fromLTWH(720, 80, 20, 20), at: const Rect.fromLTWH(500, 500, 18, 18)));
+      send();
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final at = tester.getCenter(find.byKey(jewel));
+      expect(at.dx, lessThan(730 - (at.dy - 90) / 419 * 221 - 40));
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('with no card to be seen it is let go of, and nothing waits for it', (tester) async {
+      for (final card in [false, true]) {
+        await tester.pumpWidget(chat(card: card, at: icon.translate(0, 900)));
+        send();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byKey(jewel), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump();
+        expect(find.byKey(jewel), findsNothing);
+      }
+      await tester.pump();
+      expect(said(tester), Trace.done);
+    });
+
+    testWidgets('where nothing may move, or Send is nowhere, nothing goes', (tester) async {
+      await tester.pumpWidget(chat(still: true));
+      send();
+      await tester.pump();
+      expect(find.byKey(jewel), findsNothing);
+      expect(said(tester), Trace.done);
+      await tester.pumpWidget(chat());
+      sendOver(context, from: 'nowhere', to: Places.money('a'), color: gold, child: const SizedBox(key: jewel));
+      await tester.pump();
+      expect(find.byKey(jewel), findsNothing);
+    });
+
+    testWidgets('a card that is waited for has light on its edge, for as long as anyone would watch', (tester) async {
+      await tester.pumpWidget(chat(done: false, waiting: true));
+      expect(said(tester), Trace.busy);
+      await tester.pump(const Duration(seconds: 19));
+      expect(said(tester), Trace.busy);
+      await tester.pump(const Duration(seconds: 2));
+      expect(said(tester), Trace.none);
+      expect(tester.hasRunningAnimations, isFalse);
+      await tester.pumpWidget(chat());
+      expect(said(tester), Trace.done);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+  });
 }

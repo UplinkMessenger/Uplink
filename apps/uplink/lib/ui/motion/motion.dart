@@ -20,6 +20,7 @@ export 'picture_in.dart';
 export 'ring_out.dart';
 export 'roll.dart';
 export 'seats.dart';
+export 'sent_over.dart';
 export 'toned.dart';
 export 'through.dart';
 export 'trace.dart';

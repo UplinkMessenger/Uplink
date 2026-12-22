@@ -2326,6 +2326,7 @@ extension on _Message {
     unawaited(push<void>(
       context,
       (_) => TipScreen(
+        message: m.id,
         to: m.from,
         name: name,
         hashFor: (_) => tipHashInSpace(room.channel.chatRoom, m.id),
@@ -2346,6 +2347,7 @@ extension on _Message {
         final tally = room.tipsOn(m);
         return TipBadge(
           key: ValueKey('tips-${m.id}'),
+          message: m.id,
           tally: tally,
           onTap: () => showTippers(
             context,

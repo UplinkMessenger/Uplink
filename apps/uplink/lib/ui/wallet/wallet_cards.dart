@@ -20,6 +20,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
+import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/registry.dart';
 import '../../plugins/wallet.dart';
@@ -29,6 +30,7 @@ import '../../wallet/pay_card.dart';
 import '../../wallet/payments.dart';
 import '../../wallet/wallet.dart';
 import '../common.dart';
+import '../motion/motion.dart';
 import 'coin_icon.dart';
 import 'wallet_screen.dart';
 import 'wallet_request.dart';
@@ -169,8 +171,12 @@ Widget? walletCardFor(BuildContext context, Message m, WalletFriend friend, List
 
 /// A card's frame: an icon, a headline, a line under it, drawn as the souls card is (lib/ui/souls_send.dart).
 class _CardBox extends StatelessWidget {
-  const _CardBox({required this.icon, required this.title, this.line, this.after, this.real = true, this.maxWidth = 320, this.onPress, this.onLongPress, this.mono = false, this.art});
+  const _CardBox({required this.icon, required this.title, this.line, this.after, this.real = true, this.maxWidth = 320, this.onPress, this.onLongPress, this.mono = false, this.art, this.id, this.waiting = false});
   final LucideIcon icon;
+
+  /// A payment's own: what it is known by as it is sent into the chat; and that it is still waited for.
+  final String? id;
+  final bool waiting;
 
   /// Drawn in [icon]'s place: a coin's own face.
   final Widget? art;
@@ -192,12 +198,13 @@ class _CardBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final face = art == null ? AppIcon(icon, size: 20, color: t.color(real ? 'app-ink' : 'app-ink-3')) : Opacity(opacity: real ? 1 : 0.55, child: art);
     final box = Container(
       constraints: BoxConstraints(maxWidth: math.min(maxWidth, t.lenOf('22rem'))),
       padding: EdgeInsets.all(t.space(3)),
       decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg')), border: Border.all(color: t.color('app-rule'))),
       child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(padding: const EdgeInsets.only(top: 1), child: art == null ? AppIcon(icon, size: 20, color: t.color(real ? 'app-ink' : 'app-ink-3')) : Opacity(opacity: real ? 1 : 0.55, child: art)),
+        Padding(padding: const EdgeInsets.only(top: 1), child: id == null ? face : Leaving(id: Places.money(id!), child: face)),
         SizedBox(width: t.space(art == null ? 2 : 3)),
         Flexible(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -218,7 +225,7 @@ class _CardBox extends StatelessWidget {
       label: [title, ?line, ?after].join('. '),
       button: onPress != null,
       excludeSemantics: true,
-      child: HoverTarget(enabled: onPress != null, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onPress, onLongPress: onLongPress, onSecondaryTap: onLongPress, child: box)),
+      child: HoverTarget(enabled: onPress != null, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onPress, onLongPress: onLongPress, onSecondaryTap: onLongPress, child: id == null ? box : Settled(id: Places.money(id!), waiting: waiting, done: real, color: t.online, radius: t.radius('lg'), child: box))),
     );
   }
 }
@@ -321,6 +328,8 @@ class _WalletPaymentCardState extends State<WalletPaymentCard> {
           title: words.title,
           line: words.line,
           real: state == PaymentState.confirmed && widget.checks && !widget.repeat,
+          id: widget.card.tx,
+          waiting: state != PaymentState.confirmed && state != PaymentState.failed && widget.checks && !widget.repeat,
           art: state == PaymentState.failed ? null : CoinIcon(widget.card.asset, size: 26),
           maxWidth: widget.maxWidth,
           onPress: _menu,

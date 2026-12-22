@@ -7,8 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/standalone/welcome.dart';
+import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/sms.dart' show Sms;
+import 'package:ghost_messaging/souls/souls_send.dart';
+import 'package:ghost_messaging/ui/common.dart' show push;
 import 'package:ghost_messaging/ui/motion/motion.dart';
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/souls_send.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/friend_calls.dart';
@@ -131,6 +136,68 @@ void main() {
       await f.roll(1900);
     });
   }, () => data);
+
+  film('money-sent', 'Stardust seen to go from Send into its card in the chat', (f) async {
+    final maya = Buddy(username: 'mayachen', id: 'maya', key: '', name: names[0], picture: base64Encode(studioFace(0)!), state: 'yes');
+    Buddies.instance.all = [maya];
+    final was = data.phone.rows.first['people'], n = Me.instance.soulsNow, had = SoulsReceipts.instance;
+    final receipts = SoulsReceipts.instance = _Receipts()..so = true;
+    data.phone.rows.first['people'] = [{...person(0), 'address': '@mayachen'}];
+    addTearDown(() {
+      Buddies.instance.all = [];
+      SoulsReceipts.instance = had;
+      data.phone.rows.first['people'] = was;
+    });
+    n(340);
+    await f.open();
+    await f.tester.tap(find.text(names[0]).first);
+    await f.rest();
+    unawaited(push<void>(f.tester.element(find.byKey(const ValueKey('call-friend'))), (_) => SendSoulsScreen(
+      to: 'maya',
+      name: names[0],
+      api: _Souls(),
+      receipts: receipts,
+      write: (words) async {
+        final thread = data.phone.rows.first['id']! as int, now = DateTime.now().millisecondsSinceEpoch;
+        data.phone.history[thread] = <Map<String, Object?>>[
+          {'id': now, 'kind': 'sms', 'address': '', 'body': words, 'date': now, 'outgoing': true, 'state': 'delivered'},
+          ...?data.phone.history[thread],
+        ];
+        Sms.instance.changes.add(thread);
+        return true;
+      },
+    )));
+    await f.rest();
+    await f.tester.enterText(find.byType(EditableText).at(f.tester.widgetList(find.byType(EditableText)).length - 2), '20');
+    await f.tester.enterText(find.byType(EditableText).last, 'Thanks for the crop');
+    await f.rest();
+    f.place(const Offset(700, 560));
+    await f.shoot('money-sent', const Rect.fromLTWH(0, 0, 1180, 760), () async {
+      await f.roll(200);
+      await f.click(find.byKey(const ValueKey('send-souls-send')), ms: 300);
+      await f.roll(700);
+      await f.click(find.text('Send 20 stardust').last, ms: 340);
+      await f.real(120);
+      await f.roll(3400);
+    });
+  }, () => data);
+}
+
+class _Receipts extends SoulsReceipts {
+  bool so = false;
+  @override
+  SoulsCardState stateOf(SoulsCard card, {required String from, required String to}) => so ? SoulsCardState.confirmed : SoulsCardState.unknown;
+  @override
+  Future<bool> check(SoulsCard card, {required String from, required String to, SoulsApi? api}) async => so;
+  @override
+  void keep(SoulsReceipt r) {}
+}
+
+class _Souls extends SoulsApi {
+  _Souls() : super(hubUrl: 'https://nowhere.test', signer: null);
+  @override
+  Future<({SoulsReceipt receipt, int n})> send({required String to, required int souls, required String id}) async =>
+      (receipt: SoulsReceipt(id: id, from: 'me', to: to, souls: souls, at: 1), n: 320);
 }
 
 class _Stream implements MediaStream {
