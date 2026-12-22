@@ -316,6 +316,10 @@ void main() {
         expect(reactionsIn(room), n);
         perf(finding, '$n signed reactions handed over at once: times the reactions and their seals are written', store.of(reactionParts), 'writes');
         perf(finding, '$n signed reactions handed over at once: characters of JSON made', store.charsOf(reactionParts), 'characters');
+        // Once for each lot of seals checked, the two together: at most a whole copy of them each time.
+        final lots = (n / SpaceSeals.batch).ceil();
+        expect(store.of(reactionParts), 2 * lots);
+        expect(store.charsOf(reactionParts), lessThanOrEqualTo(lots * reactionParts.fold(0, (n, p) => n + store.votesOf('${channel.chatRoom}:$p')!.length)));
         // What is kept in the end is all of them, with their seals: another room over the same store has the same.
         expect(store.votesOf('${channel.chatRoom}:r'), jsonEncode(room.reactions.toJson()));
         expect(store.votesOf('${channel.chatRoom}:rs'), jsonEncode(room.reactions.sealsJson()));
@@ -337,6 +341,7 @@ void main() {
         expect(room.messages.length, 260 - n);
         perf(finding, '$n signed deletions handed over at once: times the deletions are written', store.of(['d']), 'writes');
         perf(finding, '$n signed deletions handed over at once: characters of JSON made', store.charsOf(['d']), 'characters');
+        expect(store.of(['d']), 1);
         expect([for (final t in jsonDecode(store.votesOf('${channel.chatRoom}:d')!) as List) (t as Map)['id']], [for (final m in gone) m.id]);
         room.dispose();
       }
@@ -354,6 +359,7 @@ void main() {
       expect(room.messages.fold<int>(0, (n, m) => n + room.tally(m).counts.fold(0, (a, b) => a + b)), 256);
       perf('history3', '256 signed votes handed over at once: times the votes and their seals are written', store.of(['votes', 'vs']), 'writes');
       perf('history3', '256 signed votes handed over at once: characters of JSON made', store.charsOf(['votes', 'vs']), 'characters');
+      expect(store.of(['votes', 'vs']), 2);
       final again = roomWith(store)..messages = room.messages;
       expect([for (final m in room.messages) again.tally(m).counts], [for (final m in room.messages) room.tally(m).counts]);
       room.dispose();
@@ -367,8 +373,50 @@ void main() {
       await settle();
       perf('history4', 'one reaction of this device\'s own: times the reactions are written', store.of(['r']), 'writes');
       perf('history4', 'one reaction of this device\'s own: times their seals are written', store.of(['rs']), 'writes');
+      expect(store.calls, {'r': 1, 'rs': 1});
       expect(SpaceSeals.signer(((jsonDecode(store.votesOf('${channel.chatRoom}:rs')!) as Map)[room.messages.first.id] as Map)[me.id]['❤️']), me.id, reason: 'kept with its seal');
       room.dispose();
+    });
+
+    test('history3: reactions, votes and deletions that come together are each written once', () async {
+      final (room, store, people) = await open(messages: 24, people: 2);
+      final ann = people.first, all = room.messages;
+      room.messages = [HangoutMessage(id: all.first.id, from: all.first.from, name: 'Ann', text: 'Lunch?', at: all.first.at, poll: const PollSpec(options: ['Sushi', 'Pasta'])), ...all.skip(1)];
+      for (var i = 0; i < 5; i++) {
+        ann.say({'t': 'react', 'id': all[i].id, 'e': '👍', 'on': true, 'at': all[i].at + 1, 'sl': ann.seal()});
+        ann.say({'t': 'vote', 'p': all.first.id, 'c': [i % 2], 'at': all.first.at + 1 + i, 'sl': ann.seal()});
+        ann.say({'t': 'del', 'id': all[10 + 2 * i].id, 'sl': ann.seal()});
+      }
+      await settle();
+      expect(store.calls, {for (final part in ['r', 'rs', 'votes', 'vs', 'd']) part: 1});
+      final again = roomWith(store)..messages = room.messages;
+      expect(again.messages.length, 19);
+      expect(reactionsIn(again), 5);
+      expect(again.reactions.sealsJson(), room.reactions.sealsJson());
+      expect(again.tally(again.messages.first).counts, [1, 0]);
+      expect([for (final t in jsonDecode(store.votesOf('${channel.chatRoom}:d')!) as List) (t as Map)['id']], [for (var i = 0; i < 5; i++) all[10 + 2 * i].id]);
+      room.dispose();
+      again.dispose();
+    });
+
+    test('history3: what is done as the space is closed is kept before it is', () async {
+      for (final (closing, leave) in <(String, void Function(HangoutRoom))>[('disposed', (r) => r.dispose()), ('closed', (r) => unawaited(r.close())), ('closed where it was never open', (r) => unawaited(r.close()))]) {
+        final store = _Counting();
+        HangoutRoom there() => HangoutRoom(channel: channel, route: FakeRoute(hub, me.id), name: 'Matt', store: store);
+        final room = there();
+        if (!closing.contains('never')) await room.open();
+        room.messages = [for (var i = 0; i < 3; i++) HangoutMessage(id: 'id$i', from: i == 2 ? me.id : owner.id, name: 'Ann', text: 'Message $i', at: _start + i, poll: i == 1 ? const PollSpec(options: ['Sushi', 'Pasta']) : null)];
+        expect(room.react(room.messages[0], '❤️'), isTrue);
+        expect(room.vote(room.messages[1], [1]), isTrue);
+        room.delete(room.messages[2]);
+        leave(room);
+        // Before anything else can happen, and another over the same store reads it.
+        final again = there()..messages = room.messages;
+        expect([for (final r in again.reactionsOn(again.messages[0])) (r.emoji, r.mine)], [('❤️', true)], reason: closing);
+        expect(again.tally(again.messages[1]).counts, [0, 1], reason: closing);
+        expect(jsonDecode(store.votesOf('${channel.chatRoom}:d')!), [{'id': 'id2', 'by': me.id, 'of': me.id}], reason: closing);
+        await settle();
+      }
     });
 
     test('history4: what is said while the relay is out of reach is kept at each word, as ever', () async {
