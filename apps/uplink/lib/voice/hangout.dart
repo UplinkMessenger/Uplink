@@ -3865,7 +3865,8 @@ class SpaceAbout {
     try {
       final k = NetCrypto.unhex(byKey);
       if (NetCrypto.idOf(k) != by) return false;
-      if (!NetCrypto.verify(k, signedBytes(room, text, version, by, byKey), NetCrypto.unhex(sig))) return false;
+      // Remembered, as the pin's: asked again at every roster taken.
+      if (!NetCrypto.verifyOnce(k, signedBytes(room, text, version, by, byKey), NetCrypto.unhex(sig))) return false;
     } catch (_) {
       return false;
     }
@@ -3911,7 +3912,7 @@ class SpacePin {
     try {
       final k = NetCrypto.unhex(byKey);
       if (NetCrypto.idOf(k) != by) return false;
-      if (!NetCrypto.verify(k, signedBytes(room, id, version, by, byKey), NetCrypto.unhex(sig))) return false;
+      if (!NetCrypto.verifyOnce(k, signedBytes(room, id, version, by, byKey), NetCrypto.unhex(sig))) return false;
     } catch (_) {
       return false;
     }

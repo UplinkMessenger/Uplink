@@ -12,13 +12,13 @@ import 'package:ghost_messaging/voice/message_card.dart';
 import 'package:ghost_messaging/voice/p256_check.dart';
 import 'package:ghost_messaging/voice/space_seals.dart';
 import 'package:ghost_relay/p256.dart' as relay;
-import 'package:pointycastle/export.dart' show ECDSASigner, ECPublicKey, ECSignature, PublicKeyParameter;
+import 'package:pointycastle/export.dart' show ECDSASigner, ECPublicKey, ECSignature, PublicKeyParameter, SHA256Digest;
 
 /// The signatures on what is said in a space's chat (lib/voice/space_seals.dart): the bytes each signs, held to
 /// test/space_seals_vectors.json (written with
 /// UPDATE_SPACE_SEAL_VECTORS=1, or where it is missing), so that a change to them is seen, and anything else that signs
 /// or checks them has them to hand; the canonical JSON a message's frame is hashed in; and the P-256 check the app
-/// does them with, held to pointycastle's (NetCrypto.verify).
+/// does them with (as NetCrypto.verify does all it checks), held to pointycastle's.
 
 const _vectors = 'test/space_seals_vectors.json';
 
@@ -28,6 +28,13 @@ const _at = 1795345200000;
 const _room = '0123456789abcdef0123456789abcdef';
 
 String _hex(List<int> b) => NetCrypto.hex(b);
+
+/// Pointycastle's own answer for a key that is a point, over [message] hashed with SHA-256.
+bool _theirs(List<int> key, Uint8List message, List<int> sig) {
+  BigInt number(List<int> b) => BigInt.parse(_hex(b), radix: 16);
+  final signer = ECDSASigner(SHA256Digest())..init(false, PublicKeyParameter(ECPublicKey(NetCrypto.curve.curve.decodePoint(key), NetCrypto.curve)));
+  return signer.verifySignature(message, ECSignature(number(sig.sublist(0, 32)), number(sig.sublist(32))));
+}
 
 Map<String, Object?> _build() {
   final key = relay.P256.publicOf(_scalar);
@@ -127,7 +134,8 @@ void main() {
         final changed = Uint8List.fromList(msg)..[0] ^= 1;
         final parity = Uint8List.fromList(k.publicKey)..[0] ^= 1;
         for (final (key, m, s) in [(k.publicKey, msg, sig), (k.publicKey, msg, flipped), (k.publicKey, changed, sig), (other, msg, sig), (parity, msg, sig)]) {
-          expect(P256.verify(key, m, s), NetCrypto.verify(key, m, s), reason: 'case $n');
+          expect(P256.verify(key, m, s), _theirs(key, m, s), reason: 'case $n');
+          expect(NetCrypto.verify(key, m, s), _theirs(key, m, s), reason: 'case $n');
         }
         expect(P256.verify(k.publicKey, msg, sig), isTrue);
         n++;
