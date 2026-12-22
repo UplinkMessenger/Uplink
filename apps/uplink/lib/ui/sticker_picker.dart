@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
+import 'mcp_image_panel.dart';
 import 'common.dart' show PopoverBody, showPanel;
 import 'skeleton.dart' show SkeletonPicture;
 import '../analytics/analytics.dart';
@@ -13,13 +14,24 @@ import '../stickers.dart';
 ///
 /// [encrypted]: the conversation is an encrypted one. A sticker goes as a picture message, which is not sealed, and
 /// the sheet says so before one is sent.
-Future<String?> pickSticker(BuildContext context, {bool encrypted = false}) {
-  return showPanel<String>(context, (_) => StickerSheet(encrypted: encrypted), popover: true, localOnTouch: true);
+Future<String?> pickSticker(BuildContext context, {bool encrypted = false, VoidCallback? onCreate}) async {
+  var create = false;
+  final asset = await showPanel<String>(context, (panel) => StickerSheet(
+    encrypted: encrypted,
+    onCreate: onCreate == null ? null : () {
+      if (create) return;
+      create = true;
+      Navigator.of(panel).pop();
+    },
+  ), popover: true, localOnTouch: true);
+  if (create && context.mounted) onCreate?.call();
+  return asset;
 }
 
 /// A tab for each sticker pack above the selected pack.
 class StickerSheet extends StatefulWidget implements UsagePage {
-  const StickerSheet({super.key, this.encrypted = false, this.packs, this.read = stickerPacks});
+  const StickerSheet({super.key, this.encrypted = false, this.packs, this.read = stickerPacks, this.onCreate});
+  final VoidCallback? onCreate;
   final bool encrypted;
 
   /// The packs to show, where they are already in hand (the screen pictures test); else read from what is bundled.
@@ -151,6 +163,7 @@ class _StickerSheetState extends State<StickerSheet> {
                 )
               else
                 SizedBox(height: t.space(3)),
+              if (widget.onCreate case final create?) McpImageEntry(onCreate: create),
               if (widget.encrypted)
                 Padding(
                   padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1), t.space(4), 0),

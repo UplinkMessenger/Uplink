@@ -81,6 +81,15 @@ class SpaceChatFiles extends StatelessWidget {
     if (Sms.browser) return SpaceFilesNotHere(message: message, mine: mine, maxWidth: maxWidth, ground: ground, ink: ink, rim: rim);
     final t = context.tokens;
     final s = store ?? FilesStore.instance;
+    // Generated stickers travel as regular sealed pictures for older clients.
+    if (message.files.length == 1 && message.text.isEmpty) {
+      final f = message.files.single;
+      final match = RegExp(r'^ghost-sticker-mcp-(reaction|sticker)-[a-f0-9]{24}\.png$').firstMatch(f.name);
+      if (match != null && drawsPicture(f)) {
+        final side = math.min(maxWidth, t.lenOf(match[1] == 'reaction' ? '4rem' : '9rem'));
+        return _Picture(channel: channel, file: f, store: s, width: side, height: side, radius: BorderRadius.zero, fit: BoxFit.contain);
+      }
+    }
     final pictures = <SpaceFile>[], videos = <SpaceFile>[], others = <SpaceFile>[];
     for (final f in message.files) {
       (drawsPicture(f) ? pictures : f.kind == FileKind.video ? videos : others).add(f);

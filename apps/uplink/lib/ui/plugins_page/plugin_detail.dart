@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../mcp_image_panel.dart';
 import '../skeleton.dart' show SkeletonPicture;
 import '../../analytics/analytics.dart';
 import '../../vault/vault_screen.dart';
@@ -236,6 +237,9 @@ class PluginDetail extends StatelessWidget {
         MarketButton(label: 'Open Drop', icon: Lucide.send, onPress: () => openTransfer(context), large: true),
       if (added && p?.kind == PackKind.store && pk?.core == CoreFeature.sharelocation && transferPlugin(AppState.of(context), location: true) != null)
         MarketButton(label: 'Share Location', icon: Lucide.mapPin, onPress: () => openTransfer(context, pin: true), large: true),
+      if (added && p?.kind == PackKind.store && pk?.mcp != null)
+        if (mcpProviderOf(context, id: pk!.id) case final provider?)
+          MarketButton(label: provider.accountLabel, icon: Lucide.keyRound, onPress: () => openMcpImages(context, settings: true, requested: provider), large: true),
       if (added && p?.kind == PackKind.store && pk?.core == CoreFeature.vault && vaultPlugin(AppState.of(context)) != null)
         MarketButton(label: 'Open Vault', icon: Lucide.lockKeyhole, onPress: () => openVault(context), large: true),
       // Dial-Up's head has no tags: whether it is added stands by its button, not on the title bar.

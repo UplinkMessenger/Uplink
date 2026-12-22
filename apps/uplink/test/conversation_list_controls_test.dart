@@ -9,6 +9,7 @@ import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/boned.dart' show BonedText;
+import 'package:ghost_messaging/ui/circles/live_chat_card.dart' show LiveChats;
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/compose.dart';
 import 'package:ghost_messaging/ui/conversations.dart';
@@ -107,6 +108,7 @@ void main() {
       size: Size(shell ? 1250 : 540, 970),
     );
     await settle(t);
+    expect(find.byType(LiveChats), findsNothing);
   }
 
   Future<void> close(WidgetTester t) async {

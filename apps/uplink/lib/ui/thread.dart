@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'mcp_image_panel.dart';
 import 'dart:convert' show utf8;
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
@@ -1185,7 +1186,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   Future<void> _sticker() async {
     final to = _people.map((p) => p.address).toList();
     if (to.isEmpty || _sending || _gmGroup != null) return;
-    final asset = await pickSticker(context, encrypted: _e2e.on);
+    final asset = await pickSticker(context, encrypted: _e2e.on,
+        onCreate: mcpImagesEnabled(context) && Sms.can('sendPictures') ? () => _createImage(McpImageKind.sticker) : null);
     if (asset == null || !mounted) return;
     _quietly(() => _sending = true);
     HapticFeedback.lightImpact();
@@ -1394,7 +1396,41 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   }
 
   /// Any other reaction, from the emoji picker: the + after those offered (GMFB-175).
-  void _moreReactions(Message m) => pickReaction(context, onPick: (emoji) => _react(m, emoji));
+  void _moreReactions(Message m) => pickReaction(context, onPick: (emoji) => _react(m, emoji),
+      onCreate: _canCreate && mcpImagesEnabled(context) ? () => _createImage(McpImageKind.reaction, m) : null);
+
+  bool get _canCreate => !_isGhost && !_sending && _editing == null && _people.isNotEmpty &&
+      (_byName ? (_soulsFriend != null || _notes && Sms.ownNetwork) && _attachments.length < FileCard.mostFiles
+          : Sms.can('sendPictures') && _gmGroup == null && _attachments.length < 5);
+
+  Future<void> _createImage(McpImageKind initial, [Message? reaction]) async {
+    if (!mounted || !_canCreate) return;
+    final thread = widget.thread;
+    final to = [for (final person in _people) person.address];
+    final friend = _byName ? friendDestination(to.first) : null;
+    final reply = _replying;
+    final phone = !_byName;
+    await attachMcpImage(context, initial: initial,
+      notice: phone ? 'This picture will go by MMS without end-to-end encryption.' : null,
+      attach: (path, kind) {
+        if (!mounted || !_canCreate || thread != widget.thread || _replying != reply ||
+            !listEquals(to, [for (final p in _people) p.address]) ||
+            (friend != null && friendDestination(to.first) != friend)) {
+          return false;
+        }
+        _fileCopies.track([(path: path, owned: true)]);
+        setState(() {
+          if (reaction != null) _replying = reaction;
+          _attachments.add(path);
+        });
+        return true;
+      });
+  }
+
+  Future<void> _pictureMenu() => showChoices(context, choices: [
+    Choice('Photos', Lucide.image, _attach),
+    createImageChoice(context, () => _createImage(McpImageKind.image)),
+  ]);
 
   /// Your own words, once they have left the composer for good: not while sending, nor one still coming down.
   bool _canEdit(Message m) => m.outgoing && m.body.isNotEmpty && m.state != 'sending' && m.state != 'pending_download' && m.state != 'downloading';
@@ -1766,6 +1802,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     return [
       // An iPhone or iPad of its own picks from Photos itself (StandaloneCalls `pickImages`); they go as files do.
       if (room && (Sms.can('sendPictures') || (Sms.standalone && PlatformInfo.isIOS))) Choice('Photos', Lucide.image, _attach),
+      if (room && mcpImagesEnabled(context)) createImageChoice(context, () => _createImage(McpImageKind.image)),
       if (room && FilePlatform.canPick) Choice('Files', Lucide.file, _attachFiles, hint: 'Sealed, as your messages are'),
       // No Stardust in the App Store build (lib/store_build.dart), and none sent from an iPhone
       // (lib/stardust/stardust_here.dart). Not to yourself, in Notes to self.
@@ -2943,7 +2980,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             // Read once for all the buttons, which are made again at every letter: a pass over the friends each time.
             final friend = _soulsFriend;
             final more = !editing && (friend != null || (_notes && Sms.ownNetwork)) && _friendChoices(friend).isNotEmpty;
-            final attach = picker ? _attach : more ? _plusForFriend : null;
+            final create = picker && _canCreate && mcpImagesEnabled(context);
+            final attach = create ? _pictureMenu : picker ? _attach : more ? _plusForFriend : null;
             Future<void> emoji() async {
               await showEmojiPicker(context, onPick: (e) => insertEmoji(_text, e));
               if (mounted) _focus.requestFocus();
@@ -3022,7 +3060,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               hasSomething: _text.text.isNotEmpty || _attachments.isNotEmpty || editing,
               // To a friend by username, where pictures can't go yet, the + offers what can: Send souls (GMFB-39).
               onAttach: attach,
-              attachmentMenu: !picker && more,
+              attachmentMenu: create || (!picker && more),
               onSticker: Sms.can('sendSticker') && reach && !_sending && _attachments.isEmpty ? _sticker : null,
               onRecord: Sms.can('sendVoice') && Sms.canRecordVoice && reach && !_sending && _attachments.isEmpty ? _record : null,
               onSend: canSend ? _send : null,

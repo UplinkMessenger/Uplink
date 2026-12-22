@@ -57,7 +57,6 @@ import 'circles/circle_face.dart';
 import 'circles/circle_invite_card.dart' show circleInviteRows;
 import 'circles/circle_paid.dart' show MyAccessLink, hasCirclePasses;
 import 'circles/circle_screen.dart';
-import 'circles/live_chat_card.dart';
 import 'circles/new_circle.dart';
 import 'command_palette/command_palette.dart' show ChatSearch;
 import 'common.dart';
@@ -1917,15 +1916,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     }
     // Mark all read, Share feedback and the tabs' toggle scroll away with the list, the search staying: the list's
     // first row. Dial-Up's list is a well sunk into the window, so there they stay over it.
-    final showLive = _query.isEmpty && (_section == null || _section == circlesTab);
-    final lead = widget.archived || _selecting
+    final lead = widget.archived || _selecting || dialup || graphite
         ? null
-        : dialup || graphite
-        ? (showLive ? const LiveChats() : null)
         : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _quickRows(t, unreadHere),
             ?_tabsRow(t),
-            if (showLive) const LiveChats(),
           ]);
 
     Widget body;

@@ -206,6 +206,33 @@ final class SpacesBuilder {
       parsePackJson(manifest(metadata), appVersion: appVersion, submission: submission);
 }
 
+/// Create one image connection from public service metadata.
+final class McpImagesBuilder {
+  const McpImagesBuilder({
+    required this.domain, required this.endpoint, this.tool = 'generate_image', this.statusTools = const [],
+    this.issuer, this.codexClient, this.clientId, this.cover,
+  });
+  final String domain, endpoint, tool;
+  final List<String> statusTools;
+  final String? issuer, codexClient, clientId, cover;
+
+  Map<String, Object?> manifest(Map<String, Object?> metadata) => {
+    ...metadata,
+    'format': sdkFormat,
+    'minApp': metadata['minApp'] ?? McpModule.minimum,
+    'permissions': ['mcp.images'],
+    'rules': {
+      'mcp': {
+        'provider': metadata['id'], 'domain': domain, 'endpoint': endpoint, 'tool': tool,
+        if (statusTools.isNotEmpty) 'statusTools': statusTools,
+        'issuer': ?issuer, 'codexClient': ?codexClient, 'clientId': ?clientId, 'cover': ?cover,
+      },
+    },
+  };
+  PackParse check(Map<String, Object?> metadata, {String appVersion = '', bool submission = false}) =>
+      parsePackJson(manifest(metadata), appVersion: appVersion, submission: submission);
+}
+
 /// Upgrade the wire format of a previously checked pack, without touching
 /// approvals, IDs, version numbers or settings. Issue a new version for release.
 Map<String, Object?> migratePack(PluginPack pack) {

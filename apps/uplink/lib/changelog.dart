@@ -24,6 +24,10 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.19', '2026-12-22', [
+    'Uplink can now connect to reviewed image plugins on Android and desktop. Preview a picture, sticker or reaction before adding it to your draft.',
+    'The chat and circle sidebars have more room for conversations. You can still join voice and invite people from the space.',
+  ]),
   ReleaseNotes('0.15.18', '2026-12-22', [
     'Uplink moves with you now. The mark on the open chat glides to the next one, and a page comes forward from the side you went to.',
     'Replies, edits, attachments and suggestions open out from behind the message box and go back the same way.',

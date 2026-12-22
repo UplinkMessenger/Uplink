@@ -68,6 +68,13 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
       PluginReach(Lucide.lock, 'Encrypted with your friend', 'The recipient can save the coordinates. Loading street tiles reveals the viewed area to OpenStreetMap. The plugin cannot read your location.'),
     ];
   }
+  if (pack.mcp case final profile?) {
+    return [
+      PluginReach(Lucide.globe, 'Your prompt goes to ${pack.name}', 'Generating an image sends your prompt and format to ${profile.endpoint.host} and can use credits. Uplink keeps messages and contacts out of the request.'),
+      const PluginReach(Lucide.keyRound, 'Connect on this device', 'Uplink keeps credentials on this device. The package cannot read them.'),
+      const PluginReach(Lucide.image, 'Preview before sharing', 'You choose whether to add the picture to a draft. Only you can send it.'),
+    ];
+  }
   if (pack.core == CoreFeature.vault) {
     return const [
       PluginReach(Lucide.lockKeyhole, 'Opens Uplink Vault', 'Uplink keeps encrypted items on this device. The plugin receives no credentials, messages or keys.'),
@@ -135,6 +142,7 @@ List<String> packAdds(PluginPack pack, {String? here}) {
   if (pack.spaces.isNotEmpty) return ['Workspace sidebar · ${pack.spaces.join(', ')}'];
   if (pack.core == CoreFeature.drop) return const ['Drop in Plugin settings', 'Drop in the friend attachment menu', 'Receive Drop keyboard shortcut'];
   if (pack.core == CoreFeature.sharelocation) return const ['Share Location pin in the friend chatbar', 'Recent pins in Plugin settings'];
+  if (pack.mcp != null) return ['Image service account in Plugin settings', 'Create images, stickers and reaction pictures in supported chats'];
   if (pack.core == CoreFeature.vault) return const ['Uplink Vault in Plugin settings', 'Share secret in the chat bar'];
   if (pack.effects != null) return const ['Typing effects in chats'];
   if (pack.tool case final tool?) {
