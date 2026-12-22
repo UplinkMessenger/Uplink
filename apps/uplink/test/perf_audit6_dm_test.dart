@@ -892,7 +892,8 @@ void main() {
       final page = _Page(tester, app, 'snooze');
       final lit = find.descendant(
         of: find.byKey(const ValueKey('row-sms:1110')),
-        matching: find.byType(LightPass),
+        // One that is lit where it is found; the words of every message have one, for when they change.
+        matching: find.byWidgetPredicate((w) => w is LightPass && w.onInsert),
       );
       page.holds('it is not lit', lit.evaluate().isNotEmpty);
       await page.happens('it is no longer lit', () => tester.pump(const Duration(seconds: 2)));
