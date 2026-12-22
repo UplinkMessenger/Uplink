@@ -1181,8 +1181,15 @@ class SettingsSectionRow extends StatelessWidget {
 
 final RegExp _notWord = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
 
+/// How many times words have been split so far ([_words]): counted for test/perf_audit6_settings_test.dart.
+@visibleForTesting
+int settingsWordSplits = 0;
+
 /// [text] as its words, folded for matching: letters and numbers kept, everything else a gap.
-List<String> _words(String text) => fold(text).split(_notWord).where((w) => w.isNotEmpty).toList();
+List<String> _words(String text) {
+  settingsWordSplits++;
+  return fold(text).split(_notWord).where((w) => w.isNotEmpty).toList();
+}
 
 /// Every word of [query] starts a word of [text].
 bool settingsMatch(String query, String text) {
