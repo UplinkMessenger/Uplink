@@ -73,7 +73,7 @@ class Film {
   AppShellState get app => shell.currentState!;
 
   /// Puts the shell (or [screen]) on a stage of [size], drawn as the app draws itself.
-  Future<void> open({Size size = const Size(1180, 760), String platform = 'desktop', Widget? screen, double ratio = 2}) async {
+  Future<void> open({Size size = const Size(1180, 760), String platform = 'desktop', Widget? screen, double ratio = 2, Widget Function(Widget)? over}) async {
     tester.view.devicePixelRatio = ratio;
     tester.view.physicalSize = size * ratio;
     final sheet = await loadSheet(tester);
@@ -98,7 +98,7 @@ class Film {
                       sheet: sheet,
                       attrs: ghostAttrs(state, platform),
                       typography: ghostTypography('noto'),
-                      child: InkOverrides(child: GlacierToastProvider(child: child!)),
+                      child: InkOverrides(child: (over ?? (w) => w)(GlacierToastProvider(child: child!))),
                     ),
                     home: screen ?? AppShell(key: shell),
                   ),
@@ -225,6 +225,16 @@ class Film {
   Future<void> click(Finder what, {int ms = 420}) async {
     await moveTo(tester.getCenter(what.first), ms: ms);
     await press();
+  }
+
+  /// The mouse's other button: a menu.
+  Future<void> menu(Finder what, {int ms = 420, Offset by = Offset.zero}) async {
+    await moveTo(tester.getCenter(what.first) + by, ms: ms);
+    _pressed.value = true;
+    final hand = await tester.startGesture(_pointer.value!, kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+    await roll(60);
+    await hand.up();
+    _pressed.value = false;
   }
 
   /// Puts the pointer somewhere before the camera rolls.
