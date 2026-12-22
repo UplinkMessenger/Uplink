@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'motion/motion.dart';
 import '../kit/graphite.dart';
 import '../kit/settings_type.dart';
 import 'dialup/bevel.dart';
@@ -55,12 +56,13 @@ class SidebarThread extends StatelessWidget {
               above: t.graphite ? -5 : first ? t.space(2) : 0,
               width: t.graphite ? 10 : mark / 2 + t.space(2),
             ),
-            child: Container(
+            child: Padding(
+              padding: EdgeInsetsDirectional.only(start: t.graphite ? 14 : mark / 2 + t.space(3), top: 1, bottom: 1),
+              child: TravelMark(on: selected && !bevel, color: t.color('app-paper-3'), radius: t.radius('sm'), child: Container(
               constraints: BoxConstraints(minHeight: t.lenOf('1.875rem')),
-              margin: EdgeInsetsDirectional.only(start: t.graphite ? 14 : mark / 2 + t.space(3), top: 1, bottom: 1),
               padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
               decoration: BoxDecoration(
-                color: selected ? t.color('app-paper-3') : active ? t.color('app-paper-2') : null,
+                color: selected ? (bevel ? t.color('app-paper-3') : null) : active ? t.color('app-paper-2') : null,
                 borderRadius: bevel ? null : BorderRadius.circular(t.radius('sm')),
               ),
               child: ExcludeSemantics(child: Row(children: [
@@ -69,7 +71,7 @@ class SidebarThread extends StatelessWidget {
                 ),
                 if (trailing != null) ...[SizedBox(width: t.space(2)), trailing!],
               ])),
-            ),
+            ))),
           ),
         );
       },

@@ -383,29 +383,18 @@ class _FolderRing extends StatelessWidget {
                     ),
                   ),
                   // Closed, the sum of its things' counts; open, each of them wears its own.
-                  if (!open && n > 0)
+                  if (isBevelChrome(t) ? !open && n > 0 : true)
                     PositionedDirectional(
                       end: t.space(3) - 6,
                       bottom: 0,
-                      child: ExcludeSemantics(
-                        child: isBevelChrome(t)
-                            ? DialupCount(key: ValueKey('rail-folder-count-${folder.id}'), count: n)
-                            : Container(
-                                key: ValueKey('rail-folder-count-${folder.id}'),
-                                constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-                                padding: const EdgeInsets.symmetric(horizontal: 6),
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: mentions > 0 ? t.danger : t.color('app-ink'),
-                                  borderRadius: BorderRadius.circular(11),
-                                  border: Border.all(color: t.color('glacier-bg'), width: 2),
-                                ),
-                                child: Text(
-                                  n > 99 ? '99+' : '$n',
-                                  style: t.textAt(12, weight: 'bold', height: 1.15, color: mentions > 0 ? const Color(0xFFFFFFFF) : t.color('app-paper')),
-                                ),
-                              ),
-                      ),
+                      child: isBevelChrome(t)
+                          ? ExcludeSemantics(child: DialupCount(key: ValueKey('rail-folder-count-${folder.id}'), count: n))
+                          : RailCount(
+                              of: ValueKey('rail-folder-count-${folder.id}'),
+                              count: open ? 0 : n,
+                              color: mentions > 0 ? t.danger : t.color('app-ink'),
+                              ink: mentions > 0 ? const Color(0xFFFFFFFF) : t.color('app-paper'),
+                            ),
                     ),
                 ],
               ),

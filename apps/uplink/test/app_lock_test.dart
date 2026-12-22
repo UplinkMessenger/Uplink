@@ -9,6 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides;
+import 'package:ghost_messaging/pictures_away.dart';
 import 'package:ghost_messaging/ui/app_lock_ui.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice, VoiceRing;
 import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
@@ -439,6 +440,13 @@ void main() {
     await tester.pump();
   }
 
+  /// The time the lock screen takes to fade from over the app once it is open.
+  Future<void> uncovered(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+  }
+
   Future<void> type(WidgetTester tester, String pin, {bool submit = true}) async {
     for (final d in pin.split('')) {
       await tester.tap(find.byKey(ValueKey('pin-key-$d')));
@@ -546,9 +554,11 @@ void main() {
     expect(find.byType(AppLockScreen), findsOneWidget);
     await type(tester, '4821');
     expect(lock.locked, isFalse);
-    expect(find.byType(AppLockScreen), findsNothing);
+    // The app is there to use at once; the cover fades from over it and is gone.
     await tester.tap(find.byKey(const ValueKey('behind')));
     expect(presses.value, 1);
+    await uncovered(tester);
+    expect(find.byType(AppLockScreen), findsNothing);
     await close(tester);
   });
 
@@ -636,7 +646,21 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(device.asked, 1);
+    expect(lock.locked, isFalse);
+    // Locked again while the cover is still going: whole again in that frame.
+    await tester.pump(const Duration(milliseconds: 60));
+    device.gives = false;
+    lock.lockNow();
+    await tester.pump();
+    expect(tester.widget<Opacity>(find.ancestor(of: find.byType(AppLockScreen), matching: find.byType(Opacity)).first).opacity, 1);
+    await tester.pump();
+    await tester.pump();
+    expect(device.asked, 2, reason: 'a lock screen of its own, which asks as it comes up');
+    device.gives = true;
+    await type(tester, '4821');
+    await uncovered(tester);
     expect(find.byType(AppLockScreen), findsNothing);
+    device.asked = 1;
     // Put away: the lock stays, its key on the pad asks again, and the PIN still works.
     device.gives = false;
     lock.lockNow();
@@ -650,6 +674,54 @@ void main() {
     expect(device.asked, 3);
     expect(lock.locked, isTrue);
     await type(tester, '4821');
+    expect(lock.locked, isFalse);
+    await close(tester);
+  });
+
+  testWidgets('locked while put away, it asks for the fingerprint on coming back, whatever was drawn meanwhile', (tester) async {
+    final device = FakeDevice(can: true);
+    final lock = lockOn(MemoryStore(), device: device);
+    await lock.load();
+    await lock.setPin('4821');
+    await lock.setAfter(0);
+    await lock.askCanBiometric();
+    await lock.setBiometric(true);
+    await pumpGate(tester, lock, ValueNotifier(0));
+    PicturesAway.start();
+    addTearDown(PicturesAway.stop);
+    Future<void> away() async {
+      for (final state in const [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      // A phone asks for memory as the app is put away, and a frame is run to give the pictures' back.
+      tester.binding.handleMemoryPressure();
+      await tester.pump();
+    }
+
+    Future<void> back() async {
+      for (final state in const [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await away();
+    expect(lock.locked, isTrue);
+    // In that frame the app is covered, and nobody is asked for anything.
+    final cover = find.descendant(of: find.byType(AppLockGate), matching: find.byWidgetPredicate((w) => w is ColoredBox && w.color.a == 1));
+    expect(tester.getSize(cover.last), const Size(412, 1000));
+    expect(device.asked, 0);
+    await back();
+    expect(find.byType(AppLockScreen), findsOneWidget);
+    expect(device.asked, 1);
+    // A lock screen already up is left as it was, with what was typed, and doesn't ask again.
+    await type(tester, '48', submit: false);
+    await away();
+    expect(find.byType(AppLockScreen), findsOneWidget);
+    await back();
+    expect(device.asked, 1);
+    await type(tester, '21');
     expect(lock.locked, isFalse);
     await close(tester);
   });

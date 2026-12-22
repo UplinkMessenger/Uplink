@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  * (com.google.mlkit:smart-reply, a few megabytes): it works on every phone, with no download and nothing sent
  * anywhere, and reads the last ten texts of a conversation, whose they are and when, to say three replies to the
  * newest. English only: in another language it says nothing and lib/plugins/replies.dart keeps its own replies.
- * Called off the main thread (MainActivity's bg).
+ * Called off the main thread (Lanes.THINKS).
  */
 object SmartReplies {
     @Volatile private var generator: SmartReplyGenerator? = null

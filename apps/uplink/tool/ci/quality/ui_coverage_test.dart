@@ -59,17 +59,22 @@ class Painter extends CustomPainter {
   });
   check(passes(both, requireMethods: true));
   check(!passes(both, strict: true));
+  check(refused(both, strict: true).single == 'Lines not run: $path:2');
   final complete = audit({path: source, 'lib/ui/barrel.dart': "export 'example.dart';"}, {
     path: {2: 1, 9: 3, 14: 1},
   });
   check(passes(complete, strict: true));
+  check(refused(complete, strict: true).isEmpty);
   final absent = audit({path: source, 'lib/ui/actions.dart': 'void run() => print("run");'}, {
     path: {2: 1, 9: 3, 14: 1},
   });
   check(passes(absent, requireMethods: true));
   check(!passes(absent, strict: true));
+  check(refused(absent, requireMethods: true).isEmpty);
+  check(refused(absent, strict: true).single == 'No line data: lib/ui/actions.dart');
   final lost = audit({path: source}, {}, previous: reached);
   check(lost['regressions'].single == id);
+  check(refused(lost).single == 'Render method not reached again: $id');
   final next = audit({path: source, 'lib/new.dart': source}, {}, previous: lost);
   check(next['regressions'].length == 3);
   check(summary(next).contains('4 without line data'));

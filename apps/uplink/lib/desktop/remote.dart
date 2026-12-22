@@ -804,11 +804,13 @@ class LinkCalls implements SmsCalls, CapableCalls {
         }
       case 'photo':
         // A picture chosen on this Mac for a message not yet sent (its path, where the phone's is an address of
-        // Android's): drawn from where it is.
+        // Android's): drawn from where it is. With `head`, no more than that many of its first bytes (Sms.partToDraw).
         if ('${a['uri']}'.startsWith('/')) {
           try {
             final file = File('${a['uri']}');
-            return await file.length() > mostBytes ? null : await file.readAsBytes();
+            if (await file.length() > mostBytes) return null;
+            final head = (a['head'] as num?)?.toInt();
+            return head == null ? await file.readAsBytes() : Uint8List.fromList(await file.openRead(0, head).expand((b) => b).toList());
           } catch (_) {
             return null;
           }

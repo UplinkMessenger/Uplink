@@ -27,6 +27,7 @@ import '../inbox/inbox.dart';
 import '../inbox/people.dart';
 import '../invites/invite_seal.dart';
 import '../invites/text_invites.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
@@ -43,6 +44,7 @@ import 'drawer_head.dart';
 import 'ripple_avatar.dart';
 import 'shell.dart';
 import '../l10n/words.dart';
+import 'motion/motion.dart';
 
 /// The sheet's sizes: on a computer a context menu's (showChoices, lib/ui/common.dart), as it opens under its button
 /// there; on a phone, a finger's.
@@ -595,17 +597,18 @@ class _FadedFoot extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final ground = isBevelChrome(t) ? DialupColors.of(t).chrome : t.color('app-paper-2');
-    return Stack(children: [
+    final fade = height(t);
+    return Stack(clipBehavior: Clip.none, children: [
       child,
       PositionedDirectional(
         start: 0,
         end: 0,
-        bottom: 0,
-        height: height(t),
+        // A point past the list, which ends between two pixels as often as not: a fade that ended there too covered its
+        // last row of them in part, and a slice of what is scrolled under it showed.
+        bottom: -1,
+        height: fade + 1,
         child: IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [ground.withValues(alpha: 0), ground])),
-          ),
+          child: GradientFill(LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [ground.withValues(alpha: 0), ground, ground], stops: [0, fade / (fade + 1), 1])),
         ),
       ),
     ]);
@@ -844,16 +847,10 @@ class _Check extends StatelessWidget {
         child: Bevel(style: BevelStyle.sunken, color: d.paper, child: Center(child: on ? AppIcon(Lucide.check, size: small ? 11 : 14, strokeWidth: 3, wash: false, color: d.ink) : null)),
       );
     }
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: on ? t.color('app-ink') : const Color(0x00000000),
-        border: Border.all(color: t.color(on ? 'app-ink' : 'app-ink-3'), width: small ? 1.5 : 2),
-      ),
-      alignment: Alignment.center,
-      child: on ? AppIcon(Lucide.check, size: small ? 11 : 14, strokeWidth: 3, wash: false, color: t.color('app-paper')) : null,
+    final tick = small ? 11.0 : 14.0, paper = t.color('app-paper');
+    return PickMark(
+      on: on, side: size, ground: t.color('app-ink'), edge: t.color('app-ink-3'), line: small ? 1.5 : 2,
+      tick: PickTick(on: on, size: tick, color: paper, child: AppIcon(Lucide.check, size: tick, strokeWidth: 3, wash: false, color: paper)),
     );
   }
 }

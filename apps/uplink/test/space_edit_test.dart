@@ -135,6 +135,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('composer-send')));
     await tester.pump(const Duration(milliseconds: 300));
+    // The bar goes back the way it came.
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('space-editing')), findsNothing);
     expect(find.textContaining('See you at 7'), findsWidgets);
     expect(find.textContaining('(edited)'), findsOneWidget);
@@ -147,6 +149,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump(const Duration(milliseconds: 100));
+    // The bar goes back the way it came.
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('space-editing')), findsNothing);
     expect(room.messages.firstWhere((m) => m.id == 'm1').text, 'See you at 7');
     await tester.pump(const Duration(seconds: 1));

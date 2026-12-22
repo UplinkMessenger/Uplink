@@ -48,6 +48,8 @@ Future<void> _until(WidgetTester tester, bool Function() ok) async {
     await tester.pump();
   }
   await tester.pump(const Duration(milliseconds: 50));
+  // A line that comes or goes with it is there, or gone.
+  await tester.pump(const Duration(milliseconds: 400));
 }
 
 Future<void> _pump(WidgetTester tester, AppState state, Listenable listenable, List<Widget> Function(BuildContext) rows) async {
@@ -104,13 +106,14 @@ void main() {
     model.addListener(() => drawn++);
     Net.instance.direct.value++;
     expect(drawn, 1);
-    // And when the route that last carried something to or from someone changes (Which route each conversation is on).
+    // Not when the route that last carried something to or from someone changes, which every message does: Lately alone
+    // shows that (Which route each conversation is on), and draws itself again.
     Net.instance.routesUsed.value++;
-    expect(drawn, 2);
+    expect(drawn, 1);
     model.dispose();
     Net.instance.direct.value++;
     Net.instance.routesUsed.value++;
-    expect(drawn, 2, reason: 'and no longer once the pages are gone');
+    expect(drawn, 1, reason: 'and no longer once the pages are gone');
   });
 
   group('Settings › Routes, as the app holds the routes', () {
@@ -159,6 +162,41 @@ void main() {
       addTearDown(model.dispose);
       await _pump(tester, state, Listenable.merge([Net.instance, Net.instance.direct]), (context) => [...networkPane(context, model), ...routesDirectPage(context, model), ...routesCheckPage(context, model)]);
     }
+
+    test('the settings pages are told as the first thing goes by a route, and as what went is forgotten: not of what goes between', () async {
+      final state = AppState();
+      Future<void> routes() => Net.instance.start(state, carriers: [PlainCarrier('hub')]);
+      Future<void> send(int times) async {
+        for (var i = 0; i < times; i++) {
+          await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'});
+        }
+      }
+
+      await routes();
+      final model = SettingsModel(state)..start(readPhone: false);
+      await pumpEventQueue();
+      var drawn = 0;
+      model.addListener(() => drawn++);
+      await send(1);
+      expect(drawn, 1);
+      await send(50);
+      expect(drawn, 1);
+      await Net.instance.forgetRoutesUsed();
+      expect(drawn, 2);
+      await send(2);
+      expect(drawn, 3);
+      // The routes set up anew, with nothing gone by them yet: told of that by the routes themselves, then of the first.
+      await Net.instance.shutdown();
+      await routes();
+      await pumpEventQueue();
+      expect(Net.instance.board!.used, isEmpty);
+      drawn = 0;
+      await send(2);
+      expect(drawn, 1);
+      model.dispose();
+      await Net.instance.forgetRoutesUsed();
+      expect(drawn, 1, reason: 'and no longer once the pages are gone');
+    });
 
     // GMFB-24: "Settings shows which route each conversation is using."
     testWidgets('which route each person is on: none listed before anything went or came; then the route that last carried something each way, and when', (tester) async {
@@ -284,6 +322,7 @@ void main() {
       // The relay names a link helper: that line goes.
       Net.instance.p2p!.setHelpers(const [_helper]);
       await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const ValueKey('direct-no-helpers')), findsNothing);
 
       // Switched off: the route and its lines go, the switch and the words before it is on come back.

@@ -23,6 +23,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../app_state.dart';
+import '../aside.dart';
 
 class Words extends ChangeNotifier {
   Words._();
@@ -145,8 +146,8 @@ class Words extends ChangeNotifier {
     var all = _all;
     if (language != 'en') {
       try {
-        final en = parseArb(await bundle.loadString('assets/l10n/app_en.arb'));
-        final there = parseArb(await bundle.loadString('assets/l10n/app_$language.arb'));
+        final [en, there] = await Future.wait([_read(bundle, 'en'), _read(bundle, language)]);
+        _english ??= en.values.toSet();
         all = en.length;
         now = {
           for (final e in there.entries)
@@ -166,6 +167,18 @@ class Words extends ChangeNotifier {
     redrawAll();
   }
 
+  /// Every piece of the app's own English, once its file has been read: beside another language's, or for [englishWords].
+  Set<String>? _english;
+
+  /// Every piece of the app's own English, its file read from [bundle] where it hasn't been yet: usage events say a
+  /// control's name only where it is one of these (lib/analytics).
+  Future<Set<String>> englishWords(AssetBundle bundle) async => _english ??= (await _read(bundle, 'en')).values.toSet();
+
+  /// [language]'s file, read aside (lib/aside.dart): a quarter of a megabyte of JSON, which a start in any language but
+  /// English waits for two of. Its bytes are asked for and not its text, which the bundle would keep for good.
+  static Future<Map<String, String>> _read(AssetBundle bundle, String language) async => _parsedAside(await bundle.load('assets/l10n/app_$language.arb'));
+  static Future<Map<String, String>> _parsedAside(ByteData file) => runAside(() => parseArb(utf8.decode(Uint8List.sublistView(file))));
+
   /// Waits for a language being loaded (a test).
   @visibleForTesting
   Future<void> get settled => _loading ?? Future.value();
@@ -177,11 +190,18 @@ class Words extends ChangeNotifier {
     _pending = null;
     _language = language;
     _now = words;
+    _english = null;
     notifyListeners();
   }
 
+  /// How many characters of ARB files this isolate has read so far, for the test that counts them
+  /// (test/perf_audit6_startup_test.dart).
+  @visibleForTesting
+  static int parsedChars = 0;
+
   /// An ARB file's messages, by key: the `@@locale` and every `@` entry (a message's description) left out.
   static Map<String, String> parseArb(String text) {
+    parsedChars += text.length;
     final out = <String, String>{};
     final m = (jsonDecode(text) as Map).cast<String, Object?>();
     for (final e in m.entries) {

@@ -338,9 +338,14 @@ class HumanCheck extends ChangeNotifier {
 
   _NetState _state(String network) => _states[network] ??= _NetState.parse(read(keyOf(network)));
 
+  // What each network was like at the last look that found nothing to do, and when a chat it left waiting is due again.
+  final Map<String, ({Object at, num due})> _still = {};
+
+  /// Keeps a network's state. Every change to its records ends here, so it is looked at again.
   void _save(String network) {
     write(keyOf(network), jsonEncode(_state(network).toJson()));
     _heldKey.remove(network);
+    _still.remove(network);
   }
 
   /// Watches every network: each change is looked at, and [InboxNetwork.shownChats] asks here what is held.
@@ -394,14 +399,16 @@ class HumanCheck extends ChangeNotifier {
 
   /// Whether [c] on [n] may be held at all: one to one (or a group, where chosen), not the network's own account or a
   /// bot, and not one of the network's contacts.
-  /// [contacts]: the ids of the network's contacts, asked for only where needed (a network makes its list anew at
-  /// each asking).
-  static bool candidate(InboxNetwork n, InboxChat c, HumanCheckChoices choices, {Set<String> Function()? contacts}) {
+  static bool candidate(InboxNetwork n, InboxChat c, HumanCheckChoices choices) {
     if (c.service || !n.personalCheckTarget(c.id)) return false;
     if (c.group && !choices.groups) return false;
     if (n.marksStrangers && !c.stranger) return false;
-    return !(contacts ?? () => {for (final k in n.contacts) k.id})().contains(c.id);
+    return !n.hasContact(c.id);
   }
+
+  /// How many chats [review] has gone over, counted in a test (test/perf_audit6_inboxcore_test.dart).
+  @visibleForTesting
+  static int debugVisited = 0;
 
   /// Looks at [n]'s chats as they are now: new ones held, answers judged. Safe to call as often as wanted; what takes
   /// a while (fetching messages, sending) goes on without waiting.
@@ -418,15 +425,25 @@ class HumanCheck extends ChangeNotifier {
       _save(n.id);
       return;
     }
+    final blocked = n.localList('blocked'), deleted = n.localList('deleted');
+    // Asked for twice at each change (by the alerts too, before they tell of it): a second look at the very same finds
+    // the same nothing. The lists are the same sets until they change.
+    final at = (n, n.stamp, choice.groups, blocked, deleted);
+    final still = _still[n.id];
+    if (still != null && still.at == at && now < still.due) return;
+    num due = double.infinity;
+    var started = false;
     final since = DateTime.fromMillisecondsSinceEpoch(st.since!);
-    final gone = {...n.localList('blocked'), ...n.localList('deleted')};
-    Set<String>? contactIds;
-    Set<String> contacts() => contactIds ??= {for (final k in n.contacts) k.id};
+    final gone = {...blocked, ...deleted};
     for (final c in n.chats) {
+      assert(() {
+        debugVisited++;
+        return true;
+      }());
       final r = st.chats[c.id];
       // Free channels held by earlier versions, and stop outstanding retries if
       // the person changed the scope while the helper was loading history.
-      if (r != null && r.state.held && !candidate(n, c, choice, contacts: contacts)) {
+      if (r != null && r.state.held && !candidate(n, c, choice)) {
         st.chats.remove(c.id);
         st.known.add(c.id);
         changed = true;
@@ -440,7 +457,7 @@ class HumanCheck extends ChangeNotifier {
         final asked = c.lastFromMe && _checkText(c.snippet);
         if (st.known.contains(c.id)) {
           // Taken as a conversation for that check before this was seen to: held again, where it may be.
-          if (!asked || !c.date.isAfter(since) || !candidate(n, c, choice, contacts: contacts)) continue;
+          if (!asked || !c.date.isAfter(since) || !candidate(n, c, choice)) continue;
           st.known.remove(c.id);
         } else if ((c.lastFromMe && !asked) || !c.date.isAfter(since)) {
           // Written in by this account, or older than the guard: a conversation already.
@@ -448,7 +465,7 @@ class HumanCheck extends ChangeNotifier {
           changed = true;
           continue;
         }
-        if (!candidate(n, c, choice, contacts: contacts)) continue;
+        if (!candidate(n, c, choice)) continue;
         st.chats[c.id] = HoldRecord(state: n.id == 'discord' ? HoldState.manual : HoldState.checking, title: c.title, at: now);
         changed = true;
         unawaited(_look(n, c.id));
@@ -456,7 +473,13 @@ class HumanCheck extends ChangeNotifier {
       }
       switch (r.state) {
         case HoldState.checking:
-          if (now - r.tried >= retryAfter.inMilliseconds) unawaited(_look(n, c.id));
+          final again = r.tried + retryAfter.inMilliseconds;
+          if (now >= again) {
+            started = true;
+            unawaited(_look(n, c.id));
+          } else if (again < due) {
+            due = again;
+          }
         case HoldState.asked:
         case HoldState.failed:
         case HoldState.unsent:
@@ -468,6 +491,7 @@ class HumanCheck extends ChangeNotifier {
               changed = true;
             }
           } else if (r.state == HoldState.asked && c.date.millisecondsSinceEpoch != r.judged) {
+            started = true;
             unawaited(_judge(n, c.id, c.date.millisecondsSinceEpoch));
           }
         case HoldState.passed:
@@ -479,6 +503,8 @@ class HumanCheck extends ChangeNotifier {
     if (changed) {
       _save(n.id);
       notifyListeners();
+    } else if (!started) {
+      _still[n.id] = (at: at, due: due);
     }
   }
 

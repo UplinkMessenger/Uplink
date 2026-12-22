@@ -29,7 +29,10 @@ import '../voice/recorder.dart' show CallRecorder, Recording;
 import '../voice/scribe.dart' show CallScribe, SaidLine, Transcript;
 import '../voice/voice.dart' show VoiceChannel;
 
-String _digest(List<Object?> values) => sha256.convert(utf8.encode(jsonEncode(values))).toString();
+String _digest(List<Object?> values) {
+  FollowedTopics.debugDigests++;
+  return sha256.convert(utf8.encode(jsonEncode(values))).toString();
+}
 
 /// The durable part of a source. No copy of its words, quoted reply, display
 /// names, recipient address, network credentials or generated summary.
@@ -220,17 +223,29 @@ class TopicSource {
         !circle.manifest.payBroken;
   }
 
-  static TopicSource? inSpace(VoiceChannel c, HangoutMessage m) {
+  /// What a space's message was last referred to by, and the room it was in then. A message stays the same object
+  /// until its words are others, and every space is gone through again for one new message.
+  static final _inSpace = Expando<({String room, TopicRef ref})>();
+
+  /// [blocked]: the ids of those blocked, from whoever asks of many messages ([Buddies.isBlocked] walks the friends).
+  static TopicSource? inSpace(VoiceChannel c, HangoutMessage m, {Set<String>? blocked}) {
     if (!c.hangout ||
         !m.editable ||
         !_allowed(m.text) ||
         !_visible(c) ||
-        Buddies.instance.isBlocked(m.from) ||
+        (blocked?.contains(m.from) ?? Buddies.instance.isBlocked(m.from)) ||
         Circles.instance.putOutOf(c, m.from)) {
       return null;
     }
     final mine = m.from == (Voice.instance.heldHangout(c)?.me ?? Net.instance.id);
-    final ref = TopicRef._('space', _digest([c.room, m.from]), c.chatRoom, m.id, m.at, _digest([c.room, m.from, m.text, m.edited]));
+    final had = _inSpace[m];
+    final TopicRef ref;
+    if (had != null && had.room == c.room && had.ref.chat == c.chatRoom) {
+      ref = had.ref;
+    } else {
+      ref = TopicRef._('space', _digest([c.room, m.from]), c.chatRoom, m.id, m.at, _digest([c.room, m.from, m.text, m.edited]));
+      _inSpace[m] = (room: c.room, ref: ref);
+    }
     return TopicSource._(ref, m.text, c.name, mine ? 'You' : m.name, mine, false, space: c);
   }
 
@@ -239,6 +254,10 @@ class TopicSource {
   /// to the recording. Existing transcripts only have display names, so
   /// do not surface them when a blocked voice cannot be ruled out.
   static TopicSource? moment(Recording r, SaidLine line) => transcriptReader(r)?.call(line);
+
+  /// Whether [line] may be quoted at all: a code said aloud is no one's to read here. Nothing else keeps a line of a
+  /// call that may be read ([transcriptReader]) from having a [moment].
+  static bool quotable(SaidLine line) => _allowed(line.text);
 
   /// Check the file, block list and channel once for a transcript scan.
   static TopicSource? Function(SaidLine)? transcriptReader(Recording r) {
@@ -269,23 +288,41 @@ class TopicSource {
 /// write into the next account, even when both have the same thread ids.
 class FollowedTopics {
   FollowedTopics(this.app) : _owner = owner;
+
+  /// How many hashes sources, owners and their revisions have been named by, for a test to count.
+  @visibleForTesting
+  static int debugDigests = 0;
   final AppState app;
   final String? _owner;
   static String? get owner {
     final id = Net.instance.id;
     if (id == null || id.isEmpty || AppLock.instance.locked) return null;
-    return _digest([id, Account.instance.address]);
+    final address = Account.instance.address;
+    if (_owned case (final i, final a, final digest) when i == id && a == address) return digest;
+    final digest = _digest([id, address]);
+    _owned = (id, address, digest);
+    return digest;
   }
+
+  static (String, String?, String)? _owned;
 
   static Listenable get accounts => Listenable.merge([Net.instance, Account.instance, AppLock.instance]);
   bool get active => _owner != null && _owner == owner;
   String get _key => 'local_topics_v1_$_owner';
   String get snapshot => active ? app.choice(_key, '[]') : '[]';
 
+  // The topics last read, by the words they are kept as: TL;DR asks for them each time it is drawn, and each of their
+  // references works out its hashes once.
+  static (String, List<FollowedTopic>)? _decoded;
+
   List<FollowedTopic> get all {
     if (!active) return [];
+    final saved = snapshot;
+    if (_decoded case (final words, final topics) when words == saved) return topics;
     try {
-      return (jsonDecode(snapshot) as List).map((r) => FollowedTopic.from(r as Map)).toList();
+      final topics = List<FollowedTopic>.unmodifiable((jsonDecode(saved) as List).map((r) => FollowedTopic.from(r as Map)));
+      _decoded = (saved, topics);
+      return topics;
     } catch (_) {
       return [];
     }

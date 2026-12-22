@@ -11,6 +11,7 @@ import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/settings_kit.dart';
 import '../net/crypto.dart';
 import '../plugins/registry.dart';
@@ -110,7 +111,7 @@ class _Panel extends StatelessWidget {
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
+    decoration: GradientBox(
       borderRadius: BorderRadius.circular(22),
       gradient: const LinearGradient(
         colors: [Color(0xff433697), Color(0xff261d59)],

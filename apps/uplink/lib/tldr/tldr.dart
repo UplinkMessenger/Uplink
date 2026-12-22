@@ -26,6 +26,7 @@ import '../chat/snooze.dart';
 import '../standalone/chat_notice.dart' show ChatNotice;
 import '../summaries.dart';
 import '../voice/channels.dart' show Voice;
+import '../voice/hangout.dart' show HangoutRoom;
 import '../voice/voice.dart' show VoiceChannel;
 
 part 'tldr_week.dart';
@@ -92,6 +93,16 @@ class TldrEvent {
   final VoiceChannel? space;
   final bool tagged;
   final List<TldrAsset> assets;
+
+  /// Whether [o] is this message with nothing in it changed ([TldrCard.same]).
+  bool same(TldrEvent o) =>
+      id == o.id &&
+      line == o.line &&
+      replyTo == o.replyTo &&
+      thread == o.thread &&
+      tagged == o.tagged &&
+      _sameTarget(space, o.space) &&
+      _sameEach(assets, o.assets, (a, b) => a.same(b));
 }
 
 class TldrAsset {
@@ -100,6 +111,30 @@ class TldrAsset {
   final String? path;
   final Uint8List? thumb;
   final int? part;
+  bool same(TldrAsset o) => kind == o.kind && label == o.label && path == o.path && identical(thumb, o.thumb) && part == o.part;
+}
+
+/// All there is of a chat's row and of a space, to hold one against another. A card opens it, so a field that either is
+/// given one day belongs here too.
+Object _rowOf(InboxChat c) =>
+    (c.network, c.id, c.title, c.date, c.snippet, c.unread, c.group, c.avatar, c.lastFromMe, c.pinned, c.service, c.stranger, c.cold, c.flag, c.muted);
+Object _spaceOf(VoiceChannel v) => (v.seed, v.name, v.group, v.mine, v.owner, v.kind, v.circle, v.blend, v.adminsOnlyBy, v.web);
+
+/// Whether two cards open the same one, with nothing in it changed.
+bool _sameTarget(Object? a, Object? b) => identical(a, b) || switch ((a, b)) {
+  (final Conversation a, final Conversation b) => a.same(b),
+  (final InboxChat a, final InboxChat b) => _rowOf(a) == _rowOf(b),
+  (final VoiceChannel a, final VoiceChannel b) => _spaceOf(a) == _spaceOf(b),
+  _ => false,
+};
+
+bool _sameEach<T>(List<T> a, List<T> b, bool Function(T a, T b) same) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!identical(a[i], b[i]) && !same(a[i], b[i])) return false;
+  }
+  return true;
 }
 
 /// One card of the dashboard: a conversation, or a circle, with what was said in it in the last day, or what is still
@@ -186,6 +221,28 @@ class TldrCard {
 
   /// The circle a circle's card is of.
   final Circle? circle;
+
+  /// Whether [o] is this card with nothing in it changed, nor in what it opens: every field above. What is read again
+  /// is held against what is shown, so a field left out here would be one the dashboard never hears change:
+  /// test/perf_audit6_tldr2_test.dart reads the fields from this file.
+  bool same(TldrCard o) =>
+      key == o.key &&
+      kind == o.kind &&
+      title == o.title &&
+      where == o.where &&
+      count == o.count &&
+      unread == o.unread &&
+      mentioned == o.mentioned &&
+      mention == o.mention &&
+      last == o.last &&
+      identical(message, o.message) &&
+      identical(network, o.network) &&
+      identical(circle, o.circle) &&
+      _sameTarget(opens, o.opens) &&
+      listEquals(lines, o.lines) &&
+      listEquals(replyLines, o.replyLines) &&
+      _sameEach(events, o.events, (a, b) => a.same(b)) &&
+      _sameEach(people, o.people, (a, b) => a.same(b));
 
   /// Unread: missed (nothing muted has a card). The dashboard puts these first, each lit.
   bool get missed => unread > 0;
@@ -372,7 +429,36 @@ class TldrDay extends ChangeNotifier {
   // for those chats, without adding anything to the brief or AI input.
   final _savedThreads = <int, Conversation>{};
   List<TldrCard>? _destinations;
-  List<TldrCard> get conversations => _destinations ??= _destinationsForWidgets().toList(growable: false);
+  List<TldrCard> get conversations {
+    final list = _destinations ??= _destinationsForWidgets().toList(growable: false);
+    final drawn = _drawn;
+    if (!identical(drawn, list)) {
+      if (drawn != null && !_sameEach(drawn, list, (a, b) => a.same(b))) _apart = true;
+      _drawn = list;
+    }
+    return list;
+  }
+
+  // What a conversation read again is held against ([_stands]): the last of those lists that was drawn since the
+  // dashboard was told, whether another drawn before it said something else, and the day the times on it were of.
+  List<TldrCard>? _drawn;
+  bool _apart = false;
+  (int, int, int)? _on;
+  (int, int, int) get _today {
+    final now = _clock();
+    return (now.year, now.month, now.day);
+  }
+
+  /// Something was made or learnt that the dashboard has not been told of.
+  bool _news = false;
+
+  @override
+  void notifyListeners() {
+    _news = _apart = false;
+    _drawn = null;
+    _on = _today;
+    super.notifyListeners();
+  }
 
   Iterable<TldrCard> _destinationsForWidgets() sync* {
     yield* cards;
@@ -438,6 +524,19 @@ class TldrDay extends ChangeNotifier {
   }
 
   final Map<int, TldrCard> _texts = {};
+
+  // What the last counts made of each space, by its seed, and of each chat of another network. A count comes after a
+  // word from any room or any network and is of all of them, so each part is made again only where something it was
+  // made from is another.
+  final _spaces = <String, _Made<_Said>>{};
+  final _chats = <(InboxNetwork, String), _ChatCards>{};
+
+  /// Goes up with each count, and says which of those the count that is on has come by.
+  int _counted = 0;
+
+  /// The ids of those blocked, gathered once for a count: [Buddies.isBlocked] walks the friends, and every message
+  /// asks. The same set for as long as it says the same.
+  Set<String> _blockedIds = const {};
   final Map<String, String?> _summaries = {};
   final Map<String, List<String>?> _replies = {};
   final Set<int> _changed = {};
@@ -493,7 +592,13 @@ class TldrDay extends ChangeNotifier {
     if (scope?.isCircle != true) {
       _inbox = (scope?.network ?? Inbox.instance.changes)..addListener(_soon);
     }
-    _tick = Timer.periodic(every, (_) => _count(force: clockSensitive));
+    _tick = Timer.periodic(every, (_) {
+      // Whatever a network learned without a word is on its cards within the minute.
+      for (final c in _chats.values) {
+        c.told = true;
+      }
+      _count(force: clockSensitive);
+    });
     Qwen.instance.selection.addListener(_modelChanged);
     Qwen.instance.summaryChanges.addListener(_summaryChanged);
     SummarySync.instance.addListener(_syncChanged);
@@ -518,6 +623,9 @@ class TldrDay extends ChangeNotifier {
     }
     _inbox?.removeListener(_soon);
     _buddies?.removeListener(_friendsChanged);
+    for (final c in _chats.values) {
+      c.close();
+    }
     _cancelRecount();
     _textTimer?.cancel();
     _tick?.cancel();
@@ -640,8 +748,10 @@ class TldrDay extends ChangeNotifier {
     }
     _texts.removeWhere((id, _) => !keep.contains(id));
     _savedThreads..clear()..addAll(saved);
+    // The first reading ends the bones, whatever it found.
+    final first = !_textsRead;
     _textsRead = true;
-    _count(force: true);
+    _count(force: first, reread: true);
   }
 
   /// The conversations said to have changed, each read again by itself; many at once, or any, and all are.
@@ -672,7 +782,7 @@ class TldrDay extends ChangeNotifier {
         _texts[id] = card;
       }
     }
-    _count(force: true);
+    _count(reread: true);
   }
 
   static bool _visible(Conversation c) => !c.archived && !Summaries.ignored(c) && !Snoozed.instance.hides(Snoozed.text(c.id));
@@ -788,14 +898,65 @@ class TldrDay extends ChangeNotifier {
           );
           continue;
         }
-        yield* _conversations(n, c, from, direct: direct, mentions: channel?.mentions ?? 0);
+        yield* _chatCards(n, c, from, direct: direct, mentions: channel?.mentions ?? 0);
       }
     }
   }
 
-  Iterable<TldrCard> _conversations(InboxNetwork n, InboxChat c, DateTime from, {required bool direct, required int mentions}) sync* {
+  /// [_netCards] for a count.
+  List<TldrCard> _linkedCards(DateTime from) {
+    final cards = _netCards(from).toList();
+    // A chat read just now can bring a name for someone who wrote in one gone past before it: that one is read again.
+    return _chats.values.any((c) => c.asked == _counted && c.told) ? _netCards(from).toList() : cards;
+  }
+
+  /// [c]'s cards: those last made of it for as long as they stand ([_ChatCards]).
+  List<TldrCard> _chatCards(InboxNetwork n, InboxChat c, DateTime from, {required bool direct, required int mentions}) {
+    final kept = _chats[(n, c.id)] ??= _ChatCards(n.changesFor(c.id));
+    kept.asked = _counted;
+    // All that its cards take from elsewhere than its messages.
+    final of = (
+      _rowOf(c), n.name, workspacesOf(n)?.workspaceOf(c.id)?.me, direct, mentions, Words.instance.language, //
+      n.localList('blocked'), n.localList('deleted_msg_${c.id}'),
+    );
+    final had = kept.made, stands = had != null && had.stands(of, from);
+    if (stands && !kept.told) return had.what;
+    kept
+      ..told = false
+      ..read = _counted;
+    final messages = n.shownMessages(c.id);
+    if (stands && messages.length == kept.count && listEquals(messages, kept.messages)) return had.what;
+    DateTime? until;
+    final people = <String, String?>{};
+    for (final m in messages) {
+      if (!m.date.isBefore(from) && (until == null || m.date.isBefore(until))) until = m.date;
+      for (final mention in m.mentions) {
+        people.putIfAbsent(mention.user, () => null);
+      }
+      if (!m.mine && m.senderId.isNotEmpty) people[m.senderId] = m.sender;
+    }
+    // A name that came with a message here is its writer's in every chat of the network, which tells only of this one.
+    late final earlier = [for (final MapEntry(:key, :value) in _chats.entries) if (key.$1 == n && value.read != _counted) value];
+    for (final MapEntry(key: who, value: name) in people.entries) {
+      if (name == null || kept.people[who] == name) continue;
+      for (final other in earlier) {
+        if (other.people.containsKey(who) && other.people[who] != name) other.told = true;
+      }
+    }
+    kept
+      ..people = people
+      // The same objects again where the network keeps them. Where it makes them anew at each asking none would ever be
+      // the same, and no more than the first is held on to.
+      ..messages = messages.isNotEmpty && identical(messages.first, kept.messages.firstOrNull) ? List.of(messages) : messages.take(1).toList()
+      ..count = messages.length
+      ..made = _Made(_conversations(n, c, messages, from, direct: direct, mentions: mentions).toList(), of: of, since: from, until: until);
+    return kept.made!.what;
+  }
+
+  Iterable<TldrCard> _conversations(InboxNetwork n, InboxChat c, List<InboxMessage> messages, DateTime from, {required bool direct, required int mentions}) sync* {
+    debugChats++;
     final all = [
-      for (final m in n.shownMessages(c.id))
+      for (final m in messages)
         if (!m.event) m,
     ];
     final replies = <String, List<InboxMessage>>{};
@@ -978,14 +1139,46 @@ class TldrDay extends ChangeNotifier {
     return out;
   }
 
+  /// How many times a space's messages, and another network's chat's, have been gone through for a card, for a test to
+  /// count.
+  @visibleForTesting
+  static int debugSpaces = 0, debugChats = 0;
+
+  /// What was said in the space [v] ([_saidIn]): what was last made of it, for as long as that stands.
+  _Said _space(VoiceChannel v, DateTime from) {
+    final voice = Voice.instance, room = voice.heldHangout(v);
+    final unread = voice.unreadIn(v, but: _blockedIds.contains);
+    // The space whole, as each of its messages opens it, and all else that [_saidIn] looks at.
+    final of = (
+      _spaceOf(v), room, room?.messages, room?.changes, room?.me, unread, _blockedIds, Words.instance.language, //
+    );
+    final had = _spaces[v.seed];
+    if (had != null && had.stands(of, from)) return (had..asked = _counted).what;
+    final said = _saidIn(v, from, room, unread);
+    // A space with no room open is read from what is kept of it at every count.
+    if (room == null) return said;
+    final since = from.millisecondsSinceEpoch;
+    int? until;
+    var theirs = unread, named = true;
+    for (final m in room.messages.reversed) {
+      if (m.at >= since && (until == null || m.at < until)) until = m.at;
+      if (m.from == room.me || _blockedIds.contains(m.from)) continue;
+      if ((theirs-- > 0 || m.at >= since) && m.name.isEmpty) named = false;
+    }
+    // Someone who says no name is called what this device knows them by ([Voice.nameOf]), and nothing here is told
+    // when that is another.
+    if (named) {
+      _spaces[v.seed] = _Made(said, of: of, since: from, until: until == null ? null : DateTime.fromMillisecondsSinceEpoch(until))..asked = _counted;
+    }
+    return said;
+  }
+
   /// What was said in the space [v]: its messages of the day, or its unread ones where none came in the day.
-  ({List<TldrLine> lines, List<TldrEvent> events, int count, int unread, TldrLine? mention, DateTime? last}) _space(VoiceChannel v, DateTime from) {
+  _Said _saidIn(VoiceChannel v, DateTime from, HangoutRoom? room, int unread) {
+    debugSpaces++;
     final voice = Voice.instance;
-    bool blocked(String from) => Buddies.instance.isBlocked(from);
-    final all = [for (final m in voice.messagesIn(v)) if (!blocked(m.from)) m];
-    final room = voice.heldHangout(v);
+    final all = [for (final m in voice.messagesIn(v)) if (!_blockedIds.contains(m.from)) m];
     final me = room?.me;
-    final unread = voice.unreadIn(v, but: blocked);
     final since = from.millisecondsSinceEpoch;
     var day = [for (final m in all) if (m.at >= since) m];
     if (day.isEmpty && unread > 0) {
@@ -1027,8 +1220,18 @@ class TldrDay extends ChangeNotifier {
     return (lines: lines, events: events, count: day.length, unread: unread, mention: mention, last: DateTime.fromMillisecondsSinceEpoch(newest));
   }
 
-  /// The cards counted again from what is held; the dashboard is told only where something it shows changed.
-  void _count({bool force = false}) {
+  /// Whether all that is drawn of [cards], and of the [conversations], is as it was when the dashboard was last told.
+  bool _stands(List<TldrCard> cards) {
+    if (_on != _today || _apart || !_sameEach(cards, _cards, (a, b) => a.same(b))) return false;
+    final drawn = _drawn;
+    if (drawn == null) return true;
+    return _sameEach(drawn, _destinations ??= _destinationsForWidgets().toList(growable: false), (a, b) => a.same(b));
+  }
+
+  /// The cards counted again from what is held; the dashboard is told only where something it shows changed. [reread]:
+  /// conversations of texts were read again. A card and a favourite show more of one than the signature here holds (a
+  /// face, a draft, a pin), and most of what a message is told by (sent, delivered, read) shows nowhere.
+  void _count({bool force = false, bool reread = false}) {
     if (_gone) return;
     // A read, source change or periodic refresh also consumes queued updates.
     _cancelRecount();
@@ -1037,11 +1240,25 @@ class TldrDay extends ChangeNotifier {
     final from = _clock().subtract(span);
     final previous = _sources;
     if (scope != null) _sources = {};
+    // What the last count did not come by is of a space or a chat that is gone from the day.
+    _spaces.removeWhere((_, s) => s.asked != _counted);
+    _chats.removeWhere((_, c) {
+      if (c.asked != _counted) c.close();
+      return c.asked != _counted;
+    });
+    _counted++;
+    final seen = <String>{};
+    final blocked = {
+      if (scope?.network == null)
+        for (final b in Buddies.instance.all)
+          if (seen.add(b.id) && b.state == 'blocked') b.id,
+    };
+    if (!setEquals(blocked, _blockedIds)) _blockedIds = blocked;
     final cards = TldrCard.order([
       if (scope == null)
         for (final c in _texts.values)
           if (c.missed || !c.last.isBefore(from)) c,
-      if (scope?.isCircle != true) ..._netCards(from),
+      if (scope?.isCircle != true) ..._linkedCards(from),
       if (scope?.network == null) ..._spaceCards(from),
       if (scope == null) ..._circleCards(from),
     ]).take(most).toList();
@@ -1051,9 +1268,17 @@ class TldrDay extends ChangeNotifier {
         '${_summaryKey(c)}|${_replyKey(c)}|${c.unread}|${c.count}|${c.mentioned}|${c.mention}|${c.title}|${_eventKey(c)}',
     ].join('\n');
     refresh?.end();
-    if (!force && sign == _sign && mapEquals(previous, _sources)) return;
+    if (!force && sign == _sign && mapEquals(previous, _sources)) {
+      if (!reread) return;
+      if (_stands(cards)) {
+        // What waits for its sentence is looked at all the same.
+        unawaited(_sum());
+        return;
+      }
+    }
     _sign = sign;
     _cards = cards;
+    _destinations = null;
     // Sentences for cards that are gone, or whose messages have changed since, are let go.
     final keys = {for (final c in cards) _summaryKey(c)};
     _summaries.removeWhere((k, _) => !keys.contains(k));
@@ -1119,6 +1344,8 @@ class TldrDay extends ChangeNotifier {
           final status = await LocalAi.instance.status();
           if (_gone || generation != _generation) continue;
           _model = status == 'available';
+          // The day may be [thought] through already.
+          if (_model == true) _news = true;
         }
         if (_model != true && !Qwen.instance.ready) return;
         final sentence = _model == true ? _cards.where(_needsSentence).firstOrNull : null;
@@ -1129,6 +1356,7 @@ class TldrDay extends ChangeNotifier {
           if (saved != null) {
             ProfileSession.cacheHit();
             _summaries[key] = saved;
+            _news = true;
             SummarySync.instance.publish(SummaryKind.tldr, sentence.transcript(), saved);
             continue;
           }
@@ -1155,26 +1383,37 @@ class TldrDay extends ChangeNotifier {
           notifyListeners();
           continue;
         }
-        _making = null;
+        _notMaking();
         final reply = _cards.where(_needsReplies).firstOrNull;
         if (reply == null) break;
         final key = _replyKey(reply);
         List<String>? replies;
+        bool wanted() => !_gone && generation == _generation && _focusedReplies.containsValue(key);
         try {
-          replies = await LocalAi.instance.replies(reply.aiLines());
+          replies = await LocalAi.instance.replies(reply.aiLines(), wanted: wanted);
         } catch (_) {
           replies = null;
         }
         if (_gone) return;
-        if (generation != _generation || !_focusedReplies.containsValue(key)) continue;
+        if (!wanted()) {
+          // No longer asked for: nothing is awaited ([thought]).
+          _news = true;
+          continue;
+        }
         _replies[key] = replies;
         notifyListeners();
       }
     } finally {
       _summing = false;
-      _making = null;
-      if (!_gone) notifyListeners();
+      _notMaking();
+      if (!_gone && _news) notifyListeners();
     }
+  }
+
+  void _notMaking() {
+    if (_making == null) return;
+    _making = null;
+    _news = true;
   }
 
   /// [c] is worth a sentence and has none for its messages as they stand.
@@ -1230,4 +1469,52 @@ class TldrDay extends ChangeNotifier {
 
   /// [s] on one line.
   static String _line(String s) => s.replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+/// What was said in a space, as its card has it, or its circle's.
+typedef _Said = ({List<TldrLine> lines, List<TldrEvent> events, int count, int unread, TldrLine? mention, DateTime? last});
+
+/// Something made out of messages for a day that began at [since], and all else it was made from ([of], compared as
+/// one). It stands while that is the same and the day has let none of the messages go: [until] is the first it will.
+class _Made<T> {
+  _Made(this.what, {required this.of, required this.since, this.until});
+  final T what;
+  final Object of;
+  final DateTime since;
+  final DateTime? until;
+
+  /// The count that asked for it last ([TldrDay._counted]).
+  int asked = 0;
+
+  bool stands(Object of, DateTime from) => this.of == of && !from.isBefore(since) && (until == null || !until!.isBefore(from));
+}
+
+/// The cards made of a chat of another network, and what is known of it since.
+///
+/// Reading a chat is the dear part of a count: a network may make every message anew at each asking. So it is read
+/// again only once the network has told of it, or of no one chat ([InboxNetwork.changesFor]), which every change of a
+/// chat's messages ends in; and once a minute, for the little a network learns without a word (a name, looked up for
+/// a profile), which it could be that long in showing before too.
+class _ChatCards {
+  _ChatCards(this._changes) {
+    _changes.addListener(_tell);
+  }
+  final Listenable _changes;
+  void _tell() => told = true;
+  void close() => _changes.removeListener(_tell);
+
+  /// Whether there has been word of it since it was read.
+  bool told = true;
+
+  /// The counts that asked for it and that read it last ([TldrDay._counted]).
+  int asked = 0, read = 0;
+  _Made<List<TldrCard>>? made;
+
+  /// The messages it had, and whom they were from or mention, each by the name drawn (none where only mentioned).
+  List<InboxMessage> messages = const [];
+  Map<String, String?> people = const {};
+
+  /// How many messages it had, of which [messages] may be only the first: a chat with nothing left but that one is
+  /// not as it was.
+  int count = 0;
 }

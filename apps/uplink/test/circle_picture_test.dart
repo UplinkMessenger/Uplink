@@ -20,6 +20,7 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/circles/circle_face.dart' show CircleFace, CircleFulls, SpaceKindBadge, circleIconOf, pictureWidthOf;
 import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleBanner;
 import 'package:ghost_messaging/ui/circles/circle_picture.dart';
+import 'package:ghost_messaging/ui/files_space/held_picture.dart';
 import 'package:ghost_messaging/voice/hangout.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel;
 import 'package:glacier/glacier.dart' show TokenSheet;
@@ -37,7 +38,7 @@ class _SharedPhoto extends BytesSource {
       from == 0 && length == bytes.length ? bytes : super.read(from, length);
 }
 
-class _PictureUploads implements FilesStore {
+class _PictureUploads with ChangeNotifier implements FilesStore {
   bool offline = false;
   @override
   bool browser = false;
@@ -174,6 +175,14 @@ bool isPng(List<int> b) => b.length > 3 && b[0] == 0x89 && b[1] == 0x50;
 Finder _key(String k) => find.byKey(ValueKey(k));
 
 void main() {
+  test('a held picture is the same one by its address', () {
+    HeldPicture at(int n) => HeldPicture('blob:$n');
+    final one = at(1), again = at(1), other = at(2);
+    expect({one, again, other}, hasLength(2));
+    expect(one, again);
+    expect(one, isNot(other));
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   for (final whole in [false, true]) {
@@ -652,7 +661,7 @@ void main() {
         addTearDown(() => HeldFiles.release(url));
         uploads.path = url;
         await banner(tester, c);
-        expect(providers(tester).whereType<MemoryImage>().any((p) => p.bytes.length == full.length), isTrue);
+        expect(providers(tester), contains(HeldPicture(url)));
       });
 
       testWidgets('removing a failed banner allows the same file to be fetched when it returns', (tester) async {

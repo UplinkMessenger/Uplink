@@ -344,11 +344,25 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
 
   InboxWorkspaces get _w => workspacesOf(widget.network)!;
 
+  // The network, and with it the word of who is on, where it tells of that apart
+  // (AccountHelper.memberPresenceChanges): made once, not at each build.
+  late Listenable _told = _tellers();
+  Listenable _tellers() {
+    final n = widget.network;
+    return n is AccountHelper ? Listenable.merge([n, n.memberPresenceChanges]) : n;
+  }
+
   @override
   void initState() {
     super.initState();
     _query.addListener(_typed);
     unawaited(_find());
+  }
+
+  @override
+  void didUpdateWidget(WorkspaceMembersPage old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.network, widget.network)) _told = _tellers();
   }
 
   @override
@@ -440,7 +454,7 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
     ];
     final ch = widget.channel == null ? null : _w.channelOf(widget.channel!);
     return ListenableBuilder(
-      listenable: widget.network,
+      listenable: _told,
       builder: (context, _) => _Page(
         title: widget.toWrite ? 'New message'.t : (ch != null ? 'Members of #${ch.name}' : 'People'.t),
         subtitle: _people == null ? null : '${people.length}${_next.isNotEmpty ? '+' : ''} ${people.length == 1 ? 'person' : 'people'}',

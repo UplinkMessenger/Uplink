@@ -187,6 +187,10 @@ class ChatTopics extends ChangeNotifier {
   static List<ChatSection> sectionsOf(List<RailMark> marks, {bool turns = false, Set<String> bookmarks = const {}, Map<Object, List<Object>> collapsed = const {}}) {
     final messages = [for (var i = marks.length - 1; i >= 0; i--) if (!marks[i].quiet) i];
     if (messages.isEmpty) return const [];
+    // Before a chat is gone through and never during, which would let go of what is about to be asked for. The words of
+    // five chats' newest are kept ([reach]), and this one's questions with those of others.
+    if (_terms.length > 5 * reach) _terms.clear();
+    if (_questions.length > 8000 + messages.length) _questions.clear();
     RailMark at(int j) => marks[messages[j]];
     final sections = <ChatSection>[];
     var start = 0;
@@ -213,11 +217,7 @@ class ChatTopics extends ChangeNotifier {
     // Bound word analysis to recent messages and short prefixes. Long histories
     // still get time, question and turn boundaries throughout.
     final words = <int, Set<String>>{};
-    Set<String> terms(int j) => words.putIfAbsent(j, () {
-      if (!at(j).summarize) return const {};
-      final text = at(j).text;
-      return wordsOf(text.length > 256 ? text.substring(0, 256) : text);
-    });
+    Set<String> terms(int j) => words.putIfAbsent(j, () => at(j).summarize ? _termsOf(at(j).text) : const {});
 
     // Number every section up front, including ones that will never get a
     // model answer. Only link recurring subjects supported by the source.
@@ -287,8 +287,8 @@ class ChatTopics extends ChangeNotifier {
       }
       if (turns || size < fewest) continue;
       final newTurn = m.who != previous.who;
-      final asked = previous.summarize && SummaryKind.endsWithQuestion(previous.text);
-      final asks = m.summarize && SummaryKind.endsWithQuestion(m.text);
+      final asked = previous.summarize && _asks(previous.text);
+      final asks = m.summarize && _asks(m.text);
       final question = newTurn && asks && !asked;
       // Near the size limit prefer a change of speaker, keeping an answer
       // with its question when there's room.
@@ -301,6 +301,28 @@ class ChatTopics extends ChangeNotifier {
     cut(messages.length);
     return sections;
   }
+
+  // What [sectionsOf] has found in messages, by what they say. It goes through the whole chat at each message that
+  // comes or is edited, and all the others say what they said.
+  static final _terms = <String, Set<String>>{};
+  static final _questions = <String, bool>{};
+
+  /// The words of a message's first 256 letters, for [sectionsOf]: to look at, never to change.
+  static Set<String> _termsOf(String text) => _terms[text] ??= () {
+    debugWordPasses++;
+    return wordsOf(text.length > 256 ? text.substring(0, 256) : text);
+  }();
+
+  /// Whether a message ends on a question, for [sectionsOf].
+  static bool _asks(String text) => _questions[text] ??= () {
+    debugQuestionPasses++;
+    return SummaryKind.endsWithQuestion(text);
+  }();
+
+  /// How many messages' words [sectionsOf] has gone through, and how many it has looked for a question at the end of,
+  /// for a test to count.
+  @visibleForTesting
+  static int debugWordPasses = 0, debugQuestionPasses = 0;
 
   static final _word = RegExp(r"[\p{L}\p{N}']+", unicode: true);
   static final _possessive = RegExp(r"'s$");
@@ -617,6 +639,8 @@ class ChatTopics extends ChangeNotifier {
     _soon = null;
     _chats.clear();
     _working = false;
+    _terms.clear();
+    _questions.clear();
   }
 }
 

@@ -136,15 +136,31 @@ class AgentDelegation {
   static final _kindPattern = RegExp(r'^[a-z0-9_-]{1,24}$');
   static const maxScopes = 32;
 
+  /// How many handles were worked out, counted in a test (test/perf_audit6_cards_test.dart).
+  @visibleForTesting
+  static int debugHandles = 0;
+
   /// Derives a public, non-reversible 32-hex handle for a Circle seed.
   /// Safe to expose to delegated agents and embed in signed delegations.
-  static String circleHandle(String circleSeed) =>
-      NetCrypto.hex(NetCrypto.sha256(utf8.encode('uplink-agent-circle-id v1|$circleSeed'))).substring(0, 32);
+  static String circleHandle(String circleSeed) => _handle('uplink-agent-circle-id v1|$circleSeed');
 
   /// Derives a public, non-reversible 32-hex handle for a Space seed.
   /// Safe to expose to delegated agents and embed in signed delegations.
-  static String spaceHandle(String spaceSeed) =>
-      NetCrypto.hex(NetCrypto.sha256(utf8.encode('uplink-agent-space-id v1|$spaceSeed'))).substring(0, 32);
+  static String spaceHandle(String spaceSeed) => _handle('uplink-agent-space-id v1|$spaceSeed');
+
+  /// The handles worked out so far, by what each is made from: a seed's never changes, and an agent's poll asks for
+  /// every space's (as VoiceChannel keeps its rooms, lib/voice/voice.dart).
+  static final _handles = <String, String>{};
+
+  static String _handle(String of) {
+    final kept = _handles[of];
+    if (kept != null) return kept;
+    assert(() {
+      debugHandles++;
+      return true;
+    }());
+    return _handles[of] = NetCrypto.hex(NetCrypto.sha256(utf8.encode(of))).substring(0, 32);
+  }
 
   /// Whether [v] is a valid 32-hex opaque handle.
   static bool isHandle(String v) => _hexHandle.hasMatch(v);

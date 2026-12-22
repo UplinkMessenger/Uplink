@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../account/account.dart';
 import '../account/strangers.dart';
+import '../desk_stamp.dart';
 import '../desktop/own_calls.dart' show DeskOwnCalls;
 import '../me/me.dart';
 import '../net/crypto.dart';
@@ -18,7 +19,8 @@ import 'buddies.dart';
 /// conversations with them, and who this is (username, name, line).
 ///
 /// `{"buddies": "<json>"}` in what is asked is the computer's own list: taken in first, so a friend made there is
-/// this phone's too. `{"only": "buddies"}` hands over the list alone (asked each time the two connect).
+/// this phone's too. `{"only": "buddies"}` hands over the list alone (asked each time the two connect), with its mark
+/// (lib/desk_stamp.dart); a computer that says it `have`s that mark is told `same` in the list's place.
 Future<Object?> answerHandover(Map<String, Object?> what) async {
   // The computer's name on the hub: one of the account's own, sending it copies, whether or not it is signed in to the
   // account (lib/account/strangers.dart).
@@ -26,11 +28,14 @@ Future<Object?> answerHandover(Map<String, Object?> what) async {
   if (hd is String) (StrangerWatch.instance?.devices ?? StrangerDevices(Account.instance.store)).linked(hd);
   final theirs = what['buddies'];
   final b = Buddies.instance;
+  // Read as it is given, never from before a wait: what friends say goes on coming while the key below is read.
+  String list() => jsonEncode([for (final x in b.all) x.toJson()]);
   if (theirs is String && theirs.isNotEmpty) {
-    final merged = DeskOwnCalls.mergeBuddies(jsonEncode([for (final x in b.all) x.toJson()]), theirs);
-    await b.takeAll(merged);
+    // Kept only where theirs brought something: the same list was written again, the routes read again and everyone
+    // here told, each time a computer asked.
+    final had = list(), merged = DeskOwnCalls.mergeBuddies(had, theirs);
+    if (merged != had) await b.takeAll(merged);
   }
-  final list = jsonEncode([for (final x in b.all) x.toJson()]);
   // The Uplink account this phone is signed in to, by its address and username only (never its words or password):
   // the computer asks to be signed in to the same one, and warns before another, which would make the two different
   // people.
@@ -45,12 +50,19 @@ Future<Object?> answerHandover(Map<String, Object?> what) async {
   final me = Me.instance;
   // Who this is, with each sync too: the computer is the same person, by the same username and name.
   final who = {'u': me.username ?? '', 'n': me.displayName, 'b': me.bio, if (Net.instance.id != null) 'id': Net.instance.id};
-  if (what['only'] == 'buddies') return {'buddies': list, 'account': account, 'me': who};
+  if (what['only'] == 'buddies') {
+    // The mark leaves out when each was heard, which a request told again moves by itself, and the order they stand in:
+    // neither is anything a computer takes in (DeskOwnCalls.mergeBuddies).
+    final mark = deskStamp([for (final x in [...b.all]..sort((m, n) => m.id.compareTo(n.id))) x.toJsonUndated()]);
+    // With the very list it is the mark of: one friend more in the mark than in the list, and the computer, told `same`
+    // from then on, would never hear of them.
+    return {if (what['have'] == mark) 'same': 1 else 'buddies': list(), 'stamp': mark, 'account': account, 'me': who};
+  }
   final scalar = await Sms.instance.identityExport();
   final calls = Sms.calls;
   return {
     'scalar': NetCrypto.hex(scalar),
-    'buddies': list,
+    'buddies': list(),
     if (calls is OverlayCalls) 'chats': calls.chats.toJson(),
     'me': who,
     'account': account,

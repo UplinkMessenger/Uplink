@@ -13,6 +13,9 @@ class HeldFiles {
 
   static HeldSink sink() => _BlobSink();
 
+  /// Whether anything is held under [url].
+  static bool has(String url) => _held.containsKey(url);
+
   /// The bytes held under [url] (a picture shown in the page: read back from the Blob, not fetched, which the page's
   /// policy would refuse); null where it was let go.
   static Future<Uint8List?> bytes(String url, {int? most}) async {

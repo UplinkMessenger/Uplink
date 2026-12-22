@@ -23,6 +23,7 @@ import '../drawer_head.dart';
 import '../invite_people.dart' show showCircleInvitePeople;
 import '../ripple_avatar.dart';
 import 'circle_face.dart';
+import '../motion/motion.dart';
 
 /// The words an invite to [c] goes with, by a text or the share sheet.
 String circleInviteWords(Circle c) => 'Join my circle ${c.name} on Uplink: ${circleInviteLink(c)}';
@@ -288,16 +289,9 @@ class CircleFriendRow extends StatelessWidget {
             ]),
           ),
           SizedBox(width: t.space(2)),
-          Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: chosen ? t.color('app-ink') : const Color(0x00000000),
-              border: Border.all(color: t.color(chosen ? 'app-ink' : 'app-ink-3'), width: 2),
-            ),
-            alignment: Alignment.center,
-            child: chosen ? AppIcon(Lucide.check, size: 14, strokeWidth: 3, wash: false, color: t.color('app-paper')) : null,
+          PickMark(
+            on: chosen, side: size, ground: t.color('app-ink'), edge: t.color('app-ink-3'), line: 2,
+            tick: PickTick(on: chosen, size: 14, color: t.color('app-paper'), child: AppIcon(Lucide.check, size: 14, strokeWidth: 3, wash: false, color: t.color('app-paper'))),
           ),
         ]),
       ),

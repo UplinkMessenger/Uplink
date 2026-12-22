@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show HapticFeedback, TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
-import 'interaction_motion.dart';
 
 import '../art/app_icon.dart';
 import '../kit/settings_kit.dart';
@@ -11,6 +10,7 @@ import '../voice/hangout.dart';
 import 'common.dart';
 import 'circles/live_chat_card.dart';
 import '../l10n/words.dart';
+import 'motion/motion.dart';
 
 // Polls in a space's chat (lib/voice/polls.dart): the card a poll
 // is shown as, and the page one is asked from.
@@ -73,7 +73,7 @@ class PollCard extends StatelessWidget {
               if (i < spec.options.length - 1) SizedBox(height: t.space(2)),
             ],
             SizedBox(height: t.space(3)),
-            Text(
+            RollText(
               tally.voters == 0 ? 'No votes yet' : '${tally.voters} ${tally.voters == 1 ? 'vote' : 'votes'}',
               key: ValueKey('poll-${message.id}-voters'),
               style: pageText(t, t.fontSize('xs'), color: soft),
@@ -135,11 +135,11 @@ class _Answer extends StatelessWidget {
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
                 child: Row(children: [
-                  MotionCue(cue: Cue.pulse, value: chosen, enabled: chosen, child: _Mark(chosen: chosen, multi: multi)),
+                  _Mark(chosen: chosen, multi: multi),
                   SizedBox(width: t.space(2)),
                   Expanded(child: Text(words, style: pageText(t, t.fontSize('sm'), weight: chosen ? 'semibold' : 'medium', color: ink))),
                   SizedBox(width: t.space(2)),
-                  MotionCue(cue: Cue.count, value: (share * 100).round(), child: Text('${(share * 100).round()}%', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2')))),
+                  RollText('${(share * 100).round()}%', align: TextAlign.end, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2'))),
                 ]),
               ),
             ]),
@@ -160,17 +160,10 @@ class _Mark extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final accent = t.color('app-accent');
-    return Container(
-      width: 18,
-      height: 18,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: chosen ? accent : null,
-        shape: multi ? BoxShape.rectangle : BoxShape.circle,
-        borderRadius: multi ? BorderRadius.circular(4) : null,
-        border: Border.all(color: chosen ? accent : t.color('app-ink-3'), width: 1.5),
-      ),
-      child: chosen ? AppIcon(Lucide.check, size: 12, color: t.color('app-paper')) : null,
+    final ink = t.color('app-paper');
+    return PickMark(
+      on: chosen, side: 18, ground: accent, edge: t.color('app-ink-3'), line: 1.5, corner: multi ? 4 : null,
+      tick: PickTick(on: chosen, size: 12, color: ink, child: AppIcon(Lucide.check, size: 12, color: ink)),
     );
   }
 }

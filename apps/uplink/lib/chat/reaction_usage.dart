@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../app_state.dart';
 
 /// The reactions offered first are the ones this person gives most (GMFB-175, kevin, Mac 0.13.63: "it would be cool to
@@ -21,7 +23,12 @@ class ReactionUsage {
   /// How many reactions the quick row on a message has, as it always had.
   static const quickCount = 3;
 
+  /// How many times the kept counts have been read out of their string (a test counts them).
+  @visibleForTesting
+  static int debugParses = 0;
+
   static Map<String, ({int count, int at})> _read(AppState app) {
+    debugParses++;
     final out = <String, ({int count, int at})>{};
     for (final item in app.choice(key, '').split(_items)) {
       final p = item.split(_parts);
@@ -40,7 +47,8 @@ class ReactionUsage {
     final had = used[emoji];
     used[emoji] = (count: (had?.count ?? 0) + 1, at: (now ?? DateTime.now()).millisecondsSinceEpoch);
     final kept = _byUse(used).take(most);
-    app.set(key, [for (final e in kept) '$e$_parts${used[e]!.count}$_parts${used[e]!.at}'].join(_items));
+    // With nothing drawn for it: a message's quick row is read as its bar comes up, a menu's as it opens.
+    app.keep(key, [for (final e in kept) '$e$_parts${used[e]!.count}$_parts${used[e]!.at}'].join(_items));
   }
 
   /// The emoji given, the most given first; of two given as often, the one given last.
@@ -53,11 +61,26 @@ class ReactionUsage {
     return list;
   }
 
+  /// [_byUse] of what is kept, as last worked out, and the string it was worked out from: every message near the screen
+  /// asks for its quick row at each build. By the string and not the [AppState], which there can be more than one of; a
+  /// reaction given ([note]) changes the string.
+  static String? _givenFrom;
+  static List<String> _given = const [];
+
+  static List<String> _mostGiven(AppState app) {
+    final kept = app.choice(key, '');
+    if (kept != _givenFrom) {
+      _given = _byUse(_read(app));
+      _givenFrom = kept;
+    }
+    return _given;
+  }
+
   /// The row [base] (as many as it has), the reactions given most put first and the rest of [base] after them in its
   /// own order. [any]: any emoji can be put on a message there; where not, only those in [base] are offered.
   static List<String> ordered(AppState app, List<String> base, {bool any = true}) {
     final out = <String>[];
-    for (final e in _byUse(_read(app))) {
+    for (final e in _mostGiven(app)) {
       if (out.length >= base.length) break;
       if (any || base.contains(e)) out.add(e);
     }

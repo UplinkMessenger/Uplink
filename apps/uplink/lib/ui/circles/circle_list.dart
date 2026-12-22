@@ -8,6 +8,8 @@
 library;
 
 import '../sidebar_typing.dart';
+import '../motion/fold_mark.dart';
+import '../motion/motion.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'dart:io';
@@ -20,6 +22,7 @@ import '../boned.dart';
 import '../skeleton.dart' show Bone, Skeleton, SkeletonPicture;
 
 import '../interaction_motion.dart';
+import '../../kit/gradient_fill.dart';
 import '../../kit/graphite.dart';
 import '../../agents/agent.dart' show SpaceAgentMode;
 import '../../app_state.dart';
@@ -36,6 +39,7 @@ import '../common.dart';
 import '../community_dashboard.dart';
 import '../dialup/bevel.dart';
 import '../dialup/parts.dart' show voiceCorner;
+import '../files_space/held_picture.dart';
 import '../flat_line.dart' show pictureOfSpace;
 import '../hangout_screen.dart' show SpacePicture;
 import '../ripple_avatar.dart';
@@ -238,9 +242,13 @@ class _CircleHeader extends SliverPersistentHeaderDelegate {
 /// picture, a little in from the edges with rounded corners, shaded at the top and the foot so the header and the list read on it; or, with no picture, a plain panel as tall. A press
 /// opens the circle's menu.
 class CircleBanner extends StatefulWidget {
-  const CircleBanner({super.key, required this.circle, this.onPress});
+  const CircleBanner({super.key, required this.circle, this.onPress, this.decodeWidth});
   final Circle circle;
   final VoidCallback? onPress;
+
+  /// How wide it is drawn at most, in points, where that is much less than the pane or window it is in (the command
+  /// palette's preview): its picture is unpacked for that ([fillDecodeWidth]). Null: as wide as what it is in.
+  final double? decodeWidth;
 
   @override
   State<CircleBanner> createState() => _CircleBannerState();
@@ -250,6 +258,13 @@ class _CircleBannerState extends State<CircleBanner> {
   /// The full picture on this device, once it is here (Circle.bannerFile).
   ImageProvider? _full;
   String? _asked, _failed;
+
+  /// Followed while it could not be brought down: here all the same once something else that shows it brings it.
+  Look? _late;
+  void _follow(Look? files) {
+    _late?.dispose();
+    _late = files;
+  }
 
   @override
   void initState() {
@@ -263,6 +278,12 @@ class _CircleBannerState extends State<CircleBanner> {
     _fetch();
   }
 
+  @override
+  void dispose() {
+    _follow(null);
+    super.dispose();
+  }
+
   /// Brings the full picture down once, where the circle has one and it isn't here yet; the stand-in shows meanwhile.
   /// On the web the relay file lives in a tab-local Blob, never a file path.
   void _fetch() {
@@ -270,6 +291,7 @@ class _CircleBannerState extends State<CircleBanner> {
     final j = c.manifest.bannerFile;
     final f = j == null || !Sms.filesHere ? null : SpaceFile.fromJson(j, by: c.manifest.by ?? '');
     if (f == null || f.size > 32 * 1024 * 1024) {
+      _follow(null);
       _asked = null;
       _failed = null;
       _full = null;
@@ -279,31 +301,27 @@ class _CircleBannerState extends State<CircleBanner> {
     final store = FilesStore.instance;
     final have = store.cached(f);
     if (_failed == f.id && have == null) return;
+    _follow(null);
     _asked = f.id;
     _failed = null;
     _full = null;
-    if (!store.browser && have != null) {
-      _full = FileImage(File(have));
+    if (have != null && (!store.browser || HeldFiles.has(have))) {
+      _full = store.browser ? HeldPicture(have) : FileImage(File(have));
       return;
     }
-    _load(c, f, store, have);
+    _load(c, f, store);
   }
 
-  Future<void> _load(Circle circle, SpaceFile f, FilesStore store, String? have) async {
+  Future<void> _load(Circle circle, SpaceFile f, FilesStore store) async {
     try {
-      final path = have ?? await store.fetch(circle.bannerChannel, f);
+      final path = await store.fetch(circle.bannerChannel, f);
       if (!mounted || _asked != f.id) return;
-      final ImageProvider provider;
-      if (store.browser) {
-        final bytes = await HeldFiles.bytes(path);
-        if (bytes == null) throw StateError('Banner is no longer in the tab');
-        provider = MemoryImage(bytes);
-      } else {
-        provider = FileImage(File(path));
-      }
-      if (mounted && _asked == f.id) setState(() => _full = provider);
+      if (store.browser && !HeldFiles.has(path)) throw StateError('Banner is no longer in the tab');
+      setState(() => _full = store.browser ? HeldPicture(path) : FileImage(File(path)));
     } catch (_) {
-      if (mounted && _asked == f.id) setState(() => _failed = f.id);
+      if (!mounted || _asked != f.id) return;
+      setState(() => _failed = f.id);
+      _follow(Look(store, () => [store.cached(f)], () => setState(_fetch)));
     }
   }
 
@@ -318,10 +336,10 @@ class _CircleBannerState extends State<CircleBanner> {
     final full = still ? null : _full;
     final bytes = b == null ? null : pictureBytes(b);
     final small = bytes == null ? null : Image.memory(bytes, fit: BoxFit.cover, filterQuality: FilterQuality.medium,
-      cacheWidth: fillDecodeWidth(context), frameBuilder: SkeletonPicture.localFrame, errorBuilder: (_, _, _) => const SizedBox.shrink());
+      cacheWidth: fillDecodeWidth(context, widget.decodeWidth), frameBuilder: SkeletonPicture.localFrame, errorBuilder: (_, _, _) => const SizedBox.shrink());
     final placeholder = small ?? const SkeletonPicture();
     final image = full != null
-        ? Image(image: ResizeImage.resizeIfNeeded(fillDecodeWidth(context), null, full), fit: BoxFit.cover, filterQuality: FilterQuality.medium,
+        ? Image(image: ResizeImage.resizeIfNeeded(fillDecodeWidth(context, widget.decodeWidth), null, full), fit: BoxFit.cover, filterQuality: FilterQuality.medium,
             frameBuilder: (_, child, frame, _) => frame == null ? placeholder : child,
             errorBuilder: (_, _, _) => small ?? const SizedBox.shrink())
         : !still && _asked != null && _asked != _failed ? placeholder : small;
@@ -364,16 +382,12 @@ class _CircleBannerState extends State<CircleBanner> {
                     child: ClipRect(child: ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14, tileMode: TileMode.mirror), child: animated ? small ?? image : image)),
                   ),
                   // And a subtle black under the words, gone by the middle; a touch at the foot against the list.
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0x73000000), Color(0x33000000), Color(0x00000000), Color(0x26000000)],
-                        stops: [0, 0.4, 0.68, 1],
-                      ),
-                    ),
-                  ),
+                  const GradientFill(LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x73000000), Color(0x33000000), Color(0x00000000), Color(0x26000000)],
+                    stops: [0, 0.4, 0.68, 1],
+                  )),
                 ]),
         ),
       ),
@@ -446,7 +460,11 @@ class CircleSpaceList extends StatelessWidget {
               ),
             ),
           for (final (i, s) in g.spaces.indexed)
-            if (!folded.contains(g.name) || s.seed == view.selected || s.unread > 0 || s.live || s.here)
+              Unfold(
+                key: ValueKey('circle-fold-${s.seed}'),
+                from: Alignment.topCenter,
+                rise: 0,
+                child: folded.contains(g.name) && s.seed != view.selected && s.unread <= 0 && !s.live && !s.here ? null :
               // The space, those in its call and its threads, drawn again only where something was said in it or the list
               // itself is made anew (CircleView.drawnFor).
               DrawnFor(
@@ -468,11 +486,11 @@ class CircleSpaceList extends StatelessWidget {
                     ),
                   ),
                   // Who is in its call, each a row under it.
-                  if (s.people.isNotEmpty || s.music != null) CircleVoicePeople(space: s, onPress: () => view.onOpen(s), onLongPress: view.onSpaceMenu == null ? null : () => view.onSpaceMenu!(s)),
+                  Unfold(from: Alignment.topCenter, child: s.people.isEmpty && s.music == null ? null : CircleVoicePeople(space: s, onPress: () => view.onOpen(s), onLongPress: view.onSpaceMenu == null ? null : () => view.onSpaceMenu!(s))),
                   // Its latest threads, each a row under it (GMFB-102).
                   ..._threadRows(view, s),
                 ]),
-              ),
+              )),
         ],
         if (view.loadingSpaces)
           _LoadingSpaces(circle: view.circle)
@@ -483,7 +501,7 @@ class CircleSpaceList extends StatelessWidget {
           ),
         if (!view.loadingSpaces && view.canEdit) _NewSpaceRow(onPress: () => view.onNewSpace()),
     ];
-    final list = header == null
+    final list = TravelScope(child: header == null
         ? ListView(padding: padding, children: rows)
         : CustomScrollView(
             physics: const ClampingScrollPhysics(),
@@ -491,7 +509,7 @@ class CircleSpaceList extends StatelessWidget {
               SliverPersistentHeader(pinned: true, delegate: header),
               SliverPadding(padding: padding, sliver: SliverList.list(children: rows)),
             ],
-          );
+          ));
     // Dial-Up: the list in the window's white well, sunk into the silver as the Chat List's is (conversations.dart),
     // with its bevel and a margin of silver round it. It was a flat white fill to the window's edges, so a circle in
     // the list's place had no well border.
@@ -593,7 +611,7 @@ class CircleSectionHeading extends StatelessWidget {
             builder: (context, _) => Row(children: [
               Expanded(child: label),
               SizedBox(width: t.space(1)),
-              AppIcon(folded ? (Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight) : Lucide.chevronDown, size: 14, color: t.color('app-ink-3')),
+              FoldMark(folded: folded, size: 14, color: t.color('app-ink-3')),
             ]),
           ),
         )),
@@ -664,7 +682,7 @@ class CircleVoicePeople extends StatelessWidget {
       ],
       extra: music == null ? null : (levels) => Row(
         children: [
-          RippleAvatar(name: 'Spotify', size: face, level: levels[SpotifyMusic.levelId] ?? 0,
+          RippleAvatar(name: 'Spotify', size: face, level: levels[SpotifyMusic.levelId] ?? 0, isolate: true,
               child: SongCover(url: music.cover, size: face, corner: voiceCorner(t, face) ?? face / 2)),
           SizedBox(width: t.space(2) + 3),
           Expanded(child: Text.rich(
@@ -713,15 +731,20 @@ class CircleSpaceTile extends StatelessWidget {
       onPressed: onPress,
       onLongPress: onLongPress,
       semanticLabel: [space.name, spaceKindTitle(space.kind), if (space.blend) 'blend', if (space.space.adminsOnly && !space.blend) 'admins only', if (space.space.agentMode != SpaceAgentMode.mixed && !space.blend) space.space.agentMode.label.toLowerCase(), if (space.space.webOpen) 'open to websites', if (space.unread > 0) '${space.unread} unread', ?sub].join(', '),
-      builder: (context, state) => Container(
+      builder: (context, state) => Padding(
+        padding: t.spaceTree ? t.treeRowMargin : bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
+        child: TravelMark(
+        on: selected && !bevel,
+        color: t.spaceTree ? t.selection : t.color('app-paper-3'),
+        radius: t.radius('md'),
+        child: Container(
         // Reserve the full two-line height for Files and shared-space previews
         // even when the font's line metrics round down by a pixel.
         constraints: t.spaceTree ? BoxConstraints(minHeight: (compact ? t.treeRowHeight : 44) - t.treeRowMargin.vertical) : null,
         foregroundDecoration: t.spaceTree ? t.rowMark(selected, t.radius('md')) : null,
-        margin: t.spaceTree ? t.treeRowMargin : bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
         padding: t.spaceTree ? t.treeRowPadding : EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
-          color: selected ? (d?.highlight ?? (t.spaceTree ? t.selection : t.color('app-paper-3')))
+          color: selected ? d?.highlight
               : state.pressed || state.hovered ? t.color('app-paper-2') : null,
           borderRadius: bevel ? null : BorderRadius.circular(t.radius('md')),
         ),
@@ -786,6 +809,7 @@ class CircleSpaceTile extends StatelessWidget {
           ],
         ]),
       ),
+      )),
     ));
   }
 }

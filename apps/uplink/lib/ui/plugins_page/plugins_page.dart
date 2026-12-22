@@ -42,7 +42,7 @@ import '../dialup/bevel.dart';
 import '../inbox_ui.dart' show turnOffNetwork;
 import '../market/dev_plugins.dart' show DevPluginScreen, devPackCounts;
 import '../market/market_flows.dart';
-import '../settings.dart' show SettingsSeek, settingsMatch;
+import '../settings.dart' show SettingsSeek, settingsMatcher;
 import 'market_parts.dart';
 import 'plugin_cards.dart';
 import 'plugin_detail.dart';
@@ -51,6 +51,7 @@ import 'plugins_band.dart';
 import 'spotlight.dart';
 import '../../store_build.dart';
 import '../../l10n/words.dart';
+import '../motion/motion.dart';
 import '../shell.dart' show AppShell;
 
 /// The plugins featured at the head of the page, in this order, those the app has. The App Store build has no texts
@@ -502,7 +503,8 @@ class _PluginsPageState extends State<PluginsPage> {
           _dev => p.source == PluginSource.dev,
           final name => p.shelf.name == name,
         };
-    final found = [for (final p in every) if (chosen(p) && (query.isEmpty || pluginMatches(p, query))) p];
+    final matches = query.isEmpty ? null : pluginMatcher(query);
+    final found = [for (final p in every) if (chosen(p) && (matches == null || matches(p))) p];
     return (every: every, found: found, shelf: shelf, fromDevelopers: fromDevelopers, inDevelopment: inDevelopment, circled: circled);
   }
 
@@ -799,14 +801,14 @@ class _PluginsPageState extends State<PluginsPage> {
   /// left alone on a second row); with room, wrapped, where they fit on one line.
   Widget _chips(Tokens t, List<Widget> chips, {required bool wide}) {
     final gap = t.space(2);
-    if (wide) return Wrap(key: const ValueKey('plugins-chips'), spacing: gap, runSpacing: gap, children: chips);
-    return SingleChildScrollView(
+    if (wide) return TravelScope(axis: Axis.horizontal, child: Wrap(key: const ValueKey('plugins-chips'), spacing: gap, runSpacing: gap, children: chips));
+    return TravelScope(axis: Axis.horizontal, child: SingleChildScrollView(
       key: const ValueKey('plugins-chips'),
       scrollDirection: Axis.horizontal,
       // Past the page's gutter as it scrolls, to the screen's edge.
       clipBehavior: Clip.none,
       child: Row(children: [for (var i = 0; i < chips.length; i++) ...[if (i > 0) SizedBox(width: gap), chips[i]]]),
-    );
+    ));
   }
 
   /// Why a plugin in development isn't running, in a few words for its row: its problems, or what holds it back.
@@ -890,7 +892,19 @@ void switchPlugin(BuildContext context, PluginRegistry registry, GhostPlugin p, 
 
 /// Whether [plugin] answers [query]: its name, its lines, its shelf, what it adds, who made it and its tags by the
 /// names they are shown by. The Marketplace's own search reads the same.
-bool pluginMatches(GhostPlugin plugin, String query) => settingsMatch(query, pluginSearchText(plugin));
+bool pluginMatches(GhostPlugin plugin, String query) => pluginMatcher(query)(plugin);
+
+/// [pluginMatches] of one [query] against many plugins: the query is split into its words once.
+bool Function(GhostPlugin plugin) pluginMatcher(String query) {
+  pluginQueriesSplit++;
+  final matches = settingsMatcher(query);
+  return (plugin) => matches(pluginSearchText(plugin));
+}
+
+/// How many times a plugin search's query has been split into its words, counted in a test
+/// (test/perf_audit6_workspace_test.dart).
+@visibleForTesting
+int pluginQueriesSplit = 0;
 
 String pluginSearchText(GhostPlugin plugin) => [plugin.name, plugin.tagline, plugin.description, plugin.shelf.label, ...plugin.adds, plugin.settingsPage?.label ?? '', plugin.developer ?? '', for (final l in plugin.labels) packLabels[l] ?? l].join(' ');
 

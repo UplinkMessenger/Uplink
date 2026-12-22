@@ -11,9 +11,11 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:pointycastle/export.dart' show HMac, PBKDF2KeyDerivator, Pbkdf2Parameters, SHA256Digest;
 
 import '../invites/invite_relay.dart';
+import '../invites/invite_seal.dart' show inviteWorker;
 import '../net/fast_gcm.dart';
 import 'circles.dart';
 import '../site.dart';
@@ -68,8 +70,16 @@ String inviteWordHash(String word) {
   return _hex(d.process(Uint8List.fromList(utf8.encode('$_label:$word'))));
 }
 
+/// How many words' keys were made on this isolate ([inviteWordKey]), for a test that counts them; only where asserts run.
+@visibleForTesting
+int inviteWordKeys = 0;
+
 /// The key [word]'s link is sealed with.
 Uint8List inviteWordKey(String word) {
+  assert(() {
+    inviteWordKeys++;
+    return true;
+  }());
   final k = PBKDF2KeyDerivator(HMac(SHA256Digest(), 64))..init(Pbkdf2Parameters(Uint8List.fromList(utf8.encode(_label)), inviteWordRounds, 32));
   return k.process(Uint8List.fromList(utf8.encode(word)));
 }
@@ -102,9 +112,11 @@ class InviteWords {
   InviteWords({InviteAsk? ask}) : _ask = ask ?? askAnyHub;
   final InviteAsk _ask;
 
-  /// Holds [word] for [link]. Throws an [InviteRelayError] saying why where it is taken or refused.
-  Future<void> claim(String word, String link) async {
-    await _ask({'dir': 'word-set', 'h': inviteWordHash(word), 'b': sealInviteWord(word, link)});
+  /// Holds [word] for [link]. Throws an [InviteRelayError] saying why where it is taken or refused. The relay is asked
+  /// nothing where [still], looked at once the word's key is made, says it is not wanted any more.
+  Future<void> claim(String word, String link, {bool Function()? still}) async {
+    final sealed = await _sealAside(word, link);
+    if (still?.call() ?? true) await _ask({'dir': 'word-set', 'h': inviteWordHash(word), 'b': sealed});
   }
 
   /// Lets [word] go, where this install holds it.
@@ -116,6 +128,11 @@ class InviteWords {
   Future<String?> resolve(String word) async {
     final got = await _ask({'dir': 'word', 'h': inviteWordHash(word)});
     final b = got['b'];
-    return b is String ? openInviteWord(word, b) : null;
+    return b is String ? await _openAside(word, b) : null;
   }
+
+  // Off the screen's isolate, as an invite to a number is (lib/invites/invite_seal.dart): a word's key is a second or
+  // more of work, and several on a phone. Handed nothing but the word and the link, or what the link is sealed in.
+  static Future<String> _sealAside(String word, String link) => inviteWorker(() => sealInviteWord(word, link));
+  static Future<String?> _openAside(String word, String blob) => inviteWorker(() => openInviteWord(word, blob));
 }

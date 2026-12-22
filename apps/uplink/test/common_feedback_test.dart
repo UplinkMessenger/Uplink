@@ -86,13 +86,17 @@ void main() {
       final spinner = find.byType(GhostSpinner);
       expect(find.bySemanticsLabel(label), findsOneWidget);
       expect(find.text(label), findsOneWidget);
-      final rotation = t.widget<RotationTransition>(find.descendant(of: spinner, matching: find.byType(RotationTransition)));
-      final before = rotation.turns.value;
-      await t.pump(const Duration(milliseconds: 100));
-      expect(rotation.turns.value, reduced ? equals(before) : isNot(equals(before)));
       final ring = find.descendant(of: spinner, matching: find.byType(CustomPaint));
       expect(t.getSize(ring), const Size.square(32));
-      return t.widget<CustomPaint>(ring).painter!;
+      final painter = t.widget<CustomPaint>(ring).painter!;
+      // It goes round by being painted again, and is still with motion reduced.
+      var turned = 0;
+      void turns() => turned++;
+      painter.addListener(turns);
+      await t.pump(const Duration(milliseconds: 100));
+      painter.removeListener(turns);
+      expect(turned, reduced ? 0 : greaterThan(0));
+      return painter;
     }
 
     final light = await show('light');

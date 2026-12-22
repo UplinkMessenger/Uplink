@@ -79,8 +79,12 @@ bool isEmojiRun(String s, {int max = 12}) {
   return true;
 }
 
+/// How many times [parseReaction] has run: a test counts by it (test/perf_audit6_convlist_test.dart).
+int reactionParses = 0;
+
 /// Reads [text] as a reaction, or null when it is an ordinary message.
 ParsedReaction? parseReaction(String text) {
+  reactionParses++;
   final t = text.trim();
   if (t.isEmpty || t.length > 2000) return null;
   final lower = t.toLowerCase();

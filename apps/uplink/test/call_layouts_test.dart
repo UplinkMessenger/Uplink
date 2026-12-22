@@ -817,6 +817,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(drawn('call-large-'), ['p2']);
+    // On their way at first, then in each other's places.
+    expect(tester.getRect(keyed('call-large-p2')), isNot(large));
+    await tester.pump(const Duration(milliseconds: 400));
     expect(tester.getRect(keyed('call-large-p2')), large, reason: 'where the large picture was');
     expect(tester.getRect(keyed('call-tile-p0')), third, reason: 'whoever was large takes the place of whoever went up');
     expect(tester.getRect(keyed('call-tile-p1')), small, reason: 'nobody else moves');

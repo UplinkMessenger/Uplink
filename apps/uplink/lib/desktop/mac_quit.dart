@@ -25,9 +25,18 @@ class MacQuit {
   }
 
   static AppLifecycleListener? _listener;
+  static MacQuit? _attached;
 
   void attach() {
     _listener?.dispose();
     _listener = AppLifecycleListener(onExitRequested: request);
+    _attached = this;
+  }
+
+  /// A quit waits for [task] too: something opened after [attach]. Windows and
+  /// Linux ask Flutter as their last window closes, and attach nothing before.
+  static void also(Future<void> Function() task) {
+    if (_attached == null) MacQuit([]).attach();
+    _attached!.tasks.add(task);
   }
 }

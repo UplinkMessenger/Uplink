@@ -182,7 +182,7 @@ class AssistantCircle {
   CirclePerm get permission => assistant.isCodex ? CirclePerm.codex : CirclePerm.claude;
   List<ClaudeModel> get models => assistant.isCodex ? Assistant.codexModels : ClaudeCircle.models;
 
-  Map<String, Object?> _of(Circle c) => c.manifest.plugins[pluginId] ?? const {};
+  Map<String, Object?> _of(Circle c) => c.manifest.pluginOf(pluginId) ?? const {};
 
   /// Whether [c] has Claude on.
   bool on(Circle c) => c.manifest.pluginOn(pluginId) == true;

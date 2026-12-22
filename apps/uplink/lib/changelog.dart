@@ -24,6 +24,15 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.18', '2026-12-22', [
+    'Uplink moves with you now. The mark on the open chat glides to the next one, and a page comes forward from the side you went to.',
+    'Replies, edits, attachments and suggestions open out from behind the message box and go back the same way.',
+    'Sent and read ticks are drawn as they happen, counts roll to their new number, and Copy answers with a tick.',
+    'In a call, people move to their new places as others join or leave, and whoever is speaking comes forward.',
+    'If your device asks for less motion, none of this moves.',
+    'On Mac, Uplink opens with less than half the memory it took before.',
+    'Moving between chats, busy circles and long conversations take much less work, and far less is written to your disk.',
+  ]),
   ReleaseNotes('0.15.17', '2026-12-21', [
     'Choose from 15 Android home screen widgets. Long-press your home screen, open Widgets and find Uplink. Resize a widget to see more or less detail.',
     'Catch up with a TL;DR brief, unread counts and a chat map. Jump to a mention, an unanswered question or a saved draft. Widgets respect your notification preview and app lock settings.',

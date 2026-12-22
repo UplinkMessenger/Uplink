@@ -20,6 +20,7 @@ import '../appearance/accent.dart';
 import '../account/account.dart';
 import '../api/methods.dart' show startAgentsGateway;
 import '../app_lock/app_lock.dart';
+import '../app_seen.dart';
 import '../app_state.dart';
 import '../kit/settings_css.dart';
 import '../appearance/looks.dart';
@@ -29,6 +30,7 @@ import '../ui/text_scale.dart';
 import '../main.dart' show InkOverrides, ghostTypography, startAppInbox;
 import '../sounds.dart';
 import '../keys.dart';
+import '../net/circle_fallback.dart' show CircleFallback;
 import '../net/net.dart';
 import '../net/p2p/node_factory.dart';
 import '../sms.dart';
@@ -68,7 +70,9 @@ import '../circles/circles.dart';
 import '../files/folder_sync.dart';
 import 'gm_web.dart';
 import 'updates.dart';
+import 'wake_watch.dart';
 import '../people.dart';
+import '../pictures_away.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins;
 import '../plugins/plugin_sync.dart' show PluginSync;
 import '../plugins/human_check.dart' show startHumanCheck;
@@ -92,6 +96,7 @@ import 'ui/link_offer.dart';
 import '../l10n/words.dart';
 import '../net/tunnel/tunnel.dart' show Tunnel, TunnelHttpOverrides;
 import '../voice/space_history.dart';
+import '../ui/motion/motion.dart' show ThemeWash;
 
 /// How long a window's size stands still before the theme is worked out for it. Null in a test that sizes a window
 /// and looks at once.
@@ -129,6 +134,7 @@ Future<void> desktopMain({
   Future<VoidCallback> Function(DesktopLaunch) startServices = startDesktopServices,
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
+  PicturesAway.start();
   try {
     await _startDesktop(peers: peers, folder: folder, bonjour: bonjour, updates: updates, startServices: startServices);
   } on KeychainUnavailable {
@@ -145,6 +151,9 @@ Future<void> _startDesktop({
 }) async {
   // A right click remembered, so the menu it asks for opens beside the pointer (GMFB-140).
   RightClick.watch();
+  // The stylesheets wait on nothing that is read below: asked for now, and waited for beside the person's choices,
+  // where what went wrong with them is said.
+  final accentsReady = AccentSheets.load()..ignore();
   // Every connection the app makes asks the tunnel first (lib/net/tunnel/tunnel.dart): through Tor or another relay
   // where the person chose one, straight otherwise. Installed before anything connects; what was chosen is read below.
   HttpOverrides.global = TunnelHttpOverrides();
@@ -155,7 +164,7 @@ Future<void> _startDesktop({
   final env = PlatformInfo.environment;
   final store = await DeskStore.forLaunch(macOS: PlatformInfo.isMacOS, folder: folder ?? env['GHOST_DESK_DIR']);
   if (PlatformInfo.isMacOS) {
-    MacQuit([TdJson.shutdown, SpaceHistory.instance.flush, store.flushPrefs]).attach();
+    MacQuit([TdJson.shutdown, SpaceHistory.instance.putAway, store.flushPrefs]).attach();
   }
   // Closed to every other account on the computer before anything is written in it (DeskStore.closeFolder).
   await store.closeFolder();
@@ -209,6 +218,8 @@ Future<void> _startDesktop({
       // What it keeps couldn't be read: said, and nothing started, so nothing is written over it.
       return runApp(const StoreUnreadableNotice(device: 'computer'));
     }
+    // A worker makes a long record ([StandaloneCalls]), and a quit asked for meanwhile would leave it unwritten.
+    MacQuit.also(mine.flushed);
     final named = '${(await mine.invokeMethod<Map>('prefs'))?['me_username'] ?? ''}'.isNotEmpty;
     if (!paired || named) {
       alone = true;
@@ -232,8 +243,9 @@ Future<void> _startDesktop({
   // made small for it. Read only now that what answers the screens is chosen (Sms.calls, above): read before, as 0.10.0
   // did, the choices came from nowhere and every launch started with none, a computer of its own back at the welcome.
   final state = AppState();
-  // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart).
-  final loaded = await Future.wait<Object?>([AccentSheets.load(), state.load(), SpaceHistory.instance.ready()]);
+  // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart); then what is
+  // there is read ahead of the relay, aside, and nothing waits for it.
+  final loaded = await Future.wait<Object?>([accentsReady, state.load(), SpaceHistory.instance.ready().then((_) => unawaited(AppHangoutStore.readAhead()))]);
   // The language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32).
   final lock = AppLock.start(state, folder: store.dir, keychain: store.keychain);
   // Asked for beside the language, and waited for below, where what went wrong with it is said.
@@ -348,6 +360,13 @@ Future<VoidCallback> startDesktopServices(
     }
     calls.attachHandover(watchDeskHandover(link, calls, own, ownDir, store.keychain, state));
   }
+  // Woken from sleep, with routes of its own: the relay's connection is looked at at once, or as the window is shown.
+  if (alone || own != null) {
+    final woken = WakeWatch(resume: Net.instance.resume, hub: () => Net.instance.hub?.state.value, every: CircleFallback.instance.every);
+    CircleFallback.instance.onTick = woken.look;
+    AppSeen.follow();
+    AppSeen.now.addListener(woken.look);
+  }
   final peopleUp = Future.wait<void>(local).then<void>((_) {}, onError: (Object error) {
     debugPrint('Desktop conversation startup failed: $error');
   });
@@ -437,6 +456,11 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
   var busy = false;
   // When friends were last exchanged: not again within five minutes, unless the person asks.
   DateTime? synced;
+  // What the last whole exchange over this link left: the mark the phone gave its list (null from a phone that gives
+  // none), and this computer's list as the phone took it in. While both still stand neither list is sent again.
+  String? mark, settled;
+  // The account's key as last kept here in this run ('' where it was let go of).
+  String? keptKey;
   // Where the handover stands, for Settings › Me: waiting, old, asking, failed (with why), done.
   void say(String phase, [String? problem]) => DeskHandover.state.value = (phase: phase, problem: problem);
   Future<void> go({bool asked = false}) async {
@@ -471,14 +495,28 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
         return;
       }
       // What this computer stood at before: the friends it knew, and whether it held the account's key for copies.
-      final knew = _friendIds(own.buddyJson), keyed = _holdsMine();
+      final had = own.buddyJson, keyed = _holdsMine();
       // With this computer's name on the hub, so the phone doesn't take it for a device using the account that isn't on its
       // list (lib/account/strangers.dart): it sends the account copies as any device of it does.
-      final r = await Sms.instance.handover({'only': 'buddies', 'buddies': own.buddyJson, if (Net.instance.deviceName.isNotEmpty) 'hd': Net.instance.deviceName});
-      final theirs = '${r['buddies'] ?? ''}';
-      if (theirs.isNotEmpty) {
-        own.takeBuddies(theirs);
-        await Buddies.instance.takeAll(own.buddyJson);
+      Future<Map<String, dynamic>> ask(Map<String, Object?> lists) => Sms.instance.handover({'only': 'buddies', ...lists, if (Net.instance.deviceName.isNotEmpty) 'hd': Net.instance.deviceName});
+      var r = mark != null && settled == had ? await ask({'have': mark}) : const <String, dynamic>{};
+      // Whole, both ways, unless the phone's list is the one it gave last and this computer's the one the phone took in:
+      // the two are put together by each side, so one changed on either is put to the other's.
+      if (r['same'] != 1) {
+        mark = settled = null;
+        final sent = own.buddyJson;
+        r = await ask({'buddies': sent});
+        // A friend made here while the lists crossed is not on the phone yet.
+        final took = own.buddyJson == sent;
+        final theirs = '${r['buddies'] ?? ''}';
+        if (theirs.isNotEmpty && own.takeBuddies(theirs)) {
+          final merged = own.buddyJson;
+          await Buddies.instance.takeAll(merged);
+          if (took) settled = merged;
+        } else if (took) {
+          settled = sent;
+        }
+        if (r['stamp'] is String) mark = r['stamp'] as String;
       }
       // The phone's account, as it is now (a phone from before says nothing, and what was known stays).
       if (r.containsKey('account')) own.takePhoneAccount(r['account']);
@@ -486,13 +524,19 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
       // is sent on either then shows on the other. Taken back where the phone is in no account now.
       final acct = r['account'], who = r['me'];
       if (acct is Map && who is Map && who['id'] != null && who['id'] == Net.instance.id) {
+        // Not again while the one kept in this run is the one held, or gone already: each was a write to the key store
+        // and a read of it, every few minutes.
         final m = '${acct['m'] ?? ''}';
         if (m.length == 64) {
-          await Sms.instance.secretKeep(Me.mineSecret, m);
-          await Net.instance.rereadMine();
-        } else if ('${acct['a'] ?? ''}'.isEmpty) {
+          if (m != keptKey || !_holdsMine()) {
+            await Sms.instance.secretKeep(Me.mineSecret, m);
+            await Net.instance.rereadMine();
+            keptKey = m;
+          }
+        } else if ('${acct['a'] ?? ''}'.isEmpty && (keptKey != '' || _holdsMine())) {
           await Sms.instance.secretKeep(Me.mineSecret, '');
           await Net.instance.rereadMine();
+          keptKey = '';
         }
       }
       // And who this is, as the phone says it, where this computer has none: one lost here comes back, and a username
@@ -506,7 +550,7 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
       if (_holdsMine()) {
         if (!keyed) {
           Friends.instance.nowOfAccount();
-        } else if (_friendIds(own.buddyJson).difference(knew).isNotEmpty) {
+        } else if (own.buddyJson != had && _friendIds(own.buddyJson).difference(_friendIds(had)).isNotEmpty) {
           Friends.instance.catchUpAgain();
         }
       }
@@ -525,6 +569,8 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
   var supported = calls.caps.contains('handover');
   void changed() {
     supported = calls.caps.contains('handover');
+    // Another phone, or another Uplink on the same one, may be at the other end when the link comes back.
+    if (!link.online) mark = null;
     unawaited(go());
   }
 
@@ -622,6 +668,11 @@ class _DesktopAppState extends State<DesktopApp> {
 
   /// Tells the title strip when a page comes to or goes from this navigator: its Back arrow closes it.
   final _rootWatch = DeskTitleBar.watch();
+
+  /// Told of the pages opened and closed on the app's navigator: the same ones for as long as the app is drawn. Made
+  /// anew in a build, as they were at every changed choice, they know nothing of the pages already open.
+  /// Each page that opens asks for a look for a newer version, as on the phone.
+  late final _observers = <NavigatorObserver>[UpdateWatch(), AnalyticsWatch(), _rootWatch];
 
   /// [pages] as they are: a call being recorded shows in its banner over the call, whose Mixer opens the tracks full
   /// screen (lib/ui/recording_float.dart); nothing floats over the pages but the note that a call moved to another
@@ -758,8 +809,7 @@ class _DesktopAppState extends State<DesktopApp> {
             debugShowCheckedModeBanner: false,
             navigatorKey: _navigator,
             pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) => PageRouteBuilder<T>(settings: settings, pageBuilder: (context, _, _) => builder(context)),
-            // Each page that opens asks for a look for a newer version, as on the phone.
-            navigatorObservers: [UpdateWatch(), AnalyticsWatch(), _rootWatch],
+            navigatorObservers: _observers,
             builder: (context, child) => Directionality(textDirection: Words.instance.direction, child: GlacierTheme(
               sheet: accents?.of(state) ?? sheet,
               attrs: ghostAttrs(state, 'desktop'),
@@ -776,7 +826,8 @@ class _DesktopAppState extends State<DesktopApp> {
               // Over all of that, while this copy is older than the least version let on, the cover that asks for the
               // update (lib/ui/required_version_gate.dart).
               child: AppTextScale(child: InkOverrides(
-                child: RequiredVersionGate(desk: updates, dragStrip: true, child: AppLockGate(
+                // Another theme spreads from where it was chosen (lib/ui/motion/wash.dart).
+                child: ThemeWash(child: RequiredVersionGate(desk: updates, dragStrip: true, child: AppLockGate(
                   dragStrip: true,
                   child: GlacierToastProvider(
                     // Under the title bar (the app's own strip on a Mac, the system's elsewhere), the Performance
@@ -792,7 +843,7 @@ class _DesktopAppState extends State<DesktopApp> {
                     ),
                   ),
                 ),
-              ))),
+              )))),
             )),
             home: const DeskHome(),
           ),

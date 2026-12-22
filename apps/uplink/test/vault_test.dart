@@ -400,7 +400,11 @@ void main() {
   Future<void> waitForEntry(WidgetTester tester, String text) async {
     for (int i = 0; i < 160; i++) {
       await tester.pump(const Duration(milliseconds: 20));
-      if (find.text(text).evaluate().isNotEmpty) return;
+      if (find.text(text).evaluate().isNotEmpty) {
+        // A row opens as it comes: pressed once it has.
+        await tester.pump(const Duration(milliseconds: 300));
+        return;
+      }
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );

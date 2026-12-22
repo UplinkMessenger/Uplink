@@ -153,7 +153,7 @@ class OfficialRelays extends ChangeNotifier {
   final Duration every, everyQuiet;
   final bool Function() _outOfSight;
   Timer? _timer;
-  int _listeners = 0, _close = 0;
+  int _listeners = 0, _close = 0, _glances = 0;
   OfficialRelay? Function()? current;
   Future<void>? _round, _quiet;
   OfficialRelay? _quietRelay;
@@ -163,6 +163,12 @@ class OfficialRelays extends ChangeNotifier {
 
   /// The same news for what shows every relay as it stands: while anything listens here they are asked every [every].
   late final Listenable closely = _Closely(this);
+
+  /// The same news for what shows the relay in use alone (the title bar's pill, closed): [showsAll] stays false for it.
+  late final Listenable glance = _Glance(this);
+
+  /// Whether something in sight shows more of them than the one in use: the map, the pill's card, the VPN's places.
+  bool get showsAll => _listeners > _glances && !_outOfSight();
 
   /// Whether the app's window is hidden or the app put away: nothing is shown, so nothing is asked.
   static bool _windowHidden() {
@@ -243,11 +249,23 @@ class OfficialRelays extends ChangeNotifier {
     if (relay == null) return Future.value();
     if (_round != null) return _round!;
     if (_quiet != null) return _quiet!;
+    return _askAlone(relay);
+  }
+
+  Future<void> _askAlone(OfficialRelay relay) {
     _quietRelay = relay;
     return _quiet = _measure([relay]).whenComplete(() {
       _quiet = null;
       _quietRelay = null;
     });
+  }
+
+  /// Asks the relay in use alone, sooner than [everyQuiet] would: only while something in sight listens, and not where
+  /// it is being asked already.
+  void askInUse() {
+    final relay = current?.call();
+    if (relay == null || _listeners == 0 || _outOfSight() || _round != null || _quiet != null) return;
+    unawaited(_askAlone(relay));
   }
 
   /// Selection can reuse a recent full round. A pill sample alone is
@@ -365,6 +383,24 @@ class _Closely implements Listenable {
   @override
   void removeListener(VoidCallback listener) {
     _relays._looking(-1);
+    _relays.removeListener(listener);
+  }
+}
+
+/// [OfficialRelays.glance]: its listeners are the relays' own, counted as showing no more than the relay in use.
+class _Glance implements Listenable {
+  _Glance(this._relays);
+  final OfficialRelays _relays;
+
+  @override
+  void addListener(VoidCallback listener) {
+    _relays._glances++;
+    _relays.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    _relays._glances--;
     _relays.removeListener(listener);
   }
 }

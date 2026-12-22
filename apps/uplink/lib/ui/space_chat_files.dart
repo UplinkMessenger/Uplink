@@ -20,12 +20,13 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'media_menu.dart';
-import 'interaction_motion.dart';
+import 'motion/motion.dart';
 
 import '../art/app_icon.dart';
 import '../appearance/backgrounds.dart';
 import '../circles/circles.dart' show Circles, CirclePerm;
 import '../files/files_store.dart';
+import '../kit/picture_decode.dart' show fittedPicture;
 import '../kit/settings_type.dart';
 import '../platform_info.dart';
 import '../stickers.dart';
@@ -266,7 +267,7 @@ class _PictureState extends State<_Picture> {
         : Image.memory(thumb, frameBuilder: SkeletonPicture.frame, width: widget.width, height: widget.height, fit: widget.fit, gaplessPlayback: true, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => Center(child: FileBadge(kind: f.kind, size: 36)));
     final source = localPictureSource(_path);
     final picture = source == null ? small : Image(
-      image: ResizeImage.resizeIfNeeded(px, null, source),
+      image: fittedPicture(source, px, PhotoStack.decodeHeight(context, Size(widget.width, widget.height), widget.fit)),
       width: widget.width, height: widget.height, fit: widget.fit,
       frameBuilder: (context, child, frame, _) => frame != null ? child : thumb != null ? small : const SkeletonPicture(),
       errorBuilder: (_, _, _) => small,
@@ -450,8 +451,9 @@ class SpaceOutgoing extends StatelessWidget {
               ChatPhoto(
                 name: f.name, width: f.file?.width ?? 0, height: f.file?.height ?? 0,
                 preview: ResizeImage(FileImage(File(f.path)), width: 384),
-                build: (size, fit) => Image.file(File(f.path), frameBuilder: SkeletonPicture.sized(size.width, size.height),
-                  width: size.width, height: size.height, fit: fit, cacheWidth: (size.width * MediaQuery.devicePixelRatioOf(context)).round().clamp(64, 2048),
+                build: (size, fit) => Image(
+                  image: fittedPicture(FileImage(File(f.path)), (size.width * MediaQuery.devicePixelRatioOf(context)).round().clamp(64, 2048), PhotoStack.decodeHeight(context, size, fit)),
+                  frameBuilder: SkeletonPicture.sized(size.width, size.height), width: size.width, height: size.height, fit: fit,
                   errorBuilder: (_, _, _) => Center(child: FileBadge(kind: f.kind, size: 40))),
               ),
           ]),
@@ -543,9 +545,9 @@ class SpacePickedStrip extends StatelessWidget {
     final side = t.lenOf('4rem');
     return SizedBox(
       height: side + t.space(2),
-      child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsetsDirectional.only(bottom: t.space(2), start: t.space(1)), children: [
-        for (final (i, p) in files.indexed)
-          MotionCue(delay: 24 * i, ms: 160, child: draftAttachment(context, p.path, () => onRemove(p), Padding(
+      child: SingleChildScrollView(scrollDirection: Axis.horizontal, padding: EdgeInsetsDirectional.only(bottom: t.space(2), start: t.space(1)), child: Comings(axis: Axis.horizontal, cross: CrossAxisAlignment.start, children: [
+        for (final p in files)
+          KeyedSubtree(key: ValueKey(p.path), child: draftAttachment(context, p.path, () => onRemove(p), Padding(
               padding: EdgeInsetsDirectional.only(end: t.space(2)),
               child: Builder(builder: (context) {
                 final name = p.path.split(PlatformInfo.pathSeparator).last.split('/').last;
@@ -561,7 +563,7 @@ class SpacePickedStrip extends StatelessWidget {
                 ]);
               }),
             ))),
-      ]),
+      ])),
     );
   }
 

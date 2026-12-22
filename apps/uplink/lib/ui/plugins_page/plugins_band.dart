@@ -11,6 +11,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
 import '../../art/plugin_icon.dart';
+import '../../kit/gradient_fill.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/plugin.dart';
 import '../dialup/bevel.dart';
@@ -62,7 +63,7 @@ class PluginsBand extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: height),
         child: DecoratedBox(
-          decoration: BoxDecoration(gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: colours, stops: const [0, 0.38, 0.72, 1])),
+          decoration: GradientBox(gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: colours, stops: const [0, 0.38, 0.72, 1])),
           child: LayoutBuilder(
             builder: (context, box) {
               final across = compact ? math.min(box.maxWidth * 0.36, t.lenOf('9rem')) : (wide ? math.min(box.maxWidth * 0.4, 420.0) : box.maxWidth * 0.42);

@@ -117,6 +117,7 @@ void main() {
     expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, '/demote ');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('circle-commands')), findsNothing);
     expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, isEmpty);
     await _type(tester, '/');
@@ -173,8 +174,10 @@ void main() {
 
       await _type(tester, 'Hi @ma');
       expect(find.byKey(const ValueKey('mention-$_kevin')), findsNothing, reason: 'narrowed to Maya');
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const ValueKey('mention-$_maya')));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       final field = tester.widget<EditableText>(find.byType(EditableText));
       expect(field.controller.text, 'Hi @Maya Chen ');
       expect(field.controller.selection.baseOffset, 'Hi @Maya Chen '.length);

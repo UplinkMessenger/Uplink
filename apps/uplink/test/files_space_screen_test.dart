@@ -11,6 +11,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/appearance/looks.dart' show ghostAttrs;
 import 'package:ghost_messaging/files/file_platform.dart';
 import 'package:ghost_messaging/files/media_inside.dart' show NotPlayable;
 import 'package:ghost_messaging/files/files_http.dart';
@@ -21,6 +22,7 @@ import 'package:ghost_messaging/ui/circles/circle_screen.dart' show circleSpaceP
 import 'package:ghost_messaging/ui/common.dart' show GhostPage, HeaderEnd, IconTap;
 import 'package:ghost_messaging/ui/files_space/file_preview.dart' show FilePreviewScreen, InspectorPicture;
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/ui/files_space/held_picture.dart';
 import 'package:ghost_messaging/ui/files_space/tile_picture.dart';
 import 'package:ghost_messaging/ui/space_chat_files.dart' show autoFetchMost;
 import 'package:ghost_messaging/voice/voice.dart';
@@ -66,6 +68,8 @@ class _PictureStore extends Fake implements FilesStore {
 
   @override
   String? cached(SpaceFile f) => null;
+  @override
+  String? cachedSeen(SpaceFile f) => cached(f);
 
   @override
   Future<String> fetch(VoiceChannel c, SpaceFile f) => (requests[f.id] = Completer<String>()).future;
@@ -665,8 +669,8 @@ void main() {
             second.requests[f.id]!.complete(path);
             await settle(t);
             final provider = (t.widget<Image>(image).image as ResizeImage).imageProvider;
-            expect(provider, isA<MemoryImage>());
-            expect((provider as MemoryImage).bytes, small);
+            expect(provider, HeldPicture(path));
+            expect(await HeldFiles.bytes(path), small);
           },
         );
       }
@@ -923,6 +927,38 @@ void main() {
       expect(find.byKey(const ValueKey('files-upload')), findsOneWidget);
       expect(find.byKey(const ValueKey('files-sort')), findsNothing);
       expect(find.byKey(const ValueKey('folder-all')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an upload under way when the space opens is simply there, and one that starts after opens its row', (tester) async {
+      final before = Transfer.shown(space: space, name: 'before.mov', size: 1000, done: 400);
+      final after = Transfer.shown(space: space, name: 'after.mov', size: 1000, done: 400);
+      store.putTransfer(before);
+      addTearDown(() => store.transfers.removeWhere((x) => x.id == before.id || x.id == after.id));
+      final state = AppState();
+      final sheet = await loadSheet(tester);
+      await pumpScreen(tester, sheet, const SizedBox(), state);
+      double tall(Transfer x) => tester.getSize(find.byKey(ValueKey('transfer-${x.id}'))).height;
+      await tester.pumpWidget(AppScope(
+        state: state,
+        child: WidgetsApp(
+          color: const Color(0xFF4F5BD5),
+          pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder b) => PageRouteBuilder<T>(settings: s, pageBuilder: (c, _, _) => b(c)),
+          builder: (context, child) => GlacierTheme(sheet: sheet, attrs: ghostAttrs(state, 'mobile'), child: GlacierToastProvider(child: child!)),
+          home: FilesSpaceScreen(channel: space, store: store),
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 16));
+      final first = tall(before);
+      await settle(tester);
+      expect(tall(before), first, reason: 'opening the page moves nothing that was already going');
+      store.putTransfer(after);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(tall(after), lessThan(first));
+      expect(tall(before), first);
+      await settle(tester);
+      expect(tall(after), first);
       expect(tester.takeException(), isNull);
     });
 

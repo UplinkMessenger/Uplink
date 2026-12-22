@@ -84,12 +84,13 @@ object GmWeb {
         }
     }
 
-    /** Asks the helper [op]; its answer, or the error it gave. Blocks: never on the main thread. */
-    fun ask(op: String, args: Map<String, Any?> = emptyMap(), seconds: Long = 60): JSONObject {
+    /** Asks the helper [op]; its answer, or the error it gave. Blocks: never on the main thread. [asked] is given what is waited on. */
+    fun ask(op: String, args: Map<String, Any?> = emptyMap(), seconds: Long = 60, asked: (CompletableFuture<*>) -> Unit = {}): JSONObject {
         val w = input ?: throw IllegalStateException("The Google Messages helper is not running")
         val id = next.getAndIncrement()
         val done = CompletableFuture<JSONObject>()
         waiting[id] = done
+        asked(done)
         val line = JSONObject(args).put("id", id).put("op", op).toString()
         synchronized(w) { w.write(line); w.newLine(); w.flush() }
         try {
@@ -146,44 +147,53 @@ object GmWeb {
      * is kept ([synced]), so that what this one finds new is told apart: newer than that, it came while Uplink was not
      * listening; older, it is a conversation's history, read for the first time.
      */
-    private fun sync() {
-        if (!paired) return
-        try {
+    private fun sync() = readings.ask()
+
+    private val readings: Readings = Readings {
+        paired && try {
             val began = System.currentTimeMillis()
             val before = synced()
-            val list = ask("conversations", mapOf("count" to 100)).optJSONArray("items") ?: return
-            for (i in 0 until list.length()) keepConversation(list.getJSONObject(i))
-            for (i in 0 until minOf(list.length(), 25)) {
-                val conv = list.getJSONObject(i).getString("id")
-                val ms = ask("messages", mapOf("conv" to conv, "count" to 30)).optJSONArray("items") ?: continue
-                for (j in 0 until ms.length()) keepMessage(ms.getJSONObject(j), notify = false, before = before)
-            }
-            Bus.changed(-1)
+            val whole = readWhole(
+                ask = { op, args -> question(op, args) },
+                own = { Own(Store(app)) },
+                conversation = ::keepConversation,
+                message = { keepMessage(it, notify = false, before = before) },
+                changed = Bus::changed,
+            )
             // Read through to the end: the next reading counts from when this one began.
-            app.getSharedPreferences("ghost", Context.MODE_PRIVATE).edit().putLong("gmweb_synced", began).apply()
-        } catch (_: Exception) {}
+            if (whole) app.getSharedPreferences("ghost", Context.MODE_PRIVATE).edit().putLong("gmweb_synced", began).apply()
+            whole
+        } catch (_: Exception) { false }
     }
+
+    /** [ask], of a reading of the whole ([Readings.question]). */
+    private fun question(op: String, args: Map<String, Any?>): JSONObject = readings.question { asked -> ask(op, args, asked = asked) }
 
     /** When the last whole reading of Google Messages began ([sync]), kept across restarts; 0 before the first. */
     private fun synced(): Long = try { app.getSharedPreferences("ghost", Context.MODE_PRIVATE).getLong("gmweb_synced", 0L) } catch (_: Exception) { 0L }
 
     private val people = ConcurrentHashMap<String, JSONObject>()
 
-    private fun keepConversation(c: JSONObject) {
+    /** This phone's own numbers, as Android gives them, to know yours among a conversation's. */
+    private class Own(private val store: Store) {
+        private val numbers = try { store.ownNumbers() } catch (_: Exception) { emptySet() }
+        fun has(number: String) = number.isNotBlank() && store.isOwn(number, numbers)
+    }
+
+    /** Keeps a conversation; its thread, to tell the screens of with its messages, where it was not kept so already. */
+    private fun keepConversation(c: JSONObject, own: Own = Own(Store(app))): Long? {
         val conv = c.getString("id")
         val ps = c.optJSONArray("people") ?: JSONArray()
         val addresses = ArrayList<String>()
         // You are among a conversation's people, not always marked as you: known also as the one the conversation
         // sends from, and by this phone's own numbers.
         val outgoing = c.optString("outgoing")
-        val store = Store(app)
-        val own = try { store.ownNumbers() } catch (_: Exception) { emptySet() }
         val called = ArrayList<String>()
         for (i in 0 until ps.length()) {
             val p = ps.getJSONObject(i)
             people["$conv/${p.optString("id")}"] = p
             val number = p.optString("number")
-            val me = p.optBoolean("me") || (outgoing.isNotEmpty() && p.optString("id") == outgoing) || (number.isNotBlank() && store.isOwn(number, own))
+            val me = p.optBoolean("me") || (outgoing.isNotEmpty() && p.optString("id") == outgoing) || own.has(number)
             if (!me && number.isNotBlank() && addresses.none { Store.sameNumber(it, number) }) { addresses += number; called += p.optString("name") }
         }
         val group = c.optBoolean("group")
@@ -194,11 +204,12 @@ object GmWeb {
         val thread = GmBridge.threadFor(app, read)
         // A business's other conversations (its notifications', one kept under its other writing) come into the thread
         // with it.
-        GmBridge.withBusiness(app, read, thread) { GmBridge.Db.get(app).keepWebConversation(conv, thread, title, group, addresses) }
+        val changed = GmBridge.withBusiness(app, read, thread) { GmBridge.Db.get(app).keepWebConversation(conv, thread, title, group, addresses) }
         if (group) groups += conv else groups -= conv
         threads[conv] = thread
         if (group && c.optBoolean("rcs")) rcsGroups += conv else rcsGroups -= conv
         unreadIn[conv] = c.optBoolean("unread")
+        return thread.takeIf { changed }
     }
 
     private val threads = ConcurrentHashMap<String, Long>()
@@ -231,31 +242,33 @@ object GmWeb {
 
     /**
      * Keeps a message: one told of as it came ([notify]), or one found as Google Messages is read whole ([sync], which
-     * says when the reading before it began, [before]).
+     * says when the reading before it began, [before]). The thread to tell the screens of, where anything of it was not as
+     * it is kept; of one told of as it came they are told here.
      */
-    private fun keepMessage(m: JSONObject, notify: Boolean, before: Long = 0L) {
+    private fun keepMessage(m: JSONObject, notify: Boolean, before: Long = 0L): Long? {
         // Google Messages' own lines about the conversation are not texts: its tombstones ("Texting with Katelynn
         // (SMS/MMS)", a switch to or from RCS, someone joining) and a message with nothing in it at all (Matt,
         // 2026-11-17: a thread full of "Texting with Jade (SMS/MMS)" with a time and an empty line each).
         val status = m.optString("status")
-        if (status.contains("tombstone", ignoreCase = true)) return
+        if (status.contains("tombstone", ignoreCase = true)) return null
         // A picture message still being brought down is not one yet: Google Messages tells of it
         // with a stand-in, then again under the same id once it is had. Kept, and told of, only then, as
         // mautrix-gmessages does.
-        if (GmBridge.downloading(status)) return
+        if (GmBridge.downloading(status)) return null
         // One that will not come down by itself (auto-download off, or it failed): said so, in place of its stand-in.
         val text = GmBridge.notDownloaded(status) ?: m.optString("text")
-        if (text.isBlank() && (m.optJSONArray("media")?.length() ?: 0) == 0) return
+        if (text.isBlank() && (m.optJSONArray("media")?.length() ?: 0) == 0) return null
         val conv = m.getString("conv")
         val thread = threads[conv] ?: run {
             // A message in a conversation not read yet: read it first.
-            try { keepConversation(ask("conversations", mapOf("count" to 100)).optJSONArray("items")?.let { all -> (0 until all.length()).map { all.getJSONObject(it) }.firstOrNull { it.optString("id") == conv } } ?: return) } catch (_: Exception) { return }
-            threads[conv] ?: return
+            try { keepConversation(ask("conversations", mapOf("count" to 100)).optJSONArray("items")?.let { all -> (0 until all.length()).map { all.getJSONObject(it) }.firstOrNull { it.optString("id") == conv } } ?: return null) } catch (_: Exception) { return null }
+            threads[conv] ?: return null
         }
         val out = m.optBoolean("me")
         val from = people["$conv/${m.optString("from")}"]
         val media = m.optJSONArray("media")
         val parts = JSONArray()
+        var pictured = false   // a picture of it, or how one is brought down, was not here before
         val db = GmBridge.Db.get(app)
         if (media != null) for (i in 0 until media.length()) {
             val p = media.getJSONObject(i)
@@ -266,26 +279,27 @@ object GmWeb {
             if (p.optString("id").isBlank()) {
                 if (!out) continue
                 val id = partId(stand)
-                db.keepPart(id, stand, "", p.optString("mime"), p.optString("name").ifBlank { null })
-                claimSent(conv, id, p.optString("mime").ifBlank { null })
+                if (db.keepPart(id, stand, "", p.optString("mime"), p.optString("name").ifBlank { null })) pictured = true
+                if (claimSent(conv, id, p.optString("mime").ifBlank { null })) pictured = true
                 if (!hasFile(id)) continue
                 parts.put(JSONObject().put("id", id).put("type", p.optString("mime")).put("name", p.optString("name")))
                 continue
             }
             val id = partId(p.getString("id"))
             // Its id come at last: the file kept under the stand-in is its picture.
-            if (out) adopt(partId(stand), id, p.optString("mime").ifBlank { null })
-            db.keepPart(id, p.getString("id"), p.optString("key"), p.optString("mime"), p.optString("name").ifBlank { null },
-                p.optString("thumb").ifBlank { null }, p.optString("thumbKey").ifBlank { null })
+            if (out && adopt(partId(stand), id, p.optString("mime").ifBlank { null })) pictured = true
+            if (db.keepPart(id, p.getString("id"), p.optString("key"), p.optString("mime"), p.optString("name").ifBlank { null },
+                p.optString("thumb").ifBlank { null }, p.optString("thumbKey").ifBlank { null })) pictured = true
             // Your own, just sent from here: its preview is the file sent, whatever Google Messages names it.
-            if (out) claimSent(conv, id, p.optString("mime").ifBlank { null })
+            if (out && claimSent(conv, id, p.optString("mime").ifBlank { null })) pictured = true
             parts.put(JSONObject().put("id", id).put("type", p.optString("mime")).put("name", p.optString("name")))
         }
         val reactions = m.optJSONArray("reactions")?.let { r -> (0 until r.length()).mapNotNull { r.getJSONObject(it).optString("emoji").ifBlank { null } }.joinToString(" ") }?.ifBlank { null }
         val time = m.optLong("time")
         // Read where Google Messages has the conversation read and this is not newer than what was read.
         val read = out || unreadIn[conv] == false
-        val fresh = db.keepWebMessage(conv, thread, m.getString("id"), text, time, from?.optString("name")?.ifBlank { null }, from?.optString("number")?.ifBlank { null }, out, m.optString("status"), if (parts.length() > 0) parts.toString() else null, reactions, read)
+        val told = db.keepWebMessage(conv, thread, m.getString("id"), text, time, from?.optString("name")?.ifBlank { null }, from?.optString("number")?.ifBlank { null }, out, m.optString("status"), if (parts.length() > 0) parts.toString() else null, reactions, read)
+        val fresh = told == Told.NEW
         val justNow = notify && fresh && !out && System.currentTimeMillis() - time < 5 * 60_000
         // News from them brings an archived conversation back, as a text delivered to Uplink does (Store.backFromArchive):
         // before the screens are told, so they read it in its place. What a reading finds is news only where it came
@@ -295,12 +309,13 @@ object GmWeb {
             val store = Store(app)
             if (notify || (Store.cameSince(time, before) && time > (store.readThreads()[thread] ?: -1L))) store.backFromArchive(thread)
         } catch (e: Exception) { DevLog.add(app, "gmweb", "back from the archive: ${e.message}") }
-        Bus.changed(thread)
+        if (notify) Bus.changed(thread)
         // A new message of theirs, just now: Uplink's notification (Google Messages' own may be off altogether).
         if (justNow) {
             unreadIn[conv] = true
             try { Notifier.incoming(app, thread) } catch (e: Exception) { DevLog.add(app, "gmweb", "notification: ${e.message}") }
         }
+        return thread.takeIf { pictured || told != Told.SAME }
     }
 
     /** A picture's number for the screens: from its id, the same every time, never one of Android's (which are small). */
@@ -347,35 +362,37 @@ object GmWeb {
      * Gives the picture [id] of your message in [conv] the file sent from here, where none is kept for it yet (Matt,
      * 2026-11-16: "the preview of the image I sent never loads"). Google Messages can tell of the message before the
      * send has answered, and may name its picture otherwise than the upload was named; the file is then not where
-     * [file] looks, and bringing your own picture down from Google does not always work.
+     * [file] looks, and bringing your own picture down from Google does not always work. True where it was given one now.
      */
-    private fun claimSent(conv: String, id: Long, mime: String?) {
+    private fun claimSent(conv: String, id: Long, mime: String?): Boolean {
         val dir = File(app.cacheDir, "gmmedia")
-        if (dir.listFiles { x -> x.nameWithoutExtension == "$id" && x.length() > 0 }?.isNotEmpty() == true) return
-        val queue = sending[conv] ?: return
+        if (dir.listFiles { x -> x.nameWithoutExtension == "$id" && x.length() > 0 }?.isNotEmpty() == true) return false
+        val queue = sending[conv] ?: return false
         val now = System.currentTimeMillis()
         val next = synchronized(queue) {
             queue.removeAll { now - it.second > 5 * 60_000 }
             if (queue.isEmpty()) null else queue.removeAt(0)
-        } ?: return
-        try {
+        } ?: return false
+        return try {
             val ending = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: next.first.extension.ifBlank { "bin" }
             dir.mkdirs()
             next.first.copyTo(File(dir, "$id.$ending"), overwrite = true)
-        } catch (e: Exception) { DevLog.add(app, "gmweb", "sent copy: ${e.message}") }
+            true
+        } catch (e: Exception) { DevLog.add(app, "gmweb", "sent copy: ${e.message}"); false }
     }
 
     /** Whether a picture's file is kept in the cache already. */
     private fun hasFile(id: Long) = File(app.cacheDir, "gmmedia").listFiles { x -> x.nameWithoutExtension == "$id" && x.length() > 0 }?.isNotEmpty() == true
 
-    /** The file kept under the stand-in [from], kept for the picture [to] too, where [to] has none yet. */
-    private fun adopt(from: Long, to: Long, mime: String?) {
-        if (hasFile(to)) return
-        val had = File(app.cacheDir, "gmmedia").listFiles { x -> x.nameWithoutExtension == "$from" && x.length() > 0 }?.firstOrNull() ?: return
-        try {
+    /** The file kept under the stand-in [from], kept for the picture [to] too, where [to] has none yet. True where it is now. */
+    private fun adopt(from: Long, to: Long, mime: String?): Boolean {
+        if (hasFile(to)) return false
+        val had = File(app.cacheDir, "gmmedia").listFiles { x -> x.nameWithoutExtension == "$from" && x.length() > 0 }?.firstOrNull() ?: return false
+        return try {
             val ending = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: had.extension.ifBlank { "bin" }
             had.copyTo(File(had.parentFile, "$to.$ending"), overwrite = true)
-        } catch (e: Exception) { DevLog.add(app, "gmweb", "sent copy: ${e.message}") }
+            true
+        } catch (e: Exception) { DevLog.add(app, "gmweb", "sent copy: ${e.message}"); false }
     }
 
     /** A sent file, kept as the picture Google Messages names [media]: where [file] would bring it down to. */

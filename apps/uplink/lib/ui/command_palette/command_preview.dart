@@ -19,8 +19,17 @@ class _CommandPreviewState extends State<_CommandPreview> {
   final _keys = <String, GlobalKey>{};
   final _history = <int, Future<List<Message>>>{};
   late _PaletteIndex _index;
+
+  /// The index made anew from the latest news, read beside the one on the screen, which stays until this has read
+  /// everything; that one's [_PaletteIndex.generation] as it was begun; and whether there has been more news since.
+  _PaletteIndex? _next;
+  int _nextAt = 0;
+  bool _again = false;
+
+  /// What is on the screen comes from messages and files, which take a while to read.
+  bool _reads = false;
   late final _library = widget.owner._tasks.library;
-  late final _updates = _sources();
+  late final _updates = _Sources();
   Timer? _batch, _reload;
   final _active = <FilterValue>{};
   final _examples = <String, List<_Hit>>{};
@@ -53,6 +62,18 @@ class _CommandPreviewState extends State<_CommandPreview> {
   (_PaletteIndex, int)? _driveFor;
   String? _problem;
   _Hit? get _selected => _cursor < 0 ? null : _hits[_cursor];
+
+  /// The row that was chosen and is not among those found while its place is still being read.
+  String? _wanted;
+
+  /// The row shown as chosen, while the rows have been made again by themselves and are not on the screen yet.
+  ({_Hit? hit})? _shown;
+
+  /// What Enter opens: the row shown as chosen, never one that has just come in its place.
+  _Hit? get _entered => switch (_shown) {
+    (:final hit) when hit?.id != _selected?.id || hit?.title != _selected?.title => null,
+    _ => _selected,
+  };
   String get _query => _choosing ? '' : _plain;
   String get _original {
     final text = _text.text.trim();
@@ -106,7 +127,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   @override
   void dispose() {
-    _updates.removeListener(_sourceChanged);
+    _updates.dispose();
     _library.removeListener(_libraryChanged);
     _batch?.cancel();
     _reload?.cancel();
@@ -129,8 +150,10 @@ class _CommandPreviewState extends State<_CommandPreview> {
         ..load(_searchIn)
         ..deep = _index.deep;
       if (scope == null) {
-        _index = next;
         _history.clear();
+        if (_reads) return _readBeside(next);
+        _index = next;
+        _next = null;
       } else {
         final source = next.destinations.where((h) => h.id == scope.id && h.placeId == scope.placeId).firstOrNull;
         if (source == null) {
@@ -144,9 +167,13 @@ class _CommandPreviewState extends State<_CommandPreview> {
           _index = next;
         } else if (!_waiting && (source.date != scope.date || source.row.conversation!.unread != scope.row.conversation!.unread)) {
           _scope = source..jump = scope.jump;
-          _index = next;
+          // The rows on the screen stay until the thread has been read again, and with them the one chosen.
+          _index = next
+            ..prepare(source)
+            ..total = _index.total;
           _history.remove(source.row.conversation!.id);
           unawaited(_loadThread(source, localOnly: true));
+          return;
         } else {
           _index.invalidate();
         }
@@ -155,16 +182,52 @@ class _CommandPreviewState extends State<_CommandPreview> {
     });
   }
 
+  /// Reads [next] beside the index on the screen, so that no row found, and not the one chosen, goes and comes back
+  /// for each piece of news. What is from a place that is gone does go, at once.
+  void _readBeside(_PaletteIndex next) {
+    final filtered = _choosing || _collection != null || _chosen.isNotEmpty;
+    final left = _index.leave(next, filtered: filtered);
+    if (_next == null && !_index.scanning) {
+      _next = next;
+      _nextAt = _index.generation;
+    } else {
+      // One is being read still. It is not begun again: this news is looked at once more after it.
+      _next?.leave(next, filtered: filtered);
+      _again = true;
+    }
+    if (left || filtered) _redraw(keep: true);
+    if (_next == next) _readNext();
+  }
+
+  /// Reads on in [_next], and puts it in the place of the one on the screen once it has all that is asked of that: the
+  /// messages and files, what the filters go by, the threads kept and My files.
+  void _readNext() {
+    final next = _next!..prepare(null);
+    if (!next.scanning && _index._facets != null) next.ensureFacets();
+    if (!next.scanning) _restoreKept(next);
+    if (next.resolving) return;
+    if (next.scanning) return _continueScan();
+    if (_driveFor == (_index, _index.generation) && !_driveLoading) {
+      if (_index.drive case final drive?) next.addDrive(drive);
+      _driveFor = (next, next.generation);
+    }
+    _index = next;
+    _next = null;
+    _redraw(keep: true);
+  }
+
   void _libraryChanged() {
-    _index.invalidate();
-    _index.resolved = false;
+    for (final index in [_index, ?_next]) {
+      index.invalidate();
+      index.resolved = false;
+    }
     if (mounted) _redraw(keep: true);
   }
 
   // Personal tags and collections can outlive the latest phone snippet.
   // Query only explicitly saved threads, and only from the on-device cache.
-  void _restoreKept() {
-    final index = _index;
+  void _restoreKept([_PaletteIndex? of]) {
+    final index = of ?? _index;
     if (_scope != null || index.scanning || index.resolving || index.resolved || _library.threads.isEmpty) return;
     if (_collection == null &&
         _parsed?.pending != Facet.tag &&
@@ -177,29 +240,36 @@ class _CommandPreviewState extends State<_CommandPreview> {
     if (missing.isEmpty) return;
     index.resolving = true;
     final version = index.generation;
-    bool current() => mounted && _index == index && version == index.generation && _library == widget.owner._tasks.library;
+    bool current() =>
+        mounted && (_index == index || _next == index) && version == index.generation && _library == widget.owner._tasks.library;
     unawaited(() async {
       for (final h in missing) {
         if (!current()) return;
         try {
           final messages = await Sms.instance.messages(h.row.conversation!.id, localOnly: true);
           if (!current()) return;
-          index.restoreKept(h, messages);
+          if (index.destinations.contains(h)) index.restoreKept(h, messages);
         } catch (_) {
           // A removed or unavailable thread contributes no visible content.
         }
       }
       if (current()) {
         index.resolving = false;
-        _redraw(keep: true);
+        _index == index ? _redraw(keep: true) : _continueScan();
       }
     }());
   }
 
   void _continueScan() {
-    if (!_index.scanning || (_batch?.isActive ?? false)) return;
+    if (_batch?.isActive ?? false) return;
+    if (!_index.scanning && _next == null) {
+      if (_again) _sourceChanged();
+      _again = false;
+      return;
+    }
     _batch = Timer(const Duration(milliseconds: 4), () {
-      if (!mounted || !_index.scanning) return;
+      if (!mounted) return;
+      if (!_index.scanning) return _next == null ? _continueScan() : _readNext();
       _index.prepare(_scope);
       if (_index.scanning) {
         _continueScan();
@@ -231,16 +301,34 @@ class _CommandPreviewState extends State<_CommandPreview> {
   }
 
   void _refresh({bool keep = false}) {
-    final before = keep ? _selected?.id : null;
+    // The person has gone on to something else with the one on the screen (one chat, older messages): the one made from
+    // the latest news is begun again for that.
+    if (_next case final next? when _scope != null || _index.generation != _nextAt) {
+      _index = next..resetContent(older: _index.deep);
+      _next = null;
+      if (_scope != null) _sourceChanged();
+    }
+    final was = _selected, wanted = keep ? _wanted ?? was?.id : null;
     _examples.clear();
+    _index.asked = false;
     _hits = _results();
+    _reads = _index.asked || _hits.any((h) => h.content);
     _restoreKept();
     _continueScan();
     final visible = _hits.map((hit) => hit.id).toSet();
     _keys.removeWhere((id, _) => !visible.contains(id));
     widget.owner._rows = {for (final hit in _hits) hit.id: hit.row};
-    _cursor = before == null ? -1 : _hits.indexWhere((h) => h.id == before && h.enabled);
+    int at(String? id) => _hits.indexWhere((h) => h.id == id && h.enabled);
+    _cursor = at(wanted);
+    _wanted = _cursor < 0 && (_index.scanning || _index.resolving || _waiting || _next != null) ? wanted : null;
+    if (_cursor < 0 && keep) _cursor = at(was?.id);
     if (_cursor < 0) _cursor = _hits.indexWhere((h) => h.enabled);
+    if (!keep) {
+      _shown = null;
+    } else if (_shown == null) {
+      _shown = (hit: was);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _shown = null);
+    }
     if (!keep && _scroll.hasClients) _scroll.jumpTo(0);
     final token = (_index, _index.generation);
     if (_driveFor != token) _driveLoading = false;
@@ -376,7 +464,16 @@ class _CommandPreviewState extends State<_CommandPreview> {
     }
     setState(() {
       _waiting = false;
-      _refresh();
+      _refresh(keep: localOnly);
+    });
+  }
+
+  /// The person chooses row [i]: one drawn before the rows were made again may be there no more.
+  void _choose(int i) {
+    if (i >= _hits.length) return;
+    setState(() {
+      _cursor = i;
+      _wanted = null;
     });
   }
 
@@ -386,7 +483,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
       next = (next + delta) % _hits.length;
       if (!_hits[next].enabled) continue;
       final wrapped = delta > 0 ? next < _cursor : next > _cursor;
-      setState(() => _cursor = next);
+      _choose(next);
       final target = _keys[_hits[next].id]?.currentContext;
       if (target != null) {
         if (edge || wrapped) {
@@ -424,7 +521,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
     } else if (k == LogicalKeyboardKey.home || k == LogicalKeyboardKey.end) {
       _move(k == LogicalKeyboardKey.home ? 1 : -1, edge: true);
     } else if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter) {
-      if (e is KeyDownEvent) _run(_selected);
+      if (e is KeyDownEvent) _run(_entered);
     } else if (k == LogicalKeyboardKey.backspace && _text.text.isEmpty && !_home) {
       _reset();
     } else {
@@ -442,13 +539,22 @@ class _CommandPreviewState extends State<_CommandPreview> {
     child: OverlayPortal(
       controller: _portal,
       overlayLocation: OverlayChildLocation.rootOverlay,
-      overlayChildBuilder: (_) => GlacierRootScope(child: Builder(builder: _overlay)),
+      // Made with the rest of this and only handed over there: Flutter runs a portal's builder again at every change of
+      // the window, and so at each frame of a phone's keyboard.
+      overlayChildBuilder: _handing(GlacierRootScope(child: Builder(builder: _overlay))),
       child: const SizedBox.shrink(),
     ),
   );
 
+  static WidgetBuilder _handing(Widget over) => (_) => over;
+
   Widget _overlay(BuildContext context) {
     final t = context.tokens;
+    // What the card holds as last made, and the room it was made for: a phone's keyboard coming up gives the card
+    // another height at every frame, and one that holds the same is laid out again and not made again. Both start
+    // empty here, where every other change of what it is drawn from comes through.
+    Widget? made;
+    Object? madeFor;
     return BlockSemantics(
       child: Stack(
         fit: StackFit.expand,
@@ -456,14 +562,16 @@ class _CommandPreviewState extends State<_CommandPreview> {
           GestureDetector(
             onTap: _close,
             behavior: HitTestBehavior.opaque,
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 2.2, sigmaY: 2.2),
-              child: const ColoredBox(color: Color(0x93050507)),
+            child: _Entering(
+              rise: 0,
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 2.2, sigmaY: 2.2),
+                child: const ColoredBox(color: Color(0x93050507)),
+              ),
             ),
           ),
           SafeArea(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(10, 12, 10, 12 + MediaQuery.viewInsetsOf(context).bottom),
+            child: _OverKeyboard(
               child: Align(
                 alignment: const Alignment(0, -.24),
                 child: Semantics(
@@ -474,7 +582,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                   child: FocusScope(
                     node: _focus,
                     autofocus: true,
-                    child: Container(
+                    child: _Entering(child: Container(
                       key: const ValueKey('command-preview'),
                       width: 928,
                       height: 598,
@@ -488,13 +596,17 @@ class _CommandPreviewState extends State<_CommandPreview> {
                       child: LayoutBuilder(
                         builder: (context, box) {
                           final narrow = box.maxWidth < 660;
+                          final footer = box.maxHeight > 190, filters = box.maxHeight > 216, quickBar = box.maxHeight > 272, preview = !narrow || box.maxHeight >= 440;
+                          final room = (box.maxWidth, footer, filters, quickBar, preview);
+                          if (room == madeFor) return made!;
+                          madeFor = room;
                           final selected = _selected;
-                          return Column(
+                          return made = Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               _input(t, narrow),
-                              if (box.maxHeight > 216 && !_choosing) _filters(t),
-                              if (box.maxHeight > 272 && (_advanced || _choosing)) _quickBar(t, narrow),
+                              if (filters && !_choosing) _filters(t),
+                              if (quickBar && (_advanced || _choosing)) _quickBar(t, narrow),
                               const _Rule(),
                               Expanded(
                                 child: Flex(
@@ -506,7 +618,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                                       const _Rule(vertical: true),
                                       Expanded(flex: 43, child: _filterPreview(t, selected)),
                                     ],
-                                    if (selected != null && !_choosing && (!narrow || box.maxHeight >= 440)) ...[
+                                    if (selected != null && !_choosing && preview) ...[
                                       _Rule(vertical: !narrow),
                                       if (narrow)
                                         SizedBox(height: 110, child: _preview(t, selected, true))
@@ -516,12 +628,12 @@ class _CommandPreviewState extends State<_CommandPreview> {
                                   ],
                                 ),
                               ),
-                              if (box.maxHeight > 190) ...[const _Rule(), _footer(t, box.maxWidth)],
+                              if (footer) ...[const _Rule(), _footer(t, box.maxWidth)],
                             ],
                           );
                         },
                       ),
-                    ),
+                    )),
                   ),
                 ),
               ),
@@ -633,7 +745,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                 autocorrect: false,
                 enableSuggestions: false,
                 onChanged: (_) => _change(),
-                onSubmitted: (_) => _run(_selected),
+                onSubmitted: (_) => _run(_entered),
                 onEditingComplete: () {},
               ),
             ),
@@ -785,10 +897,11 @@ class _CommandPreviewState extends State<_CommandPreview> {
         ),
       );
     }
+    final now = DateTime.now(), today = DateTime(now.year, now.month, now.day);
     return SingleChildScrollView(
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(9, 1, 9, 10),
-      child: Column(
+      child: TravelScope(ms: Pace.small, child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final (i, hit) in _hits.indexed) ...[
@@ -804,10 +917,16 @@ class _CommandPreviewState extends State<_CommandPreview> {
                   11,
                 ),
               ),
-            _result(t, i, hit),
+            // The cursor moving draws two rows again, the one it leaves and the one it comes to. All else a row draws
+            // comes with [_hits], a new list at every change of what is typed, chosen or searched, but for the day its
+            // time is told by and a member's face.
+            DrawnFor(
+              of: [_hits, i, i == _cursor, today, t, if (hit.member case final who?) ...CircleMemberFace.drawnFrom(who)],
+              builder: (_) => _result(t, i, hit),
+            ),
           ],
         ],
-      ),
+      )),
     );
   }
 
@@ -862,7 +981,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
       child: MouseRegion(
         key: _keys.putIfAbsent(hit.id, GlobalKey.new),
         onHover: (_) {
-          if (i != _cursor && hit.enabled) setState(() => _cursor = i);
+          if (i != _cursor && hit.enabled) _choose(i);
         },
         child: GlacierPressable(
           key: ValueKey('command-hit-${hit.id}'),
@@ -874,10 +993,9 @@ class _CommandPreviewState extends State<_CommandPreview> {
             radius: 9,
             child: Opacity(
               opacity: hit.enabled ? 1 : .46,
-              child: Container(
+              child: TravelMark(on: selected, color: const Color(0xff303136), radius: 9, child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                 constraints: const BoxConstraints(minHeight: 53),
-                decoration: BoxDecoration(color: selected ? const Color(0xff303136) : null, borderRadius: BorderRadius.circular(9)),
                 child: Row(
                   children: [
                     _face(t, hit, 32),
@@ -917,7 +1035,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                     if (selected) ...[const SizedBox(width: 7), _kbd(t, '↵')] else if (_choosing) const SizedBox(width: 34),
                   ],
                 ),
-              ),
+              )),
             ),
           ),
         ),
@@ -996,7 +1114,8 @@ class _CommandPreviewState extends State<_CommandPreview> {
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.file)),
                           )
-                        : CircleBanner(circle: circle!),
+                        // A banner is three times as wide as high, and this is never drawn wider.
+                        : CircleBanner(circle: circle!, decodeWidth: 118 * 3),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -1092,9 +1211,38 @@ class _CommandPreviewState extends State<_CommandPreview> {
   }
 }
 
+/// The room the palette's card stands in ([child]), over a phone's keyboard: this alone reads how high that stands, so
+/// the frames of its coming up move the card and build nothing of it.
+class _OverKeyboard extends StatelessWidget {
+  const _OverKeyboard({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Padding(padding: EdgeInsets.fromLTRB(10, 12, 10, 12 + MediaQuery.viewInsetsOf(context).bottom), child: child);
+}
+
 class _Rule extends StatelessWidget {
   const _Rule({this.vertical = false});
   final bool vertical;
   @override
   Widget build(BuildContext context) => Container(width: vertical ? 1 : null, height: vertical ? null : 1, color: const Color(0x17ffffff));
+}
+
+/// The palette comes up into its place and is ready to type in from its first frame. It goes at once: whoever has
+/// chosen something wants that, not the palette leaving.
+class _Entering extends StatelessWidget {
+  const _Entering({required this.child, this.rise = 14});
+  final Widget child;
+  final double rise;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: Pace.time(context),
+    curve: Pace.arrive,
+    child: child,
+    builder: (_, p, child) => Opacity(
+      opacity: p,
+      child: Transform.translate(offset: Offset(0, rise * (1 - p)), child: rise == 0 ? child : Transform.scale(scale: .985 + .015 * p, child: child)),
+    ),
+  );
 }

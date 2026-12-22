@@ -30,6 +30,7 @@ import 'common.dart';
 import 'dialup/bevel.dart' show isBevelChrome;
 import 'network.dart' show dayWords;
 import 'wallet/wallet_screen.dart' show WalletScreen, walletCopy;
+import 'motion/motion.dart';
 
 /// The VPN row's line in Settings' list.
 String vpnSummary({Vpn? vpn}) {
@@ -398,16 +399,27 @@ class _VpnHeroState extends State<VpnHero> {
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(5)),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-              width: side,
-              height: side,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: settingsHueWash(t),
-                border: Border.all(color: hue.withValues(alpha: v.on ? 0.9 : 0.35), width: t.lenOf('0.15rem')),
+            // Its ring is the wait: light runs round it while a way out is found, closes the ring, and the shield is there.
+            TraceBorder(
+              state: busy ? Trace.busy : v.on ? Trace.done : Trace.none,
+              color: hue,
+              width: t.lenOf('0.15rem'),
+              child: AnimatedContainer(
+                duration: Pace.time(context, Pace.large),
+                width: side,
+                height: side,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: settingsHueWash(t),
+                  border: Border.all(color: hue.withValues(alpha: v.on ? 0.9 : busy ? 0.12 : 0.35), width: t.lenOf('0.15rem')),
+                ),
+                alignment: Alignment.center,
+                child: Passage(
+                  place: v.on,
+                  reach: 0,
+                  child: AppIcon(v.on ? LucideMore.shieldCheck : Lucide.globe, size: side * 0.5, color: v.offered ? hue : t.color('app-ink-3')),
+                ),
               ),
-              alignment: Alignment.center,
-              child: busy ? GhostSpinner(size: side * 0.4) : AppIcon(v.on ? LucideMore.shieldCheck : Lucide.globe, size: side * 0.5, color: v.offered ? hue : t.color('app-ink-3')),
             ),
             SizedBox(height: t.space(3)),
             Text(title, key: const ValueKey('vpn-title'), textAlign: TextAlign.center, style: pageText(t, t.fontSize('xl'), weight: 'semibold', color: t.color('app-ink'))),

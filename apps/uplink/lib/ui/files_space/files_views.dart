@@ -666,10 +666,11 @@ class _Author extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) => Told(
     listenable: ProfilePictures.instance,
-    builder: (context, _) =>
-        faceOfPicture(context, ProfilePictures.instance.of(file.by), size) ??
+    of: () => ProfilePictures.instance.of(file.by),
+    builder: (context, picture) =>
+        faceOfPicture(context, picture, size) ??
         Avatar(
           people: [Person(address: 'space:${file.by}', name: name)],
           size: size,

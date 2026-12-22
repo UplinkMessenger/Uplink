@@ -12,6 +12,7 @@ import '../kit/semantic_colors.dart';
 import 'chat_rows.dart' show RowHeights;
 import 'dialup/bevel.dart' show DialupColors, isDialup;
 import 'dialup/retro_button.dart';
+import 'motion/motion.dart';
 
 // The way back to the newest message, and where each chat was left. One piece for every chat: a conversation of texts
 // or of friends
@@ -308,6 +309,9 @@ class _JumpToLatestState extends State<JumpToLatest> {
   /// the halved list would bring the arrow up on its own for someone who has not moved.
   double _tallest = 0;
 
+  /// How tall the list was last laid out ([build]).
+  double? _height;
+
   @override
   void initState() {
     super.initState();
@@ -518,6 +522,14 @@ class _JumpToLatestState extends State<JumpToLatest> {
           _shown = false;
         }
       }
+      // Another height alone, which a phone's keyboard gives it at every frame of its coming and going, builds nothing
+      // else of the chat. A short chat read back a little has room for all of it again once the keyboard goes, and the
+      // list is put back at its newest as it is laid out, which tells nobody: where it stands is looked at after. And a
+      // spot kept with the keyboard up, too far back for the taller list, is there to go to once it is up again.
+      if (_height != box.maxHeight) {
+        _height = box.maxHeight;
+        _afterFrame();
+      }
       final unread = _shown ? _unread : 0;
       return Stack(
         fit: StackFit.passthrough,
@@ -605,16 +617,17 @@ class _Arrow extends StatelessWidget {
         ),
       );
     }
-    if (unread <= 0) return button;
     final c = dialup ? DialupColors.of(t) : null;
+    final style = t.textAt(12, weight: 'bold', height: 1.15, color: _onDanger(t));
     return Stack(clipBehavior: Clip.none, children: [
       button,
       Positioned(
         // Hung off the corner, under Dial-Up too (as its taskbar's counts are), so the button's whole bevel shows.
         right: dialup ? -6 : -4,
         top: -6,
+        // Out of the corner when there is something, turning to each new count, and back in once it is read.
         child: ExcludeSemantics(
-          child: Container(
+          child: Unfold(room: false, from: Alignment.center, rise: 0, scale: .4, ms: Pace.large, child: unread <= 0 ? null : Container(
             // As the navigation pill's counts are (lib/ui/nav_bar.dart): red, with a line of the page round it; square
             // under Dial-Up, as its taskbar's are.
             constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
@@ -625,8 +638,8 @@ class _Arrow extends StatelessWidget {
               borderRadius: dialup ? null : BorderRadius.circular(lookCorner(t, '11px', most: 1)),
               border: Border.all(color: c?.chrome ?? t.color('glacier-bg'), width: dialup ? 1 : 2),
             ),
-            child: Text(unread > 99 ? '99+' : '$unread', style: t.textAt(12, weight: 'bold', height: 1.15, color: _onDanger(t))),
-          ),
+            child: RollText(unread > 99 ? '99+' : '$unread', value: unread, align: TextAlign.center, style: style),
+          )),
         ),
       ),
     ]);

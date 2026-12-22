@@ -75,8 +75,13 @@ List<SettingsSection> claudeSettingsSections() => [
       ),
     ];
 
-/// Puts Settings › Claude in Settings, redrawn as the chat or the plugin's switch changes.
-void addClaudeSettings() => SettingsSources.add(claudeSettingsSections, watch: [ClaudeNetwork.changes]);
+/// Puts Settings › Claude in Settings, redrawn as what its row says changes (a task begun or done) or the plugin's switch
+/// does, not at each of the chat's messages: its page draws itself again. Local AI's page says which model is picked.
+void addClaudeSettings() => SettingsSources.add(claudeSettingsSections, watch: [ClaudeNetwork.changes], of: (m) => [
+      for (final s in claudeSettingsSections())
+        if (s.when?.call(m) ?? true) ...[s.id, s.summary?.call(m)],
+      if (ClaudeNetwork.on(m.app, Assistant.local)) ClaudeNetwork.local.localPick.label,
+    ]);
 
 class ClaudeSettingsPane extends StatefulWidget {
   const ClaudeSettingsPane({super.key, this.assistant = Assistant.claude, required this.canRun, this.pickFolder = pickSyncFolder});

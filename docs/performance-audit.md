@@ -257,8 +257,11 @@ answer, sealed it and sent it, on the local network or through the relay, for as
 open. `lib/desk_stamp.dart`: the computer now says the mark of the answer it has, and the phone answers `same`
 while nothing changed; the spaces are still taken whole every two minutes, which is what hands the phone a space the
 computer made while it was away. The asking itself still comes every 8 and 20 seconds, and the link's ping every 20:
-each wakes the phone's radio. Telling the computer when something changes, in place of being asked, is what would
-stop that.
+each wakes the phone's radio. Since 2026-12-21 a computer whose window is hidden asks for its spaces every two
+minutes instead, and at once when it is shown again: 30 askings an hour where there were 450, counted on a test's
+clock (`test/perf_audit6_quiet_test.dart`); what that saves of a phone's battery was not measured. In a call, and while
+the phone does not answer, it asks every 8 seconds as before. Telling the computer when something changes, in place of
+being asked, is what would stop the rest.
 
 ## What a call still costs, and what would lower it
 

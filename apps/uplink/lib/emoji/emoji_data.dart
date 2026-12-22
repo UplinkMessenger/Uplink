@@ -66,7 +66,7 @@ class EmojiData {
   static Future<EmojiData> load() {
     final had = _loaded;
     if (had != null) return SynchronousFuture(had);
-    return _loading ??= rootBundle.loadString('assets/emoji/emoji.tsv').then((tsv) => _loaded = parse(tsv));
+    return _loading ??= rootBundle.loadString('assets/emoji/emoji.tsv', cache: false).then((tsv) => _loaded = parse(tsv));
   }
 
   /// What is loaded already, where it is.
@@ -89,16 +89,33 @@ class EmojiData {
   /// Shared read-only groups in asset order, indexed once when the data loads.
   List<EmojiEntry> inGroup(int group) => _byGroup[group] ?? const [];
 
+  static final _colons = RegExp(r'^:|:$'), _spaces = RegExp(r'\s+'), _between = RegExp(r'[ :-]');
+
+  /// Each emoji's name in lower case, and the words it is made of, in [all]'s order: worked out at the first search
+  /// and kept, where every search worked them out again for every emoji (some 1,900 names cut up at each letter typed).
+  late final List<String> _lower = [for (final e in all) e.label.toLowerCase()];
+  late final List<List<String>> _parts = () {
+    debugSplits += _lower.length;
+    return [for (final label in _lower) label.split(_between)];
+  }();
+
+  /// How many searches have been run, and how many names have been cut into their words for one (a test counts them).
+  @visibleForTesting
+  static int debugSearches = 0;
+  @visibleForTesting
+  static int debugSplits = 0;
+
   /// Emoji for a search, best first: a shortcode or name that is the query, then ones that start with it, then
   /// keywords that do, then names that contain it. Every word of a query of several must match.
   List<EmojiEntry> search(String query, {int limit = 80}) {
-    final q = query.trim().toLowerCase().replaceAll(RegExp(r'^:|:$'), '');
+    debugSearches++;
+    final q = query.trim().toLowerCase().replaceAll(_colons, '');
     if (q.isEmpty) return const [];
-    final words = [for (final w in q.split(RegExp(r'\s+'))) if (w.isNotEmpty) w];
+    final words = [for (final w in q.split(_spaces)) if (w.isNotEmpty) w];
     final scored = <(EmojiEntry, int, int)>[];
     for (final (i, e) in all.indexed) {
-      final label = e.label.toLowerCase();
-      final parts = label.split(RegExp(r'[ :-]'));
+      final label = _lower[i];
+      final parts = _parts[i];
       var total = 0;
       var ok = true;
       for (final w in words) {
@@ -139,7 +156,9 @@ class EmojiChoices {
 
   List<String> get recent => [for (final e in app.choice(_recentKey, '').split(' ')) if (e.isNotEmpty) e];
 
-  void used(String emoji) => app.set(_recentKey, [emoji, ...recent.where((e) => e != emoji)].take(recentKept).join(' '));
+  /// [emoji] picked. Kept with nothing drawn for it: the sheet it is picked in draws itself again, and whatever else
+  /// offers [recent] reads them as it opens.
+  void used(String emoji) => app.keep(_recentKey, [emoji, ...recent.where((e) => e != emoji)].take(recentKept).join(' '));
 
   /// 0 for none (the yellow ones), 1 to 5 light to dark.
   int get tone => int.tryParse(app.choice(_toneKey, '0')) ?? 0;

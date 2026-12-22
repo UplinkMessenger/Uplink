@@ -135,7 +135,7 @@ Future<void> _ringAndDecline(WidgetTester tester, LiveFriend a, LiveFriend b) as
     Buddies.instance = b.buddies;
     FriendCalls.instance = callee;
     expect(callee.received(incoming.single, mine: false), isTrue);
-    expect(voice.ringing?.call, caller.ringingOut);
+    expect(voice.ringing?.callId, caller.ringingOut);
     expect(voice.ringing?.channel.room, joined!.room);
     debugPrint('${b.relay.code}: incoming call received');
     await pumpScreen(tester, sheet, const RingCard(), AppState());

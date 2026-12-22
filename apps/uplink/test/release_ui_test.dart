@@ -169,11 +169,12 @@ void main() {
         add('settings/${s.id}', SettingsSectionScreen(s.id), control);
       }
       // Measure initial Home layout separately from the message-update
-      // budget in perf_rooms_test.dart. The last card must also mount.
+      // budget in perf_rooms_test.dart. The last card is below the panel's
+      // edge, near enough to be made with those in view.
       final home = ListPhone([
         for (var i = 1; i <= 8; i++) ListPhone.conversation(i, '+1555123000$i', 'See you at $i', name: 'Friend $i', unread: true, minutes: i),
       ]);
-      add('home-8-unread', const TldrDashboard(), key('tldr-card-text:8'));
+      add('home-8-unread', const TldrDashboard(), find.byKey(const ValueKey('tldr-card-text:8'), skipOffstage: false));
 
       // Space measurements across complete circuits of the app. Repeating
       // a single mount in a tight loop can put the same GC interval into

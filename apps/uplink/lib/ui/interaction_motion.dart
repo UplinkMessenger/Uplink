@@ -30,7 +30,7 @@ enum UiMotion {
   Curve get curve => this == playful ? const Cubic(.34, 1.56, .64, 1) : const Cubic(.16, 1, .3, 1);
 }
 
-enum Cue { rise, pulse, settle, swap, ticks, count, reply, halo }
+enum Cue { rise, pulse, settle, swap, count, halo }
 
 /// Play once on insertion, or only on changes when [value] is supplied.
 /// The child keeps its element and semantics throughout. Resting controls
@@ -143,22 +143,6 @@ class _MotionCueState extends State<MotionCue> with SingleTickerProviderStateMix
         return Transform.rotate(
           angle: (rtl ? 1 : -1) * (more ? 1 : .28) * left,
           child: Transform.scale(scale: 1 - .36 * left, child: widget.child),
-        );
-      case Cue.ticks:
-        return Transform.scale(
-          scale: 1 + (more ? .16 : .08) * 4 * progress * (1 - progress),
-          child: ClipRect(clipper: _TickReveal(visible, rtl), child: widget.child),
-        );
-      case Cue.reply:
-        return ClipRect(
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            heightFactor: visible,
-            child: Opacity(
-              opacity: visible,
-              child: Transform.translate(offset: Offset(0, 8 * left), child: widget.child),
-            ),
-          ),
         );
       case Cue.count:
       case Cue.rise:

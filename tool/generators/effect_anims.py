@@ -10,12 +10,13 @@ sticker pack from the desktop".
 
 A file there is one of an effect's characters drawn six times, three across and two down, read as a page is, and
 named for the effect and the character's place on the effect's own sheet: `bye_r1c2 · wave right hand.png` is the
-second character of `bye`, the one cut as assets/effects/bye-h2.webp by tool/generators/effect_sprites.py. Each drawing is
+second character of `bye`, the one cut as `bye-h2` by tool/generators/effect_sprites.py. Each drawing is
 found by its shape (effect_sprites.cut_grid), and the six are laid side by side as they stood in their places, so
 a ghost that leans or lifts between drawings does so on the screen and one that keeps still keeps still.
 
 Written to assets/effects/<effect>-a<N>.webp: the six frames in a row, each [FRAME] pixels on its longer side. The
-app plays the strip where there is one and shows the still (-h<N>) where there is not. And to build/effect-anims/,
+app plays the strip where there is one and shows the still (-h<N>) where there is not, so a strip made takes its
+still away; where one is not made any more, effect_sprites.py run again brings the still back. And to build/effect-anims/,
 a picture of each strip to look over. The drawings themselves (2048 pixels square, a quarter of a gigabyte in all)
 are not kept in the repository: they are Matt's, in the folder they came from.
 """
@@ -83,6 +84,9 @@ def main():
         out = os.path.join(OUT, '%s-a%d.webp' % (effect, number))
         row.save(out, 'WEBP', quality=80, method=5)
         total += os.path.getsize(out)
+        still = os.path.join(OUT, '%s-h%d.webp' % (effect, number))
+        if os.path.exists(still):
+            os.remove(still)
         page = Image.new('RGB', row.size, (120, 124, 130))
         page.paste(row, (0, 0), row)
         page.save(os.path.join(LOOK, '%s-a%d.png' % (effect, number)))

@@ -570,16 +570,78 @@ void keyboardTests() {
     final newest = tester.getRect(find.textContaining('Line 59 in Lounge'));
     expect(newest.bottom, lessThanOrEqualTo(field.top), reason: 'the newest message is above the composer, in view');
   });
+
+  Future<void> keyboard(WidgetTester tester, Iterable<double> steps) async {
+    for (final up in steps) {
+      tester.view.viewInsets = FakeViewPadding(bottom: up * tester.view.devicePixelRatio);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await settle(tester);
+  }
+  final comes = [for (var up = 17.0; up <= 340; up += 17) up], goes = [...comes.reversed.skip(1), 0.0];
+
+  // Nothing of a chat but its foot is built as the keyboard goes: the list, which has room for all of it again, is put
+  // back at its newest in its own layout, and nobody is told.
+  for (final space in [true, false]) {
+    testWidgets('${space ? 'a space\'s' : 'a Telegram'} chat, short, read back with the keyboard up: once it goes the newest is there, and the arrow is not', (tester) async {
+      final sheet = await loadSheet(tester);
+      _phone();
+      final room = _room('Lounge', count: 5), n = _Network(['a'], count: 5);
+      final spot = space ? 'space:${room.channel.room}' : 'inbox:telegram:a';
+      await _open(tester, sheet, space ? HangoutChat(room: room) : InboxChatScreen(network: n, chatId: 'a'), AppState());
+      expect(_list(tester).maxScrollExtent, 0, reason: 'all of it fits with no keyboard');
+
+      await keyboard(tester, comes);
+      await tester.drag(find.byType(ChatListView), const Offset(0, 140));
+      await settle(tester);
+      expect(_list(tester).pixels, greaterThan(JumpToLatest.near));
+      if (space) {
+        room.messages = [...room.messages, HangoutMessage(id: 'late', from: 'a', name: 'Maya', text: 'are you there?', at: room.messages.last.at + 60000)];
+        // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+        room.notifyListeners();
+      } else {
+        n.arrive('a', 'are you there?');
+      }
+      await settle(tester);
+      expect(_arrow(), isTrue);
+      expect(find.descendant(of: find.byKey(const ValueKey('jump-to-latest')), matching: find.text('1')), findsOneWidget);
+      expect(ScrollMemory.of(spot), isNotNull);
+
+      await keyboard(tester, goes);
+      expect((_list(tester).pixels, _list(tester).maxScrollExtent), (0, 0));
+      expect(_arrow(), isFalse, reason: 'the newest message is on the screen');
+      expect(ScrollMemory.of(spot), isNull, reason: 'left here, it opens at its newest');
+    });
+  }
+
+  testWidgets('a space\'s chat, short, left read back with the keyboard up: opened with none it is there again once the keyboard is', (tester) async {
+    final sheet = await loadSheet(tester);
+    _phone();
+    final room = _room('Lounge', count: 5);
+    await _open(tester, sheet, HangoutChat(room: room), AppState());
+    await keyboard(tester, comes);
+    await tester.drag(find.byType(ChatListView), const Offset(0, 140));
+    await settle(tester);
+    final back = _list(tester).pixels;
+    expect(back, greaterThan(JumpToLatest.near));
+
+    await tester.pumpWidget(const SizedBox());
+    await keyboard(tester, [0]);
+    await _open(tester, sheet, HangoutChat(room: room), AppState());
+    expect((_list(tester).pixels, _list(tester).maxScrollExtent), (0, 0), reason: 'all of it fits, so there is nowhere to go back to yet');
+    await keyboard(tester, comes);
+    expect(_list(tester).pixels, closeTo(back, 1));
+  });
 }
 
-/// A space with 60 messages in its chat, this device in it.
-HangoutRoom _room(String name) {
+/// A space with [count] messages in its chat, this device in it.
+HangoutRoom _room(String name, {int count = 60}) {
   final keys = NetKeys.generate();
   final channel = VoiceChannel.make(name, owner: NetCrypto.hex(keys.public));
   final store = MemoryHangoutStore();
   final at = DateTime(2026, 11, 16, 19).millisecondsSinceEpoch;
   store.keepMessages(channel.chatRoom, [
-    for (var i = 0; i < 60; i++) HangoutMessage(id: '$i', from: i.isOdd ? keys.id : 'a', name: i.isOdd ? 'Me' : 'Maya', text: 'Line $i in $name, long enough to take a line or two of the bubble', at: at + i * 60000),
+    for (var i = 0; i < count; i++) HangoutMessage(id: '$i', from: i.isOdd ? keys.id : 'a', name: i.isOdd ? 'Me' : 'Maya', text: 'Line $i in $name, long enough to take a line or two of the bubble', at: at + i * 60000),
   ]);
   store.keepRoster(channel.chatRoom, Roster.first(channel.owner));
   return HangoutRoom(channel: channel, route: _NoRoute(keys.id), name: 'Me', signer: KeysSigner(keys), store: store);

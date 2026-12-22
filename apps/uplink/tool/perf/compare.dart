@@ -194,6 +194,12 @@ Comparison _compare(Report current, Report? baseline, Map<String, Timing> now, M
   return (markdown: out.toString(), failed: failed);
 }
 
+/// The rows of a report's table that fail it. The table goes to the run's page, which a job's log doesn't show.
+List<String> failing(String markdown) => [
+  for (final row in markdown.split('\n'))
+    if (row.startsWith('| ') && (row.contains('| slower') || row.endsWith('| missing |'))) row,
+];
+
 void main(List<String> args) {
   final balanced = args.isNotEmpty && args.first == '--ci-balanced';
   final blocks = balanced || (args.isNotEmpty && const {'--blocks', '--ci-blocks'}.contains(args.first));
@@ -212,5 +218,8 @@ void main(List<String> args) {
     stderr.writeln('::warning::Repeated timing differences on identical inputs. See the A/A control report.');
   }
   stdout.writeln(result.markdown);
-  if (result.failed) exitCode = 1;
+  if (result.failed) {
+    failing(result.markdown).forEach(stderr.writeln);
+    exitCode = 1;
+  }
 }

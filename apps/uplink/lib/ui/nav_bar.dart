@@ -10,6 +10,7 @@ import '../art/app_icon.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import 'dialup/dialup.dart';
+import 'motion/rail_count.dart';
 
 /// One place the navigation pill goes to: one ring.
 class NavItem {
@@ -365,7 +366,7 @@ class _RingState extends State<_Ring> {
                     child: mark,
                   ),
                 );
-          if (item.count <= 0) return round;
+          // Always the stack, the count in it or not, so that one coming and one going are drawn (motion/).
           return Stack(
             clipBehavior: Clip.none,
             children: [
@@ -373,23 +374,10 @@ class _RingState extends State<_Ring> {
               PositionedDirectional(
                 end: -4,
                 top: -4,
-                child: ExcludeSemantics(
-                  child: Container(
-                    // Large enough to read at a glance, and red: a count is the one thing on the pill that is not
-                    // the page's own ink. It was fourteen across in the page's ink, which on the ring
-                    // that is shown (itself ink) read as a hole in it. A line of the page's ground round it keeps
-                    // it off the ring in either case.
-                    // A size larger again.
-                    // And larger once more, which at
-                    // 26 across with 14-point words went past it: 20 across and 12-point, as a circle's count in the
-                    // rail is near enough.
-                    constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-                    padding: const EdgeInsets.symmetric(horizontal: 5),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(color: t.danger, borderRadius: BorderRadius.circular(10), border: Border.all(color: t.color('glacier-bg'), width: 2)),
-                    child: Text(item.count > 99 ? '99+' : '${item.count}', style: t.textAt(12, weight: 'bold', height: 1.15, color: const Color(0xFFFFFFFF))),
-                  ),
-                ),
+                // Large enough to read at a glance, and red: a count is the one thing on the pill that is not the
+                // page's own ink. A line of the page's ground round it keeps it off the ring. 20 across and
+                // 12-point, as a circle's count in the rail is near enough.
+                child: RailCount(of: const ValueKey('nav-count'), count: item.count, color: t.danger, ink: const Color(0xFFFFFFFF), side: 20, pad: 5),
               ),
             ],
           );

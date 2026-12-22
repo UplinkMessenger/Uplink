@@ -16,6 +16,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../files/file_kinds.dart';
 import '../files/files_model.dart';
 import '../net/crypto.dart';
@@ -60,12 +62,20 @@ class FileCard {
 
   static final _seed = RegExp(r'^[0-9a-f]{64}$');
 
+  /// How many cards were read from their words, for a test to count (test/perf_audit6_dm2_test.dart).
+  @visibleForTesting
+  static int reads = 0;
+
   /// The card [body] is, sent by [by] at [at]; null for any other words.
   static FileCard? of(String body, {String by = '', int? at}) {
     final text = body.trim();
     if (!text.startsWith('📎 ')) return null;
     final cut = text.indexOf('\n$_mark');
     if (cut < 0 || text.indexOf('\n') != cut) return null;
+    assert(() {
+      reads++;
+      return true;
+    }());
     final Object? j;
     try {
       j = jsonDecode(text.substring(cut + 1 + _mark.length));

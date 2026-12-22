@@ -3,8 +3,9 @@
 /// (`ghost-relay://<name>?via=…`, the grant's `addr`), and that is where it is greeted. Its keeper says where it is
 /// (GHOST_PLACE and GHOST_PLACE_AT, relay/lib/place.dart), and the greeting carries it; nothing is looked up.
 ///
-/// Asked only while something listens (the map is open), every [CircleRelayPlaces.every]; one that says no place, or
-/// doesn't answer, is not on the map. The address is never shown: a relay is named by its circle.
+/// Asked only while something listens (the map is open), every [CircleRelayPlaces.every], and at once as a circle takes
+/// one in; one that says no place, or doesn't answer, is not on the map. The address is never shown: a relay is named
+/// by its circle.
 library;
 
 import 'dart:async';
@@ -32,6 +33,7 @@ typedef CircleRelaysNow = List<({String name, String addr, String circle})> Func
 class CircleRelayPlaces extends ChangeNotifier {
   CircleRelayPlaces({CircleRelaysNow? relays, Future<RelayCheck> Function(String addr)? check, this.every = const Duration(seconds: 60)})
       : _relays = relays ?? _granted,
+        _own = relays == null,
         _check = check ?? ((a) => checkRelay(a));
 
   /// The app's own. Under the tests it asks nothing (a test makes its own): no test dials out.
@@ -50,11 +52,14 @@ class CircleRelayPlaces extends ChangeNotifier {
   }
 
   final CircleRelaysNow _relays;
+
+  /// Whether they are the circles' own ([_granted]), followed while something listens ([_heard]).
+  final bool _own;
   final Future<RelayCheck> Function(String addr) _check;
   final Duration every;
   Timer? _timer;
   int _listeners = 0;
-  bool _asking = false;
+  bool _asking = false, _looking = false;
   final Map<String, CircleRelayPlace> _placed = {};
 
   /// Those that said where they are, as last heard; one that stopped answering keeps its place, said down.
@@ -87,6 +92,20 @@ class CircleRelayPlaces extends ChangeNotifier {
     }
   }
 
+  /// What is said of a circle's relay (offered, taken in, taken back) is kept without telling the whole app
+  /// (CircleRelays._keep), so the map follows it here. Drawn again after a run of it, as one taken back is no longer
+  /// [placed]; and asked again, for one just taken in.
+  void _heard() {
+    if (_looking) return;
+    _looking = true;
+    scheduleMicrotask(() {
+      _looking = false;
+      if (_listeners == 0) return;
+      notifyListeners();
+      unawaited(refresh());
+    });
+  }
+
   @visibleForTesting
   void debugSay(CircleRelayPlace p) {
     _placed[p.name] = p;
@@ -97,6 +116,7 @@ class CircleRelayPlaces extends ChangeNotifier {
   void addListener(VoidCallback listener) {
     super.addListener(listener);
     if (_listeners++ == 0) {
+      if (_own) Circles.instance.relays.addListener(_heard);
       unawaited(refresh());
       _timer = Timer.periodic(every, (_) => unawaited(refresh()));
     }
@@ -106,6 +126,7 @@ class CircleRelayPlaces extends ChangeNotifier {
   void removeListener(VoidCallback listener) {
     super.removeListener(listener);
     if (_listeners > 0 && --_listeners == 0) {
+      if (_own) Circles.instance.relays.removeListener(_heard);
       _timer?.cancel();
       _timer = null;
     }
@@ -113,6 +134,8 @@ class CircleRelayPlaces extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_own) Circles.instance.relays.removeListener(_heard);
+    _listeners = 0;
     _timer?.cancel();
     super.dispose();
   }

@@ -145,6 +145,8 @@ void main() {
     expect(t.widget<ProfileFace>(find.byType(ProfileFace)).name, 'Robin');
     await t.pump(IslandNotices.duration);
     expect(IslandNotices.latest.value, isNull);
+    // It leaves the way it came.
+    await settle(t);
     expect(find.text('Meeting soon'), findsNothing);
   });
 

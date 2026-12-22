@@ -35,6 +35,8 @@ import 'circles/circle_face.dart';
 import 'circles/new_circle.dart' show CircleHuePicker, askCircleWords;
 import 'common.dart' show Choice, UnreadBadge, showChoices;
 import 'dialup/dialup.dart';
+import 'motion/motion.dart';
+import 'motion/rail_count.dart';
 import 'nav_bar.dart';
 import 'profile_bubble.dart';
 import 'rail_order.dart';
@@ -235,30 +237,42 @@ class NavRail extends StatelessWidget {
               child: _FolderRing(key: ValueKey('rail-folder-${folder.id}'), folder: folder, things: things, onPress: () => order.toggle(folder.id), onMenu: menu),
             ),
           );
-          if (!folder.open) {
-            out.add(head);
-            break;
-          }
-          // Open: its head and its things on a column in the folder's own tint, as Discord's open folders are.
+          // Open: its head and its things on a column in the folder's own tint, as Discord's open folders are. The
+          // column comes down out of the head, and goes back up into it.
           final side = ring + (_CircleRing.gap + _CircleRing.halo) * 2;
           final bevel = isBevelChrome(t);
-          out.add(Padding(
-            padding: EdgeInsets.only(bottom: t.space(1)),
+          final open = folder.open;
+          out.add(AnimatedPadding(
+            key: ValueKey('rail-folder-room-${folder.id}'),
+            duration: Pace.time(context, Pace.medium),
+            curve: Pace.arrive,
+            padding: EdgeInsets.only(bottom: open ? t.space(1) : 0),
             child: Stack(alignment: Alignment.topCenter, children: [
               Positioned.fill(
-                child: Center(
-                  child: Container(
-                    key: ValueKey('rail-folder-column-${folder.id}'),
-                    width: side + (t.graphite ? 4 : t.space(1) * 2),
-                    decoration: BoxDecoration(
-                      color: bevel ? null : t.graphite && folder.hue.isEmpty ? t.color('app-paper-2') : _folderInk(t, folder.hue).withValues(alpha: 0.14),
-                      border: bevel ? Border.all(color: DialupColors.of(t).dark) : null,
-                      borderRadius: BorderRadius.circular(bevel ? 0 : t.graphite ? side / 2 + 2 : side * 0.3 + t.space(1)),
+                child: Unfold(
+                  room: false,
+                  rise: 0,
+                  child: !open ? null : Center(
+                    child: Container(
+                      key: ValueKey('rail-folder-column-${folder.id}'),
+                      width: side + (t.graphite ? 4 : t.space(1) * 2),
+                      decoration: BoxDecoration(
+                        color: bevel ? null : t.graphite && folder.hue.isEmpty ? t.color('app-paper-2') : _folderInk(t, folder.hue).withValues(alpha: 0.14),
+                        border: bevel ? Border.all(color: DialupColors.of(t).dark) : null,
+                        borderRadius: BorderRadius.circular(bevel ? 0 : t.graphite ? side / 2 + 2 : side * 0.3 + t.space(1)),
+                      ),
                     ),
                   ),
                 ),
               ),
-              Column(mainAxisSize: MainAxisSize.min, children: [head, for (final k in items) thing(k, inFolder: folder.id)]),
+              Column(mainAxisSize: MainAxisSize.min, children: [
+                head,
+                Unfold(
+                  from: Alignment.topCenter,
+                  ms: Pace.large,
+                  child: !open ? null : Column(mainAxisSize: MainAxisSize.min, children: [for (final k in items) thing(k, inFolder: folder.id)]),
+                ),
+              ]),
             ]),
           ));
       }
@@ -386,7 +400,7 @@ class NavRail extends StatelessWidget {
           padding: EdgeInsetsDirectional.only(start: pad.left, top: pad.top, bottom: footed.isEmpty && footRoom > 0 ? 0 : pad.bottom + t.space(3)),
           child: Column(children: [
             Expanded(
-              child: ScrollConfiguration(
+              child: TravelScope(over: true, child: ScrollConfiguration(
                 behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
                 child: order == null
                   ? ListView(
@@ -420,7 +434,7 @@ class NavRail extends StatelessWidget {
                       builder: (context, _) =>
                           ListView(key: const PageStorageKey('rail-circles'), padding: listPadding, children: [...head, ..._arranged(context, order!)]),
                     ),
-              ),
+              )),
             ),
             if (footed.isNotEmpty) ...[
               rule,
@@ -523,6 +537,9 @@ class _CircleRing extends StatelessWidget {
               width: NavRail.width(t),
               height: ring + (gap + halo) * 2,
               child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+                // Uplink's own look has no halo at rest: the open one wears a ring of the page's ink, and the ring goes to the
+                // next one opened (lib/ui/motion/travel.dart).
+                if (t.graphite) RailMark(on: open, size: ring + (gap + halo) * 2),
                 if (!t.graphite) GlacierScope(
                   attrs: {'hue': circle.hue},
                   child: Builder(builder: (context) {
@@ -557,27 +574,16 @@ class _CircleRing extends StatelessWidget {
                 // How many are unread there, in a badge as the rings' counts are (GMFB-17, Matt: "the message bubble
                 // icon in the sidebar should show the count in a unread badge same with circles"); red where someone
                 // mentioned you, and then it is the mentions it counts.
-                if (mentions > 0 || (unread > 0 && !open))
-                  PositionedDirectional(
-                    end: t.space(3) - 6,
-                    bottom: 0,
-                    child: ExcludeSemantics(
-                      child: Container(
-                        key: ValueKey(mentions > 0 ? 'rail-mentions-${circle.seed}' : 'rail-unread-${circle.seed}'),
-                        constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(color: mentions > 0 ? t.danger : t.color('app-ink'), borderRadius: BorderRadius.circular(11), border: Border.all(color: t.color('glacier-bg'), width: 2)),
-                        child: Text(
-                          () {
-                            final n = mentions > 0 ? mentions : unread;
-                            return n > 99 ? '99+' : '$n';
-                          }(),
-                          style: t.textAt(12, weight: 'bold', height: 1.15, color: mentions > 0 ? const Color(0xFFFFFFFF) : t.color('app-paper')),
-                        ),
-                      ),
-                    ),
+                PositionedDirectional(
+                  end: t.space(3) - 6,
+                  bottom: 0,
+                  child: RailCount(
+                    of: ValueKey(mentions > 0 ? 'rail-mentions-${circle.seed}' : 'rail-unread-${circle.seed}'),
+                    count: mentions > 0 ? mentions : (open ? 0 : unread),
+                    color: mentions > 0 ? t.danger : t.color('app-ink'),
+                    ink: mentions > 0 ? const Color(0xFFFFFFFF) : t.color('app-paper'),
                   ),
+                ),
               ]),
             );
           },
@@ -585,6 +591,25 @@ class _CircleRing extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The ring round the face that is open, in the rail's own mark: one for the whole rail, which travels.
+class RailMark extends StatelessWidget {
+  const RailMark({super.key, required this.on, required this.size});
+  final bool on;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: TravelMark(
+      on: on,
+      color: const Color(0x00000000),
+      border: context.tokens.color('app-ink'),
+      line: _CircleRing.halo,
+      radius: 999,
+      child: SizedBox.square(dimension: size),
+    ),
+  );
 }
 
 /// A workspace as the rail has it: the network it is on, the workspace, and its counts.
@@ -673,6 +698,7 @@ class _WorkspaceRing extends StatelessWidget {
               width: NavRail.width(t),
               height: side,
               child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+                if (t.graphite) RailMark(on: open, size: ring + (gap + halo) * 2),
                 if (!t.graphite) AnimatedContainer(
                   key: ValueKey('rail-workspace-halo-${ws.key}'),
                   duration: fast,
@@ -695,27 +721,16 @@ class _WorkspaceRing extends StatelessWidget {
                     child: Opacity(key: ValueKey('rail-workspace-face-${ws.key}'), opacity: quiet && !lit ? 0.5 : 1, child: t.graphite ? ClipOval(child: WorkspaceFace(workspace: ws, size: ring)) : WorkspaceFace(workspace: ws, size: ring)),
                   ),
                 ),
-                if (mentions > 0 || (unread > 0 && !open))
-                  PositionedDirectional(
-                    end: t.space(3) - 6,
-                    bottom: 0,
-                    child: ExcludeSemantics(
-                      child: Container(
-                        key: ValueKey(mentions > 0 ? 'rail-workspace-mentions-${ws.key}' : 'rail-workspace-unread-${ws.key}'),
-                        constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(color: mentions > 0 ? t.danger : t.color('app-ink'), borderRadius: BorderRadius.circular(11), border: Border.all(color: t.color('glacier-bg'), width: 2)),
-                        child: Text(
-                          () {
-                            final n = mentions > 0 ? mentions : unread;
-                            return n > 99 ? '99+' : '$n';
-                          }(),
-                          style: t.textAt(12, weight: 'bold', height: 1.15, color: mentions > 0 ? const Color(0xFFFFFFFF) : t.color('app-paper')),
-                        ),
-                      ),
-                    ),
+                PositionedDirectional(
+                  end: t.space(3) - 6,
+                  bottom: 0,
+                  child: RailCount(
+                    of: ValueKey(mentions > 0 ? 'rail-workspace-mentions-${ws.key}' : 'rail-workspace-unread-${ws.key}'),
+                    count: mentions > 0 ? mentions : (open ? 0 : unread),
+                    color: mentions > 0 ? t.danger : t.color('app-ink'),
+                    ink: mentions > 0 ? const Color(0xFFFFFFFF) : t.color('app-paper'),
                   ),
+                ),
               ]),
             );
           },

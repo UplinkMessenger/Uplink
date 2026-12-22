@@ -86,6 +86,8 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     });
     await tester.pump();
+    // A row that opens under the one pressed has come to its place, and one that closes is gone.
+    await tester.pump(const Duration(milliseconds: 400));
   }
 
   test('shutdown cannot clear the next session’s route callback', () async {

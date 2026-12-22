@@ -33,7 +33,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart' show GlacierTheme;
 
 import 'common.dart' show MenuTarget, RightClick;
-import 'interaction_motion.dart';
+import 'motion/motion.dart';
 import '../kit/semantic_colors.dart';
 import '../sms.dart' show Sms;
 
@@ -384,6 +384,9 @@ class _SendTransitionState extends State<_SendTransition> with SingleTickerProvi
   late final clock = AnimationController(vsync: this, duration: const Duration(milliseconds: 250), value: 1);
   late UiMotion _motion;
 
+  /// The newest is someone else's: it comes from their side, and the chat makes room for it more quietly.
+  bool _theirs = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -402,15 +405,17 @@ class _SendTransitionState extends State<_SendTransition> with SingleTickerProvi
     // a pending id, loading older history and delivery updates don't qualify.
     final sent = widget.sentAt;
     if (_motion == UiMotion.off || widget.newest == old.newest) return;
-    if (sent == null) {
+    if (old.newest == null || widget.previous != old.newest) {
       // A reply can arrive before the send has finished.
-      if (clock.isAnimating) clock.value = 1;
+      if (sent == null && clock.isAnimating) clock.value = 1;
       return;
     }
-    if (widget.previous != old.newest) return;
-    if (DateTime.now().difference(sent).abs() > const Duration(seconds: 15)) return;
+    if (sent != null && DateTime.now().difference(sent).abs() > const Duration(seconds: 15)) return;
+    // Someone reading further back is not moved: what is on the screen stays where it is.
     final position = widget.scroll?.positions.singleOrNull;
     if (position == null || !position.hasPixels || position.pixels.abs() > 48) return;
+    _theirs = sent == null;
+    clock.duration = Duration(milliseconds: _theirs ? Pace.large : 250);
     clock.forward(from: 0);
   }
 
@@ -421,13 +426,12 @@ class _SendTransitionState extends State<_SendTransition> with SingleTickerProvi
   }
 
   @override
-  Widget build(BuildContext context) => ClipRect(child: AnimatedBuilder(
-    animation: clock,
+  Widget build(BuildContext context) => ClipRect(child: Fold(
+    clock: clock,
+    fade: false,
+    rise: _motion == UiMotion.playful ? 48 : 32,
+    curve: _theirs ? Pace.arrive : Curves.easeOutCubic,
     child: widget.child,
-    builder: (context, child) => Transform.translate(
-      offset: Offset(0, (_motion == UiMotion.playful ? 48 : 32) * (1 - Curves.easeOutCubic.transform(clock.value))),
-      child: child,
-    ),
   ));
 }
 
@@ -447,16 +451,6 @@ class SendBubble extends StatefulWidget {
 
 class _SendBubbleState extends State<SendBubble> {
   bool _updated = false;
-  _SendTransitionState? _send;
-
-  void _tick() => setState(() {});
-
-  @override
-  void dispose() {
-    _send?.clock.removeListener(_tick);
-    super.dispose();
-  }
-
   @override
   void didUpdateWidget(SendBubble old) {
     super.didUpdateWidget(old);
@@ -465,18 +459,15 @@ class _SendBubbleState extends State<SendBubble> {
 
   @override
   Widget build(BuildContext context) {
-    // Only the head follows the clock. Keep the child mounted when it
-    // moves down, without an idle AnimatedBuilder on every older bubble.
+    // Only the head follows the clock, and only its paint does. The child stays mounted when it moves down.
     final send = widget.newest ? context.findAncestorStateOfType<_SendTransitionState>() : null;
-    if (send != _send) {
-      _send?.clock.removeListener(_tick);
-      _send = send;
-      send?.clock.addListener(_tick);
-    }
-    final p = send == null ? 1.0 : send._motion.curve.transform(send.clock.value);
-    return Opacity(
-      opacity: p.clamp(0, 1),
-      child: Transform.scale(scale: .94 + .06 * p, alignment: AlignmentDirectional.bottomEnd, child: widget.child),
+    final theirs = send?._theirs ?? false;
+    return Fold(
+      clock: send?.clock ?? kAlwaysCompleteAnimation,
+      from: theirs ? AlignmentDirectional.bottomStart : AlignmentDirectional.bottomEnd,
+      scale: .94,
+      curve: send?._motion.curve ?? Pace.arrive,
+      child: widget.child,
     );
   }
 }

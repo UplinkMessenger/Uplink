@@ -12,6 +12,7 @@ import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../me/locked_souls.dart';
@@ -29,6 +30,7 @@ import 'shop/shop_page.dart' show ShopPage;
 import 'special_badges.dart';
 import 'stardust_guide.dart' show showStardustGuide;
 import 'stardust_onchain.dart';
+import 'motion/motion.dart';
 
 /// Stardust's colour: a warm star-gold, pale and glowing on a dark look, deeper on a light one so it reads on white.
 Color stardustGold(Tokens t) => t.isDark ? const Color(0xFFFFD978) : const Color(0xFFD69A1E);
@@ -124,7 +126,7 @@ class _SoulFlameState extends State<SoulFlame> with SingleTickerProviderStateMix
                 height: size * (1.2 + v * 0.2),
                 child: IgnorePointer(
                   child: DecoratedBox(
-                    decoration: BoxDecoration(
+                    decoration: GradientBox(
                       shape: BoxShape.circle,
                       gradient: RadialGradient(colors: [gold.withValues(alpha: glow), gold.withValues(alpha: glow * 0.35), gold.withValues(alpha: 0)], stops: const [0, 0.45, 1]),
                     ),
@@ -261,7 +263,7 @@ class _SoulsChipState extends State<SoulsChip> {
                     SoulFlame(size: 16, twinkleOn: n),
                     if (!widget.compact) ...[
                       SizedBox(width: t.space(1)),
-                      Text(soulsCount(locked > 0 ? locked : n), style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color(locked > 0 ? 'app-ink-3' : 'app-ink'))),
+                      RollText(soulsCount(locked > 0 ? locked : n), value: locked > 0 ? locked : n, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color(locked > 0 ? 'app-ink-3' : 'app-ink'))),
                       if (locked > 0) ...[
                         SizedBox(width: t.space(1)),
                         AppIcon(Lucide.lock, key: const ValueKey('souls-chip-locked'), size: 12, color: t.color('app-ink-3')),

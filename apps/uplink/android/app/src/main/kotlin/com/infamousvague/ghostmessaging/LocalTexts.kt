@@ -141,6 +141,11 @@ internal class LocalTexts(
         drafts.all()[id]?.let { read(id, it) }
     }
 
+    /** Whether a draft is kept for [thread], one that cannot be read just now too. */
+    fun hasDraft(thread: Long): Boolean = synchronized(lock) {
+        drafts.all().let { thread.toString() in it || "v1:$thread" in it }
+    }
+
     fun setDraft(thread: Long, text: String) = synchronized(lock) {
         val id = "v1:$thread"
         drafts.commit(mapOf(thread.toString() to null, id to if (text.isBlank()) null else seal(id, text)))

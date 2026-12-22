@@ -25,7 +25,8 @@ class PluginSpotlight extends StatelessWidget {
     builder: (context, box) {
       final scale = _scale(context);
       final width = box.maxWidth / scale;
-      final lead = _feature(context, cards.first, compact: width < 490, stacked: width < 245);
+      // Each card its own layer, as MarketGrid has them: one that moves draws itself again, not the page.
+      final lead = RepaintBoundary(child: _feature(context, cards.first, compact: width < 490, stacked: width < 245));
       final others = [for (final (i, card) in cards.skip(1).indexed) _smallCard(context.tokens, card, order: i + 1)];
       if (others.isEmpty) return lead;
       if (width >= 860) {
@@ -40,7 +41,7 @@ class PluginSpotlight extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 12,
-                  children: [for (final row in others) Expanded(child: row)],
+                  children: [for (final row in others) Expanded(child: RepaintBoundary(child: row))],
                 ),
               ),
             ],
@@ -157,7 +158,7 @@ class SpotlightGrid extends StatelessWidget {
       final t = context.tokens;
       final min = 253 * _scale(context);
       if (box.maxWidth < min * 2 + 12) {
-        return Column(spacing: 10, crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final card in cards) _smallCard(t, card)]);
+        return Column(spacing: 10, crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final card in cards) RepaintBoundary(child: _smallCard(t, card))]);
       }
       return MarketGrid(minWidth: min, gap: 12, children: [for (final card in cards) _tile(t, card)]);
     },
@@ -234,7 +235,9 @@ Widget? _source(Tokens t, PluginCard c) => c.plugin.source == PluginSource.built
         child: Builder(builder: (context) => pluginSourceLine(context, c.plugin, labels: true, ink: t.color('app-ink-2'))!),
       );
 
-Widget _action(Tokens t, PluginCard c, {bool inverse = false}) {
+Widget _action(Tokens t, PluginCard c, {bool inverse = false}) => Adding(adding: c.adding, added: c.added, color: inverse ? const Color(0xffffffff) : PluginHues.of(t, c.plugin.hue).start, child: _act(t, c, inverse: inverse));
+
+Widget _act(Tokens t, PluginCard c, {bool inverse = false}) {
   final p = c.plugin;
   if (p is StuckPackPlugin) return AppIcon(Lucide.circleAlert, size: 18, color: t.color('app-danger'));
   if (c.added && p.home == FeatureHome.connections) {
@@ -250,7 +253,7 @@ Widget _action(Tokens t, PluginCard c, {bool inverse = false}) {
         mainAxisSize: MainAxisSize.min,
         spacing: 5,
         children: [
-          AppIcon(Lucide.circleCheck, size: 15, color: ink, wash: false),
+          AddedMark(size: 15, color: ink),
           Flexible(
             child: Text(
               'Added'.t,

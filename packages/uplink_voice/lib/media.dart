@@ -150,6 +150,13 @@ abstract class LinkedMedia {
   bool? linkUp(String id);
 }
 
+/// Media that asks each connection how loud its person is, and need not where they send only silence: their microphone
+/// is off. lib/voice/rtc.dart's is one; a test's may be.
+abstract class QuietMedia {
+  /// Says whether [id] sends only silence. Asked at every reading, so nothing is kept here for an unmuting to change.
+  set quiet(bool Function(String id) says);
+}
+
 /// Media that can play each person at a gain for where they stand in an open space, under their own volume
 /// (lib/voice/open_space.dart). lib/voice/rtc.dart's is one; a test's may be.
 abstract class PlacedMedia {

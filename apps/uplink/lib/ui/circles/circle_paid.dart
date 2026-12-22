@@ -21,8 +21,10 @@ import '../../store_build.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/own_wallet.dart' show OwnSendQuote;
 import '../../wallet/wallet.dart';
+import '../../voice/channels.dart' show Voice;
 import '../../voice/voice.dart' show VoiceChannel;
 import '../common.dart';
+import '../watched.dart';
 import '../wallet/own_approve.dart';
 import '../wallet/wallet_screen.dart' show WalletScreen;
 import 'circle_device.dart';
@@ -36,6 +38,10 @@ part 'circle_pass_ui.dart';
 
 /// Whether paid circles are offered on this device: not on iOS, and only once the CirclePass is on the chain.
 bool get paidCirclesHere => !StoreBuild.on && !const CircleDevice().restrictPayments && OwnChain.circlePass != null && WalletAsset.stardust != null;
+
+/// Tells as whether this person can pay for a post may have changed (HangoutRoom.mayPay): their wallet, what the chain
+/// says, or a post of theirs, in any space and from any of their devices. No space tells of it.
+Listenable get payChanges => Listenable.merge([Wallet.instance, PaidAccess.instance, PaidPosts.instance.balanceChanges]);
 
 /// Getting a quote and reviewing it both take time. Check the same circle and wallet before showing
 /// the sheet and again before the wallet can submit the approved call.
@@ -89,10 +95,18 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
   final _days = TextEditingController();
   final _post = TextEditingController();
 
+  /// What may be collected comes with a post, shown in its space or held back, and the settings are not drawn again for
+  /// what is written in the spaces.
+  late final Look _paidPosts;
+
   @override
   void initState() {
     super.initState();
     _reset(widget.circle.manifest.pay);
+    _paidPosts = Look(Listenable.merge([Voice.instance.messageChanges, PaidPosts.instance.receiptChanges]), () {
+      final pay = (Circles.instance.bySeed(widget.circle.seed) ?? widget.circle).manifest.pay;
+      return pay == null ? const [] : PaidPosts.instance.toCollect(pay);
+    }, () => setState(() {}));
   }
 
   bool _busy = false;
@@ -114,6 +128,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
 
   @override
   void dispose() {
+    _paidPosts.dispose();
     _search.dispose();
     _price.dispose();
     _days.dispose();

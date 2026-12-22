@@ -7,6 +7,7 @@ import '../chat/mentions.dart';
 import 'dialup/bevel.dart' show isBevelChrome;
 import 'markdown_field.dart';
 import 'ripple_avatar.dart';
+import 'motion/motion.dart';
 
 /// Writing mentions in a space's chat: the composer's words with the mentions in them ([MentionController]), and the
 /// list of people that opens over the composer while an "@…" is being written ([MentionSuggestions]).
@@ -151,14 +152,14 @@ class MentionSuggestions extends StatelessWidget {
           border: Border.all(color: t.color('app-ink-4'), width: 1),
           boxShadow: bevel ? null : [BoxShadow(color: const Color(0x22000000), blurRadius: t.space(4), offset: Offset(0, t.space(1)))],
         ),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          for (var i = 0; i < people.length; i++) _row(context, t, people[i], i == chosen, radius),
-        ]),
+        child: TravelScope(ms: Pace.small, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (var i = 0; i < people.length; i++) _row(context, t, people[i], i == chosen),
+        ])),
       ),
     );
   }
 
-  Widget _row(BuildContext context, Tokens t, MentionPerson p, bool chosen, double radius) {
+  Widget _row(BuildContext context, Tokens t, MentionPerson p, bool chosen) {
     final ink = inkOf?.call(p) ?? t.color('app-ink');
     return GlacierPressable(
       key: ValueKey('mention-${p.id}'),
@@ -166,13 +167,7 @@ class MentionSuggestions extends StatelessWidget {
       canRequestFocus: false,
       onPressed: () => onPick(p),
       semanticLabel: 'Mention ${p.name}',
-      builder: (context, state) => Container(
-        margin: EdgeInsets.symmetric(horizontal: t.space(1), vertical: 1),
-        padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1) + 1),
-        decoration: BoxDecoration(
-          color: chosen || state.pressed ? t.color('app-paper-2') : state.hovered ? t.color('glacier-hover') : null,
-          borderRadius: BorderRadius.circular(radius == 0 ? 0 : t.lenOf('0.75rem')),
-        ),
+      builder: (context, state) => SuggestionMark(chosen: chosen, state: state,
         child: Row(children: [
           ExcludeSemantics(child: faceOf?.call(p) ?? RippleAvatar(name: p.name, level: 0, size: 26, ringed: false)),
           SizedBox(width: t.space(2)),
@@ -186,6 +181,36 @@ class MentionSuggestions extends StatelessWidget {
             Text('Here now', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
           ],
         ]),
+      ),
+    );
+  }
+}
+
+/// One of the suggestions over a composer. The chosen one's wash goes with the arrows from row to row.
+class SuggestionMark extends StatelessWidget {
+  const SuggestionMark({super.key, required this.chosen, required this.state, required this.child});
+  final bool chosen;
+  final PressState state;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final radius = isBevelChrome(t) ? 0.0 : t.lenOf('0.75rem');
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: t.space(1), vertical: 1),
+      child: TravelMark(
+        on: chosen,
+        color: t.color('app-paper-2'),
+        radius: radius,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1) + 1),
+          decoration: BoxDecoration(
+            color: chosen ? null : state.pressed ? t.color('app-paper-2') : state.hovered ? t.color('glacier-hover') : null,
+            borderRadius: BorderRadius.circular(radius),
+          ),
+          child: child,
+        ),
       ),
     );
   }

@@ -9,6 +9,7 @@ import 'package:glacier/glacier.dart';
 import '../../app_seen.dart';
 import '../../art/app_icon.dart';
 import '../../desktop/window_size.dart';
+import '../../kit/gradient_fill.dart';
 import '../../l10n/words.dart';
 import '../window_chrome.dart';
 
@@ -545,7 +546,7 @@ void _shootingStars(Canvas canvas, Size size, double time) {
         begin: Alignment.bottomLeft,
         end: Alignment.topRight,
       ).createShader(Rect.fromPoints(head, tail));
-    canvas.drawLine(head, tail, paint);
+    canvas.pourLine(head, tail, paint);
     canvas.drawCircle(head, 4, Paint()..color = light);
   }
 }

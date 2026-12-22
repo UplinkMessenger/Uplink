@@ -156,6 +156,9 @@ class CircleFallback extends ChangeNotifier {
   /// How often it looks.
   final Duration every;
 
+  /// Called as each of its looks comes round: a computer sees by them that it slept (lib/desktop/wake_watch.dart).
+  VoidCallback? onTick;
+
   /// Asked before reaching a circle's only relay up straight from this device: "Ana's relay will see your IP
   /// address. Go on?" (lib/ui/circle_fallback_ui.dart sets it). Null: nobody to ask, so it doesn't.
   Future<bool> Function(String hostName)? confirm;
@@ -191,7 +194,10 @@ class CircleFallback extends ChangeNotifier {
     restore(app);
     // Under the tests the app's own looks at nothing; a test makes one of its own.
     if (identical(this, instance) && PlatformInfo.environment.containsKey('FLUTTER_TEST')) return;
-    _timer = Timer.periodic(every, (_) => unawaited(look()));
+    _timer = Timer.periodic(every, (_) {
+      onTick?.call();
+      unawaited(look());
+    });
   }
 
   /// Reads from [app] whether the app was on a circle's relays when it last ran, and keeps there from now on.
@@ -230,12 +236,17 @@ class CircleFallback extends ChangeNotifier {
   Future<List<String>?> _answering() async {
     final given = answering;
     if (given != null) return given();
-    final hub = net.hub;
-    if (hub != null && hub.state.value == CarrierState.up && _official(hub.url)) return [hub.url];
+    if (_connected case final url?) return [url];
     await relays.forSelection();
     final asked = [for (final r in officialRelays) (r, relays.statusOf(r))].where((e) => e.$2 != null).toList();
     if (asked.isEmpty) return null;
     return [for (final e in asked) if (e.$2!.up) e.$1.hub];
+  }
+
+  /// The relay of Uplink's the app is connected to, while it is.
+  String? get _connected {
+    final hub = net.hub;
+    return hub != null && hub.state.value == CarrierState.up && _official(hub.url) ? hub.url : null;
   }
 
   /// Looks once: moves onto a circle's relays where none of Uplink's has answered for [after], and back where one
@@ -257,6 +268,14 @@ class CircleFallback extends ChangeNotifier {
       if (on != null && (!_granted(on) || _lostHop(on))) {
         if (_isBusy() || !_official(on.from)) return null;
         return await _back(on, [on.from]);
+      }
+      // No circle here has a relay to move to, so what the twenty say would be used by nobody: they were all asked every
+      // [every] for as long as the connection was down, or wanted by nothing (the network switched off, texts alone).
+      // The relay in use alone, for the pill that is ringed by it, where nothing shows them all.
+      if (on == null && answering == null && _connected == null && !relays.showsAll && _circles().every((c) => _relaysOf(c).isEmpty)) {
+        _downSince = null;
+        relays.askInUse();
+        return null;
       }
       final before = _hubUrl();
       final up = await _answering();

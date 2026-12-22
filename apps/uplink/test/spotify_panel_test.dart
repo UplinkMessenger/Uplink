@@ -315,6 +315,7 @@ void main() {
       // Off: kept, and the Opus.
       m.setLossless(false);
       await tester.runAsync(settle);
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Lossless music is off on this device.'), findsOneWidget);
       expect(find.byKey(const ValueKey('spotify-headphones')), findsNothing);

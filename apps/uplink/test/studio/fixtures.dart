@@ -2,6 +2,7 @@
 // Nothing here is imported by the shipping application.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:typed_data';
@@ -86,6 +87,14 @@ class StudioPhone implements SmsCalls, CapableCalls {
   ];
   final history = <int, List<Map<String, Object?>>>{};
 
+  /// What the microphone hears: someone talking, in words with a breath between them.
+  int _heard = 0;
+  double _loud() {
+    final t = _heard++ / 10;
+    final word = math.sin(t * 2.1).abs() * (math.sin(t * .7) > -.6 ? 1 : .05);
+    return (.04 + .5 * word * (.45 + .55 * math.sin(t * 9.7).abs())).clamp(0.0, 1.0);
+  }
+
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
     final args = arguments is Map ? arguments : const {};
@@ -153,6 +162,8 @@ class StudioPhone implements SmsCalls, CapableCalls {
           if (name.toLowerCase().contains(query)) person(j),
       ],
       'e2e' => {'address': args['address'], 'state': 'none'},
+      'voiceStart' => {'ok': true, 'seconds': 60},
+      'voiceLevel' => _loud(),
       _ => null,
     };
     return answer as T?;
@@ -260,8 +271,8 @@ class SampleChat extends InboxNetwork {
   Future<void> markRead(String chatId) async {}
 }
 
-class _LocalRoute implements VoiceRoute {
-  _LocalRoute(this.me);
+class LocalRoute implements VoiceRoute {
+  LocalRoute(this.me);
   @override
   final String me;
   @override
@@ -521,7 +532,7 @@ class StudioData {
           if (ch.name == 'General')
             for (final i in [6, 7]) HangoutMessage(id: 'g$i', from: 'p$i', name: names[i], text: 'Friday works for me.', at: ago(120 - i)),
         ]);
-      final chat = HangoutRoom(channel: ch, route: _LocalRoute(keys.id), name: names[3], signer: KeysSigner(keys), store: store);
+      final chat = HangoutRoom(channel: ch, route: LocalRoute(keys.id), name: names[3], signer: KeysSigner(keys), store: store);
       for (final i in [0, 1, 2, 4, 5]) {
         final photo = ProfilePictures.instance.of('p$i');
         chat.present['p$i'] = HangoutPerson('p$i', name: names[i], inVoice: ch.hasVoice && i < 2,

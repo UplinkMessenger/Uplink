@@ -104,14 +104,18 @@ class Matrix extends InboxNetwork with HelperWatch {
     _app = app;
     if (soon) return;
     helperAsked();
-    final link = await (this.link ?? _process)();
+    // Read elsewhere while the helper is found, and waited for before it is started: from there to [_listen] nothing may
+    // be, or what it says first is heard by no one.
+    final ahead = KeptAhead.begin(_file), given = this.link;
+    if (ahead != null && given != null) await ahead.done;
+    final link = await (given ?? () => _process(ahead))();
     if (link == null) {
       _state = InboxState.unavailable;
       _error = HelperStore.instance.error('matrix') ?? 'The Matrix helper isn\'t in this build.';
       notifyListeners();
       return;
     }
-    _read();
+    _read(ahead);
     _listen(link);
     _state = InboxState.signedOut;
     notifyListeners();
@@ -209,7 +213,8 @@ class Matrix extends InboxNetwork with HelperWatch {
 
   /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac), else fetched
   /// (lib/inbox/helper_store.dart), as it always is on Android.
-  Future<MatrixLink?> _process() async {
+  /// [ahead] is waited for before it is started ([start]).
+  Future<MatrixLink?> _process([KeptAhead? ahead]) async {
     String? binary;
     if (PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
       // Beside the app where this copy carries it (and, in a build of one's own, where helperPlace says), else fetched
@@ -219,7 +224,9 @@ class Matrix extends InboxNetwork with HelperWatch {
     if (binary == null || !File(binary).existsSync()) return null;
     await Directory(_dir).create(recursive: true);
     try {
-      return _ProcessLink(await HelperSeal.start(binary, _dir, key: await HelperSeal.keyFor(id, _dir)));
+      final key = await HelperSeal.keyFor(id, _dir);
+      if (ahead != null) await ahead.done;
+      return _ProcessLink(await HelperSeal.start(binary, _dir, key: key));
     } catch (_) {
       return null;
     }
@@ -420,6 +427,7 @@ class Matrix extends InboxNetwork with HelperWatch {
     _end.clear();
     _media.clear();
     _files.clear();
+    touch();
     // At once, and after a write already begun, which would land on top of it: closed before it is written, the app
     // would find it all again.
     await _writer.settled;
@@ -459,7 +467,7 @@ class Matrix extends InboxNetwork with HelperWatch {
       case 'room':
         _rooms['${m['id']}'] = Map<String, Object?>.from(m)..remove('ev');
         _save();
-        notifyListeners();
+        notifyChat('${m['id']}');
       case 'room_gone':
         _rooms.remove('${m['room']}');
         _messages.remove('${m['room']}');
@@ -476,11 +484,15 @@ class Matrix extends InboxNetwork with HelperWatch {
         if (list == null) return;
         final at = list.indexWhere((x) => x['id'] == m['id']);
         if (at < 0) return;
+        var news = false;
         for (final x in list.take(at + 1)) {
-          if (x['mine'] == true && x['state'] != 'sending' && x['state'] != 'failed') x['state'] = 'read';
+          if (x['mine'] != true || x['state'] == 'read' || x['state'] == 'sending' || x['state'] == 'failed') continue;
+          x['state'] = 'read';
+          news = true;
         }
-        _save();
-        notifyListeners();
+        // Kept, and told to nobody: the screens are given one word, sent, for one sent and one read ([messagesOf]).
+        // Whoever draws the second tells the room of it here (notifyChat).
+        if (news) _save();
       case 'logged_out':
         _rooms.clear();
         _messages.clear();
@@ -499,7 +511,7 @@ class Matrix extends InboxNetwork with HelperWatch {
   Future<void> _refreshRooms() async {
     try {
       final list = (await _ask('rooms')) as List? ?? const [];
-      final fresh = <String, Map<String, Object?>>{for (final r in list) '${(r as Map)['id']}': r.cast<String, Object?>()};
+      final fresh = <String, Map<String, Object?>>{for (final r in list) '${(r as Map)['id']}': stringMap(r)};
       _rooms
         ..clear()
         ..addAll(fresh);
@@ -663,7 +675,7 @@ class Matrix extends InboxNetwork with HelperWatch {
   InboxChat? chatById(String chatId) {
     final r = _rooms[chatId];
     if (r == null) return null;
-    return _chatRow(r);
+    return keptRow(chatId, () => _chatRow(r));
   }
 
   InboxChat _chatRow(Map<String, Object?> r) {
@@ -685,7 +697,7 @@ class Matrix extends InboxNetwork with HelperWatch {
 
   @override
   List<InboxChat> get chats {
-    final out = <InboxChat>[for (final r in _rooms.values) _chatRow(r)];
+    final out = <InboxChat>[for (final e in _rooms.entries) keptRow(e.key, () => _chatRow(e.value))];
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
   }
@@ -703,11 +715,11 @@ class Matrix extends InboxNetwork with HelperWatch {
   static const lockedText = 'This message is encrypted and this device has no key for it yet.';
 
   @override
-  List<InboxMessage> messagesOf(String chatId) {
+  List<InboxMessage> messagesOf(String chatId) => keptMessages(chatId, () {
     final list = _messages[chatId] ?? const <Map<String, Object?>>[];
     final byId = {for (final m in list) '${m['id']}': m};
     return [
-      for (final m in list)
+      for (final (m, to) in [for (final m in list) (m, byId[m['reply_to']])])
         InboxMessage(
           id: '${m['id']}',
           text: m['undecryptable'] == true ? lockedText : '${m['text'] ?? ''}',
@@ -719,12 +731,12 @@ class Matrix extends InboxNetwork with HelperWatch {
           media: [for (final a in (m['media'] as List? ?? const [])) _mediaOf(a as Map, sticker: m['kind'] == 'm.sticker' || a['sticker'] == true)],
           reactions: matrixReactions(m['reactions'] as Map?, me: _me),
           replyTo: m['reply_to'] as String?,
-          replyText: m['reply_to'] == null ? null : (byId[m['reply_to']]?['text'] as String?),
-          replySender: m['reply_to'] == null || byId[m['reply_to']] == null ? null : (byId[m['reply_to']]!['mine'] == true ? 'You' : _nameOf(byId[m['reply_to']]!)),
+          replyText: to?['text'] as String?,
+          replySender: to == null ? null : (to['mine'] == true ? 'You' : _nameOf(to)),
           thread: _threadOf(m),
         ),
     ];
-  }
+  });
 
   /// The message whose thread [m] is in (the helper's `thread`: the event an m.thread relation names), or null for a
   /// message of the room's own.
@@ -743,7 +755,7 @@ class Matrix extends InboxNetwork with HelperWatch {
 
   InboxMedia _mediaOf(Map a, {bool sticker = false}) {
     final key = '${a['mxc'] ?? a['local'] ?? ''}'.hashCode & 0x3fffffff;
-    _media[key] = a.cast<String, Object?>();
+    _media[key] = stringMap(a);
     final mime = '${a['mime'] ?? ''}';
     return InboxMedia(
       // An m.sticker event, or one of Uplink's sent from here: drawn on its own, with no bubble.
@@ -845,7 +857,14 @@ class Matrix extends InboxNetwork with HelperWatch {
       _error = '$e';
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
+  }
+
+  /// A send is over: something changed in [chatId] alone. Told to all, for every open chat says at its foot how the last
+  /// thing asked of Matrix went ([error]).
+  void _tellSent(String chatId) {
+    touch(chatId);
+    tellAside(notifyListeners);
   }
 
   @override
@@ -938,13 +957,14 @@ class Matrix extends InboxNetwork with HelperWatch {
           list.add({'id': eventId, 'room': chatId, 'from': _me ?? '', 'mine': true, 'ts': now, 'text': text, 'media': [media], 'state': 'sent'});
         }
         _files['${media['mxc'] ?? kept}'.hashCode & 0x3fffffff] = kept;
+        touch(chatId);
       } catch (e) {
         _error = '$e';
         break;
       }
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
   }
 
   /// Copies a file being sent into this network's own folder, so its bubble still has it after the place it was
@@ -964,6 +984,9 @@ class Matrix extends InboxNetwork with HelperWatch {
   @override
   void wantFile(int fileId) => unawaited(fileOf(fileId));
 
+  @override
+  Future<String?>? bring(int fileId) => fileOf(fileId);
+
   /// Files being brought down now, by id: asked for again while one is coming (a picture asks each time it is drawn),
   /// the one download is waited for, as lib/inbox/signal.dart and lib/inbox/account_helper.dart do. Two at once wrote
   /// one path through one `.part` file, and the second found it renamed away.
@@ -979,12 +1002,18 @@ class Matrix extends InboxNetwork with HelperWatch {
     });
   }
 
+  /// The file [fileId] is on this device already, at [path]: whoever next reads a message showing it has it.
+  String _foundHere(int fileId, String path) {
+    touchFile(fileId);
+    return _files[fileId] = path;
+  }
+
   /// Brings the file [fileId] down through the helper; its path on this device, or null where it can't be had.
   Future<String?> _fetch(int fileId) async {
     final a = _media[fileId];
     if (a == null) return null;
     final local = a['local'] as String?;
-    if (local != null && File(local).existsSync()) return _files[fileId] = local;
+    if (local != null && File(local).existsSync()) return _foundHere(fileId, local);
     final mxc = a['mxc'] as String?;
     if (mxc == null || mxc.isEmpty) return null;
     final name = '${a['name'] ?? ''}';
@@ -992,17 +1021,18 @@ class Matrix extends InboxNetwork with HelperWatch {
     final path = '$_dir/files/$fileId$ext';
     if (File(path).existsSync()) {
       await markFoundFile(path);
-      return _files[fileId] = path;
+      return _foundHere(fileId, path);
     }
     try {
       await Directory('$_dir/files').create(recursive: true);
       await _ask('download', {'mxc': mxc, 'file': a['file'], 'path': path});
       await markFetchedFile(path);
-      _files[fileId] = path;
-      notifyListeners();
+      _foundHere(fileId, path);
+      tellAside(notifyListeners);
       return path;
     } catch (e) {
       _error = '$e';
+      touchFile(fileId);
       return null;
     }
   }
@@ -1060,15 +1090,15 @@ class Matrix extends InboxNetwork with HelperWatch {
       };
 
   /// Reads the file back, to show what was seen before the helper has said anything.
-  void _read() {
+  void _read([KeptAhead? ahead]) {
     try {
-      if (!_file.existsSync()) return;
-      final all = jsonDecode(_file.readAsStringSync()) as Map;
+      final all = ahead?.take() ?? readKept(_file);
+      if (all == null) return;
       _me = all['me'] as String?;
       _account = all['account'] as String?;
       _verified = all['verified'] == true;
-      (all['rooms'] as Map? ?? const {}).forEach((k, v) => _rooms['$k'] = (v as Map).cast<String, Object?>());
-      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) (m as Map).cast<String, Object?>()]);
+      (all['rooms'] as Map? ?? const {}).forEach((k, v) => _rooms['$k'] = stringMap(v as Map));
+      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) stringMap(m as Map)]);
       (all['end'] as Map? ?? const {}).forEach((k, v) => _end['$k'] = '$v');
     } catch (_) {}
   }

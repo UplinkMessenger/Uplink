@@ -11,6 +11,7 @@ import 'interaction_motion.dart';
 import '../app_seen.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
@@ -597,7 +598,7 @@ class _FloatState extends State<_Float> {
               end: 0,
               bottom: 0,
               child: DecoratedBox(
-                decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0x99000000)])),
+                decoration: const GradientBox(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0x99000000)])),
                 child: Padding(
                   padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(3), t.space(2), t.space(1) + 2),
                   child: Row(children: [

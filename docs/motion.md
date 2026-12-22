@@ -1,0 +1,56 @@
+# Motion in Uplink
+
+Uplink moves so a person can tell where something came from, where it went and whether it worked. Nothing moves to decorate. If a movement can be removed without losing one of those three, remove it.
+
+## Five verbs
+
+| Verb | What it does | Where |
+| --- | --- | --- |
+| **Travel** | One mark shows what is selected. It moves to the next choice instead of going out in one place and coming on in another. | rail, conversations, spaces, every sidebar of sections, chips, suggestions |
+| **Settle** | A new thing arrives 8 points short of its place and comes to rest. Its neighbours make room on the same clock. | messages, rows, people, files, seats in a call |
+| **Unfold** | A thing opens from what was touched and leaves the way it came. | folders, groups, bars above the composer, rows under a switch, cards, panels |
+| **Trace** | A thin line of light follows an edge while something is under way, and closes when it is done. | connecting, uploading, installing, paying, ringing, a tick on what is picked or copied |
+| **Roll** | A number turns to its next value, up for more and down for less. | badges, balances, counts, votes, meters |
+
+## Rules
+
+- **One curve for arriving**, `Cubic(.16, 1, .3, 1)`. It leaves quickly and lands without a bounce. Leaving uses `Cubic(.4, 0, 1, 1)` and takes 60% of the time.
+- **Four lengths.** 120 ms for a touch, 200 for something small, 280 for a row or a bar, 380 for a panel or a page. One-shots, stagger included, end within 600 ms.
+- **Tone before colour, and never a wobble.** Emphasis is light passing over a surface. No bounce, squash or spin.
+- **Only one thing leads.** Everything else follows it on the same clock or stays still.
+- **Nothing runs at rest.** A screen nobody is touching schedules no frames. Trace loops only while real work is pending.
+- **Interruptible.** A second tap starts from where the first had got to.
+- **Paint, not layout, in long lists.** Rows take their final size on the first frame and only their paint moves.
+- **Reduce motion means none.** The system setting and Settings › Appearance both cut every movement to its last frame. Dial-Up stays still.
+
+## Building blocks
+
+They are in `apps/uplink/lib/ui/motion/`, beside the control effects in `lib/ui/control_motion.dart`. Use one of these before writing a new controller.
+
+| Block | Use it for |
+| --- | --- |
+| `TravelScope`, `TravelMark` | A list or row where one thing is chosen. Put the scope round the list and a mark round each item. |
+| `GlideScope`, `GlideRow` | A list whose rows change order or gain one. |
+| `SeatScope`, `Seat` | People or cards placed in both directions, who move up and change size when the plan changes. |
+| `Unfold` | Something that comes and goes. Give it a child, or null, and it does both ways. |
+| `Comings` | A short column or row that gains and loses parts, such as the rows of a settings section. |
+| `Fold` | The one render object under `Unfold` and an arriving message. Use it when you already hold the clock. |
+| `Passage`, `Arrived` | A page that replaces another, going deeper or back; a page that only arrives. |
+| `TraceBorder`, `DrawnTick`, `DrawnSeal` | Work under way round an edge, and the mark it ends in. |
+| `PickTick`, `PickMark` | A choice being made: the tick of a chosen colour, person or answer. |
+| `CopyAnswer`, `CopyMark` | A Copy that says it was done. Copy buttons and Copy rows have it already. |
+| `RollText`, `RollFigure`, `RailCount` | A count, an amount of money, a badge. |
+| `MessageTicks` | Sent and delivered. |
+| `LightPass` | Pointing at a message somebody jumped to, or one that was edited while it was on the screen. |
+| `Toned` | An ink that eases to its next colour with the mark behind it. |
+| `ThemeWash` | A change of theme, from where it was pressed. |
+
+Two things to keep in mind:
+
+- What is on its way out cannot be pressed, focused or read by a screen reader. Tests that check something is gone need to let the leaving finish first.
+- A test that presses something in a list which has just opened needs to let it open first.
+- A mark or row can be taken out of the tree in the middle of a movement. Measure it while it stands, not as it goes.
+
+## Filming a movement
+
+`node tool/motion/film.mjs <name>` runs the real screens with sample people and writes `build/motion/<name>.gif` (real speed, then a quarter, marked by the green line along the foot) and an MP4. The films are in `apps/uplink/test/motion/`.

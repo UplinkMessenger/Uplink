@@ -53,6 +53,7 @@ import 'circle_welcome.dart';
 import 'new_circle.dart';
 import 'perm_toggle.dart';
 import '../../l10n/words.dart';
+import '../motion/motion.dart';
 import '../automod_screens.dart' show CircleAutomodSection;
 
 part 'role_matrix.dart';
@@ -197,7 +198,8 @@ class _CircleSettingsPageState extends State<CircleSettingsPage> {
   Widget build(BuildContext context) {
     final circles = Circles.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([circles, Voice.instance]),
+      // Who is in the spaces, and not a word of what is written there: Paid follows the receipts posts bring by itself.
+      listenable: Listenable.merge([circles, Voice.instance.people]),
       builder: (context, _) {
         final c = circles.bySeed(widget.seed);
         if (c == null) return GhostPage(title: 'Circle', body: const Center(child: Tr('You left this circle.')));
@@ -247,7 +249,8 @@ class _CircleSettingsPageState extends State<CircleSettingsPage> {
                 )),
               ),
               Expanded(
-                child: _CircleSurface(child: open != null && shown != null
+                // A role, a space or a person opened from a section is a step further in; another section is not.
+                child: _CircleSurface(child: Passage(place: open == null || shown == null ? null : (open.kind, open.id), at: open == null || shown == null ? 0 : 1, child: open != null && shown != null
                     ? GhostPage(
                         key: ValueKey('circle-settings-open-${open.kind}-${open.id}'),
                         title: shown,
@@ -276,7 +279,7 @@ class _CircleSettingsPageState extends State<CircleSettingsPage> {
                             body: _SectionViews(circle: c, section: section, qr: _qr,
                               onSelect: (s) => setState(() => _section = s),
                               onQr: () => setState(() => _qr = !_qr), onOpen: (o) => setState(() => _open = o)),
-                          )),
+                          ))),
               ),
             ]),
           );
@@ -317,7 +320,7 @@ class _Sidebar extends StatelessWidget {
     for (final section in circleSettingsShown(c)) {
       groups.putIfAbsent(section.home, () => section);
     }
-    return ListView(
+    return TravelScope(child: ListView(
       primary: false,
       padding: EdgeInsetsDirectional.fromSTEB(9, 6, 9, t.space(5) + MediaQuery.paddingOf(context).bottom),
       children: [
@@ -344,7 +347,7 @@ class _Sidebar extends StatelessWidget {
         _ExitAction(key: const ValueKey('circle-leave'), icon: Lucide.logOut, label: 'Leave circle'.t, onPressed: () => _leave(context, c)),
         if (owner) _ExitAction(key: const ValueKey('circle-delete'), icon: Lucide.trash2, label: 'Delete circle'.t, onPressed: () => _delete(context, c)),
       ],
-    );
+    ));
   }
 }
 
@@ -385,7 +388,7 @@ class _SectionPageState extends State<_SectionPage> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([Circles.instance, Voice.instance]),
+      listenable: Listenable.merge([Circles.instance, Voice.instance.people]),
       builder: (context, _) {
         final c = Circles.instance.bySeed(widget.seed);
         if (c == null) return GhostPage(title: widget.section.label, body: const Center(child: Tr('You left this circle.')));
@@ -412,7 +415,7 @@ class _OpenPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([Circles.instance, Voice.instance]),
+      listenable: Listenable.merge([Circles.instance, Voice.instance.people]),
       builder: (context, _) {
         final c = Circles.instance.bySeed(seed);
         final title = c == null ? null : _openTitle(c, open);
@@ -1072,21 +1075,22 @@ class _CircleRoleEditorState extends State<CircleRoleEditor> {
             ]),
         ],
       _RoleTab.members => () {
-          final people = [for (final p in circlePeople(c)) if (!p.owner && !p.guest) p];
+          final given = m.roleAssignments;
+          final people = [for (final p in circlePeople(c)) if (!p.owner && !p.guest) (person: p, fixed: !circles.canEditMember(c, p.id) || (!owner && p.admin))];
           return [
             PaneSection(
               title: 'Who has it · ${m.holdersOf(r!.id)}',
               description: Text(manage ? 'Switch someone on to give them ${r.name}, off to take it away.' : 'The people with ${r.name}.'),
               children: [
-                for (final p in people)
+                for (final (person: p, :fixed) in people)
                   SettingRow(
                     key: ValueKey('role-holder-${p.id}'),
                     label: p.name,
                     labelColor: circleRoleInk(t, p),
-                    disabledReason: !circles.canEditMember(c, p.id) || (!owner && p.admin) ? 'Protected member' : why ?? (r.signs && !owner ? 'Only the owner gives a role that changes the circle.' : null),
+                    disabledReason: fixed ? 'Protected member' : why ?? (r.signs && !owner ? 'Only the owner gives a role that changes the circle.' : null),
                     control: GlacierSwitch(
-                      checked: m.roleAssignments[p.id]?.contains(r.id) ?? false,
-                      disabled: why != null || !circles.canEditMember(c, p.id) || (!owner && p.admin) || (r.signs && !owner),
+                      checked: given[p.id]?.contains(r.id) ?? false,
+                      disabled: why != null || fixed || (r.signs && !owner),
                       ariaLabel: '${p.name} has ${r.name}',
                       onCheckedChange: (on) async {
                         final now = circles.bySeed(c.seed) ?? c;
@@ -1517,24 +1521,47 @@ class _MembersState extends State<_Members> {
   String _filter = 'All';
   String _find = '';
 
+  /// Everyone listed, with their roles in the circle's order and whether theirs may be changed here. Kept until the page
+  /// is drawn anew: a letter of the search, a filter and a tick only choose among them.
+  List<({CirclePerson person, List<CircleRole> roles, bool editable})>? _all;
+
+  @override
+  void didUpdateWidget(_Members old) {
+    super.didUpdateWidget(old);
+    _all = null;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _all = null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = widget.circle;
     final circles = Circles.instance;
     final m = c.manifest;
-    final all = circlePeople(c);
+    final manage = circles.can(c, CirclePerm.roles) || _isOwner(c);
+    final all = _all ??= () {
+      final roles = m.roles, given = m.roleAssignments;
+      return [
+        for (final p in circlePeople(c))
+          (person: p, roles: [for (final r in roles) if (given[p.id]?.contains(r.id) ?? false) r], editable: manage && circles.canQuickEdit(c, p.id)),
+      ];
+    }();
     final q = _find.trim().toLowerCase();
-    final people = all.where((p) {
+    final people = all.where((e) {
+      final p = e.person;
       if (_filter == 'Online' && !p.here) return false;
       if (_filter == 'No roles' && (p.roleId != null || p.owner || p.admin)) return false;
       if (_filter == 'Admins' && !(p.owner || p.admin)) return false;
-      return q.isEmpty || p.id.toLowerCase().startsWith(q) || p.name.toLowerCase().contains(q) || m.rolesOf(p.id).any((r) => r.name.toLowerCase().contains(q));
+      return q.isEmpty || p.id.toLowerCase().startsWith(q) || p.name.toLowerCase().contains(q) || e.roles.any((r) => r.name.toLowerCase().contains(q));
     }).toList();
-    final chosen = [for (final p in all) if (_selected.contains(p.id) && circles.canQuickEdit(c, p.id)) p];
+    final chosen = [for (final e in all) if (_selected.contains(e.person.id) && e.editable) e.person];
     void clear() => setState(() => _selected.clear());
     final banned = m.removed.where((id) => q.isEmpty || id.toLowerCase().contains(q) || Voice.instance.nameOf(id).toLowerCase().contains(q)).toList();
-    final manage = circles.can(c, CirclePerm.roles) || _isOwner(c);
     return _Scroll(hue: widget.hue, children: [
       GlacierSearchField(key: const ValueKey('circle-members-search'), placeholder: 'Search members or roles'.t, value: _find, onValueChange: (v) => setState(() => _find = v)),
       SizedBox(height: t.space(4)),
@@ -1554,22 +1581,22 @@ class _MembersState extends State<_Members> {
         description: Text(manage ? 'Select members to change roles together, or open their menu for more actions.' : 'Who is in ${c.name}, and their roles.'),
         children: [
           if (circles.can(c, CirclePerm.invite) && q.isEmpty) SettingRow(key: const ValueKey('circle-settings-invite'), icon: AppIcon(Lucide.userPlus, size: 18), label: 'Invite people', hint: const Tr('Friends in the app, anyone by a text, or the link.'), onPress: () => showCircleInvite(context, c)),
-          for (final p in people)
+          for (final (person: p, :roles, :editable) in people)
             SettingRow(
               key: ValueKey('circle-person-${p.id}'),
-              icon: circles.canQuickEdit(c, p.id)
+              icon: editable
                   ? IconTap(key: ValueKey('select-member-${p.id}'), icon: _selected.contains(p.id) ? Lucide.circleCheck : Lucide.square,
                       label: '${_selected.contains(p.id) ? "Deselect" : "Select"} ${p.name}', size: 18, box: 28,
                       onPressed: () => setState(() { if (!_selected.add(p.id)) _selected.remove(p.id); }))
                   : AppIcon(p.owner || p.admin ? Lucide.shieldCheck : Lucide.userRound, size: 18),
               label: p.name,
               labelColor: circleRoleInk(t, p),
-              hint: m.rolesOf(p.id).isEmpty
+              hint: roles.isEmpty
                   ? null
                   : Padding(
                       padding: const EdgeInsets.only(top: 3),
                       child: Wrap(spacing: t.space(1) + 2, runSpacing: t.space(1), children: [
-                        for (final r in m.rolesOf(p.id)) RoleChip(key: ValueKey('member-role-${p.id}-${r.id}'), name: r.name, hue: r.hue),
+                        for (final r in roles) RoleChip(key: ValueKey('member-role-${p.id}-${r.id}'), name: r.name, hue: r.hue),
                       ]),
                     ),
               value: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1751,6 +1778,10 @@ Future<void> _gone(BuildContext context, Circle c, Future<void> Function() away,
   if (open) shell?.go('messages');
 }
 
+// How many words chosen before are still being set or taken away: a second or more each (Circles.setInviteWord), in
+// which the word a circle has is not yet the one last chosen for it.
+var _choosingWords = 0;
+
 /// Sets [c]'s invite word to [raw] (tidied), or removes it where null, saying how it went.
 Future<void> chooseCircleInviteWord(BuildContext context, Circle c, String? raw, {InviteWords? words}) async {
   final have = Circles.instance.bySeed(c.seed) ?? c;
@@ -1759,13 +1790,16 @@ Future<void> chooseCircleInviteWord(BuildContext context, Circle c, String? raw,
     final problem = inviteWordProblem(raw);
     if (problem != null) return toast(context, problem, tone: GlacierToastTone.danger);
     word = tidyInviteWord(raw)!;
-    if (word == have.inviteWord) return;
+    if (word == have.inviteWord && _choosingWords == 0) return;
   }
+  _choosingWords++;
   try {
     await Circles.instance.setInviteWord(have, word, words: words);
     if (context.mounted) toast(context, word == null ? 'Invite word removed' : 'uplinkmessenger.com/c/$word is ${have.name}\'s now');
   } catch (e) {
     if (context.mounted) toast(context, e is InviteRelayError ? e.message : (e is StateError ? e.message : 'Couldn\'t set the word: $e'), tone: GlacierToastTone.danger);
+  } finally {
+    _choosingWords--;
   }
 }
 

@@ -44,7 +44,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
   });
 
-  testWidgets('initial Mac import batches list listeners, keeps reads current and drains the last page', (tester) async {
+  testWidgets('the initial import batches list listeners, keeps reads current and drains the last page', (tester) async {
     final td = FakeTd();
     final tg = Telegram(apiId: 1, apiHash: 'test', transport: () async => td);
     addTearDown(tg.dispose);
@@ -81,7 +81,7 @@ void main() {
     expect(updates, 3);
     await tester.pump(const Duration(milliseconds: 100));
     expect(updates, 3);
-  }, skip: !Platform.isMacOS);
+  });
 
   test('without an app id this build has no Telegram', () async {
     final tg = Telegram(apiId: 0, apiHash: '', transport: () async => FakeTd());

@@ -707,6 +707,7 @@ void main() {
       // No wallet linked yet: no balance to say, the connected wallet's own Stardust on the explorer.
       Me.instance.seedChain(_chain(wallet: null, balance: 0, locked: 300));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(_key('stardust-link-held'), findsNothing);
       opened.clear();
       await tester.tap(_key('stardust-link-mine'));

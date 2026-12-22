@@ -953,13 +953,14 @@ List<Widget> routesPeoplePage(BuildContext context, SettingsModel m, {Net? netwo
   ];
 }
 
-/// Settings › Routes › Lately: which route each conversation is on (GMFB-24), and what the routes last did.
+/// Settings › Routes › Lately: which route each conversation is on (GMFB-24), and what the routes last did. Its cards
+/// draw themselves again at each message that goes or comes ([Net.routesUsed]): nothing else in Settings does.
 List<Widget> routesLatelyPage(BuildContext context, SettingsModel m) {
   final net = Net.instance;
   final board = net.board;
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
   return [
-    PaneSection(
+    PaneLive(listenable: net.routesUsed, cards: () => PaneSection(
       footer: const Tr('The ways this phone reaches another, tried from the top. One that fails or gets no answer gives way to the next.'),
       children: [
         if (net.recent.isEmpty) SettingRow(key: const ValueKey('lately-none'), icon: icon(Lucide.clock), label: 'Nothing sent lately'),
@@ -970,9 +971,10 @@ List<Widget> routesLatelyPage(BuildContext context, SettingsModel m) {
             hint: Text('${e.via == null ? '' : '${board?.carrier(e.via!)?.name ?? e.via} · '}${_ago(e.at)}'),
           ),
       ],
-    ),
+    )),
     // What the switchboard saw, this run and the week before it.
-    if (board != null && board.used.isNotEmpty) routesUsedSection(context, board.used, nameOf: _usedName, groups: Groups.instance.all),
+    if (board != null && board.used.isNotEmpty)
+      PaneLive(listenable: net.routesUsed, cards: () => routesUsedSection(context, board.used, nameOf: _usedName, groups: Groups.instance.all)),
   ];
 }
 

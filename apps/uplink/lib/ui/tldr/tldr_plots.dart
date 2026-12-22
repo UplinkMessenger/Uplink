@@ -22,6 +22,35 @@ Rect _column(int i, int count, {double left = 0, double top = 0}) =>
     Rect.fromLTWH(left + i * (1 - left) / count, top, (1 - left) / count, 1 - top);
 Rect _row(int i, int count, {double left = 0}) => Rect.fromLTWH(left, i / count, 1 - left, 1 / count);
 
+/// The plots of [pages], made and drawn again only where [of], the widget's options, the language or the day of the
+/// dates in them is another: a dashboard is built for each letter of the reply typed in it, and at each step of a
+/// window's edge. What they are drawn with otherwise (the theme, the text's size) [_Plots] follows by itself. The pages'
+/// marks go by the context [pages] is given.
+class _Pictures extends StatefulWidget {
+  const _Pictures(this.of, this.pages, this.empty);
+  final List<Object?> of;
+  final List<_PlotPage> Function(BuildContext context) pages;
+  final String empty;
+  @override
+  State<_Pictures> createState() => _PicturesState();
+}
+
+class _PicturesState extends State<_Pictures> {
+  List<Object?>? _of;
+  late Widget _plots;
+
+  @override
+  Widget build(BuildContext context) {
+    final slot = _WidgetStyle.of(context), now = DateTime.now();
+    final of = [...widget.of, slot.id, slot.options, Words.instance.language, now.year, now.month, now.day];
+    if (!listEquals(of, _of)) {
+      _plots = _Plots(widget.pages(context), widget.empty);
+      _of = of;
+    }
+    return _plots;
+  }
+}
+
 class _Plots extends StatefulWidget {
   const _Plots(this.pages, this.empty);
   final List<_PlotPage> pages;

@@ -44,6 +44,16 @@ void main() {
     expect(await open(sealed, k: [1, 2, 3]), isNull);
   });
 
+  test('WebCrypto opens what NetCrypto.open does and nothing else: the entries of a space\'s log, a page of them at once', () async {
+    final entry = NetCrypto.seal(key, bytes(18000)), changed = Uint8List.fromList(entry)..[40] ^= 1, other = NetCrypto.seal(NetCrypto.randomBytes(32), bytes(9));
+    for (final k in [key, NetCrypto.randomBytes(32), Uint8List(3)]) {
+      final sealed = [entry, changed, other, NetCrypto.seal(key, const []), bytes(27), Uint8List(0), entry];
+      final opened = await SealAsync.openEach([null, for (final s in sealed) NetCrypto.boxOf(k, s)]);
+      expect(opened, [null, for (final s in sealed) NetCrypto.open(k, s)]);
+      expect([for (final o in opened) o?.length], [null, ...identical(k, key) ? [18000, null, null, 0, null, null, 18000] : List.filled(7, null)]);
+    }
+  });
+
   test('the body hash a piece is signed with is the same from the browser\'s SHA-256', () async {
     final big = bytes(300 * 1024);
     expect(NetCrypto.hex(await SealAsync.sha256(big)), NetCrypto.hex(NetCrypto.sha256(big)));

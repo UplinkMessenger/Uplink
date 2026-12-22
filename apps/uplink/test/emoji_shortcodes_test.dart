@@ -174,9 +174,11 @@ void main() {
       await tester.pump();
       expect(_field(tester), 'nice 👍');
       expect(route.said.where((m) => m['t'] == 'msg'), isEmpty, reason: 'Enter picked, it did not send');
+      await tester.pump(const Duration(milliseconds: 300));
       expect(_popup, findsNothing);
 
       await _type(tester, 'nice 👍 :thu');
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const ValueKey('emoji-suggestion-thumbsup')));
       await tester.pump();
       expect(_field(tester), 'nice 👍 👍');
@@ -184,12 +186,14 @@ void main() {
       await _type(tester, 'ok :thu');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(_popup, findsNothing);
       expect(_field(tester), 'ok :thu', reason: 'closed, the words as written');
       await _type(tester, 'ok :thum');
       expect(_popup, findsOneWidget, reason: 'opens again as the query changes');
 
       await _type(tester, 'see you there');
+      await tester.pump(const Duration(milliseconds: 300));
       expect(_popup, findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();

@@ -5,7 +5,8 @@ import '../app_state.dart';
 import '../emoji/emoji.dart';
 import '../kit/settings_type.dart';
 import 'dialup/bevel.dart' show isBevelChrome;
-import 'mention_field.dart' show mentionKey;
+import 'mention_field.dart' show SuggestionMark, mentionKey;
+import 'motion/motion.dart';
 
 /// Emoji by shortcode in every composer (GMFB-22, Matt, Mac 0.12.6: "typing :joy: or something should expand the emoji
 /// to the joy emoji and auto suggest with a popup"): a whole ":joy:" becomes 😂 as its closing colon is typed, and while
@@ -189,11 +190,10 @@ class EmojiSuggestions extends StatelessWidget {
       listenable: suggester,
       builder: (context, _) {
         final found = suggester.found;
-        if (found.isEmpty) return const SizedBox.shrink();
         final t = context.tokens;
         final bevel = isBevelChrome(t);
         final radius = bevel ? 0.0 : t.lenOf('1rem');
-        return Semantics(
+        return Unfold(ms: Pace.small, child: found.isEmpty ? null : Semantics(
           container: true,
           label: '${found.length} emoji',
           child: Container(
@@ -206,29 +206,23 @@ class EmojiSuggestions extends StatelessWidget {
               border: Border.all(color: t.color('app-ink-4'), width: 1),
               boxShadow: bevel ? null : [BoxShadow(color: const Color(0x22000000), blurRadius: t.space(4), offset: Offset(0, t.space(1)))],
             ),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (var i = 0; i < found.length; i++) _row(t, found[i], i == suggester.chosen, radius),
-            ]),
+            child: TravelScope(ms: Pace.small, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (var i = 0; i < found.length; i++) _row(t, found[i], i == suggester.chosen),
+            ])),
           ),
-        );
+        ));
       },
     );
   }
 
-  Widget _row(Tokens t, ShortcodeMatch m, bool chosen, double radius) {
+  Widget _row(Tokens t, ShortcodeMatch m, bool chosen) {
     return GlacierPressable(
       key: ValueKey('emoji-suggestion-${m.code}'),
       // The field keeps the keyboard and the cursor: a press here must not take the focus from it.
       canRequestFocus: false,
       onPressed: () => suggester.pick(m),
       semanticLabel: '${m.entry.label}, :${m.code}:',
-      builder: (context, state) => Container(
-        margin: EdgeInsets.symmetric(horizontal: t.space(1), vertical: 1),
-        padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1) + 1),
-        decoration: BoxDecoration(
-          color: chosen || state.pressed ? t.color('app-paper-2') : state.hovered ? t.color('glacier-hover') : null,
-          borderRadius: BorderRadius.circular(radius == 0 ? 0 : t.lenOf('0.75rem')),
-        ),
+      builder: (context, state) => SuggestionMark(chosen: chosen, state: state,
         child: Row(children: [
           ExcludeSemantics(child: SizedBox(width: 26, child: Text(m.emoji, textAlign: TextAlign.center, style: pageText(t, 20, height: 1.1)))),
           SizedBox(width: t.space(2)),

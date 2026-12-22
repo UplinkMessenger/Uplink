@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:isolate';
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'crypto.dart';
 import 'fast_gcm.dart';
 import 'ml_kem.dart';
+import 'save_timer.dart';
 
 /// Forward secrecy for what goes between friends, and between an account's own devices (GMFB-26, from the Uplink gap
 /// review: "Forward secrecy and key rotation for friends and circles"). docs/FORWARD_SECRECY.md is the whole design;
@@ -115,6 +117,14 @@ class ForwardSecrecy {
   static const secretsName = 'fs_prekeys';
   static const peersName = 'fs_peers';
   static const seenName = 'fs_seen';
+
+  /// The newest of the one-off keys seen, [mostTail] at most, those [seenName] hasn't got yet: as packets come only this
+  /// short list is written, where the whole of [seenName] was (160 KB). They go into it when the short list is full: it
+  /// is written first and the short list emptied after, so that an app that stops between the two has them twice, never
+  /// not at all. Named as the envelopes' short list is, and for its reasons (SeenEnvelopes.tailName): a build from
+  /// before reads [seenName] alone.
+  static const tailName = 'seen_env_tail_fs';
+  static const mostTail = 256;
   static const oldName = 'fs_old';
   static const passedName = 'fs_passed';
 
@@ -197,7 +207,17 @@ class ForwardSecrecy {
   final Map<String, Map<String, int>> _old = {};
   bool _loaded = false;
   Future<void>? _refreshing;
-  Timer? _seenTimer;
+
+  /// How many one-off keys were noted as seen so far, and how many of those [seenName] has: the rest, the last of
+  /// [_seen], are the short list's.
+  int _noted = 0, _filed = 0;
+
+  /// The short list as it stands in the store ([tailName]).
+  String _tail = '';
+
+  /// What is to be written besides: [seenName] whole, since some left it; [passedName]; [peersName].
+  bool _refile = false, _passedWaits = false, _peersWait = false;
+  late final _saves = SaveTimer(() => _write(whole: false));
 
   bool get loaded => _loaded;
 
@@ -240,10 +260,20 @@ class ForwardSecrecy {
       }
     } catch (_) {}
     _seen.clear();
+    _filed = _noted;
     try {
       final j = jsonDecode(await _plain.read(seenName) ?? '[]') as List;
       for (final x in j) {
         if (x is List && x.length == 2 && x[0] is String && x[1] is String) _seen[x[0] as String] = x[1] as String;
+      }
+    } catch (_) {}
+    // The short list's after them, as they came, so that it is still the oldest that go where there are too many. Not
+    // those a prekey deleted since opened, which open no more: an app that stopped as [seenName] was written without
+    // them has them on the short list still, and each would push out one that counts.
+    try {
+      _tail = await _plain.read(tailName) ?? '';
+      for (final x in _tail.isEmpty ? const [] : jsonDecode(_tail) as List) {
+        if (x is List && x.length == 2 && x[0] is String && _mine.any((p) => p.id == x[1])) _note(x[0] as String, x[1] as String);
       }
     } catch (_) {}
     _passed.clear();
@@ -310,8 +340,12 @@ class ForwardSecrecy {
       ..addAll(next);
     if (gone.isNotEmpty) {
       final ids = {for (final p in gone) p.id};
+      final had = _seen.length;
       _seen.removeWhere((_, prekey) => ids.contains(prekey));
-      _saveSeenSoon();
+      if (_seen.length < had) {
+        _refile = true;
+        _saves.arm();
+      }
     }
   }
 
@@ -400,7 +434,7 @@ class ForwardSecrecy {
       final merged = had.withPq(kem: b.kem ?? had.kem, holds: b.holds, wants: b.wants, reads: b.reads > had.reads ? b.reads : had.reads);
       if (!merged.samePq(had)) {
         devices[b.device] = merged;
-        unawaited(_savePeers());
+        _savePeersSoon();
       }
       return false;
     }
@@ -412,7 +446,7 @@ class ForwardSecrecy {
     while (devices.length > mostDevices) {
       devices.remove(devices.values.reduce((x, y) => y.made < x.made ? y : x).device);
     }
-    unawaited(_savePeers());
+    _savePeersSoon();
     onDevice?.call(peer, b, unnamedOld: unnamedOld);
     return true;
   }
@@ -482,7 +516,8 @@ class ForwardSecrecy {
     while (_passed.length > mostPassed) {
       _passed.remove(_passed.keys.first);
     }
-    _saveSeenSoon();
+    _passedWaits = true;
+    _saves.arm();
     return true;
   }
 
@@ -492,7 +527,8 @@ class ForwardSecrecy {
     final tries = _passed[tag];
     if (tries == null || tries >= mostPassTries) return false;
     _passed[tag] = tries + 1;
-    _saveSeenSoon();
+    _passedWaits = true;
+    _saves.arm();
     return true;
   }
 
@@ -504,7 +540,7 @@ class ForwardSecrecy {
     if (devices != null && devices.values.any((b) => now - b.made >= useFor.inMilliseconds)) {
       devices.removeWhere((_, b) => now - b.made >= useFor.inMilliseconds);
       if (devices.isEmpty) _peers.remove(peer);
-      unawaited(_savePeers());
+      _savePeersSoon();
     }
     return [
       for (final b in (_peers[peer] ?? const <String, FsBundle>{}).values)
@@ -737,7 +773,8 @@ class ForwardSecrecy {
   }
 
   /// What opening came to: bad where nothing was opened, a replay where the packet's one-off key was seen before,
-  /// else opened, with the key noted as seen.
+  /// else opened, with the key noted as seen: written within minutes ([SaveTimer.later]), or in two seconds where whoever
+  /// opened it finds that it says something that lasts ([saveSoon]).
   FsOpened _finish(Uint8List? clear, _Prekey prekey, List<int> payload) {
     if (clear == null) return const FsOpened(FsResult.bad);
     final at = _layout(payload)!.once;
@@ -745,12 +782,23 @@ class ForwardSecrecy {
     // Seen before: the same one-off key, so the same packet, come again (a replay, or a second route's copy).
     final tag = NetCrypto.hex(NetCrypto.sha256(onceKey).sublist(0, 8));
     if (_seen.containsKey(tag)) return FsOpened(FsResult.replay, clear: clear);
-    _seen[tag] = prekey.id;
+    _note(tag, prekey.id);
+    _saves.arm(slow: true);
+    return FsOpened(FsResult.opened, clear: clear);
+  }
+
+  /// That a packet came is written in two seconds rather than within minutes. For whoever opened it to ask, who alone
+  /// sees what it says: for everything but what only passes (Envelope.passing).
+  void saveSoon() => _saves.arm();
+
+  /// Notes the one-off key tagged [tag], sealed to [prekey], as the last one seen; the oldest go where they are too many.
+  void _note(String tag, String prekey) {
+    _seen.remove(tag);
+    _seen[tag] = prekey;
+    _noted++;
     while (_seen.length > mostSeen) {
       _seen.remove(_seen.keys.first);
     }
-    _saveSeenSoon();
-    return FsOpened(FsResult.opened, clear: clear);
   }
 
   /// Whether [bytes] holds [want] at [at].
@@ -763,22 +811,51 @@ class ForwardSecrecy {
 
   /// Keeps what others' devices offered ([peersName]).
   Future<void> _savePeers() async {
+    _peersWait = false;
     if (!_loaded) return;
     await _plain.write(peersName, jsonEncode({for (final e in _peers.entries) e.key: {for (final b in e.value.values) b.device: b.toJson()}}));
   }
 
-  /// Writes the seen one-off keys two seconds from now, once for all that are seen meanwhile.
-  void _saveSeenSoon() {
-    _seenTimer ??= Timer(const Duration(seconds: 2), () => unawaited(flush()));
+  /// The same in two seconds, once for all that is offered meanwhile: a reconnect brings everyone's prekeys at once.
+  void _savePeersSoon() {
+    if (!_loaded) return;
+    _peersWait = true;
+    _saves.arm();
   }
 
-  /// Writes what is waiting to be written now (the seen one-off keys), for a test and for closing.
-  Future<void> flush() async {
-    _seenTimer?.cancel();
-    _seenTimer = null;
+  /// Writes what is waiting to be written now: the app is put away, and may not come back.
+  Future<void> save() => _saves.now();
+
+  /// The same, and nothing after it: the routes stop, and the next ones read what is kept again.
+  Future<void> close() => _saves.close();
+
+  /// Writes what is waiting to be written now, the one-off keys seen all in [seenName] and the short list empty: for a
+  /// test.
+  Future<void> flush() => _write(whole: true);
+
+  /// Writes what isn't in the store yet: of the one-off keys seen the short list alone, while that has room and unless
+  /// [whole].
+  Future<void> _write({required bool whole}) async {
+    _saves.cancel();
     if (!_loaded) return;
-    await _plain.write(seenName, jsonEncode([for (final e in _seen.entries) [e.key, e.value]]));
-    await _plain.write(passedName, jsonEncode(_passed));
+    if (whole || _refile || _noted - _filed > mostTail) {
+      final noted = _noted;
+      _refile = false;
+      await _plain.write(seenName, jsonEncode([for (final e in _seen.entries) [e.key, e.value]]));
+      // What came while it was written stays on the short list.
+      _filed = max(_filed, noted);
+    }
+    final left = _noted - _filed;
+    final tail = left == 0 ? '' : jsonEncode([for (final e in _seen.entries.skip(max(0, _seen.length - left))) [e.key, e.value]]);
+    if (tail != _tail) {
+      await _plain.write(tailName, tail);
+      _tail = tail;
+    }
+    if (whole || _passedWaits) {
+      _passedWaits = false;
+      await _plain.write(passedName, jsonEncode(_passed));
+    }
+    if (_peersWait) await _savePeers();
   }
 
   /// Deletes everything: this device's prekeys and what it knows of others'. For signing out.
@@ -788,13 +865,18 @@ class ForwardSecrecy {
     _seen.clear();
     _old.clear();
     _passed.clear();
-    _seenTimer?.cancel();
-    _seenTimer = null;
+    _saves.cancel();
+    _filed = _noted;
+    _refile = _passedWaits = false;
     await _secrets.write(secretsName, '');
+    // Only now: what is offered while the prekeys are deleted goes with the rest, not back into the store after it.
+    _peersWait = false;
     await _plain.write(peersName, '');
     await _plain.write(seenName, '');
+    await _plain.write(tailName, '');
     await _plain.write(oldName, '');
     await _plain.write(passedName, '');
+    _tail = '';
   }
 }
 

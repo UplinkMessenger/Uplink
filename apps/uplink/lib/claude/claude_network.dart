@@ -26,6 +26,7 @@ import '../friends/buddies.dart';
 import '../friends/file_card.dart';
 import '../inbox/inbox.dart';
 import '../l10n/words.dart';
+import '../net/carrier.dart' show LiveLinks;
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../net/own_room.dart';
@@ -60,7 +61,7 @@ class AppClaudeDmPort implements ClaudeDmPort {
   int now() => DateTime.now().millisecondsSinceEpoch;
 
   @override
-  Future<bool> send(Map<String, Object?> body, {required bool keep}) async {
+  Future<bool> send(Map<String, Object?> body, {required bool keep, bool live = false}) async {
     if (assistant.isLocal) return true; // This chat never leaves this device.
     if (app == null || !Sms.ownNetwork) return false;
     try {
@@ -69,10 +70,33 @@ class AppClaudeDmPort implements ClaudeDmPort {
       // alone, to the devices in it now: by the relay it would be kept for a phone that is closed, filling its mailbox
       // and waking it (relay/lib/hub.dart's push) every beat. A phone that opens asks, and is told then.
       final here = body.containsKey('here');
+      // So does a line of what a task is doing now ([live]), at most every ClaudeRunner.doingEvery and at least every
+      // beat of it: the relay kept each of them, and handed the lot to the phone as it opened. Only where this device is
+      // not in the room just now does it go as the rest does.
+      if (live) {
+        final line = Envelope(kind: packetKind, body: body, ack: false);
+        if ((await Net.instance.sendMine(line, room: 'live', relay: false)).sent) {
+          unawaited(_straight(line).then((_) {}, onError: (_) {}));
+          return true;
+        }
+      }
       return (await Net.instance.sendMine(Envelope(kind: packetKind, body: body, ack: !here), room: keep ? 'kept' : 'live', relay: !here)).sent;
     } catch (_) {
       return false;
     }
+  }
+
+  /// [line] by a link open now straight to the account's other devices (Direct, the local network) as well, as what goes
+  /// by the relay is given one: a device that can't reach a relay is in no room, and has that alone. And a link nothing
+  /// is said on is let go (P2pPolicy.quiet), so without a task's lines its answer would not come there either.
+  static Future<void> _straight(Envelope line) async {
+    final me = await Net.instance.mine(), board = Net.instance.board;
+    if (me == null || board == null) return;
+    final open = {
+      for (final c in board.routes(me, only: const {'p2p', 'lan'}))
+        if (c is LiveLinks && (c as LiveLinks).linked(me)) c.id,
+    };
+    if (open.isNotEmpty) await board.send(me, line, only: open, linksOnly: true);
   }
 
   void listen(ClaudeDm dm) {
@@ -86,6 +110,10 @@ class AppClaudeDmPort implements ClaudeDmPort {
         dm.heard(r.envelope.body);
       } else if (r.envelope.kind == OwnRoom.helloKind) {
         unawaited(dm.ask());
+      } else if (r.envelope.kind == 'voice' && r.envelope.body['t'] == 'rcq') {
+        // A device that has just started, or has come back, asks the others after a call (lib/voice/remote_call.dart):
+        // it is told how the tasks at work here stand as well, not only at their next beat.
+        dm.sayRunning();
       }
     });
   }

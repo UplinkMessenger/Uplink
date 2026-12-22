@@ -8,8 +8,8 @@ import 'package:ghost_messaging/standalone/store_files.dart';
 
 /// Stateful fake Windows `whoami` + `icacls` runner for testing NTFS ACL enforcement and verification on non-Windows
 /// hosts without shelling out to real Windows tools.
-class _FakeWindowsAcl {
-  _FakeWindowsAcl({
+class FakeWindowsAcl {
+  FakeWindowsAcl({
     this.failWhoami = false,
     this.failGrant = false,
     this.leaveExtraPrincipal,
@@ -332,7 +332,7 @@ void main() {
     };
 
     final customDir = Directory('${dir.path}/Custom Configurable Dir')..createSync();
-    final fakeWin = _FakeWindowsAcl()
+    final fakeWin = FakeWindowsAcl()
       ..seed(customDir.path, [
         r'DESKTOP-TEST\alice:(OI)(CI)(F)',
         r'BUILTIN\Users:(OI)(CI)(RX)',
@@ -363,7 +363,7 @@ void main() {
     final target = File('${dir.path}/win-fail.key')..writeAsStringSync('keep-win-secret');
 
     // Case 1: whoami fails -> refuses write, preserves target.
-    final noWhoami = _FakeWindowsAcl(failWhoami: true);
+    final noWhoami = FakeWindowsAcl(failWhoami: true);
     PrivateFiles.processSyncOverride = noWhoami.run;
     PrivateFiles.processAsyncOverride = (exe, args) async => noWhoami.run(exe, args);
     expect(() => PrivateFiles.writeSync(target, 'NEVER'), throwsA(isA<PrivateFileException>()));
@@ -372,7 +372,7 @@ void main() {
     expect(leftoverTemps(dir), isEmpty);
 
     // Case 2: icacls /grant:r fails on empty temp file -> secret is never written, target preserved.
-    final denyGrant = _FakeWindowsAcl(failGrant: true)
+    final denyGrant = FakeWindowsAcl(failGrant: true)
       ..seed(dir.path, [r'DESKTOP-TEST\alice:(OI)(CI)(F)']);
     PrivateFiles.processSyncOverride = denyGrant.run;
     PrivateFiles.processAsyncOverride = (exe, args) async => denyGrant.run(exe, args);
@@ -383,7 +383,7 @@ void main() {
     expect(leftoverTemps(dir), isEmpty);
 
     // Case 3: icacls leaves Everyone:(F) (e.g. FAT32/exFAT or unwritable DACL) -> refuses write, preserves target.
-    final leaky = _FakeWindowsAcl(leaveExtraPrincipal: 'Everyone:(F)');
+    final leaky = FakeWindowsAcl(leaveExtraPrincipal: 'Everyone:(F)');
     PrivateFiles.processSyncOverride = leaky.run;
     PrivateFiles.processAsyncOverride = (exe, args) async => leaky.run(exe, args);
     expect(() => PrivateFiles.writeSync(target, 'NEVER-LEAK'), throwsA(isA<PrivateFileException>()));
@@ -392,7 +392,7 @@ void main() {
     expect(leftoverTemps(dir), isEmpty);
 
     // Case 4: icacls leaves inherited (I) ACE -> refuses write, preserves target.
-    final inherited = _FakeWindowsAcl(leaveInherited: true);
+    final inherited = FakeWindowsAcl(leaveInherited: true);
     PrivateFiles.processSyncOverride = inherited.run;
     PrivateFiles.processAsyncOverride = (exe, args) async => inherited.run(exe, args);
     expect(() => PrivateFiles.writeSync(target, 'NEVER-INHERITED'), throwsA(isA<PrivateFileException>()));

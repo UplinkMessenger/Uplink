@@ -728,7 +728,7 @@ class _RemotePort implements RemoteCallPort {
   @override
   String get deviceName => 'Android phone';
   @override
-  Future<void> sendMine(Envelope envelope) async {}
+  Future<void> sendMine(Envelope envelope, {bool live = false}) async {}
 }
 
 class _RemoteHere extends ChangeNotifier implements RemoteCallHere {

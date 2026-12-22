@@ -19,14 +19,14 @@ enum _Holds { nothing, me, call, said }
 /// Pressed comes before the call, and the call before a message: Mute and Leave are never taken away by one. Not
 /// under the bevelled chrome, which keeps its square panel ([ProfilePanel]).
 class _Island extends StatefulWidget {
-  const _Island({required this.onOpenProfile, required this.settings, required this.settingsShown, required this.onSettings, this.call});
+  const _Island({required this.onOpenProfile, required this.settings, required this.settingsShown, required this.onSettings, Widget? call}) : callBanner = call;
   final VoidCallback onOpenProfile;
   final NavItem settings;
   final bool settingsShown;
   final VoidCallback onSettings;
 
   /// The call you are in, drawn for the island; null while it is on the screen itself, or under a page.
-  final Widget? call;
+  final Widget? callBanner;
 
   @override
   State<_Island> createState() => _IslandState();
@@ -59,7 +59,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
   /// The conversation open in the pane as last built: a message in it is on the screen already.
   int? _openThread;
 
-  bool get _calling => widget.call != null && Voice.instance.session != null && !CallFloat.instance.shown;
+  bool get _calling => widget.callBanner != null && Voice.instance.session != null && !CallFloat.instance.shown;
 
   _Holds get _now => _open ? _Holds.me : (_calling ? _Holds.call : (_said != null ? _Holds.said : _Holds.nothing));
 
@@ -87,7 +87,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
   @override
   void didUpdateWidget(_Island old) {
     super.didUpdateWidget(old);
-    if ((old.call == null) != (widget.call == null)) _sync();
+    if ((old.callBanner == null) != (widget.callBanner == null)) _sync();
   }
 
   @override
@@ -372,7 +372,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
             final held = switch (_shown) {
               _Holds.nothing => null,
               _Holds.me => _me(t, me, mode, room),
-              _Holds.call => widget.call ?? const SizedBox.shrink(),
+              _Holds.call => widget.callBanner ?? const SizedBox.shrink(),
               _Holds.said => _saidDrawn == null ? const SizedBox.shrink() : _saidRow(t, _saidDrawn!),
             };
             // Your name, on the nameplate you wear or plain: what the island shows while it holds nothing else, and

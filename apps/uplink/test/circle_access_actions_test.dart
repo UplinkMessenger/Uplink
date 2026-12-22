@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/invites/invite_relay.dart' show InviteRelayError;
+import 'package:ghost_messaging/invites/invite_seal.dart' show inviteWorker;
 import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
@@ -35,6 +37,8 @@ void main() {
   const sam = CirclePerson(id: 'sam-1', name: 'Sam');
   final host = GlobalKey();
   Circle getCircle() => cs.bySeed(circle.seed)!;
+  // An invite word's slow key made in place: a widget test's clock is its own, and another isolate's answer would wait on it.
+  setUpAll(() => inviteWorker = <R>(work) async => await work());
   Finder key(String text) => find.byKey(ValueKey(text));
 
   setUp(() async {
@@ -523,6 +527,30 @@ void main() {
       expect(actions, ['word-set', 'word-set', 'word-drop']);
       expect(getCircle().inviteWord, isNull);
       expect(key('circle-word-remove'), findsNothing);
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('the word a circle has, chosen back while another is still being claimed, stays', (tester) async {
+      await show(tester, section: CircleSettingsSection.invite);
+      final actions = <String>[], answered = Completer<void>();
+      final words = InviteWords(
+        ask: (m) async {
+          actions.add(m['dir'] as String);
+          if (actions.length == 2) await answered.future;
+          return {};
+        },
+      );
+      Future<void> choose(String raw) => chooseCircleInviteWord(host.currentContext!, circle, raw, words: words);
+      await choose('orbit-members');
+      final other = choose('orbit-readers');
+      await settle(tester);
+      expect(actions, ['word-set', 'word-set']);
+      final back = choose('orbit-members');
+      answered.complete();
+      await Future.wait([other, back]);
+      await settle(tester);
+      expect(getCircle().inviteWord, 'orbit-members');
+      expect(actions, ['word-set', 'word-set', 'word-drop', 'word-set', 'word-drop']);
       await tester.pump(const Duration(seconds: 7));
     });
 

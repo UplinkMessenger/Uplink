@@ -43,15 +43,34 @@ class ProfilePictures extends ChangeNotifier {
   static bool goodBanner(String picture) => picture.isNotEmpty && picture.length <= bannerMost && _b64.hasMatch(picture);
   static final _b64 = RegExp(r'^[A-Za-z0-9+/=]+$');
 
-  // Each person's picture here, by their id, with the mark a greeting would name it by.
-  final Map<String, ({String hash, String picture})> _by = {};
+  // Each person's picture here, by their id, with the mark a greeting would name it by; `marked` where that mark is
+  // another picture's (the small one's, [keep]'s `markOf`), not this one's own.
+  final Map<String, ({String hash, String picture, bool marked})> _by = {};
 
   /// A short mark of [picture]: what a greeting carries in its place. '' for none.
   static String hashOf(String picture) {
     if (picture.isEmpty) return '';
+    hashesMade++;
     final d = SHA256Digest().process(Uint8List.fromList(utf8.encode(picture)));
     return [for (final b in d.take(6)) b.toRadixString(16).padLeft(2, '0')].join();
   }
+
+  /// [hashOf] this person's own [picture], which a space's greeting carries: the same picture is said in every room
+  /// joined, to every newcomer and at every reconnection, so the last one's mark is kept.
+  static String ownHashOf(String picture) {
+    if (picture != _ownOf) {
+      _ownHash = hashOf(picture);
+      _ownOf = picture;
+    }
+    return _ownHash;
+  }
+
+  static String? _ownOf;
+  static String _ownHash = '';
+
+  /// How many times a picture was hashed for its mark ([hashOf]), for a test to count.
+  @visibleForTesting
+  static int hashesMade = 0;
 
   /// [id]'s picture where it is here (and, given [hash], only that one); null where not.
   String? of(String id, {String? hash}) {
@@ -68,10 +87,17 @@ class ProfilePictures extends ChangeNotifier {
       if (_by.remove(id) != null) notifyListeners();
       return;
     }
+    // Someone with no sharper picture than the small one says that one alone: named by itself, not by another.
+    final marked = markOf != null && markOf.isNotEmpty && markOf != picture;
+    final had = _by[id];
+    // The one kept already, under its own mark (a friend's packet with their picture as it was): it was read through
+    // when it was kept and its mark is the one had, with no need to read and hash up to 48,000 characters again to
+    // find that out.
+    if (!marked && had != null && !had.marked && had.picture == picture) return;
     if (picture.length > most || !RegExp(r'^[A-Za-z0-9+/=]+$').hasMatch(picture)) return;
-    final hash = hashOf(markOf != null && markOf.isNotEmpty ? markOf : picture);
-    if (_by[id]?.hash == hash && _by[id]?.picture == picture) return;
-    _by[id] = (hash: hash, picture: picture);
+    final hash = hashOf(marked ? markOf : picture);
+    if (had?.hash == hash && had?.picture == picture) return;
+    _by[id] = (hash: hash, picture: picture, marked: marked);
     notifyListeners();
   }
 }

@@ -143,6 +143,24 @@ class Account extends ChangeNotifier {
   /// ([Recovery]), since what it keeps holds the account's words.
   int _left = 0;
 
+  /// More than nothing while this device is on its way out of its account ([signOut], [deleteAccount]). The relay is
+  /// told first, and the address goes only once it has answered: what was begun as the account before that, and waited
+  /// (for the account's keys, for an answer), goes no further ([_in]). A backup being sealed would put an account just
+  /// deleted on the relay again, and a listing a device just signed out back on the account's list.
+  int _leaving = 0;
+
+  Future<T> _onTheWayOut<T>(Future<T> Function() work) async {
+    _leaving++;
+    try {
+      return await work();
+    } finally {
+      _leaving--;
+    }
+  }
+
+  /// Whether this device is in the account at [address] still, and not on its way out of it.
+  bool _in(String address) => _leaving == 0 && this.address == address;
+
   /// This device's number under the account (32 hex digits), what the devices list knows it by.
   String get device {
     var d = store.choice('acct_device', '');
@@ -312,11 +330,12 @@ class Account extends ChangeNotifier {
   @visibleForTesting
   static Duration addAgainAfter = const Duration(seconds: 2);
 
-  /// Seals [backup] both ways and keeps it on the relay; the password's copy, to keep here too.
-  Future<String> _put(({Uint8List seed, Uint8List key, String address}) keys, NetKeys identity, AccountBackup backup, PasswordKey password) async {
+  /// Seals [backup] both ways and keeps it on the relay; the password's copy, to keep here too. With [again], the
+  /// backup of the account this device is in: it is not asked for once the device is out of it, or on its way.
+  Future<String> _put(({Uint8List seed, Uint8List key, String address}) keys, NetKeys identity, AccountBackup backup, PasswordKey password, {bool again = false}) async {
     final pw = AccountCrypto.sealWithPasswordKey(backup, password, keys.address);
     final seed = AccountCrypto.sealWithSeed(backup, keys.seed, keys.address);
-    Map<String, Object?> put() => _signed('acct-put', 'put', keys, {
+    Map<String, Object?> put() => again && !_in(keys.address) ? throw AccountError('This device is not signed in.') : _signed('acct-put', 'put', keys, {
       'id': identity.id,
       'key': base64Encode(identity.public),
       'bind': base64Encode(AccountCrypto.bindProof(identity, keys.address)),
@@ -665,23 +684,28 @@ class Account extends ChangeNotifier {
     final today = DateTime.now().toUtc().toIso8601String().substring(0, 10);
     if (address == null || (!force && store.choice('acct_refreshed', '') == today)) return false;
     final words = await _keptWords();
+    if (words == null || PasswordKey.fromJson(await port.secretRead(_pwKey)) == null) return false;
+    final keys = await _readSyncKeys(words);
+    // The password's key as it is once they are made: a new password may have been chosen meanwhile. And only where it is
+    // these words' still: signed in to another account by then, it is that one's (the words are kept before it).
     final pk = PasswordKey.fromJson(await port.secretRead(_pwKey));
-    if (words == null || pk == null) return false;
-    return _reseal(words, pk, address, today);
+    if (pk == null || (await _keptWords())?.join(' ') != words.join(' ')) return false;
+    return _reseal(words, keys, pk, address, today);
   }
 
   /// [refresh] where this install keeps no words (a browser): the backup opened with [password], brought up to now and
   /// sealed again both ways. Throws [AccountError] where the password isn't right; false where nothing could be sealed.
   Future<bool> refreshWith(String password) async {
     final k = await keysWith(password);
-    return _reseal(k._words, k._pk, k._keys.address, DateTime.now().toUtc().toIso8601String().substring(0, 10));
+    return _reseal(k._words, k._keys, k._pk, k._keys.address, DateTime.now().toUtc().toIso8601String().substring(0, 10));
   }
 
   /// Seals the backup again, both ways (under the words and under the password's key), put together with what the
-  /// relay keeps now. False where [words] do not make [address], or nothing could be sealed.
-  Future<bool> _reseal(List<String> words, PasswordKey pk, String address, String today) async {
-    final keys = _keysOf(words);
-    if (keys.address != address) return false;
+  /// relay keeps now. False where [words] do not make [address] ([keys] are what they make), nothing could be sealed, or
+  /// this device is out of the account by now, or on its way ([_in]): its identity and profile are then no longer that
+  /// account's, and what the relay kept of it may just have been deleted.
+  Future<bool> _reseal(List<String> words, ({Uint8List seed, Uint8List key, String address}) keys, PasswordKey pk, String address, String today) async {
+    if (!_in(address) || keys.address != address) return false;
     final identity = NetKeys.fromScalar(await port.identityExport());
     final mine = profiles.fill(AccountBackup(words: words, identity: NetCrypto.hex(identity.scalar), mode: mode));
     var backup = mine;
@@ -699,12 +723,13 @@ class Account extends ChangeNotifier {
     }
     String sealed;
     try {
-      sealed = await _put(keys, identity, backup, pk);
+      sealed = await _put(keys, identity, backup, pk, again: true);
     } on AccountError catch (e) {
       // Too much put together to keep (a backup is at most so big on the relay): this device's own, as before.
       if (identical(backup, mine) || !e.message.contains('too big')) rethrow;
-      sealed = await _put(keys, identity, mine, pk);
+      sealed = await _put(keys, identity, mine, pk, again: true);
     }
+    if (!_in(address)) return false;
     store.set('acct_sealed', sealed);
     store.set('acct_refreshed', today);
     return true;
@@ -732,8 +757,8 @@ class Account extends ChangeNotifier {
     if (!force && now - last < const Duration(minutes: 10).inMilliseconds) return false;
     final words = await _keptWords();
     if (words == null) return false;
-    final keys = PlatformInfo.isMacOS ? await _readSyncKeys(words) : _keysOf(words);
-    if (this.address != address || keys.address != address) return false;
+    final keys = await _readSyncKeys(words);
+    if (!_in(address) || keys.address != address) return false;
     lastListError = null;
     final Map<String, dynamic> got;
     try {
@@ -742,7 +767,7 @@ class Account extends ChangeNotifier {
       if (this.address == address) lastListError = error;
       rethrow;
     }
-    if (this.address != address) return false;
+    if (!_in(address)) return false;
     final blob = got['blob'];
     final kept = blob is String ? AccountCrypto.openWithSeed(blob, keys.seed, keys.address) : null;
     if (kept == null) return false;
@@ -781,9 +806,11 @@ class Account extends ChangeNotifier {
   /// The account's keys, from the words kept here; throws where this device isn't signed in or can't read them.
   Future<({Uint8List seed, Uint8List key, String address})> _keys() async {
     if (!keepsWords) throw AccountError('Type your password first: this browser keeps nothing that can change your account.');
-    final words = await _keptWords();
-    if (words == null || address == null) throw AccountError('This device\'s copy of the account can\'t be read. Sign in again.');
-    return _keysOf(words);
+    final words = await _keptWords(), address = this.address;
+    final keys = words == null || address == null ? null : await _readSyncKeys(words);
+    // Out of the account while they were made, or on the way: they are not this device's to use any more.
+    if (keys == null || !_in(address!)) throw AccountError('This device\'s copy of the account can\'t be read. Sign in again.');
+    return keys;
   }
 
   /// The devices signed in to the account; with [keys] ([keysWith]) where this install keeps no words (a browser).
@@ -854,7 +881,7 @@ class Account extends ChangeNotifier {
     }
     final keys = _keysOf(words);
     if (keys.address != address) throw AccountError('That backup is not this account\'s.');
-    if (!await _reseal(words, pk, address, DateTime.now().toUtc().toIso8601String().substring(0, 10))) throw AccountError('Your account could not be put on this relay just now. Try again in a while.');
+    if (!await _reseal(words, keys, pk, address, DateTime.now().toUtc().toIso8601String().substring(0, 10))) throw AccountError('Your account could not be put on this relay just now. Try again in a while.');
     await _addDevice(keys.key, keys.address);
     unknownHere = false;
     removedHere = false;
@@ -1114,7 +1141,9 @@ class Account extends ChangeNotifier {
   /// device is said where this is asked (lib/ui/account_screens.dart): its conversations, spaces and choices. With
   /// [everything], always in a browser, a device of its own deletes everything of the account it keeps instead
   /// ([_wipe]).
-  Future<bool> signOut({bool everything = false}) async {
+  Future<bool> signOut({bool everything = false}) => _onTheWayOut(() => _signOut(everything));
+
+  Future<bool> _signOut(bool everything) async {
     await _leaveList();
     if (Sms.standalone && (everything || Sms.browser)) return _wipe('signed-out');
     await _forgetHere();
@@ -1134,7 +1163,9 @@ class Account extends ChangeNotifier {
   /// with nothing. Only where the words are kept here, which sign it; null, and nothing deleted, where the relay can't
   /// be reached or refuses, so the person can try again. Otherwise whether the app started again by itself, as
   /// [signOut] says.
-  Future<bool?> deleteAccount() async {
+  Future<bool?> deleteAccount() => _onTheWayOut(_deleteAccount);
+
+  Future<bool?> _deleteAccount() async {
     final words = address == null ? null : await _keptWords();
     if (words == null) return null;
     try {
@@ -1608,6 +1639,8 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
     store.set('me_display', b.displayName);
     store.set('me_bio', b.bio);
     if (b.keptKey.length == 64) store.set('kept_key', b.keptKey);
+    // A list heard a moment ago is written before these, not over them after.
+    Circles.instance.writeLate();
     store.set('circles', jsonEncode(b.circles));
     store.set('circles_gone', '[]');
     await Sms.instance.buddiesKeep(jsonEncode(b.friends));
@@ -1646,6 +1679,9 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
   Future<void> forget() async {
     final store = _store;
     if (store == null) return;
+    // Who was heard in the circles a moment ago is written first: a phone keeps that past this, and its routes, which run
+    // on until they are stopped, may yet remember the relay's place after it. A list isn't: it would be back after this.
+    Circles.instance.writeLate(lists: false);
     for (final k in ['me_username', 'me_display', 'me_bio', 'kept_key']) {
       store.set(k, '');
     }
@@ -1689,6 +1725,8 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
     try {
       await Net.instance.shutdown();
     } catch (_) {}
+    // Nothing more is heard, and what was isn't written after this: the relay hands it over again.
+    Circles.instance.dropLate();
   }
 
   /// The other networks' folders under the app's own (lib/inbox: each network's `_dir`; Google Messages' helper on a

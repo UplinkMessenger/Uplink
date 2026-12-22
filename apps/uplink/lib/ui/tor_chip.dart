@@ -25,6 +25,7 @@ import 'common.dart';
 import 'hide_from_relay.dart' show chooseTunnel, hideFromRelayOffered, tunnelSays, tunnelStatusWords;
 import 'ip_mask.dart' show tunnelChipHint;
 import 'nav_bar.dart' show HoverTip;
+import 'motion/motion.dart';
 
 /// How Tor stands for the bubble: off (or going through another relay), finding its way in, through, or stuck.
 enum TorChipState { off, coming, through, stuck }
@@ -96,7 +97,8 @@ class TorChip extends StatelessWidget {
             builder: (context, press) => GlacierFocusRing(
               visible: press.focused,
               radius: t.radius('full'),
-              child: Container(
+              // Light runs round it while Tor finds its way in, and closes once it is through.
+              child: TraceBorder(state: switch (state) { TorChipState.coming => Trace.busy, TorChipState.through => Trace.done, _ => Trace.none }, color: hue, child: Container(
                 key: ValueKey('tor-chip-${state.name}'),
                 width: side,
                 height: side,
@@ -107,7 +109,7 @@ class TorChip extends StatelessWidget {
                 ),
                 alignment: Alignment.center,
                 child: ExcludeSemantics(child: AppIcon(Lucide.onion, size: 15, color: hue)),
-              ),
+              )),
             ),
           ),
         );

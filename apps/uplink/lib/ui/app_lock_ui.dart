@@ -6,9 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'motion/motion.dart';
 import '../account/account.dart';
 import '../app_lock/app_lock.dart';
 import '../app_lock/totp.dart';
+import '../app_seen.dart';
 import '../art/app_icon.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
@@ -66,6 +68,11 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   late AppLock _heard;
   bool _was = false;
 
+  /// Locked while nobody could see the app: the lock screen waits until someone can, with only its ground drawn. It
+  /// asks for the fingerprint or face as it comes up, and only with the app in front: one that came up in a frame run
+  /// meanwhile (lib/pictures_away.dart) never asked.
+  bool _later = false;
+
   @override
   void initState() {
     super.initState();
@@ -95,13 +102,17 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   void _changed() {
     if (!mounted) return;
     // Locked a moment ago: whatever was being typed into lets go, so the keyboard closes and keys go to the lock.
-    if (_heard.locked && !_was) FocusManager.instance.primaryFocus?.unfocus();
+    if (_heard.locked && !_was) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      _later = !AppSeen.seenIn(WidgetsBinding.instance.lifecycleState);
+    }
     _was = _heard.locked;
     setState(() {});
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_later && AppSeen.seenIn(state)) setState(() => _later = false);
     final lock = _lock;
     switch (state) {
       case AppLifecycleState.resumed:
@@ -127,8 +138,76 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
           excluding: locked,
           child: IgnorePointer(ignoring: locked, child: ExcludeSemantics(excluding: locked, child: widget.child)),
         ),
-        if (locked) Positioned.fill(child: AppLockScreen(lock: _lock, dragStrip: widget.dragStrip)),
+        // Locking covers the app in that frame. Unlocked, the cover lets go of it.
+        Positioned.fill(
+          child: _Cover(
+            locked: locked,
+            child: _later ? ColoredBox(color: context.tokens.color('glacier-bg').withValues(alpha: 1)) : AppLockScreen(lock: _lock, dragStrip: widget.dragStrip),
+          ),
+        ),
       ],
+    );
+  }
+}
+
+/// The lock screen over the app: there at once, whole and opaque, and gone in one breath when the PIN was right.
+class _Cover extends StatefulWidget {
+  const _Cover({required this.locked, required this.child});
+  final bool locked;
+  final Widget child;
+
+  @override
+  State<_Cover> createState() => _CoverState();
+}
+
+class _CoverState extends State<_Cover> with SingleTickerProviderStateMixin {
+  late final _clock = AnimationController(vsync: this, value: widget.locked ? 1 : 0)
+    ..addStatusListener((s) {
+      if (s == AnimationStatus.dismissed && mounted) setState(() {});
+    });
+
+  /// Each time it locks is a lock screen of its own, which asks for the fingerprint as it comes up; never the one
+  /// still going from the time before.
+  int _turn = 0;
+
+  @override
+  void didUpdateWidget(_Cover old) {
+    super.didUpdateWidget(old);
+    if (widget.locked == old.locked) return;
+    if (widget.locked) {
+      _turn++;
+      _clock.value = 1;
+    } else {
+      final time = Pace.time(context);
+      time == Duration.zero ? _clock.value = 0 : _clock.animateBack(0, duration: time);
+    }
+  }
+
+  @override
+  void dispose() {
+    _clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.locked && _clock.isDismissed) return const SizedBox.shrink();
+    return IgnorePointer(
+      ignoring: !widget.locked,
+      child: ExcludeSemantics(
+        excluding: !widget.locked,
+        child: ExcludeFocus(
+          excluding: !widget.locked,
+          child: AnimatedBuilder(
+            animation: _clock,
+            child: KeyedSubtree(key: ValueKey(_turn), child: widget.child),
+            builder: (_, child) {
+              final gone = widget.locked ? 0.0 : Pace.arrive.transform(1 - _clock.value);
+              return Opacity(opacity: 1 - gone, child: Transform.scale(scale: 1 + .035 * gone, child: child));
+            },
+          ),
+        ),
+      ),
     );
   }
 }
@@ -136,7 +215,14 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 /// A row of dots for the digits typed and a number pad under it, with the keyboard's digits, Backspace and Enter
 /// taken too. Nothing typed is ever drawn as a digit.
 class PinPad extends StatefulWidget {
-  const PinPad({super.key, required this.onSubmit, this.enabled = true, this.submitLabel = 'Unlock', this.submitIcon = Lucide.lock, this.corner, this.digits});
+  const PinPad({super.key, required this.onSubmit, this.enabled = true, this.submitLabel = 'Unlock', this.submitIcon = Lucide.lock, this.corner, this.digits, this.wrong = false, this.asks = false});
+
+  /// The last PIN given was not the right one.
+  final bool wrong;
+
+  /// Whether whoever holds the pad turns it off while it looks at the PIN and says so with [wrong]. The dots wait for
+  /// the answer then.
+  final bool asks;
 
   /// Given the digits when the button under the pad (or Enter) is pressed with four to eight typed; the pad is
   /// cleared first.
@@ -161,6 +247,20 @@ class _PinPadState extends State<PinPad> {
   final _focus = FocusNode(debugLabel: 'pin pad');
   String _digits = '';
 
+  /// How many digits the last answer had, and whether it was not the PIN: its dots go out one after the other, from
+  /// the last back to the first.
+  int _sent = 0;
+  bool _refused = false, _asking = false;
+  int get _lit => _asking ? _sent : _digits.length;
+
+  @override
+  void didUpdateWidget(PinPad old) {
+    super.didUpdateWidget(old);
+    // The dots stay full while it is looked at.
+    if (widget.wrong && !old.wrong) _refused = true;
+    if ((widget.wrong && !old.wrong) || (widget.enabled && !old.enabled)) _asking = false;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -181,7 +281,12 @@ class _PinPadState extends State<PinPad> {
 
   void _digit(String d) {
     if (!widget.enabled || _digits.length >= (widget.digits ?? 8)) return;
-    setState(() => _digits += d);
+    setState(() {
+      _digits += d;
+      _asking = false;
+      _sent = 0;
+      _refused = false;
+    });
   }
 
   void _back() {
@@ -192,7 +297,11 @@ class _PinPadState extends State<PinPad> {
   void _submit() {
     if (!widget.enabled || !_valid(_digits)) return;
     final pin = _digits;
-    setState(() => _digits = '');
+    setState(() {
+      _sent = pin.length;
+      _asking = widget.asks;
+      _digits = '';
+    });
     widget.onSubmit(pin);
   }
 
@@ -258,18 +367,10 @@ class _PinPadState extends State<PinPad> {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 // Four to start with, since four are always asked for; more as more are typed. A code's six from the
                 // start.
-                for (var i = 0; i < max(widget.digits ?? 4, _digits.length); i++)
+                for (var i = 0; i < max(widget.digits ?? 4, max(_sent, _digits.length)); i++)
                   Padding(
                     padding: EdgeInsets.symmetric(horizontal: t.space(1)),
-                    child: Container(
-                      width: t.lenOf('0.75rem'),
-                      height: t.lenOf('0.75rem'),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: i < _digits.length ? t.color('app-ink') : const Color(0x00000000),
-                        border: Border.all(color: i < _digits.length ? t.color('app-ink') : t.color('app-ink-4')),
-                      ),
-                    ),
+                    child: _PinDot(size: t.lenOf('0.75rem'), on: i < _lit, wrong: _refused, after: max(0, _sent - 1 - i)),
                   ),
               ]),
             ),
@@ -292,6 +393,36 @@ class _PinPadState extends State<PinPad> {
             child: PairButton(key: const ValueKey('pin-submit'), label: widget.submitLabel, icon: widget.submitIcon, onPressed: widget.enabled && _valid(_digits) ? _submit : null),
           ),
         ]),
+      ),
+    );
+  }
+}
+
+/// One of the dots over a [PinPad]: it fills from its middle as its digit is typed, and empties into it again.
+class _PinDot extends StatelessWidget {
+  const _PinDot({required this.size, required this.on, required this.wrong, required this.after});
+  final double size;
+  final bool on, wrong;
+
+  /// How many dots go out before this one.
+  final int after;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final ink = wrong && !on ? t.danger : t.color('app-ink');
+    final wait = on ? 0 : after * 36;
+    final time = Pace.time(context, (on ? Pace.small : Pace.small + 40) + wait);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: on ? 1 : 0),
+      duration: time,
+      curve: Interval(time == Duration.zero ? 0 : wait / time.inMilliseconds, 1, curve: on ? Pace.arrive : Pace.leave),
+      builder: (context, v, _) => Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Color.lerp(t.color('app-ink-4'), ink, v)!)),
+        child: Transform.scale(scale: v, child: Container(width: size, height: size, decoration: BoxDecoration(shape: BoxShape.circle, color: v == 0 ? null : ink))),
       ),
     );
   }
@@ -497,6 +628,8 @@ class _AppLockScreenState extends State<AppLockScreen> {
       SizedBox(height: t.space(5)),
       PinPad(
         enabled: !_busy && !waiting,
+        wrong: _wrong,
+        asks: true,
         onSubmit: _try,
         corner: lock.biometric && lock.canBiometric
             ? GlacierPressable(
@@ -568,7 +701,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
           child: PairButton(key: const ValueKey('lock-key-again'), label: 'Try again'.t, icon: Lucide.rotateCcw, onPressed: !_busy && !waiting && lock.canKey ? () => unawaited(_key()) : null),
         )
       else
-        PinPad(key: const ValueKey('lock-code-pad'), digits: Totp.digits, enabled: !_busy && !waiting, onSubmit: _code),
+        PinPad(key: const ValueKey('lock-code-pad'), digits: Totp.digits, enabled: !_busy && !waiting, wrong: _wrong, asks: true, onSubmit: _code),
       if (both) ...[
         SizedBox(height: t.space(3)),
         SizedBox(
@@ -650,7 +783,7 @@ class _CallStrip extends StatelessWidget {
       listenable: v,
       builder: (context, _) {
         final r = v.ringing;
-        final ring = r != null && r.call != null ? r : null;
+        final ring = r != null && r.callId != null ? r : null;
         final inCall = v.session != null;
         if (ring == null && !inCall) return const SizedBox.shrink();
         Widget button(String label, Color color, VoidCallback onPressed, Key key) => GlacierPressable(

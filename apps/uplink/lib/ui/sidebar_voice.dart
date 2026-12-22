@@ -7,7 +7,10 @@ import '../kit/graphite.dart';
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
+import '../voice/spotify.dart' show SpotifyMusic;
 import '../voice/voice.dart';
+import 'call_layouts.dart' show VoiceLevelBuilder;
+import 'motion/motion.dart';
 import 'ripple_avatar.dart';
 import 'sidebar_space.dart';
 import 'space_designs/space_design.dart' show callLevels;
@@ -52,6 +55,8 @@ class SidebarVoicePeople extends StatelessWidget {
   final int total;
   final VoiceSession? session;
   final int? listening;
+
+  /// The music played to the call, given how loud that is and no one else's level: drawn again as it changes.
   final Widget Function(Map<String, double> levels)? extra;
 
   @override
@@ -67,10 +72,13 @@ class SidebarVoicePeople extends StatelessWidget {
       child: Semantics(label: label, child: AppIcon(symbol, key: ValueKey(key), size: 14, color: quiet, wash: false)),
     );
 
-    Widget person(SidebarVoicePerson p, Map<String, double> levels) {
+    // Each row follows its own voice: a reading of the call's levels, several a second, draws only the rows it changes.
+    final levels = session == null ? null : callLevels(session!);
+    Widget heard(String id, double absent, Widget Function(double level) row) =>
+        levels == null ? row(absent) : VoiceLevelBuilder(levels: levels, id: id, absent: absent, builder: (_, level) => row(level));
+
+    Widget person(SidebarVoicePerson p) {
       final key = '$prefix-${p.id}';
-      final level = p.muted || p.deafened ? 0.0 : levels[p.levelId] ?? (p.speaking ? 1.0 : 0.0);
-      final talking = level > RippleAvatar.talking;
       final call = session;
       return MenuTarget(
         key: ValueKey(key),
@@ -83,21 +91,26 @@ class SidebarVoicePeople extends StatelessWidget {
         ]),
         child: Padding(
         padding: padding,
-        child: Row(children: [
-          RippleAvatar(name: p.name, size: faceOf(t), level: level, child: p.picture),
-          SizedBox(width: t.space(2) + 3),
-          Expanded(child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, textScaler: names,
-            style: pageText(t, t.graphite ? t.lenOf('0.8125rem') : t.fontSize('md'), weight: talking ? 'medium' : 'regular', color: t.color(talking ? 'app-ink' : 'app-ink-2')))),
-          if (p.deafened) icon('$key-deaf', 'Deafened'.t, LucideMore.headphoneOff)
-          else if (p.muted) icon('$key-muted', 'Muted'.t, LucideMore.micOff)
-          else if (t.graphite) icon('$key-mic', talking ? 'Speaking'.t : 'Microphone'.t, talking ? Lucide.audioLines : Lucide.mic),
-          if (p.screen) icon('$key-screen', 'Sharing a screen'.t, LucideMore.screenShare)
-          else if (p.camera) icon('$key-camera', 'Camera on'.t, Lucide.video),
-        ]),
+        child: heard(p.levelId, p.speaking ? 1.0 : 0.0, (loud) {
+          final level = p.muted || p.deafened ? 0.0 : loud;
+          final talking = level > RippleAvatar.talking;
+          return Row(children: [
+            RippleAvatar(name: p.name, size: faceOf(t), level: level, isolate: true, child: p.picture),
+            SizedBox(width: t.space(2) + 3),
+            Expanded(child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, textScaler: names,
+              style: pageText(t, t.graphite ? t.lenOf('0.8125rem') : t.fontSize('md'), weight: talking ? 'medium' : 'regular', color: t.color(talking ? 'app-ink' : 'app-ink-2')))),
+            if (p.deafened) icon('$key-deaf', 'Deafened'.t, LucideMore.headphoneOff)
+            else if (p.muted) icon('$key-muted', 'Muted'.t, LucideMore.micOff)
+            else if (t.graphite) icon('$key-mic', talking ? 'Speaking'.t : 'Microphone'.t, talking ? Lucide.audioLines : Lucide.mic),
+            if (p.screen) icon('$key-screen', 'Sharing a screen'.t, LucideMore.screenShare)
+            else if (p.camera) icon('$key-camera', 'Camera on'.t, Lucide.video),
+          ]);
+        }),
       ));
     }
 
-    Widget rows(Map<String, double> levels) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+    // Someone who joins opens a row of their own, and one who leaves closes theirs up.
+    return Comings(children: [
       if (listening != null)
         Padding(
           key: ValueKey('$prefix-stage'),
@@ -108,11 +121,10 @@ class SidebarVoicePeople extends StatelessWidget {
             Expanded(child: Text('Stage · $listening listening', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: quiet))),
           ]),
         ),
-      for (final p in people) person(p, levels),
-      if (extra != null) Padding(key: ValueKey('$prefix-music'), padding: padding, child: extra!(levels)),
+      for (final p in people) person(p),
+      if (extra != null) Padding(key: ValueKey('$prefix-music'), padding: padding, child: heard(SpotifyMusic.levelId, 0, (level) => extra!({SpotifyMusic.levelId: level}))),
       if (rest > 0) Padding(padding: padding, child: Text('and $rest more', style: pageText(t, t.fontSize('xs'), color: quiet))),
       SizedBox(height: t.space(1)),
     ]);
-    return session == null ? rows(const {}) : ValueListenableBuilder<Map<String, double>>(valueListenable: callLevels(session!), builder: (context, levels, _) => rows(levels));
   }
 }

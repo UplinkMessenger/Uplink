@@ -19,7 +19,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
-import 'interaction_motion.dart';
+import 'motion/motion.dart';
 
 import '../voice/voice_changer.dart';
 import '../app_state.dart';
@@ -56,9 +56,10 @@ import 'assistant_tasks.dart';
 import 'local_picker.dart';
 import 'inbox_cards.dart';
 import '../plugins/plugin.dart' show MessageFacts;
+import '../presence.dart' show Presence;
 import 'chat_rail.dart';
 import 'chat_rows.dart';
-import 'watched.dart' show DrawnFor;
+import 'watched.dart' show DrawnFor, Told;
 import 'boned.dart';
 import 'chat_text_file.dart';
 import 'common.dart';
@@ -389,13 +390,13 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// [child], [m]'s line or bubble, with the bar a computer's mouse brings up at its top corner (GMFB-127;
   /// lib/ui/message_hover_bar.dart): three of the network's reactions, Reply, Reply in thread where the chat has
   /// threads, and … for the menu a right click opens.
-  Widget _hover(InboxMessage m, Widget child, {required List<String> quick}) {
+  Widget _hover(InboxMessage m, Widget child, {required List<String> Function() quick}) {
     final sent = inboxMessageSent(m);
     final writable = workspaceCanWrite(_n, widget.chatId);
     final threads = writable && _n.threadsIn(widget.chatId);
     return MessageHoverBar(
       onMore: () => _messageMenu(m),
-      quick: _n.canReact && sent ? quick : const [],
+      quickNow: _n.canReact && sent ? quick : null,
       onReact: _n.canReact && sent ? (emoji) => _react(m, emoji) : null,
       onMoreReactions: sent && _n.canReact && _n.anyReaction ? () => pickReaction(context, onPick: (emoji) => _react(m, emoji)) : null,
       onReply: writable && _n.canReply && sent && (!threads || !_n.replyIsThread) ? () => _startReply(m) : null,
@@ -585,7 +586,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         // A prepend shifts every visible index. Match by message ID so a
         // running animation, selection or image stays with its own row.
         late final places = {for (final (i, m) in list.indexed) m.rowId: i};
-        late final quick = _n.canReact ? ReactionUsage.quick(app, _n.reactionChoices, any: _n.anyReaction) : const <String>[];
+        List<String> quick() => ReactionUsage.quick(app, _n.reactionChoices, any: _n.anyReaction);
         // The thread open beside the chat, by the message it hangs from: in the shell's aside, or in the chat's own
         // panel where there is no shell.
         final inAside = AppShell.asideOf(this.context);
@@ -722,14 +723,16 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                 else
                   title,
                 // One to one: whether they are on now, or when they were, where the network says (Telegram does).
-                ListenableBuilder(
-                  listenable: _n.presenceChanges,
-                  builder: (context, _) {
+                Told(
+                  // A merged chat's people are on their own networks: it has no news of its own of who is on.
+                  listenable: merged ? Presence.changes : _n.presenceChanges,
+                  of: () {
                     final seen = chat?.group == true ? null : _n.presenceOf(widget.chatId)?.words();
                     // A merged chat says every place it is on.
                     final where = merged ? [for (final m in MergedChats.instance.membersOf(widget.chatId)) MergedChats.placeName(m.address).t].join(' · ') : _n.name;
-                    return Text(chat?.group == true ? '${_n.name} group' : (seen == null ? where : '$where · $seen'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')));
+                    return chat?.group == true ? '${_n.name} group' : (seen == null ? where : '$where · $seen');
                   },
+                  builder: (context, words) => Text(words, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                 ),
                 ]);
                 return menuTitle ? ChatTitleMenu(onOpen: openTitle, onMenu: chatMenu, child: label) : label;
@@ -852,8 +855,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                         // refresh the controls, thread and dividers separately.
                         child: _hover(m, DrawnFor(
                           of: [
-                            _n, widget.chatId, m, asLine, group, chat?.title, t, _n.account, _n.canReact, _n.hasProfiles,
-                            if (asLine) ...[newRun, myId, if (newRun && (m.mine ? myId : m.senderId).isNotEmpty) _n.faceOf(m.mine ? myId : m.senderId)]
+                            _n, widget.chatId, InboxSaid(m), asLine, group, chat?.title, t, _n.account, _n.canReact, _n.hasProfiles,
+                            if (asLine) ...[newRun, myId, if (newRun) ...inboxRunOf(_n, widget.chatId, m, myId)]
                             else ...[firstOfRun, lastOfRun, mineBg, mineInk, if (lastOfRun) messageWhen(m.date)],
                           ],
                           builder: (context) => asLine
@@ -1198,6 +1201,44 @@ void _openMention(BuildContext context, InboxNetwork n, String chat, Mention x, 
   showProfile(context, subjectOfMention(x.id, words: words, network: n));
 }
 
+/// What [m] says, for the list a line of it is held by ([DrawnFor]): most networks make a chat's messages anew at each
+/// event, and a line is drawn again only where its own says something else ([sameInboxMessage]).
+class InboxSaid {
+  InboxSaid(this.m) : _times = [for (final c in m.cards) if (c.date case final at?) messageWhen(at)];
+  final InboxMessage m;
+
+  /// The time on its cards, in the words of the day it was drawn on.
+  final List<String> _times;
+
+  /// Whether something for it is asked for as its line is built, so that one is built at each event as ever: a picture
+  /// still to come, and so asked for again where it failed ([InboxMediaView], [InboxSticker]), or what GitHub says of a
+  /// link, asked for again once that is old (lib/ui/github_card.dart).
+  bool get _asks =>
+      m.text.contains(_github) ||
+      m.media.any((x) => switch (x.kind) {
+        'photo' || 'sticker' => x.path == null,
+        'video' => x.thumbPath == null && x.thumbId != null,
+        _ => false,
+      });
+  static final _github = RegExp('github', caseSensitive: false);
+
+  @override
+  bool operator ==(Object other) =>
+      other is InboxSaid && listEquals(_times, other._times) && (identical(m, other.m) || !_asks && sameInboxMessage(m, other.m));
+
+  @override
+  int get hashCode => m.id.hashCode;
+}
+
+/// What the first line of a run draws besides its message, for the same list: the time over it, in the words of today,
+/// and the face of who wrote it. A face not here yet is asked for, as [InboxFace] does when it is built.
+List<Object?> inboxRunOf(InboxNetwork n, String chat, InboxMessage m, String myId) {
+  final who = m.mine ? myId : m.senderId;
+  final face = who.isEmpty ? null : n.faceOf(who);
+  if (face == null && n is AccountHelper) n.requestFace(who, chat: chat);
+  return [messageWhen(m.date), face];
+}
+
 /// One message of a group on another network, as a channel's line: the same line a circle's chat is drawn with
 /// (lib/ui/flat_line.dart), with what a network's message has in it.
 
@@ -1262,7 +1303,7 @@ class InboxLine extends StatelessWidget {
       onPerson: who == null ? null : () => showProfile(context, who),
       reactions: [for (final r in m.reactions) (emoji: r.emoji, count: r.count, mine: r.mine)],
       reactionsKey: ValueKey('reactions-${m.id}'),
-      loadReactionWho: _reactionLoaders(m),
+      loadReactionWho: _reactionLoaders(network, chatId, m),
       onReact: react ? onReact : null,
       onAddReaction: react ? onMenu : null,
       body: (context, maxWidth) => messageOpacity(sending: going, child: _body(context, shown)),
@@ -1390,7 +1431,7 @@ class _InboxBubble extends StatelessWidget {
         // brings up by its top corner (lib/ui/message_hover_bar.dart).
         MessageHoverAnchor(
           mine: m.mine,
-          child: _withReactions(context, m, onReactionsTap, messageOpacity(sending: m.state == 'sending', child: bubble)),
+          child: _withReactions(context, network, chatId, m, onReactionsTap, messageOpacity(sending: m.state == 'sending', child: bubble)),
         ),
         // An app's cards (Slack's alerts: lib/ui/inbox_cards.dart), under the bubble.
         if (!cardsOnly) ...inboxCards(context, m),
@@ -1975,6 +2016,7 @@ Future<void> turnOffNetwork(BuildContext context, InboxNetwork n) async {
   await showChoices(context, title: 'Turn off ${n.name}?', choices: [
     Choice('Turn off and sign out', Lucide.logOut, () {
       ScrollMemory.forgetAll('inbox:${n.id}:');
+      ChatTextFile.forgetPreviews();
       PluginSync.instance.switched('net${n.id}', false);
       Inbox.instance.disable(n);
     }, danger: true, hint: 'You can switch it on and sign in again any time.'),
@@ -2045,6 +2087,7 @@ Widget _accountCard(BuildContext context, InboxNetwork n, {required String title
               // Its chats' kept spots go with it: signed in again, perhaps as someone else, the same ids may name other chats.
               Choice('Sign out', Lucide.logOut, () {
                 ScrollMemory.forgetAll('inbox:${n.id}:');
+                ChatTextFile.forgetPreviews();
                 n.signOut();
               }, danger: true),
             ]),
@@ -2110,8 +2153,14 @@ Widget networkPluginCard(BuildContext context, InboxNetwork n) => PaneLive(
       },
     );
 
-/// Puts the networks' sections into Settings, and redraws it as they change.
-void addInboxSettings() => SettingsSources.add(inboxSettingsSections, watch: [Inbox.instance.switches, ...Inbox.instance.networks]);
+/// Puts the networks' sections into Settings, and redraws it as what it says of them changes, not at each message: their
+/// rows' lines, whether each is on and can be (its plugin's page), and how many are blocked on it. The cards of a
+/// network's own page draw themselves again.
+void addInboxSettings() => SettingsSources.add(inboxSettingsSections, watch: [Inbox.instance.switches, ...Inbox.instance.networks], of: (m) => [
+      Inbox.instance.switches.value,
+      for (final s in inboxSettingsSections()) s.summary?.call(m),
+      for (final n in Inbox.instance.networks) ...[n.state, n.enabled, n.canConnect, n.localList('blocked').length],
+    ]);
 
 
 
@@ -2127,9 +2176,9 @@ class _FilesStrip extends StatelessWidget {
     final side = t.lenOf('4rem');
     return SizedBox(
       height: side + t.space(2),
-      child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsetsDirectional.only(bottom: t.space(2), start: t.space(1)), children: [
-        for (final (i, f) in files.indexed)
-          MotionCue(delay: 24 * i, ms: 160, child: draftAttachment(context, f, () => onRemove(f), Padding(
+      child: SingleChildScrollView(scrollDirection: Axis.horizontal, padding: EdgeInsetsDirectional.only(bottom: t.space(2), start: t.space(1)), child: Comings(axis: Axis.horizontal, cross: CrossAxisAlignment.start, children: [
+        for (final f in files)
+          KeyedSubtree(key: ValueKey(f), child: draftAttachment(context, f, () => onRemove(f), Padding(
               padding: EdgeInsetsDirectional.only(end: t.space(2)),
               child: Stack(children: [
                 ClipRRect(
@@ -2151,7 +2200,7 @@ class _FilesStrip extends StatelessWidget {
                 PositionedDirectional(top: 0, end: 0, child: IconTap(icon: Lucide.x, label: 'Take off ${f.split('/').last}', size: 14, box: t.lenOf('1.5rem'), onPressed: () => onRemove(f))),
               ]),
             ))),
-      ]),
+      ])),
     );
   }
 }
@@ -2220,15 +2269,13 @@ class InboxMediaView extends StatelessWidget {
     final t = context.tokens;
     final width = photoSize?.width ?? t.lenOf('15rem');
     final ratio = media.width > 0 && media.height > 0 ? (media.width / media.height).clamp(0.5, 2.0) : 4 / 3;
-    Widget picture(String? path, int? id) {
-      if (path == null && id != null && !Boned.within(context)) network.wantFile(id);
-      return SizedBox(
+    Widget picture(String? path, int id) => SizedBox(
         width: width,
         height: photoSize?.height ?? width / ratio,
-        child: path == null ? const SkeletonPicture() : Image.file(File(path), fit: fit, frameBuilder: SkeletonPicture.frame,
-          cacheWidth: fillDecodeWidth(context, photoSize == null ? width * 2 : width).clamp(1, 2048), errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.image))),
+        child: _ComingPicture(network: network, fileId: id, path: path, picture: (context, path) => Image(
+          image: fittedPicture(FileImage(File(path)), fillDecodeWidth(context, photoSize == null ? width * 2 : width).clamp(1, 2048), PhotoStack.decodeHeight(context, photoSize ?? Size.infinite, fit)),
+          fit: fit, frameBuilder: SkeletonPicture.frame, errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.image)))),
       );
-    }
 
     Widget file() => Row(mainAxisSize: MainAxisSize.min, children: [
         AppIcon(media.kind == 'audio' ? Lucide.play : Lucide.file, size: 20, color: ink),
@@ -2248,7 +2295,7 @@ class InboxMediaView extends StatelessWidget {
       'video' => ClipRRect(
           borderRadius: BorderRadius.circular(t.radius('md')),
           child: Stack(alignment: Alignment.center, children: [
-            media.thumbId == null ? Container(width: width, height: width / ratio, color: const Color(0xFF111111)) : picture(media.thumbPath, media.thumbId),
+            media.thumbId == null ? Container(width: width, height: width / ratio, color: const Color(0xFF111111)) : picture(media.thumbPath, media.thumbId!),
             Container(
               padding: EdgeInsets.all(t.space(3)),
               decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x99000000)),
@@ -2294,6 +2341,73 @@ class InboxMediaView extends StatelessWidget {
   static String _bytes(int b) => b >= 1 << 20 ? '${(b / (1 << 20)).toStringAsFixed(1)} MB' : '${(b / 1024).ceil()} KB';
 }
 
+/// A picture of [network]'s, drawn by [picture] once its file is on this device, and its place until then, with the
+/// light crossing it while it is on its way. One that can't be had (a network that has dropped it, a helper that is
+/// away) keeps its place at rest, as a text's does: the light went on over it for as long as it was on the screen, and
+/// the whole window was drawn at every frame for it.
+///
+/// The file is asked for as its message is first drawn, and each time that is drawn again, so one refused is tried
+/// again.
+class _ComingPicture extends StatefulWidget {
+  const _ComingPicture({required this.network, required this.fileId, required this.path, required this.picture, this.radius = 0});
+  final InboxNetwork network;
+  final int fileId;
+
+  /// Where the file is, as its message says; null until it does.
+  final String? path;
+  final Widget Function(BuildContext context, String path) picture;
+
+  /// The corners of its place.
+  final double radius;
+
+  @override
+  State<_ComingPicture> createState() => _ComingPictureState();
+}
+
+class _ComingPictureState extends State<_ComingPicture> {
+  Future<String?>? _asked;
+
+  /// Where the last asking found the file, which its message does not say yet; and whether it can't be had.
+  String? _found;
+  bool _gone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ask();
+  }
+
+  @override
+  void didUpdateWidget(_ComingPicture old) {
+    super.didUpdateWidget(old);
+    if (old.fileId != widget.fileId || old.network != widget.network) _found = null;
+    _ask();
+  }
+
+  void _ask() {
+    _gone = false;
+    _asked = widget.path != null || Boned.within(context) ? null : widget.network.bring(widget.fileId);
+    final asked = _asked;
+    if (asked == null) return;
+    unawaited(asked.then((path) {
+      // A later asking, or another file, answers for itself.
+      if (!mounted || _asked != asked) return;
+      if (path != _found || path == null) {
+        setState(() {
+          _found = path;
+          _gone = path == null;
+        });
+      }
+    }));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final path = widget.path ?? _found;
+    return path == null ? SkeletonPicture(radius: widget.radius, still: _gone) : widget.picture(context, path);
+  }
+}
+
 /// [m] is a sticker and nothing else: drawn with no bubble round it.
 bool isStickerAlone(InboxMessage m) => m.media.length == 1 && m.media.single.kind == 'sticker' && m.text.trim().isEmpty && m.replyTo == null;
 
@@ -2310,26 +2424,28 @@ class InboxSticker extends StatelessWidget {
     final most = t.lenOf('9rem');
     final ratio = media.width > 0 && media.height > 0 ? (media.width / media.height).clamp(0.5, 2.0) : 1.0;
     final w = ratio >= 1 ? most : most * ratio, h = ratio >= 1 ? most / ratio : most;
-    final path = media.path;
-    if (path == null && !Boned.within(context)) network.wantFile(media.fileId);
     return SizedBox(
       width: w,
       height: h,
-      child: path == null
-          ? SkeletonPicture(radius: t.radius('lg'))
-          : Image.file(File(path), fit: BoxFit.contain, frameBuilder: SkeletonPicture.frame, cacheWidth: fillDecodeWidth(context, w * 2), errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.image))),
+      child: _ComingPicture(network: network, fileId: media.fileId, path: media.path, radius: t.radius('lg'),
+        picture: (context, path) => Image.file(File(path), fit: BoxFit.contain, frameBuilder: SkeletonPicture.frame, cacheWidth: fillDecodeWidth(context, w * 2), errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.image)))),
     );
   }
 }
 
-ReactionLoaders _reactionLoaders(InboxMessage m) => {
-  for (final r in m.reactions) if (r.loadNames != null) r.emoji: r.loadNames!,
+/// Who gave each of [m]'s reactions, asked for as the pointer rests on one: of the message as [n] holds it then, since
+/// its line stays as it was where one person's reaction took another's place.
+ReactionLoaders _reactionLoaders(InboxNetwork n, String chat, InboxMessage m) => {
+  for (final r in m.reactions) if (r.loadNames != null) r.emoji: () {
+    final held = n.messagesOf(chat).where((x) => x.id == m.id).firstOrNull;
+    return (held?.reactions.where((x) => x.emoji == r.emoji).firstOrNull?.loadNames ?? r.loadNames!)();
+  },
 };
 
 /// [bubble] with [m]'s reactions stuck on it, as a text's are (lib/ui/reaction_stickers.dart).
-Widget _withReactions(BuildContext context, InboxMessage m, VoidCallback? onTap, Widget bubble) => m.reactions.isEmpty
+Widget _withReactions(BuildContext context, InboxNetwork n, String chat, InboxMessage m, VoidCallback? onTap, Widget bubble) => m.reactions.isEmpty
     ? bubble
-    : ReactionStickers(bubble: bubble, loadWho: _reactionLoaders(m), seed: '${m.date.millisecondsSinceEpoch}:${m.id}', kinds: [for (final r in m.reactions) (emoji: r.emoji, count: r.count)], onTap: inboxMessageSent(m) ? onTap : null);
+    : ReactionStickers(bubble: bubble, loadWho: _reactionLoaders(n, chat, m), seed: '${m.date.millisecondsSinceEpoch}:${m.id}', kinds: [for (final r in m.reactions) (emoji: r.emoji, count: r.count)], onTap: inboxMessageSent(m) ? onTap : null);
 
 /// The reactions offered over a network message's menu; yours ringed, and a press on one takes it off.
 class InboxReactionRow extends MessageReactions {
@@ -2507,6 +2623,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
         ? MentionQuery.at(value.replaceAll('#', '@'), cursor, mentions: _text.mentions)
         : null;
     final next = channel != null && value[channel.start] == '#' ? channel : q;
+    // No "@" or "#" is being written, nor was one, and nobody is offered: nothing to look for, or to put away.
+    if (next == null && _query == null && _people.isEmpty) {
+      _channelQuery = false;
+      return;
+    }
     final hash = next != null && value[next.start] == '#';
     if (_query == next && _channelQuery == hash && _suggestionScope == _currentScope) return;
     _debounce?.cancel();
@@ -2664,7 +2785,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     }
     // Seed the field before installing the listeners. A draft isn't typing
     // and the shortcode listener needs an initialized inherited context.
-    _wasTyping = _text.text.isNotEmpty;
+    _drawn = _holds;
     _text.addListener(_typed);
     _shortcodes = EmojiShortcodeSuggester(_text, app: () => mounted ? AppState.maybeOf(context) : null);
     if (widget.write) {
@@ -2715,6 +2836,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     _editScope=_scope=_currentScope;
     _text.load(m.text,[if (_helper?.conversationV2==true) for(final x in m.mentions) Mention(x.start,x.length,x.user)]);
     _text.selection = TextSelection.collapsed(offset: m.text.length);
+    _look();
     _focus.requestFocus();
   }
 
@@ -2723,7 +2845,17 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     _focus.requestFocus();
     _field.currentState?.requestKeyboard();
   }
-  bool _wasTyping = false;
+
+  /// What the box is drawn by of what is written in it: whether there is anything (its hint, the microphone), anything
+  /// but spaces and new lines (Send), and anyone named (a message kept for later names nobody).
+  (bool any, bool words, bool named) get _holds => (_text.text.isNotEmpty, _text.text.trim().isNotEmpty, _text.mentions.isNotEmpty);
+  late (bool, bool, bool) _drawn;
+
+  /// Draws the box again where that is no longer so. Asked at each change of the words, and after
+  /// [MentionController.load], which says who is named in them once they have been heard of.
+  void _look() {
+    if (_holds != _drawn && mounted) setState(() => _drawn = _holds);
+  }
 
   /// Files waiting in the composer, and where the active recording began.
   final List<String> _files = [];
@@ -2864,7 +2996,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     if (!typing) _starterPrefix = null;
     // Said on the network as it is written, where it says who is typing (a workspace's chat; lib/inbox/workspaces.dart).
     if (typing && _editing == null && _replying==null) workspacesOf(_n)?.typing(widget.chatId);
-    if (typing != _wasTyping && mounted) setState(() => _wasTyping = typing);
+    _look();
   }
 
   /// The message being answered, while a reply is being written.
@@ -2908,6 +3040,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     });
     _text.load(_draft?.text ?? '',_draftTags);
     _text.value = _draft ?? TextEditingValue.empty;
+    _look();
     _draftTags=const [];
     _draft = null;
   }
@@ -3158,6 +3291,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           _broadcast = broadcast;
         });
         _text.load(text, tags);
+        _look();
         if (replying != null && _n is MergedChats) _n.notifyChat(widget.chatId);
       }
       final reason = '$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '');
@@ -3266,8 +3400,9 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                 _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
                 return true;
               }),
-          if (_editing != null)
-            draftBar(context, editing: true, cancel: _finishEdit,
+          // Out from behind the box, and back the way it came.
+          Unfold(child: _editing != null
+            ? draftBar(context, editing: true, cancel: _finishEdit,
               jump: widget.jump == null ? null : () => widget.jump!(_editing!.id),
               child: InboxReplyBar(
               editing: true,
@@ -3275,8 +3410,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
               text: _editing!.text,
               onClose: _finishEdit,
             ))
-          else if (_replying != null)
-            MotionCue(key: ValueKey(_replying!.id), cue: Cue.reply, ms: 220, child: draftBar(context,
+          : _replying != null
+            ? draftBar(context,
                 cancel: _endReply,
                 jump: widget.jump == null ? null : () => widget.jump!(_replying!.id),
                 child: InboxReplyBar(
@@ -3284,7 +3419,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                   if (_bound != null && (_n is MergedChats || _helper!=null)) _bound!.$1.name].join(' · '),
                 text: _replying!.text.isNotEmpty ? _replying!.text : (_replying!.media.isNotEmpty ? 'A picture or file' : ''),
                 onClose: _endReply,
-              ))),
+              )) : null),
           if (_replying!=null && _bound?.$1 is AccountHelper && _bound?.$1.id=='discord' &&
              (_bound!.$1 as AccountHelper).conversationV2 && !_replying!.mine)
             Align(alignment:Alignment.centerLeft,child:WorkspaceButton(small:true,filled:_notify,
@@ -3296,15 +3431,15 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           if (_query!=null && !_channelQuery && _helper?.channelOf(widget.chatId)!=null)
             Align(alignment:Alignment.centerLeft,child:WorkspaceButton(small:true,onPressed:_groups,
               child:Text(_helper?.id=='slack'?'Find user groups':'Find roles'))),
-          if (_people.isNotEmpty && _suggestionScope == _currentScope)
+          Unfold(ms: Pace.small, child: _people.isEmpty || _suggestionScope != _currentScope ? null :
             MentionSuggestions(people:_people,chosen:_choice,onPick:_pick,
               faceOf: (p) => p.id.contains(':') || _n.faceOf(p.id)==null ? null :
-                InboxFace(network:_n,chat:widget.chatId,id:p.id,name:p.name,mine:false,size:26))
-          else if (_n.canSendEmoji) EmojiSuggestions(suggester: _shortcodes),
+                InboxFace(network:_n,chat:widget.chatId,id:p.id,name:p.name,mine:false,size:26))),
+          if (_n.canSendEmoji && (_people.isEmpty || _suggestionScope != _currentScope)) EmojiSuggestions(suggester: _shortcodes),
           // The network's choices for what is written next (the Claude chat's model and effort).
           if (_n.picksIn(widget.chatId, thread: widget.thread) case final picks when picks.isNotEmpty)
             InboxPicksRow(picks: picks, start: _n is ClaudeNetwork && widget.thread == null && _replying == null && _editing == null ? _startTask : null),
-          if (_editing == null && _files.isNotEmpty) _FilesStrip(files: _files, onRemove: (f) => setState(() => _files.remove(f))),
+          Unfold(child: _editing != null || _files.isEmpty ? null : _FilesStrip(files: [..._files], onRemove: (f) => setState(() => _files.remove(f)))),
           if (widget.thread == null) ScheduledStrip(to: schedule),
           ComposerBox(
           draft: (_text, _focus),

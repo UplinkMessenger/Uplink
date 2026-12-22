@@ -27,10 +27,11 @@ import '../platform_info.dart';
 import '../vpn/vpn.dart';
 import 'common.dart';
 import 'nav_bar.dart' show HoverTip;
-import 'relay_pill.dart' show pingText, pingWords, relayHue;
+import 'relay_pill.dart' show RelaySources, pingText, pingWords, relayHue;
 import 'settings.dart' show SettingsSectionScreen;
 import 'shell.dart' show AppShell, AppShellState;
 import 'world_tiles.dart';
+import 'motion/motion.dart';
 
 /// The whole world as the relay map frames it (lib/ui/relay_web.dart).
 const _world = WorldBox(west: -168, east: 180, north: 74, south: -50);
@@ -213,7 +214,8 @@ class _VpnPillState extends State<VpnPill> {
                     return GlacierFocusRing(
                       visible: press.focused,
                       radius: t.radius('full'),
-                      child: Container(
+                      // While it finds its way out, light runs along its edge, and closes round it once it is through.
+                      child: TraceBorder(state: busy ? Trace.busy : v.on ? Trace.done : Trace.none, color: hue, child: Container(
                         height: widget.side,
                         constraints: BoxConstraints(minWidth: widget.side),
                         padding: EdgeInsets.symmetric(horizontal: edge),
@@ -233,7 +235,7 @@ class _VpnPillState extends State<VpnPill> {
                             ],
                           ]),
                         ),
-                      ),
+                      )),
                     );
                   },
                 ),
@@ -261,8 +263,8 @@ class VpnCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final head = pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'));
-    return ListenableBuilder(
-      listenable: Listenable.merge([vpn, relays, vpn.wallet]),
+    return RelaySources(
+      sources: [vpn, relays, vpn.wallet],
       builder: (context, _) {
         final v = vpn;
         final busy = v.phase == VpnPhase.connecting || v.phase == VpnPhase.signing;

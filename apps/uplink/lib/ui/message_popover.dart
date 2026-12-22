@@ -11,6 +11,7 @@ import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import 'common.dart';
 import '../kit/semantic_colors.dart';
+import 'motion/motion.dart';
 
 /// What a long press on a message brings up, beside the message itself: the reactions in a row under the bubble, what
 /// else can be done with the message under those, the screen effects behind that menu's "Effects". The page dims
@@ -147,7 +148,7 @@ class _Popover extends StatelessWidget implements UsagePage {
       ],
     );
 
-    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutBack, reverseCurve: Curves.easeIn);
+    final curved = CurvedAnimation(parent: animation, curve: Pace.arrive, reverseCurve: Pace.leave.flipped);
     return Stack(children: [
       // The page dims, the message stays lit; a tap anywhere outside puts it all away.
       Positioned.fill(
@@ -163,7 +164,7 @@ class _Popover extends StatelessWidget implements UsagePage {
           child: FadeTransition(
             opacity: animation,
             child: ScaleTransition(
-              scale: Tween(begin: 0.8, end: 1.0).animate(curved),
+              scale: Tween(begin: 0.94, end: 1.0).animate(curved),
               alignment: outgoing ? Alignment.topRight : Alignment.topLeft,
               child: ConstrainedBox(constraints: BoxConstraints(maxWidth: math.min(360, screen.width - 16)), child: panel),
             ),

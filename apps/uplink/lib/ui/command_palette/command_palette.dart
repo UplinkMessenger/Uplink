@@ -32,6 +32,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../motion/motion.dart';
 import '../../account/account.dart';
 import '../../app_lock/app_lock.dart';
 import '../../app_state.dart';
@@ -82,9 +83,11 @@ import '../plugins_page/plugins_page.dart' show marketPlugins, pluginSearchText;
 import '../settings.dart';
 import '../settings_panes.dart' show settingsSections;
 import '../shell.dart';
+import '../watched.dart' show Look;
 import '../skeleton.dart' show SkeletonPicture;
 import '../thread.dart' show callFriend, callableFriend;
 import '../tor_chip.dart' show TorChip;
+import '../watched.dart' show DrawnFor;
 
 part 'command_results.dart';
 part 'command_preview.dart';
@@ -156,6 +159,10 @@ class CommandPalette extends StatefulWidget {
   /// The palette on the screen, for a test to read its rows.
   @visibleForTesting
   static CommandPaletteState? live;
+
+  /// How many messages have been gone through for its index, counted in a test (test/perf_audit6_sources_test.dart).
+  @visibleForTesting
+  static int debugMessagesRead = 0;
 
   @override
   State<CommandPalette> createState() => CommandPaletteState();

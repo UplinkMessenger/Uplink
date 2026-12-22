@@ -20,7 +20,8 @@ String? lanGroundMissing() => Platform.isIOS ? 'An iPhone lets an app find other
 /// address hears only what is sent to that address). It never says anything, so nothing said can close it; where the
 /// system closes it all the same, the route is told ([LanGround.air]'s `lost`) and opens it again. It reads at most
 /// [perTick] datagrams each [tick] and lets the system drop the rest unread: read as fast as they came, a flood of
-/// them stopped everything else the app does (found in review, 2026-11-26).
+/// them stopped everything else the app does (found in review, 2026-11-26). A tick begins with the first datagram it
+/// counts, so nothing wakes where nothing is said.
 ///
 /// **Saying** is a socket made for each beacon at the address it is said from, so the beacon leaves from that address
 /// and by its network, and closed after. dart:io never throws where a datagram can't be sent: it answers 0, reports the
@@ -81,10 +82,12 @@ class LanSockets implements LanGround {
     await _listening(true);
     final air = _Air(this, socket);
     var read = 0;
-    air.timer = Timer.periodic(tick, (_) {
+    void next() {
+      air.timer = null;
       read = 0;
       if (!air.closed) socket.readEventsEnabled = true;
-    });
+    }
+
     void gone() {
       if (air.closed) return;
       air.closed = true;
@@ -97,6 +100,7 @@ class LanSockets implements LanGround {
       if (event == RawSocketEvent.closed) return gone();
       if (event != RawSocketEvent.read) return;
       for (var d = socket.receive(); d != null; d = socket.receive()) {
+        air.timer ??= Timer(tick, next);
         heard(d.data, d.address.address);
         // Over what a tick may bring: nothing more is read until the next, and the system drops what comes meanwhile.
         if (++read >= perTick) {
@@ -133,6 +137,8 @@ class _Air implements LanAir {
   _Air(this._ground, this._socket);
   final LanSockets _ground;
   final RawDatagramSocket _socket;
+
+  /// Ends the tick under way; null while nothing has been heard since the last.
   Timer? timer;
   bool closed = false;
 
