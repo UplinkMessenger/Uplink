@@ -3,7 +3,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
+import 'package:ghost_messaging/ui/discord_cloner_screen.dart' show DiscordClonerRow;
 import 'package:ghost_messaging/ui/motion/motion.dart';
 
 import 'support/list_harness.dart';
@@ -30,6 +32,25 @@ void main() {
   }
 
   Widget bar(String id, {double high = 40}) => SizedBox(key: ValueKey(id), width: 200, height: high);
+
+  testWidgets('a row that copies turns to a tick; one whose two sheets stand for something else does not', (tester) async {
+    await stage(tester, () => Column(mainAxisSize: MainAxisSize.min, children: [
+      SettingRow(icon: const AppIcon(Lucide.copy, size: 18), label: 'Copy the link', onPress: () {}),
+      const DiscordClonerRow(),
+      SettingRow(icon: const AppIcon(Lucide.copy, size: 18), copies: false, label: 'Clone it', onPress: () {}),
+    ]));
+    expect(find.byType(CopyMark), findsOneWidget);
+    await tester.tap(find.text('Clone it'));
+    await start(tester);
+    expect(find.byType(DrawnTick), findsNothing);
+    await tester.tap(find.text('Copy the link'));
+    await start(tester);
+    expect(find.byType(DrawnTick), findsOneWidget);
+    await tester.pump(CopyAnswer.moment);
+    await settle(tester);
+    expect(find.byType(DrawnTick), findsNothing);
+    still();
+  });
 
   for (final motion in ['subtle', 'off']) {
     final moves = motion != 'off';

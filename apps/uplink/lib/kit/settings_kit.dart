@@ -730,10 +730,15 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
     this.disabledReason,
     this.labelColor,
     this.iconWash,
+    this.copies = true,
   });
 
   final Widget? icon;
   final String label;
+
+  /// Whether the two sheets, where they are the [icon], say that a press copies, and so turn to a tick once it has. Off
+  /// where they stand for something else: a server to clone.
+  final bool copies;
 
   /// The tile under [icon] where not its section's hue at 16%: a darker one on a dark form (Share feedback's, GMFB-136).
   final Color? iconWash;
@@ -832,7 +837,7 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
     bool stacked(double width) => layout == SettingRowLayout.stacked ||
         (layout == SettingRowLayout.adaptive && width < t.lenOf('30rem'));
     // A Copy says it was done where it was pressed.
-    final copies = onPress != null && glyph is AppIcon && glyph.icon == Lucide.copy && !_bevel(t);
+    final copies = this.copies && onPress != null && glyph is AppIcon && glyph.icon == Lucide.copy && !_bevel(t);
     Widget main(double width, bool said) => Row(
           children: [
             if (chip != null) ...[copies ? CopyMark(said: said, size: graphite ? 18 : glyph.size, color: glyph.color ?? (accent == null || !compact ? t.color(compact ? 'app-ink-3' : 'app-ink') : settingsIconInk(t, accent)), child: chip) : chip, SizedBox(width: gap)],

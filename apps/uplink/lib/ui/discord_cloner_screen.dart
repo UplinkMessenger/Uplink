@@ -28,6 +28,7 @@ class DiscordClonerRow extends StatelessWidget implements PaneRow {
   Widget build(BuildContext context) => SettingRow(
         key: const ValueKey('discord-cloner-row'),
         icon: AppIcon(Lucide.copy, size: 18),
+        copies: false,
         label: 'Clone a Discord server',
         hint: const Tr('Into a new circle of yours, with its messages from a time you pick.'),
         onPress: () => push<void>(context, (_) => const DiscordClonerScreen()),
@@ -292,6 +293,7 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
         SettingRow(
           key: const ValueKey('discord-cloner-start'),
           icon: AppIcon(Lucide.copy, size: 18),
+          copies: false,
           label: 'Clone {server}'.tf({'server': servers.where((s) => s.id == _server).firstOrNull?.name ?? l.name}),
           hint: Text('{n} spaces, {r} roles'.tf({'n': _picked.length, 'r': mapLayout(l, picked: _picked).roles.length})),
           disabled: !_canStart,
