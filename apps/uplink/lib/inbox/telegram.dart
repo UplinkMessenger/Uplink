@@ -287,6 +287,7 @@ class Telegram extends InboxNetwork {
     _raw.clear();
     _exhausted.clear();
     _chats = const [];
+    _archived = const [];
     _rows.clear();
     _account = null;
     _meId = null;

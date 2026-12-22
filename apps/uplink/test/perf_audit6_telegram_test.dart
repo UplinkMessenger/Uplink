@@ -656,6 +656,22 @@ void main() {
       final c = await after({'@type': 'updateNewChat', 'chat': _chat(id, 'As the other account has it', _group(id), last: _message(1, id, from: _person(1), at: 1, text: 'theirs'), places: [_place(_t0 * 5)])}, id);
       expect((c.title, c.snippet, tg.chats.length), ('As the other account has it', 'theirs', 1));
     });
+
+    // The next account's first chats may be channels, and its only ones: they are told to no one and make no list again
+    // (tg3), which used to be what took the account before's archive away.
+    test('signed out, its archive goes too, though the next account\'s chats are all channels', () async {
+      expect(tg.archivedChats, hasLength(5));
+      await tg.signOut();
+      expect(tg.archivedChats, isEmpty);
+      td.auth('authorizationStateReady');
+      for (var i = 0; i < 8; i++) {
+        await settle();
+      }
+      _arriving(people: 0, groups: 0, channels: 2).forEach(td.say);
+      await settle();
+      expect(tg.chats, isEmpty);
+      expect(tg.archivedChats, isEmpty);
+    });
   });
 
   // While a Mac's first pages come the listeners are told every 40 ms: a direct read in between sees every change.
