@@ -169,6 +169,7 @@ enum Voice {
       let got = room(path)
       check(got.size == end * 2 && track.written == end, "\(end) samples, not \(track.written) in \(got.size) bytes")
       perf("\(what), of whom 10 ms are heard: the room their file takes on the disk", got.disk, "bytes")
+      check(got.disk <= 65536, "\(what): their file takes \(got.disk) bytes of the disk")
       perf("\(what): how long the thread of the sound, or Stop, is held up by the time they missed (a noisy timing)", took, "microseconds")
     }
     // Any order of blocks, gaps and blocks let go: the same bytes as a file kept in memory by the same rules.

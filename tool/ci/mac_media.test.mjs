@@ -51,6 +51,8 @@ test('a recording\'s voice opened, and the time someone missed of one', { skip }
   voice('make', '12', folder);
   const most = [1, 2, 3].map(() => Number(voice('open', join(folder, 'call.mp4'), '1', join(folder, 'v1.raw')))).sort((a, b) => a - b)[1];
   console.log('PERF|media1|a voice of 12 minutes opened in the mixer: the memory it takes to read it out of the recording, at most (a measurement, the middle one of three)|' + most + '|bytes');
+  // Held whole it is 69 MB, three or four times over.
+  assert.ok(most < 12 * 60 * 96000 / 2, most + ' bytes');
   voice('same', folder);
   voice('missed', folder);
 });
