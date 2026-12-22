@@ -372,6 +372,31 @@ void main() {
     });
   });
 
+  test('PublicStore.answerAsync: reads past the busy limit, or of one chunk at once, wait and are never answered gone', () async {
+    final tmp = Directory.systemTemp.createTempSync('public-store-busy');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final room = 'ab' * 32;
+    for (final store in [PublicStore(capacity: 10 << 20, dir: tmp), PublicStore(capacity: 10 << 20)]) {
+      final chunks = [for (var i = 0; i < 9; i++) Uint8List(100000 + i)..fillRange(0, 100, i)];
+      final names = [for (final c in chunks) hexOf(sha256(c))];
+      for (final (i, c) in chunks.indexed) {
+        expect((await store.answerAsync({...PublicFrames.put(room, names[i], c), 'id': i}))!['a'], Answer.ok);
+      }
+      final asked = [for (var i = 0; i < 9; i++) i, 0, 0, 0];
+      final got = await Future.wait([for (final i in asked) store.answerAsync({...PublicFrames.get(room, names[i]), 'id': i})]);
+      for (final (n, i) in asked.indexed) {
+        expect(got[n]!['a'], Answer.ok);
+        expect(base64Decode(got[n]!['bytes'] as String), chunks[i]);
+      }
+      // One whose link went while it waited is let go, not read.
+      final busy = [for (var i = 0; i < 4; i++) store.answerAsync({...PublicFrames.get(room, names[i]), 'id': i})];
+      final left = store.answerAsync({...PublicFrames.get(room, names[5]), 'id': 5}, live: () => false);
+      expect((await left)!['a'], Answer.gone);
+      expect([for (final a in await Future.wait(busy)) a!['a']], everyElement(Answer.ok));
+      await store.drain();
+    }
+  });
+
   group('Pushes & Files async background save + flush() consistency', () {
     test('Pushes coalesces debounced writes via KeptWhole.soon and flush() supersedes in-flight writes', () async {
       final tmp = Directory.systemTemp.createTempSync('perf-pushes-');

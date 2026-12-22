@@ -685,11 +685,18 @@ class PublicStore {
     }
     if (hash is! String || !_hex64.hasMatch(hash)) return out(Answer.gone);
     final key = (room, hash);
-    if (_jobs[key] != null || _jobs.length >= 4) {
-      return out(t == 'chunk-get' ? Answer.gone : Answer.full, {if (t != 'chunk-get') 'left': left});
-    }
     final k = '$room/$hash';
     bool current() => live?.call() ?? true;
+    if (t == 'chunk-get') {
+      // A read waits its turn: any answer but the chunk says it was lost, and [Placer.lost] then takes the relay's
+      // standing and places all it held again. All that waits is the small frame that asked.
+      while (_jobs[key] != null || _jobs.length >= 4) {
+        await Future.any(_jobs.values);
+        if (!current()) return out(Answer.gone);
+      }
+    } else if (_jobs[key] != null || _jobs.length >= 4) {
+      return out(Answer.full, {'left': left});
+    }
     Future<Map<String, Object?>?> run() async {
       final d = dir;
       final file = d == null ? null : File('${d.path}/$room/$hash');

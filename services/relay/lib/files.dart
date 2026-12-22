@@ -1872,6 +1872,8 @@ class Files {
     } catch (_) {}
     if (kept != null && kept.waiting) {
       _track(kept.settled().whenComplete(() {
+        // Opened again meanwhile: the folder is the new space's.
+        if (_spaces.containsKey(s.id)) return;
         try {
           final d = _dirOf(s.id);
           if (d.existsSync()) d.deleteSync(recursive: true);
