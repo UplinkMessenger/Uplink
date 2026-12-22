@@ -217,11 +217,19 @@ class SpaceCall {
     return SpacePerson(id: 'music', name: 'Spotify', tag: 'Music', cover: now.song.coverUrl, doing: m.state!.playing ? 'playing ${now.song.shown}' : 'paused');
   }
 
+  /// How many times the call has been read afresh ([live]): for a test to count (test/perf_audit6_calls_test.dart).
+  @visibleForTesting
+  static int reads = 0;
+
   /// The call [Voice] is in, as it stands now; null when there is none. [minimize] puts the page away.
   static SpaceCall? live({VoidCallback? minimize, bool chatBelow = false, bool chatShown = true, VoidCallback? onChatBelow}) {
     final v = Voice.instance;
     final s = v.session;
     if (s == null) return null;
+    assert(() {
+      reads++;
+      return true;
+    }());
     final media = v.media;
     final room = v.hangoutFor(s.channel);
     final roster = room?.roster;

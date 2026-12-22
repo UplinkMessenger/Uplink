@@ -1,0 +1,528 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
+import 'package:ghost_messaging/ui/call_layouts.dart';
+import 'package:ghost_messaging/ui/hangout_screen.dart';
+import 'package:ghost_messaging/ui/ripple_avatar.dart';
+import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/space_designs/space_design.dart';
+import 'package:ghost_messaging/ui/space_designs/telegram.dart';
+import 'package:ghost_messaging/ui/voice_screen.dart' show VoiceScreen;
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:ghost_messaging/voice/rtc.dart';
+import 'package:ghost_messaging/voice/voice.dart';
+
+import 'support/call_crowd.dart';
+import 'support/list_harness.dart';
+import 'support/space_call_harness.dart';
+
+/// What a call's screens do while they are open and nothing on them changes: counted, never timed, so the numbers are
+/// the same on every machine. Each is printed as `PERF|<finding>|<what was counted>|<number>|<unit>`.
+void _perf(String id, String what, num n, String unit) => debugPrint('PERF|$id|$what|${n is double ? n.toStringAsFixed(n == n.roundToDouble() ? 0 : 1) : n}|$unit');
+
+// --- counting --------------------------------------------------------------------------------------------------------
+
+/// How many widgets were built again while [during] ran, by [of] (what an element is counted as; null for not at all).
+Future<Map<String, int>> _built(Future<void> Function() during, {required String? Function(Element e) of}) async {
+  final out = <String, int>{};
+  debugOnRebuildDirtyWidget = (e, once) {
+    final as = of(e);
+    if (as != null) out[as] = (out[as] ?? 0) + 1;
+  };
+  try {
+    await during();
+  } finally {
+    debugOnRebuildDirtyWidget = null;
+  }
+  return out;
+}
+
+/// The nearest of [parts] (widget types by name) an element is in or is; null outside all of them.
+String? Function(Element e) _under(Set<String> parts) => (e) {
+      final own = '${e.widget.runtimeType}';
+      if (parts.contains(own)) return own;
+      String? found;
+      e.visitAncestorElements((a) {
+        final n = '${a.widget.runtimeType}';
+        if (!parts.contains(n)) return true;
+        found = n;
+        return false;
+      });
+      return found;
+    };
+
+/// The keyed widget named [prefix] and an id that an element is under, by that id: a person's tile or row.
+String? Function(Element e) _keyed(String prefix) => (e) {
+      String? idOf(Element a) {
+        final k = a.widget.key;
+        return k is ValueKey<String> && k.value.startsWith(prefix) ? k.value.substring(prefix.length) : null;
+      }
+
+      var id = idOf(e);
+      if (id == null) {
+        e.visitAncestorElements((a) => (id = idOf(a)) == null);
+      }
+      return id;
+    };
+
+/// How many render objects were painted while [during] ran: all of them, and those outside [apart].
+Future<({int all, int rest})> _painted(Future<void> Function() during, {required RenderObject apart}) async {
+  var all = 0, rest = 0;
+  debugOnProfilePaint = (r) {
+    all++;
+    for (RenderObject? at = r; at != null; at = at.parent) {
+      if (identical(at, apart)) return;
+    }
+    rest++;
+  };
+  try {
+    await during();
+  } finally {
+    debugOnProfilePaint = null;
+  }
+  return (all: all, rest: rest);
+}
+
+/// A second of frames, as a 60 Hz screen draws them.
+Future<void> _second(WidgetTester tester) async {
+  for (var f = 0; f < 60; f++) {
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+}
+
+/// A canvas that draws nothing and keeps which paths and paints it was handed.
+class _Handed extends Fake implements Canvas {
+  final Set<Path> paths = Set.identity();
+  final Set<Paint> paints = Set.identity();
+  int drawn = 0;
+
+  @override
+  void drawPath(Path path, Paint paint) {
+    drawn++;
+    paths.add(path);
+    paints.add(paint);
+  }
+}
+
+// --- the call made up for the count ----------------------------------------------------------------------------------
+
+/// A relay of one process: what one says, everyone else in the room hears (as test/perf_rooms_test.dart).
+class _Hub {
+  final Map<String, Map<String, _Route>> rooms = {};
+}
+
+class _Route implements VoiceRoute {
+  _Route(this.hub, this.me);
+  final _Hub hub;
+  @override
+  final String me;
+  final _events = StreamController<RoomEvent>.broadcast(sync: true);
+  final _packets = StreamController<({String room, String from, Uint8List bytes})>.broadcast(sync: true);
+
+  @override
+  Future<List<String>> join(String room, String token) async {
+    final r = hub.rooms[room] ??= {}, others = r.keys.toList();
+    r[me] = this;
+    for (final o in [...r.values]) {
+      if (o != this) scheduleMicrotask(() => o._events.add(RoomEvent(room, came: me)));
+    }
+    return others;
+  }
+
+  @override
+  void leave(String room) {
+    if (hub.rooms[room]?.remove(me) == null) return;
+    for (final o in [...hub.rooms[room]!.values]) {
+      scheduleMicrotask(() => o._events.add(RoomEvent(room, went: me)));
+    }
+  }
+
+  @override
+  void send(String room, Uint8List bytes) {
+    for (final o in [...?hub.rooms[room]?.values]) {
+      if (o != this) scheduleMicrotask(() => o._packets.add((room: room, from: me, bytes: bytes)));
+    }
+  }
+
+  @override
+  void look(String room, String token) {}
+  @override
+  void unlook(String room) {}
+  @override
+  Stream<RoomEvent> get events => _events.stream;
+  @override
+  Stream<({String room, String from, Uint8List bytes})> get packets => _packets.stream;
+  @override
+  Stream<({String room, List<String> members})> get looks => const Stream.empty();
+}
+
+/// No microphone, no camera and no connection to anyone.
+class _NoMedia implements VoiceMedia {
+  @override
+  final ValueNotifier<Map<String, double>> levels = ValueNotifier(const {});
+  @override
+  Future<void> start() async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  set muted(bool on) {}
+  @override
+  set deafened(bool on) {}
+  @override
+  Future<void> setVideo(bool on) async {}
+  @override
+  VoicePeer peer(String id, {required void Function(Map<String, dynamic> candidate) onCandidate}) => throw UnimplementedError();
+  @override
+  void setPeerVolume(String id, double volume) {}
+  @override
+  void setPeerMuted(String id, bool muted) {}
+}
+
+final _circle = Circle(
+  seed: '7' * 64,
+  owner: '',
+  manifest: CircleManifest(owner: '', version: 1, name: 'Night Owls', hue: 'indigo', icon: 'sparkles', spaces: [
+    CircleSpace(seed: '7b' * 32, name: 'Lounge'),
+    CircleSpace(seed: '7a' * 32, name: 'General', kind: SpaceKind.text, order: 1),
+    CircleSpace(seed: '7c' * 32, name: 'Games', kind: SpaceKind.text, order: 2),
+  ]),
+);
+
+VoiceChannel _space(String name) => _circle.channels.firstWhere((c) => c.name == name);
+
+/// This device in [channel]'s call as Voice.join leaves it, without a relay or WebRTC: joined, the microphone heard,
+/// [others] in it with it.
+VoiceSession _joined(VoiceChannel channel, Iterable<String> others, {bool micLive = true}) {
+  final v = Voice.instance;
+  final s = VoiceSession(channel: channel, route: _Route(_Hub(), v.me ?? 'me-id'), media: _NoMedia(), name: 'Me');
+  for (final (i, id) in others.indexed) {
+    s.members[id] = VoiceMember(id, name: crowdNames[i % crowdNames.length], muted: i % 4 == 1);
+  }
+  s
+    ..joined = true
+    ..since = DateTime.now()
+    ..addListener(v.notifyListeners);
+  v
+    ..media = (RtcMedia()..micLive.value = micLive)
+    ..session = s
+    ..notifyListeners();
+  return s;
+}
+
+/// The app's own window with a circle open, twelve people in each of two of its spaces, and this device in the
+/// Lounge's call with them: the call over its chat, beside the circle's list.
+Future<({HangoutRoom room, List<HangoutRoom> here, List<HangoutRoom> elsewhere, VoiceSession session, AppState app})> _window(WidgetTester tester) async {
+  ListPhone([for (var i = 1; i < 9; i++) ListPhone.conversation(i, '+1555123000$i', 'See you at $i', name: 'Friend $i')]).install();
+  final hub = _Hub();
+  Circles.instance.join(_circle);
+  final me = NetKeys.generate();
+  Voice.instance.testRoute = _Route(hub, me.id);
+  final keys = [for (var i = 0; i < 12; i++) NetKeys.generate()];
+  List<HangoutRoom> people(VoiceChannel c) => [
+        for (final (i, k) in keys.indexed) HangoutRoom(channel: c, route: _Route(hub, k.id), name: crowdNames[i], signer: KeysSigner(k), store: MemoryHangoutStore()),
+      ];
+  final here = people(_space('Lounge')), elsewhere = people(_space('General'));
+  final app = AppState();
+  Voice.instance.testApp = app;
+  addTearDown(() async {
+    final v = Voice.instance;
+    v
+      ..session = null
+      ..media = null;
+    for (final p in [...here, ...elsewhere]) {
+      await p.close();
+    }
+    for (final c in _circle.channels) {
+      await v.heldHangout(c)?.close();
+    }
+    v
+      ..clearHangouts()
+      ..testRoute = null
+      ..testApp = null;
+    await Circles.instance.clear();
+  });
+  final sheet = await loadSheet(tester);
+  await pumpScreen(tester, sheet, const AppShell(), app, size: const Size(1400, 900), platform: 'desktop');
+  final room = Voice.instance.hangoutFor(_space('Lounge'))!, other = Voice.instance.hangoutFor(_space('General'))!;
+  await tester.runAsync(() async {
+    await room.open();
+    await other.open();
+    for (final p in [...here, ...elsewhere]) {
+      await p.open();
+    }
+    for (var i = 0; i < 24; i++) {
+      (i.isEven ? here : elsewhere)[i % 12].send('Message number $i');
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+  });
+  AppShellState.live!.openCircle(_circle);
+  await settle(tester);
+  if (find.byType(HangoutScreen).evaluate().isEmpty || find.text('Join voice').evaluate().isEmpty) {
+    await tester.tap(find.text('Lounge').last);
+    await settle(tester);
+  }
+  final session = _joined(_space('Lounge'), [for (final k in keys.skip(1)) k.id]);
+  await settle(tester);
+  await settle(tester);
+  expect(find.byType(SpaceCallPage), findsOneWidget);
+  expect(find.byType(HangoutChat), findsOneWidget, reason: 'the space\'s chat, under its call');
+  return (room: room, here: here, elsewhere: elsewhere, session: session, app: app);
+}
+
+/// [what] done by someone else, and the frame after it. The test's clock does not move, so nothing that is drawn once a
+/// second is counted with it.
+Future<void> _said(WidgetTester tester, void Function() what) async {
+  await tester.runAsync(() async {
+    what();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+  });
+  await tester.pump();
+  await tester.pump();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
+    await loader.load();
+  });
+  setUp(() {
+    for (final name in ['ghost/voicefx', 'ghost/sound']) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(name), (call) async => null);
+    }
+  });
+  tearDown(() {
+    CallPeople.debugPicture = null;
+    Voice.instance
+      ..session = null
+      ..media = null;
+  });
+
+  group('calls1: a talking person', () {
+    /// A call of twelve as its page draws it, four of them with a camera on, and [who] talking for a while now.
+    Future<Finder> talking(WidgetTester tester, String who) async {
+      final h = await SpaceHarness.load(tester);
+      CallPeople.debugPicture = cameraStandIn;
+      final call = crowd(h, 12, video: 4, chatBelow: true, levels: ValueNotifier({who: 0.6}));
+      await pumpScreen(tester, h.sheet, TelegramCall(call: call), AppState(), size: SpaceHarness.computer, platform: 'desktop');
+      await _second(tester);
+      expect(find.byKey(const ValueKey('call-tile-p11')).evaluate().length + find.byKey(const ValueKey('call-tile-p10')).evaluate().length, greaterThan(0), reason: 'everyone has a tile');
+      return find.byKey(ValueKey('call-tile-$who'));
+    }
+
+    /// The rings of whoever's tile [tile] is, as they are painted now.
+    ({CustomPainter painter, Size size}) rings(WidgetTester tester, Finder tile) {
+      final drawn = find.descendant(of: tile, matching: find.byWidgetPredicate((w) => w is CustomPaint && '${w.painter.runtimeType}' == '_Ripples'));
+      // A tile with a picture has its own round it, one without has its face's inside: the one that is moving.
+      final moving = [for (final e in drawn.evaluate()) if (find.ancestor(of: find.byElementPredicate((x) => identical(x, e)), matching: find.byType(VoiceRipples)).evaluate().isNotEmpty) e];
+      final handed = _Handed();
+      for (final e in moving) {
+        final painter = (e.widget as CustomPaint).painter!, size = e.size!;
+        painter.paint(handed, size);
+        if (handed.drawn > 0) return (painter: painter, size: size);
+      }
+      throw StateError('no rings in $tile');
+    }
+
+    for (final (who, what) in [('p0', 'with a camera on'), ('p4', 'with only a voice')]) {
+      testWidgets(what, (tester) async {
+        final tile = await talking(tester, who);
+        final built = await _built(() => _second(tester), of: _keyed('call-tile-'));
+        _perf('calls1', 'widgets built again in 60 frames in the tile of someone talking $what', built[who] ?? 0, 'widgets');
+        expect(built.keys.where((id) => id != who), isEmpty, reason: 'nobody else is drawn again');
+
+        final painted = await _painted(() => _second(tester), apart: tester.renderObject(tile));
+        _perf('calls1', 'parts of the call page painted again in 60 frames outside the tile of someone talking $what', painted.rest, 'render objects');
+        _perf('calls1', 'parts of the call page painted again in 60 frames in all while someone talks $what', painted.all, 'render objects');
+
+        final handed = _Handed();
+        for (var f = 0; f < 60; f++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          final now = rings(tester, tile);
+          now.painter.paint(handed, now.size);
+        }
+        expect(handed.drawn, 180, reason: 'three rings a frame');
+        _perf('calls1', 'path and paint objects made for the rings in 60 frames of someone talking $what', handed.paths.length + handed.paints.length, 'objects');
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('in the app\'s own window, a call over its chat', (tester) async {
+      final w = await _window(tester);
+      final who = w.session.members.values.firstWhere((m) => !m.muted).id;
+      Voice.instance.media!.levels.value = {who: 0.6};
+      await _second(tester);
+      final tile = find.descendant(of: find.byType(SpaceCallPage), matching: find.byWidgetPredicate((w) => w.key == ValueKey('call-tile-$who') || w.key == ValueKey('call-face-$who')));
+      final painted = await _painted(() => _second(tester), apart: tester.renderObject(tile));
+      _perf('calls1', 'parts of the app\'s window painted again in 60 frames outside the tile of someone talking, a call of 12 over its chat', painted.rest, 'render objects');
+      Voice.instance.media!.levels.value = const {};
+      await _second(tester);
+      await _second(tester);
+    });
+  });
+
+  group('calls4 and lens-timers3: words said while a call is open', () {
+    testWidgets('in the call\'s own space and in another', (tester) async {
+      final w = await _window(tester);
+      const said = 10;
+      for (final (people, id, where) in [(w.here, 'calls4', 'in the call\'s own space'), (w.elsewhere, 'lens-timers3', 'in another space')]) {
+        SpaceCall.reads = 0;
+        final built = await _built(() async {
+          for (var i = 0; i < said; i++) {
+            await _said(tester, () => people[i % 12].send('Word $i'));
+          }
+        }, of: _under(const {'SpaceCallPage', 'HangoutChat'}));
+        _perf(id, 'widgets of the call\'s page built again for one message $where', (built['SpaceCallPage'] ?? 0) / said, 'widgets');
+        _perf(id, 'times the whole call is read afresh for one message $where', SpaceCall.reads / said, 'reads');
+        if (identical(people, w.here)) expect(built['HangoutChat'] ?? 0, greaterThan(0), reason: 'the message itself is drawn, in the chat under the call');
+      }
+      for (final (what, act) in [
+        ('a reaction', () => w.here[3].react(w.here[3].messages.last, '🔑')),
+        ('an edit', () => w.here[9].edit(w.here[9].messages.lastWhere((m) => m.from == w.here[9].me), 'Another word')),
+      ]) {
+        SpaceCall.reads = 0;
+        final built = await _built(() => _said(tester, act), of: _under(const {'SpaceCallPage'}));
+        _perf('calls4', 'widgets of the call\'s page built again for $what in the call\'s own space', built['SpaceCallPage'] ?? 0, 'widgets');
+      }
+      expect(find.textContaining('Another word', findRichText: true), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('while a group\'s call is on the screen', (tester) async {
+      ListPhone(const []).install();
+      final hub = _Hub();
+      final me = NetKeys.generate();
+      Voice.instance.testRoute = _Route(hub, me.id);
+      final c = VoiceChannel.make('Friday hang');
+      final people = [for (var i = 0; i < 3; i++) (k: NetKeys.generate(), n: crowdNames[i])].map((p) => HangoutRoom(channel: c, route: _Route(hub, p.k.id), name: p.n, signer: KeysSigner(p.k), store: MemoryHangoutStore())).toList();
+      final room = Voice.instance.hangoutFor(c)!;
+      addTearDown(() async {
+        for (final p in [...people, room]) {
+          await p.close();
+        }
+        Voice.instance
+          ..clearHangouts()
+          ..testRoute = null;
+      });
+      await tester.runAsync(() async {
+        await room.open();
+        for (final p in people) {
+          await p.open();
+        }
+        people.first.send('Anyone there?');
+        // Words said while a room is first read from the relay are not told one by one: past that.
+        for (var i = 0; i < 100 && room.receivingHistory; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      });
+      expect(room.receivingHistory, isFalse);
+      Voice.instance.session = crowdSession(6);
+      final sheet = await loadSheet(tester);
+      await pumpScreen(tester, sheet, const VoiceScreen(), AppState(), size: const Size(1280, 800), platform: 'desktop');
+      const said = 10;
+      final before = room.messages.length;
+      SpaceCall.reads = 0;
+      final built = await _built(() async {
+        for (var i = 0; i < said; i++) {
+          await _said(tester, () => people[i % 3].send('Word $i'));
+        }
+      }, of: _under(const {'VoiceScreen'}));
+      expect(room.messages, hasLength(before + said));
+      _perf('calls4', 'widgets of a group call\'s page built again for one message in a space', (built['VoiceScreen'] ?? 0) / said, 'widgets');
+      _perf('calls4', 'times a group\'s whole call is read afresh for one message in a space', SpaceCall.reads / said, 'reads');
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('calls5 and lens-timers2: a silent call left open', () {
+    testWidgets('for ten seconds', (tester) async {
+      ListPhone(const []).install();
+      var frames = 0;
+      tester.binding.addPersistentFrameCallback((_) => frames++);
+      _joined(VoiceChannel.make('Friday hang'), [for (var i = 0; i < 11; i++) 'p$i']);
+      final sheet = await loadSheet(tester);
+      await pumpScreen(tester, sheet, const SpaceCallPage(inline: true), AppState(), size: const Size(1280, 800), platform: 'desktop');
+      await _second(tester);
+      expect(tester.hasRunningAnimations, isFalse, reason: 'through, and nobody heard: nothing moves');
+      frames = 0;
+      SpaceCall.reads = 0;
+      final built = await _built(() async {
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+      }, of: _under(const {'SpaceCallPage'}));
+      _perf('calls5', 'widgets of a silent call\'s page built again in ten seconds', built['SpaceCallPage'] ?? 0, 'widgets');
+      _perf('lens-timers2', 'frames drawn in ten seconds of a silent call', frames, 'frames');
+      _perf('lens-timers2', 'times the whole call is read afresh in ten seconds of a silent call', SpaceCall.reads, 'reads');
+      expect(find.text('12 in voice'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
+
+  group('calls7: a reading of how loud everyone is', () {
+    testWidgets('in the list of thirty people', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final levels = ValueNotifier<Map<String, double>>({for (var i = 0; i < 29; i++) 'p$i': 0.0, 'p0': 0.5});
+      final app = AppState()..set(CallLayout.pref, CallLayout.list.name);
+      await pumpScreen(tester, h.sheet, TelegramCall(call: crowd(h, 30, levels: levels)), app, size: SpaceHarness.computer, platform: 'desktop');
+      await _second(tester);
+      final rows = <Element>{};
+      String? row(Element e) {
+        Element? at = '${e.widget.runtimeType}' == '_PersonRow' ? e : null;
+        if (at == null) {
+          e.visitAncestorElements((a) {
+            if ('${a.widget.runtimeType}' != '_PersonRow') return true;
+            at = a;
+            return false;
+          });
+        }
+        if (at == null) return null;
+        rows.add(at!);
+        return 'row';
+      }
+
+      Future<({int rows, int widgets})> reading(Map<String, double> now) async {
+        rows.clear();
+        final built = await _built(() async {
+          levels.value = {...levels.value, ...now};
+          await tester.pump();
+        }, of: row);
+        return (rows: rows.length, widgets: built['row'] ?? 0);
+      }
+
+      final louder = await reading({'p0': 0.6});
+      _perf('calls7', 'rows of the list of 30 built again as one person\'s voice moves', louder.rows, 'rows');
+      _perf('calls7', 'widgets of the list of 30 built again as one person\'s voice moves', louder.widgets, 'widgets');
+      final hair = await reading({'p2': 0.005});
+      _perf('calls7', 'rows of the list of 30 built again for a move too small to see', hair.rows, 'rows');
+      expect(find.text('talking'), findsOneWidget);
+      levels.value = const {};
+      await _second(tester);
+      await _second(tester);
+    });
+
+    test('with music in the call', () {
+      final a = ValueNotifier<Map<String, double>>({for (var i = 0; i < 30; i++) 'p$i': 0.1}), b = ValueNotifier<Map<String, double>>(const {'music': 0.3});
+      final all = MergedLevels(a, b);
+      final made = Set<Map<String, double>>.identity();
+      for (var i = 0; i < 30; i++) {
+        all.addListener(() => made.add(all.value));
+      }
+      a.value = {...a.value, 'p0': 0.5};
+      _perf('calls7', 'maps of everyone\'s levels made for one reading with 30 people listening and music playing', made.length, 'maps');
+      expect(all.value['p0'], 0.5);
+      expect(all.value['music'], 0.3);
+    });
+  });
+}
