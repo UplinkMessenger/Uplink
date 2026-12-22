@@ -1,0 +1,693 @@
+// A loaded machine takes its time over sixty signed spaces.
+@Timeout(Duration(minutes: 10))
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/agents/agents.dart';
+import 'package:ghost_messaging/api/api.dart';
+import 'package:ghost_messaging/api/methods.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/files/files_store.dart';
+import 'package:ghost_messaging/github/github.dart';
+import 'package:ghost_messaging/github/link.dart';
+import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/ui/boned.dart';
+import 'package:ghost_messaging/ui/chat_rows.dart';
+import 'package:ghost_messaging/ui/github_card.dart';
+import 'package:ghost_messaging/ui/space_chat_files.dart';
+import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:ghost_messaging/voice/voice.dart';
+import 'package:uplink_notes/uplink_notes.dart' show MarkdownView;
+
+import 'support/list_harness.dart';
+
+/// The sixth performance audit, batch "cards": an agent's poll of every space it may read (cards1: lib/agents,
+/// lib/api/methods.dart), the first frame of a text file's and a GitHub link's card when its row comes back (cards2:
+/// lib/ui/chat_text_file.dart, lib/ui/github_card.dart) and what the GitHub cards ask GitHub (cards3:
+/// lib/github/github.dart). Each measurement prints `PERF|<finding>|<what>|<number>|<unit>`. Counts are exact; the one
+/// line that says "noisy timing" is a timing on a busy machine and only says roughly.
+void perf(String finding, String what, num number, String unit) {
+  // ignore: avoid_print
+  print('PERF|$finding|$what|${number is int ? number : double.parse(number.toStringAsFixed(3))}|$unit');
+}
+
+// --- cards1: agents -------------------------------------------------------------------------------------------------
+
+/// A room on no relay: it is read here, and what is said in it goes nowhere.
+class _NoRoute implements VoiceRoute {
+  _NoRoute(this.me);
+  @override
+  final String me;
+  @override
+  Future<List<String>> join(String room, String token) async => const [];
+  @override
+  void leave(String room) {}
+  @override
+  void send(String room, Uint8List bytes) {}
+  @override
+  void look(String room, String token) {}
+  @override
+  void unlook(String room) {}
+  @override
+  Stream<RoomEvent> get events => const Stream.empty();
+  @override
+  Stream<({String room, String from, Uint8List bytes})> get packets => const Stream.empty();
+  @override
+  Stream<({String room, List<String> members})> get looks => const Stream.empty();
+}
+
+/// Agents that speak in rooms on no relay, under the app's own rules for them.
+class _Speaker implements AgentSpeaker {
+  _Speaker(this.circles);
+  final Circles circles;
+  final opened = <String, HangoutRoom>{};
+
+  @override
+  Future<HangoutRoom?> roomFor(VoiceChannel channel, {required NetKeys keys, required String displayName}) async {
+    final key = '${keys.id}:${channel.seed}';
+    if (opened[key] case final room?) return room;
+    final room = opened[key] = HangoutRoom(channel: channel, route: _NoRoute(keys.id), name: displayName, signer: KeysSigner(keys), store: MemoryHangoutStore(), bare: true);
+    wireAgentRoomPolicies(room, circles: circles);
+    await room.open();
+    return room;
+  }
+
+  @override
+  Future<void> stopAgent(String agentId) async {}
+
+  @override
+  Future<void> stopAll() async {
+    for (final room in opened.values) {
+      await room.close();
+    }
+    opened.clear();
+  }
+}
+
+/// A handle worked out here, so that what the test compares with is neither counted nor kept by the app.
+String _handle(String of, String seed) => NetCrypto.hex(NetCrypto.sha256(utf8.encode('uplink-agent-$of-id v1|$seed'))).substring(0, 32);
+
+const _t0 = 1764000000000;
+
+/// A member, the circles they are in with what was said there, and an agent of theirs.
+class _Member {
+  _Member() : keys = NetKeys.generate() {
+    circles = Circles.forTest(signer: KeysSigner(keys));
+    speaker = _Speaker(circles);
+    mgr = AgentsManager.forTest(speaker: speaker, circles: circles, roomLookup: (channel) => rooms[channel.seed], now: () => now);
+    addTearDown(speaker.stopAll);
+  }
+
+  final NetKeys keys;
+  late final Circles circles;
+  late final _Speaker speaker;
+  late final AgentsManager mgr;
+  final rooms = <String, HangoutRoom>{};
+  final app = AppState();
+  DateTime now = DateTime.now();
+  late LocalAgentRecord agent;
+
+  Future<void> begin({Duration? ttl}) async {
+    await mgr.start(app);
+    agent = await mgr.create(name: 'Reader', kind: 'claude', signer: KeysSigner(keys), principalName: 'Sara', ttl: ttl);
+  }
+
+  Future<Circle> circle(String name, List<CircleSpace> spaces, {NetKeys? owner, Map<String, Object?> extra = const {}}) async {
+    final by = owner ?? keys;
+    final manifest = await CircleManifest(owner: NetCrypto.hex(by.public), version: 1, name: name, spaces: spaces, extra: extra)
+        .signedBy(by.id, by.public, (bytes) async => NetCrypto.sign(by, bytes));
+    final circle = Circle(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), owner: manifest.owner, manifest: manifest, mine: owner == null);
+    circles.all = [...circles.all, circle];
+    return circle;
+  }
+
+  /// [texts] said in [space], a second apart.
+  void say(Circle circle, CircleSpace space, int count, {int from = _t0, String by = 'maya'}) {
+    final channel = circle.channelOf(space);
+    final room = rooms[space.seed] ??= HangoutRoom(channel: channel, route: _NoRoute(keys.id), name: 'Sara', signer: KeysSigner(keys), store: MemoryHangoutStore());
+    room.messages = [
+      ...room.messages,
+      for (var i = 0; i < count; i++)
+        HangoutMessage(id: '${space.name}-${by == 'maya' ? '' : 'own-'}${from + i * 1000}'.replaceAll(' ', ''), from: by, name: 'Maya', text: 'Message $i in ${space.name}', at: from + i * 1000),
+    ];
+  }
+
+  /// Asked as the gateway asks once it knows the agent by its token (lib/api/server.dart).
+  Future<Object?> ask(String method, [Map<String, Object?> p = const {}]) =>
+      agentApiMethods(manager: mgr).firstWhere((m) => m.name == method).run({...p, Api.authenticatedAgentParam: agent});
+
+  /// What was said in [space], as the API gives it. Worked out from the rooms here, with nothing of the manager's.
+  List<Map<String, Object?>> _said(CircleSpace space, int after, String? afterId, int most, bool excludeSelf) => [
+        for (final m in (rooms[space.seed]?.messages ?? const <HangoutMessage>[])
+            .where((m) => !excludeSelf || m.from != agent.id)
+            .where((m) => m.at > after || (m.at == after && (afterId ?? '').isNotEmpty && m.id.compareTo(afterId!) > 0))
+            .take(most))
+          {'id': m.id, 'from': m.from, 'name': m.name, 'text': m.text, 'at': m.at},
+      ];
+
+  /// What a poll is to answer where the agent may read [open] and nothing else.
+  Map<String, Object?> polled(List<(Circle, CircleSpace)> open, {int after = 0, String? afterId, int limit = 50, bool excludeSelf = true}) {
+    final all = [
+      for (final (circle, space) in open)
+        for (final m in _said(space, after, afterId, limit + 1, excludeSelf))
+          {'circleId': _handle('circle', circle.seed), 'circleName': circle.name, 'spaceId': _handle('space', space.seed), 'spaceName': space.name, 'mode': space.agentMode.name, ...m},
+    ]..sort((a, b) {
+        final byTime = (a['at'] as int).compareTo(b['at'] as int);
+        return byTime != 0 ? byTime : (a['id'] as String).compareTo(b['id'] as String);
+      });
+    final page = all.take(limit).toList();
+    return {'cursor': page.isEmpty ? after : page.last['at'], 'cursorId': page.isEmpty ? afterId : page.last['id'], 'hasMore': all.length > limit, 'messages': page};
+  }
+}
+
+CircleSpace _text(String name, int order, {Map<String, Object?> extra = const {}}) => CircleSpace.make(name, kind: SpaceKind.text, order: order, extra: extra);
+
+/// [circles] circles of [spaces] spaces anyone's agents may read, three messages in each.
+Future<(_Member, List<(Circle, CircleSpace)>)> _member({int circles = 10, int spaces = 6}) async {
+  final m = _Member();
+  final open = <(Circle, CircleSpace)>[];
+  for (var c = 0; c < circles; c++) {
+    final list = [for (var s = 0; s < spaces; s++) _text('Space $c.$s', s)];
+    final circle = await m.circle('Circle $c', list);
+    for (final space in list) {
+      // Some at the very same moment in several spaces, so that the page falls back on the ids.
+      m.say(circle, space, 3, from: _t0 + (c % 3) * 1000);
+      open.add((circle, space));
+    }
+  }
+  await m.begin();
+  return (m, open);
+}
+
+/// The walks over the circles and the handles worked out while [run] went.
+Future<(int walks, int handles)> _cost(Future<void> Function() run) async {
+  final walks = AgentsManager.debugWalks, handles = AgentDelegation.debugHandles;
+  await run();
+  return (AgentsManager.debugWalks - walks, AgentDelegation.debugHandles - handles);
+}
+
+// --- cards2: a row that comes back ------------------------------------------------------------------------------------
+
+const _row = ValueKey('the row');
+
+/// [row] on a screen, settled. What this gives takes the row away and brings it back, as a chat's list does with one
+/// scrolled off the screen and on again, and draws one frame of it.
+Future<Future<void> Function()> _shown(WidgetTester tester, Widget Function() row, {Size size = const Size(412, 892)}) async {
+  final on = ValueNotifier(true);
+  addTearDown(on.dispose);
+  await pumpScreen(
+    tester,
+    await loadSheet(tester),
+    Align(
+      alignment: Alignment.topLeft,
+      child: ValueListenableBuilder(valueListenable: on, builder: (context, on, _) => on ? KeyedSubtree(key: _row, child: row()) : const SizedBox()),
+    ),
+    AppState(),
+    size: size,
+  );
+  return () async {
+    on.value = false;
+    await tester.pump();
+    expect(find.byKey(_row), findsNothing);
+    on.value = true;
+    await tester.pump();
+  };
+}
+
+double _height(WidgetTester tester) => tester.getSize(find.byKey(_row)).height;
+
+/// A space's files held as a browser holds them, counting how often one is asked for.
+class _Files extends Fake implements FilesStore {
+  _Files(this.url);
+  String? url;
+  int reads = 0;
+
+  @override
+  bool get browser => true;
+
+  @override
+  String? cached(SpaceFile f) => null;
+
+  @override
+  Future<String> fetch(VoiceChannel c, SpaceFile f) async {
+    reads++;
+    return url ?? (throw const FileSystemException());
+  }
+}
+
+String _hold(List<int> bytes) {
+  final url = (HeldFiles.sink()..add(Uint8List.fromList(bytes))).finish('text/plain');
+  addTearDown(() => HeldFiles.release(url));
+  return url;
+}
+
+final _lounge = VoiceChannel.make('Lounge', owner: NetCrypto.hex(NetKeys.generate().public));
+
+const _notes = '# Weekend in Maine\n\nMeet at **the dock** at 9 am.\n\n- Pack a lunch\n- Bring binoculars\n- Check the tide chart\n- Charge the camera\n';
+
+/// A message with one file in a space's chat, as the chat draws it.
+Widget _fileRow(FilesStore files, {String id = 'notes', String name = 'notes.md', String mime = 'text/markdown', int size = _notes.length}) => SpaceChatFiles(
+      channel: _lounge,
+      message: HangoutMessage(id: 'msg-$id', from: 'maya', name: 'Maya', text: '', at: 0, files: [
+        SpaceFile(id: id, name: name, size: size, mime: mime, sha: '', key: Uint8List(32), prefix: Uint8List(8), by: 'maya', byName: 'Maya', at: 0),
+      ]),
+      maxWidth: 242,
+      ground: const Color(0xFFFFFFFF),
+      ink: const Color(0xFF000000),
+      store: files,
+    );
+
+// --- cards2 and cards3: GitHub ----------------------------------------------------------------------------------------
+
+const _url = 'https://github.com/octo/client';
+const _work = 'github_pat_work', _home = 'github_pat_home';
+const _repo = {
+  'private': true,
+  'description': 'Desktop client for the team',
+  'language': 'Dart',
+  'stargazers_count': 24,
+  'forks_count': 3,
+  'default_branch': 'main',
+  'updated_at': '2026-10-05T03:20:00Z',
+};
+final _public = {..._repo, 'private': false};
+const _pull = {
+  'title': 'Keep drafts when switching rooms',
+  'body': 'Restore unsent text after navigation.',
+  'state': 'closed',
+  'merged': true,
+  'comments': 2,
+  'user': {'login': 'dev'},
+  'additions': 17,
+  'deletions': 5,
+};
+const GitHubResponse _missing = (status: 404, data: {});
+
+GitHubLink _link(String after) => GitHubLink.parse('$_url$after')!;
+GitHubResponse _ok(Map data) => (status: 200, data: data);
+
+/// The [n]th pull request, titled by its number, so that no two cards are the same.
+Map _pullOf(String path) => {..._pull, 'title': 'Pull ${path.split('/').last}'};
+
+/// GitHub, answering from here and keeping what it was asked, by whom.
+class _GitHubApi {
+  _GitHubApi([this.respond]);
+  final calls = <(String, String?)>[];
+  Future<GitHubResponse> Function(String path, String? token)? respond;
+  String? _saved;
+
+  int asked(String path) => calls.where((c) => c.$1 == path).length;
+
+  GitHub client() => GitHub(
+        read: () async => _saved,
+        write: (value) async => _saved = value,
+        send: (uri, token, form) async {
+          if (uri.path == '/user') return _ok({'login': token == _work ? 'work' : 'home', 'id': token == _work ? 1 : 2});
+          calls.add((uri.path, token));
+          return respond!(uri.path, token);
+        },
+      );
+}
+
+/// What a card says, to compare one with another.
+List<Object> _says(GitHubPreview p) => [p.title, p.summary, p.visibility, p.state, ...p.facts];
+
+/// Every client the app makes goes to [port] here, on a plain connection, whatever host it is for.
+class _LocalOnly extends HttpOverrides {
+  _LocalOnly(this.port);
+  final int port;
+  int clients = 0, connections = 0;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    clients++;
+    return super.createHttpClient(context)
+      ..connectionFactory = (uri, host, asked) {
+        connections++;
+        return Socket.startConnect(InternetAddress.loopbackIPv4, port);
+      };
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => ListPhone([]).install());
+
+  group('cards1: an agent polls', () {
+    test('every space of ten circles of six', () async {
+      final (m, open) = await _member();
+      late Object? answer;
+      final (walks, first) = await _cost(() async => answer = await m.ask('agent.spaces.poll', {'after': 0, 'limit': 200}));
+      expect(jsonEncode(answer), jsonEncode(m.polled(open, limit: 200)));
+      expect((answer as Map)['messages'], hasLength(180));
+      perf('cards1', 'walks over all circles and what the member may do there, one poll of 60 spaces', walks, 'walks');
+      perf('cards1', 'space and circle handles hashed, first poll of 60 spaces', first, 'handles');
+
+      final cursor = {'after': (answer as Map)['cursor'], 'afterId': (answer as Map)['cursorId']};
+      final (_, later) = await _cost(() async => answer = await m.ask('agent.spaces.poll', cursor));
+      expect(jsonEncode(answer), jsonEncode(m.polled(open, after: cursor['after'] as int, afterId: cursor['afterId'] as String)));
+      perf('cards1', 'space and circle handles hashed, each later poll of 60 spaces', later, 'handles');
+
+      // In pages, as a waiting agent reads a burst: each page is what is owed, and together they are everything once.
+      final read = <Object?>[];
+      Map<String, Object?> at = {'after': 0};
+      while (true) {
+        final page = await m.ask('agent.spaces.poll', {...at, 'limit': 7}) as Map;
+        expect(jsonEncode(page), jsonEncode(m.polled(open, after: at['after'] as int, afterId: at['afterId'] as String?, limit: 7)));
+        read.addAll([for (final x in page['messages'] as List) (x as Map)['id']]);
+        if (page['hasMore'] != true) break;
+        at = {'after': page['cursor'], 'afterId': page['cursorId']};
+      }
+      expect(read, hasLength(180));
+      expect(read.toSet(), hasLength(180));
+
+      final took = <int>[];
+      for (var i = 0; i < 9; i++) {
+        final clock = Stopwatch()..start();
+        await m.ask('agent.spaces.poll', cursor);
+        took.add(clock.elapsedMicroseconds);
+      }
+      perf('cards1', 'one later poll of 60 spaces, in one unbroken run (noisy timing, median of 9)', (took..sort())[4] / 1000, 'ms');
+    });
+
+    test('one space, or reads its messages', () async {
+      final (m, open) = await _member();
+      final (circle, space) = open[29];
+      final id = _handle('space', space.seed);
+      late Object? answer;
+      final (polls, _) = await _cost(() async => answer = await m.ask('agent.spaces.poll', {'spaceId': id}));
+      expect(jsonEncode(answer), jsonEncode(m.polled([(circle, space)])));
+      perf('cards1', 'walks over all circles, a poll of one space', polls, 'walks');
+      final (reads, _) = await _cost(() async => answer = await m.ask('agent.spaces.messages', {'spaceId': id, 'circleId': _handle('circle', circle.seed), 'limit': 2}));
+      expect((answer as List).map((x) => (x as Map)['id']), [for (final x in m.rooms[space.seed]!.messages.skip(1)) x.id]);
+      perf('cards1', "walks over all circles, reading one space's messages", reads, 'walks');
+      await expectLater(m.ask('agent.spaces.messages', {'spaceId': 'f' * 32}), throwsA(isA<ApiError>()));
+      await expectLater(m.ask('agent.spaces.poll', {'spaceId': 'f' * 32}), throwsA(isA<ApiError>()));
+    });
+
+    test('only what it may read, as that is when it asks', () async {
+      final m = _Member();
+      final other = NetKeys.generate();
+      final mixed = _text('Team', 0), agents = _text('Agents', 1, extra: {'agm': SpaceAgentMode.agents.wire}), human = _text('Humans', 2, extra: {'agm': SpaceAgentMode.human.wire});
+      final news = _text('News', 3, extra: {'rdo': true}), docs = CircleSpace.make('Docs', kind: SpaceKind.files, order: 4);
+      final home = await m.circle('Home', [mixed, agents, human, news, docs]);
+      final guest = _text('Guests', 0), theirs = await m.circle('Theirs', [guest], owner: other);
+      // Everyone there may do all but have agents write for them.
+      final shy = _text('No agents', 0);
+      final noAgents = await m.circle('Shy', [shy], owner: other, extra: {'re': [for (final p in CirclePerm.everyoneDefault) if (p != CirclePerm.delegate) p.wire]});
+      final dear = _text('Paid', 0), paid = await m.circle('Paid', [dear], extra: {'pay': {'cents': 500}});
+      final gone = _text('Gone', 0), out = await m.circle('Out', [gone], owner: other, extra: {'rm': [m.keys.id]});
+      for (final (circle, space) in [(home, mixed), (home, agents), (home, human), (home, news), (home, docs), (theirs, guest), (noAgents, shy), (paid, dear), (out, gone)]) {
+        m.say(circle, space, 2);
+      }
+      await m.begin(ttl: const Duration(hours: 1));
+      Future<void> gives(List<(Circle, CircleSpace)> open) async {
+        expect(jsonEncode(await m.ask('agent.spaces.poll')), jsonEncode(m.polled(open)));
+        for (final (circle, space) in [(home, mixed), (home, human), (theirs, guest), (noAgents, shy), (paid, dear), (out, gone)]) {
+          final read = m.ask('agent.spaces.messages', {'spaceId': _handle('space', space.seed), 'circleId': _handle('circle', circle.seed)});
+          if (open.any((o) => o.$2.seed == space.seed)) {
+            expect(await read, hasLength(m.rooms[space.seed]!.messages.length));
+          } else {
+            await expectLater(read, throwsA(isA<ApiError>()));
+          }
+        }
+      }
+
+      await gives([(home, mixed), (home, agents), (theirs, guest)]);
+
+      // Each change is there at the next question: a message, a space made for people alone, a circle left, one joined.
+      m.say(home, mixed, 1, from: _t0 + 9000);
+      m.say(home, mixed, 1, from: _t0 + 9500, by: m.agent.id);
+      await gives([(home, mixed), (home, agents), (theirs, guest)]);
+      expect(jsonEncode(await m.ask('agent.spaces.poll', {'excludeSelf': false})), jsonEncode(m.polled([(home, mixed), (home, agents), (theirs, guest)], excludeSelf: false)));
+      final closed = home.copyWith(
+          manifest: await home.manifest.next(spaces: [mixed, agents.copyWith(extra: human.extra), human, news, docs]).signedBy(m.keys.id, m.keys.public, (b) async => NetCrypto.sign(m.keys, b)));
+      m.circles.all = [closed, noAgents, paid, out];
+      await gives([(closed, mixed)]);
+      final late = _text('Late', 0);
+      final joined = await m.circle('Joined', [late], owner: other);
+      m.say(joined, late, 2, from: _t0 + 500);
+      await gives([(closed, mixed), (joined, late)]);
+
+      // And the agent's own standing: past its time, then in time again, then revoked while its call was under way.
+      final then = m.now;
+      m.now = then.add(const Duration(hours: 2));
+      await gives([]);
+      m.now = then;
+      await gives([(closed, mixed), (joined, late)]);
+      await m.mgr.revoke(m.agent.id);
+      await gives([]);
+    });
+
+    test('and posts: the app is not drawn again for when it last did', () async {
+      final (m, open) = await _member(circles: 1, spaces: 1);
+      var app = 0, agents = 0;
+      m.app.addListener(() => app++);
+      m.mgr.addListener(() => agents++);
+      final sent = await m.ask('agent.spaces.send', {'spaceId': _handle('space', open.single.$2.seed), 'text': 'Done.'}) as Map;
+      expect(sent['text'], 'Done.');
+      expect((sent['agent'] as Map)['verified'], isTrue);
+      perf('cards1', "times the whole app is told to draw again for one message an agent posts", app, 'times');
+      expect(agents, 1, reason: 'the Agents page listens to the manager itself');
+      final kept = (jsonDecode(m.app.choice('agents_records_v2', '')) as List).single as Map;
+      expect(kept['lu'], m.now.millisecondsSinceEpoch);
+      expect(jsonEncode(kept), jsonEncode(m.mgr.all.single.toMetadataJson()));
+
+      // How many agents there are is drawn in Settings from the app's choices: that is still told.
+      app = 0;
+      final second = await m.mgr.create(name: 'Second', signer: KeysSigner(m.keys), principalName: 'Sara');
+      expect(app, 1);
+      await m.mgr.revoke(second.id);
+      expect(app, 3, reason: 'its record and its revocation');
+      await m.mgr.removeRecord(second.id);
+      expect(app, 4);
+    });
+  });
+
+  group('cards2: a card whose row comes back', () {
+    testWidgets("a text file's, ten times", (tester) async {
+      final files = _Files(_hold(utf8.encode(_notes)));
+      final again = await _shown(tester, () => _fileRow(files));
+      final settled = _height(tester);
+      expect(find.byType(MarkdownView), findsOneWidget);
+      var grew = 0.0, bare = 0;
+      for (var i = 1; i < 10; i++) {
+        await again();
+        grew = settled - _height(tester);
+        if (find.byType(MarkdownView).evaluate().isEmpty) bare++;
+        await settle(tester);
+        expect(_height(tester), settled);
+        expect(find.byType(MarkdownView), findsOneWidget);
+      }
+      perf('cards2', "times a text file's card came back without its preview in the first frame, of 9", bare, 'times');
+      perf('cards2', "how much a text file's row grew after its first frame, each time it came back", grew, 'px');
+      perf('cards2', 'times the file was asked for and opened, the row shown ten times', files.reads, 'times');
+    });
+
+    testWidgets("a GitHub link's, in the three minutes its answer is kept and after", (tester) async {
+      final api = _GitHubApi((path, token) async => token != _work ? _missing : _ok(path.contains('/pulls/') ? _pull : _repo));
+      final github = api.client();
+      await github.connect(_work, current: () => true);
+      final again = await _shown(tester, () => GitHubCard(github: github, link: _link('/pull/12')), size: const Size(300, 600));
+      final title = find.text(_pull['title'] as String);
+      final settled = _height(tester), calls = api.calls.length;
+      expect(title, findsOneWidget);
+      expect(find.byType(Boned), findsNothing);
+      var grew = 0.0, bones = 0;
+      for (var i = 1; i < 10; i++) {
+        await again();
+        grew = (settled - _height(tester)).abs();
+        bones += find.byType(Boned).evaluate().length;
+        await settle(tester);
+        expect(_height(tester), settled);
+      }
+      expect(api.calls, hasLength(calls), reason: 'the kept answer is used');
+      perf('cards2', "times a GitHub card came back as a skeleton in the first frame, of 9", bones, 'times');
+      perf('cards2', "how much a GitHub card's row changed height after its first frame, each time it came back", grew, 'px');
+
+      // Past its time it is asked for again, and the answer takes a while.
+      final answer = Completer<void>();
+      final respond = api.respond!;
+      api.respond = (path, token) async {
+        await answer.future;
+        return respond(path, token);
+      };
+      github.now = () => DateTime.now().add(const Duration(minutes: 5));
+      await again();
+      perf('cards2', 'skeletons drawn over a card seen five minutes ago while GitHub is asked again', find.byType(Boned).evaluate().length, 'cards');
+      answer.complete();
+      await settle(tester);
+      expect(title, findsOneWidget);
+      expect(api.calls.length, greaterThan(calls));
+
+      // Signed out, nothing of a private repository is drawn in any frame.
+      await github.disconnect(1);
+      await again();
+      expect(title, findsNothing);
+      await settle(tester);
+      expect(title, findsNothing);
+      expect(find.text(GitHubProblem.missing.message), findsOneWidget);
+    });
+
+    testWidgets('read back toward the newest, what is on the screen moves by the scroll alone', (tester) async {
+      final files = _Files(_hold(utf8.encode(_notes)));
+      final list = ScrollController();
+      addTearDown(list.dispose);
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        SizedBox(
+          width: 400,
+          height: 600,
+          child: ChatListView.builder(
+            controller: list,
+            reverse: true,
+            itemCount: 80,
+            itemBuilder: (context, i) => KeyedSubtree(
+              key: ValueKey('row-$i'),
+              child: i == 12 ? Align(alignment: Alignment.centerLeft, child: _fileRow(files, id: 'in a chat')) : const SizedBox(height: 60),
+            ),
+          ),
+        ),
+        AppState(),
+      );
+      // Up past the file, which is seen on the way, and on until its row is far under the screen and let go.
+      while (list.offset < 2400) {
+        list.jumpTo(list.offset + 60);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(find.byKey(const ValueKey('row-12')), findsNothing);
+      expect(files.reads, 1);
+      var most = 0.0;
+      while (list.offset > 60) {
+        final rows = [for (var i = 0; i < 80; i++) if (find.byKey(ValueKey('row-$i')).evaluate().isNotEmpty) i];
+        final seen = rows.firstWhere((i) {
+          final top = tester.getTopLeft(find.byKey(ValueKey('row-$i'))).dy;
+          return top > 100 && top < 400;
+        });
+        final row = find.byKey(ValueKey('row-$seen'));
+        final top = tester.getTopLeft(row).dy, at = list.offset;
+        list.jumpTo(at - 40);
+        await tester.pump();
+        final moved = tester.getTopLeft(row).dy - top + 40;
+        if (moved.abs() > most) most = moved.abs();
+      }
+      perf('cards2', "how far the messages on the screen jump as a text file's row comes back under them", most, 'px');
+    });
+
+    testWidgets('a card that could not be read, tried again', (tester) async {
+      var open = false;
+      Completer<void>? answer;
+      final api = _GitHubApi((path, token) async {
+        await answer?.future;
+        return open ? _ok(path.contains('/pulls/') ? _pull : _public) : _missing;
+      });
+      final again = await _shown(tester, () => GitHubCard(github: api.client(), link: _link('/pull/12')), size: const Size(300, 600));
+      final problem = find.text(GitHubProblem.missing.message);
+      expect(problem, findsOneWidget);
+      open = true;
+      answer = Completer();
+      await tester.tap(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Retry GitHub preview'), warnIfMissed: false);
+      await tester.pump();
+      // The problem stays while GitHub is asked: the card keeps what it says until it has something else to say.
+      expect(problem, findsOneWidget);
+      answer.complete();
+      await settle(tester);
+      expect(problem, findsNothing);
+      expect(find.text(_pull['title'] as String), findsOneWidget);
+      await again();
+    });
+  });
+
+  group('cards3: GitHub is asked', () {
+    Future<GitHubResponse> public(String path, String? token) async => _ok(path.contains('/pulls/') ? _pullOf(path) : _public);
+    final ten = [for (var i = 1; i <= 10; i++) _link('/pull/$i')];
+
+    test('for ten pull requests of one repository seen at once', () async {
+      final api = _GitHubApi(public);
+      final cards = await Future.wait(ten.map(api.client().preview));
+      // Each card as it is when asked for alone.
+      for (final (i, card) in cards.indexed) {
+        expect(_says(card), _says(await _GitHubApi(public).client().preview(ten[i])));
+        expect(card.title, 'Pull ${i + 1}');
+      }
+      perf('cards3', 'requests for ten pull requests of one repository seen at once', api.calls.length, 'requests');
+      perf('cards3', "of those, for the repository's own answer", api.asked('/repos/octo/client'), 'requests');
+    });
+
+    test('for the same ten in a chat opened three times, four minutes apart', () async {
+      final api = _GitHubApi(public);
+      final github = api.client();
+      var at = DateTime(2026, 12, 21, 9);
+      github.now = () => at;
+      for (var i = 0; i < 3; i++) {
+        await Future.wait(ten.map(github.preview));
+        at = at.add(const Duration(minutes: 4));
+      }
+      perf('cards3', 'requests for a chat with ten pull requests opened three times, of the 60 an hour GitHub allows', api.calls.length, 'requests');
+    });
+
+    test("on how many connections one pull request's card comes", () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final asked = <String>[];
+      server.listen((request) {
+        final path = request.uri.path, refused = request.headers.value('authorization') == 'Bearer $_home';
+        asked.add(path);
+        request.response
+          ..statusCode = refused ? 404 : 200
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode(refused ? {'message': 'Not Found'} : path.contains('/pulls/') ? _pullOf(path) : _public))
+          ..close();
+      });
+      final local = _LocalOnly(server.port);
+      final card = await HttpOverrides.runWithHttpOverrides(
+        () => GitHub(read: () async => null, write: (_) async {}).preview(_link('/pull/7')),
+        local,
+      );
+      expect(card.title, 'Pull 7');
+      expect(asked, ['/repos/octo/client', '/repos/octo/client/pulls/7'], reason: 'one after the other');
+      perf('cards3', "connections made for one pull request's card", local.connections, 'connections');
+      perf('cards3', "web clients made for one pull request's card", local.clients, 'clients');
+
+      // Signed in to two accounts, the first of which cannot read the repository.
+      local.connections = local.clients = 0;
+      asked.clear();
+      final both = GitHub(read: () async => jsonEncode([for (final (id, token) in [(2, _home), (1, _work)]) {'id': id, 'login': '$id', 'token': token}]), write: (_) async {});
+      expect((await HttpOverrides.runWithHttpOverrides(() => both.preview(_link('/pull/7')), local)).title, 'Pull 7');
+      expect(asked, ['/repos/octo/client', '/repos/octo/client', '/repos/octo/client/pulls/7']);
+      perf('cards3', 'connections made for the card of a pull request that only the second of two accounts can read', local.connections, 'connections');
+    });
+
+    test('by each account, by a new sign-in, and again after Retry', () async {
+      // Only the second account can read the repository, and it is in both accounts' names that it is asked.
+      final api = _GitHubApi((path, token) async => token == _home ? _missing : token == _work ? _ok(path.contains('/pulls/') ? _pullOf(path) : _repo) : _missing);
+      final github = api.client();
+      await github.connect(_work, current: () => true);
+      await github.connect(_home, current: () => true);
+      expect((await github.preview(ten[0])).visibility, 'Private');
+      expect(api.calls, [('/repos/octo/client', _home), ('/repos/octo/client', _work), ('/repos/octo/client/pulls/1', _work)]);
+
+      api.calls.clear();
+      github.forget(ten[0]);
+      await github.preview(ten[0]);
+      expect(api.calls, contains(('/repos/octo/client', _work)), reason: 'Retry asks for all of it');
+
+      api.calls.clear();
+      await github.disconnect(1);
+      await expectLater(github.preview(ten[0]), throwsA(GitHubProblem.missing));
+      await expectLater(github.preview(ten[1]), throwsA(GitHubProblem.missing));
+      expect(api.calls.map((c) => c.$2), isNot(contains(_work)));
+      expect(api.calls, containsAll([('/repos/octo/client', _home), ('/repos/octo/client', null)]));
+    });
+  });
+}

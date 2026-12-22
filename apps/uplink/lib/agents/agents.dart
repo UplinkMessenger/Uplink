@@ -383,6 +383,10 @@ class AgentsManager extends ChangeNotifier {
 
   HangoutRoom? _roomFor(VoiceChannel channel) => _roomLookup != null ? _roomLookup(channel) : Voice.instance.hangoutFor(channel);
 
+  /// How many times [accessibleSpaces] went through the circles, counted in a test (test/perf_audit6_cards_test.dart).
+  @visibleForTesting
+  static int debugWalks = 0;
+
   /// Every Circle space this [agent] is permitted to see and write to.
   ///
   /// Strictly excludes:
@@ -391,6 +395,10 @@ class AgentsManager extends ChangeNotifier {
   /// - spaces outside the delegation's circle/space opaque-handle scope
   /// - spaces where the principal lacks `CirclePerm.write` or `CirclePerm.delegate`
   List<({Circle circle, CircleSpace space})> accessibleSpaces(LocalAgentRecord agent) {
+    assert(() {
+      debugWalks++;
+      return true;
+    }());
     final ts = now().millisecondsSinceEpoch;
     if (!agent.activeAt(now: ts) || isRevoked(agent.id, principalId: agent.delegation.principalId)) return const [];
     if (!agent.delegation.verify(at: ts)) return const [];

@@ -83,6 +83,11 @@ class GitHub extends ChangeNotifier {
   final _renewals = <_Account, Future<_Account?>>{};
   final _invalid = <int>{};
   final _cards = <String, ({DateTime until, Future<GitHubPreview> result})>{};
+
+  /// What time it is, moved on by a test (test/perf_audit6_cards_test.dart).
+  @visibleForTesting
+  DateTime Function() now = DateTime.now;
+
   int _version = 0;
   int get version => _version;
   bool _closed = false;
@@ -263,11 +268,11 @@ class GitHub extends ChangeNotifier {
   Future<GitHubPreview> preview(GitHubLink link) {
     final key = link.path.toLowerCase();
     final cached = _cards[key];
-    if (cached != null && DateTime.now().isBefore(cached.until)) return cached.result;
+    if (cached != null && now().isBefore(cached.until)) return cached.result;
     final result = _fetch(link, _version);
     _cards.remove(key);
     if (_cards.length >= 96) _cards.remove(_cards.keys.first);
-    _cards[key] = (until: DateTime.now().add(const Duration(minutes: 3)), result: result);
+    _cards[key] = (until: now().add(const Duration(minutes: 3)), result: result);
     return result;
   }
 
