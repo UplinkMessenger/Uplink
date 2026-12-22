@@ -1632,12 +1632,76 @@ class Sms {
   final _photos = <String, Future<Uint8List?>>{};
   Future<Uint8List?> photo(String uri) => _photos[uri] ??= _calls.invokeMethod<Uint8List>('photo', {'uri': uri});
 
-  /// The whole files held in memory by [photo] and [part], each counted once, for a test to count
+  /// Lets go of the picture at [uri], which [photo] read for a message being written: the whole file is held until
+  /// then. Answers what was read of it. Never for a contact's face, which is drawn all over the app.
+  Future<Uint8List?>? dropPhoto(String uri) => _photos.remove(uri);
+
+  /// The files of messages drawn while they are being sent (lib/ui/thread.dart), by the numbers their rows know them
+  /// by: where each is, and whether its name says it is no picture. No more than that stays of one once its row goes.
+  final _drafts = <int, ({String uri, bool notPicture})>{};
+
+  /// What [partToDraw] read the start of, by the same numbers.
+  final _heads = <int, Future<Uint8List?>>{};
+
+  /// The file at [uri], of a message drawn before the phone has it: what the composer read of it ([holdPart]), and
+  /// otherwise read only as [part] or [partToDraw] is asked for it, since a document's row draws nothing of it and it
+  /// may be a gigabyte. Kept until [dropPart].
+  void holdDraft(int id, String uri, {bool notPicture = false}) {
+    _drafts[id] = (uri: uri, notPicture: notPicture);
+    if (_photos[uri] case final read?) holdPart(id, read);
+  }
+
+  bool isDraft(int id) => _drafts.containsKey(id);
+
+  /// A draft's file, read from where it is; none for any other number.
+  Future<Uint8List?>? _readDraft(int id) {
+    final draft = _drafts[id];
+    return draft == null ? null : _calls.invokeMethod<Uint8List>('photo', {'uri': draft.uri});
+  }
+
+  /// The bytes to draw the picture [id] from: [part]'s. Of a draft whose name says it is no picture, its first ones
+  /// alone, unless they begin a picture after all: they are refused as the whole file would be, and the row shows its
+  /// name in the picture's place.
+  Future<Uint8List?> partToDraw(int id) {
+    final draft = _drafts[id];
+    if (draft == null || !draft.notPicture) return part(id);
+    return _heads[id] ??= _calls.invokeMethod<Uint8List>('photo', {'uri': draft.uri, 'head': 64}).then((b) => b != null && beginsPicture(b) ? part(id) : b);
+  }
+
+  /// Whether [partToDraw] may give the start of [id] alone, so what is opened or saved is to be asked of [part].
+  bool drewStart(int id) => _drafts[id]?.notPicture ?? false;
+
+  /// Lets go of what was read of a draft's file, its row gone; asked for once more ([part]: a menu that was open on the
+  /// row), it is read again. Answers what its row was drawn from.
+  Future<Uint8List?>? dropPart(int id) {
+    final whole = _parts.remove(id);
+    return _heads.remove(id) ?? whole;
+  }
+
+  /// What a picture's file starts with, and where: JPEG, PNG, GIF, WebP, BMP, an icon, HEIC or AVIF, and TIFF. The kinds
+  /// Flutter reads itself, and the common ones the system's reader takes from it.
+  static const _pictures = [
+    (0, [0xFF, 0xD8]),
+    (0, [0x89, 0x50, 0x4E, 0x47]),
+    (0, [0x47, 0x49, 0x46, 0x38]),
+    (8, [0x57, 0x45, 0x42, 0x50]),
+    (0, [0x42, 0x4D]),
+    (0, [0x00, 0x00, 0x01, 0x00]),
+    (4, [0x66, 0x74, 0x79, 0x70]),
+    (0, [0x49, 0x49]),
+    (0, [0x4D, 0x4D]),
+  ];
+
+  @visibleForTesting
+  static bool beginsPicture(Uint8List head) =>
+      _pictures.any((p) => head.length >= p.$1 + p.$2.length && p.$2.indexed.every((b) => head[p.$1 + b.$1] == b.$2));
+
+  /// What is held in memory by [photo], [part] and [partToDraw], each file counted once, for a test to count
   /// (test/perf_audit6_pics2_test.dart). Those an earlier test read never answer in a later one, and are left out.
   @visibleForTesting
   Future<({int files, int bytes})> heldForTest() async {
     final held = Set<Uint8List>.identity();
-    for (final read in [..._photos.values, ..._parts.values]) {
+    for (final read in [..._photos.values, ..._parts.values, ..._heads.values]) {
       unawaited(read.then((b) => b == null ? null : held.add(b), onError: (_) => null));
     }
     await null;
@@ -1653,7 +1717,7 @@ class Sms {
     // An empty file is not there yet either: a picture you send is written as a part first and its bytes after, and
     // read in between it came back empty, was kept, and the message drew as nothing but "Delivered" for as long as
     // the app was open.
-    final bytes = had ?? _calls.invokeMethod<Uint8List>('part', {'id': id}).then((b) => b == null || b.isEmpty ? null : b);
+    final bytes = had ?? _readDraft(id) ?? _calls.invokeMethod<Uint8List>('part', {'id': id}).then((b) => b == null || b.isEmpty ? null : b);
     _parts[id] = bytes;
     while (_parts.length > _partsKept) {
       _parts.remove(_parts.keys.first);

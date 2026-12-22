@@ -423,6 +423,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   @override
   void initState() {
     super.initState();
+    _opened.add(this);
     WidgetsBinding.instance.addObserver(this);
     // Open in front of the person, what comes into it is read as it comes; behind another window or with the phone
     // put away it is not (lib/app_seen.dart), and is read on coming back ([didChangeAppLifecycleState]).
@@ -476,6 +477,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   @override
   void dispose() {
+    _opened.remove(this);
     WidgetsBinding.instance.removeObserver(this);
     Snoozed.instance.showRequests.removeListener(_revealRequested);
     Sms.instance.setOpenThread(null);
@@ -490,6 +492,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     // Leaving the conversation: a recording under way is thrown away, and whatever is playing stops.
     if (_recordingLimit != null) Sms.instance.cancelVoice().catchError((_) {});
     Sms.instance.stopVoice().catchError((_) {});
+    _letPhotosGo(_attachments);
+    _pending.forEach(_letPartsGo);
     if (_editing == null && widget.validateDraft == null) Sms.instance.setDraft(widget.thread, _text.text);
     _typingOut.dispose();
     // The spot itself was kept by the arrow (JumpToLatest) as it went; how many messages it took to get there goes with it.
@@ -881,8 +885,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         _placedIn = null;
         fresh.remove(sent);
         _pending.remove(p);
+        _letPartsGo(p);
       } else if (now.difference(p.date) > Duration(minutes: p.attachments.isEmpty ? 2 : 5)) {
         _pending.remove(p);
+        _letPartsGo(p);
       }
     }
   }
@@ -895,12 +901,12 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     for (final (i, uri) in files.indexed) {
       final id = -(now.microsecondsSinceEpoch % 1000000000) * 10 - i;
       final name = _draftName(uri);
-      final mime = FileKind.mimeOf(name);
-      if (FileKind.of(name) == FileKind.video) {
+      final mime = FileKind.mimeOf(name), kind = FileKind.of(name);
+      if (kind == FileKind.video) {
         Sms.instance.holdVideoPreview(id, _draftVideo(uri));
         held.add(Attachment(id: id, type: mime.startsWith('video/') ? mime : 'video/*', name: name));
       } else {
-        Sms.instance.holdPart(id, Sms.instance.photo(uri));
+        Sms.instance.holdDraft(id, uri, notPicture: !uri.startsWith('content:') && kind != FileKind.image && kind != FileKind.other);
         final type = uri.startsWith('content:') || mime.startsWith('image/') || mime == 'application/octet-stream' ? 'image/jpeg' : mime;
         held.add(Attachment(id: id, type: type, name: name));
       }
@@ -918,7 +924,40 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   void _dropPending(Message m) {
     if (!_pending.remove(m)) return;
     setState(() => _folded = Folded(messages: _folded.messages.where((x) => x.key != m.key).toList(), reactions: _folded.reactions));
+    _letPartsGo(m);
   }
+
+  /// Does [go] once what the frame under way takes down is gone; now, where the conversation is closed already.
+  void _onceDown(VoidCallback go) => mounted ? WidgetsBinding.instance.addPostFrameCallback((_) => go()) : go();
+
+  /// The conversations open now: a picture sent from one may be over the next one's composer already.
+  static final _opened = <_ThreadScreenState>{};
+
+  /// Lets go of what [paths] were shown from over the composer, those that are over none now. Each picture attached was
+  /// held whole until the app quit, by [Sms.photo] and by its place in the picture cache.
+  void _letPhotosGo(List<String> paths) => _onceDown(() {
+        for (final path in paths) {
+          if (!_opened.any((s) => s._attachments.contains(path))) _forgetDrawn(Sms.instance.dropPhoto(path), const {_tileDecode});
+        }
+      });
+
+  /// Lets go of what [m] was drawn from while it was being sent, its row gone: the phone's own copy of it is asked for
+  /// by numbers of its own.
+  void _letPartsGo(Message m) => _onceDown(() {
+        for (final a in m.attachments) {
+          _forgetDrawn(Sms.instance.dropPart(a.id), _Picture._drawnAt.remove(a.id) ?? const {});
+        }
+      });
+
+  /// Takes what was decoded of [read] at [widths] out of the picture cache, where each has the whole file for its name.
+  /// One still on the screen stays that widget's.
+  static void _forgetDrawn(Future<Uint8List?>? read, Set<int> widths) => read?.then((bytes) async {
+        if (bytes == null) return;
+        for (final width in widths) {
+          final source = await ResizeImage.resizeIfNeeded(width, null, MemoryImage(bytes)).obtainKey(ImageConfiguration.empty);
+          PaintingBinding.instance.imageCache.evict(source, includeLive: false);
+        }
+      }, onError: (_) {});
 
   /// Send separately so a secret never becomes a draft or joins a queued attachment.
   Future<void> _shareVault() async {
@@ -1058,6 +1097,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       }
     } finally {
       if (mounted) setState(() => _sending = false);
+      // Only now: a send that fails has put them back over the composer.
+      _letPhotosGo(files);
       _load();
     }
   }
@@ -1150,9 +1191,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   });
 
   void _removeAttachment(String path) => setState(() {
+    _letPhotosGo([path]);
     _attachments.remove(path);
     if (!_attachments.contains(path)) _draftVideoPreviews.remove(path);
   });
+
+  /// How wide a tile's picture is decoded.
+  static const _tileDecode = 216;
 
   Widget _draftPreview(String path, Tokens t) {
     final name = _draftName(path);
@@ -1168,7 +1213,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       ),
     );
     Widget image(Uint8List bytes) => Image.memory(
-      bytes, width: 72, height: 72, fit: BoxFit.cover, cacheWidth: 216,
+      bytes, width: 72, height: 72, fit: BoxFit.cover, cacheWidth: _tileDecode,
       frameBuilder: SkeletonPicture.sized(72, 72), errorBuilder: (_, _, _) => fallback(),
     );
 
@@ -3472,6 +3517,18 @@ class _Picture extends StatelessWidget {
     }
   }
 
+  /// How wide each picture of a message being sent was decoded, by its number, to be let go with it.
+  static final _drawnAt = <int, Set<int>>{};
+
+  /// The whole file, of which [drawn] is the start alone where its name says it is no picture ([Sms.partToDraw]); null
+  /// where it can't be read.
+  Future<Uint8List?> _whole(Uint8List drawn) async => Sms.instance.drewStart(id) ? Sms.instance.part(id) : drawn;
+
+  Future<void> _open(BuildContext context, Uint8List drawn) async {
+    final bytes = await _whole(drawn);
+    if (bytes != null && context.mounted) await showPictureOverlay(context, bytes: bytes, title: title, name: name);
+  }
+
   /// The room a picture takes before it is drawn: its own, where it was drawn before; else a square.
   Size get _room {
     if (fixed != null) return fixed!;
@@ -3492,17 +3549,22 @@ class _Picture extends StatelessWidget {
     Widget gone() => Container(key: const ValueKey('picture-gone'), width: _room.width, height: _room.height, decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: radius));
     return FutureBuilder<Uint8List?>(
       key: ValueKey(id),
-      future: Sms.instance.part(id),
+      future: Sms.instance.partToDraw(id),
       builder: (context, snap) {
         final bytes = snap.data;
         if (bytes == null) return snap.connectionState == ConnectionState.done ? gone() : waiting();
+        final decode = (maxWidth * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048);
+        if (Sms.instance.isDraft(id)) (_drawnAt[id] ??= {}).add(decode);
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: onTap ?? () => unawaited(showPictureOverlay(context, bytes: bytes, title: title, name: name)),
+          onTap: onTap ?? () => unawaited(_open(context, bytes)),
           onSecondaryTap: () => mediaMenu(context,
             name: name ?? 'Picture.${pictureEnding(bytes)}', picture: true,
-            resolve: () => pictureFile(bytes),
-            open: () => showPictureOverlay(context, bytes: bytes, title: title, name: name),
+            resolve: () async {
+              final whole = await _whole(bytes);
+              return whole == null ? null : pictureFile(whole);
+            },
+            open: () => unawaited(_open(context, bytes)),
           ),
           child: ClipRRect(
             borderRadius: radius,
@@ -3514,7 +3576,7 @@ class _Picture extends StatelessWidget {
               child: Image.memory(
                 bytes,
                 width: fixed?.width, height: fixed?.height, fit: fit,
-                cacheWidth: (maxWidth * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048),
+                cacheWidth: decode,
                 gaplessPlayback: true,
                 // Until its first frame is made an image has no size at all: the room it will take stands for it.
                 frameBuilder: (context, child, frame, _) {

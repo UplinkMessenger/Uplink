@@ -497,10 +497,13 @@ class StandaloneCalls implements SmsCalls {
       case 'openLink':
         return openLink('${a['url'] ?? ''}');
 
-      // A picture picked to send, by its path here: what the composer shows of it before it goes.
+      // A picture picked to send, by its path here: what the composer shows of it before it goes. With `head`, no more
+      // than that many of its first bytes (Sms.partToDraw).
       case 'photo':
         final uri = '${a['uri'] ?? ''}';
-        return uri.startsWith('/') && await File(uri).exists() ? await File(uri).readAsBytes() : null;
+        if (!uri.startsWith('/') || !await File(uri).exists()) return null;
+        final head = (a['head'] as num?)?.toInt();
+        return head == null ? await File(uri).readAsBytes() : Uint8List.fromList(await File(uri).openRead(0, head).expand((b) => b).toList());
 
       // The iPhone's own: pictures, the microphone, playing (ios/Runner/DeskChannels.swift, as on a Mac).
       case 'pickImages':
