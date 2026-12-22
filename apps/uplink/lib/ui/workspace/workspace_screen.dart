@@ -102,6 +102,11 @@ class WorkspaceFace extends StatelessWidget {
   }
 }
 
+/// How many times a workspace's list has been worked out from what its network says, counted in a test
+/// (test/perf_audit6_workspace_test.dart).
+@visibleForTesting
+int workspaceListsMade = 0;
+
 /// The workspace's page in the list's place: its header, then its channels and direct messages.
 class WorkspaceScreen extends StatefulWidget implements UsagePage {
   const WorkspaceScreen({super.key, required this.network, required this.workspace, this.onBack});
@@ -196,6 +201,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   Widget _page(BuildContext context, InboxWorkspace ws) {
     final t = context.tokens;
+    workspaceListsMade++;
     final chats = _chats();
     final shown = AppShell.maybeOf(context)?.paneShowing;
     bool selected(String chatId) => shown == 'inbox:${_n.id}:$chatId';

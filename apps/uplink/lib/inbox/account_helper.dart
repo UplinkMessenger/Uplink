@@ -2397,6 +2397,16 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     };
   }
 
+  /// How many listed channels have been gone through to find a channel by its id ([channelOf]), counted in a test
+  /// (test/perf_audit6_workspace_test.dart).
+  @visibleForTesting
+  static int debugListedRead = 0;
+
+  static bool _listedRead() {
+    debugListedRead++;
+    return true;
+  }
+
   @override
   WorkspaceChannel? channelOf(String chatId) {
     final kind = kindOf(chatId);
@@ -2404,6 +2414,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       // One listed but not yet said as a chat (not joined).
       for (final l in _channelList.values) {
         for (final ch in l.list) {
+          assert(_listedRead());
           if (ch.chatId == chatId) return ch;
         }
       }
@@ -2412,6 +2423,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final c = _chats[chatId]!;
     WorkspaceChannel? listed;
     for (final ch in _channelList[_teamOf(chatId)]?.list ?? const <WorkspaceChannel>[]) {
+      assert(_listedRead());
       if (ch.chatId == chatId) listed = ch;
     }
     final title = '${c['title'] ?? ''}';
