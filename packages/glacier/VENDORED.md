@@ -24,3 +24,24 @@ writes one, which `Tokens.textAt` (and so `Tokens.text`) draws every word over (
 kit's sets it, so nothing changes without one (Uplink's Runestone look: an old game's letters, each on a hard
 black shadow one pixel down and right). Dark words (a luminance under 0.18) are drawn without it, since a dark shadow
 only smudges them. A scope can take it off again with `none`. Copy it upstream with the next sync.
+
+Local addition (2026-12-21): `Tokens.child` hands back the scope it already made for the same attributes and classes
+of its own, for as long as its tokens stand and the sheet keeps its rules, no more than 256 at once (Uplink's sixth
+performance audit: every face, file badge and circle mark mounted made a scope of its own, a pass over every rule of
+the sheet with nothing remembered, for one of a dozen colours). Equal scopes resolve to equal values, so nothing is
+drawn differently. And `Tokens.resolve` asks whether a word runs into a `var(` or `env(` only where one starts, of the
+letter's own code, where it tried the pattern `[\w-]` before every character of the expression: the same answers.
+Copy both upstream with the next sync.
+
+Local addition (2026-12-21): `Tokens.len`, `color`, `oklch`, `duration` and `curve` keep their answers by the name
+alone, a map for each kind, where every read wrote the kind and the name together into a new string to look its answer
+up by; and `space` has the names of the kit's steps written once (Uplink's sixth performance audit: a widget reads
+these at every build). `radius` and `fontSize` keep theirs by the step's own name, and `raw` by the name as it was given,
+where each read put the whole name together first. The same answers, and the same errors. Copy it upstream with the next
+sync.
+
+Local addition (2026-12-21): `Tokens.textAt` (and so `Tokens.text`) hands back the style it already built for the same
+asking (size, weight, face, colour, line, tracking, inherited or not), for as long as its tokens stand, no more than
+512 at once; a style is two `TextStyle`s built and a line measured, and a widget asks for its own at every build. Its
+line of `line-height: normal` is the face's as measured, so the styles are let go whenever the faces' measures are: when
+a font arrives, which line_height.dart now counts (`normalLineGeneration`). Copy it upstream with the next sync.

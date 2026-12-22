@@ -3,6 +3,12 @@ import 'package:flutter/painting.dart';
 final Map<String, (double, double)> _faceMetrics = {};
 bool _watchingFonts = false;
 
+/// How many times the faces' measures have been let go because a font arrived: whatever was worked out from a
+/// [normalLineHeight] and kept (a text style of [Tokens.textAt]'s) stands only while this is the number it was made
+/// under. A local addition (VENDORED.md).
+int get normalLineGeneration => _fontsArrived;
+int _fontsArrived = 0;
+
 /// `line-height: normal` for [face], in logical pixels, as a browser works it out: the font's ascent and its descent
 /// each rounded to a whole pixel, then added. Flutter rounds their sum instead, which for Inter at 11px is a line of
 /// 13 where the page's is 14, and at 16px 19 where the page's is 20: a pixel on every heading and row. (An explicit
@@ -27,7 +33,10 @@ double normalLineHeight(TextStyle face, {double dpr = 1}) => normalLineBox(face,
     if (!_watchingFonts) {
       // A font that arrives later is a different answer.
       _watchingFonts = true;
-      PaintingBinding.instance.systemFonts.addListener(_faceMetrics.clear);
+      PaintingBinding.instance.systemFonts.addListener(() {
+        _faceMetrics.clear();
+        _fontsArrived++;
+      });
     }
     const probe = 1000.0;
     final painter = TextPainter(
