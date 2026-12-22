@@ -1136,11 +1136,12 @@ void main() {
       /// Sam's devices [among] those Maya's has heard, which has the owner's too.
       List<String> sams(Map<String, Object> among) => [for (final n in among.keys) if (n.startsWith(sam.id)) n];
 
-      /// Which of Sam's devices were handed a key in the room, by `id:device`, and whether with an ML-KEM secret too.
-      Map<String, bool> boxed() => {
+      /// Which of Sam's devices were handed a key in the room, by `id:device`, and whether with an ML-KEM secret too: in the
+      /// change itself (`rk`), and in an answer to one that [asked].
+      Map<String, bool> boxed({bool asked = true}) => {
             for (final b in ear.heard[c.room] ?? const <Uint8List>[])
               if (NetCrypto.open(c.key, b) case final clear?)
-                if (jsonDecode(utf8.decode(clear)) case {'t': 'rk' || 'kb', 'x': final List boxes})
+                if (jsonDecode(utf8.decode(clear)) case {'t': 'rk' || 'kb', 'x': final List boxes} && final Map said when asked || said['t'] == 'rk')
                   for (final x in boxes.cast<Map>()) if (x['i'] == sam.id) '${x['i']}:${x['d']}': x.containsKey('c'),
           };
 
@@ -1208,6 +1209,7 @@ void main() {
         expect(his.keys!.current(c.seed)!.epoch, 1);
         await _settle();
         expect(boxed(), {'${sam.id}:${his.keys!.device}': true});
+        expect(boxed(asked: false), boxed(), reason: 'with the change, as he might have been away: not only once he asked');
       });
 
       test('the week\'s look the moment she is made an admin counts and seals once all are checked', () async {
@@ -1262,10 +1264,20 @@ void main() {
         say(two);
         await _until(() => !identical(room.unchecked[name], was));
         expect(room.unchecked.keys.where((n) => n == name), hasLength(1));
-        await asMade(() => say(three));
+        // One that asks for the key with a newer than it said: that one is checked as it asks, and the older never is.
+        final asking = '8' * 32, its = '${sam.id}:$asking';
+        final older = await inboxOfSams(asking), newer = await inboxOfSams(asking);
+        say(older);
+        await _until(() => room.unchecked.containsKey(its));
+        say({'t': 'k?', 'ke': 0, 'ik': newer});
+        await _until(() => room.inboxes.containsKey(its));
+        expect(room.unchecked.containsKey(its), isFalse);
+        // The third heard while the second is being checked, not a moment after.
+        await asMade(() => room.unchecked[name] = CircleKeys.inboxHeard(sam.id, three)!);
         await _until(() => room.unchecked.isEmpty && NetCrypto.hex(room.inboxes[name]?.key ?? const []) == three['b']);
         await _settle();
         expect(NetCrypto.hex(room.inboxes[name]!.key), three['b']);
+        expect(NetCrypto.hex(room.inboxes[its]!.key), newer['b']);
         expect(room.unchecked, isEmpty);
       });
 
