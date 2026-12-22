@@ -291,12 +291,13 @@ class Circles extends ChangeNotifier {
     final k = keys, s = signer;
     if (k == null || s == null || !CircleKeys.renews) return 0;
     var begun = 0;
+    final checking = <Future<void>>[];
     for (final c in [...all]) {
       final room = _rooms[c.seed];
       if (room == null || !c.manifest.canSign(s.id) || _renewing.contains(c.seed)) continue;
       // Heard before this device could change the key: how many there are counts, so they are checked first.
       if (room.unchecked.isNotEmpty) {
-        unawaited(room.checkInboxes().then((_) => lookRenewKeys()));
+        checking.add(room.checkInboxes());
         continue;
       }
       final signers = {s.id, ...room.present}.where(c.manifest.canSign).toList()..sort();
@@ -307,6 +308,9 @@ class Circles extends ChangeNotifier {
       begun++;
       unawaited(rotateKey(c).whenComplete(() => _renewing.remove(c.seed)));
     }
+    // Looked at once more when all are checked. Once between them: a look for each would ask one more of every circle
+    // still being checked, twice as many with each circle.
+    if (checking.isNotEmpty) unawaited(Future.wait(checking).then((_) => lookRenewKeys()));
     return begun;
   }
 

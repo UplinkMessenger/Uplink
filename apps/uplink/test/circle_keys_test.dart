@@ -107,6 +107,17 @@ class _NoMedia implements VoiceMedia {
   void setPeerMuted(String id, bool muted) {}
 }
 
+/// A device's circle keys, which count how often a circle was looked at for a new one.
+class _Looked extends CircleKeys {
+  _Looked() : super(secrets: MemoryFsStore());
+  int looked = 0;
+  @override
+  bool renewDue(String seed, {required int devices, Duration wait = Duration.zero}) {
+    looked++;
+    return super.renewDue(seed, devices: devices, wait: wait);
+  }
+}
+
 Future<void> _until(bool Function() ok, {int seconds = 5}) async {
   final end = DateTime.now().add(Duration(seconds: seconds));
   while (!ok() && DateTime.now().isBefore(end)) {
@@ -1209,6 +1220,36 @@ void main() {
         await _until(() => his.keys!.current(c.seed) != null);
         expect(his.keys!.current(c.seed)!.epoch, 1);
         expect(hers.keys!.newest(c.seed)!.epoch, 1, reason: 'one key');
+      });
+
+      test('the look at many circles that are all being checked looks at each once more, not once for every other', () async {
+        // Made on a device that says nothing, so that she is an admin of them all in one breath.
+        final quiet = Circles.forTest(signer: KeysSigner(owner));
+        final keys = _Looked();
+        await keys.load();
+        final tablet = Circles.forTest(signer: KeysSigner(maya), route: _Route(hub, maya.id), keys: keys);
+        closing.addAll([quiet.clear, tablet.clear]);
+        final many = [for (var i = 0; i < 12; i++) (await quiet.make(name: 'Circle $i'))!];
+        for (final x in many) {
+          tablet.join(_copy(x));
+          expect(await quiet.grantAdmin(x, maya.id), isTrue);
+        }
+        final rooms = [for (final x in many) tablet.roomOf(x)!];
+        await _until(() => rooms.every((r) => r.inAt != null));
+        for (final x in many) {
+          ear.send(x.room, NetCrypto.seal(x.key, utf8.encode(jsonEncode(await CircleKeys.fresh().inboxSaid(x.seed, KeysSigner(sam))))));
+        }
+        await _until(() => rooms.every((r) => sams(r.unchecked).isNotEmpty));
+        for (final x in many) {
+          tablet.putForTest(_copy(quiet.bySeed(x.seed)!));
+        }
+        expect(rooms.every((r) => r.unchecked.isNotEmpty), isTrue, reason: 'still being checked');
+        expect(tablet.lookRenewKeys(), 0);
+        expect(keys.looked, 0, reason: 'none before it is checked');
+        await _until(() => rooms.every((r) => r.unchecked.isEmpty) && keys.looked > 0);
+        await _settle();
+        expect(rooms.every((r) => sams(r.inboxes).length == 1), isTrue);
+        expect(keys.looked, many.length);
       });
 
       test('a device that says a newer inbox before the last was checked, or while it is, is sealed to by the newer', () async {
