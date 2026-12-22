@@ -18,6 +18,7 @@ import 'package:ghost_messaging/analytics/analytics.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/accent.dart';
 import 'package:ghost_messaging/appearance/backgrounds.dart';
+import 'package:ghost_messaging/appearance/custom_css.dart';
 import 'package:ghost_messaging/appearance/custom_theme.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/desktop/main.dart' show DesktopApp, DesktopLaunch, desktopMain;
@@ -573,6 +574,9 @@ void main() {
       perf('startup5', 'characters of CSS parsed to lay the default white bubble over the sheets already read', AccentSheets.parsedChars, 'characters');
       perf('startup5', 'rules of the stylesheets and of Settings read from their CSS again for it (of ${accents.base.rules.length})', again(first) - TokenSheet.parse(css).rules.length, 'rules');
       expect(accents.of(app), same(first), reason: 'the same colour is made once');
+      // Budgets: only what changed is read.
+      expect(AccentSheets.parsedChars, css.length, reason: 'the accent\'s own rules, and nothing read before');
+      expect(again(first), TokenSheet.parse(css).rules.length, reason: 'the stylesheets\' rules and Settings\' are the ones read already');
       AccentSheets.parsedChars = 0;
       const tried = ['blue', 'green', 'pink', 'orange', 'ghost'];
       var written = 0;
@@ -582,6 +586,7 @@ void main() {
         written += cssOver(accents, app)!.length;
       }
       perf('startup5', 'characters of CSS parsed as five swatches are tried in Settings ($written of them the colours\' own)', AccentSheets.parsedChars, 'characters');
+      expect(AccentSheets.parsedChars, written);
     });
 
     // Held here to what the whole parse makes, rule for rule: where a rule stands (specificity, then order) and what
@@ -631,6 +636,31 @@ void main() {
         same(app, 'a look of one\'s own, $bubble');
       }
       expect(compared, Look.values.length * 2 * bubbleColors.length + 3);
+    });
+
+    // What is laid over the stylesheets goes over the ones read, not over what was laid over them last.
+    test('startup5: a colour taken back leaves the stylesheets as they were, and CSS of one\'s own still goes over it', () {
+      final accents = AccentSheets(sources);
+      installSettingsStyles(accents.base);
+      final plain = ruleLines(accents.base);
+      final app = AppState()
+        ..set(Look.pref, Look.ghost.name)
+        ..setTheme('dark')
+        ..setBubble('blue');
+      String accent() => Tokens.root(accents.of(app), attrs: ghostAttrs(app, 'mobile')).raw('app-accent')!;
+      final blue = accent();
+      final rules = ruleLines(accents.of(app));
+      expect(blue, hex(bubbleColor('blue').color!).toLowerCase());
+      app.setBubble('green');
+      expect(accent(), hex(bubbleColor('green').color!).toLowerCase());
+      CustomCss.save(app, ':root { --app-accent: #123456; }', on: true);
+      expect(accent(), '#123456');
+      CustomCss.save(app, '', on: false);
+      app.setBubble('blue');
+      expect(ruleLines(accents.of(app)), rules);
+      app.setBubble('ink');
+      expect(accents.of(app), same(accents.base));
+      expect(ruleLines(accents.base), plain);
     });
 
     test('startup5: the time it takes (a noisy timing, printed only)', () {

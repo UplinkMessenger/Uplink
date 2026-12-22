@@ -95,6 +95,9 @@ const String settingsCss = '''
 }
 ''';
 
+/// [settingsCss] read, once: each sheet the rules are laid over is given the same ones.
+final List<TokenRule> _settingsRules = TokenSheet.parse(settingsCss).rules;
+
 /// The sheets the rules have been laid over already.
 final Expando<bool> _installed = Expando<bool>('settings.css');
 
@@ -107,7 +110,7 @@ final Expando<bool> _installed = Expando<bool>('settings.css');
 void installSettingsStyles(TokenSheet sheet) {
   if (_installed[sheet] ?? false) return;
   _installed[sheet] = true;
-  appendTokenRules(sheet, TokenSheet.parse(settingsCss).rules);
+  appendTokenRules(sheet, _settingsRules);
 }
 
 /// Adds [rules] to [sheet] after the ones it has, each keeping its specificity, and puts the cascade back in order.
