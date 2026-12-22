@@ -28,6 +28,9 @@ class Person {
   /// contacts, so what is sorted and hushed for someone unknown is for it too.
   final String? business;
 
+  /// Whether [o] says of them all that this does: every field above.
+  bool same(Person o) => address == o.address && name == o.name && photo == o.photo && business == o.business && gmGroup == o.gmGroup;
+
   /// What they are called on the screen: their name in the contacts, else a business's name, else the number.
   String get label => (name != null && name!.isNotEmpty) ? name! : (business != null && business!.isNotEmpty) ? business! : address;
 
@@ -125,6 +128,27 @@ class Conversation {
   /// The group of friends this conversation is (lib/friends/groups.dart), by its id; null for any other.
   final String? groupId;
 
+  /// Whether [o] is this conversation with nothing in it changed: every field above, and everyone in it. What a list read
+  /// again is held against ([sameConversations]), so a field left out here would be one the list never hears change:
+  /// test/perf_audit6_list2_test.dart reads the fields from this file.
+  bool same(Conversation o) =>
+      id == o.id &&
+      date == o.date &&
+      snippet == o.snippet &&
+      unread == o.unread &&
+      error == o.error &&
+      archived == o.archived &&
+      pinned == o.pinned &&
+      muted == o.muted &&
+      heard == o.heard &&
+      blocked == o.blocked &&
+      draft == o.draft &&
+      encrypted == o.encrypted &&
+      name == o.name &&
+      groupId == o.groupId &&
+      people.length == o.people.length &&
+      people.indexed.every((p) => p.$2.same(o.people[p.$1]));
+
   /// What the conversation is called: its name where it was given one, else its people.
   String get title => name ?? (people.length == 1 && gmGroupOf(people) != null ? 'Group chat' : peopleTitle(people));
 
@@ -221,6 +245,15 @@ List<Conversation> mergeConversations(List<Conversation>? old, List<Conversation
     return byDate != 0 ? byDate : b.id.compareTo(a.id);
   });
   return all;
+}
+
+/// Whether [a] and [b] are the same conversations in the same order, with nothing in any of them changed.
+bool sameConversations(List<Conversation> a, List<Conversation> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!identical(a[i], b[i]) && !a[i].same(b[i])) return false;
+  }
+  return true;
 }
 
 /// sending, sent, delivered, failed, received, and for a picture message the carrier has announced that is not here:
