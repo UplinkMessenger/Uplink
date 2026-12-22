@@ -2104,7 +2104,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           Flexible(child: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
         ]),
     ]);
-    final face = _headFace(Avatar(people: _people, size: t.lenOf('2.1rem')));
+    final who = Avatar(people: _people, size: t.lenOf('2.1rem')), friend = _callable;
+    // Called from here, they are carried into the call.
+    final face = _headFace(friend == null ? who : Leaving(id: Places.friend(friend.id), child: who));
     // What a plugin's widget in the conversation may do: write into the composer.
     // The window is named for the conversation while it is open (lib/ui/window_title.dart).
     return WindowTitle(name: title, child: PluginThread(write: _writeIn, child: GhostPage(

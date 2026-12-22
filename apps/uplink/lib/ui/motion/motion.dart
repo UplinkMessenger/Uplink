@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../interaction_motion.dart';
 
 export '../interaction_motion.dart' show UiMotion;
+export 'carried_in.dart';
 export 'comings.dart';
 export 'copy_mark.dart';
 export 'fold.dart';
@@ -16,6 +17,7 @@ export 'light.dart';
 export 'passage.dart';
 export 'pick_mark.dart';
 export 'picture_in.dart';
+export 'ring_out.dart';
 export 'roll.dart';
 export 'seats.dart';
 export 'toned.dart';

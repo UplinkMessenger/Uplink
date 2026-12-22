@@ -16,6 +16,7 @@ import '../../sms.dart';
 import '../../voice/call_sound.dart';
 import '../../voice/call_wait.dart';
 import '../../voice/channels.dart';
+import '../../voice/friend_calls.dart' show FriendCalls, FriendRung;
 import '../../voice/hangout.dart';
 import '../../voice/open_space.dart';
 import '../../voice/recorder.dart';
@@ -171,6 +172,7 @@ class SpaceCall {
     this.onChatBelow,
     this.listening,
     this.hands = 0,
+    this.rung,
   });
 
   /// A stage's items in the call's menu (GMFB-29, from the Uplink gap review: "A stage/stream mode: some people speak,
@@ -196,6 +198,9 @@ class SpaceCall {
         ),
     ];
   }
+
+  /// The friend this call is with, while they are not in it yet (lib/voice/friend_calls.dart).
+  final FriendRung? rung;
 
   /// How many in [s] listen on [room]'s stage, this device among them, and how many of them have a hand raised.
   static ({int listening, int hands}) stageCount(VoiceSession s, HangoutRoom room) => (
@@ -283,13 +288,14 @@ class SpaceCall {
       // call's page built again for every message. The call's own room by itself too, which Voice says nothing of while
       // its history comes in. The ways through and the microphone too: what the call is waiting for follows them
       // ([wait]). And what no call says: its plugins, and the name of a friend who said none here (Voice.nameOf).
-      changes: Listenable.merge([v.people, s, ?room?.shape, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?media?.links, ?media?.micLive, CallRecorder.instance, SpotifyMusic.instance.shown, VideoShapes.changes, CallPin.who, CallPlugins.changes, Buddies.instance]),
+      changes: Listenable.merge([v.people, s, ?room?.shape, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?media?.links, ?media?.micLive, CallRecorder.instance, SpotifyMusic.instance.shown, VideoShapes.changes, CallPin.who, CallPlugins.changes, Buddies.instance, FriendCalls.instance.rung]),
       chatBelow: chatBelow,
       chatShown: chatShown,
       onChatBelow: onChatBelow,
       listening: stage?.listening,
       // Hands are raised to whoever can bring people up to speak.
       hands: stage != null && room!.canManage ? stage.hands : 0,
+      rung: FriendCalls.instance.rung.value?.channel.room == s.channel.room ? FriendCalls.instance.rung.value : null,
       room: room,
       muted: s.muted,
       deafened: s.deafened,

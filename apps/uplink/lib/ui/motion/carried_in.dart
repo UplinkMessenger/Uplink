@@ -1,0 +1,216 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+
+import 'motion.dart';
+
+/// Where things stand that may be carried to another page, and where they stood on one that is being left. A place that
+/// was left is kept for the two frames in which the next page is built, and is gone after: nothing comes from a page left
+/// a minute ago.
+abstract final class Places {
+  static final _left = <Object, Rect>{};
+  static final _here = <Object, List<_RenderLeaving>>{};
+
+  /// A friend on their way into a call with them: from their chat, or from the card that rang.
+  static Object friend(String id) => (friend: id);
+
+  static void _leave(Object id, Rect at) {
+    if (at.isEmpty || !at.isFinite) return;
+    _left[id] = at;
+    final binding = SchedulerBinding.instance;
+    void forget() {
+      if (_left[id] == at) _left.remove(id);
+    }
+
+    binding
+      ..addPostFrameCallback((_) => binding
+        ..addPostFrameCallback((_) => forget())
+        ..scheduleFrame())
+      ..ensureVisualUpdate();
+  }
+
+  /// Where [id] comes from: where it was on the page just left, or else where it still stands.
+  static Rect? take(Object id) => _left.remove(id) ?? _here[id]?.last._at;
+}
+
+/// What is known by [id] and may be carried to another page ([CarriedIn]).
+class Leaving extends SingleChildRenderObjectWidget {
+  const Leaving({super.key, required this.id, required super.child});
+  final Object id;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderLeaving(id);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) => (renderObject as _RenderLeaving).id = id;
+}
+
+class _RenderLeaving extends RenderProxyBox {
+  _RenderLeaving(this._id);
+  Object _id;
+  Rect? _at;
+
+  set id(Object to) {
+    if (to == _id) return;
+    if (attached) _off();
+    _id = to;
+    _at = null;
+    if (attached) _on();
+    markNeedsPaint();
+  }
+
+  void _on() => (Places._here[_id] ??= []).add(this);
+  void _off() {
+    final here = Places._here[_id]?..remove(this);
+    if (here?.isEmpty ?? false) Places._here.remove(_id);
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _on();
+  }
+
+  @override
+  void detach() {
+    _off();
+    if (_at case final at?) Places._leave(_id, at);
+    super.detach();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    // Measured while it stands: as it goes there is nothing left to measure it by.
+    _at = localToGlobal(Offset.zero) & size;
+  }
+}
+
+/// **Travel**, from page to page: one thing carried from the page it was on to its place on the page that opens: a friend's face out of their
+/// chat into the call, a call into its small picture. It opens to its size as one finished picture and goes along a
+/// slight bend, across first and then up or down. Where nothing was left under its [id], [orElse] says where from; else
+/// it is simply there.
+class CarriedIn extends StatefulWidget {
+  const CarriedIn({super.key, required this.id, required this.child, this.ms = 520, this.orElse});
+  final Object id;
+  final Widget child;
+  final int ms;
+  final Rect? Function()? orElse;
+
+  @override
+  State<CarriedIn> createState() => _CarriedInState();
+}
+
+class _CarriedInState extends State<CarriedIn> with SingleTickerProviderStateMixin {
+  AnimationController? _clock;
+  Rect? _from;
+  bool _asked = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final time = Pace.time(context, widget.ms);
+    if (_asked) return;
+    _asked = true;
+    _from = Places.take(widget.id) ?? widget.orElse?.call();
+    if (_from == null || time == Duration.zero) return;
+    _clock = AnimationController(vsync: this, duration: time)..forward();
+  }
+
+  @override
+  void dispose() {
+    _clock?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _Carriage(clock: _clock, from: _from, child: widget.child);
+}
+
+class _Carriage extends SingleChildRenderObjectWidget {
+  const _Carriage({required this.clock, required this.from, required super.child});
+  final AnimationController? clock;
+  final Rect? from;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderCarriedIn(clock, from);
+}
+
+class _RenderCarriedIn extends RenderProxyBox with Layered, Carried {
+  _RenderCarriedIn(this.clock, this.from);
+  final AnimationController? clock;
+  final Rect? from;
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    clock?.addListener(_move);
+    lifted = clock?.isAnimating ?? false;
+  }
+
+  @override
+  void detach() {
+    clock?.removeListener(_move);
+    super.detach();
+  }
+
+  void _move() {
+    lifted = clock!.isAnimating;
+    if (lifted) carried();
+  }
+
+  @override
+  (Matrix4, double?) carry() {
+    final from = this.from, t = clock?.value ?? 1;
+    if (from == null || t >= 1 || size.isEmpty) return (Matrix4.identity(), null);
+    final home = localToGlobal(Offset.zero) & size;
+    final ahead = Pace.arrive.transform(t), after = Pace.follow.transform(t);
+    final first = from.shortestSide / size.shortestSide, k = first + (1 - first) * after;
+    final centre = Offset(from.center.dx + (home.center.dx - from.center.dx) * ahead, from.center.dy + (home.center.dy - from.center.dy) * after);
+    final at = centre - home.topLeft - size.center(Offset.zero) * k;
+    return (Matrix4.translationValues(at.dx, at.dy, 0)..scaleByDouble(k, k, 1, 1), null);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) => lifted ? paintCarried(context, offset) : super.paint(context, offset);
+}
+
+/// **Settle**, for one part of a page that has just opened: it comes up into its place once whatever leads has set out,
+/// [wait] milliseconds in. Later parts wait longer.
+class Rises extends StatefulWidget {
+  const Rises({super.key, this.wait = 0, this.far = 14, this.ms = Pace.large, required this.child});
+  final int wait, ms;
+  final double far;
+  final Widget child;
+
+  @override
+  State<Rises> createState() => _RisesState();
+}
+
+class _RisesState extends State<Rises> with SingleTickerProviderStateMixin {
+  AnimationController? _clock;
+  bool _asked = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final time = Pace.time(context, widget.wait + widget.ms);
+    if (_asked) return;
+    _asked = true;
+    if (time > Duration.zero) _clock = AnimationController(vsync: this, duration: time)..forward();
+  }
+
+  @override
+  void dispose() {
+    _clock?.dispose();
+    super.dispose();
+  }
+
+  Pose _way(double t) {
+    final own = ((t * (widget.wait + widget.ms) - widget.wait) / widget.ms).clamp(0.0, 1.0);
+    return Pose(by: Offset(0, widget.far * (1 - Pace.arrive.transform(own))), light: Curves.easeOut.transform((own * 1.8).clamp(0.0, 1.0)));
+  }
+
+  @override
+  Widget build(BuildContext context) => Posed(clock: _clock, way: _way, child: widget.child);
+}

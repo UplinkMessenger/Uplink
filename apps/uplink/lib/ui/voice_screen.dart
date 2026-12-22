@@ -1077,7 +1077,10 @@ class RingCard extends StatelessWidget {
                   child: Padding(
                     padding: EdgeInsets.all(t.space(3)),
                     child: Row(children: [
-                      AppIcon(r.invite ? Lucide.userPlus : (r.video ? Lucide.video : LucideMore.phoneCall), size: 22, wash: false, color: t.color('app-paper')),
+                      if (Buddies.instance.byId(r.callId == null ? '' : r.caller ?? '') case final buddy?)
+                        Leaving(id: Places.friend(buddy.id), child: SizedBox.square(dimension: 40, child: RippleAvatar(name: buddy.shown, level: 0, size: 40, child: pictureOfSpace(context, buddy.picture, 40))))
+                      else
+                        AppIcon(r.invite ? Lucide.userPlus : (r.video ? Lucide.video : LucideMore.phoneCall), size: 22, wash: false, color: t.color('app-paper')),
                       SizedBox(width: t.space(3)),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
