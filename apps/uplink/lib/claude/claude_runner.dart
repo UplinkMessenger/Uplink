@@ -25,6 +25,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../aside.dart';
 import '../desktop/store.dart' show DeskStore;
 import '../l10n/words.dart';
 import '../platform_info.dart';
@@ -195,8 +196,10 @@ class ClaudeTaskFiles implements ClaudeTaskLog {
 
   /// Each task's writes, one after another: two at once (a round's, unawaited, and the run's last) wrote one temporary
   /// file, and the second's rename then failed, which ended the run before its answer was said: the task was left
-  /// running on every device, its answer only in this file (0.13.57's release, 2026-12-10).
+  /// running on every device, its answer only in this file (0.13.57's release, 2026-12-10). Here the one under way of
+  /// each task's, as its end, and the one that waits for it, for all who ask meanwhile.
   final Map<String, Future<void>> _writing = {};
+  final Map<String, _NextWrite> _next = {};
   int _writes = 0;
 
   /// How many times a whole conversation was gone through on the isolate that asked, to make its JSON or its bytes (each
@@ -204,35 +207,75 @@ class ClaudeTaskFiles implements ClaudeTaskLog {
   @visibleForTesting
   static int debugWholeHere = 0, debugFiles = 0;
 
-  static bool _wentThrough() {
-    debugWholeHere++;
-    return true;
-  }
-
+  /// Writes [messages] as they stand now; or, where a write of [task]'s is under way, once that is over and as they stand
+  /// then: one write for all who ask meanwhile, of what the last of them gave, which is what the file is to hold. Over
+  /// once it is on the disk, and failed for each of them where it fails.
   @override
   Future<void> write(String task, List<Map<String, Object?>> messages) {
-    assert(_wentThrough());
-    final json = jsonEncode(messages);
-    final next = (_writing[task] ?? Future<void>.value()).then((_) => _write(task, json));
-    final held = _writing[task] = next.catchError((Object _) {});
-    unawaited(held.whenComplete(() {
-      if (identical(_writing[task], held)) _writing.remove(task);
+    final next = _next[task];
+    if (next != null) {
+      next.messages = messages;
+      return next.done.future;
+    }
+    final under = _writing[task];
+    if (under == null) return _begin(task, messages);
+    final waits = _next[task] = _NextWrite(messages);
+    unawaited(under.then((_) {
+      _next.remove(task);
+      waits.done.complete(_begin(task, waits.messages));
     }));
-    return next;
+    return waits.done.future;
   }
 
-  Future<void> _write(String task, String json) async {
-    await dir.create(recursive: true);
-    final f = _file(task);
-    final tmp = File('${f.path}.$pid-${++_writes}.tmp');
-    assert(_wentThrough());
-    await tmp.writeAsString(json);
-    await tmp.rename(f.path);
+  Future<void> _begin(String task, List<Map<String, Object?>> messages) {
+    final going = _write(task, messages);
+    final end = _writing[task] = going.then((_) {}, onError: (Object _) {});
+    unawaited(end.then((_) {
+      if (identical(_writing[task], end)) _writing.remove(task);
+    }));
+    return going;
+  }
+
+  Future<void> _write(String task, List<Map<String, Object?>> messages) async {
+    final path = _file(task).path, tmp = '$path.$pid-${++_writes}.tmp';
+    try {
+      await _aside(messages, path, tmp);
+    } on FileSystemException {
+      rethrow;
+    } catch (_) {
+      // Another isolate could not be had: here, as it always was.
+      _put(messages, path, tmp);
+    }
     assert(() {
       debugFiles++;
       return true;
     }());
   }
+
+  /// [_put] on another isolate, so the screen keeps moving: a long conversation, its pictures in it, is tens of
+  /// milliseconds of JSON and as much again of bytes, twice a step. What is written is [messages] as they stood when
+  /// this was called, whatever is changed in them after. A function of its own, so what the other isolate is handed is
+  /// these three and nothing of this object.
+  static Future<void> _aside(List<Map<String, Object?>> messages, String path, String tmp) => runAside(() => _put(messages, path, tmp));
+
+  static void _put(List<Map<String, Object?>> messages, String path, String tmp) {
+    assert(() {
+      debugWholeHere += 2;
+      return true;
+    }());
+    final f = File(tmp);
+    f.parent.createSync(recursive: true);
+    f.writeAsStringSync(jsonEncode(messages));
+    f.renameSync(path);
+  }
+}
+
+/// A write of a task's conversation that waits for the one under way: what is to be written, the newest asked for, and
+/// its end, for everyone who asked ([ClaudeTaskFiles.write]).
+class _NextWrite {
+  _NextWrite(this.messages);
+  List<Map<String, Object?>> messages;
+  final done = Completer<void>();
 }
 
 /// Kept in memory: a test's.

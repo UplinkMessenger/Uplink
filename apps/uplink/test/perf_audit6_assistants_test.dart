@@ -736,6 +736,8 @@ void main() {
       ClaudeTaskFiles.debugWholeHere = ClaudeTaskFiles.debugFiles = 0;
       await log.write('t1', messages);
       perf('assistants5', 'times the whole conversation (24 pictures, 14 MB) is gone through on the isolate that draws, to keep it once', ClaudeTaskFiles.debugWholeHere, 'passes');
+      // Before: twice, its JSON and its bytes.
+      expect(ClaudeTaskFiles.debugWholeHere, 0);
       expect(ClaudeTaskFiles.debugFiles, 1);
       expect(listEquals(File('${dir.path}/t1.json').readAsBytesSync(), utf8.encode(jsonEncode(messages))), isTrue, reason: 'the same file, byte for byte');
     });
@@ -755,7 +757,49 @@ void main() {
       perf('assistants5', 'times it is gone through there for 20 writes asked for in a row', ClaudeTaskFiles.debugWholeHere, 'passes');
       perf('assistants5', 'files written for those 20', ClaudeTaskFiles.debugFiles, 'files');
       perf('assistants5', 'bytes written for those 20', ClaudeTaskFiles.debugFiles * File('${dir.path}/t1.json').lengthSync(), 'bytes');
+      // Before: 40, and all 20 files.
+      expect(ClaudeTaskFiles.debugWholeHere, 0);
+      expect(ClaudeTaskFiles.debugFiles, 2, reason: 'the one under way, and one for all who asked meanwhile');
       expect(dir.listSync().map((f) => f.path.split('/').last), ['t1.json']);
+    });
+
+    test('assistants5: what is written is the conversation as it stood when asked, whatever is changed in it after', () async {
+      final messages = _conversation(pictures: 3, length: 100000);
+      final then = jsonEncode(messages);
+      final log = ClaudeTaskFiles(dir);
+      final first = log.write('t1', messages);
+      // As ClaudeAgent.trimPictures, dropEmptyText and _addToLast change it: in the lists and maps themselves.
+      final answer = (messages[2]['content'] as List).single as Map;
+      (answer['content'] as List)[0] = {'type': 'text', 'text': ClaudeAgent.pictureLeftOut};
+      messages.last['content'] = 'the person wrote';
+      messages.add({'role': 'assistant', 'content': 'and on'});
+      await first;
+      expect(jsonEncode(await log.read('t1')) == then, isTrue);
+      // But one asked for while another is under way is written as it stands once that is over: what is newest.
+      final second = log.write('t1', messages), third = log.write('t1', messages);
+      messages.add({'role': 'user', 'content': 'and on again'});
+      await second;
+      await third;
+      expect(jsonEncode(await log.read('t1')) == jsonEncode(messages), isTrue);
+    });
+
+    test('assistants5: each task\'s writes are its own, and one that fails fails for everyone it was for, and only once', () async {
+      final log = ClaudeTaskFiles(Directory('${dir.path}/tasks'));
+      await Future.wait([for (var i = 0; i < 6; i++) log.write('t${i % 3}', [{'role': 'user', 'content': 'words $i'}])]);
+      for (var i = 0; i < 3; i++) {
+        expect((await log.read('t$i'))!.single['content'], 'words ${i + 3}');
+      }
+      // Its folder gone, and a file in its place: nothing can be kept there.
+      log.dir.deleteSync(recursive: true);
+      final blocker = File(log.dir.path)..writeAsStringSync('');
+      ClaudeTaskFiles.debugWholeHere = 0;
+      final failed = [for (var i = 0; i < 4; i++) log.write('t1', [{'role': 'user', 'content': 'lost $i'}])];
+      await Future.wait([for (final f in failed) expectLater(f, throwsA(isA<FileSystemException>()))]);
+      expect(ClaudeTaskFiles.debugWholeHere, 0, reason: 'a full disk is not a reason to do it again here');
+      // And once it can, it is, though the last could not be.
+      blocker.deleteSync();
+      await log.write('t1', [{'role': 'user', 'content': 'found again'}]);
+      expect((await log.read('t1'))!.single['content'], 'found again');
     });
 
     test('assistants5: the files a step really writes', () async {
