@@ -649,12 +649,17 @@ class CirclePerson {
   final String nameplate;
 
   String get role => owner ? 'Owner' : (admin ? 'Admin' : 'Member');
+
+  /// How many rosters [circlePeople] made and how many messages it read for them (test/perf_audit6_circleside_test.dart).
+  @visibleForTesting
+  static int rosters = 0, messagesRead = 0;
 }
 
 /// Everyone [c] knows of: its owner and admins, whoever is in its room or one of its spaces now, and whoever has
 /// written in its spaces; each by the name they last gave, owner first, then admins, then the rest by name. A circle
 /// keeps no list of members (holding its link is being in it), so this is who has been seen.
 List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
+  CirclePerson.rosters++;
   final voice = Voice.instance;
   final me = Circles.instance.signer?.id ?? voice.me;
   final m = c.manifest;
@@ -720,6 +725,7 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
     // The live roster is also drawn when an older roster is already
     // cached. Add historical authors together when the room settles.
     if (includeVoice && room.receivingHistory) continue;
+    CirclePerson.messagesRead += room.messages.length;
     for (final msg in room.messages) {
       if (another(msg.circle ?? (ch.blend ? room.blendTags[msg.from] : null), own)) {
         (ch.blend ? guests : strangers).add(msg.from);

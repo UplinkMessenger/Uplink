@@ -748,6 +748,7 @@ class Voice extends ChangeNotifier {
   /// newest first. A thread whose first message isn't held here is left out, having nothing to be named by.
   List<SpaceThreadEntry> threadsIn(VoiceChannel c) {
     final messages = _messagesOf(c);
+    threadMessagesVisited += messages.length;
     final byId = {for (final m in messages) m.id: m};
     final out = <String, SpaceThreadEntry>{};
     for (final m in messages) {
@@ -758,6 +759,10 @@ class Voice extends ChangeNotifier {
     }
     return out.values.toList()..sort((a, b) => b.lastAt.compareTo(a.lastAt));
   }
+
+  /// How many messages [threadsIn] went through (test/perf_audit6_circleside_test.dart).
+  @visibleForTesting
+  static int threadMessagesVisited = 0;
 
   /// How many of [c]'s messages from others came after this device last read it; those from someone [but] names are
   /// not counted.

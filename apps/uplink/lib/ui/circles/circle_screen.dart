@@ -228,8 +228,13 @@ class _MusicShown extends ChangeNotifier {
   return song == null ? null : (song: song, cover: null);
 }
 
+/// How many times [circleView] ran (test/perf_audit6_circleside_test.dart).
+@visibleForTesting
+int circleViewRuns = 0;
+
 /// [c] as its list draws it, as it stands now.
 CircleView circleView(BuildContext context, Circle c, {required VoidCallback onBack, Object? drawnFor}) {
+  circleViewRuns++;
   final circles = Circles.instance;
   final voice = Voice.instance;
   final wide = AppShell.wideOf(context);

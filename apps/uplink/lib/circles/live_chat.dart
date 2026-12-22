@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../friends/buddies.dart';
 import '../me/me.dart';
 import '../chat/mentions.dart';
@@ -38,7 +40,12 @@ class LiveChat {
   static const recent = Duration(minutes: 5);
   static const inviteLimit = 5;
 
+  /// How many spaces were read (test/perf_audit6_circleside_test.dart).
+  @visibleForTesting
+  static int reads = 0;
+
   static LiveChat? read(HangoutRoom room, {Circles? circles, int? now}) {
+    reads++;
     final manager = circles ?? Circles.instance;
     final c = room.channel;
     final circle = manager.circleOf(c);
