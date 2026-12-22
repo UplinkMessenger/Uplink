@@ -94,6 +94,7 @@ import 'swipe_back.dart';
 import 'tldr/tldr_dashboard.dart' show TldrDashboard, TldrPane, TldrSwitch;
 import 'username_prompt.dart' show maybePromptUsername;
 import 'voice_screen.dart';
+import 'watched.dart' show Look;
 import 'wallet/wallet_home.dart' show WalletHome;
 import 'whats_new.dart' show showWhatsNewIfUpdated;
 import 'window_chrome.dart';
@@ -669,7 +670,43 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   }
 
   /// The number on the Archive ring: archived conversations with something unread, texts and networks' alike.
-  int get _archiveBadge => archivedUnread.value + Inbox.instance.ready.fold<int>(0, (n, net) => n + net.archivedChats.where((c) => c.unread > 0).length);
+  int get _archiveBadge => archivedUnread.value + _archivedElsewhere;
+
+  /// The networks' share of [_archiveBadge].
+  int get _archivedElsewhere => Inbox.instance.ready.fold<int>(0, (n, net) => n + net.archivedChats.where((c) => c.unread > 0).length);
+
+  /// Goes up when what the rail and the pill draw from the linked networks is another ([_networkFacts]), and only then.
+  /// The networks tell of every message, receipt, typing and presence in every chat of every server, and the whole
+  /// rail was built again for each of them, on a phone under a page that covers it too (the sixth performance audit,
+  /// shell1).
+  final _networkNews = ValueNotifier<int>(0);
+  Look? _networkLook;
+  Inbox? _networksLooked;
+
+  /// Everything the navigation drawn now takes from the linked networks. A pill: how many archived chats are unread,
+  /// the number on its Archive ring. The rail, which has no such ring ([_archiveRing]): each workspace on it with its
+  /// network, its counts and whether it is muted now.
+  List<Object?> _networkFacts() => _archiveRing
+      ? [_archivedElsewhere]
+      : [
+          for (final (n, ws) in railWorkspaces()) ...() {
+            final counts = workspaceCounts(n, ws);
+            return [n, ws, ws.domain, ws.url, ws.me, ws.myName, ws.mutedNow, counts.unread, counts.mentions];
+          }(),
+        ];
+
+  /// [_networkNews], following the networks the app has now: asked for as the navigation is built, so other networks
+  /// put in their place (a test's) are followed from the frame's next build, as they were. The rail and the pill say
+  /// what they have drawn as they are built (Look.drawn), whatever built them.
+  Listenable get _networksDrawn {
+    final inbox = Inbox.instance;
+    if (!identical(inbox, _networksLooked)) {
+      _networkLook?.dispose();
+      _networksLooked = inbox;
+      _networkLook = Look(inbox.changes, _networkFacts, () => _networkNews.value++);
+    }
+    return _networkNews;
+  }
 
   /// The same number, for the Archived row at the foot of Messages, which is the way to the archive beside the rail
   /// (lib/ui/conversations.dart): the rail has no Archive ring.
@@ -1107,6 +1144,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     closed.dispose();
     archived.dispose();
     _badgeListenable?.removeListener(_updateBadge);
+    _networkLook?.dispose();
+    _networkNews.dispose();
     if (PlatformInfo.isMacOS) unawaited(MacPlatform.setBadge(0));
     archivedUnread.dispose();
     messagesUnread.dispose();
@@ -1770,8 +1809,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         valueListenable: archivedUnread,
         builder: (context, _, _) => ListenableBuilder(
           // Not what is said in the spaces: each circle's ring follows its own counts (lib/ui/nav_rail.dart).
-          listenable: _merged([Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, Inbox.instance.changes, messagesUnread, Account.instance]),
+          listenable: _merged([Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread, Account.instance]),
           builder: (context, _) {
+            _networkLook?.drawn();
             final rings = _appRings(_archiveBadge);
             final files = _railFiles;
             return NavRail(
@@ -1967,8 +2007,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         valueListenable: archivedUnread,
         builder: (context, _, _) => ListenableBuilder(
           // What is said in the spaces changes nothing here: the Messages ring's count is [messagesUnread].
-          listenable: _merged([Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, Inbox.instance.changes, messagesUnread]),
+          listenable: _merged([Me.instance, Voice.instance.shape, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, _networksDrawn, messagesUnread]),
           builder: (context, _) {
+            _networkLook?.drawn();
             // A circle in the list's place: its own dock, Home first (lib/ui/circles/circle_dock.dart).
             // Not where every page has the same navigation (NavStyle.unified): the app's own rings stay.
             final circle = circleOpen && _circleSeed != null && !_style.unified ? Circles.instance.bySeed(_circleSeed!) : null;

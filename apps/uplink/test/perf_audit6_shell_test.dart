@@ -300,6 +300,8 @@ void main() {
       expect(n.chatById('guild:100:0')!.unread, 1 + events);
       expect(countOn('100', '3'), findsOneWidget);
       _perf('shell1', 'rail widgets built for $events messages in an already unread channel, desktop', words['NavRail'] ?? 0, 'widget builds');
+      expect(presence['NavRail'] ?? 0, 0, reason: '$presence');
+      expect(words['NavRail'] ?? 0, 0, reason: '$words');
       await down(tester, n);
     });
 
@@ -317,6 +319,7 @@ void main() {
         }
       });
       _perf('shell1', 'rail widgets built for $events presence events while a page covers the rail, phone', built['NavRail'] ?? 0, 'widget builds');
+      expect(built['NavRail'] ?? 0, 0, reason: '$built');
       // What came meanwhile is there when the page is left.
       await says(tester, link, message('guild:200:50', 0));
       AppShellState.live!.close();
@@ -391,12 +394,15 @@ void main() {
       expect(find.byType(NavPill), findsOneWidget);
       Finder onPill(String words) => find.descendant(of: find.byType(NavPill), matching: find.text(words));
       const events = 10;
+      final counted = workspaceChatsCounted;
       final built = await _built(tester, () async {
         for (var i = 0; i < events; i++) {
           await says(tester, link, {'ev': 'presence', 'id': 'user-$i', 'presence': 'online'});
         }
       });
       _perf('shell1', 'pill widgets built for $events presence events of a linked Discord, phone with the dock', built['NavPill'] ?? 0, 'widget builds');
+      expect(built['NavPill'] ?? 0, 0, reason: '$built');
+      expect(workspaceChatsCounted, counted, reason: 'the dock has no servers on it, so nothing is counted for them');
       // An unread channel archived here: the Archive ring counts it, and no longer once it is read.
       expect(onPill('1'), findsNothing);
       await tester.runAsync(() async {
@@ -412,6 +418,42 @@ void main() {
       });
       await tester.pump();
       expect(onPill('1'), findsNothing);
+      await down(tester, n);
+    });
+
+    testWidgets('the chats of a muted server are not gone through for its numbers, which are none', (tester) async {
+      final (n, link) = await shell(tester);
+      for (final id in servers) {
+        mutes[id] = {'muted': true};
+        await says(tester, link, {'ev': 'muted', 'team': id});
+      }
+      expect(unread('100'), findsNothing);
+      expect(unread('200'), findsNothing);
+      final counted = workspaceChatsCounted;
+      await says(tester, link, {'ev': 'presence', 'id': 'user-1', 'presence': 'online'});
+      expect(workspaceChatsCounted, counted);
+      mutes.clear();
+      for (final id in servers) {
+        await says(tester, link, {'ev': 'muted', 'team': id});
+      }
+      expect(countOn('100', '3'), findsOneWidget);
+      expect(countOn('200', '3'), findsOneWidget);
+      await down(tester, n);
+    });
+
+    testWidgets('the rail taken up again after the dock has what came meanwhile, and follows on', (tester) async {
+      final (n, link) = await shell(tester);
+      expect(countOn('200', '3'), findsOneWidget);
+      state.set(NavStyle.pref, NavStyle.dock.name);
+      await settle(tester);
+      expect(find.byType(NavRail, skipOffstage: false), findsNothing);
+      expect(find.byType(NavPill), findsOneWidget);
+      await says(tester, link, message('guild:200:50', 0));
+      state.set(NavStyle.pref, NavStyle.rail.name);
+      await settle(tester);
+      expect(countOn('200', '4'), findsOneWidget);
+      await says(tester, link, message('guild:200:51', 0));
+      expect(countOn('200', '5'), findsOneWidget);
       await down(tester, n);
     });
 
