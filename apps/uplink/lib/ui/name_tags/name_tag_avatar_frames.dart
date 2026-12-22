@@ -70,7 +70,14 @@ class AvatarFrameKit {
   static const _space = [Color(0xFF020414), Color(0xFF3A4A80), Color(0xFFE6EBF2)];
   static const violet = Color(0xFF4A1A9E), magenta = Color(0xFFA0206E), rose = Color(0xFFC85A9E);
 
-  bool _here(bool back) => back == behind;
+  /// Whether a part has been drawn in the pass behind the face: how [lotusDrawsBehind], [orbitPlateDrawsBehind] and
+  /// [cardFrameDrawsBehind] learn that a piece has nothing there.
+  bool _drewBehind = false;
+
+  bool _here(bool back) {
+    if (back && behind) _drewBehind = true;
+    return back == behind;
+  }
 
   /// How tall the galaxy's box is, in face radii.
   double galaxyScale = 0.75;
@@ -2168,6 +2175,23 @@ AvatarFrame lotusFrame(int level, {required bool moonfae}) {
   }, moonfae: moonfae);
 }
 
+final _behindPass = Expando<bool>();
+
+/// Whether the Lotus frame or the Orbit frame [id] names has anything behind the face. Below level 4 neither has (the
+/// wings and the orbit come then), and the pass behind would be an empty picture recorded and made into a texture at
+/// every tick of the clock. Found once for each frame by drawing that pass to nowhere and seeing whether a part of it
+/// was drawn. For these two only: other frames draw behind without asking [AvatarFrameKit._here].
+bool lotusDrawsBehind(String id) {
+  final frame = isOrbitFrame(id) ? orbitFrameOf(id) : lotusFrameOf(id);
+  return _behindPass[frame] ??= () {
+    final recorder = ui.PictureRecorder();
+    final kit = AvatarFrameKit._(Canvas(recorder), const Offset(64, 64), 45, null, true, null, frame);
+    frame.draw(kit);
+    recorder.endRecording().dispose();
+    return kit._drewBehind;
+  }();
+}
+
 /// The Lotus frame [id] names (lotusFrameOf), or the Orbit frame (orbitFrameOf), round a face [face] across, drawn [behind] it or over it: a DressedFace
 /// lays one of each, the face between them. It plays on the app's clock where motion is welcome, still otherwise.
 class LotusDecoration extends StatefulWidget {
@@ -2199,14 +2223,30 @@ class _LotusDecorationState extends State<LotusDecoration> {
     if (mounted) setState(() {});
   }
 
+  /// The pass behind the face where the frame has nothing there: it draws nothing, so it has no picture made and is
+  /// not on the clock; only its room is kept.
+  bool get _blank => widget.behind && !lotusDrawsBehind(widget.id);
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _moving = NameTag.debugTime == null && IonClock.canMove(context);
-    if (_moving && !_attached) {
+    _clock();
+  }
+
+  @override
+  void didUpdateWidget(LotusDecoration old) {
+    super.didUpdateWidget(old);
+    // A level bought: the frame may have something behind the face now.
+    if (old.id != widget.id || old.behind != widget.behind) _clock();
+  }
+
+  void _clock() {
+    final on = _moving && !_blank;
+    if (on && !_attached) {
       IonClock.instance.attach();
       _attached = true;
-    } else if (!_moving && _attached) {
+    } else if (!on && _attached) {
       IonClock.instance.detach();
       _attached = false;
     }
@@ -2223,6 +2263,7 @@ class _LotusDecorationState extends State<LotusDecoration> {
   @override
   Widget build(BuildContext context) {
     final side = widget.face * AvatarFramePainter.box;
+    if (_blank) return SizedBox.square(dimension: side);
     return RepaintBoundary(
       child: CustomPaint(
         size: Size.square(side),
