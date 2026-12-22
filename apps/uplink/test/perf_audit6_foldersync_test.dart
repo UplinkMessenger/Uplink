@@ -516,16 +516,34 @@ void main() {
       await away.clear();
     }
 
-    test('goes no quicker than the relay takes it', () async {
-      // Of the 600 writes in a minute that the relay takes under one key, a small file is three: a blob begun, its one
-      // piece, and its line in the log.
-      expect(const FilesConfig().writesPerMinute, 600);
-      await StoreDrive(store, mine).upload((File('$root/small.txt')..writeAsStringSync('small')).path, null, 'small.txt');
-      expect(line.asked.where((r) => RegExp(r'^(POST blobs|PUT blobs/\w+|POST log)$').hasMatch(r)), hasLength(3));
-      final all = Stopwatch()..start();
-      await sent([mine], 30);
-      // So 330 ms each, but for 4 seconds in all, and with those no more than 585 in a minute.
-      expect(all.elapsedMilliseconds, greaterThanOrEqualTo(30 * 330 - 4000 - 1));
+    for (final (what, channels) in [
+      ('goes no quicker than the relay takes it', [mine]),
+      ('of several spaces at once goes no quicker either, as this device signs for them all', [for (var s = 0; s < 6; s++) VoiceChannel(seed: '$s' * 64, name: '$s', kind: SpaceKind.files)]),
+    ]) {
+      test(what, () async {
+        // Of the 600 writes in a minute that the relay takes under one key, a small file is three: a blob begun, its one
+        // piece, and its line in the log.
+        expect(const FilesConfig().writesPerMinute, 600);
+        await StoreDrive(store, channels.first).upload((File('$root/small.txt')..writeAsStringSync('small')).path, null, 'small.txt');
+        expect(line.asked.where((r) => RegExp(r'^(POST blobs|PUT blobs/\w+|POST log)$').hasMatch(r)), hasLength(3));
+        final all = Stopwatch()..start();
+        await sent(channels, 30 ~/ channels.length);
+        // So 330 ms each, but for 4 seconds in all, and with those no more than 585 in a minute.
+        expect(all.elapsedMilliseconds, greaterThanOrEqualTo(30 * 330 - 4000 - 1));
+      });
+    }
+
+    test('is held up by none of the removals before it', () async {
+      final away = cutOff(), sync = StoreDrive(away, mine);
+      for (var i = 0; i < 300; i++) {
+        away.of(mine).files['$i'] = SpaceFile(id: '$i', name: '$i.txt', size: 1, mime: '', sha: '', key: Uint8List(32), prefix: Uint8List(8), by: '', byName: '', at: i);
+        await expectLater(sync.delete(DriveFile(id: '$i', path: '$i.txt', size: 1, sha: '', at: i)), throwsA(isA<SyncSkip>()));
+      }
+      await away.clear();
+      final one = Stopwatch()..start();
+      await sent([mine], 1);
+      // Its own turn, less than half a second, and not theirs, half a minute.
+      expect(one.elapsedMilliseconds, lessThan(10000));
     });
 
     /// Does [then] a moment after the one upload there is first says [state], and is over once that is done.

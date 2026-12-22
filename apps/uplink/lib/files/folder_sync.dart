@@ -883,15 +883,15 @@ class StoreDrive implements SyncDrive {
   /// that takes minutes.
   static const _write = Duration(milliseconds: 110), _ahead = Duration(seconds: 4);
 
-  /// When the turn of the last write counted is over, whichever folder it was for, by [_clock].
-  static Duration _turn = Duration.zero;
+  /// When the turn of the last write counted is over, by [_clock]: of each drive, which has a key of its own, by its id,
+  /// and of every space together, which this device signs for (FilesStore._signerOf).
+  static final Map<String, Duration> _turns = {};
   static final Stopwatch _clock = Stopwatch()..start();
 
   /// Counts [writes] more; what it gives is waited before they are made, where it is more than zero.
-  static Duration _counted(int writes) {
-    final now = _clock.elapsed, most = now + _ahead;
-    _turn = (_turn < now ? now : _turn > most ? most : _turn) + _write * writes;
-    return _turn - most;
+  Duration _counted(int writes) {
+    final key = Drive.isDrive(channel) ? id : '', now = _clock.elapsed, turn = _turns[key] ?? now;
+    return (_turns[key] = (turn < now ? now : turn) + _write * writes) - now - _ahead;
   }
 
   final Map<String, SpaceFile> _files = {};
@@ -1001,7 +1001,8 @@ class StoreDrive implements SyncDrive {
     // Gone already (removed elsewhere meanwhile): what was wanted.
     if (file == null || !store.of(channel).files.containsKey(f.id)) return true;
     if (!store.canChange(channel, file)) return false;
-    _counted(1);
+    // Not waited for, so counted while there is room for it: an upload after a great many has its turn as soon as ever.
+    if (_counted(0) < Duration.zero) _counted(1);
     if (await store.delete(channel, file)) return true;
     throw SyncSkip('that couldn\'t be removed from $name right now');
   }
