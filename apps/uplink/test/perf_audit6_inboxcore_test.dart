@@ -21,6 +21,7 @@ import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/inbox/whatsapp.dart';
 import 'package:ghost_messaging/plugins/workspace_access.dart' show WorkspaceRef, WorkspaceVault;
 
+import 'human_check_test.dart' show GateNet;
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
 import 'inbox_matrix_test.dart' as mx;
 import 'inbox_signal_test.dart' as sig;
@@ -1404,7 +1405,7 @@ void main() {
         helper.event(_news(i, i));
         await settle();
       }
-      perf('prof2', 'chats the Human check goes over for 100 messages into a network of 200 chats, nobody new', HumanCheck.debugVisited, 'chats');
+      perf('prof2', 'chats the Human check goes over for 100 messages into a network of 200 chats, nobody new', HumanCheck.debugVisited, 'chats', most: 20000); // 40,000 before
       perf('prof3', 'chat rows made for those 100 messages, the Human check and the alerts watching', AccountHelper.debugChatRows, 'rows', most: 300); // 60,000 before
       expect(n.shownChats, hasLength(200));
       expect(n.shownChats.where((c) => c.unread == 1), hasLength(100));
@@ -1509,6 +1510,113 @@ void main() {
         micros.add(w.elapsedMicroseconds);
       }
       perf('prof4', 'one look by the alerts at 200 chats with no news, the Human check\'s included (a noisy timing: the median of 501)', _median(micros), 'us');
+    });
+  });
+
+  // Whom the Human check holds, and when, is held to by its own tests (test/human_check_test.dart); here, that a look is
+  // left out only where nothing it goes by is other than at the last one.
+  group('prof2: only a second look at the very same is left out', () {
+    final began = DateTime(2026, 12, 21, 12);
+    late GateNet net;
+    late HumanCheck check;
+    late DateTime now;
+    late HumanCheckChoices choices;
+    InboxChat chat(String id, {int minutes = 5, bool group = false}) =>
+        InboxChat(network: 'signal', id: id, title: 'Someone $id', date: began.add(Duration(minutes: minutes)), snippet: 'Hi there', unread: 1, group: group);
+
+    setUp(() {
+      now = began;
+      choices = const HumanCheckChoices(networks: {'signal'});
+      net = GateNet('signal')..chatList = [chat('old', minutes: -60)];
+      net.listStore = AppState();
+      final kept = <String, String>{};
+      check = HumanCheck(choices: () => choices, read: (k) => kept[k] ?? '', write: (k, v) => kept[k] = v, now: () => now);
+      HumanCheck.instance = check;
+      check.watch(Inbox.of([net]));
+    });
+
+    /// How many chats a look goes over.
+    int looked(void Function() go) {
+      HumanCheck.debugVisited = 0;
+      go();
+      return HumanCheck.debugVisited;
+    }
+
+    test('one for each change, however many ask', () {
+      expect(looked(() => net.set([chat('old', minutes: -60), chat('older', minutes: -90)])), 2);
+      expect(looked(() => check.review(net)), 2, reason: 'the last one took down the second as there before');
+      expect(looked(() => check.review(net)), 0);
+      expect(looked(() => net.set(net.chatList)), 2);
+      expect(looked(() => check.review(net)), 0);
+    });
+
+    test('a chat waiting to be looked at is asked for again when it is due, with nothing told of meanwhile', () async {
+      var loads = 0;
+      net.loading = () {
+        loads++;
+        throw StateError('away');
+      };
+      net.set([...net.chatList, chat('new')]);
+      await pumpEventQueue();
+      expect((loads, check.recordOf('signal', 'new')!.state, net.shownChats.length), (1, HoldState.checking, 1));
+      now = began.add(const Duration(seconds: 59));
+      expect(looked(() => check.review(net)), 2);
+      expect(looked(() => check.review(net)), 0);
+      expect(loads, 1);
+      now = began.add(const Duration(seconds: 60));
+      expect(looked(() => check.review(net)), 2);
+      await pumpEventQueue();
+      expect(loads, 2);
+      now = began.add(const Duration(seconds: 119));
+      check.review(net);
+      expect(looked(() => check.review(net)), 0);
+      now = began.add(const Duration(seconds: 120));
+      net.loading = null;
+      check.review(net);
+      await pumpEventQueue();
+      expect((net.sent.single.$1, check.recordOf('signal', 'new')!.state), ('new', HoldState.asked));
+    });
+
+    test('the choice of groups, and the lists of who is deleted and blocked here, are gone by though nothing is told', () async {
+      net.setLocal('deleted', 'gone', true);
+      net.setLocal('blocked', 'shut', true);
+      net.set([...net.chatList, chat('crew', group: true), chat('gone'), chat('shut')]);
+
+      /// All it holds asked by now, and nothing more to do: the next look is left out.
+      Future<void> still() async {
+        await pumpEventQueue();
+        check.review(net);
+        expect(looked(() => check.review(net)), 0);
+      }
+
+      await still();
+      expect(check.held(net), isEmpty);
+      choices = const HumanCheckChoices(networks: {'signal'}, groups: true);
+      check.review(net);
+      expect(check.held(net), {'crew'});
+      await still();
+      net.setLocal('deleted', 'gone', false);
+      check.review(net);
+      expect(check.held(net), {'crew', 'gone'});
+      await still();
+      net.setLocal('blocked', 'shut', false);
+      check.review(net);
+      expect(check.held(net), {'crew', 'gone', 'shut'});
+      await still();
+      expect(net.sent.map((s) => s.$1), ['crew', 'gone', 'shut']);
+    });
+
+    test('its own records: looked at again once one changes, by what comes of a look or by hand', () async {
+      net.failSends = true;
+      net.set([...net.chatList, chat('new')]);
+      check.review(net);
+      expect(looked(() => check.review(net)), 0, reason: 'being asked, and due in a minute');
+      await pumpEventQueue();
+      expect(check.recordOf('signal', 'new')!.state, HoldState.unsent, reason: 'refused, which the network tells nobody of');
+      expect(looked(() => check.review(net)), 2);
+      expect(looked(() => check.review(net)), 0);
+      expect(looked(() => check.release(net, 'new')), 2);
+      expect(net.shownChats, hasLength(2));
     });
   });
 }

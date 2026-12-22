@@ -338,9 +338,14 @@ class HumanCheck extends ChangeNotifier {
 
   _NetState _state(String network) => _states[network] ??= _NetState.parse(read(keyOf(network)));
 
+  // What each network was like at the last look that found nothing to do, and when a chat it left waiting is due again.
+  final Map<String, ({Object at, num due})> _still = {};
+
+  /// Keeps a network's state. Every change to its records ends here, so it is looked at again.
   void _save(String network) {
     write(keyOf(network), jsonEncode(_state(network).toJson()));
     _heldKey.remove(network);
+    _still.remove(network);
   }
 
   /// Watches every network: each change is looked at, and [InboxNetwork.shownChats] asks here what is held.
@@ -422,8 +427,16 @@ class HumanCheck extends ChangeNotifier {
       _save(n.id);
       return;
     }
+    final blocked = n.localList('blocked'), deleted = n.localList('deleted');
+    // Asked for twice at each change (by the alerts too, before they tell of it): a second look at the very same finds
+    // the same nothing. The lists are the same sets until they change.
+    final at = (n, n.stamp, choice.groups, blocked, deleted);
+    final still = _still[n.id];
+    if (still != null && still.at == at && now < still.due) return;
+    num due = double.infinity;
+    var started = false;
     final since = DateTime.fromMillisecondsSinceEpoch(st.since!);
-    final gone = {...n.localList('blocked'), ...n.localList('deleted')};
+    final gone = {...blocked, ...deleted};
     Set<String>? contactIds;
     Set<String> contacts() => contactIds ??= {for (final k in n.contacts) k.id};
     for (final c in n.chats) {
@@ -464,7 +477,13 @@ class HumanCheck extends ChangeNotifier {
       }
       switch (r.state) {
         case HoldState.checking:
-          if (now - r.tried >= retryAfter.inMilliseconds) unawaited(_look(n, c.id));
+          final again = r.tried + retryAfter.inMilliseconds;
+          if (now >= again) {
+            started = true;
+            unawaited(_look(n, c.id));
+          } else if (again < due) {
+            due = again;
+          }
         case HoldState.asked:
         case HoldState.failed:
         case HoldState.unsent:
@@ -476,6 +495,7 @@ class HumanCheck extends ChangeNotifier {
               changed = true;
             }
           } else if (r.state == HoldState.asked && c.date.millisecondsSinceEpoch != r.judged) {
+            started = true;
             unawaited(_judge(n, c.id, c.date.millisecondsSinceEpoch));
           }
         case HoldState.passed:
@@ -487,6 +507,8 @@ class HumanCheck extends ChangeNotifier {
     if (changed) {
       _save(n.id);
       notifyListeners();
+    } else if (!started) {
+      _still[n.id] = (at: at, due: due);
     }
   }
 
