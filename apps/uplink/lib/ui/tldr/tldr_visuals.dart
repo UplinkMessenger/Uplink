@@ -157,7 +157,10 @@ List<_PlotPage> _linkEchoesPages(BuildContext context, List<DashboardMessage> it
   return pages;
 }
 
-Widget _seatingChart(BuildContext context, List<_LiveRoom> rooms) {
+Widget _seatingChart(BuildContext context, List<_LiveRoom> rooms, void Function(BuildContext, _LiveRoom) join) =>
+    _Pictures(_drawnOf(rooms), (context) => _seatingChartPages(context, rooms, join), 'No active rooms'.t);
+
+List<_PlotPage> _seatingChartPages(BuildContext context, List<_LiveRoom> rooms, void Function(BuildContext, _LiveRoom) join) {
   final pages = <_PlotPage>[];
   for (final list in _chunks(rooms, 3)) {
     final n = list.length;
@@ -167,7 +170,7 @@ Widget _seatingChart(BuildContext context, List<_LiveRoom> rooms) {
           _column(i, n),
           '${r.title} · ${r.people.length}${r.streaming ? ' · ${'Screen sharing'.t}' : ''}',
           r.people.join(', '),
-          () => r.join(context),
+          () => join(context, r),
           label: 'Join'.t,
         ),
     ];
@@ -203,7 +206,7 @@ Widget _seatingChart(BuildContext context, List<_LiveRoom> rooms) {
       }, initial: math.max(0, list.indexWhere((r) => r.streaming))),
     );
   }
-  return _Plots(pages, 'No active rooms'.t);
+  return pages;
 }
 
 Widget _replyBranches(BuildContext context, List<DashboardMessage> items) =>

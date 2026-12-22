@@ -564,6 +564,7 @@ void main() {
       final still = await told(100);
       _perf('tldr22', '100 words from spaces, nobody coming or going: the seating chart built again', still.of('_Plots'), 'builds');
       _perf('tldr22', '100 words from spaces, nobody coming or going: the seating chart painted again', still.plots, 'paints');
+      expect((still.of('_Plots'), still.plots), (0, 0));
 
       final came = await _drawn(() async {
         Voice.instance.putLook(room.room, ['guest', 'second']);
@@ -576,6 +577,7 @@ void main() {
       await t.pump();
       final hidden = await told(100);
       _perf('tldr22', '100 words from spaces under an open conversation: the seating chart built again', hidden.of('_Plots'), 'builds');
+      expect(hidden.of('_Plots'), 0);
       Voice.instance.putLook(room.room, ['guest', 'second', 'third']);
       await next(t);
       shown.value = true;
@@ -611,6 +613,7 @@ void main() {
         }
       });
       _perf('tldr22', '100 words from spaces, nobody coming or going: Live now built again', quiet.of('_Panel'), 'builds');
+      expect(quiet.of('_Panel'), 0);
       await t.pumpWidget(const SizedBox());
     });
 

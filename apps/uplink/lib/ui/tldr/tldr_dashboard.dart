@@ -57,7 +57,7 @@ import '../interaction_motion.dart';
 import '../schedule_ui.dart' show scheduleWhen, showScheduledMessage;
 import '../shell.dart' show AppShell;
 import '../skeleton.dart' show Bone, Skeleton;
-import '../watched.dart' show DrawnFor;
+import '../watched.dart' show DrawnFor, Watched;
 import '../workspace/discord_voice_rows.dart' show joinDiscordVoice;
 
 part 'tldr_week_view.dart';
