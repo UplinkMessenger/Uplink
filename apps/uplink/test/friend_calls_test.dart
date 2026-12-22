@@ -124,6 +124,7 @@ void main() {
     expect(ring.envelope.body['t'], 'call');
     expect(ring.envelope.body['v'], true);
     expect(calls.ringingOut, ring.envelope.body['i']);
+    expect(calls.rung.value, (buddy: maya, channel: joined!, video: true, ringing: true), reason: 'the call\'s page shows her');
 
     // Maya came in: answered, no line kept.
     expect(events, [UsageEvent.callStarted]);
@@ -131,6 +132,7 @@ void main() {
     calls.joined(joined!);
     expect(events, [UsageEvent.callStarted, UsageEvent.callAnswered]);
     expect(calls.ringingOut, isNull);
+    expect(calls.rung.value, isNull);
     calls.left(joined!);
     expect(port.sent.length, 1, reason: 'an answered call is not called off');
     expect(notes.lines, isEmpty);
@@ -154,6 +156,7 @@ void main() {
     expect(await calls.call(Buddies.instance.byId(_maya)!, join: (_, _) async {}), isFalse);
     expect(events, [UsageEvent.callRingFailed]);
     expect(port.sent, isEmpty);
+    expect(calls.rung.value, isNull);
   });
 
   test('rung by a friend: it rings here; declined, the caller and this account\'s other devices are told', () {
@@ -171,6 +174,15 @@ void main() {
     expect(port.sent.single.envelope.body, {'t': 'decline', 'i': 'c1'});
     expect(port.mine.single.body, {'t': 'answered', 'i': 'c1'});
     expect(notes.lines, isEmpty, reason: 'declined here is not missed');
+    expect(calls.rung.value, isNull);
+
+    // Answered here, the call's page shows them until they are heard from; another call's end is not theirs.
+    calls.answered(ring);
+    expect(calls.rung.value, (buddy: Buddies.instance.byId(_maya)!, channel: ring.channel, video: false, ringing: false));
+    calls.left(FriendCalls.channelWith(_me, 'cccc', 'X'));
+    expect(calls.rung.value, isNotNull);
+    calls.left(ring.channel);
+    expect(calls.rung.value, isNull);
   });
 
   test('called off by the friend before an answer: a missed call', () {

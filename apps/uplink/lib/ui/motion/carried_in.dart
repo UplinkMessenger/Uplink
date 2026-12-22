@@ -173,6 +173,10 @@ class _RenderCarriedIn extends RenderProxyBox with Layered, Carried {
 
   @override
   void paint(PaintingContext context, Offset offset) => lifted ? paintCarried(context, offset) : super.paint(context, offset);
+
+  // Where it is seen: what is measured inside it on its way is measured there.
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) => transform.multiply(carry().$1);
 }
 
 /// **Settle**, for one part of a page that has just opened: it comes up into its place once whatever leads has set out,
