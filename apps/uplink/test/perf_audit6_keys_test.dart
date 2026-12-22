@@ -1,0 +1,229 @@
+// A loaded machine takes its time over a stretch; a test cut short would go on counting under the ones after it.
+@Timeout(Duration(minutes: 5))
+library;
+
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/account.dart';
+import 'package:ghost_messaging/account/account_crypto.dart';
+import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/circles/invite_word.dart';
+import 'package:ghost_messaging/files/drive.dart';
+import 'package:ghost_messaging/files/folder_sync.dart';
+import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_relay/accounts.dart';
+import 'package:ghost_relay/handles.dart';
+
+import 'account_flow_test.dart' show Device, FakeTexts;
+import 'folder_sync_test.dart' show FakeDrive;
+
+// The sixth performance audit, batch "keys": key stretching on the screens' isolate.
+//
+// - keys1 (a): the account's words were stretched into their seed (PBKDF2, 2,048 rounds) in place, four or five times
+//   at each start, on every platform but a Mac; (b) a circle's invite word (60,000 rounds) in place on every platform,
+//   half a minute after every start for each circle with one, and at each look-up.
+// - keys2: the same words again for My files, the command palette and folder sync, on every platform but a Mac.
+//
+// The counters are statics, and statics are an isolate's own: read here, they count what the screens' isolate did.
+// Each measurement prints `PERF|<finding>|<what>|<number>|<unit>`. Counts are exact; the "ms" lines are timings on a
+// busy machine, in a debug build, and only say roughly.
+
+void _perf(String finding, String what, num number, String unit) {
+  // ignore: avoid_print
+  print('PERF|$finding|$what|$number|$unit');
+}
+
+/// How many times the words were stretched on this isolate while [work] ran.
+Future<int> _stretches(Future<void> Function() work) async {
+  final before = AccountCrypto.stretches;
+  await work();
+  return AccountCrypto.stretches - before;
+}
+
+/// How many invite words were.
+Future<int> _wordKeys(Future<void> Function() work) async {
+  final before = inviteWordKeys;
+  await work();
+  return inviteWordKeys - before;
+}
+
+/// The longest this isolate stood still while [work] ran, in milliseconds: what a person sees as the app not answering.
+Future<int> _stall(Future<void> Function() work) async {
+  final clock = Stopwatch()..start();
+  var last = 0, worst = 0;
+  final tick = Timer.periodic(const Duration(milliseconds: 1), (_) {
+    final now = clock.elapsedMilliseconds;
+    worst = math.max(worst, now - last);
+    last = now;
+  });
+  await Future<void>.delayed(const Duration(milliseconds: 20));
+  worst = 0;
+  await work();
+  await Future<void>.delayed(const Duration(milliseconds: 20));
+  tick.cancel();
+  return worst;
+}
+
+int _median(List<int> of) => ([...of]..sort())[of.length ~/ 2];
+
+/// An install that takes in what the account's kept copy has (Account.takeIn).
+class _Install extends Device implements AccountTakesIn {
+  _Install(super.relayAccounts, super.handles) : super(hasFriends: true);
+  @override
+  Future<void> takeIn(AccountBackup kept) async {}
+}
+
+/// The relay's words for one install: kept by hash, as services/relay/lib/invite_words.dart does.
+class _Words {
+  final held = <String, String>{};
+  final asked = <String>[];
+  InviteWords get words => InviteWords(ask: (what) async {
+        final h = what['h'] as String;
+        asked.add('${what['dir']}');
+        switch (what['dir']) {
+          case 'word-set':
+            held[h] = what['b'] as String;
+          case 'word-drop':
+            held.remove(h);
+          case 'word':
+            return {'dir': 'word', 'h': h, 'b': held[h]};
+        }
+        return {'dir': what['dir'], 'h': h, 'ok': true};
+      });
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const sms = MethodChannel('ghost_messaging/sms');
+  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  /// What this install keeps securely.
+  var secrets = <String, String>{};
+  setUp(() {
+    secrets = {};
+    messenger.setMockMethodCallHandler(sms, (call) async => call.method == 'secretRead' ? secrets['${(call.arguments as Map)['name']}'] : null);
+    // As an iPhone, Android, Windows and Linux do it.
+    Me.stretchesAside = false;
+  });
+  tearDown(() {
+    Me.stretchesAside = Platform.isMacOS;
+    messenger.setMockMethodCallHandler(sms, null);
+  });
+
+  HubCarrier unreached() => HubCarrier(url: 'ws://127.0.0.1:9/hub', signer: KeysSigner(NetKeys.generate()));
+
+  group('keys1: the account\'s words', () {
+    late Directory tmp;
+    late _Install install;
+
+    /// An install signed in to an account it made, with Me reading its secrets.
+    Future<void> signedIn() async {
+      final handles = Handles(texts: FakeTexts())..load();
+      install = _Install(Accounts(handles: handles), handles);
+      await install.claim('maya');
+      await install.account.create(install.account.draft(), 'correct horse battery');
+      secrets = install.secrets;
+      await Me.instance.start(MemoryMeStore(), ValueNotifier(0), unreached);
+      addTearDown(() async {
+        await Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null);
+        Me.instance.forgetCurlKey();
+      });
+    }
+
+    setUp(() => tmp = Directory(Directory.systemTemp.createTempSync('uplink-keys').resolveSymbolicLinksSync()));
+    tearDown(() => tmp.deleteSync(recursive: true));
+
+    test('who asks for them at a start, and in one pass of a synced folder', () async {
+      await signedIn();
+      final root = Directory('${tmp.path}/Synced')..createSync();
+      final folder = FolderSync(
+        data: () => Directory('${tmp.path}/app/folder-sync'),
+        drive: () async => await Drive.mine() == null ? null : FakeDrive(tmp),
+        home: () => '${tmp.path}/home',
+        own: () => ['${tmp.path}/app'],
+      );
+      final each = <String, int>{
+        'My files\' key three times (the routes, the store, the palette)': await _stretches(() async {
+          for (var i = 0; i < 3; i++) {
+            expect(await Me.instance.mineKey(), hasLength(32));
+          }
+        }),
+        'the synced list\'s key': await _stretches(() async => expect(await Me.instance.curlReady(), isTrue)),
+        'the account\'s kept copy read': await _stretches(() async => expect(await install.account.takeIn(force: true), isTrue)),
+        'the day\'s backup sealed': await _stretches(() async => expect(await install.account.refresh(force: true), isTrue)),
+        'one pass of a synced folder': await _stretches(() async {
+          expect(folder.choose(root.path), isNull);
+          while (folder.running) {
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+          }
+          expect(folder.line, 'In step.');
+        }),
+      };
+      for (final e in each.entries) {
+        _perf('keys1', 'words stretched on the screens\' isolate off a Mac: ${e.key}', e.value, 'times');
+      }
+      _perf('keys1', 'words stretched on the screens\' isolate off a Mac: all of those', each.values.fold<int>(0, (n, x) => n + x), 'times');
+      _perf('keys1', 'words stretched on the screens\' isolate, a Mac too: the day\'s backup sealed and the devices listed',
+          each['the day\'s backup sealed']! + await _stretches(() async => expect((await install.account.devices()).single.here, isTrue)), 'times');
+    });
+  });
+
+  group('keys1: a circle\'s invite word', () {
+    test('three circles\' words renewed after a start, and one looked up', () async {
+      final circles = Circles.forTest(signer: KeysSigner(NetKeys.generate()));
+      for (var i = 0; i < 3; i++) {
+        expect((await circles.make(name: 'Club $i', extra: {'iw': 'club-$i'}))!.inviteWord, 'club-$i');
+      }
+      final relay = _Words();
+      final renewed = await _wordKeys(() => circles.renewInviteWords(words: relay.words));
+      expect(relay.asked, ['word-set', 'word-set', 'word-set']);
+      _perf('keys1', 'invite words stretched on the screens\' isolate: three circles\' renewed', renewed, 'times');
+
+      String? found;
+      final looked = await _wordKeys(() async => found = await relay.words.resolve('club-1'));
+      expect(found, circles.all[1].link);
+      _perf('keys1', 'invite words stretched on the screens\' isolate: one looked up', looked, 'times');
+
+      _perf('keys1', 'longest the screens\' isolate stood still while one word was looked up (rough)', await _stall(() => relay.words.resolve('club-2')), 'ms');
+    });
+  });
+
+  group('keys2: My files, the command palette and folder sync', () {
+    test('My files\' key three times in a row, and the synced list\'s key asked for three times at once', () async {
+      final words = AccountCrypto.wordsOf(List.filled(16, 7));
+      secrets['account_words'] = words.join(' ');
+      final me = Me.forTest();
+      await me.start(MemoryMeStore(), ValueNotifier(0), unreached);
+      final n = await _stretches(() async {
+        for (var i = 0; i < 3; i++) {
+          expect(await me.mineKey(), hasLength(32));
+        }
+        expect(await Future.wait([me.curlReady(), me.curlReady(), me.curlReady()]), everyElement(isTrue));
+      });
+      _perf('keys2', 'words stretched on the screens\' isolate off a Mac: My files\' key three times and three askers of the synced list\'s at once', n, 'times');
+
+      final stood = [for (var i = 0; i < 5; i++) await _stall(me.mineKey)];
+      _perf('keys2', 'longest the screens\' isolate stood still while My files\' key was made, off a Mac (rough, the middle of five)', _median(stood), 'ms');
+    });
+
+    test('My files opened three times: the key pair that owns it', () async {
+      final key = Me.mineKeyOf(AccountCrypto.wordsOf(List.filled(16, 8)));
+      final before = Drive.pairs;
+      final opened = [for (var i = 0; i < 3; i++) Drive.channelOf(key)];
+      expect({for (final c in opened) c.owner}, hasLength(1));
+      _perf('keys2', 'key pairs made to open My files three times', Drive.pairs - before, 'times');
+      final clock = Stopwatch()..start();
+      for (var i = 0; i < 20; i++) {
+        Drive.keysOf(opened.first.seed);
+      }
+      _perf('keys2', 'one such key pair (rough, of twenty)', clock.elapsedMicroseconds ~/ 20, 'us');
+    });
+  });
+}

@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:pointycastle/export.dart' show HMac, PBKDF2KeyDerivator, Pbkdf2Parameters, SHA256Digest;
 
 import '../invites/invite_relay.dart';
@@ -68,8 +69,16 @@ String inviteWordHash(String word) {
   return _hex(d.process(Uint8List.fromList(utf8.encode('$_label:$word'))));
 }
 
+/// How many words' keys were made on this isolate ([inviteWordKey]), for a test that counts them; only where asserts run.
+@visibleForTesting
+int inviteWordKeys = 0;
+
 /// The key [word]'s link is sealed with.
 Uint8List inviteWordKey(String word) {
+  assert(() {
+    inviteWordKeys++;
+    return true;
+  }());
   final k = PBKDF2KeyDerivator(HMac(SHA256Digest(), 64))..init(Pbkdf2Parameters(Uint8List.fromList(utf8.encode(_label)), inviteWordRounds, 32));
   return k.process(Uint8List.fromList(utf8.encode(word)));
 }

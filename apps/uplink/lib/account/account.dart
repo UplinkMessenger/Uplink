@@ -732,7 +732,7 @@ class Account extends ChangeNotifier {
     if (!force && now - last < const Duration(minutes: 10).inMilliseconds) return false;
     final words = await _keptWords();
     if (words == null) return false;
-    final keys = PlatformInfo.isMacOS ? await _readSyncKeys(words) : _keysOf(words);
+    final keys = Me.stretchesAside ? await _readSyncKeys(words) : _keysOf(words);
     if (this.address != address || keys.address != address) return false;
     lastListError = null;
     final Map<String, dynamic> got;

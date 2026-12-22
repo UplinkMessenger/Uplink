@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../me/me.dart';
 import '../net/crypto.dart';
 import '../net/hub_carrier.dart' show KeysSigner, NetSigner;
@@ -33,9 +35,17 @@ class Drive {
   /// The drive's seed (64 hex digits) for the account whose devices share [mineKey].
   static String seedOf(List<int> mineKey) => NetCrypto.hex(NetCrypto.derive(mineKey, 'my files seed'));
 
+  /// How many key pairs were made ([keysOf]), for a test that counts them; only where asserts run.
+  @visibleForTesting
+  static int pairs = 0;
+
   /// The key pair every device of the account writes to the drive of [seed] with. A private key is a number from 1 to
   /// one under the curve's order: the 32 bytes made from the seed are brought into that range, never refused.
   static NetKeys keysOf(String seed) {
+    assert(() {
+      pairs++;
+      return true;
+    }());
     final raw = BigInt.parse(NetCrypto.hex(NetCrypto.derive(NetCrypto.unhex(seed), 'my files signer')), radix: 16);
     final d = raw % (NetCrypto.curve.n - BigInt.one) + BigInt.one;
     return NetKeys.fromScalar(NetCrypto.unhex(d.toRadixString(16).padLeft(64, '0')));
