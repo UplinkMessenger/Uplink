@@ -14,12 +14,17 @@ import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart' show workspaceChatsCounted;
 import 'package:ghost_messaging/me/me.dart' show AppMeStore, Me;
+import 'package:ghost_messaging/net/added_relays.dart';
 import 'package:ghost_messaging/net/carrier.dart' show CarrierState;
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
+import 'package:ghost_messaging/net/circle_relay_places.dart';
+import 'package:ghost_messaging/net/crypto.dart' show NetCrypto, NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show HubCarrier, KeysSigner, RoomEvent;
+import 'package:ghost_messaging/net/official_relays.dart';
+import 'package:ghost_messaging/net/relay_choice.dart' show RelayCheck, RelayPlace;
 import 'package:ghost_messaging/ui/nav_bar.dart' show NavPill;
 import 'package:ghost_messaging/ui/nav_rail.dart' show NavRail;
 import 'package:ghost_messaging/ui/nav_style.dart';
+import 'package:ghost_messaging/ui/relay_pill.dart' show RelayPill;
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart' show showPerson;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
@@ -888,6 +893,85 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await circles.clear();
       await again.clear();
+    });
+
+    /// A circle of this account's, and one relay's words in it, signed as they are said: an offer or a withdraw by its
+    /// host, a grant by the circle's owner, so many seconds ago.
+    (Circle, Future<Map<String, Object?>> Function(String what, int ago)) withRelay(String relay) {
+      final owner = KeysSigner(NetKeys.generate()), host = KeysSigner(NetKeys.generate());
+      final key = NetCrypto.hex(owner.publicKey);
+      final c = Circles.instance.join(Circle(seed: 'e' * 64, owner: key, manifest: CircleManifest(owner: key, version: 1, name: 'Book Club')));
+      return (
+        c,
+        (what, ago) {
+          final at = DateTime.now().millisecondsSinceEpoch - ago * 1000;
+          return RelayCanon.sign({
+            't': 'relay-$what', 'v': 1, 'relay': relay, 'room': roomHashOf(c), //
+            if (what != 'withdraw') ...{'addr': 'ghost-relay://$relay?via=wss%3A%2F%2Fbox.test%2Fhub', 'disk': 1000, 'up': 0, 'down': 0},
+            if (what == 'grant') ...{'owner': c.manifest.ownerId, 'roster': '', 'until': at + const Duration(days: CircleRelays.grantDays).inMilliseconds} else 'at': at,
+          }, what == 'grant' ? owner : host);
+        },
+      );
+    }
+
+    const charlotte = RelayPlace(city: 'Charlotte', lat: 35.2271, lon: -80.8431);
+
+    testWidgets('a circle\'s relay taken back leaves the open map under the title strip\'s shield at once', (tester) async {
+      // The strip is drawn from the app's choices, so it was the whole app being told that took it off the map.
+      final relay = 'c' * 32, relays = Circles.instance.relays;
+      final (c, say) = withRelay(relay);
+      final said = (await tester.runAsync(() async => [await say('offer', 3), await say('grant', 2), await say('withdraw', 0)]))!;
+      expect([relays.hear(c, said[0]), relays.hear(c, said[1])], [true, true]);
+      CircleRelayPlaces.instance.debugSay(CircleRelayPlace(name: relay, circle: c.name, place: charlotte, up: true, ms: 80, at: DateTime.now()));
+      final official = OfficialRelays(ask: (r) async => (ms: 30, mesh: null));
+      final added = AddedRelays(read: () => '', write: (_) {}, check: (_) async => const RelayCheck.failed(''));
+      await tester.runAsync(official.refresh);
+      final strip = Align(
+        alignment: AlignmentDirectional.topEnd,
+        child: Padding(padding: const EdgeInsets.all(12), child: RelayPill(under: () => null, relays: official, added: added, app: state)),
+      );
+      await pumpScreen(tester, await loadSheet(tester), strip, state, size: const Size(730, 1020), platform: 'desktop');
+      await tester.tap(find.byKey(const ValueKey('relay-pill')));
+      // Until every relay asked as it opened has answered and is drawn, so that nothing else is about to draw the map.
+      await settle(tester);
+      final mark = find.byKey(ValueKey('relay-web-added-circle-$relay'));
+      expect(mark, findsOneWidget);
+      expect(relays.hear(c, said[2]), isTrue);
+      await tester.pump();
+      expect(mark, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+      official.dispose();
+      added.dispose();
+    });
+
+    test('a circle\'s relay is asked where it is as soon as it is taken in, while a map of them is shown', () async {
+      final relay = 'd' * 32, relays = Circles.instance.relays;
+      final (c, say) = withRelay(relay);
+      final asked = <String>[];
+      final places = CircleRelayPlaces(check: (addr) async {
+        asked.add(addr);
+        return const RelayCheck.answered(Duration(milliseconds: 80), hosted: true, place: charlotte);
+      });
+      var drawn = 0;
+      void map() => drawn++;
+      places.addListener(map);
+      expect(relays.hear(c, await say('offer', 3)), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(asked, isEmpty, reason: 'only offered');
+      expect(relays.hear(c, await say('grant', 2)), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(asked, ['ghost-relay://$relay?via=wss%3A%2F%2Fbox.test%2Fhub']);
+      expect([for (final p in places.placed) (p.name, p.circle, p.place.city)], [(relay, 'Book Club', 'Charlotte')]);
+      expect(drawn, greaterThan(0));
+      // The map put away: the grant renewed asks nothing.
+      places.removeListener(map);
+      expect(relays.hear(c, await say('grant', 1)), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(asked, hasLength(1));
+      expect(relays.hear(c, await say('withdraw', 0)), isTrue);
+      expect(places.placed, isEmpty);
+      places.dispose();
     });
 
     test('friends\' devices first heard tell nobody, and a new one still says its line', () async {
