@@ -1651,6 +1651,8 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
   Future<void> forget() async {
     final store = _store;
     if (store == null) return;
+    // What was heard in the circles a moment ago and isn't written yet never is: it would be back after this.
+    Circles.instance.dropLate();
     for (final k in ['me_username', 'me_display', 'me_bio', 'kept_key']) {
       store.set(k, '');
     }
@@ -1694,6 +1696,8 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
     try {
       await Net.instance.shutdown();
     } catch (_) {}
+    // Nothing more is heard, and what was isn't written after this: the relay hands it over again.
+    Circles.instance.dropLate();
   }
 
   /// The other networks' folders under the app's own (lib/inbox: each network's `_dir`; Google Messages' helper on a

@@ -1718,6 +1718,7 @@ void main() {
     for (var i = 0; i < 400; i++) {
       circles.heardJoined(circles.bySeed(c.seed)!, 'm$i', 'M', now - 1000000 + i);
     }
+    circles.writeLate();
     final kept = (jsonDecode(app.choice('circles_last_join', '{}')) as Map)[c.seed] as Map;
     expect(kept.containsKey('recent'), isTrue);
     expect(kept.containsKey('m0'), isFalse);

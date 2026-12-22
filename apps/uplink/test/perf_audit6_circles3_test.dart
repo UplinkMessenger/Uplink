@@ -263,6 +263,7 @@ void main() {
       _perf('circles33', 'times the record of everyone seen (circles_seen) was encoded for those $joins old joins', kept.calls('circles_seen'), 'encodings');
       _perf('circles33', 'characters of circles_seen made for those $joins old joins', kept.chars('circles_seen'), 'characters');
       expect((told, appTold), (1, 0), reason: 'who draws the circles is told once, and the whole app never');
+      expect({for (final k in _joinKeys) k: kept.calls(k)}, {for (final k in _joinKeys) k: 1}, reason: 'each record once, for all of them');
 
       // What is on the disk, and the next start with it.
       Object? on(String key) => (jsonDecode(kept.values[key]!) as Map)[c.seed];
@@ -1245,6 +1246,14 @@ void main() {
       for (final e in empty.entries) {
         expect(app.choice(e.key, e.value), e.value, reason: e.key);
       }
+
+      // And one heard after, before the relay is let go of.
+      final c = Circles.instance.all.single;
+      Circles.instance.heardJoined(c, 'person-9', 'P 9', _now - 60000);
+      await AppAccountProfiles().stopAll();
+      kept.log.clear();
+      await _quiet();
+      expect([for (final e in kept.log) if (empty.containsKey(e.key)) e.key], isEmpty, reason: 'nothing is, once it is');
     });
   });
 }
