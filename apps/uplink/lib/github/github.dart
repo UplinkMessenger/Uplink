@@ -322,7 +322,16 @@ class GitHub extends ChangeNotifier {
     // One client for the card's requests, which go one after the other, so the second goes on the first one's
     // connection. For this card alone: which way out a connection takes (a VPN, Tor) is settled as it is made.
     HttpClient? client;
-    Future<GitHubResponse> once(Uri uri, String? token, Map<String, String>? form) => _http(uri, token, form, client ??= HttpClient());
+    // Whether it has one to go on: the request before was answered.
+    var kept = false;
+    Future<GitHubResponse> once(Uri uri, String? token, Map<String, String>? form) async {
+      final was = kept;
+      kept = false;
+      final answer = await _http(uri, token, form, client ??= HttpClient(), was);
+      kept = true;
+      return answer;
+    }
+
     card.result = _fetch(link, _version, card, identical(_send, _http) ? once : _send).whenComplete(() => client?.close(force: true));
     card.result.then((preview) {
       card.shown = preview;
@@ -389,7 +398,7 @@ class GitHub extends ChangeNotifier {
     throw problem;
   }
 
-  static Future<GitHubResponse> _http(Uri uri, String? token, Map<String, String>? form, [HttpClient? shared]) async {
+  static Future<GitHubResponse> _http(Uri uri, String? token, Map<String, String>? form, [HttpClient? shared, bool kept = false]) async {
     const timeout = Duration(seconds: 15);
     final client = (shared ?? HttpClient())..connectionTimeout = timeout;
     try {
@@ -417,6 +426,11 @@ class GitHub extends ChangeNotifier {
         bytes.add(chunk);
       }
       return (status: 200, data: jsonDecode(utf8.decode(bytes.takeBytes())) as Map);
+    } on IOException {
+      // The connection [kept] from the request before may be closed at the other end just as this one goes out on it.
+      // That says nothing of what is asked, so it is asked once more, on a new connection.
+      if (kept) return _http(uri, token, form, shared);
+      throw GitHubProblem.offline;
     } catch (_) {
       throw GitHubProblem.offline;
     } finally {
