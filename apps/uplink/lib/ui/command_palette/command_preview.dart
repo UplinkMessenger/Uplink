@@ -642,6 +642,9 @@ class _CommandPreviewState extends State<_CommandPreview> {
                     : 'Search files'.t,
                 placeholderStyle: _style(t, narrow ? 16 : 18, color: _quiet),
                 cursorColor: _blue,
+                // On and off by a timer, as in every other field of the app. Fading, this field's own way, draws the
+                // window and the blur over it again at every refresh of the screen for as long as the palette is open.
+                cursorOpacityAnimates: false,
                 autocorrect: false,
                 enableSuggestions: false,
                 onChanged: (_) => _change(),
