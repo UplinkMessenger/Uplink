@@ -1025,6 +1025,48 @@ void _answers() {
       expect([for (final g in said(f.hub, ordinary)) if (g.word == 'del') (jsonDecode(utf8.decode(g.clear)) as Map)['id']], [idOf(52)], reason: 'and they hear it said, as everyone does');
     });
 
+    for (final (what, space) in [('the circle\'s', open), ('any other', ordinary)]) {
+      test('what is changed while a page in $what space is answered is there in the words it has now', () async {
+        // Of a hundred messages: more than one packet's worth for a page too.
+        final store = await kept(space);
+        store.keepMessages(space.chatRoom, [for (var i = 0; i < 100; i++) message(i)]);
+        final f = await scene(space, store);
+        f.asker.send(space.chatRoom, NetCrypto.seal(space.key, utf8.encode(jsonEncode({'t': 'sync?', 'since': 0, 'e': 0, 'v': 0}))));
+        await _turns(1);
+        // As the page reads it (uplink-sdk, js/src/chat.ts): of what is handed on, the answerer's own, the first it gets of
+        // each; and a change to one it hasn't got yet is passed over.
+        Map<String, (Object?, Object?)> page() {
+          final held = <String, (Object?, Object?)>{};
+          for (final g in said(f.hub, space)) {
+            final p = jsonDecode(utf8.decode(g.clear)) as Map;
+            if (g.word == 'hist') {
+              for (final x in (p['m'] as List).cast<Map<dynamic, dynamic>>()) {
+                if (x['f'] == me.id) held.putIfAbsent('${x['id']}', () => (x['x'], x['ed']));
+              }
+            } else if (g.word == 'edit' && held.containsKey(p['id'])) {
+              held['${p['id']}'] = (p['x'], p['ed']);
+            }
+          }
+          return held;
+        }
+
+        // Signed, not signed, and changed before.
+        const mine = [92, 93, 97];
+        expect(page(), isNotEmpty);
+        for (final i in mine) {
+          expect(page().keys, isNot(contains(idOf(i))), reason: 'still to come');
+          expect(f.room.edit(f.room.messages.firstWhere((m) => m.id == idOf(i)), 'Other words $i'), isTrue);
+        }
+        await quiet(f.hub);
+        final now = {for (final m in f.room.messages) m.id: m}, got = page();
+        for (final i in mine) {
+          expect(got[idOf(i)], ('Other words $i', now[idOf(i)]!.edited));
+        }
+        // (Those that are the circle's alone are told to no page.)
+        expect(got.keys, unorderedEquals([for (var i = 0; i < 100; i++) if (const {2, 3, 7}.contains(i % 10) && (space == ordinary || i >= 60 || i % 5 != 2)) idOf(i)]));
+      });
+    }
+
     test('a vote or a reaction changed while an answer is said is still handed on whole, with the seal on it', () async {
       await revoked();
       final f = await scene(ordinary, await kept(ordinary));
