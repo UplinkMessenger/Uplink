@@ -734,10 +734,30 @@ void main() {
       final same = await drawing(tester, 10, () => again(() {}));
       _perf('spaces25', 'QR codes worked out while the page round one is built again 10 times', same.made, 'codes');
       _perf('spaces25', 'times the QR code is painted while the page round it is built again 10 times', same.painted, 'paints');
+      expect(same, (made: 0, painted: 0));
       final dark = _dark(code(tester) as QrImage);
       final other = await drawing(tester, 1, () => again(() => data = link));
       expect((other.made, other.painted), (1, 1), reason: 'another address is another code');
       expect(_dark(code(tester) as QrImage), isNot(dark));
+      expect(_dark(code(tester) as QrImage), _dark(QrImage(QrCode(payload: QrPayload.fromString(link), errorCorrectLevel: QrErrorCorrectLevel.medium))));
+    });
+
+    testWidgets('is drawn anew at another size, and says what it can\'t hold as it always did', (tester) async {
+      Widget page(Widget code) => Directionality(textDirection: TextDirection.ltr, child: Center(child: code));
+      var shown = const QrView(data: address, size: 184, label: 'My address');
+      late StateSetter again;
+      await tester.pumpWidget(page(StatefulBuilder(builder: (context, set) {
+        again = set;
+        return shown;
+      })));
+      final first = code(tester);
+      final bigger = await drawing(tester, 1, () => again(() => shown = const QrView(data: address, size: 220, label: 'Your address')));
+      expect(bigger, (made: 0, painted: 1));
+      expect(code(tester), same(first));
+      expect(tester.getSize(find.byType(QrView)), const Size.square(220));
+      expect(find.bySemanticsLabel('Your address'), findsOneWidget);
+      await tester.pumpWidget(page(QrView(data: 'x' * 3000)));
+      expect(tester.takeException(), isA<InputTooLongException>());
     });
 
     testWidgets('on the wallet\'s Deposit page', (tester) async {
@@ -767,6 +787,8 @@ void main() {
       final told = await drawing(tester, 10, wallet.notifyListeners);
       _perf('spaces25', 'QR codes worked out on the wallet\'s Deposit page while the wallet tells of 10 things', told.made, 'codes');
       _perf('spaces25', 'times the QR code is painted on the wallet\'s Deposit page while the wallet tells of 10 things', told.painted, 'paints');
+      // Painted it still is, with the rest of the layer it lies in.
+      expect(told.made, 0);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(minutes: 1));
     });
