@@ -256,6 +256,13 @@ class _Chats extends InboxNetwork {
   Future<void> signOut() async {}
 }
 
+/// Another of them, gone through after it.
+class _Second extends _Chats {
+  _Second(super.store, {super.chats, super.each, super.about});
+  @override
+  String get id => 'two';
+}
+
 // --- the phone's texts -----------------------------------------------------------------------------------------------
 
 /// A phone that says which conversations' messages were read from it.
@@ -883,38 +890,37 @@ void main() {
       });
     });
 
-    testWidgets('what the topic is followed from comes back, goes or is edited while a look goes on: it is asked again', (tester) async {
-      final net = _Chats(app, chats: 6, each: 20, about: _news(10));
-      Inbox.instance = Inbox.of([net]);
+    testWidgets('what the topic is followed from comes back, goes or is edited while a look goes on: it is asked for again', (tester) async {
+      final net = _Chats(app, chats: 6, each: 20, about: _news(10)), two = _Second(app, chats: 2, each: 20, about: {'1-5': 'Friday show at the south gate at 5 PM'});
+      Inbox.instance = Inbox.of([net, two]);
       final room = _spaces(2, 20, about: {'0-10': 'Friday show at the west gate at 6 PM'})[0], c = room.channel;
       final engine = await follow(tester);
       expect(await FollowedTopics(app).attach(_name, TopicSource.inSpace(c, room.messages[10])!.ref), isTrue);
       await _looked(tester, engine);
-      final found = _hits(engine);
+      var found = _hits(engine);
       expect(found, await _afresh(tester, app));
 
-      /// [first], and [then] in the look that follows: after what the topic is followed from was asked, and before its space
-      /// is gone through.
-      Future<void> during(String what, void Function() first, void Function() then) async {
+      /// [first], and [then] in the look that follows: after what the topic is followed from was asked for, and before its
+      /// space or the second network is gone through.
+      Future<void> during(void Function() first, void Function() then) async {
         net.onAsked = () {
           net.onAsked = null;
           then();
         };
         first();
         await _looked(tester, engine);
-        expect(net.onAsked, isNull, reason: '$what: while the network was gone through');
-        expect(_hits(engine), await _afresh(tester, app), reason: what);
+        expect(net.onAsked, isNull, reason: 'it was while the first network was gone through');
       }
 
       void archive(bool on) => Voice.instance.archive(c, on);
-      await during('its space brought back', () => archive(true), () => archive(false));
-      expect(_hits(engine), found);
-      await during('its space archived', engine.refresh, () => archive(true));
-      expect(_hits(engine), isNot(found));
+      await during(() => archive(true), () => archive(false));
+      expect(_hits(engine), found, reason: 'its space brought back');
+      await during(engine.refresh, () => archive(true));
+      expect(_hits(engine), isNot(found), reason: 'its space archived');
+      expect(_hits(engine), await _afresh(tester, app));
 
-      // The window is left as it is asked, with nothing else to go through: that is made up for as well.
-      net.onAsked = () {
-        net.onAsked = null;
+      // The window is left as it is asked for, with nothing else to go through: that is made up for as well.
+      await during(engine.refresh, () {
         archive(false);
         var reads = 0;
         phone.onRead = (t) {
@@ -923,20 +929,40 @@ void main() {
           phone.onRead = null;
           _leave(tester);
         };
-      };
-      engine.refresh();
-      await _looked(tester, engine);
+      });
       expect(phone.onRead, isNull);
       expect(engine.forTopic(_name), isEmpty);
       _return(tester);
       await _looked(tester, engine);
-      expect(_hits(engine), found);
+      expect(_hits(engine), found, reason: 'its space brought back, and the window left');
 
-      await during('its words edited', engine.refresh, () {
+      await during(engine.refresh, () {
         room.messages = [for (final m in room.messages) m.id == 's0-10' ? m.copyWith(text: 'Friday show at the west gate at 5 PM', edited: m.at + 5000) : m];
         _heard();
       });
-      expect(engine.changesFor(_name), engine.forTopic(_name).where((h) => h.flag != null).length + 1);
+      expect(engine.changesFor(_name), engine.forTopic(_name).where((h) => h.flag != null).length + 1, reason: 'its own words edited');
+      expect(_hits(engine), await _afresh(tester, app));
+
+      // Said in the second network too, that comes up while the first is gone through, as when the app starts.
+      expect(await FollowedTopics(app).attach(_name, TopicSource.linked(two, 'c1', two.messagesOf('c1')[5])!.ref), isTrue);
+      await _looked(tester, engine);
+      found = _hits(engine);
+      two.stands(InboxState.unavailable);
+      await _looked(tester, engine);
+      expect(_hits(engine), isNot(found));
+      await during(engine.refresh, () => two.stands(InboxState.ready));
+      expect(_hits(engine), found, reason: 'its network come up');
+      // Whoever wrote it blocked by another device, which tells nobody: noticed with the network's next word, whatever that is.
+      await during(engine.refresh, () => app.set('inbox_two_blocked', 'u6'));
+      two.typing();
+      await _looked(tester, engine);
+      expect(_hits(engine), isNot(found), reason: 'its writer blocked');
+      expect(_hits(engine), await _afresh(tester, app));
+      await during(engine.refresh, () => app.set('inbox_two_blocked', ''));
+      two.typing();
+      await _looked(tester, engine);
+      expect(_hits(engine), found, reason: 'and let back in');
+      expect(found, await _afresh(tester, app));
     });
 
     // A computer keeps a conversation of its phone's once it is opened there, and tells nobody of the first time.
