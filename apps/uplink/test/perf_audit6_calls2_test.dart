@@ -1039,6 +1039,7 @@ void main() {
       expect(music.state!.position, const Duration(seconds: 10), reason: 'it played on');
       _perf('calls24', 'times the whole call is read afresh in ten seconds of a song, on the device that plays it', reads, 'reads');
       _perf('calls24', 'widgets of the call\'s page built again in those ten seconds', built, 'widgets');
+      expect((reads, built), (0, 0), reason: 'nothing the page shows has changed');
       final ended = await after(t, music.stop);
       expect(ended.reads, greaterThan(0));
       expect(onPage('Spotify'), findsNothing);
@@ -1053,6 +1054,7 @@ void main() {
       expect(music.state!.position, const Duration(seconds: 11));
       _perf('calls24', 'times the whole call is read afresh for two words of how far a song has come, on another device', a.reads + b.reads, 'reads');
       _perf('calls24', 'widgets of the call\'s page built again for those two', a.built + b.built, 'widgets');
+      expect((a.reads + b.reads, a.built + b.built), (0, 0));
 
       // What the page does show of it, each a frame later.
       expect((await says(playing: false)).reads, greaterThan(0));
