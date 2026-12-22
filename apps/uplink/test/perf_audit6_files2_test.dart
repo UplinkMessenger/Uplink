@@ -187,10 +187,12 @@ void main() {
       if (i == 1) {
         _perf('files22', 'entries read into files as one more comes to a space of 1,000 pictures', SpaceFile.reads, 'entries');
         _perf('files22', 'small pictures made again as one more comes to a space of 1,000 pictures', again, 'pictures');
+        expect((SpaceFile.reads, again), (1, 0));
       }
     }
     _perf('files22', 'entries read into files as fifty more come one at a time to a space of 1,000 pictures', reads, 'entries');
     _perf('files22', 'small pictures made again as fifty more come one at a time to a space of 1,000 pictures', pictures, 'pictures');
+    expect((reads, pictures), (50, 0));
 
     final times = <int>[];
     for (var i = 0; i < 21; i++) {
@@ -220,6 +222,7 @@ void main() {
     }
     _perf('files21', 'entries read into files as 20 pictures are added one at a time to a space of 300', SpaceFile.reads, 'entries');
     _perf('files21', 'small pictures made again as 20 are added one at a time to a space of 300', pictures, 'pictures');
+    expect((SpaceFile.reads, pictures), (20, 0));
     _perf('files21', 'the kept list written as 20 pictures are added one at a time to a space of 300', KeptWriter.written, 'characters');
     final again = device().of(_space);
     expect(again.seq, 320);
@@ -259,14 +262,53 @@ void main() {
         await tester.pump();
       }
       expect(shown(more), findsOneWidget);
-      _perf('files21', 'pictures of the twelve showing that go back to a skeleton as one more is added, $view', waiting(), 'pictures');
+      final back = waiting();
+      _perf('files21', 'pictures of the twelve showing that go back to a skeleton as one more is added, $view', back, 'pictures');
       await until(() => waiting() == 0 && imageCache.pendingImageCount == 0);
-      _perf('files21', 'small pictures decoded as one more is added to twelve showing, $view', decoded() - had, 'pictures');
+      final again = decoded() - had;
+      _perf('files21', 'small pictures decoded as one more is added to twelve showing, $view', again, 'pictures');
+      // Beside the columns the newest file shows large, too.
+      expect((back, again), (0, grid ? 1 : 2));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 5));
     });
   }
+
+  test('files21: a file renamed and moved keeps the very small picture it had; a deleted one\'s is let go of, and read again only where the file is listed again', () {
+    final file = _picture(1, by: 'ann');
+    LoggedOp e(int seq, String by, Map<String, Object?> op) => LoggedOp(seq: seq, by: by, at: seq, op: op);
+    final add = e(1, 'ann', FileOp.add(file));
+    final log = [add, e(2, 'ann', FileOp.rename(file.id, 'Harbour.jpg')), e(3, 'ann', FileOp.move(file.id, 'Trips'))];
+    // Bob may delete Ann's file under the first of these, and may not under the second.
+    const bobs = OwnerRules('bob'), anns = OwnerRules('ann');
+    SpaceFile.reads = 0;
+    final first = FilesList.read([add], anns).files.values.single, moved = FilesList.read(log, anns).files.values.single;
+    expect((moved.name, moved.folder), ('Harbour.jpg', 'Trips'));
+    expect(moved.thumb, file.thumb);
+    expect(identical(moved.thumb, first.thumb), isTrue);
+
+    log.add(e(4, 'bob', FileOp.delete(file.id)));
+    for (var i = 0; i < 3; i++) {
+      expect(FilesList.read(log, bobs).files, isEmpty);
+      expect(add.kept!.thumb, isNull, reason: 'no list shows it');
+    }
+    expect(SpaceFile.reads, 1);
+    final back = FilesList.read(log, anns).files.values.single;
+    expect((back.name, back.folder), ('Harbour.jpg', 'Trips'));
+    expect(back.thumb, file.thumb);
+    expect(identical(FilesList.read(log, anns).files.values.single.thumb, back.thumb), isTrue);
+    expect(SpaceFile.reads, 2);
+  });
+
+  test('files21: an entry checked is read anew, as good as it was found', () async {
+    final op = await FileOp.sign(FileOp.add(_picture(1)), space: _room, prev: 0, rv: 0, publicKey: _sam.publicKey, sign: _sam.sign);
+    final kept = LoggedOp(seq: 1, by: _sam.id, at: 1, op: op, trust: OpTrust.unchecked);
+    FilesList read(LoggedOp e) => FilesList.read([e], const OwnerRules(null));
+    final before = read(kept).files.values.any((f) => f.verified), checked = kept.checked(_room);
+    expect(checked.kept, isNull, reason: 'nothing read yet');
+    expect((before, read(checked).files.values.single.verified), (false, true));
+  });
 
   // The store reads the same entries again at each arrival, under whatever rules hold by then.
   test('files21, files22: a log read again gives what one read for the first time does, whatever came and whoever may what by then', () {

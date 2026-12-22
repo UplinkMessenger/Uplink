@@ -94,7 +94,9 @@ class SpaceFile {
 
   /// The same file with no small picture: a message in a space's chat that would not go in one packet with it
   /// (HangoutRoom.fitted).
-  SpaceFile withoutThumb() => SpaceFile(id: id, name: name, size: size, mime: mime, sha: sha, key: key, prefix: prefix, by: by, byName: byName, at: at, chunk: chunk, folder: folder, width: width, height: height, verified: verified);
+  SpaceFile withoutThumb() => _withThumb(null);
+  SpaceFile _withThumb(Uint8List? thumb) =>
+      SpaceFile(id: id, name: name, size: size, mime: mime, sha: sha, key: key, prefix: prefix, by: by, byName: byName, at: at, chunk: chunk, folder: folder, thumb: thumb, width: width, height: height, verified: verified);
 
   /// What the log's `add` carries (the [by] is the relay's, so it is not in here).
   Map<String, Object?> toJson() => {
@@ -262,7 +264,7 @@ enum OpTrust {
 /// word, from the request's signature, and for a [OpTrust.signed] entry the entry's own signature's key besides.
 @immutable
 class LoggedOp {
-  const LoggedOp({required this.seq, required this.by, required this.at, required this.op, this.trust = OpTrust.unsigned, this.rv, this.relayRv, this.sh, this.cas = false});
+  LoggedOp({required this.seq, required this.by, required this.at, required this.op, this.trust = OpTrust.unsigned, this.rv, this.relayRv, this.sh, this.cas = false});
   final int seq;
   final String by;
   final int at;
@@ -284,6 +286,12 @@ class LoggedOp {
   /// Whether the relay that wrote it says it was one that takes `?after=` (the line's `c`): then a signed entry out of
   /// its place was moved by the relay, not by two writing at once, and is not believed ([FilesList.read]).
   final bool cas;
+
+  final _Read _read = _Read();
+
+  /// The file its `add` was read as, as it is kept with the entry; null where it makes none or none was read yet.
+  @visibleForTesting
+  SpaceFile? get kept => _read.file;
 
   /// This entry, checked: its signature, author and place ([FileOp.check]) for the space the relay calls [space].
   LoggedOp checked(String space) {
@@ -311,6 +319,63 @@ class LoggedOp {
       sh: j['sh'] is String ? j['sh'] as String : null,
       cas: j['c'] == 1,
     );
+  }
+}
+
+/// What an entry says, read the first time a list is ([FilesList.read]) and kept with the entry: a space's whole log is
+/// read again at every new entry, and each time every file it ever had was made anew, and its small picture with it,
+/// which to the image cache was another picture then, decoded again wherever it showed. An entry never changes
+/// ([LoggedOp.checked] makes another, with nothing read yet), and only what follows from it alone is here: whatever the
+/// rest of the log or anyone's role has a say in is worked out at each reading.
+class _Read {
+  bool _done = false;
+
+  /// The name its signature goes by among those seen: its key and the signature's r. Null where none can be read.
+  String? signature;
+
+  /// An `add`'s file, null where it makes none; and whether it is without its small picture, let go of since no list
+  /// shows it ([letGo]).
+  SpaceFile? file;
+  bool bare = false;
+
+  /// A `ren`'s name, cleaned; and the folders an entry about one names (`d`, and `mvdir`'s `to`).
+  String name = '';
+  String? folder, to;
+
+  /// Reads [e], the first time it is asked.
+  void of(LoggedOp e) {
+    if (_done) return;
+    _done = true;
+    final op = e.op!;
+    if (e.trust == OpTrust.signed || e.trust == OpTrust.moved) {
+      try {
+        final sig = base64Decode(op['gs'] as String);
+        signature = '${(op['g'] as Map)['k']}:${NetCrypto.hex(sig.sublist(0, 32))}';
+      } catch (_) {}
+    }
+    switch (op['t']) {
+      case 'add':
+        whole(e);
+      case 'ren':
+        name = op['n'] is String ? SpaceFile.cleanName(op['n'] as String) : '';
+      case 'mv' || 'dir' || 'rmdir' || 'mvdir':
+        folder = SpaceFile.cleanFolder(op['d']);
+        to = SpaceFile.cleanFolder(op['to']);
+    }
+  }
+
+  /// The file [e] adds, read with its small picture.
+  SpaceFile? whole(LoggedOp e) {
+    bare = false;
+    return file = SpaceFile.fromJson(e.op!['f'], by: e.by, at: e.at, verified: e.trust == OpTrust.signed);
+  }
+
+  /// Lets go of the small picture, the one big thing here, where [listed] doesn't show it (a file deleted, most often).
+  void letGo(Map<String, SpaceFile> listed) {
+    final f = file;
+    if (f == null || f.thumb == null || identical(listed[f.id]?.thumb, f.thumb)) return;
+    file = f.withoutThumb();
+    bare = true;
   }
 }
 
@@ -544,6 +609,7 @@ class FilesList {
     // entry however its signature is written (its twin s, the other base64 letters) is one, and two entries never share
     // one.
     final signatures = <String>{};
+    final bare = <LoggedOp>[];
     for (final e in log) {
       if (e.sh != null) hashes[e.seq] = e.sh!;
       final op = e.op;
@@ -558,13 +624,14 @@ class FilesList {
           if (to != null && e.seq > to) continue;
         case OpTrust.moved:
           if (e.cas || (strictAfter != null && e.seq > strictAfter)) continue;
-          if (!_firstSeen(op, signatures, hashes)) continue;
+          if (!_firstSeen(e, signatures, hashes)) continue;
         case OpTrust.signed:
-          if (!_firstSeen(op, signatures, hashes)) continue;
+          if (!_firstSeen(e, signatures, hashes)) continue;
           final shown = math.max(floor, e.relayRv ?? 0);
           final at = byVersion[shown] ?? rules;
           judge = (e.rv ?? 0) > shown ? _Both(at, rules) : at;
       }
+      final said = e._read..of(e);
       switch (op['t']) {
         case 'roster':
           // Its revision first, before any signature is checked: one no newer than what is believed already is passed
@@ -580,19 +647,19 @@ class FilesList {
             last = r;
           }
         case 'add':
-          final f = SpaceFile.fromJson(op['f'], by: e.by, at: e.at, verified: e.trust == OpTrust.signed);
+          final f = said.file;
           if (f != null && seen.add(f.id) && judge.mayAdd(e.by)) {
             files[f.id] = f;
             _keep(folders, f.folder);
+            if (said.bare) bare.add(e);
           }
         case 'ren':
           final f = files[op['id']];
-          final name = op['n'] is String ? SpaceFile.cleanName(op['n'] as String) : '';
-          if (f != null && name.isNotEmpty && judge.mayChange(e.by, f)) files[f.id] = f.copyWith(name: name);
+          if (f != null && said.name.isNotEmpty && judge.mayChange(e.by, f)) files[f.id] = f.copyWith(name: said.name);
         case 'mv':
           final f = files[op['id']];
           if (f != null && judge.mayChange(e.by, f)) {
-            final d = SpaceFile.cleanFolder(op['d']);
+            final d = said.folder;
             files[f.id] = f.copyWith(folder: d, clearFolder: d == null);
             _keep(folders, d);
           }
@@ -600,16 +667,15 @@ class FilesList {
           final f = files[op['id']];
           if (f != null && judge.mayChange(e.by, f)) files.remove(f.id);
         case 'dir':
-          final d = SpaceFile.cleanFolder(op['d']);
+          final d = said.folder;
           if (d != null && judge.mayFolder(e.by)) _keep(folders, d);
         case 'rmdir':
-          final d = SpaceFile.cleanFolder(op['d']);
+          final d = said.folder;
           // Only a folder with no file in it (at any depth) goes, with the empty folders inside it: a file never leaves
           // the list because its folder went.
           if (d != null && judge.mayFolder(e.by) && !files.values.any((f) => SpaceFile.inFolder(f.folder, d))) folders.removeWhere((x) => SpaceFile.inFolder(x, d));
         case 'mvdir':
-          final from = SpaceFile.cleanFolder(op['d']);
-          final to = SpaceFile.cleanFolder(op['to']);
+          final from = said.folder, to = said.to;
           // A `to` that cleans to nothing is no place; none at all empties the folder into the one it is in.
           if (from == null || (op['to'] != null && to == null) || (to != null && SpaceFile.inFolder(to, from)) || !judge.mayFolder(e.by)) break;
           final inside = [for (final f in files.values) if (SpaceFile.inFolder(f.folder, from)) f];
@@ -635,23 +701,27 @@ class FilesList {
           }
       }
     }
+    // Listed after all (a deletion that no longer holds, as someone's role has changed): with its small picture again.
+    for (final e in bare) {
+      final f = files[e._read.file!.id];
+      if (f != null) files[f.id] = f._withThumb(e._read.whole(e)!.thumb);
+    }
+    for (final e in log) {
+      e._read.letGo(files);
+    }
     return FilesList._(files, folders, floor);
   }
 
-  /// Whether signed [op] is seen here for the first time and names the bytes before it truly (where they are known).
-  static bool _firstSeen(Map<String, Object?> op, Set<String> signatures, Map<int, String> hashes) {
-    final g = op['g'] as Map;
+  /// Whether signed [e] is seen here for the first time and names the bytes before it truly (where they are known).
+  static bool _firstSeen(LoggedOp e, Set<String> signatures, Map<int, String> hashes) {
+    final g = e.op!['g'] as Map;
     final ph = g['ph'];
     if (ph is String && ph.isNotEmpty) {
       final before = hashes[g['pr']];
       if (before != null && before != ph) return false;
     }
-    try {
-      final sig = base64Decode(op['gs'] as String);
-      return signatures.add('${g['k']}:${NetCrypto.hex(sig.sublist(0, 32))}');
-    } catch (_) {
-      return false;
-    }
+    final name = (e._read..of(e)).signature;
+    return name != null && signatures.add(name);
   }
 
   /// The plain size of every file listed, in bytes.
