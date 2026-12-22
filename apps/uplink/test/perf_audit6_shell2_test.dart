@@ -207,7 +207,7 @@ void main() {
 
   /// The app's own window over [circles], every space of theirs with [each] messages in it. One that is to be [dragged]
   /// keeps its theme until its size has stood still, as the computer's does (lib/desktop/main.dart, deskResizeSettle).
-  Future<AppShellState> window(WidgetTester tester, List<Circle> circles, {Size size = const Size(1400, 900), String platform = 'desktop', int each = _each, bool dragged = false}) async {
+  Future<AppShellState> window(WidgetTester tester, List<Circle> circles, {Size size = const Size(1400, 900), String platform = 'desktop', int each = _each, bool dragged = false, Widget shell = const AppShell()}) async {
     Voice.instance.testRoute = FakeRoute(FakeHub(), NetKeys.generate().id);
     for (final c in circles) {
       Circles.instance.join(c);
@@ -223,7 +223,6 @@ void main() {
       }
     });
     final sheet = await loadSheet(tester);
-    const shell = AppShell();
     final screen = dragged ? GlacierTheme(sheet: sheet, attrs: {'theme': 'light', ...ghostAttrs(state, platform)}, resizeSettle: const Duration(milliseconds: 120), child: shell) : shell;
     await pumpScreen(tester, sheet, screen, state, size: size, platform: platform);
     await settle(tester);
@@ -492,6 +491,26 @@ void main() {
       }
       expect(tester.takeException(), isNull);
       await signOut(tester, n);
+    });
+
+    testWidgets('how a computer reaches its phone is said under the Archive\'s search as it changes', (tester) async {
+      final said = ValueNotifier<String?>(null);
+      addTearDown(said.dispose);
+      // As the computer's own frame gives it (lib/desktop/ui/shell.dart).
+      final shell = await window(tester, const [], shell: ValueListenableBuilder(valueListenable: said, builder: (_, words, _) => AppShell(status: words == null ? null : Text(words))));
+      shell.go('archive');
+      await settle(tester);
+      final archive = find.byWidgetPredicate((w) => w is ConversationsScreen && w.archived);
+      expect(archive, findsOneWidget);
+      const away = 'Looking for your phone', refused = 'Your phone turned this computer away';
+      for (final words in const [away, refused, null]) {
+        said.value = words;
+        await tester.pump();
+        for (final w in const [away, refused]) {
+          expect(find.descendant(of: archive, matching: find.text(w)), w == words ? findsOneWidget : findsNothing, reason: '$words');
+        }
+      }
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('a page in the pane that draws from the choices and is told of none is still drawn again when one changes', (tester) async {

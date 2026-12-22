@@ -327,6 +327,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     }
   }
 
+  @override
+  void didUpdateWidget(AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // No page is told of the line under the search ([AppShell.statusOf]): the Archive says the new one as it is made
+    // again.
+    if (oldWidget.status != widget.status) _sidePages = null;
+  }
+
   /// The list's width as dragged, kept between runs (PaneWidth 'list'); null for the width it is made with.
   double? _dragged;
 
