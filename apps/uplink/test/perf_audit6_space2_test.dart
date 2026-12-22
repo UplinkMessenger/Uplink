@@ -7,16 +7,23 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/automod/automod.dart' show AutomodRules;
+import 'package:ghost_messaging/chat/mentions.dart' show Mention;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/me/cosmetics.dart' show Cosmetics;
+import 'package:ghost_messaging/me/pictures.dart' show ProfilePictures;
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
+import 'package:ghost_messaging/ui/common.dart' show Avatar;
+import 'package:ghost_messaging/ui/flat_line.dart' show FlatLine;
 import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/inbox_thread.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxLine;
+import 'package:ghost_messaging/ui/message_hover_bar.dart' show MessageHoverBar;
 import 'package:ghost_messaging/ui/nav_rail.dart' show NavRail;
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/space_thread.dart';
@@ -26,7 +33,7 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:glacier/glacier.dart' show TokenSheet;
+import 'package:glacier/glacier.dart' show GlacierProgressBar, TokenSheet;
 
 import 'support/list_harness.dart';
 
@@ -327,7 +334,7 @@ Map<String, Element> _threadLines() => {
 int _remade(Map<Object?, Element> was, Map<Object?, Element> now) => was.keys.where((id) => now.containsKey(id) && !identical(was[id], now[id])).length;
 
 /// A space's chat of its own, on [store]'s messages, with someone else ready to come into the room.
-Future<({HangoutRoom room, HangoutRoom peer, _Hub hub})> _chat(WidgetTester tester, List<HangoutMessage> messages, {bool dialup = false, Size size = const Size(1130, 940)}) async {
+Future<({HangoutRoom room, HangoutRoom peer, HangoutRoom Function() boss, _Hub hub})> _chat(WidgetTester tester, List<HangoutMessage> messages, {bool dialup = false, Size size = const Size(1130, 940), ChatUploads? uploads}) async {
   ListPhone([]).install();
   final hub = _Hub();
   final keys = NetKeys.generate(), owner = NetKeys.generate(), other = NetKeys.generate();
@@ -337,9 +344,12 @@ Future<({HangoutRoom room, HangoutRoom peer, _Hub hub})> _chat(WidgetTester test
     ..keepMessages(channel.chatRoom, messages);
   final room = HangoutRoom(channel: channel, route: _Route(hub, keys.id), name: 'Me', signer: KeysSigner(keys), store: store);
   final peer = HangoutRoom(channel: channel, route: _Route(hub, other.id), name: 'Riley', signer: KeysSigner(other), store: MemoryHangoutStore());
+  late final boss = HangoutRoom(channel: channel, route: _Route(hub, owner.id), name: 'Ada', signer: KeysSigner(owner), store: MemoryHangoutStore());
   addTearDown(() async {
+    HangoutChat.threadAsked.value = null;
     await peer.close();
     await room.close();
+    if (boss.opened) await boss.close();
   });
   await tester.runAsync(() async {
     await room.open();
@@ -348,9 +358,77 @@ Future<({HangoutRoom room, HangoutRoom peer, _Hub hub})> _chat(WidgetTester test
   });
   final sheet = await loadSheet(tester);
   final look = dialup ? TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]) : sheet;
-  await pumpScreen(tester, look, HangoutChat(room: room), AppState(), size: size, platform: 'desktop');
+  await pumpScreen(tester, look, HangoutChat(room: room, uploads: uploads), AppState(), size: size, platform: 'desktop');
   await settle(tester);
-  return (room: room, peer: peer, hub: hub);
+  return (room: room, peer: peer, boss: () => boss, hub: hub);
+}
+
+/// [what] done, by someone else or here, and the one frame after it.
+Future<void> _one(WidgetTester tester, void Function() what) async {
+  await tester.runAsync(() async {
+    what();
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+  });
+  await tester.pump();
+}
+
+/// [what] done, and what [room] then says of it heard to its end (what is said goes signed, and is looked at before it is
+/// taken), and the one frame after it.
+Future<void> _until(WidgetTester tester, HangoutRoom room, void Function() what) async {
+  var told = 0;
+  void count() => told++;
+  room.addListener(count);
+  await tester.runAsync(() async {
+    what();
+    for (var i = 0, was = -1; i < 40 && (told == 0 || told != was); i++) {
+      was = told;
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+  });
+  room.removeListener(count);
+  await tester.pump();
+}
+
+/// What the space's page says now: each line with who wrote it, how their name is drawn, its reactions and what may be
+/// done with it; every word with its colour, and every face and picture. The thread's lines too, where one is open.
+List<String> _says(WidgetTester tester) {
+  final out = <String>[];
+  void look(Element e) {
+    switch (e.widget) {
+      case final FlatLine w:
+        out.add('line: ${w.name}, first ${w.first}, ink ${w.nameInk}, effect ${w.nameEffect}, plate ${w.nameplate}, mentions me ${w.mentionsMe}, ${w.reactions}');
+      case final MessageHoverBar w:
+        out.add('may: react ${w.onReact != null}, reply ${w.onReply != null}, thread ${w.onThread != null}, edit ${w.onEdit != null}');
+      case final RichText w:
+        out.add('"${w.text.toPlainText()}" ${w.text.style?.color}');
+      case final Avatar w:
+        out.add('face: ${[for (final p in w.people) p.name]}');
+      case final w when const {'Image', 'TipBadge', 'DressedFace', 'VerifiedBadge', 'SpaceComposer', 'PollCard'}.contains('${w.runtimeType}'):
+        out.add('${w.runtimeType}');
+    }
+    e.visitChildren(look);
+  }
+
+  tester.element(find.byType(HangoutChat)).visitChildren(look);
+  return out;
+}
+
+/// The page as it stands is what it is when everything on it is drawn again: no line, face or box was kept that would
+/// say something else. Asked in the frame [what] was heard in.
+Future<List<String>> _upToDate(WidgetTester tester, String what) async {
+  final said = _says(tester);
+  final again = await _drawn(() async {
+    // The circles' news draws every line of a space's page (HangoutChat, SpaceThreadView: `_around`).
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    Circles.instance.notifyListeners();
+    await tester.pump();
+  });
+  expect(again.of('_Message'), greaterThanOrEqualTo(find.byType(FlatLine).evaluate().length), reason: 'all of them were drawn again');
+  expect(_says(tester), said, reason: '$what: shown in that very frame');
+  for (var f = 0; f < 4; f++) {
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+  return _says(tester);
 }
 
 /// [n] messages a minute apart, the newest a minute ago, written in turn by twelve who are not here.
@@ -361,6 +439,9 @@ List<HangoutMessage> _said(int n) {
       HangoutMessage(id: 'm${'$i'.padLeft(6, '0')}', from: 'writer${'${i % 12}'.padLeft(2, '0')}'.padRight(32, 'e'), name: 'Writer ${i % 12}', text: 'Message number $i', at: end - (n - i) * 60000),
   ];
 }
+
+/// A picture of one dot, as a profile's is kept.
+const _dot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -385,6 +466,70 @@ void main() {
         _perf('space21', 'one\'s own message in an open space: $what built', own.of(kind), 'builds');
       }
       _perf('space21', 'one\'s own message in an open space: all widgets built', own.all, 'builds');
+      expect(own.of('ConversationsScreen') + own.of('HangoutChat'), 0);
+      expect(own.of('SpaceComposer'), lessThanOrEqualTo(1));
+      expect(own.of('_Message'), lessThanOrEqualTo(2), reason: 'it, and once more as it is signed');
+      expect(own.all, lessThan(900));
+    });
+
+    test('what one writes while the space asks for its history again ends the wait, which the page is told', () async {
+      final keys = NetKeys.generate(), owner = NetKeys.generate();
+      final channel = VoiceChannel(seed: 'ab' * 32, name: 'general', owner: NetCrypto.hex(owner.public), kind: SpaceKind.text);
+      final store = MemoryHangoutStore()
+        ..keepRoster(channel.chatRoom, Roster.first(channel.owner))
+        ..keepMessages(channel.chatRoom, [HangoutMessage(id: 'before', from: keys.id, name: 'Me', text: 'From before', at: DateTime.now().millisecondsSinceEpoch - 60000)]);
+      final room = HangoutRoom(channel: channel, route: _Route(_Hub(), keys.id), name: 'Me', signer: KeysSigner(keys), store: store);
+      addTearDown(room.close);
+      await room.open();
+      final asked = room.resyncHistory();
+      expect(room.receivingHistory, isTrue);
+      var shape = 0, own = 0;
+      room.shape.addListener(() => shape++);
+      room.ownSaid.addListener(() => own++);
+      room.send('Anyone here?');
+      expect(room.receivingHistory, isFalse);
+      expect((shape, own), (1, 1));
+      room.send('Hello?');
+      expect((shape, own), (1, 2), reason: 'nothing of the people or the rules');
+      expect(await asked, isFalse);
+    });
+
+    testWidgets('slow mode\'s wait starts in the frame one writes in, and goes with one\'s newest message', (tester) async {
+      ListPhone([]).install();
+      final me = NetKeys.generate(), owner = NetKeys.generate();
+      Circles.instance.signerOverride = KeysSigner(me);
+      final space = CircleSpace(seed: '7b' * 32, name: 'General', kind: SpaceKind.text, extra: const {'slow': 30});
+      Circles.instance.join(Circle(seed: '7' * 64, owner: NetCrypto.hex(owner.public), manifest: CircleManifest(owner: NetCrypto.hex(owner.public), version: 1, name: 'Book club', spaces: [space])));
+      final channel = Circles.instance.bySeed('7' * 64)!.channelOf(space);
+      final room = HangoutRoom(channel: channel, route: _Route(_Hub(), me.id), name: 'Me', signer: KeysSigner(me), store: MemoryHangoutStore()..keepRoster(channel.chatRoom, Roster.first(channel.owner)));
+      addTearDown(() async {
+        await room.close();
+        Circles.instance.signerOverride = null;
+        await Circles.instance.clear();
+      });
+      await tester.runAsync(room.open);
+      await pumpScreen(tester, await loadSheet(tester), HangoutChat(room: room), AppState(), size: const Size(1130, 940), platform: 'desktop');
+      await settle(tester);
+      final wait = find.byKey(const ValueKey('slow-mode-wait'));
+      expect(find.byKey(const ValueKey('slow-mode-on')), findsOneWidget);
+      expect(wait, findsNothing);
+      for (final words in ['First!', 'Second!']) {
+        // From anywhere but the box: another device of the account, a wave, a message kept for later.
+        await _one(tester, () => room.send(words));
+        expect(wait, findsOneWidget, reason: words);
+        final shape = await _heard(room.shape, () => _one(tester, () => room.delete(room.messages.last)));
+        expect(wait, findsNothing, reason: '$words taken back');
+        expect(shape, 1, reason: 'the last of one\'s own here: the people are told too');
+      }
+      await _one(tester, () => room.send('Third!'));
+      final own = await _heard(room.ownSaid, () async {
+        expect(await _heard(room.shape, () => _one(tester, () => room.send('Fourth!'))), 0, reason: 'nobody new wrote');
+        expect(await _heard(room.shape, () => _one(tester, () => room.delete(room.messages.last))), 0, reason: 'and nobody gone');
+      });
+      expect(own, 2);
+      expect(wait, findsOneWidget, reason: 'the third is their newest again');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 31));
     });
 
     testWidgets('a space of another circle read on another device', (tester) async {
@@ -427,6 +572,11 @@ void main() {
         _perf('space21', 'another circle\'s space read on another device: $what built', built.of(kind), 'builds');
       }
       _perf('space21', 'another circle\'s space read on another device: all widgets built', built.all, 'builds');
+      expect(shape + people, 0);
+      for (final kind in const ['NavRail', 'ConversationsScreen', 'HangoutChat', '_Message']) {
+        expect(built.of(kind), 0, reason: kind);
+      }
+      expect(built.all, lessThan(300));
     });
   });
 
@@ -438,12 +588,14 @@ void main() {
       expect(_inChat('🔑'), findsOneWidget);
       _perf('space22', 'a reaction to one message: messages on the screen built', reacted.of('_Message'), 'builds');
       _perf('space22', 'a reaction to one message: all widgets built', reacted.all, 'builds');
+      expect(reacted.of('_Message'), 1);
       await _does(tester, () => a.sendPoll('Where to?', const PollSpec(options: ['The park', 'The cinema'])));
       expect(_inChat('No votes yet'), findsOneWidget);
       final voted = await _drawn(() => _does(tester, () => b.vote(b.messages.last, const [0])));
       expect(_inChat('1 vote'), findsOneWidget);
       _perf('space22', 'a vote in one poll: messages on the screen built', voted.of('_Message'), 'builds');
       _perf('space22', 'a vote in one poll: all widgets built', voted.all, 'builds');
+      expect(voted.of('_Message'), 1);
     });
 
     testWidgets('someone known here goes, comes back and says who they are', (tester) async {
@@ -463,7 +615,155 @@ void main() {
         final built = await _drawn(() => _does(tester, does));
         _perf('space22', 'someone who wrote here $what: messages on the screen built', built.of('_Message'), 'builds');
         _perf('space22', 'someone who wrote here $what: all widgets built', built.all, 'builds');
+        expect(built.of('_Message'), 0, reason: what);
+        if (what.contains('nothing changed')) expect(built.all, lessThan(50));
       }
+    });
+  });
+
+  group('what is kept is what would be drawn', () {
+    testWidgets('after each thing that can happen in a space and in its thread', (tester) async {
+      final c = await _chat(tester, _said(3));
+      final me = c.room, riley = c.peer, ada = c.boss();
+      final quinn = _Guest(c.hub, me, 'Quinn');
+      await tester.runAsync(() async {
+        await ada.open();
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+      });
+      await settle(tester);
+      var was = _says(tester);
+      // [what] happens, and the page says so in that frame ([shows]: something is to be seen of it).
+      Future<void> after(String what, void Function() happens, {bool shows = true}) async {
+        await _until(tester, me, happens);
+        final now = await _upToDate(tester, what);
+        shows ? expect(now, isNot(was), reason: '$what is seen') : expect(now, was, reason: '$what is not');
+        was = now;
+      }
+
+      HangoutMessage said(String words) => me.messages.firstWhere((m) => m.text == words);
+
+      // What Ada answers has come to her: it is looked at there too before it is taken.
+      Future<void> adaHas(bool Function() it) => tester.runAsync(() async {
+            for (var i = 0; i < 200 && !it(); i++) {
+              await Future<void>.delayed(const Duration(milliseconds: 20));
+            }
+          });
+
+      // Words, of others and of one's own; who writes twice running is under one name.
+      await after('someone writes', () => riley.send('Good morning'));
+      await after('and again', () => riley.send('Coffee is on'));
+      await after('one\'s own first words', () => me.send('Morning all'));
+      await after('one\'s own next', () => me.send('Who is in today?'));
+      await after('an edit of theirs', () => riley.edit(said('Good morning'), 'Good evening'));
+      await after('an edit of one\'s own', () => me.edit(said('Morning all'), 'Evening all'));
+      await after('a reaction of theirs', () => riley.react(said('Evening all'), '🎉'));
+      await after('one\'s own beside it', () => me.react(said('Evening all'), '🎉'));
+      await after('one\'s own to theirs', () => me.react(said('Good evening'), '🔑'));
+      await after('theirs taken off', () => riley.react(said('Evening all'), '🎉'));
+      await after('a poll', () => riley.sendPoll('Where to?', const PollSpec(options: ['The park', 'The cinema'])));
+      await after('a vote of one\'s own', () => me.vote(me.messages.last, const [0]));
+      await adaHas(() => ada.messages.last.poll != null);
+      await after('and of another', () => ada.vote(ada.messages.last, const [1]));
+      await after('a tip', () => riley.saidTip(said('Evening all'), 5, 'ab' * 16));
+      await after('a deletion of theirs, in the middle', () => riley.delete(said('Coffee is on')));
+      await after('a deletion of one\'s own', () => me.delete(said('Who is in today?')));
+
+      // Who is here, and what they go by and wear.
+      await after('someone comes', quinn.come, shows: false);
+      await after('and says who they are', quinn.hi, shows: false);
+      await after('writes', () => quinn.write('Hello from Quinn'));
+      await after('goes', quinn.go, shows: false);
+      await after('comes back', quinn.come, shows: false);
+      await after('and says the same', quinn.hi, shows: false);
+      await after('puts a nameplate on', () => quinn.hi({'cx': const Cosmetics(nameplate: 'brackets').toJson()}));
+      await after('and takes it off', quinn.hi);
+      me.username = 'sam';
+      await after('mentions one\'s other device, not known to be it', () => quinn.say({'t': 'msg', ...HangoutMessage(id: 'c0ffee' * 3, from: quinn.id, name: 'Quinn', text: '@Sam look', at: me.nextMessageTime(), mentions: [Mention(0, 4, riley.me)]).toJson()}));
+      await after('which then says it is', () => riley.route.send(me.hubRoom, NetCrypto.seal(me.channel.key, utf8.encode(jsonEncode({'t': 'hi', 'n': 'Riley', 'u': 'sam', 'a': false})))));
+
+      // Roles, rules and what is pinned.
+      await after('a role with a colour of its own', () => unawaited(ada.setRole(quinn.id, Role.moderator)));
+      await after('the role in another colour', () => unawaited(ada.saveRole(ada.roster.roleById(Role.moderator)!.copyWith(color: '#2ecc71'))));
+      final member = ada.roster.roleById(Role.member)!;
+      await after('nobody may write', () => unawaited(ada.saveRole(member.copyWith(perms: {...member.perms}..remove(Perm.chat)))));
+      await after('they may again', () => unawaited(ada.saveRole(member)));
+      await after('a message pinned', () => unawaited(ada.setPin(said('Good evening').id)));
+      await after('words held', () => unawaited(ada.setAutomod(const AutomodRules(hold: ['mixtape']))), shows: false);
+      await after('one\'s own words held, and marked', () => me.send('Buy my mixtape'));
+      await adaHas(() => ada.heldMessages.isNotEmpty);
+      await after('let through', () => unawaited(ada.approve(ada.heldMessages.single)));
+      await after('someone put out', () => ada.remove(quinn.id), shows: false);
+
+      // Its thread, open beside it.
+      HangoutChat.threadAsked.value = (seed: me.channel.seed, root: said('Good evening').id, write: false);
+      await settle(tester);
+      expect(find.byType(SpaceThreadView), findsOneWidget);
+      was = _says(tester);
+      final root = said('Good evening').id;
+      await after('a reply', () => riley.send('I am coming', thread: root));
+      await after('one\'s own', () => me.send('Me too', thread: root));
+      await after('a reaction to a reply', () => riley.react(said('Me too'), '🎉'));
+      await after('one to what it hangs from', () => ada.react(said('Good evening'), '🎉'));
+      await after('an edit of a reply', () => riley.edit(said('I am coming'), 'I am not coming'));
+      await after('an edit of what it hangs from', () => riley.edit(said('Good evening'), 'Good night'));
+      await after('one\'s own held, and marked', () => me.send('Another mixtape', thread: root));
+      await adaHas(() => ada.heldMessages.isNotEmpty);
+      await after('let through there', () => unawaited(ada.approve(ada.heldMessages.single)));
+      await after('a role\'s colour', () => unawaited(ada.saveRole(member.copyWith(color: '#9b59b6'))));
+      await after('no comments either', () => unawaited(ada.saveRole(member.copyWith(perms: {...member.perms}..remove(Perm.chat)))));
+      await after('and again', () => unawaited(ada.saveRole(member)));
+      await after('a deletion there', () => riley.delete(said('I am not coming')));
+      await after('something else said in the space', () => riley.send('Unrelated'));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 40));
+    });
+
+    testWidgets('a face keeps its picture while its owner goes and comes, and has none where they say so', (tester) async {
+      final c = await _chat(tester, _said(2));
+      final quinn = _Guest(c.hub, c.room, 'Quinn');
+      addTearDown(() => ProfilePictures.instance.keep(quinn.id, ''));
+      final has = {'ph': ProfilePictures.hashOf(_dot)};
+      final line = find.ancestor(of: _inChat('Hello from Quinn'), matching: find.byType(FlatLine));
+      // Their initial, where no picture of theirs is drawn.
+      final initial = find.descendant(of: line, matching: find.byType(Avatar));
+      await _one(tester, quinn.come);
+      await _one(tester, () => quinn.hi(has));
+      await _one(tester, () => quinn.write('Hello from Quinn'));
+      expect(line, findsOneWidget);
+      expect(initial, findsOneWidget, reason: 'asked for, and not here yet');
+      await _one(tester, () => ProfilePictures.instance.keep(quinn.id, _dot));
+      expect(initial, findsNothing, reason: 'here');
+      for (final (what, does) in [('goes', quinn.go), ('comes', quinn.come), ('says the same', () => quinn.hi(has))]) {
+        await _one(tester, does);
+        expect(initial, findsNothing, reason: what);
+      }
+      await _one(tester, quinn.hi);
+      expect(initial, findsOneWidget, reason: 'they have none now');
+      await _one(tester, () => quinn.hi(has));
+      expect(initial, findsNothing, reason: 'and have it again');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('a reply written after the thread changed under its box goes into the new one', (tester) async {
+      final c = await _chat(tester, _said(4));
+      final a = c.room.messages[1], b = c.room.messages[2];
+      final sheet = await loadSheet(tester);
+      final views = <State>{};
+      for (final root in [a, b]) {
+        await pumpScreen(tester, sheet, SpaceThreadView(room: c.room, root: root), AppState(), size: const Size(500, 800), platform: 'desktop');
+        await settle(tester);
+        views.add(tester.state(find.byType(SpaceThreadView)));
+        await tester.enterText(find.byType(EditableText), 'To ${root.id}');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('composer-send')));
+        await tester.pump();
+        expect(c.room.messages.last.text, 'To ${root.id}');
+        expect(c.room.messages.last.thread, root.id);
+        expect(find.textContaining('To ${root.id}', findRichText: true), findsOneWidget);
+        await settle(tester);
+      }
+      expect(views, hasLength(1), reason: 'one view, given another thread');
     });
   });
 
@@ -498,10 +798,62 @@ void main() {
       _perf('space23', 'one step of a file going up: times the room told its listeners', each(room), 'tells');
       _perf('space23', 'one step of a file going up: times every message was said to have changed', each(w.room.changes - before), 'tells');
       _perf('space23', 'one step of a file going up: times the whole app\'s rail and lists were told', each(voice), 'tells');
-      final going = await _drawn(() => _does(tester, () => w.room.discard(w.room.outgoing.single, steps)));
+      expect(built.of('_Message') + room + voice + w.room.changes - before, 0);
+      expect(built.of('SpaceOutgoing'), n);
+      expect(built.all, lessThan(60 * n));
+      expect(starts.of('_Message'), 0);
+      final there = find.byWidgetPredicate((x) => '${x.runtimeType}' == '_Message').evaluate().toSet();
+      var again = 0;
+      final going = await _drawn(() => _does(tester, () => w.room.discard(w.room.outgoing.single, steps)), where: (e) {
+        if (there.contains(e)) again++;
+        return true;
+      });
       expect(_inChat('The plan'), findsNothing);
       _perf('space23', 'a file not sent after all: messages on the screen built', going.of('_Message'), 'builds');
+      expect(again, 0, reason: 'those on the screen');
+      expect(going.of('_Message'), lessThan(5), reason: 'and only what comes within reach as the list grows shorter');
     });
+
+    for (final place in ['the chat', 'its thread', 'Dial-Up']) {
+      testWidgets('how far it is, why it waits, its try again and the message it becomes are each shown at once in $place', (tester) async {
+        final steps = _Steps();
+        final c = await _chat(tester, _said(6), dialup: place == 'Dial-Up', uploads: steps);
+        final root = place == 'its thread' ? c.room.messages.last : null;
+        if (root != null) {
+          HangoutChat.threadAsked.value = (seed: c.room.channel.seed, root: root.id, write: false);
+          await settle(tester);
+        }
+        final where = root == null ? find.byType(HangoutChat) : find.byType(SpaceThreadView);
+        Finder said(String words) => find.descendant(of: where, matching: find.textContaining(words, findRichText: true));
+        double bar() => tester.widget<GlacierProgressBar>(find.descendant(of: where, matching: find.byType(GlacierProgressBar))).value!.toDouble();
+        final dir = Directory.systemTemp.createTempSync('perf-space2');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final picked = File('${dir.path}/plan.pdf')..writeAsBytesSync(List.filled(4000, 7));
+        await _one(tester, () => c.room.sendFiles([(path: picked.path, owned: false)], steps, text: 'The plan', thread: root?.id));
+        expect(said('Sending…'), findsOneWidget);
+        await _one(tester, () => steps.to(.2));
+        expect(said('Sending · 20%'), findsOneWidget);
+        expect(bar(), 20);
+        await _one(tester, () => steps.to(.2, waiting: 'the relay is away'));
+        expect(said('Waiting: the relay is away'), findsOneWidget);
+        await _one(tester, () => steps.to(.7));
+        expect(said('Sending · 70%'), findsOneWidget);
+        expect(bar(), 70);
+        await _one(tester, () => steps.done!.completeError(FilesError(-1, 'No room there.')));
+        expect(said('No room there.'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('space-outgoing-retry')));
+        await _one(tester, () {});
+        expect(said('No room there.'), findsNothing);
+        await _one(tester, () => steps.to(.9));
+        expect(said('Sending · 90%'), findsOneWidget);
+        await _one(tester, () => steps.done!.complete(SpaceFile(id: 'ab' * 16, name: 'plan.pdf', size: 4000, mime: 'application/pdf', sha: '', key: NetCrypto.randomBytes(32), prefix: NetCrypto.randomBytes(8), by: c.room.me, byName: 'Me', at: 0)));
+        expect(c.room.outgoing, isEmpty);
+        expect(find.descendant(of: where, matching: find.byType(GlacierProgressBar)), findsNothing);
+        expect(said('The plan'), findsOneWidget, reason: 'the message, in its place');
+        expect(c.room.messages.last.thread, root?.id);
+        await settle(tester);
+      });
+    }
 
     test('steps of another file\'s transfer', () async {
       final dir = Directory.systemTemp.createTempSync('perf-space2-files');
@@ -519,7 +871,10 @@ void main() {
         store.notifyListeners();
       }
       _perf('space23', 'ten steps of another file\'s transfer: times a message\'s own file was said to have moved', moved, 'calls');
+      expect(moved, 0);
       await store.cancel(store.transfers.single);
+      await Future<void>.delayed(Duration.zero);
+      expect(moved, 1, reason: 'said as it stops');
     });
   });
 
@@ -535,6 +890,7 @@ void main() {
       _perf('space24', 'a message said outside an open thread of 15 replies: lines of the thread built', outside.of('SpaceLine'), 'builds');
       _perf('space24', 'a message said outside an open thread of 15 replies: the thread\'s box to write in built', outside.of('SpaceComposer'), 'builds');
       _perf('space24', 'a message said outside an open thread of 15 replies: all of the thread\'s widgets built', outside.all, 'builds');
+      expect(outside.of('SpaceLine') + outside.of('SpaceComposer'), 0);
 
       await tester.runAsync(() async {
         for (var i = 15; i < 20; i++) {
@@ -549,6 +905,22 @@ void main() {
       expect(now.length, greaterThanOrEqualTo(12), reason: 'enough are on the screen to tell');
       _perf('space25', 'one more reply in an open thread of 20: lines already there made anew', _remade(was, now), 'lines');
       _perf('space25', 'one more reply in an open thread of 20: all of the thread\'s widgets built', more.all, 'builds');
+      expect(_remade(was, now), 0);
+      expect(more.of('SpaceLine'), 1);
+      // It is followed at the foot, and read further up a thread stays where it is.
+      final list = find.descendant(of: find.byType(SpaceThreadView), matching: find.byType(Scrollable)).first;
+      final at = tester.state<ScrollableState>(list).position;
+      expect(at.pixels, 0);
+      expect(find.descendant(of: find.byType(SpaceThreadView), matching: find.textContaining('One answer more', findRichText: true)), findsOneWidget);
+      at.jumpTo(at.maxScrollExtent);
+      await settle(tester);
+      expect(at.pixels, greaterThan(300), reason: 'well away from its foot');
+      final read = find.descendant(of: find.byType(SpaceThreadView), matching: find.textContaining('Answer number 2', findRichText: true));
+      final top = tester.getTopLeft(read).dy, there = _threadLines();
+      await _does(tester, () => w.people[4].send('And another', thread: root.id));
+      expect(w.room.threadOf(root.id), hasLength(22));
+      expect(tester.getTopLeft(read).dy, closeTo(top, .5));
+      expect(_remade(there, _threadLines()), 0);
     });
 
     testWidgets('one more reply in another network\'s thread', (tester) async {
@@ -568,6 +940,7 @@ void main() {
       await settle(tester);
       expect(find.text('Reply 5'), findsOneWidget);
       _perf('space25', 'one more reply in another network\'s thread of five: lines already there made anew', _remade(was, lines()), 'lines');
+      expect(_remade(was, lines()), 0);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 5));
     });
@@ -580,6 +953,7 @@ void main() {
       await _does(tester, () => c.peer.send('One line more'));
       expect(find.textContaining('One line more', findRichText: true), findsWidgets);
       _perf('space25', 'one more message in Dial-Up\'s transcript of 40: lines already there made anew', _remade(was, lines()), 'lines');
+      expect(_remade(was, lines()), 0);
     });
   });
 
@@ -608,6 +982,7 @@ void main() {
       spaceNameVisits = 0;
       await _does(tester, () => c.room.updateChannel(c.room.channel));
       _perf('space26', 'the message with 40 reactions drawn once: held messages gone through for their names', spaceNameVisits, 'messages');
+      expect(spaceNameVisits, 0);
       spaceNameVisits = 0;
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
@@ -618,6 +993,16 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byKey(const ValueKey('reaction-who')), findsOneWidget);
       _perf('space26', 'the names shown as its 40 reactions are rested on: held messages gone through', spaceNameVisits, 'messages');
+      // The names of those who gave it in the order they did, and whoever gives it while the card is open: you first.
+      String card() => tester.widget<Text>(find.descendant(of: find.byKey(const ValueKey('reaction-who')), matching: find.byType(Text)).last).data!;
+      final names = [for (final id in c.room.reactionsOn(last).single.who) spaceNameOf(c.room, id)];
+      expect(card(), [...names.take(12), '+28'].join(', '));
+      await tester.runAsync(() async {
+        c.room.react(last, '🎉');
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+      });
+      await tester.pump();
+      expect(card(), ['You', ...names.take(11), '+29'].join(', '));
     });
   });
 }
