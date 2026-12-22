@@ -132,9 +132,11 @@ void main() {
     test('what is asked for a row that no widget shows', () {
       final widgets = _code('GhostWidgets.kt');
       expect(widgets, isNot(contains('"heard"')), reason: 'none of them shows what someone last wrote apart from the last words');
-      final read = _between(widgets, 'fun chats(context: Context', 'fun open(context: Context');
+      // Every reading of the list they make, wherever in the file it stands.
+      final reads = [for (final m in RegExp(r'conversationsPage\(([^)]*)\)').allMatches(widgets)) m[1]!];
+      expect(reads, isNotEmpty);
       final asks = 'resolver.query('.allMatches(_between(_code('Store.kt'), 'private fun readLatestHeard(', 'private fun latestSnippet(')).length;
-      final asked = read.contains('heard = false') ? 0 : asks;
+      final asked = reads.every((r) => r.contains('heard = false')) ? 0 : asks;
       _perf('android4', 'questions to Android, for each conversation a widget reads with someone not in the contacts, about something no widget shows', asked, 'questions');
       expect(asked, 0);
       expect(_code('Store.kt'), contains('"heard" to if (heard && '));
