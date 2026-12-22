@@ -31,6 +31,9 @@ class Person {
   /// What they are called on the screen: their name in the contacts, else a business's name, else the number.
   String get label => (name != null && name!.isNotEmpty) ? name! : (business != null && business!.isNotEmpty) ? business! : address;
 
+  /// Whether [other] says everything this does.
+  bool same(Person other) => address == other.address && name == other.name && photo == other.photo && business == other.business && gmGroup == other.gmGroup;
+
   factory Person.from(Map m) =>
       Person(address: (m['address'] as String?) ?? '', name: m['name'] as String?, photo: m['photo'] as String?, business: m['business'] as String?, gmGroup: m['gmGroup'] as String?);
 }
@@ -469,6 +472,22 @@ class E2eState {
 
   /// The same record with [friend] changed, and everything else as it is.
   E2eState withFriend(String friend) => E2eState(address: address, state: state, verified: verified, changed: changed, safety: safety, person: person, hasGhost: hasGhost, declined: declined, plain: plain, friend: friend, id: id, otherIds: otherIds);
+
+  /// Whether [other] says everything this does: each field is here, and a new one belongs here too
+  /// (test/perf_audit6_thread_test.dart fails until it is).
+  bool same(E2eState other) =>
+      address == other.address &&
+      state == other.state &&
+      verified == other.verified &&
+      changed == other.changed &&
+      safety == other.safety &&
+      (person == null ? other.person == null : other.person != null && person!.same(other.person!)) &&
+      hasGhost == other.hasGhost &&
+      declined == other.declined &&
+      plain == other.plain &&
+      friend == other.friend &&
+      id == other.id &&
+      listEquals(otherIds, other.otherIds);
 
   /// A different key arrived from someone already exchanged with.
   final bool changed;

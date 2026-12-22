@@ -546,14 +546,17 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// Reads the conversation's name, and with one person here where encryption stands with them: asked again each
   /// time the conversation changes, since a key arriving is a text like any other.
-  Future<void> _loadE2e() async {
+  /// [always]: the conversation is built again whatever the answer, since friends changing changes more here than it
+  /// says (Add friend, who can be called). Not as the messages are read: they build it themselves, and an answer that
+  /// says what the last one did, landing a frame ahead of them, built the whole of it twice.
+  Future<void> _loadE2e({bool always = true}) async {
     // A group has no encryption to read, and may have a name: read as the conversation opens, and again after its
     // settings close.
     _loadName();
     if (_group || _people.isEmpty) return;
     try {
       final s = await Sms.instance.e2e(_people.first.address);
-      if (mounted) setState(() => _e2e = s);
+      if (mounted && (always || !_e2e.same(s))) setState(() => _e2e = s);
       // Both have the app: whether friends can be offered is looked for, where it is not known yet.
       if (!Sms.paired && (s.on || s.offerable)) Friends.instance.look();
     } catch (_) {}
@@ -801,7 +804,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Reads the newest [_limit] messages and folds them for drawing; run as the conversation opens and at every
   /// change to it. [markRead] also marks what came as read, once where the unread began has been noted.
   Future<void> _loadOnce({required bool markRead}) async {
-    _loadE2e();
+    _loadE2e(always: false);
     final asked = _limit;
     final list = await Sms.instance.messages(widget.thread, limit: asked);
     if (!mounted) return;

@@ -1004,6 +1004,7 @@ void main() {
       final same = await change();
       expect(phone.e2eAsked, asked + 1, reason: 'still asked at every change');
       _perf('thread2', 'builds of the conversation for one change, encryption answering as before and a frame ahead of the messages', same, 'builds');
+      expect(same, 1, reason: 'the messages\' own');
 
       // Encryption on now, and a safety number to compare: the header and the composer say so.
       phone.e2e = {'state': 'on', 'verified': false, 'changed': false, 'hasGhost': true, 'safety': '123456789012345678901234567890'};
@@ -1032,6 +1033,20 @@ void main() {
       friends.say();
       await settle(tester);
       expect(find.text('Add friend'), findsOneWidget, reason: 'friends changing still builds the conversation, whatever encryption answers');
+    });
+
+    test('every field of where encryption stands, and of the person in it, is compared', () {
+      final source = File('lib/sms.dart').readAsStringSync();
+      for (final (name, least) in const [('E2eState', 12), ('Person', 5)]) {
+        final from = source.indexOf('class $name {');
+        final body = source.substring(from, source.indexOf('\n}\n', from));
+        final fields = [for (final m in RegExp(r'^  final [^;=]+ (\w+);', multiLine: true).allMatches(body)) m.group(1)!];
+        expect(fields.length, greaterThanOrEqualTo(least), reason: name);
+        final compared = body.substring(body.indexOf('bool same('), body.indexOf(';', body.indexOf('bool same(')));
+        for (final field in fields) {
+          expect(compared, contains(RegExp('other\\.$field\\b')), reason: '$name.same leaves out $field');
+        }
+      }
     });
   });
 
