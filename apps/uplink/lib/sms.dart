@@ -1632,6 +1632,18 @@ class Sms {
   final _photos = <String, Future<Uint8List?>>{};
   Future<Uint8List?> photo(String uri) => _photos[uri] ??= _calls.invokeMethod<Uint8List>('photo', {'uri': uri});
 
+  /// The whole files held in memory by [photo] and [part], each counted once, for a test to count
+  /// (test/perf_audit6_pics2_test.dart). Those an earlier test read never answer in a later one, and are left out.
+  @visibleForTesting
+  Future<({int files, int bytes})> heldForTest() async {
+    final held = Set<Uint8List>.identity();
+    for (final read in [..._photos.values, ..._parts.values]) {
+      unawaited(read.then((b) => b == null ? null : held.add(b), onError: (_) => null));
+    }
+    await null;
+    return (files: held.length, bytes: held.fold(0, (n, b) => n + b.length));
+  }
+
   /// A picture's bytes, kept while it is among the last [_partsKept] asked for: a long conversation's pictures are
   /// read again when scrolled back to, where they once stayed in memory for as long as the app ran.
   final _parts = <int, Future<Uint8List?>>{};

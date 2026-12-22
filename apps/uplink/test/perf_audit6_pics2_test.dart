@@ -1,0 +1,800 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_seen.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
+import 'package:ghost_messaging/art/stardust_icon.dart';
+import 'package:ghost_messaging/inbox/account_helper.dart';
+import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
+import 'package:ghost_messaging/me/cosmetics.dart';
+import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/common.dart' show GhostPage;
+import 'package:ghost_messaging/ui/common/skeleton.dart';
+import 'package:ghost_messaging/ui/hangout_screen.dart' show HangoutChat;
+import 'package:ghost_messaging/ui/inbox_ui.dart';
+import 'package:ghost_messaging/ui/photo_stack.dart';
+import 'package:ghost_messaging/ui/picture_overlay.dart';
+import 'package:ghost_messaging/ui/stardust_pass.dart';
+import 'package:ghost_messaging/ui/text_attachment.dart';
+import 'package:ghost_messaging/ui/thread.dart';
+import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:glacier/glacier.dart';
+
+import 'inbox_account_helper_test.dart' show FakeHelper, msg;
+import 'support/chat_saves.dart';
+import 'support/list_harness.dart';
+import 'support/space_call_harness.dart';
+
+// The front-end performance audit of 2026-12-21, second pass, batch "pics2": what goes on drawing with nothing to show
+// for it, and the picture files that stay in memory. Counted (frames drawn, widgets built, objects painted, files read
+// and held), never timed. Each measurement prints `PERF|<finding>|<what>|<number>|<unit>`.
+
+void _perf(String id, String what, num n, String unit) => debugPrint('PERF|$id|$what|$n|$unit');
+
+/// Frames really drawn: a pump draws one only where something asked for it.
+int _frames = 0;
+bool _countingFrames = false;
+void _countFrames(WidgetTester t) {
+  if (_countingFrames) return;
+  _countingFrames = true;
+  t.binding.addPersistentFrameCallback((_) => _frames++);
+}
+
+/// [seconds] of steps of sixteen milliseconds with nothing touched: the frames drawn in them, the widgets built and the
+/// objects painted.
+Future<({int frames, int built, int painted})> _idle(WidgetTester t, double seconds) async {
+  final from = _frames;
+  var built = 0, painted = 0;
+  debugOnRebuildDirtyWidget = (_, _) => built++;
+  debugOnProfilePaint = (_) => painted++;
+  try {
+    for (var i = (seconds * 1000 / 16).round(); i > 0; i--) {
+      await t.pump(const Duration(milliseconds: 16));
+    }
+  } finally {
+    debugOnRebuildDirtyWidget = null;
+    debugOnProfilePaint = null;
+  }
+  return (frames: _frames - from, built: built, painted: painted);
+}
+
+/// Lets files be read and pictures decode, which they do off the test's own clock.
+Future<void> _real(WidgetTester t, {int turns = 8}) async {
+  for (var i = 0; i < turns; i++) {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    await t.pump(const Duration(milliseconds: 60));
+  }
+}
+
+/// [_real] again and again until [done], which a busy machine takes longer to come to.
+Future<void> _until(WidgetTester t, bool Function() done) async {
+  for (var i = 0; i < 200 && !done(); i++) {
+    await _real(t, turns: 2);
+  }
+}
+
+/// Another window goes in front of Uplink's ([on] false: Uplink's comes back in front).
+Future<void> _behind(WidgetTester t, {bool on = true}) async {
+  t.binding.handleAppLifecycleStateChanged(on ? AppLifecycleState.inactive : AppLifecycleState.resumed);
+  await t.pump(const Duration(milliseconds: 100));
+}
+
+/// [page] as a computer's app draws it.
+Future<void> _put(WidgetTester t, SpaceHarness h, Widget page) async {
+  t.view.physicalSize = const Size(1000, 800) * 2;
+  t.view.devicePixelRatio = 2;
+  addTearDown(t.view.reset);
+  final state = AppState()..setTheme('dark');
+  await t.pumpWidget(AppScope(
+    state: state,
+    child: WidgetsApp(
+      color: const Color(0xFF4F5BD5),
+      debugShowCheckedModeBanner: false,
+      pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder b) => PageRouteBuilder<T>(settings: s, pageBuilder: (c, _, _) => b(c)),
+      builder: (context, child) => GlacierTheme(
+        sheet: h.sheet,
+        attrs: ghostAttrs(state, 'desktop'),
+        typography: ghostTypography('noto'),
+        child: InkOverrides(child: GlacierToastProvider(child: child!)),
+      ),
+      home: page,
+    ),
+  ));
+  await _real(t, turns: 6);
+}
+
+Future<void> _away(WidgetTester t) async {
+  await t.pumpWidget(const SizedBox());
+  await t.pump(const Duration(seconds: 6));
+}
+
+final _png = File('test/fixtures/circle-face.png').readAsBytesSync();
+
+void main() {
+  setUp(() {
+    AppSeen.follow();
+    TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  });
+  // Both are the app's own, one for every test here.
+  tearDown(() => TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+
+  // pics21: a picture its network could not bring down kept its place with a light crossing it for ever, so the whole
+  // window was drawn at the screen's rate for as long as it was on the screen.
+  group('pics21: a picture that cannot be brought down', () {
+    final pointer = {'url': 'https://example.invalid/36'};
+    // As AccountHelper numbers a file, and names it on this device.
+    final file = jsonEncode(pointer).hashCode & 0x3fffffff;
+    final waiting = find.descendant(of: find.byType(InboxMediaView), matching: find.byType(SkeletonPicture));
+    Finder drawn(Directory dir) => find.byWidgetPredicate((w) => w is Image && w.image is ResizeImage && (w.image as ResizeImage).imageProvider == FileImage(File('${dir.path}/files/$file.jpg')));
+
+    /// The real chat over the real AccountHelper (Discord): forty messages, a picture under the 37th.
+    Future<({AccountHelper net, _Helper helper, Directory dir})> chat(WidgetTester t, _Helper helper, {bool here = false}) async {
+      _countFrames(t);
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
+      final dir = Directory.systemTemp.createTempSync('perf-pics2');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      if (here) {
+        File('${dir.path}/files/$file.jpg')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(_png);
+      }
+      late AccountHelper net;
+      await t.runAsync(() async {
+        net = AccountHelper(discordService, link: () async => helper, folder: dir.path);
+        await net.start(AppState());
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        for (var i = 0; i < 40; i++) {
+          helper.event(msg('t1', 'm$i', 'Line $i of the chat, long enough to be read', name: 'Jo', ts: 1763200000000 + i * 600000, media: [
+            if (i == 36) {'pointer': pointer, 'mime': 'image/jpeg', 'name': 'photo-36.jpg', 'width': 1600, 'height': 1200, 'size': 400000},
+          ]));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+      });
+      await pumpScreen(t, await loadSheet(t), InboxChatScreen(network: net, chatId: 't1'), AppState(), size: const Size(900, 832), platform: 'desktop');
+      await _real(t, turns: 12);
+      return (net: net, helper: helper, dir: dir);
+    }
+
+    testWidgets('refused by its network: at rest, in front and behind another window, and asked for no oftener', (t) async {
+      final c = await chat(t, _Helper());
+      expect(c.helper.downloads, greaterThan(0));
+      expect(waiting, findsOneWidget, reason: 'its place is kept');
+      _perf('pics21', 'times the picture was asked for by the time the chat had settled', c.helper.downloads, 'requests');
+      final front = await _idle(t, 10);
+      await _behind(t);
+      final behind = await _idle(t, 4);
+      await _behind(t, on: false);
+      _perf('pics21', 'frames in 10 s, a picture that cannot be had in the chat on the screen', front.frames, 'frames');
+      _perf('pics21', 'frames in 4 s, the same behind another window', behind.frames, 'frames');
+      // A message more, and the picture's own changed: the rows drawn again ask again.
+      await t.runAsync(() async {
+        c.helper.event(msg('t1', 'm40', 'One more', name: 'Jo', ts: 1763200000000 + 41 * 600000));
+        c.helper.event({'ev': 'reaction', 'chat': 't1', 'from': 'jo-1', 'target': 'm36', 'emoji': '👍'});
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      });
+      await _real(t);
+      expect(find.text('One more'), findsOneWidget);
+      _perf('pics21', 'times it was asked for after two changes to the chat', c.helper.downloads, 'requests');
+      expect(t.takeException(), isNull);
+      await _away(t);
+    });
+
+    testWidgets('still on its way: the light goes on crossing it, and the picture takes its place', (t) async {
+      final c = await chat(t, _Helper(holds: true));
+      expect(c.helper.waiting, hasLength(1));
+      expect(waiting, findsOneWidget);
+      final coming = await _idle(t, 10);
+      _perf('pics21', 'frames in 10 s, a picture still on its way', coming.frames, 'frames');
+      expect(coming.frames, 625);
+      c.helper.finish();
+      await _until(t, () => drawn(c.dir).evaluate().isNotEmpty && waiting.evaluate().isEmpty);
+      expect(drawn(c.dir), findsOneWidget);
+      expect(waiting, findsNothing);
+      await _idle(t, 1);
+      expect((await _idle(t, 1)).frames, 0);
+      expect(c.helper.downloads, 1, reason: 'asked for once, however often it was drawn meanwhile');
+      await _away(t);
+    });
+
+    testWidgets('refused, and had when it is asked for again', (t) async {
+      final c = await chat(t, _Helper());
+      expect(waiting, findsOneWidget);
+      c.helper.refuses = false;
+      await t.runAsync(() async {
+        c.helper.event({'ev': 'reaction', 'chat': 't1', 'from': 'jo-1', 'target': 'm36', 'emoji': '👍'});
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      });
+      await _until(t, () => drawn(c.dir).evaluate().isNotEmpty && waiting.evaluate().isEmpty);
+      expect(drawn(c.dir), findsOneWidget);
+      expect(waiting, findsNothing);
+      await _away(t);
+    });
+
+    testWidgets('on this device already as the app starts', (t) async {
+      final c = await chat(t, _Helper(), here: true);
+      final front = await _idle(t, 10);
+      _perf('pics21', 'frames in 10 s after a restart, the picture already on this device', front.frames, 'frames');
+      _perf('pics21', 'pictures shown for that one already on this device', drawn(c.dir).evaluate().length, 'pictures');
+      expect(c.helper.downloads, 0);
+      await _away(t);
+    });
+  });
+
+  // pics22: the free name effects, Crystal Valley's art and the Stardust pass have clocks of their own, which went on
+  // while Uplink stood behind another window; every other moving piece rests there (IonClock).
+  group('pics22: moving pieces behind another window', () {
+    Future<void> space(WidgetTester t, {required Cosmetics maya, Cosmetics riley = Cosmetics.none}) async {
+      _countFrames(t);
+      final h = await SpaceHarness.load(t);
+      final room = h.room();
+      room.present['a'] = HangoutPerson('a', name: 'Maya Chen', cosmetics: maya);
+      room.present['c'] = HangoutPerson('c', name: 'Riley', cosmetics: riley);
+      room.open();
+      await _put(t, h, GhostPage(title: '# Friday hang', body: HangoutChat(room: room)));
+    }
+
+    double shimmer(WidgetTester t) => (t.widget<AnimatedBuilder>(find.byKey(const ValueKey('name-shimmer')).first).animation as Animation<double>).value;
+
+    testWidgets('names in Rainbow and Shimmer', (t) async {
+      await space(t, maya: const Cosmetics(name: 'rainbow'), riley: const Cosmetics(name: 'shimmer'));
+      final front = await _idle(t, 10);
+      _perf('pics22', 'frames in 10 s, a space whose people wear Rainbow and Shimmer, in front', front.frames, 'frames');
+      expect(front.frames, 625);
+      await _behind(t);
+      final behind = await _idle(t, 4);
+      _perf('pics22', 'frames in 4 s, the same space behind another window', behind.frames, 'frames');
+      _perf('pics22', 'objects painted in those 4 s', behind.painted, 'objects');
+      // In front again: they move with the next frame, on from where they were.
+      final held = shimmer(t);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final from = _frames;
+      await t.pump(const Duration(milliseconds: 16));
+      await t.pump(const Duration(milliseconds: 16));
+      expect(_frames - from, 2);
+      expect((shimmer(t) - held) % 1, inInclusiveRange(0.0001, 0.02));
+      expect((await _idle(t, 1)).frames, 63);
+      await _away(t);
+    });
+
+    testWidgets('faces and nameplates in Crystal Valley', (t) async {
+      await space(t, maya: const Cosmetics(decoration: 'crystal-valley', nameplate: 'crystal-valley'));
+      /// Five seconds in twenty steps a second, the art's frames decoded between them.
+      Future<int> five() async {
+        final from = _frames;
+        for (var i = 0; i < 100; i++) {
+          await t.pump(const Duration(milliseconds: 50));
+          await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 6)));
+        }
+        return _frames - from;
+      }
+
+      final art = find.byWidgetPredicate((w) => w is Image && '${w.image}'.contains('crystal-valley'));
+      expect(art, findsWidgets);
+      final front = await five();
+      _perf('pics22', 'frames in 5 s, a space with Crystal Valley pieces, in front', front, 'frames');
+      expect(front, greaterThan(30));
+      await _behind(t);
+      // One may be under way as the window goes behind.
+      await _real(t, turns: 3);
+      final behind = await five();
+      _perf('pics22', 'frames in 5 s, the same behind another window', behind, 'frames');
+      expect(art, findsWidgets, reason: 'the picture it had stays');
+      await _behind(t, on: false);
+      expect(await five(), greaterThan(30));
+      await _away(t);
+    });
+
+    testWidgets('the Stardust pass', (t) async {
+      _countFrames(t);
+      final h = await SpaceHarness.load(t);
+      await _put(t, h, const GhostPage(title: 'Friends', body: Center(child: SizedBox(width: 360, child: StardustPass(headline: 'Earn up to', reward: '100 Stardust', detail: 'For each friend')))));
+      Animation<double> drift() => t.widgetList<StardustIcon>(find.byType(StardustIcon)).map((i) => i.drift).whereType<Animation<double>>().single;
+      final front = await _idle(t, 10);
+      _perf('pics22', 'frames in 10 s, the Stardust pass in front', front.frames, 'frames');
+      expect(front.frames, 625);
+      await _behind(t);
+      final behind = await _idle(t, 4);
+      _perf('pics22', 'frames in 4 s, the pass behind another window', behind.frames, 'frames');
+      final held = drift().value;
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump(const Duration(milliseconds: 16));
+      await t.pump(const Duration(milliseconds: 16));
+      expect((drift().value - held) % 1, inInclusiveRange(0.0001, 0.005));
+      expect((await _idle(t, 1)).frames, 63);
+      await _away(t);
+    });
+  });
+
+  // pics23: a bar of unknown length was built anew at every tick, and in a space's chat, where it stands under a
+  // LayoutBuilder, each build had the whole list laid out and its viewport painted.
+  group('pics23: a file waiting for the relay in a space', () {
+    testWidgets('its bar moves with nothing round it built, laid out or painted', (t) async {
+      _countFrames(t);
+      final h = await SpaceHarness.load(t);
+      final room = h.room();
+      room.present['a'] = const HangoutPerson('a', name: 'Maya Chen');
+      final now = DateTime.now();
+      for (var i = 0; i < 20; i++) {
+        room.messages.add(HangoutMessage(id: 'm$i', from: 'a', name: 'Maya Chen', text: 'Line $i, said a while ago', at: now.subtract(Duration(minutes: 60 - i)).millisecondsSinceEpoch));
+      }
+      room.outgoing.add(OutgoingMessage(
+        id: 'out',
+        text: 'The plan',
+        files: [OutgoingFile(path: '/nowhere/plan.pdf', name: 'plan.pdf', size: 120000, mime: 'application/pdf')..waiting = 'the relay server is away'],
+        at: now.millisecondsSinceEpoch,
+      ));
+      room.opened = true;
+      await _put(t, h, GhostPage(title: '# Friday hang', body: HangoutChat(room: room)));
+      expect(find.byType(GlacierProgressBar), findsOneWidget);
+      final i = await _idle(t, 10);
+      _perf('pics23', 'frames in 10 s with a file waiting for the relay', i.frames, 'frames');
+      _perf('pics23', 'widgets built in them', i.built, 'widgets');
+      _perf('pics23', 'objects painted in them', i.painted, 'objects');
+      // What the ticks lay out: the framework says each by name.
+      final laid = <String>[];
+      final print = debugPrint;
+      debugPrint = (line, {wrapWidth}) => laid.add('$line');
+      debugPrintLayouts = true;
+      try {
+        for (var i = 0; i < 20; i++) {
+          await t.pump(const Duration(milliseconds: 16));
+        }
+      } finally {
+        debugPrintLayouts = false;
+        debugPrint = print;
+      }
+      _perf('pics23', 'times the list was laid out in 20 frames', laid.where((l) => RegExp(r'^Laying out .*Render\w*Viewport').hasMatch(l)).length, 'times');
+      expect(i.frames, 625, reason: 'it still moves at every frame');
+      expect(t.takeException(), isNull);
+      room.outgoing.clear();
+      await _away(t);
+    });
+
+    testWidgets('the bar is drawn as it was, pixel for pixel', (t) async {
+      final sheet = await loadSheet(t);
+      final now = GlobalKey(), was = GlobalKey();
+      Future<Uint8List> shot(GlobalKey key) async {
+        final box = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        return (await t.runAsync(() async {
+          final image = await box.toImage(pixelRatio: 2);
+          final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+          image.dispose();
+          return bytes!.buffer.asUint8List();
+        }))!;
+      }
+
+      Widget framed(GlobalKey key, Widget bar) => RepaintBoundary(key: key, child: ColoredBox(color: const Color(0xFFF4F4F6), child: Padding(padding: const EdgeInsets.all(3), child: SizedBox(width: 163, child: bar))));
+      var compared = 0, most = 0;
+      for (final (name, direction, still) in [('left to right', TextDirection.ltr, false), ('right to left', TextDirection.rtl, false), ('reduced motion', TextDirection.ltr, true)]) {
+        for (final (size, tone) in [(GlacierProgressBarSize.md, GlacierProgressBarTone.accent), (GlacierProgressBarSize.sm, GlacierProgressBarTone.danger)]) {
+          await t.pumpWidget(Directionality(
+            key: ValueKey((name, size)),
+            textDirection: direction,
+            child: MediaQuery(
+              data: MediaQueryData(devicePixelRatio: 2, disableAnimations: still),
+              child: GlacierTheme(
+                sheet: sheet,
+                attrs: ghostAttrs(AppState(), 'desktop'),
+                child: Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    framed(now, GlacierProgressBar(size: size, tone: tone, ariaLabel: 'Sending')),
+                    framed(was, _BarAsItWas(size: size, tone: tone)),
+                  ]),
+                ),
+              ),
+            ),
+          ));
+          final seen = <String>{};
+          // The turn is 1.4 seconds: at its start, a quarter, a half and three quarters of the way, and once round again.
+          for (final wait in [0, 350, 350, 350, 420]) {
+            await t.pump(Duration(milliseconds: wait));
+            final a = await shot(now), b = await shot(was);
+            expect(a.length, b.length);
+            for (var i = 0; i < a.length; i++) {
+              most = math.max(most, (a[i] - b[i]).abs());
+            }
+            seen.add(base64Encode(a));
+            compared++;
+          }
+          expect(seen.length, greaterThan(2), reason: '$name, $size: it moves, so the pictures compared differ');
+        }
+      }
+      _perf('pics23', 'pictures of the bar compared with how it was drawn before', compared, 'pictures');
+      _perf('pics23', 'most that any colour of any pixel in them differs, of 255', most, 'levels');
+      expect(most, lessThanOrEqualTo(1));
+      await t.pumpWidget(const SizedBox());
+    });
+  });
+
+  // pics25, pics26: Send read every file that is no video whole into memory, whatever drew it, and it and every picture
+  // attached stayed there until the app quit; so did the decoded pictures, whose place in the picture cache holds the
+  // whole file.
+  group('files attached to a direct message', () {
+    const mb = 1024 * 1024;
+    const maya = Person(address: '+15551230042', name: 'Maya Chen');
+
+    /// A picture's file of [size] bytes: the fixture's, which reads as one whatever follows it.
+    Uint8List picture(int size) => Uint8List(size)..setAll(0, _png);
+
+    /// A file of [size] bytes that starts as [start] and is no picture.
+    Uint8List other(int size, List<int> start) => Uint8List(size)
+      ..fillRange(0, size, 0x55)
+      ..setAll(0, start);
+
+    late int files, bytes;
+
+    /// The files held in memory now that were not as the test began.
+    Future<({int files, int bytes})> held() async {
+      final now = await Sms.instance.heldForTest();
+      return (files: now.files - files, bytes: now.bytes - bytes);
+    }
+
+    Future<void> open(WidgetTester t, _Phone phone, {int thread = 9, Person who = maya}) async {
+      phone.install(t);
+      PaintingBinding.instance.imageCache
+        ..clear()
+        ..clearLiveImages();
+      final now = await Sms.instance.heldForTest();
+      (files, bytes) = (now.files, now.bytes);
+      await pumpScreen(t, await loadSheet(t), ThreadScreen(thread: thread, people: [who]), AppState(), size: const Size(900, 832), platform: 'desktop');
+    }
+
+    // Each file attached has one, whatever kind it is.
+    final cross = find.byWidgetPredicate((w) => w is GlacierPressable && w.semanticLabel == 'Remove picture');
+
+    Future<void> attach(WidgetTester t, _Phone phone, List<String> picks) async {
+      phone.picks = picks;
+      await t.tap(find.byKey(const ValueKey('composer-plus')));
+      await _real(t);
+      expect(cross, findsNWidgets(picks.length));
+    }
+
+    /// A message's photo area with a picture decoded in it.
+    bool draws(WidgetTester t) => t.widgetList<RawImage>(find.descendant(of: find.byType(PhotoStack), matching: find.byType(RawImage))).any((i) => i.image != null);
+
+    Future<void> send(WidgetTester t, String words) async {
+      await t.showKeyboard(find.byType(EditableText));
+      t.testTextInput.updateEditingValue(TextEditingValue(text: words, selection: TextSelection.collapsed(offset: words.length)));
+      await t.pump();
+      await t.tap(find.byKey(const ValueKey('composer-send')));
+      await _real(t);
+    }
+
+    /// The phone has the message sent last, with its own copies of the files.
+    Future<void> confirm(WidgetTester t, _Phone phone, String words, List<String> paths) async {
+      final id = phone.messages.length + 1;
+      phone.messages.insert(0, {
+        'id': id, 'kind': 'mms', 'address': maya.address, 'body': words, 'date': DateTime.now().millisecondsSinceEpoch, //
+        'outgoing': true, 'state': 'sent', 'read': true, 'thread': 9,
+        'parts': [for (final (i, p) in paths.indexed) {'id': id * 100 + i, 'type': 'image/jpeg', 'name': p.split('/').last}],
+      });
+      Sms.instance.changes.add(9);
+      await _real(t);
+    }
+
+    /// The pictures drawn now from files held whole, by their places in the picture cache.
+    Future<Set<Object>> keys(WidgetTester t) async => {
+          for (final image in t.widgetList<Image>(find.byType(Image)))
+            if (image.image case final ResizeImage sized when sized.imageProvider is MemoryImage) await sized.obtainKey(ImageConfiguration.empty),
+        };
+
+    int cached(Set<Object> keys) => keys.where(PaintingBinding.instance.imageCache.containsKey).length;
+
+    testWidgets('pics26: a PDF, a disk image and a photo sent together', (t) async {
+      const paths = ['/files/report.pdf', '/files/disk.dmg', '/files/photo.jpg'];
+      final phone = _Phone({
+        paths[0]: other(5 * mb, ascii.encode('%PDF-1.7')),
+        paths[1]: other(5 * mb, const [0x78, 0x01, 0x73, 0x0d]),
+        paths[2]: picture(5 * mb),
+      });
+      await open(t, phone);
+      await attach(t, phone, paths);
+      expect(phone.read, [(paths[2], 5 * mb)], reason: 'the tiles read the picture alone');
+      await send(t, 'All three');
+      expect(phone.sent, [paths]);
+      // As each is drawn while it is on its way: the PDF a file's row, the other two a stack, the disk image first and
+      // drawn as its file.
+      final pills = find.byType(TextAttachmentPill);
+      await _until(t, () => pills.evaluate().length == 2);
+      expect(find.descendant(of: pills, matching: find.text('report.pdf')), findsOneWidget);
+      expect(find.descendant(of: pills, matching: find.text('disk.dmg')), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
+      _perf('pics26', 'files read whole to send a PDF, a disk image and a photo', phone.read.where((r) => r.$2 == 5 * mb).length, 'files');
+      _perf('pics26', 'bytes read to send them, 5 MB each', phone.read.fold<int>(0, (n, r) => n + r.$2), 'bytes');
+      _perf('pics26', 'bytes held in memory once they are sent, before the message is confirmed', (await held()).bytes, 'bytes');
+      // The disk image's row still has the whole file to give.
+      final row = t.widgetList<TextAttachmentPill>(pills).map((p) => p.attachment).singleWhere((a) => a.name == 'disk.dmg');
+      expect((await Sms.instance.part(row.id))?.length, 5 * mb);
+      await confirm(t, phone, 'All three', paths);
+      expect(pills, findsNothing, reason: 'the phone has it: the row drawn meanwhile is gone');
+      final after = await held();
+      _perf('pics26', 'files still held once the message is confirmed', after.files, 'files');
+      _perf('pics26', 'bytes still held once the message is confirmed', after.bytes, 'bytes');
+      expect(t.takeException(), isNull);
+      await _away(t);
+    });
+
+    testWidgets('pics26: such a row opens and saves the whole file', (t) async {
+      final saves = ChatSaves()..install();
+      const path = '/files/tools.dmg';
+      final phone = _Phone({path: other(3 * mb, const [0x78, 0x01, 0x73, 0x0d])});
+      await open(t, phone);
+      await attach(t, phone, const [path]);
+      await send(t, 'The disk');
+      final pill = find.byType(TextAttachmentPill);
+      await _until(t, () => pill.evaluate().isNotEmpty);
+      // The menu of the picture it is not, round its own.
+      final round = t.widgetList<GestureDetector>(find.ancestor(of: pill, matching: find.byWidgetPredicate((w) => w is GestureDetector && w.onSecondaryTap != null))).first;
+      round.onSecondaryTap!();
+      await settle(t);
+      await t.tap(find.byKey(const ValueKey('choice-Open')));
+      await _real(t);
+      expect(t.widget<PictureOverlay>(find.byType(PictureOverlay)).bytes?.length, 3 * mb);
+      Navigator.of(t.element(find.byType(PictureOverlay)), rootNavigator: true).pop();
+      await settle(t);
+      expect(find.byType(PictureOverlay), findsNothing);
+      // And its own.
+      await t.tap(pill);
+      await settle(t);
+      await t.tap(find.byKey(const ValueKey('choice-Save')));
+      final said = find.textContaining('Saved to');
+      await _until(t, () => said.evaluate().isNotEmpty);
+      expect(said, findsWidgets);
+      expect(saves.files.single.path, endsWith('/tools.dmg'));
+      expect(saves.files.single.lengthSync(), 3 * mb);
+      await _away(t);
+    });
+
+    testWidgets('pics26: a picture whose name does not say so is drawn while it is sent', (t) async {
+      for (final path in const ['/files/no-ending', '/files/really-a-picture.rar']) {
+        final phone = _Phone({path: picture(mb)});
+        await open(t, phone);
+        await attach(t, phone, [path]);
+        await send(t, 'Look');
+        await _until(t, () => draws(t));
+        expect(draws(t), isTrue, reason: path);
+        expect(find.byType(TextAttachmentPill), findsNothing, reason: path);
+        await _away(t);
+      }
+    });
+
+    testWidgets('pics25: two messages of five pictures, sent and confirmed', (t) async {
+      final paths = [for (var i = 0; i < 10; i++) '/pictures/$i.jpg'];
+      final phone = _Phone({for (final p in paths) p: picture(mb)});
+      // A contact's face is asked for the same way and is no part of this: it stays.
+      phone.install(t);
+      final face = Sms.instance.photo('content://contacts/7');
+      await t.pump();
+      await open(t, phone);
+      final drawn = <Object>{};
+      for (final (n, some) in [paths.sublist(0, 5), paths.sublist(5)].indexed) {
+        await attach(t, phone, some);
+        drawn.addAll(await keys(t));
+        final asked = phone.read.length;
+        await t.showKeyboard(find.byType(EditableText));
+        for (var i = 1; i <= 20; i++) {
+          t.testTextInput.updateEditingValue(TextEditingValue(text: 'x' * i, selection: TextSelection.collapsed(offset: i)));
+          await t.pump();
+        }
+        expect(phone.read.length, asked, reason: 'the words are written over the same pictures, read once');
+        await send(t, 'Five of them, $n');
+        await _until(t, () => draws(t));
+        expect(phone.read.length, asked, reason: 'and the message on its way draws the same ones');
+        expect(draws(t), isTrue);
+        drawn.addAll(await keys(t));
+        await confirm(t, phone, 'Five of them, $n', some);
+      }
+      expect(phone.read.where((r) => r.$1.startsWith('/')), hasLength(10));
+      final after = await held();
+      _perf('pics25', 'whole pictures still held after two messages of five were sent and confirmed', after.files, 'files');
+      _perf('pics25', 'bytes still held after them, 1 MB each', after.bytes, 'bytes');
+      _perf('pics25', 'decoded pictures of theirs still in the picture cache, each holding its whole file', cached(drawn), 'pictures');
+      expect(identical(Sms.instance.photo('content://contacts/7'), face), isTrue);
+      expect(phone.read.where((r) => r.$1 == 'content://contacts/7'), hasLength(1));
+      expect(t.takeException(), isNull);
+      await _away(t);
+    });
+
+    testWidgets('pics25: removed again, left behind in a closed chat, or sent to a group on Google Messages', (t) async {
+      final paths = [for (var i = 0; i < 6; i++) '/pictures/left-$i.jpg'];
+      final phone = _Phone({for (final p in paths) p: picture(mb)});
+      await open(t, phone);
+      await attach(t, phone, paths.sublist(5));
+      await t.tap(cross);
+      await _real(t);
+      expect(cross, findsNothing);
+      final removed = await held();
+      _perf('pics25', 'whole pictures held after one was attached and removed', removed.files, 'files');
+
+      await open(t, phone);
+      await attach(t, phone, paths.sublist(0, 5));
+      await _away(t);
+      final closed = await held();
+      _perf('pics25', 'whole pictures held after a chat was closed with five attached', closed.files, 'files');
+
+      phone.files.addAll({'/pictures/group-1.jpg': picture(mb), '/pictures/group-2.jpg': picture(mb)});
+      await open(t, phone, thread: -42, who: const Person(address: '+15551230042', name: 'Maya', gmGroup: 'chosen'));
+      await attach(t, phone, const ['/pictures/group-1.jpg', '/pictures/group-2.jpg']);
+      await send(t, 'To the group');
+      expect(phone.sent.last, ['/pictures/group-1.jpg', '/pictures/group-2.jpg']);
+      expect(cross, findsNothing);
+      final group = await held();
+      _perf('pics25', 'whole pictures held after two were sent to a group on Google Messages', group.files, 'files');
+      await _away(t);
+    });
+
+    testWidgets('pics25: a send that fails puts the pictures back, read no more than they were', (t) async {
+      final paths = [for (var i = 0; i < 3; i++) '/pictures/back-$i.jpg'];
+      final phone = _Phone({for (final p in paths) p: picture(mb)})..refuses = true;
+      await open(t, phone);
+      await attach(t, phone, paths);
+      await send(t, 'These');
+      expect(phone.sent, isEmpty);
+      expect(t.widget<EditableText>(find.byType(EditableText)).controller.text, 'These');
+      expect(cross, findsNWidgets(3));
+      expect(find.byType(PhotoStack), findsNothing);
+      expect(phone.read, hasLength(3));
+      expect((await held()).files, 3, reason: 'they are on the screen');
+      await _away(t);
+    });
+  });
+}
+
+/// A helper asked for one picture: refused, or ([holds]) kept waiting until [finish].
+class _Helper extends FakeHelper {
+  _Helper({this.holds = false}) {
+    linked = true;
+    answer = (r) {
+      if (r['op'] != 'download') return null;
+      if (refuses) throw StateError('403: this file is no longer there');
+      File('${r['path']}').writeAsBytesSync(_png);
+      return null;
+    };
+  }
+
+  final bool holds;
+  bool refuses = true;
+  final waiting = <Map<String, Object?>>[];
+
+  int get downloads => asked.where((r) => r['op'] == 'download').length;
+
+  @override
+  void say(Map<String, Object?> line) {
+    if (!holds || line['op'] != 'download') return super.say(line);
+    asked.add(line);
+    waiting.add(line);
+  }
+
+  void finish() {
+    for (final line in waiting) {
+      File('${line['path']}').writeAsBytesSync(_png);
+      event({'id': line['id'], 'ok': true, 'result': null});
+    }
+    waiting.clear();
+  }
+}
+
+/// A device with [files] on it, answering at the channel the app asks; what was read of each is kept in [read], as
+/// where it is and how many bytes were answered.
+class _Phone {
+  _Phone(this.files);
+  final Map<String, Uint8List> files;
+  List<String> picks = const [];
+  final messages = <Map<String, Object?>>[];
+  final read = <(String, int)>[];
+  final sent = <List<String>>[];
+  bool refuses = false;
+
+  void install(WidgetTester t) {
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async => null);
+    messenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      final a = (call.arguments as Map?) ?? const {};
+      switch (call.method) {
+        case 'pickImages':
+          return picks;
+        case 'photo':
+          final whole = files[a['uri']] ?? Uint8List.fromList(const [1, 2, 3]);
+          // Its first bytes, where no more is asked for, as the app's own answers (lib/standalone/standalone.dart).
+          final head = (a['head'] as num?)?.toInt();
+          final answer = head == null ? whole : Uint8List.sublistView(whole, 0, math.min(head, whole.length));
+          read.add((a['uri'] as String, answer.length));
+          return answer;
+        case 'status':
+          return const {'isDefault': false, 'contacts': true, 'notifications': true, 'phone': true};
+        case 'messages':
+          return messages;
+        case 'send' || 'sendGmGroup':
+          if (refuses) throw PlatformException(code: 'send', message: 'no');
+          sent.add([for (final f in a['attachments'] as List) '$f']);
+          return a['thread'];
+        case 'e2e':
+          return {'address': a['address'], 'state': 'none', 'verified': false, 'changed': false};
+        case 'prefs':
+          return <String, String>{};
+        case 'ghostPeers' || 'netSmsAvailable':
+          return false;
+        default:
+          return null;
+      }
+    });
+  }
+}
+
+/// The bar of unknown length as it was drawn before pics23, a widget built at every tick
+/// (packages/glacier/lib/src/components/progress_bar.dart at 485fe5ef3): kept here to be compared with.
+class _BarAsItWas extends StatefulWidget {
+  const _BarAsItWas({required this.size, required this.tone});
+  final GlacierProgressBarSize size;
+  final GlacierProgressBarTone tone;
+
+  @override
+  State<_BarAsItWas> createState() => _BarAsItWasState();
+}
+
+class _BarAsItWasState extends State<_BarAsItWas> with SingleTickerProviderStateMixin {
+  late final AnimationController _loop = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat();
+
+  @override
+  void initState() {
+    super.initState();
+    _loop;
+  }
+
+  @override
+  void dispose() {
+    _loop.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = GlacierTheme.of(context);
+    final radius = BorderRadius.circular(t.radius('full'));
+    final color = t.color(widget.tone == GlacierProgressBarTone.danger ? 'glacier-danger-solid' : 'glacier-accent-solid');
+    final Widget fill;
+    if (t.reducedMotion) {
+      final ease = evalCurve('ease-in-out');
+      fill = AnimatedBuilder(
+        animation: _loop,
+        builder: (context, child) {
+          final there = _loop.value < 0.5 ? _loop.value * 2 : (1 - _loop.value) * 2;
+          final opacity = 0.3 + 0.4 * ease.transform(there);
+          return SizedBox.expand(
+            child: DecoratedBox(decoration: BoxDecoration(color: color.withValues(alpha: color.a * opacity), borderRadius: radius)),
+          );
+        },
+      );
+    } else {
+      final ease = t.curve('glacier-ease-in-out');
+      final rtl = Directionality.maybeOf(context) == TextDirection.rtl;
+      fill = FractionallySizedBox(
+        alignment: AlignmentDirectional.centerStart,
+        widthFactor: 0.4,
+        heightFactor: 1,
+        child: AnimatedBuilder(
+          animation: _loop,
+          builder: (context, child) {
+            final start = -0.4 + 1.4 * ease.transform(_loop.value);
+            return FractionalTranslation(translation: Offset((rtl ? -1 : 1) * start / 0.4, 0), child: child);
+          },
+          child: DecoratedBox(decoration: BoxDecoration(color: color, borderRadius: radius)),
+        ),
+      );
+    }
+    return Container(
+      width: double.infinity,
+      height: t.lenOf(widget.size == GlacierProgressBarSize.sm ? '0.375rem' : '0.625rem'),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: t.color('glacier-segment-track'), borderRadius: radius),
+      child: fill,
+    );
+  }
+}
