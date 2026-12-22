@@ -265,6 +265,8 @@ class MarketState extends ChangeNotifier {
     final entries = [...catalog.plugins]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     final todo = entries.take(200).toList();
     if (todo.any((e) => e.approval.v == 2)) await installed.team.refresh();
+    // Nothing is offered before it is known whether it was withdrawn.
+    if (installed.withdrawalsDue case final due?) await due;
     final had = {for (final l in _listings) l.entry.sha256: l};
     final kept = <String, ListingPlugin>{};
     final fresh = <CatalogEntry>[];

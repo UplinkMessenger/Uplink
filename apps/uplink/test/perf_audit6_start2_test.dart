@@ -14,6 +14,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/aside.dart';
 import 'package:ghost_messaging/desktop/update_native.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
+import 'package:ghost_messaging/market/market_models.dart' show CatalogEntry;
 import 'package:ghost_messaging/market/team_protocol.dart';
 import 'package:ghost_messaging/market/team_uplink.dart';
 import 'package:ghost_messaging/net/crypto.dart';
@@ -39,7 +40,8 @@ import 'support/open_space_fakes.dart';
 //   spaces as the relay comes up, and the signatures of their descriptions and pins checked in it (lib/voice/). Now they
 //   are read and made on another isolate as the app starts, and a signature is checked when something first asks.
 // - start22: with one withdrawal signed by a wallet kept, the first page waited for an answer from the chain at every
-//   start, on a device with no plugin from the Marketplace too (lib/plugins/pack/installed.dart).
+//   start, on a device with no plugin from the Marketplace too (lib/plugins/pack/installed.dart). Now only a device with
+//   one waits, and a computer asks for the answer while it looks for its update.
 // - start23: on Windows and Linux each linked network's helper went through Dart's own SHA-256 before every start of it
 //   (lib/inbox/helper_store.dart). Needs the library the desktop's updates come with, as
 //   test/desk_update_chunks_test.dart does: `--dart-define=UPLINK_UPDATE_TEST_LIBRARY=<native/uplink-update's>`.
@@ -310,7 +312,7 @@ void main() {
     setUp(() => root = Directory.systemTemp.createTempSync('perf-start2'));
     tearDown(() => root.deleteSync(recursive: true));
 
-    InstalledPlugins on(_Chain chain) => InstalledPlugins(root: root, registry: PluginRegistry([]), team: TeamRoster(read: chain.read));
+    InstalledPlugins on(_Chain chain, {List<String>? keys}) => InstalledPlugins(root: root, registry: PluginRegistry([]), reviewKeys: keys, team: TeamRoster(read: chain.read));
 
     void keep(List<PackRevocation> withdrawn) =>
         File('${root.path}/revoked.json').writeAsStringSync(jsonEncode({'v': 1, 'at': 0, 'revoked': [for (final r in withdrawn) r.toJson()], 'retired': const []}));
@@ -329,6 +331,7 @@ void main() {
       final chain = _Chain(team), plugins = on(chain);
       final (waits, loading) = await start(plugins);
       perf('start22', 'a start with no Marketplace plugin here and one withdrawal signed by a wallet kept: lookups on the chain the first page waits for', waits ? 1 : 0, 'lookups');
+      expect(waits, isFalse);
       chain.answers();
       await loading;
       await turns();
@@ -348,12 +351,14 @@ void main() {
       final chain = _Chain(team), plugins = on(chain)..prepare(appVersion);
       await turns();
       perf('start22', 'a computer with a plugin approved by a wallet: lookups on the chain begun while the update is looked for', chain.asked, 'lookups');
+      expect(chain.asked, 1);
       chain.answers();
       await turns();
       // The update has been looked for. What is asked from here on is waited for.
       chain.holds();
       final (waits, loading) = await start(plugins);
       perf('start22', 'a computer with a plugin approved by a wallet: lookups on the chain waited for after the update was looked for', waits ? 1 : 0, 'lookups');
+      expect(waits, isFalse);
       chain.answers();
       await loading;
       perf('start22', 'a computer with a plugin approved by a wallet: lookups made in all', chain.asked, 'lookups');
@@ -375,6 +380,80 @@ void main() {
       expect(chain.asked, 1);
       expect(plugins.store.single.running, isFalse);
       expect(plugins.store.single.problem, 'revoked');
+    });
+
+    test('what is asked for right after a start with none here waits for it: an Add, and what the Marketplace offers', () async {
+      final approval = await reviewer.approve(pack.id, pack.version, sha), withdrawal = await reviewer.revoke(pack.id, sha, 'Replaced');
+      keep([withdrawal]);
+      final chain = _Chain(team), plugins = on(chain);
+      await plugins.load(AppState(), appVersion: appVersion);
+      expect(plugins.loaded, isTrue);
+      expect(plugins.isRevoked(pack.id, sha), isFalse);
+      expect(plugins.withdrawalsDue, isNotNull);
+
+      final relay = FakeRelay();
+      await relay.list(pack, entry: CatalogEntry(id: pack.id, version: pack.version, sha256: sha, approval: approval));
+      final market = marketOver(relay, Directory('${root.path}/market'), installed: plugins);
+      final looked = market.refresh(force: true), adding = plugins.installReviewed(bytes, approval);
+      final heard = plugins.takeRevocations({'revoked': [withdrawal.toJson()]});
+      await turns();
+      expect(market.listings, isEmpty);
+      chain.answers();
+      expect((await adding).code, 'revoked');
+      await Future.wait([looked, heard]);
+      expect(market.listings, isEmpty);
+      expect(relay.paths.where((p) => p.contains('/packages/')), isEmpty, reason: 'nor fetched');
+      expect(plugins.withdrawalsDue, isNull);
+      expect(plugins.signaturesChecked, 1, reason: 'once, though it was handed over again');
+      expect(chain.asked, 1);
+    });
+
+    test('with no answer from the chain nothing is held up for longer, and it is asked again as it always was', () async {
+      final withdrawal = await reviewer.revoke(pack.id, sha, 'Replaced');
+      keep([withdrawal]);
+      final chain = _Chain(team, failing: 1)..answers(), plugins = on(chain);
+      await plugins.load(AppState(), appVersion: appVersion);
+      await turns();
+      expect(plugins.withdrawalsDue, isNull);
+      expect(plugins.isRevoked(pack.id, sha), isFalse);
+      expect(await plugins.takeRevocations({'revoked': [withdrawal.toJson()]}), 0);
+      expect(plugins.isRevoked(pack.id, sha), isTrue);
+      expect(chain.asked, 2);
+    });
+
+    test('a plugin that was withdrawn doesn\'t run because the first of two lookups had no answer', () async {
+      final before = on(_Chain(team)..answers());
+      await before.load(AppState(), appVersion: appVersion);
+      expect((await before.installReviewed(bytes, await reviewer.approve(pack.id, pack.version, sha))).ok, isTrue);
+      keep([await reviewer.revoke(pack.id, sha, 'Replaced')]);
+      final chain = _Chain(team, failing: 1)..answers(), plugins = on(chain);
+      await plugins.load(AppState(), appVersion: appVersion);
+      expect(chain.asked, 2);
+      expect((plugins.store.single.problem, plugins.store.single.running, plugins.store.single.revoked?.why), ('revoked', false, 'Replaced'));
+    });
+
+    test('a computer asks early only where its start would wait for the answer', () async {
+      final withdrawal = await reviewer.revoke(pack.id, '0' * 64, 'An older copy');
+      Future<int> early() async {
+        final chain = _Chain(team)..answers(), plugins = on(chain, keys: [reviewKey])..prepare(appVersion);
+        await turns();
+        final asked = chain.asked;
+        await plugins.load(AppState(), appVersion: appVersion);
+        await turns();
+        expect(chain.asked, File('${root.path}/revoked.json').existsSync() ? 1 : 0);
+        return asked;
+      }
+
+      expect(await early(), 0, reason: 'nothing here');
+      keep([withdrawal]);
+      expect(await early(), 0, reason: 'no plugin here');
+      File('${root.path}/revoked.json').deleteSync();
+      final before = on(_Chain(team), keys: [reviewKey]);
+      await before.load(AppState(), appVersion: appVersion);
+      expect((await before.installReviewed(bytes, await approvalOf(pack))).ok, isTrue);
+      expect(await early(), 0, reason: 'one approved by a review key, and no withdrawal for the chain to say');
+      keep([withdrawal]);
+      expect(await early(), 1);
     });
   });
 
@@ -438,8 +517,11 @@ Future<String> _inDart(String path) => runAside(() async => '${await sha256.bind
 
 /// The chain, as a device asks it who is on Team Uplink: how often it was asked, and an answer when it is told to.
 class _Chain {
-  _Chain(this.answer);
+  _Chain(this.answer, {this.failing = 0});
   final String answer;
+
+  /// How many of the first lookups come to nothing.
+  final int failing;
   int asked = 0;
   Completer<void> _may = Completer();
 
@@ -447,8 +529,8 @@ class _Chain {
   void holds() => _may = Completer();
 
   Future<String> read() async {
-    asked++;
+    final at = ++asked;
     await _may.future;
-    return answer;
+    return at > failing ? answer : throw const SocketException('no way there');
   }
 }
