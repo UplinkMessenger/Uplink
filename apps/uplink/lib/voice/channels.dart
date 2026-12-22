@@ -910,8 +910,9 @@ class Voice extends ChangeNotifier {
     _app?.keep('voice_read', jsonEncode(_readAt));
     // A mention it notified here is read with it, where nothing newer is unread.
     if (unreadIn(c) == 0) MentionAlerts.instance?.read(c);
+    // News of a room, as being read here is ([markRead]).
     _messageChanges.say();
-    notifyListeners();
+    _roomSaid();
     return true;
   }
 

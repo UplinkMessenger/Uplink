@@ -243,9 +243,15 @@ class ThreadList extends StatelessWidget {
     if (marks.length >= ChatRail.fewest) {
       // Root and count stay outside the foldable range. Pending uploads
       // occupy the first rows at the foot, just as in the parent channel.
+      // Each line keeps its place in the tree, and what it holds, as others
+      // come in under it.
+      late final places = {
+        for (final (i, child) in children.indexed) ?child.key: children.length - 1 - i,
+      };
       return ChatRail.timeline(
         controller: controller, chat: chat, marks: marks, lead: lead,
         padding: padding.resolve(Directionality.of(context)), itemCount: children.length,
+        findChildIndexCallback: (key) => places[key],
         itemBuilder: (_, i) => children[children.length - 1 - i],
       );
     }
