@@ -5,6 +5,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
+import '../motion/motion.dart';
 
 /// Where the messages not yet read begin, in a group chat: a thin red line across, and a small red "New"
 /// at its end. It marks where they began as the chat was opened, and stays there while it is open.
@@ -67,7 +68,11 @@ class UnreadBadge extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: compact ? 4 : t.space(2) - 1),
       alignment: Alignment.center,
       decoration: BoxDecoration(color: color, borderRadius: square ? null : BorderRadius.circular(side / 2)),
-      child: Text('${mentioned ? '@' : ''}${n == null || n <= 0 ? '' : (n > 99 ? '99+' : '$n')}', semanticsLabel: mentioned ? 'Mentions you${n == null || n <= 0 ? '' : ', $n unread'}' : null, style: t.textAt(compact ? 10 : 13, weight: 'bold', height: 1.15, color: words)),
+      child: Semantics(
+        label: mentioned ? 'Mentions you${n == null || n <= 0 ? '' : ', $n unread'}' : null,
+        excludeSemantics: mentioned,
+        child: RollText('${mentioned ? '@' : ''}${n == null || n <= 0 ? '' : (n > 99 ? '99+' : '$n')}', value: n, style: t.textAt(compact ? 10 : 13, weight: 'bold', height: 1.15, color: words)),
+      ),
     );
   }
 }

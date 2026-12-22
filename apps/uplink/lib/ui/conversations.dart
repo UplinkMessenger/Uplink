@@ -69,6 +69,7 @@ import 'hangout_screen.dart';
 import 'inbox_selector.dart';
 import 'inbox_ui.dart';
 import 'interaction_motion.dart';
+import 'motion/motion.dart';
 import 'list_order.dart';
 import 'merged_chat_ui.dart';
 import 'new_group.dart' show NewGroupScreen;
@@ -1097,6 +1098,16 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     ]);
   }
 
+  /// What tells a row of the list from every other, for the ones that move when the order changes.
+  static Object _rowId(Object row) => switch (row) {
+    Conversation c => ('text', c.id),
+    InboxChat c => (c.network, c.id),
+    VoiceChannel v => ('space', v.room),
+    Circle c => ('circle', c.seed),
+    Widget w => w.key ?? w.runtimeType,
+    _ => row,
+  };
+
   /// Leave keyboard traversal, returned snoozes and the search order intact.
   Iterable<Object> _grouped(Tokens t, List<Object> rows) sync* {
     if (!t.graphite || !AppShell.railOf(context) || _section != null || _query.isNotEmpty || widget.archived || _selecting) {
@@ -1109,6 +1120,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       _ => false,
     };
     Widget heading(String text) => Padding(
+      key: ValueKey('heading-$text'),
       padding: const EdgeInsetsDirectional.fromSTEB(18, 11, 12, 7),
       child: Text(text.toUpperCase(), style: t.sectionLabel),
     );
@@ -1930,6 +1942,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       body = RefreshableList(
         filter: _section ?? '',
         firstResult: extras,
+        order: [for (final row in rows) _rowId(row)],
         // Pulled down to read it again: put straight too (lib/ui/list_order.dart).
         onRefresh: () {
           _hold.settle();
@@ -2280,12 +2293,15 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 /// A list that refreshes when pulled past its top. Its rows are built as they come into view, so a phone with
 /// thousands of conversations opens as fast as one with ten.
 class RefreshableList extends StatefulWidget {
-  const RefreshableList({super.key, required this.itemCount, required this.itemBuilder, required this.onRefresh, this.filter, this.firstResult = 0});
+  const RefreshableList({super.key, required this.itemCount, required this.itemBuilder, required this.onRefresh, this.filter, this.firstResult = 0, this.order});
 
   /// Leave the same space for the scrollbar before and after the first read.
   static EdgeInsetsGeometry gutter(BuildContext context) => context.tokens.graphite ? const EdgeInsetsDirectional.only(end: 7) : EdgeInsets.zero;
   final String? filter;
   final int firstResult;
+
+  /// The results' ids in the order they stand: a row whose place changes glides to it (lib/ui/motion/glide.dart).
+  final List<Object>? order;
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
   final Future<void> Function() onRefresh;
@@ -2309,21 +2325,28 @@ class _RefreshableListState extends State<RefreshableList> {
         }
         return false;
       },
-      child: ListView.builder(
-        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: RefreshableList.gutter(context),
-        itemCount: widget.itemCount,
-        itemBuilder: (context, i) {
-          final row = widget.itemBuilder(context, i);
-          if (widget.filter == null || i < widget.firstResult) return row;
-          return MotionCue(
-            value: widget.filter,
-            delay: (i - widget.firstResult).clamp(0, 6) * 22,
-            ms: 180,
-            child: row,
-          );
-        },
+      child: TravelScope(
+        child: GlideScope(
+          group: widget.filter,
+          order: widget.order ?? const [],
+          child: ListView.builder(
+          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: RefreshableList.gutter(context),
+          itemCount: widget.itemCount,
+          itemBuilder: (context, i) {
+            final row = widget.itemBuilder(context, i);
+            if (widget.filter == null || i < widget.firstResult) return row;
+            final at = i - widget.firstResult, order = widget.order;
+            return MotionCue(
+              value: widget.filter,
+              delay: at.clamp(0, 6) * 22,
+              ms: 180,
+              child: order == null ? row : GlideRow(id: at < order.length ? order[at] : ('after', at - order.length), child: row),
+            );
+          },
+          ),
+        ),
       ),
     );
   }
@@ -2558,10 +2581,13 @@ class ConversationRow extends StatelessWidget {
               ? t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2')
               : (selected || state.pressed ? t.color('app-paper-2') : (state.hovered ? t.color('glacier-hover') : null));
           final inset = t.lenOf(t.graphite ? '0.5625rem' : '0.375rem');
+          // The open chat's ground is the list's one mark, and travels to the next chat opened (lib/ui/motion/).
+          // Ticked rows are many, and each keeps its own.
+          final marked = ruled && !selecting;
           final row = Container(
             foregroundDecoration: ruled ? t.rowMark(selected, lookCorner(t, '0.75rem')) : null,
             decoration: ruled
-                ? BoxDecoration(color: fill)
+                ? BoxDecoration(color: marked && selected ? null : fill)
                 : BoxDecoration(
                     color: fill,
                     // Its corners under the look's radius scale (square in Dial-Up), and in a look that rules its
@@ -2654,7 +2680,14 @@ class ConversationRow extends StatelessWidget {
           );
           return Padding(
             padding: ruled ? EdgeInsets.symmetric(horizontal: inset, vertical: 1) : EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.lenOf('0.1875rem')),
-            child: ruled ? ClipRRect(borderRadius: BorderRadius.circular(lookCorner(t, '0.75rem')), child: row) : row,
+            child: ruled
+                ? TravelMark(
+                    on: marked && selected,
+                    color: fill ?? t.selection,
+                    radius: lookCorner(t, '0.75rem'),
+                    child: ClipRRect(borderRadius: BorderRadius.circular(lookCorner(t, '0.75rem')), child: row),
+                  )
+                : row,
           );
         },
       ),
@@ -2715,7 +2748,7 @@ class ConversationRow extends StatelessWidget {
       ]),
       child: unread ? Padding(
         padding: EdgeInsetsDirectional.only(start: t.space(2)),
-        child: UnreadBadge(count: unreadCount, mentioned: mentioned, color: t.graphite ? t.unreadBlue : t.unread, compact: t.graphite).controlMotion(context, ControlEffect.unread, value: unreadCount, onInsert: true),
+        child: UnreadBadge(count: unreadCount, mentioned: mentioned, color: t.graphite ? t.unreadBlue : t.unread, compact: t.graphite),
       ) : null,
     );
   }
