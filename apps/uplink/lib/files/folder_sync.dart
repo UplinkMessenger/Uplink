@@ -878,19 +878,20 @@ class StoreDrive implements SyncDrive {
 
   /// What each write to the relay has of the minute, and how far ahead of that a run of them may get. It takes 600 a
   /// minute signed by one key and refuses the rest (FilesConfig.writesPerMinute), and a small file is three of them. So
-  /// dozens go up as quickly as it answers and then each has its turn: sent all as quickly, a folder of thousands would
-  /// mostly be refused, and left for the next pass.
-  static const _write = Duration(milliseconds: 135), _ahead = Duration(seconds: 18);
+  /// a dozen go up as quickly as it answers and then each has its turn: sent all as quickly, a folder of thousands would
+  /// mostly be refused, and left for the next pass. Further ahead would make the turns longer, and it is the long run
+  /// that takes minutes.
+  static const _write = Duration(milliseconds: 110), _ahead = Duration(seconds: 4);
 
-  /// When the turn of the last write counted is over, whichever folder it was for, by [_clock].
-  static Duration _turn = Duration.zero;
+  /// When the turn of the last write counted is over, by [_clock]: of each drive, which has a key of its own, by its id,
+  /// and of every space together, which this device signs for (FilesStore._signerOf).
+  static final Map<String, Duration> _turns = {};
   static final Stopwatch _clock = Stopwatch()..start();
 
-  /// Counts [writes] more; what it gives is waited before the next, where it is more than zero.
-  static Duration _counted(int writes) {
-    final now = _clock.elapsed, most = now + _ahead;
-    _turn = (_turn < now ? now : _turn > most ? most : _turn) + _write * writes;
-    return _turn - most;
+  /// Counts [writes] more; what it gives is waited before they are made, where it is more than zero.
+  Duration _counted(int writes) {
+    final key = Drive.isDrive(channel) ? id : '', now = _clock.elapsed, turn = _turns[key] ?? now;
+    return (_turns[key] = (turn < now ? now : turn) + _write * writes) - now - _ahead;
   }
 
   final Map<String, SpaceFile> _files = {};
@@ -932,6 +933,10 @@ class StoreDrive implements SyncDrive {
 
   @override
   Future<DriveFile?> upload(String local, String? folder, String name) async {
+    // Its turn is waited for first, and nothing once it has ended. What was put off is soon sent again by the store,
+    // and would be stopped half way as if it had failed; and a file changed after it was read would be kept twice.
+    final early = _counted(3);
+    if (early > Duration.zero) await Future<void>.delayed(early);
     // One already going up from before (the store keeps its queue over a restart) is waited for, not sent twice.
     var t = store.transfers.where((t) => t.up && !t.chat && t.path == local && t.space.seed == channel.seed && (t.state == TransferState.queued || t.state == TransferState.running)).firstOrNull;
     if (t == null) {
@@ -953,8 +958,6 @@ class StoreDrive implements SyncDrive {
     await ended.future;
     again.cancel();
     store.removeListener(look);
-    final early = _counted(3);
-    if (early > Duration.zero) await Future<void>.delayed(early);
     if (t.state != TransferState.done) {
       final why = t.error ?? '';
       final waiting = t.state == TransferState.waiting;
@@ -998,7 +1001,8 @@ class StoreDrive implements SyncDrive {
     // Gone already (removed elsewhere meanwhile): what was wanted.
     if (file == null || !store.of(channel).files.containsKey(f.id)) return true;
     if (!store.canChange(channel, file)) return false;
-    _counted(1);
+    // Not waited for, so counted while there is room for it: an upload after a great many has its turn as soon as ever.
+    if (_counted(0) < Duration.zero) _counted(1);
     if (await store.delete(channel, file)) return true;
     throw SyncSkip('that couldn\'t be removed from $name right now');
   }

@@ -17,6 +17,7 @@ import 'package:ghost_messaging/files/folder_sync.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_relay/files.dart';
 import 'package:ghost_relay/relay.dart';
 
@@ -486,26 +487,112 @@ void main() {
   });
 
   group('foldersync3: a long run of uploads', () {
-    test('goes no quicker than the relay takes it', () async {
-      final relay = Relay(files: Files(dir: Directory('${tmp.path}/relay')));
-      final line = _Line(Duration.zero);
-      final store = FilesStore.forTest(base: Uri.parse('http://127.0.0.1:${await relay.start(port: 0)}/files'), signer: KeysSigner(NetKeys.generate()), data: Directory('${tmp.path}/store'), http: () => line);
+    late Relay relay;
+    late _Line line;
+    late FilesStore store;
+    final mine = Drive.channelOf(Me.mineKeyOf(AccountCrypto.newWords()));
+    setUp(() async {
+      relay = Relay(files: Files(dir: Directory('${tmp.path}/relay')));
+      line = _Line(Duration.zero);
+      store = FilesStore.forTest(base: Uri.parse('http://127.0.0.1:${await relay.start(port: 0)}/files'), signer: KeysSigner(NetKeys.generate()), data: Directory('${tmp.path}/store'), http: () => line);
       await store.start();
-      final sync = StoreDrive(store, Drive.channelOf(Me.mineKeyOf(AccountCrypto.newWords())));
-      final all = Stopwatch()..start();
-      for (var i = 0; i < 60; i++) {
-        await sync.upload((File('$root/$i.txt')..writeAsStringSync('$i')).path, null, '$i.txt');
-      }
-      all.stop();
-      // Of the 600 writes in a minute that the relay takes under one key, a small file is three: a blob begun, its one
-      // piece, and its line in the log.
-      expect(const FilesConfig().writesPerMinute, 600);
-      expect(line.asked.where((r) => RegExp(r'^(POST blobs|PUT blobs/\w+|POST log)$').hasMatch(r)), hasLength(60 * 3));
-      // So 405 ms each, but for 18 seconds in all, and with those no more than 580 in a minute: from below, it holds on
-      // any machine.
-      expect(all.elapsedMilliseconds, greaterThanOrEqualTo(60 * 405 - 18000 - 1));
+    });
+    tearDown(() async {
       await store.clear();
       await relay.stop();
+    });
+
+    /// A store with no relay to be reached: what it is to send fails at once, and is counted all the same. So a run of
+    /// it takes as long as its turns do, however slow the machine.
+    FilesStore cutOff() => FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: tmp.createTempSync('away'));
+
+    /// Sends [n] files to each of [channels] from such a store, one after another, and to all of them at once.
+    Future<void> sent(List<VoiceChannel> channels, int n) async {
+      final away = cutOff(), file = File('${tmp.path}/sent.txt')..writeAsStringSync('sent');
+      await Future.wait([
+        for (final c in channels)
+          () async {
+            for (var i = 0; i < n; i++) {
+              await expectLater(StoreDrive(away, c).upload(file.path, null, 'sent.txt'), throwsA(isA<SyncStop>()));
+            }
+          }(),
+      ]);
+      await away.clear();
+    }
+
+    for (final (what, channels) in [
+      ('goes no quicker than the relay takes it', [mine]),
+      ('of several spaces at once goes no quicker either, as this device signs for them all', [for (var s = 0; s < 6; s++) VoiceChannel(seed: '$s' * 64, name: '$s', kind: SpaceKind.files)]),
+    ]) {
+      test(what, () async {
+        // Of the 600 writes in a minute that the relay takes under one key, a small file is three: a blob begun, its one
+        // piece, and its line in the log.
+        expect(const FilesConfig().writesPerMinute, 600);
+        await StoreDrive(store, channels.first).upload((File('$root/small.txt')..writeAsStringSync('small')).path, null, 'small.txt');
+        expect(line.asked.where((r) => RegExp(r'^(POST blobs|PUT blobs/\w+|POST log)$').hasMatch(r)), hasLength(3));
+        final all = Stopwatch()..start();
+        await sent(channels, 30 ~/ channels.length);
+        // So 330 ms each, but for 4 seconds in all, and with those no more than 585 in a minute.
+        expect(all.elapsedMilliseconds, greaterThanOrEqualTo(30 * 330 - 4000 - 1));
+      });
+    }
+
+    test('is held up by none of the removals before it', () async {
+      final away = cutOff(), sync = StoreDrive(away, mine);
+      for (var i = 0; i < 300; i++) {
+        away.of(mine).files['$i'] = SpaceFile(id: '$i', name: '$i.txt', size: 1, mime: '', sha: '', key: Uint8List(32), prefix: Uint8List(8), by: '', byName: '', at: i);
+        await expectLater(sync.delete(DriveFile(id: '$i', path: '$i.txt', size: 1, sha: '', at: i)), throwsA(isA<SyncSkip>()));
+      }
+      await away.clear();
+      final one = Stopwatch()..start();
+      await sent([mine], 1);
+      // Its own turn, less than half a second, and not theirs, half a minute.
+      expect(one.elapsedMilliseconds, lessThan(10000));
+    });
+
+    /// Does [then] a moment after the one upload there is first says [state], and is over once that is done.
+    Future<void> after(TransferState state, void Function(Transfer t) then) {
+      final done = Completer<void>();
+      void look() {
+        final t = store.transfers.lastOrNull;
+        if (t?.state != state) return;
+        store.removeListener(look);
+        Timer(const Duration(milliseconds: 50), () {
+          then(t!);
+          done.complete();
+        });
+      }
+
+      store.addListener(look);
+      return done.future;
+    }
+
+    test('stops where the relay can\'t be reached, though the store soon tries again', () async {
+      // So many that the next has to wait for its turn, as below.
+      await sent([mine], 20);
+      line.cut = true;
+      // As it does whenever Voice says something changed, which is many times a minute.
+      final again = after(TransferState.waiting, (t) {
+        line
+          ..cut = false
+          ..late = const Duration(seconds: 2);
+        if (store.transfers.contains(t)) store.retry(t);
+      });
+      await expectLater(StoreDrive(store, mine).upload((File('$root/put off.txt')..writeAsStringSync('put off')).path, null, 'put off.txt'), throwsA(isA<SyncStop>()));
+      await again;
+      expect(store.transfers, isEmpty);
+    });
+
+    test('keeps no second copy of a file changed as soon as it is up', () async {
+      final engine = FolderSyncEngine(root: root, drive: _Late(store, mine, () => sent([mine], 20)), state: SyncState(record), now: _soon);
+      final notes = File('$root/notes.txt')..writeAsStringSync('one');
+      final changed = after(TransferState.done, (_) => notes.writeAsStringSync('two, and longer'));
+      expect((await engine.run()).up, 1);
+      await changed;
+      final r = await engine.run();
+      expect((r.up, r.both, r.skipped.length), (1, 0, 0));
+      expect([for (final f in Directory(root).listSync()) f.path], [notes.path]);
+      expect([for (final f in store.of(mine).files.values) (f.name, f.size)], [('notes.txt', 15)]);
     });
   });
 
@@ -725,18 +812,33 @@ class _Whole extends SyncState {
   void end(String root) => save(root);
 }
 
-/// A line to the relay on which each request takes [late] more.
+/// A line to the relay on which each request takes [late] more, or that is [cut].
 class _Line extends IoFilesHttp {
   _Line(this.late);
-  final Duration late;
+  Duration late;
+  bool cut = false;
 
   /// What was asked over it, the space's own path left out: "POST blobs".
   final List<String> asked = [];
   @override
   Future<FilesAnswer> send(String method, Uri url, Map<String, String> headers, List<int>? body) async {
     asked.add('$method ${url.pathSegments.skip(2).join('/')}');
+    if (cut) throw FilesError(0, 'Can\'t reach the files server.');
     await Future<void>.delayed(late);
     return super.send(method, url, headers, body);
+  }
+}
+
+/// The app's own drive, with [first] before its first upload.
+class _Late extends StoreDrive {
+  _Late(super.store, super.channel, this.first);
+  Future<void> Function()? first;
+  @override
+  Future<DriveFile?> upload(String local, String? folder, String name) async {
+    final before = first;
+    first = null;
+    await before?.call();
+    return super.upload(local, folder, name);
   }
 }
 
