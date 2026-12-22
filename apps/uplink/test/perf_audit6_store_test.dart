@@ -196,8 +196,8 @@ void main() {
         values['read_out'] = '';
         await store.savePrefs(values, changedKey: 'read_out');
       }
-      _perf('store1', 'paired computer, ten messages read in a space: whole files of choices written', DeskStore.written['prefs.json']?.times ?? 0, 'writes');
-      _perf('store1', 'paired computer, ten messages read in a space: bytes given to the disk', DeskStore.written.values.fold<int>(0, (n, w) => n + w.bytes), 'bytes');
+      _perf('store1', 'paired computer, ten messages read in a space: whole files of choices written', DeskStore.written['prefs.json']?.times ?? 0, 'writes', most: 0);
+      _perf('store1', 'paired computer, ten messages read in a space: bytes given to the disk', DeskStore.written.values.fold<int>(0, (n, w) => n + w.bytes), 'bytes', most: 100000);
       expect(await DeskStore(root).prefs(), values);
     });
 
