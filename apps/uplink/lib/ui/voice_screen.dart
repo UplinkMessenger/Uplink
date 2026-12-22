@@ -312,7 +312,7 @@ class CallPanel extends StatelessWidget {
                           child: VoiceLevelBuilder(
                             levels: levels,
                             id: p.id,
-                            builder: (context, level) => callFace(context, session.channel, p.id, name: p.me ? (session.name.isEmpty ? 'You' : session.name) : p.name, username: session.members[p.id]?.username, level: level, muted: p.muted, size: Sms.computer ? 52 : 40),
+                            builder: (context, level) => callFace(context, session.channel, p.id, name: p.me ? (session.name.isEmpty ? 'You' : session.name) : p.name, username: session.members[p.id]?.username, level: level, muted: p.muted, size: Sms.computer ? 52 : 40, isolate: true),
                           ),
                         );
                         return p.me ? face : WhisperTarget(whispers: session.whispers, id: p.id, name: p.name, child: face);
@@ -1416,7 +1416,7 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
                           child: VoiceLevelBuilder(
                             levels: v.media?.levels ?? s.media.levels,
                             id: id,
-                            builder: (context, level) => callFace(context, s.channel, id, name: name, username: s.members[id]?.username, level: level, size: 26),
+                            builder: (context, level) => callFace(context, s.channel, id, name: name, username: s.members[id]?.username, level: level, size: 26, isolate: true),
                           ),
                         ),
                       SizedBox(width: t.space(2)),
@@ -1489,8 +1489,9 @@ class _CallBarsPainter extends CustomPainter {
 /// it, as the space's call page and the circle's list of who is in voice draw it; with no room (a call with a friend),
 /// your own picture for you and a friend's as they sent it, by their [username]; their initial where none is had.
 /// Until 2026-12-03 the call's bar, its list of people, a person's sheet and "in voice" drew everyone as an initial.
-Widget callFace(BuildContext context, VoiceChannel channel, String id, {required String name, String? username, double level = 0, double size = 44, bool muted = false}) {
-  Widget face(String? picture) => RippleAvatar(name: name, level: level, muted: muted, size: size, child: pictureOfSpace(context, picture, size));
+/// [isolate] where their voice is followed ([VoiceRipples.isolate]).
+Widget callFace(BuildContext context, VoiceChannel channel, String id, {required String name, String? username, double level = 0, double size = 44, bool muted = false, bool isolate = false}) {
+  Widget face(String? picture) => RippleAvatar(name: name, level: level, muted: muted, size: size, isolate: isolate, child: pictureOfSpace(context, picture, size));
   final room = Voice.instance.hangoutFor(channel);
   if (room != null) return SpacePicture(room: room, id: id == 'me' ? room.me : id, builder: (context, picture) => face(picture));
   if (id == 'me') return ListenableBuilder(listenable: Me.instance, builder: (context, _) => face(Me.instance.pictureSharp));
@@ -1500,7 +1501,7 @@ Widget callFace(BuildContext context, VoiceChannel channel, String id, {required
     final user = discordUserOf(id);
     if (helper is AccountHelper && user != null) {
       return ListenableBuilder(listenable: helper, builder: (context, _) => RippleAvatar(
-        name: name, level: level, muted: muted, size: size,
+        name: name, level: level, muted: muted, size: size, isolate: isolate,
         child: Avatar(people: [Person(address: id, name: name, photo: helper.faceOf(user) ?? route.people[id]?.avatar)], size: size, presence: false),
       ));
     }

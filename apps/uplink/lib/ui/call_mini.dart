@@ -137,7 +137,7 @@ class CallMiniView extends StatelessWidget {
                               VoiceLevelBuilder(
                                 levels: levels,
                                 id: p.id,
-                                builder: (context, level) => RippleAvatar(name: p.name, level: level, size: 40),
+                                builder: (context, level) => RippleAvatar(name: p.name, level: level, size: 40, isolate: true),
                               ),
                             SizedBox(height: t.space(1)),
                             Text(p.id == 'me' ? 'You' : p.name, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),

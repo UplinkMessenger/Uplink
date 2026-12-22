@@ -489,7 +489,7 @@ class SpaceFace extends StatelessWidget {
         valueListenable: call.levels,
         // With how this device's connection to them stands, where it isn't simply through (GMFB-4).
         builder: (context, now, _) => person.music
-            ? RippleAvatar(name: person.name, level: now[person.id] ?? 0, size: size, ringed: ringed, child: SongCover(url: person.cover, size: size))
+            ? RippleAvatar(name: person.name, level: now[person.id] ?? 0, size: size, ringed: ringed, isolate: true, child: SongCover(url: person.cover, size: size))
             : LinkBadge(
           id: person.id,
           size: size,
@@ -499,7 +499,7 @@ class SpaceFace extends StatelessWidget {
 
   /// Their picture where the space's own room knows it, as the sidebar shows it, and their initial where it does not.
   Widget _face(BuildContext context, Map<String, double> now) {
-    Widget face(Widget? picture) => RippleAvatar(name: person.me ? (person.name.isEmpty ? 'You' : person.name) : person.name, level: person.muted ? 0 : (now[person.id] ?? 0), muted: person.muted, size: size, ringed: ringed, child: picture);
+    Widget face(Widget? picture) => RippleAvatar(name: person.me ? (person.name.isEmpty ? 'You' : person.name) : person.name, level: person.muted ? 0 : (now[person.id] ?? 0), muted: person.muted, size: size, ringed: ringed, isolate: true, child: picture);
     final room = call.room;
     if (room == null) return face(null);
     return SpacePicture(room: room, id: person.me ? room.me : person.id, builder: (context, picture) => face(pictureOfSpace(context, picture, size)));

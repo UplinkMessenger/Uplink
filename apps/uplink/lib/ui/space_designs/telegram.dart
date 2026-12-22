@@ -851,7 +851,8 @@ class _VideoTile extends StatelessWidget {
             color: _green(t),
             reach: 14,
             corner: t.radius('xl'),
-            builder: (context, _) => Container(
+            isolate: true,
+            child: Container(
             decoration: BoxDecoration(
               color: t.color('app-paper-2'),
               borderRadius: BorderRadius.circular(t.radius('xl')),
@@ -1051,7 +1052,7 @@ class _MicButton extends StatelessWidget {
               ExcludeSemantics(
                 child: ValueListenableBuilder<Map<String, double>>(
                   valueListenable: call.levels,
-                  builder: (context, now, _) => RippleAvatar(key: const ValueKey('tg-mic-ripples'), name: ' ', level: live ? (now['me'] ?? 0) : 0, muted: !live, size: ringFace, color: green),
+                  builder: (context, now, _) => RippleAvatar(key: const ValueKey('tg-mic-ripples'), name: ' ', level: live ? (now['me'] ?? 0) : 0, muted: !live, size: ringFace, color: green, isolate: true),
                 ),
               ),
               AnimatedScale(

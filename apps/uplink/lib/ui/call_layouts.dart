@@ -895,7 +895,7 @@ class _Face extends StatelessWidget {
       levels: call.levels,
       id: p.id,
       builder: (context, level) {
-        if (p.music) return RippleAvatar(name: p.name, level: level, size: size, child: SongCover(url: p.cover, size: size));
+        if (p.music) return RippleAvatar(name: p.name, level: level, size: size, isolate: true, child: SongCover(url: p.cover, size: size));
         final loud = p.muted ? 0.0 : level;
         final room = call.room;
         // How this device's connection to them stands, where it isn't simply through (GMFB-4).
@@ -903,8 +903,8 @@ class _Face extends StatelessWidget {
           id: p.id,
           size: size,
           child: room != null
-              ? SpacePicture(room: room, id: p.me ? room.me : p.id, builder: (context, picture) => RippleAvatar(name: name, level: loud, muted: p.muted, size: size, child: pictureOfSpace(context, picture, size)))
-              : callFace(context, call.channel, p.id, name: name, username: p.username, level: loud, muted: p.muted, size: size),
+              ? SpacePicture(room: room, id: p.me ? room.me : p.id, builder: (context, picture) => RippleAvatar(name: name, level: loud, muted: p.muted, size: size, isolate: true, child: pictureOfSpace(context, picture, size)))
+              : callFace(context, call.channel, p.id, name: name, username: p.username, level: loud, muted: p.muted, size: size, isolate: true),
         ).onActivation(context, ControlEffect.speaker, loud > SpaceCall.talking, onInsert: true);
       },
     );
@@ -974,7 +974,8 @@ class _PersonTile extends StatelessWidget {
                 color: green,
                 reach: small ? 8 : 14,
                 corner: corner,
-                builder: (context, _) => Container(
+                isolate: true,
+                child: Container(
                   decoration: BoxDecoration(
                     color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
                     borderRadius: BorderRadius.circular(corner),
@@ -1070,7 +1071,8 @@ class _FaceCell extends StatelessWidget {
                     muted: p.muted,
                     color: t.online,
                     reach: face / 2 * 0.85,
-                    builder: (context, _) => Container(
+                    isolate: true,
+                    child: Container(
                       foregroundDecoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: talking ? t.online : t.color('app-rule'), width: talking ? 2.5 : 1)),
                       child: ClipOval(child: SizedBox.square(dimension: face, child: stand ?? SpaceVideo(call: call, person: p))),
                     ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -7,7 +8,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/kit/semantic_colors.dart';
+import 'package:ghost_messaging/kit/settings_type.dart' show pageText;
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
 import 'package:ghost_messaging/ui/call_layouts.dart';
@@ -21,6 +25,7 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/rtc.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:glacier/glacier.dart';
 
 import 'support/call_crowd.dart';
 import 'support/list_harness.dart';
@@ -111,6 +116,61 @@ class _Handed extends Fake implements Canvas {
     drawn++;
     paths.add(path);
     paints.add(paint);
+  }
+}
+
+/// How strong a talking person's rings were and where they were in their round, as worked out until 2026-12-21: while
+/// they were built, once for every tick of their clock and every new level.
+class _BuiltRings extends StatefulWidget {
+  const _BuiltRings({required this.level, required this.muted, required this.told});
+  final double level;
+  final bool muted;
+  final void Function(double time, double strength) told;
+
+  @override
+  State<_BuiltRings> createState() => _BuiltRingsState();
+}
+
+class _BuiltRingsState extends State<_BuiltRings> with SingleTickerProviderStateMixin {
+  late final AnimationController _time = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
+  double _strength = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _follow();
+  }
+
+  @override
+  void didUpdateWidget(_BuiltRings old) {
+    super.didUpdateWidget(old);
+    _follow();
+  }
+
+  void _follow() {
+    final speaking = !widget.muted && widget.level > RippleAvatar.talking;
+    if (speaking && !_time.isAnimating) _time.repeat();
+    if (!speaking && _strength < 0.02 && _time.isAnimating) _time.stop();
+  }
+
+  @override
+  void dispose() {
+    _time.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final want = widget.muted ? 0.0 : (widget.level <= RippleAvatar.talking ? 0.0 : (0.35 + widget.level * 1.6).clamp(0.0, 1.0));
+    return AnimatedBuilder(
+      animation: _time,
+      builder: (context, _) {
+        _strength += (want - _strength) * (want > _strength ? 0.35 : 0.08);
+        if (_strength < 0.02 && want == 0 && _time.isAnimating) WidgetsBinding.instance.addPostFrameCallback((_) => _follow());
+        widget.told(_time.value, _strength);
+        return const SizedBox.square(dimension: 10);
+      },
+    );
   }
 }
 
@@ -260,8 +320,9 @@ Future<({HangoutRoom room, List<HangoutRoom> here, List<HangoutRoom> elsewhere, 
     for (final p in [...here, ...elsewhere]) {
       await p.open();
     }
+    // Everyone has written in both: someone's first word in a space is news of who is in it, once.
     for (var i = 0; i < 24; i++) {
-      (i.isEven ? here : elsewhere)[i % 12].send('Message number $i');
+      (i < 12 ? here : elsewhere)[i % 12].send('Message number $i');
       await Future<void>.delayed(const Duration(milliseconds: 2));
     }
     await Future<void>.delayed(const Duration(milliseconds: 400));
@@ -341,10 +402,16 @@ void main() {
         final built = await _built(() => _second(tester), of: _keyed('call-tile-'));
         _perf('calls1', 'widgets built again in 60 frames in the tile of someone talking $what', built[who] ?? 0, 'widgets');
         expect(built.keys.where((id) => id != who), isEmpty, reason: 'nobody else is drawn again');
+        // Until 2026-12-21, 8 widgets a frame with a camera on and 3 without; and a build at every frame, however small,
+        // laid out the tile's LayoutBuilder again and had the whole page painted.
+        expect(built[who] ?? 0, 0, reason: 'the rings are painted, not built');
 
         final painted = await _painted(() => _second(tester), apart: tester.renderObject(tile));
         _perf('calls1', 'parts of the call page painted again in 60 frames outside the tile of someone talking $what', painted.rest, 'render objects');
         _perf('calls1', 'parts of the call page painted again in 60 frames in all while someone talks $what', painted.all, 'render objects');
+        // In a layer of their own: until 2026-12-21 the whole page was painted with them, 454 parts of it a frame.
+        expect(painted.rest, 0, reason: 'nothing round whoever talks');
+        expect(painted.all, lessThanOrEqualTo(60 * 25));
 
         final handed = _Handed();
         for (var f = 0; f < 60; f++) {
@@ -354,6 +421,7 @@ void main() {
         }
         expect(handed.drawn, 180, reason: 'three rings a frame');
         _perf('calls1', 'path and paint objects made for the rings in 60 frames of someone talking $what', handed.paths.length + handed.paints.length, 'objects');
+        expect(handed.paths.length + handed.paints.length, 2);
         expect(tester.takeException(), isNull);
       });
     }
@@ -366,9 +434,165 @@ void main() {
       final tile = find.descendant(of: find.byType(SpaceCallPage), matching: find.byWidgetPredicate((w) => w.key == ValueKey('call-tile-$who') || w.key == ValueKey('call-face-$who')));
       final painted = await _painted(() => _second(tester), apart: tester.renderObject(tile));
       _perf('calls1', 'parts of the app\'s window painted again in 60 frames outside the tile of someone talking, a call of 12 over its chat', painted.rest, 'render objects');
+      expect(painted.rest, lessThanOrEqualTo(60 * 25), reason: 'their face in the circle\'s list rings too, by itself');
       Voice.instance.media!.levels.value = const {};
       await _second(tester);
       await _second(tester);
+    });
+  });
+
+  group('calls1: painted from their clock, the rings are what they were', () {
+    /// [what] by how loud someone is, between two things beside it: before a word, as they speak up, speak on, drop their
+    /// voice and stop, and once the rings are gone. Off the pixels' own lines, as a tile in the middle of a pane may stand.
+    Future<List<Uint8List>> moments(WidgetTester tester, Widget Function(BuildContext context, double level) what) async {
+      final sheet = await loadSheet(tester), app = AppState();
+      final out = <Uint8List>[];
+      for (final (level, frames) in [(0.0, 1), (0.6, 1), (0.6, 40), (0.3, 5), (0.0, 12), (0.0, 90)]) {
+        const frame = Duration(milliseconds: 16);
+        await tester.pumpWidget(
+          duration: frame,
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: GlacierTheme(
+              sheet: sheet,
+              attrs: {'theme': 'light', ...ghostAttrs(app, 'desktop')},
+              child: Center(
+                child: RepaintBoundary(
+                  key: const ValueKey('shot'),
+                  child: ColoredBox(
+                    color: const Color(0xFFF4F4F4),
+                    child: Padding(
+                      padding: const EdgeInsets.all(30.3),
+                      child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
+                        const ColoredBox(color: Color(0xFFCC4422), child: SizedBox(width: 40, height: 60)),
+                        Builder(builder: (context) => what(context, level)),
+                        const ColoredBox(color: Color(0xFF22AA88), child: SizedBox(width: 40, height: 60)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        for (var f = 0; f < frames; f++) {
+          await tester.pump(frame);
+        }
+        await tester.runAsync(() async {
+          final image = await tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot'))).toImage(pixelRatio: 2);
+          out.add((await image.toByteData())!.buffer.asUint8List());
+          image.dispose();
+        });
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      return out;
+    }
+
+    /// The most any pixel's red, green, blue or alpha is apart in two pictures, of 255.
+    int apart(Uint8List a, Uint8List b) {
+      expect(a.length, b.length);
+      var most = 0;
+      for (var i = 0; i < a.length; i++) {
+        most = math.max(most, (a[i] - b[i]).abs());
+      }
+      return most;
+    }
+
+    void same(List<Uint8List> before, List<Uint8List> after) {
+      final change = [for (var i = 1; i < before.length; i++) apart(before[i], before[i - 1])], off = [for (final (i, shot) in before.indexed) apart(shot, after[i])];
+      expect(change, everyElement(greaterThan(16)), reason: 'no two moments are the same picture');
+      // A curve's points are rounded from the page's corner in the one and from its own layer's in the other: a sixty-fourth
+      // of a pixel, at the most, in one here and there.
+      expect(off, everyElement(lessThanOrEqualTo(8)));
+    }
+
+    for (final (corner, what) in [(null, 'a face'), (18.0, 'a tile')]) {
+      testWidgets('round $what, the same picture in a layer of their own', (tester) async {
+        const picture = DecoratedBox(decoration: BoxDecoration(color: Color(0xFF3355AA)), child: SizedBox(width: 90, height: 90));
+        const green = Color(0xFF2FB35A);
+        final before = await moments(tester, (_, level) => VoiceRipples(level: level, reach: 24, corner: corner, color: green, builder: (_, _) => picture));
+        final after = await moments(tester, (_, level) => VoiceRipples(level: level, reach: 24, corner: corner, color: green, isolate: true, child: picture));
+        same(before, after);
+      });
+    }
+
+    for (final (size, ringed, picture, what) in [(56.0, false, true, 'a picture'), (38.0, false, false, 'an initial'), (44.0, true, true, 'the face of someone in a call')]) {
+      testWidgets('and the one over $what, the same picture', (tester) async {
+        final child = picture ? SizedBox.square(dimension: size, child: const ColoredBox(color: Color(0xFF3355AA))) : null;
+        // A face as it was drawn until 2026-12-21: built at every frame, the ring its own foreground.
+        final before = await moments(tester, (context, level) {
+          final t = context.tokens, ink = context.tokens.online;
+          return SizedBox.square(
+            dimension: size,
+            child: VoiceRipples(
+              level: level,
+              color: ink,
+              reach: size / 2 * 0.85,
+              builder: (context, strength) => OverflowBox(
+                maxWidth: size,
+                maxHeight: size,
+                child: Container(
+                  width: size,
+                  height: size,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: t.color('app-paper-3')),
+                  foregroundDecoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: strength > 0.05 ? ink.withValues(alpha: (0.4 + strength * 0.6).clamp(0, 1)) : (ringed ? ink : t.color('app-rule')), width: strength > 0.05 || ringed ? 2.5 : 1),
+                  ),
+                  alignment: Alignment.center,
+                  clipBehavior: child == null ? Clip.none : Clip.antiAlias,
+                  child: child ?? Text('M', style: pageText(t, size * 0.4, weight: 'bold', color: t.color('app-ink'))),
+                ),
+              ),
+            ),
+          );
+        });
+        same(before, await moments(tester, (_, level) => RippleAvatar(name: 'Maya', level: level, size: size, ringed: ringed, isolate: true, child: child)));
+      });
+    }
+
+    testWidgets('as strong and as far out, frame by frame', (tester) async {
+      var was = (time: 0.0, strength: 0.0);
+      Widget at(double level, bool muted) => Row(textDirection: TextDirection.ltr, children: [
+            _BuiltRings(level: level, muted: muted, told: (time, strength) => was = (time: time, strength: strength)),
+            VoiceRipples(level: level, muted: muted, reach: 5, color: const Color(0xFF2FB35A), child: const SizedBox.square(dimension: 10)),
+          ]);
+      var frames = 0;
+      void same() {
+        final dynamic rings = tester.widget<CustomPaint>(find.byType(CustomPaint)).painter;
+        frames++;
+        expect((rings.strength as ValueListenable<double>).value, was.strength, reason: 'frame $frames');
+        expect((rings.time as ValueListenable<double>).value, moreOrLessEquals(was.time, epsilon: 1e-9), reason: 'frame $frames');
+      }
+
+      // A level that comes in, and frames after it that bring none; some of them late.
+      Future<void> say(double level, int count, {bool muted = false}) async {
+        await tester.pumpWidget(at(level, muted), duration: const Duration(milliseconds: 16));
+        same();
+        for (var f = 0; f < count; f++) {
+          await tester.pump(Duration(milliseconds: f % 7 == 3 ? 41 : 16));
+          same();
+        }
+      }
+
+      await say(0, 2);
+      await say(0.6, 12);
+      await say(0.2, 4);
+      await say(0.05, 0);
+      await say(0.9, 9);
+      await say(0.9, 30, muted: true);
+      await say(0.3, 3);
+      // Quiet for about as long as the rings take to go, and speaking again just before, as and just after they have.
+      for (var quiet = 30; quiet < 60; quiet++) {
+        await say(0, quiet);
+        await say(0.5, 6);
+      }
+      await say(0, 80);
+      expect(tester.hasRunningAnimations, isFalse);
+      expect(was.strength, lessThan(0.02));
+      await say(0.7, 5);
+      expect(tester.hasRunningAnimations, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
   });
 
@@ -396,6 +620,19 @@ void main() {
         _perf('calls4', 'widgets of the call\'s page built again for $what in the call\'s own space', built['SpaceCallPage'] ?? 0, 'widgets');
       }
       expect(find.textContaining('Another word', findRichText: true), findsWidgets);
+      // Someone hangs up, and then this device does: the space is as it was before its call.
+      Finder onPage(String words) => find.descendant(of: find.byType(SpaceCallPage), matching: find.text(words));
+      expect(onPage('12 in voice'), findsOneWidget);
+      w.session.members.remove(w.session.members.keys.first);
+      Voice.instance.notifyListeners();
+      await tester.pump();
+      expect(onPage('11 in voice'), findsOneWidget);
+      Voice.instance
+        ..session = null
+        ..notifyListeners();
+      await settle(tester);
+      expect(find.byType(SpaceCallPage), findsNothing);
+      expect(find.text('Join voice'), findsWidgets);
       expect(tester.takeException(), isNull);
     });
 
@@ -420,13 +657,17 @@ void main() {
         for (final p in people) {
           await p.open();
         }
-        people.first.send('Anyone there?');
+        // Everyone has written in it before, as above.
+        for (final p in people) {
+          p.send('Anyone there?');
+        }
         // Words said while a room is first read from the relay are not told one by one: past that.
-        for (var i = 0; i < 100 && room.receivingHistory; i++) {
+        for (var i = 0; i < 100 && (room.receivingHistory || room.messages.length < people.length); i++) {
           await Future<void>.delayed(const Duration(milliseconds: 50));
         }
       });
       expect(room.receivingHistory, isFalse);
+      expect(room.messages, hasLength(people.length));
       Voice.instance.session = crowdSession(6);
       final sheet = await loadSheet(tester);
       await pumpScreen(tester, sheet, const VoiceScreen(), AppState(), size: const Size(1280, 800), platform: 'desktop');
@@ -504,6 +745,8 @@ void main() {
       final louder = await reading({'p0': 0.6});
       _perf('calls7', 'rows of the list of 30 built again as one person\'s voice moves', louder.rows, 'rows');
       _perf('calls7', 'widgets of the list of 30 built again as one person\'s voice moves', louder.widgets, 'widgets');
+      // The mark beside them has swelled to that by now.
+      await _second(tester);
       final hair = await reading({'p2': 0.005});
       _perf('calls7', 'rows of the list of 30 built again for a move too small to see', hair.rows, 'rows');
       expect(find.text('talking'), findsOneWidget);
