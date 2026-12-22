@@ -956,18 +956,12 @@ List<Widget> _emoji(BuildContext context, SettingsModel m) {
   final t = context.tokens;
   final app = m.app;
   final selected = emojiSetInUse(app.emoji);
-  // A browser fetches the samples' fonts on demand. On devices with bundled
-  // fonts the loader does nothing. The system set has no font to request.
-  final sets = offeredEmojiSets;
-  for (final set in sets) {
-    if (set.family case final family?) unawaited(ensureEmojiFont(family));
-  }
   return [
     PaneSection(
       title: 'Emoji set',
       footer: const Tr('How emoji are drawn in this app. What the other person sees is drawn by their own phone.'),
       children: [
-        for (final set in sets)
+        for (final set in offeredEmojiSets)
           SettingRow(
             label: set.name,
             hint: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -975,13 +969,13 @@ List<Widget> _emoji(BuildContext context, SettingsModel m) {
               SizedBox(height: t.space(1)),
               // Each row in its own set, whichever is chosen: no fallback but the set's (or the phone's). Onto a second
               // line where a narrow page has no room for them all (Dial-Up at 360 wide).
-              Wrap(children: [
+              _EmojiFont(set.family, child: Wrap(children: [
                 for (final e in emojiSample)
                   Padding(
                     padding: EdgeInsetsDirectional.only(end: t.space(2)),
                     child: Text(e, style: TextStyle(inherit: false, fontFamily: set.family, fontFamilyFallback: const [], fontSize: t.lenOf('1.35rem'), height: 1.3, color: t.color('app-ink'))),
                   ),
-              ]),
+              ])),
             ]),
             control: Pick(checked: selected.id == set.id, label: 'Use ${set.name} emoji', onPress: () => app.setEmoji(set.id)),
           ),
@@ -997,6 +991,21 @@ List<Widget> _emoji(BuildContext context, SettingsModel m) {
 
     ]),
   ];
+}
+
+/// Asks for [family]'s font as [child], drawn in it, is built. A browser fetches it then, and never for a page only read
+/// through, as the search reads every one: the four are eleven megabytes. On devices with bundled fonts the loader
+/// does nothing. The system set has no font to request.
+class _EmojiFont extends StatelessWidget {
+  const _EmojiFont(this.family, {required this.child});
+  final String? family;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (family case final family?) unawaited(ensureEmojiFont(family));
+    return child;
+  }
 }
 
 // --- Effects ----------------------------------------------------------------------------------------------------------
