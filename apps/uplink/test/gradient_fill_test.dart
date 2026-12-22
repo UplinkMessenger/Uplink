@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -72,6 +73,10 @@ Future<void> _same(WidgetTester tester, String what, void Function(Canvas) asked
 }
 
 void main() {
+  // As on a Mac and on Windows, whatever this runs on.
+  setUp(() => GradientShapes.hereForTest = true);
+  tearDown(() => GradientShapes.hereForTest = null);
+
   Paint filled([Gradient gradient = _across]) => Paint()..shader = gradient.createShader(_box, textDirection: TextDirection.ltr);
   Paint line(double width, [StrokeCap cap = StrokeCap.butt]) => filled()
     ..style = PaintingStyle.stroke
@@ -84,7 +89,7 @@ void main() {
     await _same(tester, 'one between two pixels', (c) => c.drawRect(uneven, filled()), (c) => c.pourRect(uneven, filled()));
     await _same(tester, 'the outline of one', (c) => c.drawRect(_box, line(3)), (c) => c.pourRect(_box, line(3)));
     await _same(tester, 'a faint outline', (c) => c.drawRect(uneven, line(1.5)), (c) => c.pourRect(uneven, line(1.5)));
-    for (final corner in [1.0, 9.0, 30.0, 400.0]) {
+    for (final corner in [0.0, 1.0, 9.0, 30.0, 400.0]) {
       final shape = RRect.fromRectAndRadius(_box, Radius.circular(corner));
       await _same(tester, 'corners of $corner', (c) => c.drawRRect(shape, filled()), (c) => c.pourRRect(shape, filled()));
       await _same(tester, 'the outline of corners of $corner', (c) => c.drawRRect(shape, line(2)), (c) => c.pourRRect(shape, line(2)));
@@ -129,6 +134,7 @@ void main() {
         'a shadow': (BoxDecoration(gradient: _across, borderRadius: BorderRadius.circular(14), boxShadow: shade), GradientBox(gradient: _across, borderRadius: BorderRadius.circular(14), boxShadow: shade)),
         'a hard line': (BoxDecoration(gradient: _across, borderRadius: BorderRadius.circular(14), border: const Border.fromBorderSide(hard)), GradientBox(gradient: _across, borderRadius: BorderRadius.circular(14), border: const Border.fromBorderSide(hard))),
         'a faint line': (BoxDecoration(gradient: _across, borderRadius: BorderRadius.circular(14), border: const Border.fromBorderSide(faint)), GradientBox(gradient: _across, borderRadius: BorderRadius.circular(14), border: const Border.fromBorderSide(faint))),
+        'a see-through colour under it': (BoxDecoration(color: const Color(0x80202830), gradient: _across, borderRadius: BorderRadius.circular(14)), GradientBox(color: const Color(0x80202830), gradient: _across, borderRadius: BorderRadius.circular(14))),
         'a line at one side': (const BoxDecoration(gradient: _across, border: Border(left: hard)), const GradientBox(gradient: _across, border: Border(left: hard))),
         'a line at the start': (const BoxDecoration(gradient: _across, border: BorderDirectional(start: hard, bottom: faint)), const GradientBox(gradient: _across, border: BorderDirectional(start: hard, bottom: faint))),
       };
@@ -145,13 +151,14 @@ void main() {
     });
   }
 
+  Widget all(BoxDecoration Function(BorderRadius? radius) box) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(children: [
+          for (final radius in [null, BorderRadius.circular(8), BorderRadius.circular(40)]) SizedBox(width: 80, height: 60, child: DecoratedBox(decoration: box(radius))),
+        ]),
+      );
+
   testWidgets('none of them goes through textures of its own', (tester) async {
-    Widget all(BoxDecoration Function(BorderRadius? radius) box) => Directionality(
-          textDirection: TextDirection.ltr,
-          child: Column(children: [
-            for (final radius in [null, BorderRadius.circular(8), BorderRadius.circular(40)]) SizedBox(width: 80, height: 60, child: DecoratedBox(decoration: box(radius))),
-          ]),
-        );
     await tester.pumpWidget(all((radius) => BoxDecoration(gradient: _across, borderRadius: radius)));
     expect(gradientShapes().map((s) => s.shape), ['rect', 'rrect', 'rrect']);
     await tester.pumpWidget(all((radius) => GradientBox(gradient: _across, borderRadius: radius)));
@@ -163,6 +170,45 @@ void main() {
     await tester.pumpWidget(CustomPaint(painter: _Every(poured: true), size: _size));
     expect(gradientShapes(), isEmpty);
   });
+
+  // A phone and a browser draw none of them by its distance: a rectangle with a gradient straight down it is one drawing
+  // there, and poured it was two, the whole of a chat's background or of the sky as the app opens. On Linux nothing but
+  // the distance smooths an edge.
+  testWidgets('anywhere but on a Mac and on Windows every shape is drawn as it is asked for', (tester) async {
+    GradientShapes.hereForTest = false;
+    await tester.pumpWidget(CustomPaint(painter: _Every(poured: true), size: _size));
+    expect(gradientShapes().map((s) => s.shape), ['rect', 'rrect', 'oval', 'circle', 'line']);
+    GradientShapes.hereForTest = null;
+    expect(gradientShapes(), Platform.isMacOS || Platform.isWindows ? isEmpty : hasLength(5));
+    GradientShapes.hereForTest = false;
+    await tester.pumpWidget(all((radius) => GradientBox(gradient: _across, borderRadius: radius)));
+    expect(gradientShapes().map((s) => s.shape), ['rect', 'rrect', 'rrect']);
+  });
+
+  testWidgets('a box that stays where it is keeps its gradient from one drawing to the next', (tester) async {
+    for (final box in <BoxDecoration Function(Gradient)>[(g) => BoxDecoration(gradient: g), (g) => GradientBox(gradient: g)]) {
+      final made = <Rect>[];
+      final painter = box(_Counted(made)).createBoxPainter(() {});
+      void draw(Offset at) => painter.paint(TestRecordingCanvas(), at, ImageConfiguration(size: _box.size, textDirection: TextDirection.ltr));
+      draw(Offset.zero);
+      draw(Offset.zero);
+      expect(made, [Offset.zero & _box.size]);
+      draw(const Offset(0, 4));
+      expect(made, hasLength(2));
+    }
+  });
+}
+
+/// Says where it was made each time it is.
+class _Counted extends LinearGradient {
+  const _Counted(this.made) : super(colors: const [Color(0xFF0C2737), Color(0xFF11CAAE)]);
+  final List<Rect> made;
+
+  @override
+  Shader createShader(Rect rect, {TextDirection? textDirection}) {
+    made.add(rect);
+    return super.createShader(rect, textDirection: textDirection);
+  }
 }
 
 class _Every extends CustomPainter {

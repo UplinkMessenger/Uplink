@@ -851,6 +851,7 @@ class _BriefDeck extends StatelessWidget {
                     ? BoxDecoration(borderRadius: radius, color: base, border: Border.all(color: t.color('app-rule')), boxShadow: shadow)
                     : GradientBox(
                         borderRadius: radius,
+                        color: base,
                         gradient: LinearGradient(
                           begin: AlignmentDirectional.topStart,
                           end: AlignmentDirectional.bottomEnd,
