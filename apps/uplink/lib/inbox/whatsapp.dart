@@ -115,14 +115,18 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     _app = app;
     if (soon) return;
     helperAsked();
-    final link = await (this.link ?? _process)();
+    // Read elsewhere while the helper is found, and waited for before it is started: from there to [_listen] nothing may
+    // be, or what it says first is heard by no one.
+    final ahead = KeptAhead.begin(_file), given = this.link;
+    if (ahead != null && given != null) await ahead.done;
+    final link = await (given ?? () => _process(ahead))();
     if (link == null) {
       _state = InboxState.unavailable;
       _error = HelperStore.instance.error('whatsapp') ?? 'The WhatsApp helper isn\'t in this build.';
       notifyListeners();
       return;
     }
-    _read();
+    _read(ahead);
     _listen(link);
     _state = InboxState.signedOut;
     notifyListeners();
@@ -213,7 +217,8 @@ class WhatsApp extends InboxNetwork with HelperWatch {
 
   /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac), else fetched
   /// (lib/inbox/helper_store.dart), as it always is on Android.
-  Future<WhatsAppLink?> _process() async {
+  /// [ahead] is waited for before it is started ([start]).
+  Future<WhatsAppLink?> _process([KeptAhead? ahead]) async {
     String? binary;
     if (PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
       // Beside the app where this copy carries it (and, in a build of one's own, where helperPlace says), else fetched
@@ -224,6 +229,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     await Directory(_dir).create(recursive: true);
     try {
       final (program, args) = helperCommand(binary, ['--dir', _dir]);
+      if (ahead != null) await ahead.done;
       return _ProcessLink(await Process.start(program, args));
     } catch (_) {
       return null;
@@ -1026,9 +1032,9 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   // --- keeping ------------------------------------------------------------------------------------------------------
 
   /// Reads the file back, to show what was seen before the helper has said anything.
-  void _read() {
+  void _read([KeptAhead? ahead]) {
     try {
-      final all = readKept(_file);
+      final all = ahead?.take() ?? readKept(_file);
       if (all == null) return;
       (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = stringMap(v as Map));
       (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) stringMap(m as Map)]);

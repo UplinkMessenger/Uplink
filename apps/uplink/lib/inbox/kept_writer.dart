@@ -18,6 +18,46 @@ Map? readKept(File file) {
   return jsonDecode(text) as Map;
 }
 
+/// What a network keeps, read on another isolate while its helper is found: making megabytes of it back into maps is a
+/// pause of tens of milliseconds, and the networks start just as the app appears. A network begins this as it starts,
+/// waits for [done] before its helper is started, and fills itself from [take] where it would read the file.
+class KeptAhead {
+  KeptAhead._(this._file, this._was) {
+    done = _elsewhere(_file.path).then((all) => _all = all, onError: (_) => null);
+  }
+
+  /// Files smaller than this are read in place ([readKept]): that is quicker than having another isolate.
+  static const least = 64 * 1024;
+
+  /// Begins to read [file]; null where it is small or not there, for it to be read in place.
+  static KeptAhead? begin(File file) {
+    try {
+      final now = file.statSync();
+      return now.size < least ? null : KeptAhead._(file, now);
+    } catch (_) {
+      // A browser has no files.
+      return null;
+    }
+  }
+
+  final File _file;
+  final FileStat _was;
+  Map? _all;
+
+  /// Once it has been read, or could not be. Never an error.
+  late final Future<void> done;
+
+  /// What was read, where the file is still as it was then: a sign-out meanwhile has emptied it, and nothing of before
+  /// may come back. Null where it is not, or could not be read, for it to be read in place.
+  Map? take() {
+    final now = _file.statSync();
+    return now.size == _was.size && now.modified == _was.modified ? _all : null;
+  }
+
+  // A function of its own, so what is handed to the other isolate is the path alone.
+  static Future<Map?> _elsewhere(String path) => runAside(() => readKept(File(path)));
+}
+
 /// Keeps a network's chats in its file without holding up the screen (docs/performance-audit.md, finding 4).
 ///
 /// Signal, WhatsApp and Matrix each keep every chat and every message in one file, and each used to write the whole

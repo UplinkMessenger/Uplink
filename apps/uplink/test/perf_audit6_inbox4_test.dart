@@ -879,14 +879,40 @@ void main() {
     for (final name in ['Slack', 'Signal', 'WhatsApp', 'Matrix']) {
       test('$name: 60 chats of 400 messages', () async {
         final file = File('${dir.path}/chats.json')..writeAsStringSync(jsonEncode(_kept(name)));
-        final (n, _) = _opened(name, dir.path);
+        final kept = file.readAsStringSync();
+        final (n, say) = _opened(name, dir.path);
         addTearDown(n.dispose);
         debugKeptRead = 0;
         await n.start(AppState());
-        perf('inbox45', '$name: characters of its kept chats made into maps on the isolate that draws, as it starts (60 chats of 400 messages, a file of ${file.lengthSync()} bytes)', debugKeptRead, 'characters');
+        perf('inbox45', '$name: characters of its kept chats made into maps on the isolate that draws, as it starts (60 chats of 400 messages, a file of ${file.lengthSync()} bytes)', debugKeptRead, 'characters', most: 0);
         expect(n.chats, hasLength(60));
-        expect([for (final c in n.chats) n.messagesOf(c.id).length].toSet(), {400});
+        expect({for (final c in n.chats) n.messagesOf(c.id).length}, {400});
         expect((n.chats.first.title, n.chats.first.snippet, n.messagesOf(n.chats.first.id).last.sender), ('Person 59', 'Message 399 of chat 59, with a few more words to make it a line.', 'Person 59'));
+
+        // All it holds, as it writes it once a message has come.
+        Future<String> written(InboxNetwork n, void Function(Json) say) async {
+          say(name == 'Matrix' ? mx.msg('!r1:s', r'$new', ts: _t0 + 900000) : _said('new', 'M-new', 'Hello', ts: _t0 + 900000));
+          await settle();
+          switch (n) {
+            case AccountHelper a: a.flush();
+            case Signal s: s.flush();
+            case WhatsApp w: w.flush();
+            case Matrix m: m.flush();
+          }
+          return file.readAsStringSync();
+        }
+
+        final first = await written(n, say);
+        expect(first, isNot(kept));
+        // Another one, whose file is written again as its helper is asked for: what was read of it elsewhere is not
+        // taken, it is read again in place, and all it holds is the same.
+        file.writeAsStringSync(kept);
+        debugKeptRead = 0;
+        final (other, tell) = _opened(name, dir.path, asked: () => file.setLastModifiedSync(DateTime(2026)));
+        addTearDown(other.dispose);
+        await other.start(AppState());
+        expect(debugKeptRead, kept.length);
+        expect(await written(other, tell) == first, isTrue);
       });
     }
   });
