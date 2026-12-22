@@ -179,6 +179,9 @@ void main() {
     testWidgets('what someone coming into another circle costs', (tester) async {
       final w = await window(tester);
       expect(_key('members-count'), findsOneWidget);
+      // Whose number is verified is asked as they are first drawn, and the first news after the answer draws it in, once.
+      await _comes(tester, w.hub, w.elsewhere.channel, 'Ann');
+      await tester.pump();
       final rows = find.byType(CircleMemberRow).evaluate().length;
       CirclePerson.rosters = CirclePerson.messagesRead = 0;
       late HangoutRoom zoe;
