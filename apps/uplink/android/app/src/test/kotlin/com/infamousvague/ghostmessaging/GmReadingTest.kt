@@ -47,7 +47,7 @@ class GmReadingTest {
 
     private fun threadOf(conv: String) = conv.drop(1).toLong()
 
-    private fun over(have: KeptMessage?, m: JSONObject) =
+    private fun over(have: KeptMessage, m: JSONObject) =
         toldAgain(have, m.getString("status"), m.optString("media").ifEmpty { null }, m.optString("reactions").ifEmpty { null }, m.optBoolean("read"), m.getString("text"))
 
     /** [m] kept: the thread to tell of, where anything was written. */
@@ -69,10 +69,13 @@ class GmReadingTest {
         text = if ("text" in columns) columns["text"] as String? else text,
     )
 
+    /** Conversations that are not kept as Google Messages has them now: a name that changed, one never seen. */
+    private val renamed = HashSet<String>()
+
     /** Reads Google Messages whole, counted from nothing. */
     private fun read(): Boolean {
         asked.clear(); told.clear(); writes = 0; ownAsked = 0
-        return readWhole(ask = ::ask, own = ::own, conversation = { _, _ -> null }, message = ::keep, changed = { told += it })
+        return readWhole(ask = ::ask, own = ::own, conversation = { c, _ -> c.getString("id").let { id -> threadOf(id).takeIf { renamed.remove(id) } } }, message = ::keep, changed = { told += it })
     }
 
     // --- one reading --------------------------------------------------------------------------------------------------
@@ -89,6 +92,25 @@ class GmReadingTest {
         perf("writes to the database for 750 messages that are as they were kept, one reading", writes, "writes")
         perf("times the screens and paired computers are told that something changed, by one reading that finds nothing new", told.size, "events")
         perf("times Android is asked for this phone's own numbers in one reading", ownAsked, "questions")
+        assertEquals("nothing is written over what is the same", 0, writes)
+        assertEquals("told at the end, and of no chat", listOf(-1L), told)
+        assertEquals(1, ownAsked)
+    }
+
+    @Test
+    fun aFirstReadingTellsOfEachChatOnce() {
+        read()
+        assertEquals("each as its messages are kept, not at the end alone", (1L..25L) + listOf(-1L), told)
+        assertEquals(750, writes)
+    }
+
+    @Test
+    fun aChatWhoseNameChangedIsToldOf() {
+        read()
+        renamed += listOf("c3", "c60")
+        read()
+        assertEquals("the one whose messages are read with them, one further down with everything", listOf(3L, -1L), told)
+        assertEquals(0, writes)
     }
 
     @Test
@@ -108,18 +130,45 @@ class GmReadingTest {
         assertEquals("[{\"id\":1000000000001}]", table["c3-30"]!!.media)
         assertEquals("message 30, edited", table["c4-30"]!!.text)
         assertTrue(table["c5-30"]!!.read)
-        assertTrue("each one's chat is told of", told.containsAll(listOf(1L, 2L, 3L, 4L, 5L, -1L)))
+        assertEquals("each is written once", 5, writes)
+        assertEquals("and its chat told of once", listOf(1L, 2L, 3L, 4L, 5L, -1L), told)
         // The reaction taken away again.
         google["c2"]!!.last().remove("reactions")
         read()
         assertEquals(null, table["c2-30"]!!.reactions)
-        assertTrue(2L in told)
+        assertEquals(1, writes)
+        assertEquals(listOf(2L, -1L), told)
+    }
+
+    @Test
+    fun whatIsWrittenLeavesAMessageAsWritingAllOfItDid() {
+        // All that was written over a message each time it was told of again, whether or not it was the same.
+        fun all(status: String, media: String?, reactions: String?, read: Boolean, text: String): Map<String, Any?> = buildMap {
+            put("status", status); put("reactions", reactions)
+            if (media != null) put("media", media)
+            if (read) put("read", 1)
+            if (text.isNotBlank()) put("text", text)
+        }
+        val by = java.util.Random(6)
+        fun <T> one(vararg of: T): T = of[by.nextInt(of.size)]
+        var same = 0
+        repeat(20_000) {
+            val have = KeptMessage(one(null, "", "SENT", "DELIVERED"), one(null, "[]", "[1]"), one(null, "", "\u2764\ufe0f"), one(true, false), one("", "hello", "hello, edited"))
+            val status = one("", "SENT", "DELIVERED"); val media = one(null, "[]", "[1]"); val reactions = one(null, "\u2764\ufe0f"); val read = one(true, false); val text = one("", " ", "hello", "hello, edited")
+            val before = all(status, media, reactions, read, text)
+            val now = toldAgain(have, status, media, reactions, read, text)
+            assertEquals("$have told of again as $before", have.written(before), have.written(now))
+            assertEquals("written where it differs, and only there", have.written(before) != have, now.isNotEmpty())
+            if (now.isEmpty()) same++
+        }
+        assertTrue("some were the same, and most were not", same in 200..10_000)
     }
 
     @Test
     fun noConversationsIsNoReading() {
         val tells = ArrayList<Long>()
-        assertFalse(readWhole<Unit>(ask = { _, _ -> JSONObject() }, own = {}, conversation = { _, _ -> null }, message = { null }, changed = { tells += it }))
+        assertFalse(readWhole(ask = { _, _ -> JSONObject() }, own = ::own, conversation = { _, _ -> null }, message = { null }, changed = { tells += it }))
+        assertEquals(0, ownAsked)
         assertEquals(emptyList<Long>(), tells)
     }
 
@@ -128,7 +177,7 @@ class GmReadingTest {
         google["c2"]!![3].remove("text")   // cannot be read: the reading ends there
         try { read(); throw AssertionError("it went on") } catch (_: org.json.JSONException) {}
         assertEquals("what was kept until then", 33, table.size)
-        assertEquals(setOf(1L, 2L), told.toSet())
+        assertEquals(listOf(1L, 2L), told)
     }
 
     // --- when readings run --------------------------------------------------------------------------------------------
@@ -154,6 +203,8 @@ class GmReadingTest {
         for (t in told) { t.join(10_000); assertFalse("each is answered", t.isAlive) }
         perf("whole readings going at once as the connection comes up (the helper says so 4 times)", most.get(), "readings")
         perf("whole readings made as the connection comes up (the helper says so 4 times)", runs.get(), "readings")
+        assertEquals("one at a time", 1, most.get())
+        assertTrue("and at most one more after it", runs.get() <= 2)
     }
 
     @Test
@@ -184,8 +235,10 @@ class GmReadingTest {
         val up = AtomicInteger(0)
         val unanswered = ConcurrentHashMap.newKeySet<CompletableFuture<*>>()
         val whole = CountDownLatch(1)
+        var runs = 0
         lateinit var readings: Readings
         readings = Readings {
+            runs++
             try {
                 readings.question { hand ->
                     val answer = CompletableFuture<String>()
@@ -204,5 +257,40 @@ class GmReadingTest {
         for (a in unanswered) a.cancel(false)
         ready.join(10_000); active.join(10_000)
         assertFalse(ready.isAlive || active.isAlive)
+        assertEquals("nothing had been read before, so that reading does for both", 1, runs)
+    }
+
+    @Test
+    fun whatAReadingWasToldBeforeItWasAskedForAgainIsReadAgain() {
+        val news = AtomicInteger()
+        val found = ArrayList<Int>()
+        val held = CountDownLatch(1)
+        lateinit var readings: Readings
+        readings = Readings {
+            val list = readings.question { hand -> CompletableFuture.completedFuture(news.get()).also(hand).get() }
+            // Its next question is not answered the first time.
+            readings.question { hand -> CompletableFuture<Unit>().also { if (held.count == 0L) it.complete(Unit); hand(it); held.countDown() }.get(60, SECONDS) }
+            found += list
+        }
+        val one = thread { readings.ask() }
+        assertTrue(held.await(10, SECONDS))
+        news.set(1)
+        val two = thread { readings.ask() }
+        one.join(10_000); two.join(10_000)
+        assertEquals("the list was read before the news, and again after it", listOf(0, 1), found)
+    }
+
+    @Test
+    fun aQuestionThatFailsEndsTheReadingAndNotTheNext() {
+        var runs = 0
+        lateinit var readings: Readings
+        readings = Readings {
+            runs++
+            try {
+                readings.question { hand -> CompletableFuture<Unit>().also { if (runs == 1) it.completeExceptionally(IllegalStateException("the helper stopped")) else it.complete(Unit); hand(it) }.get(60, SECONDS) }
+            } catch (e: java.util.concurrent.ExecutionException) { assertEquals("the helper stopped", e.cause?.message) }
+        }
+        readings.ask(); readings.ask()
+        assertEquals(2, runs)
     }
 }

@@ -726,12 +726,19 @@ object GmBridge {
             buildList { while (c.moveToNext()) add(c.getString(0)) }
         }
 
-        fun keepWebConversation(conv: String, thread: Long, title: String?, group: Boolean, addresses: List<String>) {
-            writableDatabase.insertWithOnConflict("conv", null, ContentValues().apply {
+        /** Keeps a conversation as it is told of now, which is the one last told of. True where it was not kept so already. */
+        fun keepWebConversation(conv: String, thread: Long, title: String?, group: Boolean, addresses: List<String>): Boolean {
+            val db = writableDatabase
+            val people = addresses.joinToString("\u001f")
+            val same = db.rawQuery("SELECT thread, title, grp, addresses FROM conv WHERE conv = ?", arrayOf(conv)).use { c ->
+                c.moveToFirst() && c.getLong(0) == thread && c.getString(1) == title && (c.getInt(2) == 1) == group && c.getString(3) == people
+            }
+            db.insertWithOnConflict("conv", null, ContentValues().apply {
                 put("conv", conv); put("thread", thread); put("title", title); put("grp", if (group) 1 else 0)
-                put("addresses", addresses.joinToString("\u001f")); put("updated", System.currentTimeMillis())
+                put("addresses", people); put("updated", System.currentTimeMillis())
             }, SQLiteDatabase.CONFLICT_REPLACE)
             names = null
+            return !same
         }
 
         /** The thread [conv] is kept in; null for one not kept yet. */
@@ -782,15 +789,20 @@ object GmBridge {
          * A message as the on-phone connection reads it, by Google Messages' own id: kept once, its status and
          * reactions brought up to date when it comes again. A copy the notification bridge already kept (the same
          * words, the same side, within three minutes, in a conversation of the same thread) becomes this one.
-         * True where it is new.
          */
-        fun keepWebMessage(conv: String, thread: Long, gmId: String, text: String, time: Long, sender: String?, address: String?, out: Boolean, status: String, media: String?, reactions: String?, read: Boolean): Boolean {
+        fun keepWebMessage(conv: String, thread: Long, gmId: String, text: String, time: Long, sender: String?, address: String?, out: Boolean, status: String, media: String?, reactions: String?, read: Boolean): Told {
             val db = writableDatabase
             val update = ContentValues().apply { put("status", status); put("reactions", reactions); if (media != null) put("media", media); if (read) put("read", 1) }
-            // Told of again: its words too, where they have changed (a stand-in kept before this fix, now had in full;
-            // an edit), so it is the same as Android's copy and shown once.
-            val again = ContentValues().apply { for ((column, v) in toldAgain(null, status, media, reactions, read, text)) if (v is Int) put(column, v) else put(column, v as String?) }
-            if (db.update("msg", again, "gm_id = ?", arrayOf(gmId)) > 0) return false
+            val have = db.rawQuery("SELECT status, media, reactions, read, text FROM msg WHERE gm_id = ?", arrayOf(gmId)).use { c ->
+                if (c.moveToFirst()) KeptMessage(c.getString(0), c.getString(1), c.getString(2), c.getInt(3) == 1, c.getString(4)) else null
+            }
+            if (have != null) {
+                // Told of again: its words too, where they have changed (a stand-in kept before this fix, now had in full;
+                // an edit), so it is the same as Android's copy and shown once.
+                val again = toldAgain(have, status, media, reactions, read, text)
+                if (again.isEmpty()) return Told.SAME
+                if (db.update("msg", ContentValues().apply { for ((column, v) in again) if (v is Int) put(column, v) else put(column, v as String?) }, "gm_id = ?", arrayOf(gmId)) > 0) return Told.CHANGED
+            }
             // The notification's copy, the nearest first: the same words, or a picture it said only "Photo" or
             // "Attachment" of (sameMessage). It becomes this one, words and all.
             val hasMedia = !media.isNullOrBlank() && media != "[]"
@@ -801,20 +813,25 @@ object GmBridge {
                 while (c.moveToNext()) {
                     if (!sameMessage(c.getString(1) ?: "", !c.getString(2).isNullOrBlank(), text, hasMedia)) continue
                     db.update("msg", ContentValues(update).apply { put("gm_id", gmId); put("conv", conv); put("time", time); put("text", text) }, "id = ?", arrayOf("${c.getLong(0)}"))
-                    return false
+                    return Told.CHANGED
                 }
             }
             val id = db.insertWithOnConflict("msg", null, ContentValues(update).apply {
                 put("conv", conv); put("gm_id", gmId); put("text", text); put("time", time); put("sender", sender); put("address", address)
                 put("out", if (out) 1 else 0); put("read", if (out || read) 1 else 0)
             }, SQLiteDatabase.CONFLICT_IGNORE)
-            return id != -1L
+            return if (id != -1L) Told.NEW else Told.SAME
         }
 
-        fun keepPart(id: Long, media: String, key: String, mime: String, name: String?, thumb: String? = null, thumbKey: String? = null) {
-            writableDatabase.insertWithOnConflict("part", null, ContentValues().apply {
+        /** Keeps how picture [id] is brought down. True where it was not kept so already. */
+        fun keepPart(id: Long, media: String, key: String, mime: String, name: String?, thumb: String? = null, thumbKey: String? = null): Boolean {
+            val db = writableDatabase
+            val now = listOf(media, key, mime, name, thumb, thumbKey)
+            if (db.rawQuery("SELECT media, key, mime, name, thumb, thumb_key FROM part WHERE id = ?", arrayOf("$id")).use { c -> c.moveToFirst() && now.indices.all { c.getString(it) == now[it] } }) return false
+            db.insertWithOnConflict("part", null, ContentValues().apply {
                 put("id", id); put("media", media); put("key", key); put("mime", mime); put("name", name); put("thumb", thumb); put("thumb_key", thumbKey)
             }, SQLiteDatabase.CONFLICT_REPLACE)
+            return true
         }
 
         /** A picture's thumbnail and its key, where Google Messages gave one. */
