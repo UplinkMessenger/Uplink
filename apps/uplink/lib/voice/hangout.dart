@@ -2858,6 +2858,22 @@ class HangoutRoom extends ChangeNotifier {
     }
   }
 
+  /// How many held messages a history lot's entries have been compared with, for a test to count
+  /// (test/perf_audit6_circlechat_test.dart).
+  @visibleForTesting
+  static int historyLookups = 0;
+
+  /// The messages held here under [ids], by id, the first where two are held under one: one pass over all that is held,
+  /// for as many as are asked after.
+  Map<String, HangoutMessage> _heldOf(Set<Object?> ids) {
+    final found = <String, HangoutMessage>{};
+    for (final h in messages) {
+      historyLookups++;
+      if (ids.contains(h.id)) found[h.id] ??= h;
+    }
+    return found;
+  }
+
   /// A device's history ('hist'), handed over by [from]. Its own person's entries are taken on its word, as ever: an
   /// entry carries nobody's word but theirs. Anyone else's only signed whole, once the seals are found to be its writer's
   /// (and its edit's, its writer's too): one with someone else's name on it and no seal would be [from]'s to make up (the
@@ -2870,6 +2886,9 @@ class HangoutRoom extends ChangeNotifier {
     _firstHistory?.received();
     final now = <HangoutMessage>[], vouched = <(HangoutMessage, List<SealJob>)>[];
     final checks = <(HangoutMessage, List<SealJob>)>[];
+    // The copies held here of what the lot has, once an entry asks for its own. (Nothing held changes before the last
+    // of them is read: what is new is taken in after.)
+    late final heldHere = _heldOf({for (final j in entries.take(answerMost)) if (j is Map) j['id']});
     for (final j in entries.take(answerMost)) {
       if (j is! Map || j['f'] is! String) continue;
       final raw = j.cast<String, dynamic>();
@@ -2877,7 +2896,7 @@ class HangoutRoom extends ChangeNotifier {
       if (x == null || !roster.can(x.from, Perm.toWrite(x.thread)) || roster.banned.contains(x.from) || (shut?.call(x.from) ?? false) || !_postsMessage(x, isHistory: true)) continue;
       // Refused before, or taken away here: nothing to check.
       if (_refused.contains('${x.id}|${x.from}') || _gone[x.id] == x.from) continue;
-      final held = _moderation.heldMessage(x.id) ?? messages.where((h) => h.id == x.id).firstOrNull;
+      final held = _moderation.heldMessage(x.id) ?? heldHere[x.id];
       // Held already, and not edited since as this has it: nothing to take, nor check.
       if (held != null && !((x.edited ?? 0) > (held.edited ?? 0))) continue;
       final own = samePerson(x.from, from);
@@ -3266,7 +3285,10 @@ class HangoutRoom extends ChangeNotifier {
       case 'hist':
         // Handed on as the circle's: all of it is, but what the one handing it on heard where pages did (`pu`). An app
         // from before says none of that, so none of what it hands on goes to a page from here.
-        if (inside && channel.web != null && m['m'] is List) _keepInside([for (final x in m['m'] as List) if (x is Map && x['pu'] != 1 && !messages.any((h) => h.id == x['id'])) '${x['id']}']);
+        if (inside && channel.web != null && m['m'] is List) {
+          _indexMessages();
+          _keepInside([for (final x in m['m'] as List) if (x is Map && x['pu'] != 1 && !_messageIds.contains(x['id'])) '${x['id']}']);
+        }
         if (inside && channel.web != null && m['m'] is List) _keepProved([for (final x in m['m'] as List) if (x is Map && x['mb'] == 1) '${x['id']}']);
         _heardHistory(from, m['m']);
       case 'roster':

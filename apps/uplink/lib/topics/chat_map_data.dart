@@ -5,6 +5,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:meta/meta.dart' show visibleForTesting;
+
 import '../app_state.dart';
 import '../friends/buddies.dart' show Buddies;
 import '../friends/file_card.dart' show FileCard;
@@ -42,16 +44,35 @@ abstract final class ChatMapData {
     summarize: m.mine || m.senderId.isEmpty || !network.isBlocked(m.senderId),
   );
 
-  static RailMark space(HangoutMessage m, String? me) => RailMark(
-    id: m.id,
-    at: m.at,
-    who: m.from == me ? 'me' : m.from,
-    mine: m.from == me,
-    name: m.from == me ? 'You' : (m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name),
-    text: m.text,
-    attachment: m.text.isEmpty ? m.what : '',
-    summarize: m.from == me || !Buddies.instance.isBlocked(m.from),
-  );
+  /// How many marks [space] has made, for a test to count (test/perf_audit6_circlechat_test.dart).
+  @visibleForTesting
+  static int spaceCalls = 0;
+
+  /// Everyone blocked, by id, as [Buddies.isBlocked] answers for each: where two friends are kept under one id, the
+  /// first is the one that counts ([Buddies.byId]). One walk of the friends for a whole chat's marks ([space]).
+  static Set<String> blockedIds() {
+    final seen = <String>{}, blocked = <String>{};
+    for (final b in Buddies.instance.all) {
+      if (seen.add(b.id) && b.state == 'blocked') blocked.add(b.id);
+    }
+    return blocked;
+  }
+
+  /// [blocked]: [blockedIds], from whoever makes a whole chat's marks at once; with none, the friends are asked for
+  /// this one writer.
+  static RailMark space(HangoutMessage m, String? me, {Set<String>? blocked}) {
+    spaceCalls++;
+    return RailMark(
+      id: m.id,
+      at: m.at,
+      who: m.from == me ? 'me' : m.from,
+      mine: m.from == me,
+      name: m.from == me ? 'You' : (m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name),
+      text: m.text,
+      attachment: m.text.isEmpty ? m.what : '',
+      summarize: m.from == me || !(blocked?.contains(m.from) ?? Buddies.instance.isBlocked(m.from)),
+    );
+  }
 
   static bool isNotice(Message m) => const {'key', 'background', 'group', 'call', 'device', 'moved', 'contested'}.contains(m.notice);
 
