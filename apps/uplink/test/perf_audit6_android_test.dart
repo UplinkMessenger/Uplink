@@ -5,8 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// Android's side of the app, read as text (performance audit 6, batch "android"): there is no Android here to run it
 /// on. What a conversation, a signature or a reading of the list waits behind (android1), what an arriving text does on
 /// the thread the app is drawn on (android3), and what the home screen's widgets ask for that none of them shows
-/// (android4). What decides is run by the phone's own tests: LanesTest.kt, GmReadingTest.kt (android/app/src/test). Each
-/// number is printed as `PERF|<finding>|<what>|<number>|<unit>`.
+/// (android4). What decides is run by the phone's own tests: LanesTest.kt, GmReadingTest.kt, InTurnTest.kt and UnreadTest.kt
+/// (android/app/src/test). Each number is printed as `PERF|<finding>|<what>|<number>|<unit>`.
 ///
 ///   flutter test --no-pub test/perf_audit6_android_test.dart
 

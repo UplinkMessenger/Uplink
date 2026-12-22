@@ -197,8 +197,7 @@ class GmReadingTest {
             going.decrementAndGet()
         }
         // The helper says ready, connected, then active and connected again, a moment apart (native/bridges/gmessages).
-        val told = (1..4).map { thread { readings.ask() } }
-        for (t in told) while (!waits(t)) Thread.sleep(1)
+        val told = (1..4).map { thread { readings.ask() }.also { t -> while (!waits(t)) Thread.sleep(1) } }
         gate.countDown()
         for (t in told) { t.join(10_000); assertFalse("each is answered", t.isAlive) }
         perf("whole readings going at once as the connection comes up (the helper says so 4 times)", most.get(), "readings")
