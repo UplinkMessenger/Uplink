@@ -454,8 +454,6 @@ void main() {
       await f.roll(900);
       await f.click(find.textContaining('written').hitTestable().last, ms: 320);
       await f.roll(1000);
-      await f.click(find.text('See the words again'), ms: 320);
-      await f.roll(900);
     });
   }, () => data);
 
