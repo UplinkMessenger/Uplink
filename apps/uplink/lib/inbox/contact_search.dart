@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
@@ -63,9 +64,15 @@ class ContactSearch extends ChangeNotifier {
     _changed();
   }
 
+  /// The look the next frame takes at what the networks have said ([_changed]), while one is due.
+  int? _look;
+
   /// A network said something. The page is drawn again only where that changed who is listed or how: the accounts
-  /// linked, or someone in a network's [InboxNetwork.directory]. The directory is still read at each telling, which is
-  /// little next to putting the list together and drawing the page.
+  /// linked, or someone in a network's [InboxNetwork.directory].
+  ///
+  /// The directories are read once, at the next frame, however much is said by then: reading one walks and sorts
+  /// everyone on that network, a network back online says hundreds of things between two frames, and some of what it
+  /// says comes before the change it tells of is in place.
   void _changed() {
     final now = _linked();
     final removed = filter != 'all' && (!showFilters || !{'friends', if (hasPhone) 'phone', for (final n in networks) n.id}.contains(filter));
@@ -74,25 +81,33 @@ class ContactSearch extends ChangeNotifier {
       _local.clear();
       if (removed) filter = 'all';
       _search();
-    } else if (_people != null) {
-      for (final n in networks) {
-        final had = _local[n];
-        if (had?.$1 == n.stamp) continue;
-        final there = n.directory;
-        // Left as it was read before where it differs: [people] reads it again as it makes the list.
-        if (had == null || !_sameContacts(had.$2, there)) {
-          _people = null;
-          break;
-        }
-        _local[n] = (n.stamp, there);
-      }
     }
     // The Phone filter is offered by this, which no listener tells of.
     if (_hadPhone != hasPhone) {
       _hadPhone = hasPhone;
       _people = null;
     }
-    if (_people == null) notifyListeners();
+    final shown = _people;
+    if (shown == null) return notifyListeners();
+    _look ??= SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _look = null;
+      // Another list where anything changed, made here or by whoever read [people] in between: the page is to be told.
+      if (!identical(people, shown)) notifyListeners();
+    });
+  }
+
+  /// Reads again the directory of each network that has said something since it was last read, and whether anyone in
+  /// one is another than they were.
+  bool _moved() {
+    var moved = false;
+    for (final n in networks) {
+      final had = _local[n];
+      if (had?.$1 == n.stamp) continue;
+      final there = n.directory;
+      _local[n] = (n.stamp, there);
+      if (had == null || !_sameContacts(had.$2, there)) moved = true;
+    }
+    return moved;
   }
 
   /// Whether two readings of a network's people list the same people, in the same order, each as they were: every
@@ -184,7 +199,7 @@ class ContactSearch extends ChangeNotifier {
   /// contacts outside the initial list of frequently used numbers.
   List<Someone> get people {
     final had = _people, linked = _linked();
-    if (had != null && listEquals(linked, _peopleFor)) return had;
+    if (had != null && listEquals(linked, _peopleFor) && !_moved()) return had;
     final book = <(String?, String?), Map<String, String?>>{
       for (final c in [..._recent, ..._phone]) (c['address'], c['name']): c,
     };
@@ -244,6 +259,7 @@ class ContactSearch extends ChangeNotifier {
   void dispose() {
     _generation++;
     _timer?.cancel();
+    if (_look != null) SchedulerBinding.instance.cancelFrameCallbackWithId(_look!);
     _inbox.removeListener(_changed);
     _friends.removeListener(_friendsChanged);
     super.dispose();
