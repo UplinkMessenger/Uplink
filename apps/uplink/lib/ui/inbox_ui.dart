@@ -2153,8 +2153,14 @@ Widget networkPluginCard(BuildContext context, InboxNetwork n) => PaneLive(
       },
     );
 
-/// Puts the networks' sections into Settings, and redraws it as they change.
-void addInboxSettings() => SettingsSources.add(inboxSettingsSections, watch: [Inbox.instance.switches, ...Inbox.instance.networks]);
+/// Puts the networks' sections into Settings, and redraws it as what it says of them changes, not at each message: their
+/// rows' lines, whether each is on and can be (its plugin's page), and how many are blocked on it. The cards of a
+/// network's own page draw themselves again.
+void addInboxSettings() => SettingsSources.add(inboxSettingsSections, watch: [Inbox.instance.switches, ...Inbox.instance.networks], of: (m) => [
+      Inbox.instance.switches.value,
+      for (final s in inboxSettingsSections()) s.summary?.call(m),
+      for (final n in Inbox.instance.networks) ...[n.state, n.enabled, n.canConnect, n.localList('blocked').length],
+    ]);
 
 
 

@@ -2041,6 +2041,14 @@ class HangoutRoom extends ChangeNotifier {
         if (of != null) _gone[t['id'] as String] = of;
       }
     } catch (_) {}
+    // One read back all the same goes again, from the disk too: handed its deletion again, this device has that taken
+    // already ([_tombed]). It was stopped before the file was written without the message, a moment after the deletion
+    // was kept; or with the message in the file's tail, and a build from before, which knows no tail
+    // (lib/voice/space_history_io.dart), was handed both again and left the file as it was before them.
+    final back = _gone.isEmpty ? const <String>{} : {for (final m in messages) if (_gone[m.id] == m.from) m.id};
+    if (back.isEmpty) return;
+    messages = [for (final m in messages) if (!back.contains(m.id)) m];
+    _keepMessages(gone: back, now: true);
   }
 
   /// A deletion of [id] said by [by]: the message taken away where they may, held for it where it hasn't come. One the
@@ -2144,11 +2152,15 @@ class HangoutRoom extends ChangeNotifier {
     }));
   }
 
-  /// Does [then] once every one of [jobs] holds; never where any doesn't.
+  /// Does [then] once every one of [jobs] holds; never where any doesn't. The relay is told how far this device has read
+  /// only after ([_persistHistory]): a deletion or an edit that was still being checked as the app was stopped was never
+  /// handed over again, and the message stayed as it was.
   void _checkThen(List<SealJob> jobs, void Function() then) {
-    unawaited(SpaceSeals.all(jobs).then((ok) {
+    final checked = SpaceSeals.all(jobs);
+    _processing.add(checked);
+    unawaited(checked.then((ok) {
       if (ok && !_closedForPay) then();
-    }));
+    }).whenComplete(() => _processing.remove(checked)));
   }
 
   /// [m] with the edit that came before it, if one did (the hub hands over what it kept in its own order).

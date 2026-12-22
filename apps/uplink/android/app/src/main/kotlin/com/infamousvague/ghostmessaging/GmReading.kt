@@ -9,31 +9,39 @@ import java.util.concurrent.atomic.AtomicInteger
 // runs, what it asks and tells of, and what is written of a message told of again.
 
 /**
- * The readings of Google Messages whole ([read]), one at a time. One is asked for at each step of the connection's coming
- * up, a moment apart, and four went at once, each writing and telling of everything. One asked for while another goes is
- * made once that has ended, one however often it was asked for, and none where the other has had no answer yet, and so
- * will read all that it would.
+ * The readings of Google Messages whole ([read], false where it broke off), one at a time. One is asked for at each step of
+ * the connection's coming up, a moment apart, and four went at once, each writing and telling of everything. One asked for
+ * while another goes is made once that has ended, one however often it was asked for, and none where the other has had no
+ * answer yet, and so will read all that it would. One that breaks off does for its own asking alone: each of the others
+ * makes one in its turn, as each did, until one goes through to the end.
  */
-internal class Readings(private val read: () -> Unit) {
+internal class Readings(private val read: () -> Boolean) {
     /** What ends the wait for an answer, to ask again. */
     private class Again : Exception()
 
     private val asked = AtomicInteger()
 
-    /** How many of the askings the reading now, or the last, does for: those that came before its first answer was asked. */
+    /**
+     * How many of the askings the reading now does for, or the last that did not break off: those that came before its first
+     * answer was asked.
+     */
     private var covered = 0
     private var answered = false
     @Volatile private var waitedOn: CompletableFuture<*>? = null
 
-    /** Returns once Google Messages has been read whole, and every answer that reading had was asked for after this was. */
+    /**
+     * Returns once Google Messages has been read whole, and every answer that reading had was asked for after this was; or
+     * once a reading made for this asking has broken off.
+     */
     fun ask() {
         val mine = asked.incrementAndGet()
         waitedOn?.completeExceptionally(Again())
         synchronized(this) {
             if (covered >= mine) return
+            val before = covered
             covered = asked.get()
             answered = false
-            read()
+            if (!read()) covered = before
         }
     }
 

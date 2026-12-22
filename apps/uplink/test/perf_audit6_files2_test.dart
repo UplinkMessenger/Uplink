@@ -19,7 +19,7 @@ import 'package:ghost_messaging/inbox/kept_writer.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/file_seal.dart';
 import 'package:ghost_messaging/net/file_seal_async.dart';
-import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, NetSigner;
 import 'package:ghost_messaging/ui/common/skeleton.dart' show SkeletonPicture;
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
 import 'package:ghost_messaging/ui/space_chat_files.dart' show autoFetchMost;
@@ -63,7 +63,12 @@ class _Relay implements FilesHttp {
   @override
   Future<FilesAnswer> send(String method, Uri url, Map<String, String> headers, List<int>? body) async {
     Object said = info.toJson();
-    if (url.path.endsWith('/log')) {
+    if (method == 'POST' && url.path.endsWith('/log')) {
+      // Right after the entry it names, or not at all.
+      if (int.parse(url.queryParameters['after']!) != seq) return (status: 409, body: Stream<List<int>>.value(utf8.encode(jsonEncode({'err': 'moved on', 'seq': seq}))));
+      put(NetCrypto.idOf(base64Decode(headers['x-ghost-key']!)), Uint8List.fromList(body!));
+      said = {'seq': seq};
+    } else if (url.path.endsWith('/log')) {
       final after = int.parse(url.queryParameters['after'] ?? '0');
       said = {'seq': seq, 'ops': [for (final o in _ops) if ((o['s'] as int) > after) o], 'info': said};
     }
@@ -112,6 +117,39 @@ BelievedRoster? _roster(Object? j, BelievedRoster? previous) => j is Map && j['v
     ? (version: j['v'] as int, rules: _Rules(mods: {...(j['mods'] as List).cast<String>()}, banned: {...(j['banned'] as List).cast<String>()}), held: null)
     : null;
 
+/// Signs as [who], with [meanwhile] let through first: Safari's signing gives way to whatever else comes, as a phone's
+/// keystore does.
+class _GivesWay implements NetSigner {
+  _GivesWay(this.who, this.meanwhile);
+  final KeysSigner who;
+  final Future<void> Function(String words) meanwhile;
+  @override
+  String get id => who.id;
+  @override
+  Uint8List get publicKey => who.publicKey;
+  @override
+  Future<Uint8List> sign(List<int> message) async {
+    await meanwhile(utf8.decode(message));
+    return who.sign(message);
+  }
+}
+
+/// A disk on which a tail is there to be asked for, and gone or shut as it is read.
+final class _TailGone extends IOOverrides {
+  @override
+  File createFile(String path) => path.endsWith('.tail') ? _Gone(path) : super.createFile(path);
+}
+
+class _Gone extends Fake implements File {
+  _Gone(this.path);
+  @override
+  final String path;
+  @override
+  bool existsSync() => true;
+  @override
+  Uint8List readAsBytesSync() => throw FileSystemException('Cannot open file', path);
+}
+
 void main() {
   late Directory dir;
   late _Relay relay;
@@ -119,8 +157,8 @@ void main() {
   final stores = <FilesStore>[];
 
   /// The store of a device whose folder is [dir], or of a page in a [browser], which keeps nothing.
-  FilesStore device({bool browser = false}) {
-    final s = FilesStore.forTest(base: Uri.parse('https://files.test/files'), signer: _maya, data: dir, http: () => relay, browser: browser);
+  FilesStore device({bool browser = false, NetSigner? as}) {
+    final s = FilesStore.forTest(base: Uri.parse('https://files.test/files'), signer: as ?? _maya, data: dir, http: () => relay, browser: browser);
     stores.add(s);
     return s;
   }
@@ -338,6 +376,26 @@ void main() {
       Directory(tail().path).deleteSync();
       expect(entries(device().of(_space)), entries(s));
       expect(s.log.length, 5);
+    });
+
+    test('a tail that can\'t be read, or is gone as it is: what the whole says is shown, and all is written next', () async {
+      final s = await space(3), all = entries(s);
+      final again = IOOverrides.runWithIOOverrides(() => device().of(_space), _TailGone());
+      expect(entries(again), all.take(6));
+      await comes(again, FileOp.unfolder('Trips'));
+      expect((again.log.length, tail().existsSync()), (all.length + 1, false));
+      expect(entries(device().of(_space)), entries(again));
+    });
+
+    test('a whole that went from here while the app runs is written again with what comes next', () async {
+      final s = await space(2);
+      whole().deleteSync();
+      await comes(s, FileOp.unfolder('Trips'));
+      expect(s.keptWaiting, isTrue, reason: 'a line alone would say nothing');
+      s.flushKept();
+      expect((s.keptWaiting, tail().existsSync()), (false, false));
+      expect(entries(device().of(_space)), entries(s));
+      expect(s.log.length, 9);
     });
 
     test('a line under way as everything here is deleted is not written after', () async {
@@ -627,6 +685,20 @@ void main() {
       }
       expect(s.files.length, 68);
       expect([for (final e in s.log) e.trust], everyElement(OpTrust.signed));
+    });
+
+    test('an entry is put where it says it is, or signed again, as the list is read on while it is signed', () async {
+      var came = 0;
+      late final FilesStore page;
+      page = device(browser: true, as: _GivesWay(_maya, (words) async {
+        if (!words.startsWith(FileOp.signedWords) || came == 3) return;
+        await relay.add(_sam, FileOp.folder('Sam ${++came}'));
+        await page.of(_space).refresh();
+      }));
+      expect(await page.newFolder(_space, 'Mine'), isTrue);
+      final s = page.of(_space);
+      expect([for (final e in s.log) (e.by, e.trust)], [for (final who in [_sam, _sam, _sam, _maya]) (who.id, OpTrust.signed)]);
+      expect(s.folders, {'Sam 1', 'Sam 2', 'Sam 3', 'Mine'});
     });
 
     test('what is opened a page at a time is what is opened one by one', () async {

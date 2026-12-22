@@ -562,6 +562,8 @@ void main() {
         final face = find.byKey(const ValueKey('tldr-brief-face'));
         final decoration = tester.widget<DecoratedBox>(face).decoration as BoxDecoration;
         expect(decoration.gradient, isA<LinearGradient>());
+        // As see-through as the cards are, where Custom CSS has made them so.
+        expect(decoration.color, tester.element(face).tokens.color('app-paper-2'));
         expect(decoration.image, isNull);
         expect(
           find.descendant(of: extra('brief'), matching: find.byWidgetPredicate((w) => w is Image && w.image is AssetImage)),

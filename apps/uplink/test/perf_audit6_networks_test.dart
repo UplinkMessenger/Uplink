@@ -14,8 +14,9 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/alerts.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/ui/chat_rows.dart' show ChatListView;
 import 'package:ghost_messaging/ui/conversations.dart';
-import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatRow;
+import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatRow, InboxChatScreen, InboxMediaView;
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart' show WorkspaceMembersPage, WorkspacePersonFace;
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
@@ -31,6 +32,9 @@ void perf(String finding, String what, num number, String unit) {
 
 const _acme = {'id': 'T1', 'name': 'Acme', 'domain': 'acme', 'url': 'https://acme.slack.com/', 'me': 'U1', 'my_name': 'Matt', 'connected': true};
 const _t0 = 1763200000000;
+
+/// A picture of one pixel, as a PNG file.
+const _pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 /// Slack signed in to one workspace with [chats] direct messages, each holding [held] messages (this account's own,
 /// so nothing is unread).
@@ -375,8 +379,7 @@ void main() {
     });
 
     testWidgets('a picture brought by a channel\'s members is drawn in the list of conversations', (tester) async {
-      final picture = File('${dir.path}/jo.png')
-        ..writeAsBytesSync(base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+      final picture = File('${dir.path}/jo.png')..writeAsBytesSync(base64Decode(_pixel));
       final (n, helper) = (await tester.runAsync(() => _slack(dir, chats: 3, held: 1, answer: (r) => switch (r['op']) {
             'channel_members' => {
                 'members': [
@@ -403,6 +406,135 @@ void main() {
       });
       await _heard(tester);
       expect(drawn(), picture.path);
+      n.dispose();
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  // Each word of who is on told the whole network once, and so brought to the screen what had been learnt where nobody is
+  // told of it. The next word still does, where there is any.
+  group('convlist1: what is learnt where nobody is told', () {
+    Map<String, Object?> said(String id, String from, {int at = 0, String text = 'Hello', List<Object?> media = const []}) =>
+        {'ev': 'message', 'chat': 'T1-D0', 'group': false, 'id': id, 'from': from, 'name': '', 'mine': false, 'ts': _t0 + at, 'text': text, 'media': media};
+    Map<String, Object?> picture(String url) => {'mime': 'image/png', 'name': '$url.png', 'width': 40, 'height': 30, 'pointer': {'url': url}};
+
+    test('a name is told with the next word, once; a picture on the disk already and a file that could not be had are not', () async {
+      final (n, helper) = await _slack(dir, chats: 1, held: 0, answer: (r) => switch (r['op']) {
+            'search' => {
+                'messages': [
+                  {'chat': 'T1-D0', 'id': '0.1', 'from': 'U2', 'name': 'Jo Bloggs', 'ts': _t0 - 1000, 'text': 'Long ago'},
+                ],
+              },
+            // A page that has nothing but what is held, with the name this time.
+            'history' => {
+                'messages': [
+                  {...said('1.2', 'U3', at: 2000), 'name': 'Sam Lee'},
+                ],
+              },
+            'download' => throw StateError('That file is gone'),
+            _ => null,
+          });
+      addTearDown(n.dispose);
+      helper.event(said('1.1', 'U2', at: 1000));
+      helper.event(said('1.2', 'U3', at: 2000));
+      helper.event(said('1.3', 'U3', at: 3000, media: [picture('here')]));
+      helper.event(said('1.4', 'U3', at: 4000, media: [picture('gone')]));
+      await settle();
+      InboxMessage held(String id) => n.messagesOf('T1-D0').singleWhere((m) => m.id == id);
+      var general = 0, on = false;
+      n.addListener(() => general++);
+      Future<int> toldByAWord() async {
+        final before = general;
+        on = !on;
+        helper.event({'ev': 'presence', 'id': 'U9', 'presence': on ? 'active' : 'away'});
+        await settle();
+        return general - before;
+      }
+
+      Future<void> learn(String what, Future<void> Function() how, {bool told = true}) async {
+        final before = general;
+        await how();
+        await settle();
+        expect(general, before, reason: '$what: nobody is told');
+        expect(await toldByAWord(), told ? 1 : 0, reason: '$what: with the next word of who is on');
+        expect(await toldByAWord(), 0, reason: '$what: once');
+      }
+
+      expect((held('1.1').sender, held('1.2').sender, held('1.3').media.single.path), ('', '', null));
+      await learn('a name with a search', () => n.search('T1', 'ago'));
+      expect(held('1.1').sender, 'Jo Bloggs');
+      await learn('a name with a page of history', () => n.load('T1-D0'));
+      expect(held('1.2').sender, 'Sam Lee');
+      final here = held('1.3').media.single.fileId;
+      final file = File('${dir.path}/files/$here.png')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(base64Decode(_pixel));
+      // What draws a picture waits for its file itself (below), and asks again as it is drawn again.
+      await learn('a picture on the disk already', () => n.fileOf(here), told: false);
+      expect(held('1.3').media.single.path, file.path);
+      await learn('a file that could not be had', () => n.fileOf(held('1.4').media.single.fileId), told: false);
+      expect(n.error, 'That file is gone');
+    });
+
+    test('signed out of and in again, what is known is counted anew', () async {
+      final (n, helper) = await _slack(dir, chats: 1, held: 0, answer: (r) => r['op'] == 'search'
+          ? {
+              'messages': [
+                {'chat': 'T1-D0', 'id': '0.1', 'from': 'U2', 'name': 'Jo Bloggs', 'ts': _t0 - 1000, 'text': 'Long ago'},
+              ],
+            }
+          : null);
+      addTearDown(n.dispose);
+      // One name known at the last word of who is on, and one again at the first word after.
+      helper.event({...said('1.1', 'U3'), 'name': 'Sam Lee'});
+      helper.event({'ev': 'presence', 'id': 'U9', 'presence': 'active'});
+      await settle();
+      await n.signOut();
+      helper.event({'ev': 'linked', 'me': 'U1', 'name': 'Matt'});
+      await settle();
+      helper.event(said('1.2', 'U2', at: 1000));
+      await settle();
+      expect(n.messagesOf('T1-D0').single.sender, '');
+      var general = 0;
+      n.addListener(() => general++);
+      await n.search('T1', 'ago');
+      await settle();
+      expect(general, 0);
+      helper.event({'ev': 'presence', 'id': 'U9', 'presence': 'active'});
+      await settle();
+      expect(general, 1);
+      expect(n.messagesOf('T1-D0').single.sender, 'Jo Bloggs');
+    });
+
+    testWidgets('a picture on the disk already, scrolled to in the open chat, is drawn as it is found', (tester) async {
+      final (n, helper) = (await tester.runAsync(() => _slack(dir, chats: 1, held: 0)))!;
+      final was = Inbox.instance;
+      Inbox.instance = Inbox.of([n]);
+      addTearDown(() => Inbox.instance = was);
+      ListPhone(const []).install();
+      // Above the screen as the chat opens, and far from the oldest, where the page asks for more and is built anew.
+      for (var i = 0; i < 100; i++) {
+        helper.event(said('1.${i.toString().padLeft(3, '0')}', 'U2', at: i * 1000, text: i == 40 ? '' : 'Line $i', media: [if (i == 40) picture('here')]));
+      }
+      await tester.runAsync(settle);
+      await tester.runAsync(() => n.load('T1-D0', older: true));
+      expect(n.hasOlder('T1-D0'), isFalse);
+      final here = n.messagesOf('T1-D0').singleWhere((m) => m.media.isNotEmpty).media.single.fileId;
+      File('${dir.path}/files/$here.png')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(base64Decode(_pixel));
+      await pumpScreen(tester, await loadSheet(tester), InboxChatScreen(network: n, chatId: 'T1-D0'), AppState());
+      await _heard(tester);
+      final shown = find.byType(InboxMediaView), drawn = find.descendant(of: shown, matching: find.byType(Image));
+      expect(shown, findsNothing);
+      final list = tester.widget<ChatListView>(find.byType(ChatListView)).controller!;
+      for (var i = 0; i < 60 && shown.evaluate().isEmpty; i++) {
+        list.jumpTo(list.position.pixels + 300);
+        await _heard(tester);
+      }
+      expect(shown, findsOneWidget);
+      await _heard(tester);
+      expect(drawn, findsOneWidget, reason: 'with no word from anybody');
       n.dispose();
       await tester.pumpWidget(const SizedBox());
     });

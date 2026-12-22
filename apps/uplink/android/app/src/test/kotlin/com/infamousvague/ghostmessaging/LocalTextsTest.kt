@@ -93,6 +93,19 @@ class LocalTextsTest {
         assertTrue(drafts.rows.isEmpty())
     }
 
+    @Test fun aDraftIsKnownToBeThereAndPutAwayWithoutTheKey() {
+        val texts = store()
+        texts.setDraft(1, "waiting to send")
+        drafts.rows["11"] = "from an older version"
+        unlocked = false
+        drafts.writable = false
+        assertEquals(listOf(true, true, false), listOf(1L, 11L, 3L).map(texts::hasDraft))
+        drafts.writable = true
+        for (thread in listOf(1L, 11L)) texts.setDraft(thread, "")
+        assertTrue(drafts.rows.isEmpty())
+        assertFalse(texts.hasDraft(1) || texts.hasDraft(11))
+    }
+
     @Test fun startupKeepsHiddenAndUnavailableRowsButDropsConfirmedOrphans() {
         val texts = store()
         texts.edit(1, "sms:1", "hidden locally") { true }

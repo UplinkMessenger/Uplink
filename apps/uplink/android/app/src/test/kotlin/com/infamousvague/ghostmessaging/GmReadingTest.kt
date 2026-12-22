@@ -9,6 +9,7 @@ import org.junit.Test
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -187,7 +188,7 @@ class GmReadingTest {
 
     @Test
     fun readingsAsTheConnectionComesUp() {
-        Readings {}.ask()   // its classes loaded, so nothing below waits for that
+        Readings { true }.ask()   // its classes loaded, so nothing below waits for that
         val going = AtomicInteger(); val most = AtomicInteger(); val runs = AtomicInteger()
         val gate = CountDownLatch(1)
         val readings = Readings {
@@ -195,6 +196,7 @@ class GmReadingTest {
             most.accumulateAndGet(going.incrementAndGet(), ::maxOf)
             gate.await()
             going.decrementAndGet()
+            true
         }
         // The helper says ready, connected, then active and connected again, a moment apart (native/bridges/gmessages).
         val told = (1..4).map { thread { readings.ask() }.also { t -> while (!waits(t)) Thread.sleep(1) } }
@@ -215,6 +217,7 @@ class GmReadingTest {
             val now = news.get()
             if (begun.incrementAndGet() == 1) { first.countDown(); gate.await() }
             seen.accumulateAndGet(now, ::maxOf)
+            true
         }
         val one = thread { readings.ask() }
         assertTrue(first.await(10, SECONDS))
@@ -246,7 +249,8 @@ class GmReadingTest {
                     answer.get(60, SECONDS)
                 }
                 whole.countDown()
-            } catch (_: Exception) {}
+                true
+            } catch (_: Exception) { false }
         }
         val ready = thread { readings.ask() }
         while (unanswered.isEmpty()) Thread.sleep(1)
@@ -270,6 +274,7 @@ class GmReadingTest {
             // Its next question is not answered the first time.
             readings.question { hand -> CompletableFuture<Unit>().also { if (held.count == 0L) it.complete(Unit); hand(it); held.countDown() }.get(60, SECONDS) }
             found += list
+            true
         }
         val one = thread { readings.ask() }
         assertTrue(held.await(10, SECONDS))
@@ -287,9 +292,53 @@ class GmReadingTest {
             runs++
             try {
                 readings.question { hand -> CompletableFuture<Unit>().also { if (runs == 1) it.completeExceptionally(IllegalStateException("the helper stopped")) else it.complete(Unit); hand(it) }.get(60, SECONDS) }
-            } catch (e: java.util.concurrent.ExecutionException) { assertEquals("the helper stopped", e.cause?.message) }
+                true
+            } catch (e: ExecutionException) { assertEquals("the helper stopped", e.cause?.message); false }
         }
         readings.ask(); readings.ask()
         assertEquals(2, runs)
+    }
+
+    /**
+     * How many readings are made, and whether one went through to the end that was begun after every asking: one is asked for,
+     * [others] more while question [during] of its three waits for an answer, and question [fails] of the first [broken]
+     * readings gets none.
+     */
+    private fun comesUp(others: Int, during: Int, fails: Int, broken: Int): Pair<Int, Boolean> {
+        val clock = AtomicInteger(); val lastAsked = AtomicInteger(); val begun = AtomicInteger(); val runs = AtomicInteger()
+        val more = ArrayList<Thread>()
+        lateinit var readings: Readings
+        fun asking() = thread { lastAsked.set(clock.incrementAndGet()); readings.ask() }
+        readings = Readings {
+            val run = runs.incrementAndGet()
+            var first = 0
+            try {
+                for (q in 1..3) readings.question { hand ->
+                    val answer = CompletableFuture<Unit>()
+                    if (q == 1) first = clock.incrementAndGet()
+                    hand(answer)
+                    if (q == during && more.isEmpty()) repeat(others) { more += asking().also { t -> while (t.state != Thread.State.BLOCKED) Thread.sleep(1) } }
+                    if (q == fails && run <= broken) answer.completeExceptionally(IllegalStateException("the phone did not answer")) else answer.complete(Unit)
+                    answer.get(10, SECONDS)
+                }
+                begun.set(first)
+                true
+            } catch (_: ExecutionException) { false }
+        }
+        asking().join(10_000)
+        for (t in more) { t.join(10_000); assertFalse("each is answered", t.isAlive) }
+        return runs.get() to (begun.get() > lastAsked.get())
+    }
+
+    @Test
+    fun aReadingThatBreaksOffDoesForItsOwnAskingAlone() {
+        // Each of them read for itself, so that one that broke off left the others to read what it had not.
+        for (others in 1..3) for (fails in 1..3) for (during in 1..fails) for (broken in 0..others + 1) {
+            val (runs, whole) = comesUp(others, during, fails, broken)
+            val which = "$others more asked for during question $during, question $fails failing in the first $broken"
+            assertEquals("one goes through to the end where there were more askings than broke off: $which", broken <= others, whole)
+            val asBefore = if (broken == 0) (if (during == 1) 1 else 2) else minOf(broken, others) + 1
+            assertEquals("each that breaks off is made up for once, and none once one has not: $which", asBefore, runs)
+        }
     }
 }

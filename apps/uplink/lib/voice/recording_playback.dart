@@ -147,6 +147,9 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
   /// Where a recording's tracks are kept once decoded, to open at once the next time.
   static Directory folderFor(Recording r) => Directory('${CallRecorder.folder().path}/opened/${r.id}');
 
+  /// The files voices are being decoded into now, those of a recording that was closed while it opened among them.
+  static final _raws = <String>{};
+
   /// Decodes the voices, works out their waveforms and readies a player for each.
   Future<void> open() async {
     try {
@@ -158,14 +161,23 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
         final f = File(pcm);
         // Decoded before, from this same file: used as it is.
         if (!f.existsSync() || f.lastModifiedSync().isBefore(made) || f.lengthSync() == 0) {
-          final raw = '${dir.path}/${keys[i]}.raw';
-          final got = await _channel.invokeMethod<Map>('decode', {'path': recording.path, 'track': i + 1, 'out': raw});
-          final fromRate = (got?['rate'] as num?)?.toInt() ?? rate;
-          final channels = (got?['channels'] as num?)?.toInt() ?? 1;
-          await runAside(() => toMono48k(raw, pcm, fromRate: fromRate, channels: channels));
+          // A file of its own: the device writes it as it decodes, and a recording closed while it opened goes on being
+          // decoded beside the same one opened again.
+          var raw = '${dir.path}/${keys[i]}.raw';
+          while (!_raws.add(raw)) {
+            raw = '$raw.raw';
+          }
           try {
-            File(raw).deleteSync();
-          } catch (_) {}
+            final got = await _channel.invokeMethod<Map>('decode', {'path': recording.path, 'track': i + 1, 'out': raw});
+            final fromRate = (got?['rate'] as num?)?.toInt() ?? rate;
+            final channels = (got?['channels'] as num?)?.toInt() ?? 1;
+            await runAside(() => toMono48k(raw, pcm, fromRate: fromRate, channels: channels));
+            try {
+              File(raw).deleteSync();
+            } catch (_) {}
+          } finally {
+            _raws.remove(raw);
+          }
         }
         _pcm.add(pcm);
         _set(opening: (i + 1) / keys.length * 0.8);

@@ -29,13 +29,19 @@ class KeptLog {
   Map? read(File file) {
     _held = null;
     // The tail first: it goes once the whole has it, so read after a whole that didn't yet, it could be gone already.
-    final at = _tailOf(file.path), tail = at.existsSync() ? utf8.decode(at.readAsBytesSync(), allowMalformed: true) : '';
+    final at = _tailOf(file.path);
+    String? tail;
+    try {
+      tail = at.existsSync() ? utf8.decode(at.readAsBytesSync(), allowMalformed: true) : '';
+    } catch (_) {
+      // Gone at this very moment, or it can't be read: the whole says what it says alone, and is what is written next.
+    }
     if (!file.existsSync()) return null;
     final text = file.readAsStringSync(), j = jsonDecode(text) as Map, mark = j['n'];
     if (mark is! int) return j;
     final log = [...j['log'] as List], came = <Map>[];
     var info = j['info'];
-    for (final line in const LineSplitter().convert(tail)) {
+    for (final line in const LineSplitter().convert(tail ?? '')) {
       try {
         final m = jsonDecode(line) as Map;
         if (m['n'] != mark) continue;
@@ -47,7 +53,7 @@ class KeptLog {
     }
     // A line may stand before an earlier one, which was under way ([KeptWriter.flush]).
     log.addAll(came..sort((a, b) => (a['s'] as int).compareTo(b['s'] as int)));
-    if (text.length >= tailFrom) {
+    if (tail != null && text.length >= tailFrom) {
       _held = _Files(mark, (j['sa'] as num?)?.toInt())
         ..whole = text.length
         ..tail = tail.length
@@ -99,6 +105,8 @@ class KeptLog {
       }
       return n;
     }
+    // Beside no whole it would say nothing: that is written again ([done]).
+    if (!File(path).existsSync()) throw FileSystemException('Nothing to add to', path);
     // A line's end before it too: of a write cut short, that line alone is lost, not the one after.
     final line = '\n${jsonEncode(m)}\n';
     tail.writeAsStringSync(line, mode: FileMode.append);

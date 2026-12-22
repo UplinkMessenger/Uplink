@@ -150,7 +150,7 @@ object GmWeb {
     private fun sync() = readings.ask()
 
     private val readings: Readings = Readings {
-        if (paired) try {
+        paired && try {
             val began = System.currentTimeMillis()
             val before = synced()
             val whole = readWhole(
@@ -162,7 +162,8 @@ object GmWeb {
             )
             // Read through to the end: the next reading counts from when this one began.
             if (whole) app.getSharedPreferences("ghost", Context.MODE_PRIVATE).edit().putLong("gmweb_synced", began).apply()
-        } catch (_: Exception) {}
+            whole
+        } catch (_: Exception) { false }
     }
 
     /** [ask], of a reading of the whole ([Readings.question]). */
