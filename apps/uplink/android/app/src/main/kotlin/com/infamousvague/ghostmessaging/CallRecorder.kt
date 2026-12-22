@@ -18,6 +18,7 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.concurrent.thread
@@ -40,7 +41,8 @@ object CallRecorder {
 
     /** One voice's file of raw samples, and how many it holds so far. */
     internal class Track(val file: File) {
-        private val out = BufferedOutputStream(FileOutputStream(file), 1 shl 16)
+        private val disk = RandomAccessFile(file, "rw").apply { setLength(0) }
+        private val out = BufferedOutputStream(FileOutputStream(disk.fd), 1 shl 16)
         /** Samples in the file, silence included. */
         var written = 0L
             private set
@@ -76,20 +78,20 @@ object CallRecorder {
         /** Silence up to sample [to]; nothing when the file is already that long. */
         @Synchronized
         fun pad(to: Long) {
-            val gap = to - written
-            if (gap <= 0) return
-            val zeros = ByteArray(minOf(gap, RATE.toLong()).toInt() * 2)
-            var left = gap
-            while (left > 0) {
-                val n = minOf(left, zeros.size / 2L).toInt()
-                out.write(zeros, 0, n * 2)
-                left -= n
-            }
+            if (to <= written) return
+            // The file is made longer, which reads as silence and is written nowhere: half an hour missed is 173 MB, and
+            // this runs on the sound's own thread, or on the main one at the stop.
+            out.flush()
+            disk.setLength(to * 2)
+            disk.seek(to * 2)
             written = to
         }
 
         @Synchronized
-        fun close() = out.close()
+        fun close() {
+            out.close()
+            disk.close()
+        }
     }
 
     /** When the recording began, on the elapsed-time clock in nanoseconds; 0 while nothing is recorded. */

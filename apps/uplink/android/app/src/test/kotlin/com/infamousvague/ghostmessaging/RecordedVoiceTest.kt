@@ -39,6 +39,7 @@ class RecordedVoiceTest {
             perf("a voice of 12 minutes $what: the most of it, as it is in the recording, held before any is handed on", most, "bytes")
             assertEquals(12 * 60 * toRate, voice.end())
             assertEquals(taken, given)
+            assertTrue("$most bytes held", most <= 8)
         }
     }
 
@@ -49,8 +50,8 @@ class RecordedVoiceTest {
         val said = run.inputStream.bufferedReader().readText()
         val failed = run.waitFor() != 0
         perf("a voice of 25 minutes opened in the mixer by an app that may have 256 MB: runs out of memory", if (failed) 1 else 0, "times")
-        assertEquals(said, failed, "OutOfMemoryError" in said)
-        if (!failed) assertEquals(25 * 60 * 96000L / 2048 * 2048, out.length())
+        assertEquals(said, false, failed)
+        assertEquals(25 * 60 * 96000L / 2048 * 2048, out.length())
     }
 
     /** A voice turned to mono samples at [toRate] while all of it was held, to hold it to. */
@@ -91,6 +92,38 @@ class RecordedVoiceTest {
         }
     }
 
+    @Test fun aDecoderThatChangesItsMindPartway() {
+        val chance = Random(162)
+        // Each part is what it was said to be; a frame left unfinished by the one before is let go.
+        val parts = listOf(Triple(24000, 1, 5001), Triple(48000, 2, 40_003), Triple(48000, 1, 6000), Triple(44100, 1, 0), Triple(44100, 2, 9002))
+        val got = ArrayList<Short>()
+        val want = ArrayList<Short>()
+        val voice = MonoVoice(48000) { got.addAll(it.asList()) }
+        for ((rate, channels, size) in parts) {
+            val all = chance.nextBytes(size)
+            voice.format(rate, channels)
+            for (piece in all.asList().chunked(1024)) voice.take(piece.toByteArray())
+            want.addAll(whole(all, rate, channels, 48000).asList())
+        }
+        assertEquals(want.size, voice.end())
+        assertEquals(want, got)
+    }
+
+    @Test fun aVoiceKeptForItsWords() {
+        val chance = Random(163)
+        val pcm = Samples()
+        val all = ShortArray(2_500_000) { (it * 31 % 65521 - 32768).toShort() }
+        var at = 0
+        while (at < all.size) {
+            val n = minOf(all.size - at, chance.nextInt(if (chance.nextInt(50) == 0) 1_300_000 else 5000))
+            pcm.add(all.copyOfRange(at, at + n))
+            at += n
+        }
+        assertEquals(all.size, pcm.size)
+        assertArrayEquals(all, ShortArray(pcm.size) { pcm[it] })
+        assertEquals(0, Samples().size)
+    }
+
     /** What the disk gives [file], in bytes. */
     private fun room(file: File) =
         ProcessBuilder("du", "-k", file.path).start().inputStream.bufferedReader().readText().substringBefore('\t').trim().toLong() * 1024
@@ -115,6 +148,7 @@ class RecordedVoiceTest {
             perf("$what: how long the thread of the sound, or Stop, is held up by the time they missed (a noisy timing)", took, "microseconds")
             assertEquals(end, track.written)
             assertEquals(end * 2, file.length())
+            assertTrue("${room(file)} bytes of the disk", room(file) <= 65536)
         }
     }
 
