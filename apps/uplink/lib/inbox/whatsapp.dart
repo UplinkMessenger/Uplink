@@ -329,6 +329,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     _jid = null;
     _files.clear();
     _pointers.clear();
+    touch();
     // At once, and after a write already begun, which would land on top of it: closed before it is written, the app
     // would find it all again.
     await _writer.settled;
@@ -373,6 +374,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   void _takeGroup(Map m) {
     final gid = m['id'] as String?;
     if (gid == null) return;
+    touch();
     _groups.add(gid);
     final title = (m['title'] as String?)?.trim();
     if (title != null && title.isNotEmpty) _names[gid] = title;
@@ -395,6 +397,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   void _takeName(Map m) {
     final jid = m['jid'] as String?;
     if (jid == null) return;
+    touch();
     final name = (m['name'] as String?)?.trim();
     if (name != null && name.isNotEmpty) _names[jid] = name;
     if (m['avatar'] is String) _avatars[jid] = m['avatar'] as String;
@@ -537,7 +540,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     final group = m['group'] == true;
     if (group) _groups.add(chat);
     final name = (m['name'] as String?)?.trim();
-    if (name != null && name.isNotEmpty) _names.putIfAbsent(chat, () => name);
+    if (name != null && name.isNotEmpty) _learnName(chat, name);
     final fresh = !_chats.containsKey(chat);
     for (final x in (m['messages'] as List? ?? const [])) {
       _take((x as Map).cast<String, Object?>());
@@ -554,17 +557,13 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   /// Keeps a message (a live one or one from history) in its chat; false if it was here already.
   bool _take(Map<String, Object?> m) {
     final chat = '${m['chat']}';
+    // One that is here already may still say its chat is a group, and nobody is told.
+    touch(chat);
     final group = m['group'] == true;
     if (group) _groups.add(chat);
     final from = '${m['from'] ?? ''}';
     final name = (m['name'] as String?)?.trim();
-    if (name != null && name.isNotEmpty && m['mine'] != true) {
-      if (group) {
-        _names.putIfAbsent(from, () => name);
-      } else {
-        _names.putIfAbsent(chat, () => name);
-      }
-    }
+    if (name != null && name.isNotEmpty && m['mine'] != true) _learnName(group ? from : chat, name);
     final list = _messages.putIfAbsent(chat, () => []);
     final mid = '${m['id'] ?? ''}';
     final ids = _idsOf(chat, list);
@@ -590,6 +589,13 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     final c = _chats.putIfAbsent(chat, () => {'unread': 0});
     if (ts > ((c['last'] as int?) ?? 0)) c['last'] = ts;
     return true;
+  }
+
+  /// Keeps [name] for [who], where none is held yet. It may show in any chat, and nobody is told of it.
+  void _learnName(String who, String name) {
+    if (_names.containsKey(who)) return;
+    _names[who] = name;
+    touch();
   }
 
   /// The ids of [chat]'s messages, for knowing one that is here already without looking through them all. Made from
@@ -696,7 +702,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   InboxChat? chatById(String chatId) {
     final c = _chats[chatId];
     if (c == null) return null;
-    return _chatRow(chatId, c);
+    return keptRow(chatId, () => _chatRow(chatId, c));
   }
 
   InboxChat _chatRow(String chatId, Map<String, Object?> c) {
@@ -718,7 +724,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
 
   @override
   List<InboxChat> get chats {
-    final out = <InboxChat>[for (final e in _chats.entries) _chatRow(e.key, e.value)];
+    final out = <InboxChat>[for (final e in _chats.entries) keptRow(e.key, () => _chatRow(e.key, e.value))];
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
   }
@@ -734,7 +740,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   }
 
   @override
-  List<InboxMessage> messagesOf(String chatId) => [
+  List<InboxMessage> messagesOf(String chatId) => keptMessages(chatId, () => [
         for (final m in _messages[chatId] ?? const <Map<String, Object?>>[])
           InboxMessage(
             id: '${m['id']}',
@@ -750,7 +756,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
             replyText: (m['quote'] as Map?)?['text'] as String?,
             replySender: _quoteName((m['quote'] as Map?)?['author'] as String?),
           ),
-      ];
+      ]);
 
   @override
   String? faceOf(String user) => _avatars[user];
@@ -766,7 +772,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   /// never negative; what the helper said of it is kept under that number, to bring it down by.
   InboxMedia _media(Map a) {
     final key = jsonEncode(a['pointer']).hashCode & 0x3fffffff;
-    _pointers[key] = a.cast<String, Object?>();
+    _pointers[key] = stringMap(a);
     final mime = '${a['mime'] ?? ''}';
     return InboxMedia(
       // A WhatsApp sticker (its pointer is one), or one of Uplink's sent from here: drawn on its own, with no bubble.
@@ -823,6 +829,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
         });
         _files[jsonEncode(pointer).hashCode & 0x3fffffff] = kept;
         _chats.putIfAbsent(chatId, () => {'unread': 0})['last'] = ts;
+        touch(chatId);
       } catch (e) {
         _error = '$e';
         break;
@@ -864,12 +871,18 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     });
   }
 
+  /// The file [fileId] is on this device already, at [path]: whoever next reads a message showing it has it.
+  String _foundHere(int fileId, String path) {
+    touchFile(fileId);
+    return _files[fileId] = path;
+  }
+
   /// Brings the file [fileId] down through the helper; its path on this device, or null where it can't be had.
   Future<String?> _fetch(int fileId) async {
     final a = _pointers[fileId];
     if (a == null) return null;
     final local = a['local'] as String?;
-    if (local != null && File(local).existsSync()) return _files[fileId] = local;
+    if (local != null && File(local).existsSync()) return _foundHere(fileId, local);
     final pointer = a['pointer'];
     if (pointer is! Map || pointer['kind'] == null) return null;
     final ext = switch ('${a['mime'] ?? ''}'.split(';').first) {
@@ -885,7 +898,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     final path = '$_dir/files/$fileId$ext';
     if (File(path).existsSync()) {
       await markFoundFile(path);
-      return _files[fileId] = path;
+      return _foundHere(fileId, path);
     }
     try {
       await Directory('$_dir/files').create(recursive: true);
@@ -984,8 +997,8 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     try {
       if (!_file.existsSync()) return;
       final all = jsonDecode(_file.readAsStringSync()) as Map;
-      (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = (v as Map).cast<String, Object?>());
-      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) (m as Map).cast<String, Object?>()]);
+      (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = stringMap(v as Map));
+      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) stringMap(m as Map)]);
       (all['names'] as Map? ?? const {}).forEach((k, v) {
         if (v is String && v.trim().isNotEmpty) _names['$k'] = v;
       });

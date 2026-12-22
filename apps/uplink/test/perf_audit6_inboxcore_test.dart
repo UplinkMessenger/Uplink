@@ -2,9 +2,13 @@
 @Timeout(Duration(minutes: 10))
 library;
 
+import 'dart:async' show FutureOr, unawaited;
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -15,6 +19,7 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/matrix.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/inbox/whatsapp.dart';
+import 'package:ghost_messaging/plugins/workspace_access.dart' show WorkspaceRef, WorkspaceVault;
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
 import 'inbox_matrix_test.dart' as mx;
@@ -23,31 +28,53 @@ import 'inbox_whatsapp_test.dart' as wa;
 
 /// The sixth performance audit, batch "inboxcore" (lib/inbox): what reading a chat again costs when nothing in it
 /// changed, what the Human check and the alerts go over at each event, and how many of the list's rows are made for it.
-/// Each measurement prints `PERF|<finding>|<what>|<number>|<unit>`.
-void perf(String finding, String what, num number, String unit) {
+/// Each measurement prints `PERF|<finding>|<what>|<number>|<unit>`; a count is held to [most].
+void perf(String finding, String what, num number, String unit, {int? most}) {
   // ignore: avoid_print
   print('PERF|$finding|$what|$number|$unit');
+  if (most != null) expect(number, lessThanOrEqualTo(most), reason: what);
 }
 
 const _acme = {'id': 'T1', 'name': 'Acme', 'domain': 'acme', 'url': 'https://acme.slack.com/', 'me': 'U1', 'my_name': 'Matt', 'connected': true};
 const _t0 = 1763200000000;
+
+/// The adapters, with a way for a test to let go of what they keep: what they hand out next is made anew.
+class _Account extends AccountHelper {
+  _Account(super.service, {super.link, super.folder});
+  void drop() => touch();
+}
+
+class _Signal extends Signal {
+  _Signal({super.link, super.folder});
+  void drop() => touch();
+}
+
+class _WhatsApp extends WhatsApp {
+  _WhatsApp({super.link, super.folder});
+  void drop() => touch();
+}
+
+class _Matrix extends Matrix {
+  _Matrix({super.link, super.folder});
+  void drop() => touch();
+}
 
 /// A message of an account helper's, as its `message` event says it.
 Map<String, Object?> _said(String chat, String id, String text, {String from = 'U9', String name = 'Nia', bool mine = false, int? ts, Object? quote, List<Object?> media = const [], Map<String, Object?> more = const {}}) =>
     {'ev': 'message', 'chat': chat, 'group': false, 'id': id, 'from': from, 'name': name, 'mine': mine, 'ts': ts ?? _t0, 'text': text, 'media': media, 'quote': ?quote, ...more};
 
 /// [service] signed in through a stand-in for its helper, with nothing in it yet.
-Future<(AccountHelper, FakeHelper)> _account(Directory dir, HelperService service, {Object? Function(Map<String, Object?> r)? answer}) async {
+Future<(_Account, FakeHelper)> _account(Directory dir, HelperService service, {Object? Function(Map<String, Object?> r)? answer}) async {
   final helper = FakeHelper()..linked = true;
   helper.answer = (r) => answer?.call(r);
-  final n = AccountHelper(service, link: () async => helper, folder: dir.path);
+  final n = _Account(service, link: () async => helper, folder: dir.path);
   await n.start(AppState());
   await settle();
   return (n, helper);
 }
 
 /// Slack signed in to one workspace with [chats] direct messages, each holding [held] messages.
-Future<(AccountHelper, FakeHelper)> _slack(Directory dir, {int chats = 200, int held = 50, Object? Function(Map<String, Object?> r)? answer}) async {
+Future<(_Account, FakeHelper)> _slack(Directory dir, {int chats = 200, int held = 50, Object? Function(Map<String, Object?> r)? answer}) async {
   final (n, helper) = await _account(dir, slackService, answer: (r) => switch (r['op']) {
         'workspaces' => [_acme],
         'chats' => [
@@ -73,6 +100,435 @@ class _Made<T extends Object> {
   final _seen = HashSet<T>.identity();
   void take(Iterable<T> given) => _seen.addAll(given);
   int get count => _seen.length;
+}
+
+/// Everything the screens can read of a message, so nothing a change should show goes unseen.
+String _all(InboxMessage m) => jsonEncode([
+  m.id, m.localId, m.text, m.date.millisecondsSinceEpoch, m.mine, m.sender, m.senderId, m.state, m.replyTo, m.replyText, m.replySender, m.replyAuthor, //
+  m.event, m.edited, m.versions, m.thread, m.replyCount, m.replyUsers, m.lastReply?.millisecondsSinceEpoch, m.broadcast, m.mentioned, m.unreadReply, m.pinned, m.cardsOnly, m.via,
+  [for (final a in m.media) [a.kind, a.fileId, a.mime, a.path, a.name, a.size, a.width, a.height, a.duration, a.thumbId, a.thumbPath]],
+  [for (final r in m.reactions) [r.emoji, r.count, r.mine]],
+  [for (final x in m.mentions) [x.start, x.length, x.user]],
+  [for (final c in m.cards) [c.title, c.text]],
+]);
+
+/// The same of a chat's row in the list.
+String _row(InboxChat c) => jsonEncode([c.id, c.title, c.date.millisecondsSinceEpoch, c.snippet, c.unread, c.group, c.avatar, c.lastFromMe, c.pinned, c.service, c.stranger, c.cold, c.flag, c.muted]);
+
+typedef _Way = (String name, FutureOr<void> Function() go);
+
+/// Reads [n]'s list and all of [chats] twice over at each [look]: as it kept them, and as it makes them anew once it has
+/// let go of those ([drop]). The two must be alike at any moment: as its listeners are told, and between.
+class _Looks {
+  _Looks(this.n, this.drop, this.chats) {
+    n.addListener(() => look('as its listeners are told'));
+  }
+  final InboxNetwork n;
+  final void Function() drop;
+  final List<String> chats;
+  final _wrong = <String>[];
+  var _doing = '';
+
+  List<String> all() => [
+    for (final c in n.chats) _row(c),
+    for (final id in chats) ...[id, if (n.chatById(id) case final c?) _row(c), for (final m in n.messagesOf(id)) _all(m)],
+  ];
+
+  void look(String when) {
+    final kept = all();
+    drop();
+    final now = all();
+    if (listEquals(kept, now)) return;
+    final i = [for (var i = 0; i < min(kept.length, now.length); i++) if (kept[i] != now[i]) i].firstOrNull ?? min(kept.length, now.length);
+    _wrong.add('$_doing, $when:\nkept ${kept.elementAtOrNull(i)}\nnow  ${now.elementAtOrNull(i)}');
+  }
+
+  /// Looks at every turn until [done], the smallest ones too, letting timers and files have theirs in between.
+  Future<void> until(String doing, bool Function(int turn) done) async {
+    _doing = doing;
+    var turn = 0;
+    do {
+      look('turn $turn');
+      turn % 6 < 5 ? await Future<void>.value() : await Future<void>.delayed(Duration.zero);
+    } while (!done(++turn));
+    look('turn $turn');
+    expect(_wrong, isEmpty);
+  }
+
+  Future<void> during(String doing, Future<void> going) {
+    var over = false;
+    unawaited(going.whenComplete(() => over = true));
+    return until(doing, (_) => over);
+  }
+}
+
+/// Lets [steps] of [ways] happen to [n], picked by [dice], and signs out of it, looking all the while ([_Looks]): twice
+/// at what is done there and then, longer at what waits for its helper. Returns how often each way changed anything.
+Future<Map<String, int>> _alike(InboxNetwork n, void Function() drop, Random dice, List<String> chats, List<_Way> ways, {int steps = 150}) async {
+  final looks = _Looks(n, drop, chats);
+  final moved = {for (final (name, _) in ways) name: 0};
+  final going = <Future<void>>[];
+  var was = looks.all().join();
+  for (var i = 0; i < steps; i++) {
+    final (name, go) = ways[dice.nextInt(ways.length)];
+    looks._doing = 'step $i, $name';
+    var turns = 1;
+    try {
+      final f = go();
+      if (f is Future) {
+        going.add(f.then((_) {}, onError: (_) {}));
+        turns = 24;
+      }
+    } on StateError {
+      // Refused there and then.
+    }
+    await looks.until('step $i, $name', (turn) => turn >= turns);
+    final now = looks.all().join();
+    if (now != was) moved[name] = moved[name]! + 1;
+    was = now;
+  }
+  await Future.wait(going);
+  await looks.during('signing out', n.signOut());
+  expect(n.chats, isEmpty);
+  return moved;
+}
+
+/// What can happen to an account helper's [chats] (the last a group): what its helper says, and what is done here.
+List<_Way> _accountWays(_Account n, FakeHelper helper, Directory dir, Random dice, List<String> chats, {String? team, required String me}) {
+  var made = 0;
+  final asked = Random(dice.nextInt(1000000));
+  var d = dice;
+  bool one(int of) => d.nextInt(of) == 0;
+  T of<T>(List<T> all) => all[d.nextInt(all.length)];
+  String id(int k) => n.id == 'discord' ? '${176340000000 + k}' : '${1763400000 + k}.000001';
+  String person() => of(const ['U5', 'U6', 'U7']);
+  String name() => of(const ['', 'Ana', 'Ben', 'Cleo Ng']);
+  String face() => '/tmp/${d.nextInt(3)}.png';
+  String held(String c) => n.messagesOf(c).isEmpty ? 'none' : of(n.messagesOf(c)).id;
+  Map<String, Object?> said([String? chat]) {
+    final c = chat ?? of<String>(chats), mine = one(4), k = ++made;
+    return {
+      'chat': c, 'team': ?team, 'group': c == chats.last, 'id': id(k), 'from': mine ? me : person(), 'name': mine ? 'Matt' : name(), 'mine': mine,
+      'ts': _t0 + 200000000 + k * 1000 - (one(4) ? 3500 : 0), 'text': one(6) ? '' : 'Words $k',
+      'media': [if (one(4)) {'pointer': {'url': 'u$k'}, 'mime': of(const ['image/png', 'application/pdf']), 'name': 'f$k.png'}],
+      if (one(3)) 'quote': {'id': held(c), if (one(2)) 'text': 'Quoted $k', if (one(2)) 'from': person(), if (one(3)) 'name': 'Someone'},
+      if (one(3)) 'thread': held(c),
+      if (one(4)) 'mentions': [me],
+      if (one(5)) 'cards': [{'title': 'Card $k'}],
+      if (one(5)) 'reactions': n.workspaceMessaging ? [{'from': person(), 'emoji': '👍'}] : {person(): '👍'},
+    };
+  }
+
+  void say(String ev, Map<String, Object?> e) => helper.event({'ev': ev, ...e});
+  Map<String, Object?> listed() => {'id': person(), 'name': name(), if (one(2)) 'avatar': face()};
+  Object? answer(Map<String, Object?> r) {
+    switch (r['op']) {
+      case 'workspaces':
+        return [if (team != null) {..._acme, 'id': team, 'me': one(4) ? 'U5' : me, 'muted': one(3)}];
+      case 'send' || 'send_media':
+        if (one(4)) throw StateError('Refused');
+        final m = {...said('${r['to']}'), 'from': me, 'mine': true, 'text': r['text'], 'media': const <Object?>[]}..remove('quote')..remove('thread');
+        // Said back by the service before the answer, now and then.
+        if (r['op'] == 'send' && one(2)) say('message', m);
+        return {'id': m['id'], 'ts': m['ts']};
+      case 'history' || 'thread':
+        return {'messages': [for (var i = 0; i < 3; i++) {...said('${r['chat'] ?? r['to']}'), 'thread': ?r['target'], 'ts': _t0 + made}], 'more': one(2)};
+      case 'search':
+        return {'messages': [said(), said()]};
+      case 'people':
+        return [listed()];
+      case 'channel_members':
+        return {'members': [listed()]};
+      case 'who':
+        return {...listed(), 'id': r['who']};
+      case 'react' || 'edit' || 'delete':
+        if (one(4)) throw StateError('Refused');
+    }
+    return null;
+  }
+
+  // Files are read and written between: what is asked when may differ from one run to the next, the steps may not.
+  helper.answer = (r) {
+    d = asked;
+    try {
+      return answer(r);
+    } finally {
+      d = dice;
+    }
+  };
+  final sent = [for (final x in ['a.png', 'b.png']) (File('${dir.path}/$x')..writeAsBytesSync([1])).path];
+  return [
+    for (var i = 0; i < 4; i++) ('a message', () => say('message', said())),
+    for (var i = 0; i < 2; i++) ('one said again, with more', () { final m = said(); say('message', {...m, 'id': held('${m['chat']}'), 'edited': one(2), 'pinned': one(2), 'replies': dice.nextInt(4), 'reply_users': [person()], 'last_reply': m['ts']}); }),
+    ('edited there', () { final c = of(chats); say('edited', {'chat': c, 'target': held(c), 'text': 'Edited ${++made}'}); }),
+    ('cards', () { final c = of(chats); say('cards', {'chat': c, 'target': held(c), 'cards': [if (one(2)) {'title': 'Card ${++made}'}]}); }),
+    for (var i = 0; i < 2; i++) ('a reaction', () { final c = of(chats); say('reaction', {'chat': c, 'target': held(c), 'from': one(3) ? me : person(), 'emoji': of(const ['👍', '❤️']), if (one(3)) 'remove': true}); }),
+    ('a receipt', () { final c = of(chats); say('receipt', {'chat': c, 'id': held(c), 'from': one(2) ? me : person(), 'kind': 'read', if (one(3)) 'thread': held(c), 'ts': _t0 + 300000000}); }),
+    for (var i = 0; i < 2; i++) ('deleted there', () { final c = of(chats); say('deleted', {'chat': c, 'target': held(c)}); }),
+    for (var i = 0; i < 2; i++)
+      ('the chat said again', () => say('chat', {
+        'id': of(chats), 'team': ?team, 'unread': dice.nextInt(3), 'last': _t0 + 200000000 + made * 1000, if (one(8)) 'title': 'Title ${dice.nextInt(3)}', if (one(3)) 'snippet': 'Line $made',
+        'members': [{'id': person(), 'name': name()}], if (one(2)) 'avatar': face(), if (one(3)) 'muted': one(2), 'member': !one(6),
+      })),
+    ('a name', () => say('name', {...listed()})),
+    ('typing', () => say('typing', {'chat': of(chats), 'from': person()})),
+    ('sent', () => n.send(of(chats), 'Sent ${++made}')),
+    ('a reply', () { final c = of(chats); return n.reply(c, held(c), 'Reply ${++made}'); }),
+    ('files sent', () => n.sendFiles(of(chats), sent, caption: one(2) ? 'Two' : '')),
+    ('reacted', () { final c = of(chats); return n.react(c, held(c), '👍', remove: one(2)); }),
+    ('read', () => n.markRead(of(chats))),
+    ('edited here', () { final c = of(chats); return n.editMessage(c, held(c), 'Mine ${++made}'); }),
+    ('deleted here', () { final c = of(chats); return n.deleteMessage(c, held(c), forEveryone: one(2)); }),
+    ('more brought', () => n.load(of(chats), older: one(2))),
+    ('on screen', () => n.watching = one(2) ? of(chats) : null),
+    ('a file asked for', () => _asked(n, dir, dice, chats)),
+    ('the chat deleted here', () => n.deleteChat(of(chats))),
+    if (team != null) ...[
+      // One a person or a plugin follows: everyone is told of what happens to it while it still happens.
+      for (var i = 0; i < 2; i++)
+        ('one followed', () {
+          final c = of(chats), l = n.messagesOf(c);
+          final ref = l.isEmpty ? null : WorkspaceRef.capture(n, c, message: of(l));
+          if (ref != null) n.sources.save(WorkspaceVault.personal, ref, 'Followed', watch: true);
+        }),
+      ('left here', () => n.leave(of(chats))),
+      ('the workspace switched off or on', () => n.setSynced(team, !one(4))),
+      ('the workspace said again', () => say('workspaces', const {})),
+      ('left', () => say('left', {'chat': of(chats)})),
+      ('a search', () => n.search(team, 'x')),
+      ('members listed', () => n.members(team)),
+      ('a channel\'s members listed', () => n.channelMembers(of(chats))),
+      ('a face asked for', () => n.requestFace(person(), chat: of(chats))),
+      ('a thread opened', () { final c = of(chats); return n.loadThread(c, held(c)); }),
+      ('a thread read', () { final c = of(chats); return n.readThread(c, held(c), held(c)); }),
+      ('a reaction pointed at', () => Future.wait([for (final c in chats) for (final m in n.messagesOf(c)) for (final r in m.reactions) ?r.loadNames?.call()])),
+    ],
+  ];
+}
+
+/// What can happen to Signal's [chats], the last a group.
+List<_Way> _signalWays(_Signal n, sig.FakeHelper helper, Directory dir, Random dice, List<String> chats) {
+  var made = 0;
+  final asked = Random(dice.nextInt(1000000));
+  var d = dice;
+  bool one(int of) => d.nextInt(of) == 0;
+  T of<T>(List<T> all) => all[d.nextInt(all.length)];
+  String person() => of([chats.first, 'aci-kim', 'aci-lee']);
+  String name() => of(const ['', 'Ana', 'Ben', 'Cleo Ng']);
+  String held(String c) => n.messagesOf(c).isEmpty ? '1' : of(n.messagesOf(c)).id;
+  Map<String, Object?> said() {
+    final c = of(chats), mine = one(3), group = c == chats.last, k = ++made;
+    return {
+      'chat': c, 'group': group, 'from': mine ? '' : (group ? person() : c), 'name': name(), 'mine': mine, 'ts': _t0 + 200000000 + k * 1000 - (one(4) ? 3500 : 0),
+      'text': one(6) ? '' : '\uFFFC words $k',
+      'media': [if (one(4)) {'pointer': {'key': 'k$k'}, 'mime': 'image/png', 'name': 'f$k.png', 'size': 3}],
+      if (one(3)) 'quote': {'ts': int.parse(held(c)), 'author': person(), 'text': 'Quoted $k'},
+      if (one(3)) 'mentions': [{'start': 0, 'length': 1, 'aci': person()}],
+    };
+  }
+
+  void say(String ev, Map<String, Object?> e) => helper.event({'ev': ev, ...e});
+  Map<String, Object?> listed() => {'aci': person(), 'name': name(), if (one(2)) 'number': '+1555010${d.nextInt(9)}', if (one(2)) 'avatar': '/tmp/${d.nextInt(3)}.png'};
+  Object? answer(Map<String, Object?> r) {
+    switch (r['op']) {
+      case 'send' || 'send_media':
+        if (one(4)) throw StateError('Refused');
+        return {'ts': _t0 + 200000000 + ++made * 1000};
+      case 'who':
+        return {...listed(), 'aci': r['aci']};
+      case 'contacts':
+        return [listed()];
+      case 'groups':
+        return [{'id': chats.last, 'title': 'Crew ${d.nextInt(3)}'}];
+      case 'group_info':
+        return {'id': r['to'], 'title': 'Crew ${d.nextInt(3)}', 'avatar': '/tmp/${d.nextInt(3)}.png'};
+    }
+    return null;
+  }
+
+  // Files are read and written between: what is asked when may differ from one run to the next, the steps may not.
+  helper.answer = (r) {
+    d = asked;
+    try {
+      return answer(r);
+    } finally {
+      d = dice;
+    }
+  };
+  final sent = [for (final x in ['a.png', 'b.png']) (File('${dir.path}/$x')..writeAsBytesSync([1])).path];
+  return [
+    for (var i = 0; i < 4; i++) ('a message', () => say('message', said())),
+    ('one said again, with a name', () { final c = of(chats); say('message', {...said(), 'chat': c, 'group': c == chats.last, 'ts': int.parse(held(c))}); }),
+    ('edited there', () { final c = of(chats); say('edited', {'chat': c, 'target_ts': int.parse(held(c)), 'text': '\uFFFC edited ${++made}', if (one(2)) 'mentions': [{'start': 0, 'length': 1, 'aci': person()}]}); }),
+    for (var i = 0; i < 2; i++) ('a reaction', () { final c = of(chats); say('reaction', {'chat': c, 'target_ts': int.parse(held(c)), 'from': one(3) ? '' : person(), 'emoji': of(const ['👍', '❤️']), if (one(3)) 'remove': true}); }),
+    for (var i = 0; i < 2; i++) ('a receipt', () => say('receipt', {'from': person(), 'kind': of(const ['read', 'delivered']), 'ts': [for (final c in chats) if (one(2)) int.parse(held(c))]})),
+    for (var i = 0; i < 2; i++) ('deleted there', () { final c = of(chats); say('deleted', {'chat': c, 'target_ts': int.parse(held(c))}); }),
+    ('a name', () => say('name', listed())),
+    ('contacts', () => say('contacts', {'list': [listed(), listed()]})),
+    ('a group', () => say('group', {'id': chats.last, 'title': 'Crew ${dice.nextInt(3)}'})),
+    ('sent', () => n.send(of(chats), 'Sent ${++made}')),
+    ('a reply', () { final c = of(chats); return n.reply(c, held(c), 'Reply ${++made}'); }),
+    ('files sent', () => n.sendFiles(of(chats), sent, caption: one(2) ? 'Two' : '')),
+    ('reacted', () { final c = of(chats); return n.react(c, held(c), '👍', remove: one(2)); }),
+    ('read', () => n.markRead(of(chats))),
+    ('deleted here', () { final c = of(chats); return n.deleteMessage(c, held(c), forEveryone: one(2)); }),
+    ('a profile', () => n.profileOf(user: person())),
+    ('the group opened', () => n.groupDetails(chats.last)),
+    ('a file asked for', () => _asked(n, dir, dice, chats)),
+    ('the chat deleted here', () => n.deleteChat(of(chats))),
+  ];
+}
+
+/// What can happen to WhatsApp's [chats], the last a group.
+List<_Way> _whatsappWays(_WhatsApp n, wa.FakeHelper helper, Directory dir, Random dice, List<String> chats) {
+  var made = 0;
+  final asked = Random(dice.nextInt(1000000));
+  var d = dice;
+  bool one(int of) => d.nextInt(of) == 0;
+  T of<T>(List<T> all) => all[d.nextInt(all.length)];
+  String person() => of([chats.first, '15550122@s.whatsapp.net', '15550133@s.whatsapp.net']);
+  String name() => of(const ['', 'Ana', 'Ben', 'Cleo Ng']);
+  String held(String c) => n.messagesOf(c).isEmpty ? 'none' : of(n.messagesOf(c)).id;
+  Map<String, Object?> said([String? chat]) {
+    final c = chat ?? of<String>(chats), mine = one(3), group = c == chats.last, k = ++made;
+    return {
+      'chat': c, 'group': group, 'id': 'M$k', 'from': mine ? wa.me : (group ? person() : c), 'name': name(), 'mine': mine, 'ts': _t0 + 200000000 + k * 1000 - (one(4) ? 3500 : 0),
+      'text': one(6) ? '' : 'Words $k',
+      'media': [if (one(4)) {'pointer': {'kind': 'image', 'key': 'k$k'}, 'mime': 'image/png', 'name': 'f$k.png'}],
+      if (one(3)) 'quote': {'id': held(c), 'author': person(), 'text': 'Quoted $k'},
+      if (one(5)) 'reactions': {person(): '👍'},
+    };
+  }
+
+  void say(String ev, Map<String, Object?> e) => helper.event({'ev': ev, ...e});
+  Map<String, Object?> listed() => {'jid': person(), 'name': name(), if (one(2)) 'number': '+1555010${d.nextInt(9)}', if (one(2)) 'avatar': '/tmp/${d.nextInt(3)}.png'};
+  Object? answer(Map<String, Object?> r) {
+    switch (r['op']) {
+      case 'send' || 'send_media':
+        if (one(4)) throw StateError('Refused');
+        return {'id': 'M${++made}', 'ts': _t0 + 200000000 + made * 1000};
+      case 'contacts':
+        return [listed()];
+      case 'groups':
+        return [{'id': chats.last, 'title': 'Crew ${d.nextInt(3)}'}];
+      case 'group_info':
+        return {'id': r['to'], 'title': 'Crew ${d.nextInt(3)}', 'avatar': '/tmp/${d.nextInt(3)}.png'};
+    }
+    return null;
+  }
+
+  // Files are read and written between: what is asked when may differ from one run to the next, the steps may not.
+  helper.answer = (r) {
+    d = asked;
+    try {
+      return answer(r);
+    } finally {
+      d = dice;
+    }
+  };
+  final sent = [for (final x in ['a.png', 'b.png']) (File('${dir.path}/$x')..writeAsBytesSync([1])).path];
+  return [
+    for (var i = 0; i < 4; i++) ('a message', () => say('message', said())),
+    ('one said again, with a name', () { final c = of(chats); say('message', {...said(c), 'id': held(c)}); }),
+    ('history', () { final c = of(chats); say('history', {'chat': c, 'group': c == chats.last, 'name': name(), 'unread': 2, 'last': _t0 + 200000000 + made * 1000, 'messages': [for (var i = 0; i < 3; i++) said(c)]}); }),
+    ('edited there', () { final c = of(chats); say('edited', {'chat': c, 'target_id': held(c), 'text': 'Edited ${++made}'}); }),
+    for (var i = 0; i < 2; i++) ('a reaction', () { final c = of(chats); say('reaction', {'chat': c, 'target_id': held(c), 'from': one(3) ? wa.me : person(), 'emoji': of(const ['👍', '❤️']), if (one(3)) 'remove': true}); }),
+    ('a receipt', () { final c = of(chats); say('receipt', {'chat': c, 'from': person(), 'kind': of(const ['read', 'delivered']), 'ids': [held(c), held(c)]}); }),
+    for (var i = 0; i < 2; i++) ('deleted there', () { final c = of(chats); say('deleted', {'chat': c, 'target_id': held(c)}); }),
+    ('a name', () => say('name', listed())),
+    ('contacts', () => say('contacts', {'list': [listed(), listed()]})),
+    ('a group', () => say('group', {'id': chats.last, 'title': 'Crew ${dice.nextInt(3)}'})),
+    ('sent', () => n.send(of(chats), 'Sent ${++made}')),
+    ('a reply', () { final c = of(chats); return n.reply(c, held(c), 'Reply ${++made}'); }),
+    ('files sent', () => n.sendFiles(of(chats), sent, caption: one(2) ? 'Two' : '')),
+    ('reacted', () { final c = of(chats); return n.react(c, held(c), '👍', remove: one(2)); }),
+    ('read', () => n.markRead(of(chats))),
+    ('deleted here', () { final c = of(chats); return n.deleteMessage(c, held(c), forEveryone: one(2)); }),
+    ('the group opened', () => n.groupDetails(chats.last)),
+    ('a file asked for', () => _asked(n, dir, dice, chats)),
+    ('the chat deleted here', () => n.deleteChat(of(chats))),
+  ];
+}
+
+/// What can happen to Matrix's [chats], the last a group.
+List<_Way> _matrixWays(_Matrix n, mx.FakeHelper helper, Directory dir, Random dice, List<String> chats) {
+  var made = 0;
+  final asked = Random(dice.nextInt(1000000));
+  var d = dice;
+  bool one(int of) => d.nextInt(of) == 0;
+  T of<T>(List<T> all) => all[d.nextInt(all.length)];
+  String person() => of(const ['@jo:matrix.org', '@sam:matrix.org', '@kim:s']);
+  String name() => of(const ['', 'Ana', 'Ben', 'Cleo Ng']);
+  String held(String c) => n.messagesOf(c).isEmpty ? 'none' : of(n.messagesOf(c)).id;
+  Map<String, Object?> room(String c) => {
+    ...(c == chats.last ? mx.group() : mx.dm(unread: d.nextInt(3), invite: one(8))), 'id': c, 'title': one(4) ? '' : 'Room ${d.nextInt(4)}', 'ts': _t0 + 200000000 + made * 1000,
+  };
+  Map<String, Object?> said([String? chat]) {
+    final c = chat ?? of<String>(chats), k = ++made;
+    return {
+      ...mx.msg(c, '\$m$k', from: one(3) ? mx.me : person(), name: name(), text: 'Words $k', ts: _t0 + 200000000 + k * 1000 - (one(4) ? 3500 : 0), undecryptable: one(8),
+          replyTo: one(3) ? held(c) : null, thread: one(4) ? held(c) : null, media: [if (one(4)) {'mxc': 'mxc://s/$k', 'mime': 'image/png', 'name': 'f$k.png'}]),
+    };
+  }
+
+  void say(String ev, Map<String, Object?> e) => helper.event({...e, 'ev': ev});
+  Object? answer(Map<String, Object?> r) {
+    switch (r['op']) {
+      case 'rooms':
+        return [for (final c in chats) if (!one(5)) room(c)];
+      case 'send' || 'send_media' || 'react':
+        if (one(4)) throw StateError('Refused');
+        final id = '\$m${++made}';
+        if (r['op'] == 'send' && one(2)) say('message', mx.msg('${r['room']}', id, from: mx.me, name: 'Matt', text: '${r['text']}', ts: _t0 + 200000000 + made * 1000));
+        return {'id': id, if (r['op'] == 'send_media') 'media': {'mxc': 'mxc://s/$made', 'mime': r['mime'], 'name': r['name']}};
+      case 'messages':
+        final c = '${r['room']}';
+        return {'messages': [for (var i = 0; i < 2; i++) said(c)], 'reactions': [{'room': c, 'id': '\$r${++made}', 'target': held(c), 'from': person(), 'emoji': '👍'}], 'end': 'e$made'};
+      case 'redact':
+        if (one(4)) throw StateError('Refused');
+    }
+    return null;
+  }
+
+  // Files are read and written between: what is asked when may differ from one run to the next, the steps may not.
+  helper.answer = (r) {
+    d = asked;
+    try {
+      return answer(r);
+    } finally {
+      d = dice;
+    }
+  };
+  final sent = [for (final x in ['a.png', 'b.png']) (File('${dir.path}/$x')..writeAsBytesSync([1])).path];
+  return [
+    for (var i = 0; i < 4; i++) ('a message', () => say('message', said())),
+    ('one said again', () { final c = of(chats); say('message', {...said(c), 'id': held(c)}); }),
+    ('edited there', () { final c = of(chats), l = n.messagesOf(c); final m = l.isEmpty ? null : of(l); say('message', {...said(c), 'replaces': m?.id ?? 'none', 'from': m?.senderId}); }),
+    for (var i = 0; i < 2; i++) ('a reaction', () { final c = of(chats); say('reaction', {'room': c, 'id': '\$r${++made}', 'target': held(c), 'from': one(3) ? mx.me : person(), 'emoji': of(const ['👍', '❤️'])}); }),
+    ('a receipt', () { final c = of(chats); say('receipt', {'room': c, 'id': held(c), 'from': person()}); }),
+    for (var i = 0; i < 2; i++) ('deleted there', () { final c = of(chats); say('redacted', {'room': c, 'target': held(c)}); }),
+    for (var i = 0; i < 2; i++) ('a room', () => say('room', room(of(chats)))),
+    ('a room gone', () => say('room_gone', {'room': of(chats)})),
+    ('the rooms asked for again', () => say('synced', const {})),
+    ('sent', () => n.send(of(chats), 'Sent ${++made}')),
+    ('a reply', () { final c = of(chats); return n.reply(c, held(c), 'Reply ${++made}'); }),
+    ('files sent', () => n.sendFiles(of(chats), sent, caption: one(2) ? 'Two' : '')),
+    ('reacted', () { final c = of(chats); return n.react(c, held(c), '👍', remove: one(2)); }),
+    ('read', () => n.markRead(of(chats))),
+    ('deleted here', () { final c = of(chats); return n.deleteMessage(c, held(c), forEveryone: one(2)); }),
+    ('more brought', () => n.load(of(chats), older: one(2))),
+    ('a file asked for', () => _asked(n, dir, dice, chats)),
+    ('the chat deleted here', () => n.deleteChat(of(chats))),
+  ];
+}
+
+/// Asks for one of the files shown in [chats] that is not on this device, or has just come to be there.
+Future<void> _asked(InboxNetwork n, Directory dir, Random dice, List<String> chats) async {
+  final files = [for (final c in chats) for (final m in n.messagesOf(c)) for (final a in m.media) if (a.path == null) a.fileId];
+  if (files.isEmpty) return;
+  final f = files[dice.nextInt(files.length)];
+  if (dice.nextBool()) File('${dir.path}/files/$f.png')..parent.createSync(recursive: true)..writeAsBytesSync([1, 2, 3]);
+  await n.fileOf(f);
 }
 
 double _median(List<int> micros) {
@@ -108,8 +564,8 @@ void main() {
       for (var i = 0; i < 10; i++) {
         made.take(n.shownMessages('jo'));
       }
-      perf('prof1', 'messages made for 10 reads of a chat of 200, nothing changed between', AccountHelper.debugMade, 'messages');
-      perf('prof1', 'kept messages looked at to find what the 40 quoting ones quote, for those 10 reads', AccountHelper.debugLooked, 'messages');
+      perf('prof1', 'messages made for 10 reads of a chat of 200, nothing changed between', AccountHelper.debugMade, 'messages', most: 200); // 2,000 before
+      perf('prof1', 'kept messages looked at to find what the 40 quoting ones quote, for those 10 reads', AccountHelper.debugLooked, 'messages', most: 200); // 79,600 before
       expect(made.count, AccountHelper.debugMade);
       final list = n.shownMessages('jo');
       expect(list, hasLength(200));
@@ -144,8 +600,10 @@ void main() {
           kept['T1-D$c'] = stamp;
         }
       }
-      perf('prof1', 'messages made for 10 rounds over 50 chats of 100, one message coming between rounds', AccountHelper.debugMade, 'messages');
-      perf('prof1', 'of those 500 reads, the ones a reader that goes by stampFor makes its own work again for', again, 'reads');
+      // The first of those messages is from someone with no name here until then: it may show in any chat, so that once
+      // all of them are made again.
+      perf('prof1', 'messages made for 10 rounds over 50 chats of 100, one message coming between rounds', AccountHelper.debugMade, 'messages', most: 11000); // 50,045 before
+      perf('prof1', 'of those 500 reads, the ones a reader that goes by stampFor makes its own work again for', again, 'reads', most: 110); // 500 before
     });
 
     test('Signal, WhatsApp and Matrix: 10 reads of a chat of 200 messages, nothing changed between', () async {
@@ -178,7 +636,7 @@ void main() {
           expect(list.last.text, 'Message 199');
           made.take(list);
         }
-        perf('prof1', '${n.name}: messages made for 10 reads of a chat of 200, nothing changed between', made.count, 'messages');
+        perf('prof1', '${n.name}: messages made for 10 reads of a chat of 200, nothing changed between', made.count, 'messages', most: 200); // 2,000 before
       }
     });
 
@@ -218,7 +676,7 @@ void main() {
             made.take(list);
           }
         }
-        perf('prof1', '${n.name}: messages made for 10 rounds over 20 chats of 50, a receipt for one chat between rounds', made.count, 'messages');
+        perf('prof1', '${n.name}: messages made for 10 rounds over 20 chats of 50, a receipt for one chat between rounds', made.count, 'messages', most: 1500); // 10,000 before
       }
     });
   });
@@ -299,7 +757,7 @@ void main() {
     });
 
     test('a person\'s name and picture on their row, learned from a list that tells nobody', () async {
-      final (n, _) = await _account(dir, discordService, answer: (r) => switch (r['op']) {
+      final (n, helper) = await _account(dir, discordService, answer: (r) => switch (r['op']) {
             'chats' => [{'id': '55', 'members': [{'id': 'U8'}], 'group': false, 'last': _t0}],
             'channel_members' => {'members': [{'id': 'U8', 'name': 'Ana', 'avatar': '/tmp/ana.png'}]},
             _ => null,
@@ -310,6 +768,13 @@ void main() {
       await n.channelMembers('55');
       expect((n.chats.single.title, n.chats.single.avatar), ('Ana', '/tmp/ana.png'));
       expect(n.chatById('55')!.title, 'Ana');
+      // A new picture, come with one of two chats with them, shows on both.
+      helper.event({'ev': 'chat', 'id': '56', 'group': false, 'members': [{'id': 'U8'}], 'last': _t0});
+      await settle();
+      expect([for (final c in n.chats) (c.title, c.avatar)], [('Ana', '/tmp/ana.png'), ('Ana', '/tmp/ana.png')]);
+      helper.event({'ev': 'chat', 'id': '55', 'group': false, 'members': [{'id': 'U8', 'name': 'Ana'}], 'avatar': '/tmp/new.png'});
+      await settle();
+      expect((n.chatById('55')!.avatar, n.chatById('56')!.avatar), ('/tmp/new.png', '/tmp/new.png'));
     });
 
     test('reactions put on and taken off', () async {
@@ -441,6 +906,46 @@ void main() {
       expect((n.chatById('T1-D2')!.muted, n.chats.singleWhere((c) => c.id == 'T1-D2').muted), (false, false));
     });
 
+    test('one said back while it goes, given up on before its answer comes: shown from then on, though nobody is told', () async {
+      final other = {..._acme, 'id': 'T2', 'name': 'Other'};
+      final (n, helper) = await _slack(dir, chats: 2, held: 1);
+      addTearDown(n.dispose);
+      helper.answer = (r) {
+        if (r['op'] == 'workspaces') return [_acme, other];
+        if (r['op'] != 'send') return null;
+        // The other workspace signs out meanwhile: what was asked before is not taken any more.
+        helper.event(_said('T1-D1', '1763500000.000001', 'Echoed', from: 'U1', name: 'Matt', mine: true, ts: _t0 + 300000000));
+        helper.event({'ev': 'unlinked', 'team': 'T2'});
+        return {'id': '1763500000.000001', 'ts': _t0 + 300000000};
+      };
+      helper.event({'ev': 'workspaces'});
+      await settle();
+      List<String> states() => [for (final m in n.messagesOf('T1-D1')) if (m.text == 'Echoed') m.state];
+      final told = <List<String>>[];
+      n.addListener(() => told.add(states()));
+      await n.send('T1-D1', 'Echoed');
+      expect(told.last, ['sending'], reason: 'the one said back is left out while its answer is waited for');
+      expect(states(), unorderedEquals(['sending', 'sent']));
+    });
+
+    test('a chat said again whose followed message goes with it: told in the middle of it, and right at its end', () async {
+      final (n, helper) = await _slack(dir, chats: 1, held: 0);
+      addTearDown(n.dispose);
+      const chat = {'ev': 'chat', 'id': 'T1-C9', 'team': 'T1', 'kind': 'channel', 'group': true, 'can_send': true};
+      helper.event({'ev': 'name', 'id': 'U6', 'name': 'Ben'});
+      helper.event({...chat, 'member': true, 'members': [{'id': 'U5', 'name': 'Ana'}]});
+      helper.event(_said('T1-C9', '1763300000.000001', 'Hi', name: 'Ana', from: 'U5'));
+      await settle();
+      final ref = WorkspaceRef.capture(n, 'T1-C9', message: n.messagesOf('T1-C9').single)!;
+      n.sources.save(WorkspaceVault.personal, ref, 'Followed', watch: true);
+      final told = <String>[];
+      n.addListener(() => told.add(n.chatById('T1-C9')!.title));
+      helper.event({...chat, 'member': false, 'members': [{'id': 'U6', 'name': 'Ben'}]});
+      await settle();
+      expect(told, ['Ana', 'Ben']);
+      expect(n.chats.singleWhere((c) => c.id == 'T1-C9').title, 'Ben');
+    });
+
     test('a page of older messages, a workspace that ends, and signing out', () async {
       final (n, helper) = await _slack(dir, chats: 2, held: 1, answer: (r) => r['op'] == 'history'
           ? {'messages': [for (var i = 0; i < 5; i++) {'id': '1763100000.00000$i', 'from': 'U9', 'name': 'Nia', 'mine': false, 'ts': _t0 - 100000 + i, 'text': 'Older $i'}], 'more': false}
@@ -509,6 +1014,13 @@ void main() {
       expect(n.messagesOf('aci-jo').last.text, 'On my way');
       await n.deleteChat('aci-jo');
       expect((n.messagesOf('aci-jo').length, n.chatById('aci-jo')), (0, null));
+      // A chat found to be a group by a message that is here already, which tells nobody.
+      helper.event(said('g2', _t0 + 7, 'Hi'));
+      await settle();
+      expect((n.chatById('g2')!.group, n.chatById('g2')!.title), (false, 'Signal contact'));
+      helper.event(said('g2', _t0 + 7, 'Hi', group: true));
+      await settle();
+      expect((n.chatById('g2')!.group, n.chatById('g2')!.title), (true, 'Signal group'));
       await n.signOut();
       expect((n.messagesOf('g1').length, n.chats.length), (0, 0));
     });
@@ -561,6 +1073,13 @@ void main() {
       expect(n.messagesOf(wa.jo).last.text, 'On my way');
       await n.deleteChat(wa.jo);
       expect((n.messagesOf(wa.jo).length, n.chatById(wa.jo)), (0, null));
+      // A chat found to be a group by a message that is here already, which tells nobody.
+      helper.event(said(wa.sam, 'S1', 'Hi', from: wa.sam));
+      await wa.drain();
+      expect(n.chatById(wa.sam)!.group, isFalse);
+      helper.event({...said(wa.sam, 'S1', 'Hi', from: wa.sam), 'group': true});
+      await wa.drain();
+      expect(n.chatById(wa.sam)!.group, isTrue);
     });
 
     test('Matrix: a room renamed, a reply\'s quote, an edit, a reaction, a file, a deletion', () async {
@@ -620,6 +1139,249 @@ void main() {
     });
   });
 
+  test('prof1, prof3: what is kept goes only when it may read otherwise: not for someone typing, nor for another chat', () async {
+    final (n, helper) = await _slack(dir, chats: 5, held: 20);
+    addTearDown(n.dispose);
+    helper.event(_news(1, 1));
+    await settle();
+    final (list, row, stamp) = (n.messagesOf('T1-D1'), n.chatById('T1-D1'), n.stampFor('T1-D1'));
+    expect(n.chats, hasLength(5));
+    var told = 0;
+    n.addListener(() => told++);
+    AccountHelper.debugMade = AccountHelper.debugChatRows = 0;
+    helper.event({'ev': 'typing', 'chat': 'T1-D1', 'from': 'U9'});
+    helper.event({'ev': 'chat', 'id': 'T1-D2', 'team': 'T1', 'kind': 'dm', 'unread': 2, 'last': _t0 + 300000000, 'members': [{'id': 'U9', 'name': 'Nia'}]});
+    helper.event(_news(3, 2));
+    await settle();
+    expect(told, 3, reason: 'everyone is told as ever');
+    expect(n.typingIn('T1-D1'), ['Nia']);
+    expect(n.messagesOf('T1-D1'), same(list));
+    expect(n.chatById('T1-D1'), same(row));
+    expect(n.stampFor('T1-D1'), stamp);
+    expect([for (final c in n.chats) (c.id, c.unread)].take(3), [('T1-D2', 2), ('T1-D3', 1), ('T1-D1', 1)]);
+    expect((AccountHelper.debugMade, AccountHelper.debugChatRows), (0, 2), reason: 'the two that changed');
+    // A name that is new may show anywhere.
+    helper.event({'ev': 'chat', 'id': 'T1-D2', 'team': 'T1', 'kind': 'dm', 'members': [{'id': 'U9', 'name': 'Nia Oda'}]});
+    await settle();
+    expect(n.messagesOf('T1-D1').last.sender, 'Nia Oda');
+    expect(n.stampFor('T1-D1'), isNot(stamp));
+  });
+
+  test('prof1, prof3: what changes while everyone is told of someone typing is shown at once', () async {
+    final (n, helper) = await _slack(dir, chats: 2, held: 1);
+    addTearDown(n.dispose);
+    helper.event(_news(1, 1));
+    await settle();
+    // An open chat marks itself read whatever it is told of (lib/ui/inbox_ui.dart).
+    n.addListener(() {
+      if (n.chatById('T1-D1')!.unread > 0) unawaited(n.markRead('T1-D1'));
+    });
+    expect((n.chatById('T1-D1')!.unread, n.shownChats.first.unread), (1, 1));
+    helper.event({'ev': 'typing', 'chat': 'T1-D1', 'from': 'U9'});
+    await settle();
+    expect(n.typingIn('T1-D1'), ['Nia']);
+    expect((n.chatById('T1-D1')!.unread, n.shownChats.first.unread), (0, 0));
+  });
+
+  test('prof1: Matrix and Signal tell an open chat of its own room and its own receipts, not of another\'s', () async {
+    final x = mx.FakeHelper()
+      ..status = mx.signedIn
+      ..answer = (r) => r['op'] == 'rooms' ? [mx.dm(), mx.group()] : null;
+    final matrix = Matrix(link: () async => x, folder: '${dir.path}/matrix');
+    final s = sig.FakeHelper()..linked = true;
+    final signal = Signal(link: () async => s, folder: '${dir.path}/signal');
+    addTearDown(matrix.dispose);
+    addTearDown(signal.dispose);
+    await matrix.start(AppState());
+    await signal.start(AppState());
+    await settle();
+    const dm = '!dm:matrix.org', crew = '!crew:matrix.org';
+    x.event(mx.msg(dm, r'$1', from: mx.me, ts: _t0));
+    x.event(mx.msg(crew, r'$2', from: mx.me, ts: _t0));
+    for (final (i, chat) in ['aci-jo', 'aci-sam'].indexed) {
+      s.event({'ev': 'message', 'chat': chat, 'group': false, 'from': '', 'mine': true, 'ts': _t0 + i, 'text': 'Hi', 'media': const <Object?>[]});
+    }
+    await settle();
+    // How often the first, the second, and whoever watches the whole network were told.
+    List<int> watch(InboxNetwork n, String a, String b) {
+      final told = [0, 0, 0];
+      n.changesFor(a).addListener(() => told[0]++);
+      n.changesFor(b).addListener(() => told[1]++);
+      n.addListener(() => told[2]++);
+      return told;
+    }
+
+    final rooms = watch(matrix, dm, crew);
+    x.event({...mx.group(), 'ev': 'room', 'title': 'Climbers'});
+    await settle();
+    expect(rooms, [0, 1, 1]);
+    expect(matrix.chatById(crew)!.title, 'Climbers');
+    x.event({'ev': 'receipt', 'room': dm, 'id': r'$1', 'from': '@jo:matrix.org'});
+    await settle();
+    expect(rooms, [1, 1, 2]);
+
+    final people = watch(signal, 'aci-jo', 'aci-sam');
+    s.event({'ev': 'receipt', 'from': 'aci-jo', 'kind': 'read', 'ts': [_t0]});
+    await settle();
+    expect(people, [1, 0, 1]);
+    s.event({'ev': 'receipt', 'from': 'aci-jo', 'kind': 'delivered', 'ts': [_t0, _t0 + 1]});
+    await settle();
+    expect(people, [1, 1, 2], reason: 'read already there, delivered here');
+    s.event({'ev': 'message', 'chat': 'aci-jo', 'group': false, 'from': '', 'mine': true, 'ts': _t0 + 9, 'text': 'Hi', 'media': const <Object?>[]});
+    await settle();
+    expect(people, [2, 1, 3]);
+    s.event({'ev': 'receipt', 'from': 'aci-jo', 'kind': 'read', 'ts': [_t0 + 1, _t0 + 9]});
+    await settle();
+    expect(people, [3, 2, 4], reason: 'one in each');
+    // The next reader in a group: all are told as ever, and what is kept stays.
+    final list = signal.messagesOf('aci-jo');
+    s.event({'ev': 'receipt', 'from': 'aci-kim', 'kind': 'read', 'ts': [_t0 + 1, _t0 + 9]});
+    await settle();
+    expect(people, [4, 3, 5]);
+    expect(signal.messagesOf('aci-jo'), same(list));
+  });
+
+  test('prof1: no more than 8,000 finished messages are held, and those held are found again each time round', () async {
+    final (n, _) = await _slack(dir, held: 100);
+    addTearDown(n.dispose);
+    int round() {
+      AccountHelper.debugMade = 0;
+      for (var c = 0; c < 200; c++) {
+        expect(n.shownMessages('T1-D$c'), hasLength(100));
+      }
+      return AccountHelper.debugMade;
+    }
+
+    expect(round(), 20000);
+    perf('prof1', 'finished messages held after 200 chats of 100 are read', n.debugKeptMessages, 'messages');
+    expect(n.debugKeptMessages, 8000);
+    expect(round(), 12000, reason: 'the 80 chats that fit are not made again, whatever is read between');
+    // The chat that is open is read over and over: it is held, whatever has to go for it.
+    n.shownMessages('T1-D150');
+    n.shownMessages('T1-D150');
+    AccountHelper.debugMade = 0;
+    n.shownMessages('T1-D150');
+    n.shownMessages('T1-D79');
+    n.shownMessages('T1-D150');
+    expect(AccountHelper.debugMade, 0);
+    expect(n.debugKeptMessages, 8000);
+  });
+
+  // Not one kind of change after another but many at random, one on top of the other: whatever was kept is read again at
+  // each of them, as the listeners are told and at every turn after, and held against what is made anew just then.
+  group('prof1, prof3: what is kept and what is made anew are alike, whatever comes', () {
+    final seeds = [for (var i = 0; i < 2; i++) i + 1];
+
+    for (final (service, chats, team, me) in [
+      (slackService, ['T1-D0', 'T1-D1', 'T1-D2', 'T1-C3'], 'T1', 'U1'),
+      (discordService, ['55', '56', 'guild:1:21', 'guild:1:22'], '1', 'U1'),
+      (messengerService, ['jo', 'sam', 'crew'], null, 'me-1'),
+    ]) {
+      test(service.name, () async {
+        for (final seed in seeds) {
+          final here = Directory('${dir.path}/$seed')..createSync();
+          final dice = Random(seed);
+          final (n, helper) = await _account(here, service);
+          final ways = _accountWays(n, helper, here, dice, chats, team: team, me: me);
+          helper.event({'ev': 'workspaces'});
+          for (final c in chats) {
+            helper.event({'ev': 'chat', 'id': c, 'team': ?team, 'group': c == chats.last, 'kind': c.startsWith('guild:') || c == 'T1-C3' ? 'channel' : 'dm', 'member': true, 'can_send': true, 'last': _t0});
+          }
+          await settle();
+          final moved = await _alike(n, n.drop, dice, chats, ways);
+          expect(moved.values.fold(0, (a, b) => a + b), greaterThan(60), reason: '$moved');
+          n.dispose();
+        }
+      });
+    }
+
+    test('Signal and WhatsApp opened again over what was kept: the names come before the groups, and tell nobody', () async {
+      final s = sig.FakeHelper()..linked = true, w = wa.FakeHelper()..linked = true;
+      Signal signal() => Signal(link: () async => s, folder: '${dir.path}/signal');
+      WhatsApp whatsapp() => WhatsApp(link: () async => w, folder: '${dir.path}/whatsapp');
+      final (before, beside) = (signal(), whatsapp());
+      await before.start(AppState());
+      await beside.start(AppState());
+      await settle();
+      s.event({'ev': 'message', 'chat': 'g1', 'group': true, 'from': 'aci-jo', 'mine': false, 'ts': _t0, 'text': 'Hi', 'media': const <Object?>[]});
+      w.event({'ev': 'message', 'chat': wa.crew, 'group': true, 'id': 'G1', 'from': wa.jo, 'mine': false, 'ts': _t0, 'text': 'Hi', 'media': const <Object?>[]});
+      await settle();
+      before.flush();
+      beside.flush();
+      // Written there and then, unless the write had begun by itself, on a machine that took its time.
+      while (dir.listSync(recursive: true).where((f) => f.path.endsWith('chats.json')).length < 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      before.dispose();
+      beside.dispose();
+      s.answer = (r) => switch (r['op']) { 'contacts' => [{'aci': 'aci-jo', 'name': 'Jo'}], 'groups' => [{'id': 'g1', 'title': 'Crew'}], _ => null };
+      w.answer = (r) => switch (r['op']) { 'contacts' => [{'jid': wa.jo, 'name': 'Jo'}], 'groups' => [{'id': wa.crew, 'title': 'Crew'}], _ => null };
+      for (final (n, chat) in <(InboxNetwork, String)>[(signal(), 'g1'), (whatsapp(), wa.crew)]) {
+        final read = <String>[];
+        void look() {
+          final line = '${n.chatById(chat)?.title}: ${n.messagesOf(chat).firstOrNull?.sender}';
+          if (read.lastOrNull != line) read.add(line);
+        }
+
+        await n.start(AppState());
+        for (var turn = 0; turn < 60; turn++) {
+          look();
+          await Future<void>.value();
+        }
+        expect(read, ['${n.name} group: ${n is WhatsApp ? '+15550100' : ''}', '${n.name} group: Jo', 'Crew: Jo'], reason: 'each as it comes');
+        n.dispose();
+      }
+    });
+
+    test('Signal', () async {
+      for (final seed in seeds) {
+        final here = Directory('${dir.path}/$seed')..createSync();
+        final dice = Random(seed);
+        final helper = sig.FakeHelper()..linked = true;
+        final n = _Signal(link: () async => helper, folder: here.path);
+        const chats = ['aci-jo', 'aci-sam', 'g1'];
+        final ways = _signalWays(n, helper, here, dice, chats);
+        await n.start(AppState());
+        await settle();
+        final moved = await _alike(n, n.drop, dice, chats, ways);
+        expect(moved.values.fold(0, (a, b) => a + b), greaterThan(60), reason: '$moved');
+        n.dispose();
+      }
+    });
+
+    test('WhatsApp', () async {
+      for (final seed in seeds) {
+        final here = Directory('${dir.path}/$seed')..createSync();
+        final dice = Random(seed);
+        final helper = wa.FakeHelper()..linked = true;
+        final n = _WhatsApp(link: () async => helper, folder: here.path);
+        const chats = [wa.jo, wa.sam, wa.crew];
+        final ways = _whatsappWays(n, helper, here, dice, chats);
+        await n.start(AppState());
+        await settle();
+        final moved = await _alike(n, n.drop, dice, chats, ways);
+        expect(moved.values.fold(0, (a, b) => a + b), greaterThan(60), reason: '$moved');
+        n.dispose();
+      }
+    });
+
+    test('Matrix', () async {
+      for (final seed in seeds) {
+        final here = Directory('${dir.path}/$seed')..createSync();
+        final dice = Random(seed);
+        final helper = mx.FakeHelper()..status = mx.signedIn;
+        final n = _Matrix(link: () async => helper, folder: here.path);
+        const chats = ['!dm:matrix.org', '!two:matrix.org', '!crew:matrix.org'];
+        final ways = _matrixWays(n, helper, here, dice, chats);
+        await n.start(AppState());
+        await settle();
+        final moved = await _alike(n, n.drop, dice, chats, ways);
+        expect(moved.values.fold(0, (a, b) => a + b), greaterThan(60), reason: '$moved');
+        n.dispose();
+      }
+    });
+  });
+
   group('prof2, prof3, prof4: what an event costs the ones who watch a network', () {
     /// The Human check guarding Slack, with everyone there now known, and the alerts, both watching [n] as in the app.
     (HumanCheck, InboxAlerts) watching(AccountHelper n, {List<InboxAlert>? told}) {
@@ -643,7 +1405,7 @@ void main() {
         await settle();
       }
       perf('prof2', 'chats the Human check goes over for 100 messages into a network of 200 chats, nobody new', HumanCheck.debugVisited, 'chats');
-      perf('prof3', 'chat rows made for those 100 messages, the Human check and the alerts watching', AccountHelper.debugChatRows, 'rows');
+      perf('prof3', 'chat rows made for those 100 messages, the Human check and the alerts watching', AccountHelper.debugChatRows, 'rows', most: 300); // 60,000 before
       expect(n.shownChats, hasLength(200));
       expect(n.shownChats.where((c) => c.unread == 1), hasLength(100));
     });
@@ -666,8 +1428,8 @@ void main() {
         helper.event({'ev': 'chat', 'id': 'T1-D$c', 'title': 'Person $c', 'group': false, 'team': 'T1', 'kind': 'dm', 'unread': 0, 'last': _t0 + 1000000 + c});
       }
       await settle();
-      perf('prof3', 'chat rows made while 200 chats are said again one after another (connecting), the Human check and the alerts watching', AccountHelper.debugChatRows, 'rows');
-      perf('prof1', 'messages made for the open chat of 100 meanwhile, drawn again at each of those 200 events', AccountHelper.debugMade, 'messages');
+      perf('prof3', 'chat rows made while 200 chats are said again one after another (connecting), the Human check and the alerts watching', AccountHelper.debugChatRows, 'rows', most: 200); // 120,000 before
+      perf('prof1', 'messages made for the open chat of 100 meanwhile, drawn again at each of those 200 events', AccountHelper.debugMade, 'messages', most: 200); // 20,000 before
       expect(n.shownChats, hasLength(200));
       expect(n.shownChats.first.id, 'T1-D199');
     });
@@ -701,7 +1463,7 @@ void main() {
         expect(n.chats, hasLength(200));
         expect(n.chatById('T1-D7')!.title, 'Person 7');
       }
-      perf('prof3', 'chat rows made for 10 readings of a list of 200 chats and of one chat\'s row, nothing changed between', AccountHelper.debugChatRows, 'rows');
+      perf('prof3', 'chat rows made for 10 readings of a list of 200 chats and of one chat\'s row, nothing changed between', AccountHelper.debugChatRows, 'rows', most: 200); // 2,010 before
 
       final s = sig.FakeHelper()..linked = true;
       final signal = Signal(link: () async => s, folder: '${dir.path}/signal');
@@ -731,7 +1493,7 @@ void main() {
           expect(list.first.date.isAfter(list.last.date), isTrue);
           made.take(list);
         }
-        perf('prof3', '${net.name}: chat rows made for 10 readings of a list of 50 chats, nothing changed between', made.count, 'rows');
+        perf('prof3', '${net.name}: chat rows made for 10 readings of a list of 50 chats, nothing changed between', made.count, 'rows', most: 50); // 500 before
       }
     });
 

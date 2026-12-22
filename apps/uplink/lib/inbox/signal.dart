@@ -284,6 +284,7 @@ class Signal extends InboxNetwork with HelperWatch {
     _aci = null;
     _files.clear();
     _pointers.clear();
+    touch();
     // At once, and after a write already begun, which would land on top of it: closed before it is written, the app
     // would find it all again.
     await _writer.settled;
@@ -309,6 +310,7 @@ class Signal extends InboxNetwork with HelperWatch {
   void _takeGroup(Map m) {
     final gid = m['id'] as String?;
     if (gid == null) return;
+    touch();
     _groups.add(gid);
     final title = (m['title'] as String?)?.trim();
     if (title != null && title.isNotEmpty) {
@@ -356,6 +358,7 @@ class Signal extends InboxNetwork with HelperWatch {
   void _takeName(Map m) {
     final aci = m['aci'] as String?;
     if (aci == null) return;
+    touch();
     final name = (m['name'] as String?)?.trim();
     if (name != null && name.isNotEmpty) _names[aci] = name;
     if (m['avatar'] is String) _avatars[aci] = m['avatar'] as String;
@@ -525,13 +528,22 @@ class Signal extends InboxNetwork with HelperWatch {
         final kind = m['kind'] == 'read' ? 'read' : 'delivered';
         final times = {for (final t in (m['ts'] as List? ?? const [])) '$t'};
         // A receipt names who read, not the group: the message is found by its time in any chat (native/bridges/signal).
-        for (final list in _messages.values) {
+        final chats = <String>{};
+        for (final MapEntry(key: chat, value: list) in _messages.entries) {
           for (final x in list) {
-            if (x['mine'] == true && times.contains('${x['ts']}') && x['state'] != 'read') x['state'] = kind;
+            if (x['mine'] == true && times.contains('${x['ts']}') && x['state'] != 'read' && x['state'] != kind) {
+              x['state'] = kind;
+              chats.add(chat);
+            }
           }
         }
         _save();
-        notifyListeners();
+        // The next reader in a group says nothing new: all are told as ever, and nothing is made again for it.
+        if (chats.isEmpty) {
+          tellAside(notifyListeners);
+        } else {
+          chats.length == 1 ? notifyChat(chats.single) : notifyListeners();
+        }
       case 'deleted':
         final chat = '${m['chat']}';
         _messages[chat]?.removeWhere((x) => '${x['ts']}' == '${m['target_ts']}');
@@ -564,11 +576,11 @@ class Signal extends InboxNetwork with HelperWatch {
   void _message(Map<String, Object?> m) {
     final chat = '${m['chat']}';
     final group = m['group'] == true;
-    if (group) _groups.add(chat);
+    if (group && _groups.add(chat)) touch(chat);
     final from = '${m['from'] ?? ''}';
     final name = (m['name'] as String?)?.trim();
-    if (!group && name != null && name.isNotEmpty && m['mine'] != true) _names[chat] = name;
-    if (group && name != null && name.isNotEmpty) _names[from] = name;
+    if (!group && name != null && name.isNotEmpty && m['mine'] != true) _learnName(chat, name);
+    if (group && name != null && name.isNotEmpty) _learnName(from, name);
     final list = _messages.putIfAbsent(chat, () => []);
     final ts = (m['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
     // Here already? The list is in order of time, so one of the same time is at its end: looked for from there back,
@@ -597,6 +609,13 @@ class Signal extends InboxNetwork with HelperWatch {
     if (m['mine'] != true) c['unread'] = ((c['unread'] as int?) ?? 0) + 1;
     _save();
     notifyChat(chat);
+  }
+
+  /// Keeps [name] for [who], as a message of theirs gives it. A new one may show in any chat, and nobody is told of it.
+  void _learnName(String who, String name) {
+    if (_names[who] == name) return;
+    _names[who] = name;
+    touch();
   }
 
   /// A reaction someone put on a message, or took off (native/bridges/signal's reaction event): one reaction a person, as
@@ -686,7 +705,7 @@ class Signal extends InboxNetwork with HelperWatch {
   InboxChat? chatById(String chatId) {
     final c = _chats[chatId];
     if (c == null) return null;
-    return _chatRow(chatId, c);
+    return keptRow(chatId, () => _chatRow(chatId, c));
   }
 
   InboxChat _chatRow(String chatId, Map<String, Object?> c) {
@@ -708,7 +727,7 @@ class Signal extends InboxNetwork with HelperWatch {
 
   @override
   List<InboxChat> get chats {
-    final out = <InboxChat>[for (final e in _chats.entries) _chatRow(e.key, e.value)];
+    final out = <InboxChat>[for (final e in _chats.entries) keptRow(e.key, () => _chatRow(e.key, e.value))];
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
   }
@@ -724,9 +743,9 @@ class Signal extends InboxNetwork with HelperWatch {
   }
 
   @override
-  List<InboxMessage> messagesOf(String chatId) => [
+  List<InboxMessage> messagesOf(String chatId) => keptMessages(chatId, () => [
         for (final m in _messages[chatId] ?? const <Map<String, Object?>>[]) _shown(m),
-      ];
+      ]);
 
   /// A kept message as the screens show it. Its id is its time in milliseconds, which is what Signal knows it by.
   InboxMessage _shown(Map<String, Object?> m) {
@@ -831,7 +850,7 @@ class Signal extends InboxNetwork with HelperWatch {
   /// never negative; what the helper said of it is kept under that number, to bring it down by.
   InboxMedia _media(Map a) {
     final key = jsonEncode(a['pointer']).hashCode & 0x3fffffff;
-    _pointers[key] = a.cast<String, Object?>();
+    _pointers[key] = stringMap(a);
     final mime = '${a['mime'] ?? ''}';
     return InboxMedia(
       // A Signal sticker (the helper marks it), or one of Uplink's sent from here: drawn on its own, with no bubble.
@@ -905,6 +924,7 @@ class Signal extends InboxNetwork with HelperWatch {
         _messages.putIfAbsent(chatId, () => []).add({'ts': ts, 'from': '', 'mine': true, 'text': i == paths.length - 1 ? caption : '', 'media': [{'local': kept, 'mime': mime, 'name': name, 'pointer': pointer, if (sticker) 'sticker': true}], 'state': 'sent'});
         _files[jsonEncode(pointer).hashCode & 0x3fffffff] = kept;
         _chats.putIfAbsent(chatId, () => {'unread': 0})['last'] = ts;
+        touch(chatId);
       } catch (e) {
         _error = '$e';
         break;
@@ -948,13 +968,19 @@ class Signal extends InboxNetwork with HelperWatch {
     });
   }
 
+  /// The file [fileId] is on this device already, at [path]: whoever next reads a message showing it has it.
+  String _foundHere(int fileId, String path) {
+    touchFile(fileId);
+    return _files[fileId] = path;
+  }
+
   /// Brings the attachment [fileId] down through the helper; its path on this device, or null where it can't be had.
   Future<String?> _fetch(int fileId) async {
     final a = _pointers[fileId];
     if (a == null) return null;
     // One of this account's own, kept on this device as it was sent.
     final local = a['local'] as String?;
-    if (local != null && File(local).existsSync()) return _files[fileId] = local;
+    if (local != null && File(local).existsSync()) return _foundHere(fileId, local);
     // Sent before Signal's pointer was kept with it (0.7.45 and earlier): only the file it was sent from, now gone. Nothing
     // to fetch it with, and nothing to say: the bubble shows it can't be had.
     final pointer = a['pointer'];
@@ -966,7 +992,7 @@ class Signal extends InboxNetwork with HelperWatch {
     if (have.existsSync()) {
       if (size <= 0 || have.lengthSync() >= size) {
         await markFoundFile(path);
-        return _files[fileId] = path;
+        return _foundHere(fileId, path);
       }
       try {
         have.deleteSync();
@@ -1073,8 +1099,8 @@ class Signal extends InboxNetwork with HelperWatch {
     try {
       if (!_file.existsSync()) return;
       final all = jsonDecode(_file.readAsStringSync()) as Map;
-      (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = (v as Map).cast<String, Object?>());
-      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) (m as Map).cast<String, Object?>()]);
+      (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = stringMap(v as Map));
+      (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) stringMap(m as Map)]);
       (all['names'] as Map? ?? const {}).forEach((k, v) {
         // Kept by builds that took an empty name for one: dropped, so the chat is asked about again.
         if (v is String && v.trim().isNotEmpty) _names['$k'] = v;
