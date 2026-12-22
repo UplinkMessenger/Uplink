@@ -3,6 +3,7 @@
 //
 //   node tool/motion/film.mjs                 every film
 //   node tool/motion/film.mjs travel unread   those two
+//   node tool/motion/film.mjs --cost          no pictures: what the frames of each film built, laid out and painted
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import path from 'node:path'
@@ -12,6 +13,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const app = path.join(root, 'apps/uplink')
 const out = path.join(root, 'build/motion')
 const only = process.argv.includes('--encode-only')
+const cost = process.argv.includes('--cost')
 // Its own folder for each run, so two can film at once.
 const raw = path.join(out, only ? 'raw' : `raw-${process.pid}`)
 const names = process.argv.slice(2).filter((a) => !a.startsWith('--'))
@@ -24,12 +26,23 @@ if (!only) {
     .filter((f) => !names.length || names.some((n) => readFileSync(path.join(app, 'test/motion', f), 'utf8').includes(`'${n}'`)))
   if (!files.length) throw new Error(`No film is named ${names.join(', ')}`)
   const run = spawnSync('flutter', ['test', '--no-pub', ...files.map((f) => `test/motion/${f}`)], {
-    cwd: app, stdio: 'inherit', env: { ...process.env, MOTION_FILM: raw, MOTION_ONLY: names.join(',') },
+    cwd: app, stdio: 'inherit', env: { ...process.env, MOTION_FILM: raw, MOTION_ONLY: names.join(','), ...(cost ? { MOTION_COST: '1' } : {}) },
   })
   // The sample accounts write a folder each beside the app.
   for (const d of ['studio-slack', 'studio-discord']) rmSync(path.join(app, d), { recursive: true, force: true })
   // One that broke does not cost the others their film.
   failed = run.status ?? 1
+}
+
+if (cost) {
+  const bill = readdirSync(raw).filter((f) => f.endsWith('.cost')).map((f) => {
+    const { name, frames } = JSON.parse(readFileSync(path.join(raw, f), 'utf8'))
+    const sum = (i) => frames.reduce((n, frame) => n + frame[i], 0)
+    return { film: name, 'frames that worked': frames.filter((frame) => frame.some(Boolean)).length, built: sum(0), 'laid out': sum(1), painted: sum(2) }
+  }).sort((a, b) => b.painted - a.painted)
+  console.table(bill)
+  rmSync(raw, { recursive: true, force: true })
+  process.exit(failed)
 }
 
 const slow = 4

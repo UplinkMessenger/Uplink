@@ -5,7 +5,8 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import 'dialup/bevel.dart' show isBevelChrome;
-import 'motion/lifted.dart' show ApartPaint, Pose, Posed;
+import 'motion/lifted.dart' show ApartPaint, Landing, Pose, Posed;
+import 'motion/motion.dart' show Pace;
 
 part 'control_motion.dart';
 part 'motion_preview.dart';
@@ -102,8 +103,10 @@ class _MotionCueState extends State<MotionCue> with SingleTickerProviderStateMix
     final clock = _clock ??= AnimationController(vsync: this);
     // How far through itself the cue is, its wait counted out.
     _gone ??= clock.drive(Animatable.fromCallback((raw) => ((raw * (widget.ms + widget.delay) - widget.delay) / widget.ms).clamp(0.0, 1.0)));
-    clock.duration = Duration(milliseconds: widget.ms + widget.delay);
-    clock.forward(from: 0);
+    // What only arrives is there before the end of its curve; an arc and a bounce go on until the last of it.
+    final arrives = widget.effect == null && _style == UiMotion.subtle && const {Cue.rise, Cue.count, Cue.swap}.contains(widget.cue);
+    final whole = widget.ms + widget.delay;
+    clock.land(Duration(milliseconds: whole), from: 0, at: arrives ? (widget.delay + widget.ms * Pace.landed) / whole : 1);
   }
 
   @override

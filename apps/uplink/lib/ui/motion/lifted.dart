@@ -255,11 +255,11 @@ class RenderPosed extends RenderProxyBox with Layered, Carried {
 /// A clock that stops when there is nothing more to see. [Pace.arrive] is within a thousandth of its end after four
 /// fifths of its time: the rest would be frames that show the same picture.
 extension Landing on AnimationController {
-  /// To its end, as fast as [time] for the whole of it. From [at] on it has landed.
-  void land(Duration time, {double? from, double at = Pace.landed}) {
-    if (from != null) value = from;
-    animateWith(_Landing(value, time.inMicroseconds / Duration.microsecondsPerSecond, at));
-  }
+  /// To its end, as fast as [time] for the whole of it. From [at] on it has landed. Set to [from] as it sets out and not
+  /// before: a value given to a clock stops it and tells its listeners so, and one that carries something would put it
+  /// down.
+  void land(Duration time, {double? from, double at = Pace.landed}) =>
+      animateWith(_Landing(from ?? value, time.inMicroseconds / Duration.microsecondsPerSecond, at));
 }
 
 class _Landing extends Simulation {
