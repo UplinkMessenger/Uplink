@@ -174,6 +174,38 @@ void main() {
       });
     }
 
+    // Slack's names turn back into emoji with the mark that draws them in colour (U+FE0F), which the picker's have not:
+    // your 👍 was there twice, once as you gave it and once as Slack said it.
+    for (final service in [slackService, discordService]) {
+      test('${service.id}: a reaction given here and said again by the network is one, however its emoji is written', () async {
+        const picked = '👍', said = '👍\uFE0F';
+        final (n, helper) = await started(linked: true, service: service);
+        List<(int, bool)> shown() => [for (final r in n.messagesOf('t1').single.reactions) (r.count, r.mine)];
+        void event(String from, String emoji, {bool remove = false}) => helper.event({'ev': 'reaction', 'chat': 't1', 'from': from, 'target': 'm1', 'emoji': emoji, 'remove': remove});
+        helper.event(msg('t1', 'm1', 'hi', name: 'Jo'));
+        await settle();
+        await n.react('t1', 'm1', picked);
+        expect(shown(), [(1, true)]);
+        event('me-1', said);
+        await settle();
+        expect(shown(), [(1, true)], reason: 'the network says it again');
+        event('jo-1', said);
+        await settle();
+        expect(shown(), [(2, true)], reason: 'someone else gives the same');
+        await n.react('t1', 'm1', picked, remove: true);
+        expect(shown(), [(1, false)]);
+        event('me-1', said, remove: true);
+        await settle();
+        expect(shown(), [(1, false)], reason: 'taken off once, not theirs too');
+        // As one kept from before was: both of them yours.
+        helper.event({...msg('t1', 'm2', 'hey', name: 'Jo'), 'reactions': [{'from': 'me-1', 'emoji': picked}, {'from': 'me-1', 'emoji': said}]});
+        await settle();
+        expect([for (final r in n.messagesOf('t1').last.reactions) (r.count, r.mine)], [(1, true)]);
+        await n.react('t1', 'm2', said, remove: true);
+        expect(n.messagesOf('t1').last.reactions, isEmpty);
+      });
+    }
+
     test('what a helper is signed in with is read back from its session.json, for the account\'s other devices', () async {
       File('${dir.path}/session.json').writeAsStringSync('{"me":"1","name":"Matt","token":"tok-abc","heartbeat":{"x":1}}');
       final (discord, _) = await started(linked: true, service: discordService);

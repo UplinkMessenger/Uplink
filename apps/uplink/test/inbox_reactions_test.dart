@@ -115,6 +115,21 @@ void main() {
     });
   }
 
+  testWidgets('yours is known in the row whichever way the network writes it, and is taken off as the network has it', (tester) async {
+    const said = '👍\uFE0F';
+    final net = _Net()..list = [InboxMessage(id: '1', text: 'Hi', date: DateTime(2026), mine: false, sender: 'Jo', reactions: const [InboxReaction(emoji: said, count: 1, mine: true)])];
+    await pumpScreen(tester, await loadSheet(tester), InboxChatScreen(network: net, chatId: 'c1'), AppState());
+    await settle(tester);
+    await tester.longPress(find.text('Hi').last);
+    await settle(tester);
+    final row = tester.widget<InboxReactionRow>(find.byType(InboxReactionRow));
+    expect(row.choices, contains('👍'));
+    expect(row.mine, {'👍'});
+    await tester.tap(find.descendant(of: find.byType(InboxReactionRow), matching: find.text('👍')));
+    await settle(tester);
+    expect(net.reacted.single, ('1', said, true));
+  });
+
   testWidgets('a long press reacts, or takes yours off; Reply quotes the message and sends as a reply', (tester) async {
     final sheet = await loadSheet(tester);
     final net = _Net();
