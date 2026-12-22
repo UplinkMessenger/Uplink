@@ -397,6 +397,7 @@ void main() {
       });
       _perf('keyboard2', 'rows of the palette drawn again while a mouse crossed ten of them', drawn, 'rows');
       _perf('keyboard2', 'widgets of the palette built in all while a mouse crossed ten of its rows', all, 'widget builds');
+      expect(drawn, lessThanOrEqualTo(2 * over.length), reason: 'the row it comes to, and the one it leaves');
 
       await mouse.moveTo(Offset.zero);
       await tester.pump();
@@ -410,6 +411,7 @@ void main() {
       });
       _perf('keyboard2', 'rows of the palette drawn again for ten arrow keys', drawn, 'rows');
       _perf('keyboard2', 'widgets of the palette built in all for ten arrow keys', all, 'widget builds');
+      expect(drawn, lessThanOrEqualTo(2 * 10));
 
       // The twelfth stood under the list's foot: brought into view, whole. The rows passed say what they said.
       final list = tester.getRect(find.ancestor(of: _row(rows[12]), matching: find.byType(SingleChildScrollView)).first), at = tester.getRect(_row(rows[12]));
@@ -441,7 +443,7 @@ void main() {
         final rows = ids(), first = _chosen(tester);
         final said = _words(tester, _detail);
         _perf('keyboard2', 'rows the palette lists on a phone, $what', rows.length, 'rows');
-        var drawn = 0, all = 0, still = 0, seen = 0;
+        var drawn = 0, all = 0, still = 0, seen = 0, stillAll = 0, seenAll = 0, whole = 0;
         var foot = _foot;
         await _building((e) {
           if (_isRow(e)) drawn++;
@@ -450,8 +452,13 @@ void main() {
               // What the screen keeps clear at its foot goes in the keyboard's first two frames and comes back in its last
               // two: the whole app is laid out by that, and in those four the palette is drawn again with it.
               final now = math.max(0.0, _foot - up);
-              if (now == foot) still += drawn - seen;
-              (foot, seen) = (now, drawn);
+              if (now == foot) {
+                still += drawn - seen;
+                stillAll += all - seenAll;
+              } else {
+                whole = math.max(whole, all - seenAll);
+              }
+              (foot, seen, seenAll) = (now, drawn, all);
               final want = card(up), got = tester.getRect(_card);
               expect(got.topLeft, within(distance: .01, from: want.topLeft), reason: 'the card, with the keyboard $up high');
               expect(got.bottomRight, within(distance: .01, from: want.bottomRight), reason: 'the card, with the keyboard $up high');
@@ -463,6 +470,11 @@ void main() {
         _perf('keyboard2', 'rows of the palette drawn again while a keyboard came up and went in ${_frames * 2} frames, $what', drawn, 'rows');
         _perf('keyboard2', 'of those rows, the ones in the 36 frames in which nothing but the keyboard moved, $what', still, 'rows');
         _perf('keyboard2', 'widgets of the palette built in all in those frames, $what', all, 'widget builds');
+        _perf('keyboard2', 'of those widgets, the ones in the 36 frames in which nothing but the keyboard moved, $what', stillAll, 'widget builds');
+        expect(still, 0, reason: 'the card is another height in each, with the same rows in it');
+        expect(drawn, lessThanOrEqualTo(4 * rows.length));
+        // The card is made again only as the pane under its list goes, and as it comes back.
+        expect(stillAll, lessThan(3 * whole), reason: 'the whole palette is $whole widgets');
         final field = tester.widget<EditableText>(_inPalette(find.byType(EditableText)));
         expect((field.controller.text, field.focusNode.hasFocus), (typed, true));
         expect(ids(), rows);

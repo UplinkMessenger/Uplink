@@ -442,13 +442,22 @@ class _CommandPreviewState extends State<_CommandPreview> {
     child: OverlayPortal(
       controller: _portal,
       overlayLocation: OverlayChildLocation.rootOverlay,
-      overlayChildBuilder: (_) => GlacierRootScope(child: Builder(builder: _overlay)),
+      // Made with the rest of this and only handed over there: Flutter runs a portal's builder again at every change of
+      // the window, and so at each frame of a phone's keyboard.
+      overlayChildBuilder: _handing(GlacierRootScope(child: Builder(builder: _overlay))),
       child: const SizedBox.shrink(),
     ),
   );
 
+  static WidgetBuilder _handing(Widget over) => (_) => over;
+
   Widget _overlay(BuildContext context) {
     final t = context.tokens;
+    // What the card holds as last made, and the room it was made for: a phone's keyboard coming up gives the card
+    // another height at every frame, and one that holds the same is laid out again and not made again. Both start
+    // empty here, where every other change of what it is drawn from comes through.
+    Widget? made;
+    Object? madeFor;
     return BlockSemantics(
       child: Stack(
         fit: StackFit.expand,
@@ -462,8 +471,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
             ),
           ),
           SafeArea(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(10, 12, 10, 12 + MediaQuery.viewInsetsOf(context).bottom),
+            child: _OverKeyboard(
               child: Align(
                 alignment: const Alignment(0, -.24),
                 child: Semantics(
@@ -488,13 +496,17 @@ class _CommandPreviewState extends State<_CommandPreview> {
                       child: LayoutBuilder(
                         builder: (context, box) {
                           final narrow = box.maxWidth < 660;
+                          final footer = box.maxHeight > 190, filters = box.maxHeight > 216, quickBar = box.maxHeight > 272, preview = !narrow || box.maxHeight >= 440;
+                          final room = (box.maxWidth, footer, filters, quickBar, preview);
+                          if (room == madeFor) return made!;
+                          madeFor = room;
                           final selected = _selected;
-                          return Column(
+                          return made = Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               _input(t, narrow),
-                              if (box.maxHeight > 216 && !_choosing) _filters(t),
-                              if (box.maxHeight > 272 && (_advanced || _choosing)) _quickBar(t, narrow),
+                              if (filters && !_choosing) _filters(t),
+                              if (quickBar && (_advanced || _choosing)) _quickBar(t, narrow),
                               const _Rule(),
                               Expanded(
                                 child: Flex(
@@ -506,7 +518,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                                       const _Rule(vertical: true),
                                       Expanded(flex: 43, child: _filterPreview(t, selected)),
                                     ],
-                                    if (selected != null && !_choosing && (!narrow || box.maxHeight >= 440)) ...[
+                                    if (selected != null && !_choosing && preview) ...[
                                       _Rule(vertical: !narrow),
                                       if (narrow)
                                         SizedBox(height: 110, child: _preview(t, selected, true))
@@ -516,7 +528,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                                   ],
                                 ),
                               ),
-                              if (box.maxHeight > 190) ...[const _Rule(), _footer(t, box.maxWidth)],
+                              if (footer) ...[const _Rule(), _footer(t, box.maxWidth)],
                             ],
                           );
                         },
@@ -786,6 +798,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
         ),
       );
     }
+    final now = DateTime.now(), today = DateTime(now.year, now.month, now.day);
     return SingleChildScrollView(
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(9, 1, 9, 10),
@@ -805,7 +818,13 @@ class _CommandPreviewState extends State<_CommandPreview> {
                   11,
                 ),
               ),
-            _result(t, i, hit),
+            // The cursor moving draws two rows again, the one it leaves and the one it comes to. All else a row draws
+            // comes with [_hits], a new list at every change of what is typed, chosen or searched, but for the day its
+            // time is told by and a member's face.
+            DrawnFor(
+              of: [_hits, i, i == _cursor, today, t, if (hit.member case final who?) ...CircleMemberFace.drawnFrom(who)],
+              builder: (_) => _result(t, i, hit),
+            ),
           ],
         ],
       ),
@@ -1091,6 +1110,15 @@ class _CommandPreviewState extends State<_CommandPreview> {
       ),
     );
   }
+}
+
+/// The room the palette's card stands in ([child]), over a phone's keyboard: this alone reads how high that stands, so
+/// the frames of its coming up move the card and build nothing of it.
+class _OverKeyboard extends StatelessWidget {
+  const _OverKeyboard({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Padding(padding: EdgeInsets.fromLTRB(10, 12, 10, 12 + MediaQuery.viewInsetsOf(context).bottom), child: child);
 }
 
 class _Rule extends StatelessWidget {
