@@ -22,6 +22,7 @@ import 'package:flutter/foundation.dart';
 import '../ai/qwen.dart' show fetchFileInto;
 import '../desktop/platform.dart';
 import '../desktop/store.dart';
+import '../desktop/update_native.dart';
 import '../platform_info.dart';
 import '../site.dart' show backendUrl;
 import 'helper_pins.g.dart';
@@ -208,9 +209,12 @@ class HelperStore extends ChangeNotifier {
     if (r.exitCode != 0) throw FileSystemException('Could not be made to run', path);
   }
 
-  /// A file's SHA-256 in lower-case hex, read off the thread that draws: a helper is tens of megabytes.
-  static Future<String> _sha256(String path) async {
-    final native = await MacPlatform.helperSha256(path);
+  /// A file's SHA-256 in lower-case hex, read off the thread that draws: a helper is tens of megabytes. By a Mac's own
+  /// code there, and on Windows and Linux by the library the app's updates are checked with; by Dart's, several times
+  /// slower, where there is neither.
+  Future<String> _sha256(String path) async {
+    final at = _here ?? '';
+    final native = await MacPlatform.helperSha256(path) ?? (at.startsWith('windows-') || at.startsWith('linux-') ? await nativeUpdateDigest(path) : null);
     if (native != null) return native;
     assert(++hashedInDart > 0);
     return compute(_sha256Of, path);

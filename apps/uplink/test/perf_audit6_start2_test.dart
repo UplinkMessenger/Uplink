@@ -43,7 +43,7 @@ import 'support/open_space_fakes.dart';
 //   start, on a device with no plugin from the Marketplace too (lib/plugins/pack/installed.dart). Now only a device with
 //   one waits, and a computer asks for the answer while it looks for its update.
 // - start23: on Windows and Linux each linked network's helper went through Dart's own SHA-256 before every start of it
-//   (lib/inbox/helper_store.dart). Needs the library the desktop's updates come with, as
+//   (lib/inbox/helper_store.dart). Now through the updates' library. Needs that library, as
 //   test/desk_update_chunks_test.dart does: `--dart-define=UPLINK_UPDATE_TEST_LIBRARY=<native/uplink-update's>`.
 // - start24: the Mac's and the iPhone's loops that read a file piece by piece kept every piece until they were done.
 //   What that held is measured by tool/perf/read_memory.sh, which runs them.
@@ -479,6 +479,7 @@ void main() {
     final path = (await store.ensure('discord'))!;
     expect(await store.ensure('discord'), path);
     perf('start23', 'a 26 MB helper fetched once and started again: times it is read through Dart\'s own SHA-256', HelperStore.hashedInDart - before, 'files');
+    expect(HelperStore.hashedInDart, before);
     expect(fetched, 1);
 
     // One byte of it changed, it isn't run: thrown away, and fetched again.
