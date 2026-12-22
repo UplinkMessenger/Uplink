@@ -101,7 +101,7 @@ class ThreadLine extends StatelessWidget {
               key: const ValueKey('thread-card'),
               padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), t.space(2)),
               decoration: BoxDecoration(
-                color: t.color(open || state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+                color: t.color(open || state.pressed ? 'app-paper-3' : 'app-paper-2'),
                 borderRadius: BorderRadius.circular(t.radius('md')),
                 border: Border.all(color: t.color(open ? 'app-accent' : 'app-rule'), width: open ? 1 : t.len('glacier-hairline')),
               ),

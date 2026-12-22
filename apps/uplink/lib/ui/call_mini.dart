@@ -196,7 +196,7 @@ class _MiniButton extends StatelessWidget {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: danger ? t.danger.withValues(alpha: state.pressed ? 0.8 : 1) : (on ? t.color('app-ink') : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2')),
+          color: danger ? t.danger.withValues(alpha: state.pressed ? 0.8 : 1) : (on ? t.color('app-ink') : t.color(state.pressed ? 'app-paper-3' : 'app-paper-2')),
         ),
         child: IconChange(icon, size: size * 0.45, wash: false, color: danger ? const Color(0xFFFFFFFF) : (on ? t.color('app-paper') : t.color('app-ink'))),
       ),

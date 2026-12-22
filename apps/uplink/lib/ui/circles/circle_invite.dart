@@ -165,7 +165,7 @@ class _CircleInviteSheetState extends State<CircleInviteSheet> {
                                 if (bevel) return Bevel(style: state.pressed && !off ? BevelStyle.sunken : BevelStyle.raised, padding: EdgeInsets.symmetric(vertical: t.space(3)), child: words);
                                 return Container(
                                   padding: EdgeInsets.symmetric(vertical: t.space(3)),
-                                  decoration: BoxDecoration(color: t.color(off ? 'app-paper-3' : (state.pressed || state.hovered ? 'app-ink-2' : 'app-ink')), borderRadius: BorderRadius.circular(t.radius('full'))),
+                                  decoration: BoxDecoration(color: t.color(off ? 'app-paper-3' : state.pressed ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(t.radius('full'))),
                                   child: words,
                                 );
                               },

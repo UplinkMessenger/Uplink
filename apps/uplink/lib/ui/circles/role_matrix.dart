@@ -19,7 +19,7 @@ class _AccessButton extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: primary ? t.color('app-ink') : t.color(s.hovered ? 'app-paper-3' : 'app-paper-2'),
+            color: primary ? t.color('app-ink') : t.color('app-paper-2'),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: t.color('app-rule')),
           ),
@@ -293,7 +293,7 @@ class _RolesListState extends State<_RolesList> {
                 radius: 6,
                 offset: -3,
                 child: ColoredBox(
-                  color: s.pressed || s.hovered ? t.color('app-paper-3') : const Color(0x00000000),
+                  color: s.pressed ? t.color('app-paper-3') : const Color(0x00000000),
                   child: Row(
                     children: [
                       if (canMove)
@@ -615,14 +615,14 @@ class _GrantCell extends StatelessWidget {
     final t = context.tokens;
     final locked = review == null && !fixed;
     final label = '$role, ${perm.label}, ${granted ? "granted" : "no grant"}${review == null ? ", locked" : ""}';
-    Widget mark(bool hover) => Center(
+    Widget mark(bool ringed) => Center(
       child: Container(
         width: 42,
         height: 30,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(8),
-          border: hover ? Border.all(color: t.color('app-accent')) : null,
+          border: ringed ? Border.all(color: t.color('app-accent')) : null,
           color: fixed
               ? null
               : granted
@@ -642,6 +642,6 @@ class _GrantCell extends StatelessWidget {
       ),
     );
     if (review == null) return Semantics(label: label, enabled: false, child: mark(false));
-    return GlacierPressable(semanticLabel: label, onPressed: review, builder: (_, s) => mark(s.hovered || s.focused));
+    return GlacierPressable(semanticLabel: label, onPressed: review, builder: (_, s) => mark(s.focused));
   }
 }

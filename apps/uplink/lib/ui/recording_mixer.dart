@@ -361,7 +361,7 @@ class _StripButton extends StatelessWidget {
     return GlacierPressable(
       onPressed: onPressed,
       semanticLabel: label,
-      builder: (context, state) => Toned(on ? lit : (state.hovered || state.pressed ? _Studio.header : _Studio.bar), builder: (context, ground) => Container(
+      builder: (context, state) => Toned(on ? lit : state.pressed ? _Studio.header : _Studio.bar, builder: (context, ground) => Container(
         width: size,
         height: size,
         alignment: Alignment.center,

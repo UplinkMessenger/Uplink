@@ -296,7 +296,7 @@ class _FormatButton extends StatelessWidget {
                   height: ring,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: lit ? t.color('app-ink') : (state.pressed || state.hovered ? t.color('app-paper-3') : t.color('glacier-bg')),
+                    color: lit ? t.color('app-ink') : (state.pressed ? t.color('app-paper-3') : t.color('glacier-bg')),
                     shape: BoxShape.circle,
                     border: Border.all(color: lit ? t.color('app-ink') : t.color('glacier-border-strong'), width: t.len('app-line')),
                   ),

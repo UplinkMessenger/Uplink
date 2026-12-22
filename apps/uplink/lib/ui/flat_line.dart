@@ -137,8 +137,7 @@ class FlatLine extends StatelessWidget {
     if (on == null) return child;
     return MenuTarget(
       open: onPersonMenu, focusable: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
+      child: HoverTarget(
         child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: on, onSecondaryTap: onPersonMenu == null ? on : null, onLongPress: onPersonMenu, child: Semantics(button: true, child: child)),
       ),
     );
@@ -346,8 +345,7 @@ InlineSpan editedMark(TextStyle style, Color ink, {Key? key, VoidCallback? onTap
     WidgetSpan(
       alignment: PlaceholderAlignment.baseline,
       baseline: TextBaseline.alphabetic,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
+      child: HoverTarget(
         child: GestureDetector(key: key, behavior: HitTestBehavior.opaque, onTap: onTap, child: Tr('(edited)', style: small)),
       ),
     ),

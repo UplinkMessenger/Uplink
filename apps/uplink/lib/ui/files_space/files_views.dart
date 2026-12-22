@@ -317,7 +317,7 @@ extension _FileViews on _FilesSpaceScreenState {
               child: _Corner(
                 child: Padding(
                   padding: const EdgeInsets.all(6),
-                  child: AppIcon(Lucide.maximize, size: 15, color: t.color(state.hovered || state.pressed ? 'app-accent' : 'app-ink')),
+                  child: AppIcon(Lucide.maximize, size: 15, color: t.color(state.pressed ? 'app-accent' : 'app-ink')),
                 ),
               ),
             ),
@@ -386,7 +386,7 @@ extension _FileViews on _FilesSpaceScreenState {
                     location,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: ink.copyWith(decoration: state.hovered ? TextDecoration.underline : null),
+                    style: ink,
                   ),
                 ),
               ],
@@ -583,7 +583,7 @@ extension _FileViews on _FilesSpaceScreenState {
                                 ),
                                 TextSpan(
                                   text: where,
-                                  style: ink.copyWith(decoration: state.hovered ? TextDecoration.underline : null),
+                                  style: ink,
                                 ),
                               ],
                             ),

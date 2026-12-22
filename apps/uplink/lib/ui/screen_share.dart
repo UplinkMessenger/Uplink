@@ -286,7 +286,7 @@ class _ScreenChoicesState extends State<ScreenChoices> {
               semanticLabel: 'Try again',
               builder: (context, state) => Container(
                 padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-                decoration: BoxDecoration(color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper'), borderRadius: BorderRadius.circular(999), border: Border.all(color: t.color('app-rule'))),
+                decoration: BoxDecoration(color: t.color(state.pressed ? 'app-paper-3' : 'app-paper'), borderRadius: BorderRadius.circular(999), border: Border.all(color: t.color('app-rule'))),
                 child: Text('Try again', style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink'))),
               ),
             ),
@@ -378,7 +378,7 @@ class _SourceTile extends StatelessWidget {
       builder: (context, state) => Container(
         padding: EdgeInsets.all(t.space(1)),
         decoration: BoxDecoration(
-          color: state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000),
+          color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000),
           borderRadius: BorderRadius.circular(t.radius('lg')),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -568,7 +568,7 @@ class _ScreenStageState extends State<ScreenStage> {
             width: 36,
             height: 36,
             alignment: Alignment.center,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: on ? const Color(0xFFFFFFFF) : Color(state.pressed || state.hovered ? 0xCC000000 : 0x99000000)),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: on ? const Color(0xFFFFFFFF) : Color(state.pressed ? 0xCC000000 : 0x99000000)),
             child: IconChange(icon, size: 16, wash: false, color: on ? const Color(0xFF000000) : const Color(0xFFFFFFFF)),
           ),
         ),
@@ -692,7 +692,7 @@ class _ScreenStageState extends State<ScreenStage> {
                     semanticLabel: 'Back to the call',
                     builder: (context, state) => Container(
                       padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-                      decoration: BoxDecoration(color: Color(state.pressed || state.hovered ? 0xFFDDDDDD : 0xFFFFFFFF), borderRadius: BorderRadius.circular(999)),
+                      decoration: BoxDecoration(color: Color(state.pressed ? 0xFFDDDDDD : 0xFFFFFFFF), borderRadius: BorderRadius.circular(999)),
                       child: Text('Back to call', style: pageText(t, t.fontSize('sm'), weight: 'bold', color: const Color(0xFF000000))),
                     ),
                   ),

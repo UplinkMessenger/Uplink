@@ -12,7 +12,6 @@ import 'package:glacier/glacier.dart';
 import 'motion/motion.dart';
 import 'boned.dart';
 import 'profile_card.dart' show ProfileFace;
-import 'settings_hover.dart';
 import 'interaction_motion.dart';
 import '../art/app_icon.dart';
 import '../art/plugin_icon.dart';
@@ -847,7 +846,7 @@ class SettingsCatalogAction extends StatelessWidget {
           constraints: BoxConstraints(minHeight: AppShell.wideOf(context) ? 34 : 44),
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
-            color: selected || state.pressed ? t.color('app-paper-3') : state.hovered ? t.color('app-paper-2') : null,
+            color: selected || state.pressed ? t.color('app-paper-3') : null,
             borderRadius: BorderRadius.circular(7),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1284,22 +1283,20 @@ class SettingsSectionRow extends StatelessWidget {
           onPressed: onPress,
           builder: (context, state) {
             final active = selected || state.pressed;
-            final highlighted = active || state.hovered;
             return GlacierFocusRing(
               visible: state.focused, radius: radius, offset: -1,
               child: TravelMark(on: selected, color: t.color('app-paper-3'), radius: radius, child: ClipRRect(
                 borderRadius: BorderRadius.circular(radius),
-                child: SettingsHover(
-                  // Pressed, it keeps the hover's tone: the chosen one's comes to it from the row it was on.
-                  hovered: highlighted && !selected, active: false,
-                  color: settingsGraphite(t) ? t.colorOf('var(--app-row-hover, #212123)') : t.color('app-paper-2'),
+                child: ColoredBox(
+                  // Pressed, it is a tone of its own: the chosen one's comes to it from the row it was on.
+                  color: selected || !state.pressed ? const Color(0x00000000) : settingsGraphite(t) ? t.colorOf('var(--app-row-hover, #212123)') : t.color('app-paper-2'),
                   child: Container(
                     foregroundDecoration: t.rowMark(selected, radius),
                     constraints: BoxConstraints(minHeight: avatar ? 54 : desktop ? 40 : 48),
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     child: Row(children: [
                       ExcludeSemantics(child: IconTheme.merge(
-                        data: IconThemeData(color: highlighted ? ink : secondary),
+                        data: IconThemeData(color: active ? ink : secondary),
                         // Keep custom plugin artwork in the same slot as standard glyphs.
                         child: accent == null ? glyph : Container(
                           width: 28, height: 28,
@@ -1311,7 +1308,7 @@ class SettingsSectionRow extends StatelessWidget {
                       const SizedBox(width: 11),
                       Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(label, style: pageText(t, t.lenOf(desktop ? '0.875rem' : '0.9375rem'),
-                          color: highlighted || avatar || danger ? ink : t.color('app-ink-2'), weight: selected || avatar ? 'semibold' : 'medium')),
+                          color: active || avatar || danger ? ink : t.color('app-ink-2'), weight: selected || avatar ? 'semibold' : 'medium')),
                         if (summary?.isNotEmpty == true)
                           Text(summary!, style: pageText(t, t.lenOf('0.75rem'), color: secondary), maxLines: 2, overflow: TextOverflow.ellipsis),
                       ])),

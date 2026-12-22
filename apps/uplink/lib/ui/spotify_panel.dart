@@ -468,7 +468,7 @@ class MusicLine extends StatelessWidget {
                 width: 34,
                 height: 34,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: _white.withValues(alpha: state.pressed || state.hovered ? 0.24 : 0)),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: _white.withValues(alpha: state.pressed ? 0.24 : 0)),
                 child: AppIcon(icon, size: 18, wash: false, color: _white),
               ),
             );

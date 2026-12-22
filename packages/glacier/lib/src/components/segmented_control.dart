@@ -317,10 +317,7 @@ class _GlacierSegmentedControlState extends State<GlacierSegmentedControl> with 
           excludeSemantics: true,
           builder: (context, state) => Container(
             height: segmentHeight,
-            decoration: BoxDecoration(
-              color: state.hovered && !isSelected ? t.color('glacier-text').withValues(alpha: .08) : null,
-              borderRadius: BorderRadius.circular(radius),
-            ),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(radius)),
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: padding),
               child: Center(

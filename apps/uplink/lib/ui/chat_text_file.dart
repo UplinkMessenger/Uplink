@@ -261,7 +261,6 @@ class _ChatTextFileState extends State<ChatTextFile> {
                   semanticLabel: 'Open $name',
                   onPressed: _open,
                   builder: (context, state) => Container(
-                    color: state.hovered ? t.color('app-paper-2') : null,
                     padding: EdgeInsets.all(t.space(3)),
                     child: f.kind == ChatTextKind.markdown
                         ? MarkdownView(markdown: text, lines: 5.2)

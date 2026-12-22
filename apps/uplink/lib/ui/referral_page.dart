@@ -427,8 +427,8 @@ class ReferralPass extends StatelessWidget {
           alignment: Alignment.center,
           padding: EdgeInsets.symmetric(vertical: 9, horizontal: iconOnly ? 10 : 13),
           decoration: BoxDecoration(
-            gradient: solid && !state.hovered ? const LinearGradient(colors: [Color(0xffffc86f), Color(0xffffe9a6), Color(0xffffcf78)]) : null,
-            color: solid ? (state.hovered ? const Color(0xffffebba) : passGold) : Color(state.hovered ? 0x30ffffff : 0x11ffffff),
+            gradient: solid ? const LinearGradient(colors: [Color(0xffffc86f), Color(0xffffe9a6), Color(0xffffcf78)]) : null,
+            color: solid ? (passGold) : Color(0x11ffffff),
             border: Border.all(color: state.focused ? const Color(0xffffffff) : solid ? passGold : const Color(0x44ffffff), width: 1.5),
             borderRadius: BorderRadius.circular(12),
           ),
@@ -469,7 +469,7 @@ class ReferralPass extends StatelessWidget {
                         semanticLabel: 'Copy invite link'.t,
                         onPressed: () => _copy(context, link),
                         builder: (context, state) => Text(link, maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: TextDirection.ltr,
-                            style: pageText(t, 12, color: state.hovered || state.focused ? passGold : const Color(0xffcdc9db))),
+                            style: pageText(t, 12, color: state.focused ? passGold : const Color(0xffcdc9db))),
                       )),
                 const SizedBox(width: 10),
                 Flexible(
@@ -481,7 +481,7 @@ class ReferralPass extends StatelessWidget {
                       constraints: const BoxConstraints(minHeight: 38),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         Flexible(child: Text(code, key: ValueKey('$prefix-code-value'), style: pageText(t, 14, weight: 'bold', mono: true, color: passGold, tracking: 1)
-                            .copyWith(decoration: state.focused || state.hovered ? TextDecoration.underline : null))),
+                            .copyWith(decoration: state.focused ? TextDecoration.underline : null))),
                         const SizedBox(width: 6),
                         const AppIcon(Lucide.copy, size: 14, color: passGold, wash: false),
                       ]),

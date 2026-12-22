@@ -66,7 +66,7 @@ class CommunityDashboardRow extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(t.radius('md')),
           color: selected ? (t.spaceTree ? t.selection : t.color('app-paper-3'))
-              : state.hovered || state.focused || state.pressed ? t.color('app-paper-2') : null,
+              : state.focused || state.pressed ? t.color('app-paper-2') : null,
         ),
         child: Row(children: [
           AppIcon(Lucide.layoutGrid, size: 18, color: ink, wash: false),

@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart' show EventChannel;
-import 'package:ghost_messaging/ui/settings_hover.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
@@ -22,9 +21,10 @@ import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/ui/settings_panes.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/world_tiles.dart' show loadWorldOverview;
-import 'package:glacier/glacier.dart' show GlacierContext, GlacierSwitch;
+import 'package:glacier/glacier.dart' show GlacierSwitch;
 
 import 'inbox_account_helper_test.dart' show FakeHelper;
+import 'support/hover.dart';
 import 'support/list_harness.dart';
 import 'support/market_fakes.dart';
 import 'support/space_call_harness.dart';
@@ -220,13 +220,13 @@ void main() {
     expect(labelStart('Storage'), labelStart('Privacy & security'));
   });
 
-  testWidgets('Graphite applies hover immediately and keeps selection solid in every motion mode', (tester) async {
+  testWidgets('a pointer\'s ground is each row\'s own box, moves nothing and leaves the chosen row chosen, in every motion mode', (tester) async {
     await ready();
     await frame(tester, size: _wide, dark: true);
     await openSettings(tester);
     await tester.tap(row('Appearance'));
     await settle(tester);
-    Finder surface(String label) => find.descendant(of: row(label), matching: find.byType(SettingsHover));
+    Finder surface(String label) => find.descendant(of: row(label), matching: find.byType(TravelMark));
     final voice = tester.getRect(surface('Voice & video'));
     final selected = tester.getRect(surface('Appearance'));
     expect(selected.top - voice.bottom, 4);
@@ -239,25 +239,21 @@ void main() {
     await mouse.addPointer(location: Offset.zero);
     await mouse.moveTo(voice.centerLeft + const Offset(12, 0));
     await tester.pump();
-    Color fill(String label) => tester.widget<ColoredBox>(find.descendant(of: surface(label), matching: find.byType(ColoredBox)).first).color;
-    // Graphite takes its row hover from the selected palette.
-    final hover = tester.element(surface('Voice & video')).tokens.color('app-row-hover');
-    expect(hover.a, greaterThan(0));
-    expect(fill('Voice & video'), hover);
-    expect(fill('Appearance'), isNot(fill('Voice & video')));
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(hoverGround(row('Voice & video')), voice);
+    expect(hoverGround(row('Appearance')), isNull);
     expect(tester.getRect(surface('Voice & video')), voice);
     expect(tester.getRect(surface('Appearance')), selected);
     expect(mark('Voice & video').on, isFalse);
     if (autoUpdateGoldenFiles) await expectLater(find.byType(AppShell), matchesGoldenFile('../build/settings-hover.png'));
     await mouse.moveTo(Offset.zero);
-    await tester.pump();
-    expect(fill('Voice & video'), const Color(0x00000000));
+    await settle(tester);
+    expect(hoverGround(row('Voice & video')), isNull);
     state.set('interface_motion', 'off');
     await settle(tester);
     await mouse.moveTo(voice.center);
     await tester.pump();
-    expect(fill('Voice & video'), hover);
+    expect(hoverGround(row('Voice & video')), voice, reason: 'at once, where nothing moves');
     await mouse.removePointer();
     await tester.tap(row('Notifications & sounds'));
     await settle(tester);

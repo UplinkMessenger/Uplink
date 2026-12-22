@@ -323,7 +323,7 @@ class BlendStrip extends StatelessWidget {
           builder: (context, state) => Container(
             padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1) + 2, t.space(3), t.space(1) + 2),
             decoration: BoxDecoration(
-              color: state.pressed || state.hovered ? t.color('app-paper-2') : null,
+              color: state.pressed ? t.color('app-paper-2') : null,
               border: Border(bottom: BorderSide(color: t.color('app-rule'), width: t.len('glacier-hairline'))),
             ),
             child: Row(children: [
@@ -362,7 +362,7 @@ class BlendMoreCircles extends StatelessWidget {
         builder: (context, state) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
           decoration: BoxDecoration(
-            color: state.hovered || state.pressed ? t.color('app-paper-3') : t.color('app-paper-2'),
+            color: state.pressed ? t.color('app-paper-3') : t.color('app-paper-2'),
             borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : 999),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -584,7 +584,7 @@ class BlendWritingAs extends StatelessWidget {
                 SizedBox(width: t.space(1) + 2),
                 CircleTagChip(tag: tag, small: true),
                 SizedBox(width: t.space(1)),
-                AppIcon(Lucide.chevronDown, size: 12, color: t.color(state.hovered || state.pressed ? 'app-ink' : 'app-ink-3')),
+                AppIcon(Lucide.chevronDown, size: 12, color: t.color(state.pressed ? 'app-ink' : 'app-ink-3')),
               ]),
             ),
           ),
@@ -622,7 +622,7 @@ class BlendOutFoot extends StatelessWidget {
           semanticLabel: 'Remove it from the list'.t,
           builder: (context, state) => Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-            decoration: BoxDecoration(color: state.pressed || state.hovered ? t.controlRule : t.color('app-paper-3'), borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('full'))),
+            decoration: BoxDecoration(color: state.pressed ? t.controlRule : t.color('app-paper-3'), borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('full'))),
             child: Tr('Remove it from the list', style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink'))),
           ),
         ),

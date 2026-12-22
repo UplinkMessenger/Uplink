@@ -37,7 +37,7 @@ Widget menuRow(
     margin: EdgeInsets.symmetric(horizontal: t.space(1), vertical: 1),
     padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: hint == null ? t.space(1) + 1 : t.space(2) - 1),
     decoration: BoxDecoration(
-      color: state.focused || state.hovered || state.pressed || active ? t.color('app-paper-3') : null,
+      color: state.focused || state.pressed || active ? t.color('app-paper-3') : null,
       borderRadius: BorderRadius.circular(t.radius('md')),
     ),
     child: Row(children: [

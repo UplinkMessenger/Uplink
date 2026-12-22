@@ -723,7 +723,7 @@ class _WhoIsTalking extends StatelessWidget {
             Text('Joining…', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2'))),
           ])
         else
-          Text('Tap to join', style: pageText(t, t.fontSize('sm'), color: t.color(state.pressed || state.hovered ? 'app-ink-2' : 'app-ink-3'))),
+          Text('Tap to join', style: pageText(t, t.fontSize('sm'), color: t.color(state.pressed ? 'app-ink-2' : 'app-ink-3'))),
       ],
       ),
     );
@@ -1784,7 +1784,7 @@ class _DialupPeopleStrip extends StatelessWidget {
         child: Container(
           margin: const EdgeInsets.all(2),
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          color: state.hovered || state.pressed ? c.highlight.withValues(alpha: .12) : null,
+          color: state.pressed ? c.highlight.withValues(alpha: .12) : null,
           child: Row(children: [
             CustomPaint(size: const Size(10, 10), painter: _Triangle(color: c.onChrome, open: open)),
             const SizedBox(width: 8),
@@ -1838,7 +1838,7 @@ class _DialupPeople extends StatelessWidget {
                       child: Container(
                         margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
                         padding: const EdgeInsets.symmetric(horizontal: 6),
-                        color: state.hovered || state.pressed ? c.highlight.withValues(alpha: .12) : null,
+                        color: state.pressed ? c.highlight.withValues(alpha: .12) : null,
                         child: Row(children: [
                           SizedBox(
                             width: 18,
@@ -2411,7 +2411,7 @@ Widget _membersButton(BuildContext context, HangoutRoom room) {
           builder: (_, state) => Container(
             key: const ValueKey('space-members-loading'),
             decoration: BoxDecoration(
-              color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
+              color: state.pressed ? t.color('app-paper-3') : null,
               borderRadius: BorderRadius.circular(8),
             ),
             width: (narrow ? 12 : 22) + 24 + 2 * stride + 22,
@@ -2445,7 +2445,7 @@ Widget _membersButton(BuildContext context, HangoutRoom room) {
               height: t.touchLayout ? 44 : 36,
               padding: EdgeInsets.symmetric(horizontal: narrow ? 6 : 11),
               decoration: BoxDecoration(
-                color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
+                color: state.pressed ? t.color('app-paper-3') : null,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: ExcludeSemantics(child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -2458,7 +2458,7 @@ Widget _membersButton(BuildContext context, HangoutRoom room) {
                     )),
                 ])),
                 const SizedBox(width: 6),
-                Text('${people.length}', style: t.textAt(12, color: t.color(state.hovered ? 'app-ink' : 'app-ink-3'))),
+                Text('${people.length}', style: t.textAt(12, color: t.color('app-ink-3'))),
               ])),
             ),
           ),
@@ -3076,7 +3076,7 @@ class _RoleColours extends StatelessWidget {
         button: true,
         selected: chosen,
         label: label,
-        child: GestureDetector(
+        child: HoverTarget(enabled: enabled, child: GestureDetector(
           onTap: enabled ? () => onPick(hex) : null,
           child: Container(
             width: size,
@@ -3089,7 +3089,7 @@ class _RoleColours extends StatelessWidget {
             alignment: Alignment.center,
             child: hex == null ? AppIcon(chosen ? Lucide.check : Lucide.minus, size: 14, wash: false, color: shown == null ? t.color('app-ink-2') : const Color(0xFFFFFFFF)) : (chosen ? const AppIcon(Lucide.check, size: 14, wash: false, color: Color(0xFFFFFFFF)) : null),
           ),
-        ),
+        )),
       );
     }
 
@@ -4299,7 +4299,7 @@ class _PinnedBar extends StatelessWidget {
         builder: (context, state) => Container(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(1), t.space(2)),
           decoration: BoxDecoration(
-            color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+            color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
             borderRadius: BorderRadius.circular(t.radius('md')),
             border: Border.all(color: t.color('app-rule'), width: t.len('glacier-hairline')),
           ),

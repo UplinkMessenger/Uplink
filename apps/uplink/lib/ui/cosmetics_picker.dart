@@ -483,7 +483,7 @@ class _Tile extends StatelessWidget {
       builder: (context, state) => Container(
         padding: EdgeInsets.all(t.space(2)),
         decoration: BoxDecoration(
-          color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+          color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
           borderRadius: BorderRadius.circular(t.radius('lg')),
           border: Border.all(color: worn ? t.color('app-ink') : t.color('app-rule'), width: worn ? 2 : 1),
         ),
@@ -543,7 +543,7 @@ class LevelPanel extends StatelessWidget {
         semanticLabel: 'Level up to {n} for {price} Stardust'.tf({'n': '${level + 1}', 'price': soulsCount(price)}),
         builder: (context, state) => Container(
           padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-          decoration: BoxDecoration(color: t.color(state.pressed || state.hovered ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(t.radius('full'))),
+          decoration: BoxDecoration(color: t.color(state.pressed ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(t.radius('full'))),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             const SoulFlame(size: 12),
             const SizedBox(width: 3),
@@ -611,7 +611,7 @@ class LevelPanel extends StatelessWidget {
                           return Container(
                             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
                             decoration: BoxDecoration(
-                              color: on ? t.color('app-ink') : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper'),
+                              color: on ? t.color('app-ink') : t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
                               borderRadius: BorderRadius.circular(t.radius('full')),
                               border: Border.all(color: on ? t.color('app-ink') : t.color('app-rule')),
                             ),

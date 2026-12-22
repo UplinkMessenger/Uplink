@@ -174,7 +174,7 @@ class AssistantTasks extends StatelessWidget {
                       padding: const EdgeInsets.all(14),
                       child: Text(
                         'Open settings'.t,
-                        style: pageText(t, 14, weight: 'semibold', color: accent).copyWith(decoration: state.hovered ? TextDecoration.underline : null),
+                        style: pageText(t, 14, weight: 'semibold', color: accent),
                       ),
                     ),
                   ),
@@ -194,7 +194,7 @@ class AssistantTasks extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                             constraints: const BoxConstraints(minHeight: 48),
                             decoration: BoxDecoration(
-                              color: t.color(state.hovered || state.focused || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+                              color: t.color(state.focused || state.pressed ? 'app-paper-3' : 'app-paper-2'),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Row(
@@ -371,7 +371,7 @@ class AssistantTasks extends StatelessWidget {
                       final active = f.id == filter;
                       final color = active
                           ? accent
-                          : state.hovered || state.focused
+                          : state.focused
                           ? ink
                           : t.color('app-ink-2');
                       return AnimatedContainer(
@@ -516,7 +516,7 @@ class _Task extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 9),
                 decoration: BoxDecoration(
                   color: c.withValues(
-                    alpha: press.hovered || press.focused
+                    alpha: press.focused
                         ? .17
                         : status.open
                         ? .08
@@ -735,7 +735,7 @@ class _Task extends StatelessWidget {
       onLongPress: menu,
       selected: selected,
       builder: (_, press) {
-        final active = selected || press.hovered || press.focused;
+        final active = selected || press.focused;
         final raised = featured || board;
         final fill = Color.alphaBlend(color.withValues(alpha: active ? .095 : 0), terminal ? const Color(0xFF11191E) : t.color('app-paper'));
         final radius = BorderRadius.circular(

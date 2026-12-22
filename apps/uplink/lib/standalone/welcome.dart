@@ -352,14 +352,14 @@ class _DocLink extends StatelessWidget {
       link: true,
       label: label.t,
       excludeSemantics: true,
-      child: GestureDetector(
+      child: HoverTarget(child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Padding(
           padding: EdgeInsets.symmetric(vertical: t.space(1)),
           child: Text(label.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-accent'), height: 1.3)),
         ),
-      ),
+      )),
     );
   }
 }

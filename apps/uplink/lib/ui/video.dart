@@ -131,13 +131,13 @@ class _VideoBubbleState extends State<VideoBubble> {
                             ),
                     ),
                   // A little dark over the picture, so the button and the length read on a bright one.
-                  if (picture != null) ColoredBox(color: Color.fromRGBO(0, 0, 0, state.pressed ? 0.3 : state.hovered ? .22 : 0.14)),
+                  if (picture != null) ColoredBox(color: Color.fromRGBO(0, 0, 0, state.pressed ? 0.3 : 0.14)),
                   Center(
                     child: Container(
                       width: disc,
                       height: disc,
                       alignment: Alignment.center,
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: picture != null ? const Color(0xB3000000) : widget.ink.withValues(alpha: state.pressed ? 0.26 : state.hovered ? .20 : 0.14)),
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: picture != null ? const Color(0xB3000000) : widget.ink.withValues(alpha: state.pressed ? 0.26 : 0.14)),
                       child: _starting ? const GhostSpinner(size: 18) : AppIcon(Lucide.play, size: 20, color: picture != null ? const Color(0xFFFFFFFF) : widget.ink),
                     ),
                   ),

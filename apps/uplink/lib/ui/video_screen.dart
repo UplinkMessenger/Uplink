@@ -775,7 +775,7 @@ class _Round extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: filled ? look.strong.withValues(alpha: state.pressed ? 0.82 : 1) : (flat ? look.ink.withValues(alpha: state.pressed ? 0.12 : (state.hovered ? 0.06 : 0)) : look.ground),
+          color: filled ? look.strong.withValues(alpha: state.pressed ? 0.82 : 1) : (flat ? look.ink.withValues(alpha: state.pressed ? 0.12 : 0) : look.ground),
           border: filled || flat ? null : Border.all(color: look.rim),
         ),
         alignment: Alignment.center,
@@ -994,8 +994,8 @@ class _TrackPanel extends StatelessWidget {
             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
             decoration: BoxDecoration(
               color: look.bevel
-                  ? (state.pressed || state.hovered ? DialupColors.of(t).titlebar.withValues(alpha: 0.15) : null)
-                  : ink.withValues(alpha: state.pressed ? 0.12 : (state.hovered ? 0.06 : 0)),
+                  ? (state.pressed ? DialupColors.of(t).titlebar.withValues(alpha: 0.15) : null)
+                  : ink.withValues(alpha: state.pressed ? 0.12 : 0),
               borderRadius: BorderRadius.circular(look.bevel ? 0 : t.radius('md')),
             ),
             child: Row(children: [

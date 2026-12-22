@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+import 'package:glacier/glacier.dart' show HoverShaped;
 
 import 'motion.dart';
 
@@ -226,7 +227,7 @@ class _RenderBeneath extends RenderProxyBox with Layered {
 
 /// One of the things a [TravelScope]'s mark can be on. [color] and [radius] are the mark's ground; [inset] takes it in
 /// from the child's own box. Without a scope above it the ground is painted in place.
-class TravelMark extends SingleChildRenderObjectWidget {
+class TravelMark extends SingleChildRenderObjectWidget implements HoverShaped {
   const TravelMark({super.key, required this.on, required this.color, this.radius = 0, this.inset = EdgeInsets.zero, this.border, this.line = 1, required super.child});
   final bool on;
   final Color color;
@@ -236,6 +237,14 @@ class TravelMark extends SingleChildRenderObjectWidget {
 
   /// How wide [border] is.
   final double line;
+
+  /// The pointer's ground is this one's shape, on this one where it is here.
+  @override
+  double get hoverRadius => radius;
+  @override
+  EdgeInsets get hoverInset => inset;
+  @override
+  Color? get hoverGround => on && color.a > .35 ? color : null;
 
   static _Trip? _of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_TripScope>()?.trip;
 

@@ -133,7 +133,7 @@ class _GitHubSuggestionState extends State<GitHubSuggestion> {
               child: Container(
                 padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
                 decoration: BoxDecoration(
-                  color: t.color(state.hovered || state.pressed ? 'app-ink-2' : 'app-ink'),
+                  color: t.color(state.pressed ? 'app-ink-2' : 'app-ink'),
                   borderRadius: BorderRadius.circular(lookCorner(t, '1rem')),
                 ),
                 child: Text(

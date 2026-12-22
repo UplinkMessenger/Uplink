@@ -537,7 +537,7 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
                       GlacierPressable(key: const ValueKey('recording-stop'), semanticLabel: 'Stop recording',
                         onPressed: widget.onStop, builder: (_, state) => Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          decoration: BoxDecoration(color: state.hovered ? const Color(0xFFB3261E) : _Studio.rec, borderRadius: BorderRadius.circular(9)),
+                          decoration: BoxDecoration(color: _Studio.rec, borderRadius: BorderRadius.circular(9)),
                           child: Row(children: [const AppIcon(Lucide.square, size: 13, color: Color(0xFFFFFFFF)),
                             const SizedBox(width: 6), Text('Stop', style: pageText(t, 13, weight: 'bold', color: const Color(0xFFFFFFFF)))]))),
                   ]);
@@ -610,7 +610,7 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
                     semanticLabel: 'Save this mix as a new recording',
                     builder: (context, state) => Container(
                       padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),
-                      decoration: BoxDecoration(color: state.pressed || state.hovered ? const Color(0xFF5BC283) : _Studio.wave, borderRadius: BorderRadius.circular(999)),
+                      decoration: BoxDecoration(color: state.pressed ? const Color(0xFF5BC283) : _Studio.wave, borderRadius: BorderRadius.circular(999)),
                       child: Text(_saving ? 'Saving…' : (narrow ? 'Save' : 'Save mix'), style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: _Studio.panel)),
                     ),
                   )
@@ -621,7 +621,7 @@ class _RecordingTimelineState extends State<RecordingTimeline> {
                   semanticLabel: 'Stop recording',
                   builder: (context, state) => Container(
                     padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),
-                    decoration: BoxDecoration(color: state.pressed || state.hovered ? const Color(0xFFB3261E) : _Studio.rec, borderRadius: BorderRadius.circular(999)),
+                    decoration: BoxDecoration(color: state.pressed ? const Color(0xFFB3261E) : _Studio.rec, borderRadius: BorderRadius.circular(999)),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       Container(width: 9, height: 9, decoration: BoxDecoration(color: const Color(0xFFFFFFFF), borderRadius: BorderRadius.circular(2))),
                       SizedBox(width: t.space(2)),
@@ -824,7 +824,7 @@ class _ToolButton extends StatelessWidget {
         height: t.lenOf('2rem'),
         constraints: BoxConstraints(minWidth: t.lenOf('2rem')),
         padding: EdgeInsets.symmetric(horizontal: text == null ? 0 : t.space(2)),
-        decoration: BoxDecoration(color: state.hovered || state.pressed ? _Studio.header : null, borderRadius: BorderRadius.circular(999)),
+        decoration: BoxDecoration(color: state.pressed ? _Studio.header : null, borderRadius: BorderRadius.circular(999)),
         alignment: Alignment.center,
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           if (text != null) Text(text!, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: _Studio.ink)),

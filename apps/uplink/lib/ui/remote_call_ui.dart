@@ -92,7 +92,7 @@ class RemoteCallPill extends StatelessWidget {
       builder: (context, state) => Container(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(1), t.space(1)),
         decoration: BoxDecoration(
-          color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+          color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
           borderRadius: BorderRadius.circular(999),
           border: Border.all(color: t.color('app-rule')),
           boxShadow: [BoxShadow(color: const Color(0x33000000), blurRadius: 18, offset: const Offset(0, 6))],

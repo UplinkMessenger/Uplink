@@ -1343,7 +1343,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                 builder: (context, state) => Padding(
                   padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
                   child: Text('Show all', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color(state.pressed ? 'app-ink-3' : 'app-ink'))
-                      .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
+                      .copyWith(decoration: state.focused ? TextDecoration.underline : null)),
                 ),
               ),
             ]),
@@ -2356,12 +2356,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                           height: 36,
                           padding: const EdgeInsets.symmetric(horizontal: 11),
                           decoration: BoxDecoration(
-                            color: t.color(state.hovered ? 'app-paper-3' : 'app-paper-2'),
+                            color: t.color('app-paper-2'),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(color: t.controlRule),
                           ),
                           child: Row(children: [
-                            AppIcon(Lucide.search, size: 16, color: t.color('app-ink-3')).onActivation(context, ControlEffect.search, state.hovered || state.focused || state.pressed),
+                            AppIcon(Lucide.search, size: 16, color: t.color('app-ink-3')).onActivation(context, ControlEffect.search, state.focused || state.pressed),
                             const SizedBox(width: 9),
                             Expanded(child: Text('Search messages'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13, color: t.color('app-ink-3')))),
                             if (shortcut != null) Text(shortcut, style: pageText(t, 11, color: t.color('app-ink-3'))),
@@ -2945,8 +2945,8 @@ class ConversationRow extends StatelessWidget {
         builder: (context, state) {
           final ruled = t.raw('app-rows')?.trim() == 'rule';
           final fill = selected && (t.graphite || t.raw('app-selection-mark') != null) ? t.selection : !ruled
-              ? t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2')
-              : (selected || state.pressed ? t.color('app-paper-2') : (state.hovered ? t.color('glacier-hover') : null));
+              ? t.color(state.pressed ? 'app-paper-3' : 'app-paper-2')
+              : (selected || state.pressed ? t.color('app-paper-2') : null);
           final inset = t.lenOf(t.graphite ? '0.5625rem' : '0.375rem');
           // The open chat's ground is the list's one mark, and travels to the next chat opened (lib/ui/motion/).
           // Ticked rows are many, and each keeps its own.
@@ -3151,7 +3151,7 @@ class ConversationRow extends StatelessWidget {
                       : TextSpan(text: previewWords(c.snippet));
           return DecoratedBox(
             decoration: BoxDecoration(
-              color: selected ? d.highlight : (state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)),
+              color: selected ? d.highlight : (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
               border: Border(bottom: BorderSide(color: t.color('app-rule'), width: 1)),
             ),
             child: Padding(
@@ -3239,15 +3239,15 @@ class QuickRow extends StatelessWidget {
           height: t.lenOf('2.75rem'),
           padding: EdgeInsets.symmetric(horizontal: t.space(3)),
           decoration: BoxDecoration(
-            color: on && (state.hovered || state.pressed) ? t.color('app-paper-2') : null,
+            color: on && state.pressed ? t.color('app-paper-2') : null,
             borderRadius: BorderRadius.circular(t.radius('md')),
           ),
           child: Opacity(
             opacity: on ? 1 : 0.5,
             child: Row(children: [
-              AppIcon(icon, size: 20, color: t.color(state.hovered && on ? 'app-ink' : 'app-ink-2'), wash: false),
+              AppIcon(icon, size: 20, color: t.color('app-ink-2'), wash: false),
               SizedBox(width: t.space(3)),
-              Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color(state.hovered && on ? 'app-ink' : 'app-ink-2')))),
+              Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink-2')))),
               if (count > 0)
                 // A small circle, a short pill for 10 and up: its height is its own, where centring its number had
                 // stretched it to the row's.

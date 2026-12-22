@@ -1675,7 +1675,7 @@ class _SectionPreview extends StatelessWidget {
           decoration: BoxDecoration(
             color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
             borderRadius: BorderRadius.circular(13),
-            border: Border.all(color: ink.withValues(alpha: state.focused ? .8 : state.hovered ? .24 : .11)),
+            border: Border.all(color: ink.withValues(alpha: state.focused ? .8 : .11)),
             boxShadow: t.shadow('glacier-shadow-2'),
           ),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [

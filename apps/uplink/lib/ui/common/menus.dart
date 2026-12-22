@@ -462,7 +462,7 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
           return Container(
             margin: EdgeInsets.symmetric(horizontal: t.space(1)),
             padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1) + 2),
-            decoration: BoxDecoration(color: state.focused || state.hovered || state.pressed || (active >= 0 && active < choices.length && identical(c, choices[active])) ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+            decoration: BoxDecoration(color: state.focused || state.pressed || (active >= 0 && active < choices.length && identical(c, choices[active])) ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
             child: Row(children: [
               c.mark ?? AppIcon(c.icon, size: 16, color: ink),
               SizedBox(width: t.space(2)),
@@ -747,7 +747,7 @@ class _ReminderTimes extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 44),
             padding: EdgeInsets.all(t.space(1)),
             decoration: BoxDecoration(
-              color: state.pressed || state.hovered ? t.chosenWash : t.color('app-paper-3'),
+              color: state.pressed ? t.chosenWash : t.color('app-paper-3'),
               borderRadius: BorderRadius.circular(t.radius('md')),
             ),
             child: ExcludeSemantics(child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [

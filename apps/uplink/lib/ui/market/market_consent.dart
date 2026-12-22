@@ -291,8 +291,6 @@ class _MarketConsentState extends State<MarketConsent> {
                     fg.withValues(
                       alpha: state.pressed
                           ? .16
-                          : state.hovered
-                          ? .08
                           : 0,
                     ),
                     primary ? accent : Color.alphaBlend(ink.withValues(alpha: .06), surface),

@@ -168,7 +168,7 @@ class _StardustGuideState extends State<StardustGuide> {
     builder: (context, state) => Container(
       padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(3)),
       decoration: BoxDecoration(
-        color: strong ? t.color(state.pressed || state.hovered ? 'app-ink-2' : 'app-ink') : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper'),
+        color: strong ? t.color(state.pressed ? 'app-ink-2' : 'app-ink') : t.color(state.pressed ? 'app-paper-3' : 'app-paper'),
         borderRadius: BorderRadius.circular(t.radius('full')),
       ),
       child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [

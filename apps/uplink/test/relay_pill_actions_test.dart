@@ -13,6 +13,7 @@ import 'package:ghost_messaging/ui/relay_pill.dart';
 import 'package:ghost_messaging/ui/relay_web.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 
+import 'support/hover.dart';
 import 'support/list_harness.dart';
 import 'support/relay_actions.dart';
 import 'support/settings_actions.dart';
@@ -249,8 +250,7 @@ void main() {
     addTearDown(mouse.removePointer);
     await mouse.moveTo(tester.getCenter(mark));
     await settle(tester);
-    final decoration = tester.widget<Container>(mark).decoration! as BoxDecoration;
-    expect(decoration.boxShadow, isNotEmpty);
+    expect(hoverGround(keyed('relay-web-added-$_ice'))!.contains(tester.getCenter(mark)), isTrue);
     await press(tester, keyed('relay-web-added-$_ice'));
     expect(net.requested, [_ice]);
   });

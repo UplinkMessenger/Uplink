@@ -131,7 +131,7 @@ class CircleRelayOfferCard extends StatelessWidget {
           builder: (context, state) => Padding(
             padding: EdgeInsetsDirectional.fromSTEB(0, t.space(1), t.space(4), t.space(1)),
             child: Text(words, style: pageText(t, t.fontSize('sm'), weight: strong ? 'bold' : 'regular', color: t.color(state.pressed ? 'app-ink-3' : (strong ? 'app-ink' : 'app-ink-2')))
-                .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
+                .copyWith(decoration: state.focused ? TextDecoration.underline : null)),
           ),
         );
     final line = '{host} offered a circle relay: {limits}'.tf({'host': _hostName(circle, offer.by), 'limits': relayLimitsLine(offer.disk, offer.up, offer.down)});
@@ -194,7 +194,7 @@ class CircleRelayRow extends StatelessWidget {
       onPressed: may ? menu : null,
       semanticLabel: '$name, ${relayLimitsLine(relay.disk, relay.up, relay.down)}',
       builder: (context, s) => Container(
-        decoration: BoxDecoration(color: s.pressed || s.hovered ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('sm'))),
+        decoration: BoxDecoration(color: s.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('sm'))),
         padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(2), t.space(2)),
         child: Row(children: [
           Container(

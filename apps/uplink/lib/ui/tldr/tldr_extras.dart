@@ -502,7 +502,7 @@ class _MediaState extends State<_Media> {
                             builder: (context, state) => ClipRRect(
                               borderRadius: BorderRadius.circular(10),
                               child: ColoredBox(
-                                color: options.ink(t).withValues(alpha: state.hovered || state.pressed || state.focused ? .21 : .09),
+                                color: options.ink(t).withValues(alpha: state.pressed || state.focused ? .21 : .09),
                                 child: _Thumbnail(asset, label, small, options.ink(t)),
                               ),
                             ),
@@ -661,7 +661,7 @@ class _Entry extends StatelessWidget {
               padding: EdgeInsets.symmetric(horizontal: 7, vertical: options.spacing + 2),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
-                color: state.hovered || state.focused || state.pressed ? t.color('app-paper-3') : null,
+                color: state.focused || state.pressed ? t.color('app-paper-3') : null,
               ),
               child: Row(
                 children: [
@@ -721,7 +721,7 @@ class _Total extends StatelessWidget {
         margin: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(14),
-          color: options.ink(t).withValues(alpha: state.hovered || state.focused || state.pressed ? .17 : .08),
+          color: options.ink(t).withValues(alpha: state.focused || state.pressed ? .17 : .08),
         ),
         child: Center(
           child: FittedBox(
@@ -929,7 +929,7 @@ class _Favorites extends StatelessWidget {
                 padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(12),
-                  color: state.hovered || state.focused || state.pressed ? t.color('app-paper-3') : null,
+                  color: state.focused || state.pressed ? t.color('app-paper-3') : null,
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,

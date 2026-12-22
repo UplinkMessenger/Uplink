@@ -224,7 +224,7 @@ class CircleInviteBannerCard extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'bold', color: ink)
-                  .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
+                  .copyWith(decoration: state.focused ? TextDecoration.underline : null)),
               Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: soft)),
             ]),
           ),
@@ -429,7 +429,7 @@ class BlendOfferBannerCard extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'bold', color: ink)
-                  .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
+                  .copyWith(decoration: state.focused ? TextDecoration.underline : null)),
               Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: soft)),
             ]),
           ),
@@ -590,7 +590,7 @@ class CircleInviteButton extends StatelessWidget {
             child: Text(label, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), weight: primary ? 'bold' : 'regular', color: d.onChrome)),
           );
         }
-        final fill = primary ? t.color(state.pressed ? 'app-ink-2' : 'app-ink') : (state.pressed || state.hovered ? t.controlRule : t.color('app-paper-3'));
+        final fill = primary ? t.color(state.pressed ? 'app-ink-2' : 'app-ink') : (state.pressed ? t.controlRule : t.color('app-paper-3'));
         return Container(
           padding: pad,
           alignment: wide ? Alignment.center : null,

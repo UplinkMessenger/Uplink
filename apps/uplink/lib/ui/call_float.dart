@@ -700,7 +700,7 @@ class _Round extends StatelessWidget {
           height: size,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: danger ? t.danger.withValues(alpha: state.pressed ? 0.8 : 1) : (on ? const Color(0xFFFFFFFF) : Color.fromRGBO(0, 0, 0, state.pressed || state.hovered ? 0.7 : 0.5)),
+            color: danger ? t.danger.withValues(alpha: state.pressed ? 0.8 : 1) : (on ? const Color(0xFFFFFFFF) : Color.fromRGBO(0, 0, 0, state.pressed ? 0.7 : 0.5)),
           ),
           alignment: Alignment.center,
           child: IconChange(icon, size: size * 0.5, wash: false, color: on && !danger ? const Color(0xFF000000) : const Color(0xFFFFFFFF)),

@@ -33,7 +33,7 @@ class _TopicButton extends StatelessWidget {
             width: 44,
             height: 46,
             decoration: BoxDecoration(
-              color: t.color(open ? 'app-accent' : state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+              color: t.color(open ? 'app-accent' : state.pressed ? 'app-paper-3' : 'app-paper-2'),
               border: Border.all(color: ink.withValues(alpha: state.focused ? .85 : .14)),
               borderRadius: BorderRadius.circular(11),
             ),
@@ -84,7 +84,7 @@ class _FoldButton extends StatelessWidget {
           height: 32,
           padding: const EdgeInsets.symmetric(horizontal: 6),
           decoration: BoxDecoration(
-            color: ink.withValues(alpha: state.hovered || state.pressed ? .16 : collapsed ? .11 : .065),
+            color: ink.withValues(alpha: state.pressed ? .16 : collapsed ? .11 : .065),
             borderRadius: BorderRadius.circular(9),
             border: Border.all(color: ink.withValues(alpha: state.focused ? .8 : .08)),
           ),
@@ -187,7 +187,7 @@ class _TopicListState extends State<_TopicList> {
                     padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 8, 4),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(10),
-                      color: state.hovered || state.focused || state.pressed ? ink.withValues(alpha: .1) : null,
+                      color: state.focused || state.pressed ? ink.withValues(alpha: .1) : null,
                     ),
                     child: Row(children: [
                       Container(
@@ -256,7 +256,7 @@ class _FoldedExchange extends StatelessWidget {
         builder: (context, state) => Container(
           constraints: const BoxConstraints(minHeight: 56),
           decoration: BoxDecoration(
-            color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+            color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
             border: Border.all(color: ink.withValues(alpha: state.focused ? .85 : .14)),
             borderRadius: BorderRadius.circular(12),
           ),

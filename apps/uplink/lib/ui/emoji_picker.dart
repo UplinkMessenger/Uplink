@@ -148,7 +148,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
         onPressed: () => _pick(e, choices),
         semanticLabel: label,
         builder: (context, state) {
-          final child = state.hovered || state.pressed ? DecoratedBox(decoration: highlight, child: glyph) : glyph;
+          final child = state.pressed ? DecoratedBox(decoration: highlight, child: glyph) : glyph;
           if (!animated && !state.pressed) return child;
           animated = true;
           return TweenAnimationBuilder<double>(
@@ -308,7 +308,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
                               builder: (context, state) => Container(
                                 width: t.lenOf('2.5rem'),
                                 alignment: Alignment.center,
-                                decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-3') : const Color(0x00000000), borderRadius: BorderRadius.circular(t.radius('md'))),
+                                decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000), borderRadius: BorderRadius.circular(t.radius('md'))),
                                 child: MotionCue(delay: i * 20, ms: 150, child: mark),
                               ),
                             ),

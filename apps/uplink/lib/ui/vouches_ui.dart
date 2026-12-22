@@ -96,7 +96,7 @@ class _VouchesLineState extends State<VouchesLine> {
                 key: const ValueKey('profile-vouches-count'),
                 behavior: HitTestBehavior.opaque,
                 onTap: () => setState(() => _names = !_names),
-                child: Text(vouchedWords(who.length, mine: b == null), style: ink.copyWith(fontWeight: FontWeight.w600)),
+                child: HoverTarget(child: Text(vouchedWords(who.length, mine: b == null), style: ink.copyWith(fontWeight: FontWeight.w600))),
               ),
             if (_names && who.isNotEmpty) Text(namesOf(who), key: const ValueKey('profile-vouches-names'), style: ink.copyWith(color: t.color('app-ink-2'))),
             if (mine) Text(yourVouchWords(until), key: const ValueKey('profile-vouches-mine'), style: ink.copyWith(color: t.color('app-ink-2'))),

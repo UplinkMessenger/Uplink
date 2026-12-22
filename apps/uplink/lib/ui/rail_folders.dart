@@ -258,8 +258,7 @@ Color _folderInk(Tokens t, String hue) => hue.isEmpty ? t.color('app-ink-2') : s
 /// A folder's face: closed, a rounded square of its tint with the faces of its first four things in two rows of two;
 /// open, the folder's mark in its colour.
 class _FolderFace extends StatelessWidget {
-  const _FolderFace({this.hovered = false, required this.folder, required this.things, required this.open});
-  final bool hovered;
+  const _FolderFace({required this.folder, required this.things, required this.open});
   final RailFolder folder;
   final List<_Thing> things;
   final bool open;
@@ -287,7 +286,7 @@ class _FolderFace extends StatelessWidget {
       height: ring,
       padding: EdgeInsets.all(pad),
       decoration: BoxDecoration(
-        color: bevel ? DialupColors.of(t).chrome : open && t.graphite ? (hovered ? t.color('app-paper-3') : null) : Color.alphaBlend(ink.withValues(alpha: 0.22), t.color('glacier-bg')),
+        color: bevel ? DialupColors.of(t).chrome : open && t.graphite ? null : Color.alphaBlend(ink.withValues(alpha: 0.22), t.color('glacier-bg')),
         borderRadius: BorderRadius.circular(bevel ? 0 : open && t.graphite ? ring / 2 : ring * 0.3),
         border: bevel ? Border.all(color: DialupColors.of(t).dark) : null,
       ),
@@ -366,7 +365,7 @@ class _FolderRing extends StatelessWidget {
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(side * 0.3),
                       border: Border.all(
-                        color: ink.withValues(alpha: holds ? 1 : (state.hovered ? 0.35 : 0)),
+                        color: ink.withValues(alpha: holds ? 1 : 0),
                         width: halo,
                       ),
                     ),
@@ -376,10 +375,10 @@ class _FolderRing extends StatelessWidget {
                     offset: gap + halo + 2,
                     color: t.color('app-ink'),
                     child: AnimatedScale(
-                      scale: t.graphite ? 1 : state.pressed ? 0.94 : (state.hovered ? 1.05 : 1),
+                      scale: !t.graphite && state.pressed ? 0.94 : 1,
                       duration: fast,
                       curve: ease,
-                      child: _FolderFace(folder: folder, things: things, open: open, hovered: state.hovered),
+                      child: _FolderFace(folder: folder, things: things, open: open),
                     ),
                   ),
                   // Closed, the sum of its things' counts; open, each of them wears its own.

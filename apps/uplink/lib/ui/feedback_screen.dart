@@ -97,7 +97,7 @@ class FeedbackButton extends StatelessWidget {
           child: Container(
             height: side,
             padding: EdgeInsets.symmetric(horizontal: t.space(3)),
-            decoration: BoxDecoration(color: t.color('app-accent').withValues(alpha: state.hovered ? .9 : 1), borderRadius: BorderRadius.circular(side / 2)),
+            decoration: BoxDecoration(color: t.color('app-accent'), borderRadius: BorderRadius.circular(side / 2)),
             alignment: Alignment.center,
             child: ExcludeSemantics(
               child: Row(mainAxisSize: MainAxisSize.min, children: [

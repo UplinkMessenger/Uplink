@@ -452,7 +452,7 @@ class _ShopButton extends StatelessWidget {
       semanticLabel: label,
       onPressed: onTap,
       builder: (context, state) {
-        final hot = state.pressed || state.hovered;
+        final hot = state.pressed;
         final ink = overArt ? (active ? const Color(0xffff809f) : const Color(0xffffffff)) : t.color(active || hot ? 'app-ink' : 'app-ink-2');
         return Container(
           constraints: BoxConstraints(minWidth: 40, minHeight: 40, maxWidth: compact ? 40 : 145),
@@ -566,7 +566,7 @@ class _Spotlight extends StatelessWidget {
                         builder: (context, state) => Container(
                           height: 38,
                           padding: const EdgeInsets.symmetric(horizontal: 15),
-                          decoration: BoxDecoration(color: state.hovered ? const Color(0xffeeeaff) : white, borderRadius: BorderRadius.circular(24)),
+                          decoration: BoxDecoration(color: white, borderRadius: BorderRadius.circular(24)),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -660,7 +660,7 @@ class _ShopFilters extends StatelessWidget {
           ),
           child: Text(
             label,
-            style: pageText(t, 13, weight: active ? 'bold' : 'semibold', color: t.color(active || state.hovered ? 'app-ink' : 'app-ink-2')),
+            style: pageText(t, 13, weight: active ? 'bold' : 'semibold', color: t.color(active ? 'app-ink' : 'app-ink-2')),
           ),
         ),
       );
@@ -763,7 +763,7 @@ class _ShopCard extends StatelessWidget {
                       gradient: RadialGradient(
                         center: const Alignment(-.15, -.15),
                         radius: .88,
-                        colors: [Color.lerp(back, c.accent, state.hovered ? .65 : .42)!, back],
+                        colors: [Color.lerp(back, c.accent, .42)!, back],
                       ),
                     ),
                     child: Padding(
@@ -823,7 +823,7 @@ class _ShopCard extends StatelessWidget {
                           style: pageText(t, 14, weight: 'bold', color: t.color('app-ink')),
                         ),
                       ),
-                      AppIcon(Lucide.info, size: 15, color: t.color(state.hovered ? 'app-ink' : 'app-ink-3')),
+                      AppIcon(Lucide.info, size: 15, color: t.color('app-ink-3')),
                     ],
                   ),
                 ),
@@ -871,12 +871,12 @@ class _ShopCard extends StatelessWidget {
                             builder: (context, state) => Container(
                               constraints: const BoxConstraints(minHeight: 29),
                               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                              decoration: BoxDecoration(color: t.color(state.hovered ? 'app-ink' : 'app-paper-3'), borderRadius: BorderRadius.circular(12)),
+                              decoration: BoxDecoration(color: t.color('app-paper-3'), borderRadius: BorderRadius.circular(12)),
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 child: Text(
                                   s.label,
-                                  style: pageText(t, 12, weight: 'semibold', color: t.color(state.hovered ? 'app-paper' : 'app-ink')),
+                                  style: pageText(t, 12, weight: 'semibold', color: t.color('app-ink')),
                                 ),
                               ),
                             ),

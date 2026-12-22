@@ -69,7 +69,7 @@ class SnoozedReminders extends StatelessWidget {
                   builder: (context, state) => Container(
                     padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(1), t.space(2)),
                     decoration: BoxDecoration(
-                      color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+                      color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
                       borderRadius: BorderRadius.circular(t.radius('md')),
                       border: Border.all(color: t.color('app-rule'), width: t.len('glacier-hairline')),
                     ),

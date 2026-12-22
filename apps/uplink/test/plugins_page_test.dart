@@ -25,6 +25,7 @@ import 'package:ghost_messaging/ui/translated_card.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 
 import 'inbox_screens_test.dart' show FakeNetwork;
+import 'support/hover.dart';
 import 'support/list_harness.dart';
 
 /// The Plugins page (lib/ui/plugins_page/): its shelves, its search and chips, Add on a card, a
@@ -109,18 +110,18 @@ void main() {
     final card = PluginCard(plugin: const CodesPlugin(), added: false, onOpen: () => opened++, onAdd: () => added++);
     await pumpScreen(tester, await loadSheet(tester), Center(child: PluginSpotlight(cards: [card])), state);
     final surface = _key('plugins-card-codes');
-    final frame = find.descendant(of: surface, matching: find.byType(AnimatedContainer)).first;
-    Decoration? border() => tester.widget<AnimatedContainer>(frame).foregroundDecoration;
-    final rest = border();
+    final box = tester.getRect(surface);
+    expect(hoverGround(surface), isNull);
     final mouse = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
     await mouse.addPointer();
     await mouse.moveTo(tester.getTopLeft(surface) + const Offset(15, 15));
     await settle(tester);
-    expect(border(), isNot(rest));
+    expect(hoverGround(surface), box, reason: 'the card\'s own shape, which has not moved');
+    expect(tester.getRect(surface), box);
     expect((opened, added), (0, 0));
     await mouse.removePointer();
     await settle(tester);
-    expect(border(), rest);
+    expect(hoverGround(surface), isNull);
   });
 
   testWidgets('the networks are plugins on a Networks shelf, each with its mark and its connection once added', (tester) async {

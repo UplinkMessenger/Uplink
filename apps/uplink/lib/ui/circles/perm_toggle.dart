@@ -124,7 +124,7 @@ class _Segment extends StatelessWidget {
             height: 26,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: !chosen && s.hovered ? t.color('app-paper-2').withValues(alpha: .35) : const Color(0x00000000),
+              color: const Color(0x00000000),
               borderRadius: BorderRadius.circular(radius),
             ),
             child: switch (state) {

@@ -958,7 +958,7 @@ class _BrowserEntry extends StatelessWidget {
         constraints: BoxConstraints(minHeight: t.lenOf('2.75rem')),
         padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(1), t.space(2)),
         decoration: BoxDecoration(
-          color: !active && (state.pressed || state.hovered || state.focused) ? t.color('app-paper-3') : null,
+          color: !active && (state.pressed || state.focused) ? t.color('app-paper-3') : null,
           borderRadius: BorderRadius.circular(bevel ? 0 : t.radius(card ? 'lg' : 'md')),
           border: card ? Border.all(color: t.color('app-rule'), width: t.len('glacier-hairline')) : null,
         ),
@@ -1034,7 +1034,7 @@ class FileTile extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(bevel ? 0 : t.radius('lg')),
-              border: Border.all(color: d?.shadow ?? t.color(state.hovered ? 'app-ink-4' : 'app-rule'), width: bevel ? 1 : t.len('glacier-hairline')),
+              border: Border.all(color: d?.shadow ?? t.color('app-rule'), width: bevel ? 1 : t.len('glacier-hairline')),
             ),
             child: Stack(fit: StackFit.expand, children: [
               if (channel case final c? when FileKind.drawsAsPicture(file.name, file.mime))
@@ -1242,7 +1242,7 @@ class _FolderChip extends StatelessWidget {
           constraints: BoxConstraints(maxWidth: t.lenOf('14rem')),
           padding: EdgeInsets.symmetric(horizontal: t.space(2)),
           decoration: BoxDecoration(
-            color: chosen || state.hovered || state.pressed || state.focused ? t.color('app-paper-3') : null,
+            color: chosen || state.pressed || state.focused ? t.color('app-paper-3') : null,
             borderRadius: BorderRadius.circular(t.radius('md')),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1278,7 +1278,7 @@ class _ToolButton extends StatelessWidget {
         height: t.lenOf('2.25rem'),
         padding: EdgeInsets.symmetric(horizontal: t.space(3)),
         decoration: BoxDecoration(
-          color: state.pressed || state.hovered ? t.color('app-paper-3') : t.color('app-paper-2'),
+          color: state.pressed ? t.color('app-paper-3') : t.color('app-paper-2'),
           borderRadius: BorderRadius.circular(t.radius('full')),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [

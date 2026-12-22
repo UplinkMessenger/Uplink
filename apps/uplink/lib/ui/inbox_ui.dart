@@ -686,7 +686,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                 onLongPress: t.desktopMenus ? () => TaskLayout.choose(context, assistant) : null,
                 builder: (_, state) => Container(
                   margin: const EdgeInsetsDirectional.only(end: 10), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  decoration: BoxDecoration(color: t.color(state.hovered || state.focused ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(10)),
+                  decoration: BoxDecoration(color: t.color(state.focused ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(10)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     AppIcon(TaskLayout.of(assistant).icon, size: 16, color: t.color('app-ink')),
                     const SizedBox(width: 6), ConstrainedBox(
@@ -1462,7 +1462,7 @@ class _InboxBubble extends StatelessWidget {
             onTap: onEditedTap,
             child: Padding(
               padding: EdgeInsetsDirectional.only(top: 3, start: t.space(2), end: t.space(2)),
-              child: Text('Edited', style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-3'))),
+              child: HoverTarget(enabled: onEditedTap != null, child: Text('Edited', style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-3')))),
             ),
           ),
         if (last || failed)
@@ -3708,7 +3708,7 @@ class InboxChip extends StatelessWidget {
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: t.space(2) + t.space(1) / 2, vertical: t.space(1)),
           decoration: BoxDecoration(
-            color: on || state.hovered || state.pressed ? t.color('app-paper-3') : null,
+            color: on || state.pressed ? t.color('app-paper-3') : null,
             border: Border.all(color: t.color('app-rule')),
             borderRadius: BorderRadius.circular(999),
           ),

@@ -16,19 +16,19 @@ Widget chatTitleSurface(Tokens t, PressState state, Widget child, {double focusO
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(8),
-      color: state.hovered || state.pressed ? t.color('app-paper-2') : null,
+      color: state.pressed ? t.color('app-paper-2') : null,
     ),
     child: child,
   ),
 );
 
-/// Solid buttons keep their shape, with a lighter response while pointing
-/// than while held. Disabled controls never receive either state.
+/// A solid button keeps its shape while it is held. What a pointer over it looks like is the shared ground
+/// ([HoverGround]), here as everywhere.
 extension ButtonFeedback on PressState {
-  double buttonOpacity([double held = .8]) => pressed ? held : hovered ? .92 : 1;
+  double buttonOpacity([double held = .8]) => pressed ? held : 1;
 
   Color bannerButton({bool solid = true}) => const Color(0xFFFFFFFF).withValues(
-    alpha: solid ? buttonOpacity() : pressed ? .4 : hovered ? .3 : .2,
+    alpha: solid ? buttonOpacity() : pressed ? .4 : .2,
   );
 }
 
@@ -45,7 +45,7 @@ Widget insetRow(Tokens t, PressState state, {required double vertical, bool rais
       visible: state.focused, radius: radius, offset: -2,
       child: Container(
         decoration: BoxDecoration(
-          color: state.pressed ? t.color('app-paper-3') : state.hovered ? t.color(raised ? 'app-paper-3' : 'glacier-hover') : null,
+          color: state.pressed ? t.color('app-paper-3') : null,
           borderRadius: BorderRadius.circular(radius),
         ),
         padding: EdgeInsets.symmetric(horizontal: side - inset, vertical: vertical - gap),
@@ -160,9 +160,9 @@ class IconTap extends StatelessWidget implements UsageLabeled {
         final Color? ground;
         if (filled) {
           final accent = t.color('app-accent');
-          ground = off ? t.color('app-paper-3') : state.hovered && !state.pressed ? Color.lerp(accent, ink, .1) : accent;
+          ground = off ? t.color('app-paper-3') : accent;
         } else {
-          ground = state.pressed ? t.color('app-paper-3') : state.hovered ? ink.withValues(alpha: .10) : null;
+          ground = state.pressed ? t.color('app-paper-3') : null;
         }
         return SizedBox.square(
           dimension: box,

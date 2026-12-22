@@ -243,7 +243,7 @@ class _SyncWatchState extends State<_SyncWatch> {
                   child: Semantics(
                     button: true,
                     hint: 'Move to the other edge',
-                    child: GestureDetector(
+                    child: HoverTarget(child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () => setState(() => _bottom = !_bottom),
                       child: Padding(
@@ -267,7 +267,7 @@ class _SyncWatchState extends State<_SyncWatch> {
                           ],
                         ),
                       ),
-                    ),
+                    )),
                   ),
                 ),
                 IconTap(icon: Lucide.x, label: 'Close sync monitor', size: 18, onPressed: widget.close),

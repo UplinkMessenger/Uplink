@@ -201,7 +201,7 @@ class SignalLink extends StatelessWidget {
               child: Text(
                 label,
                 style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)
-                    .copyWith(decoration: state.focused || state.hovered ? TextDecoration.underline : null),
+                    .copyWith(decoration: state.focused ? TextDecoration.underline : null),
               ),
             ),
           ],
@@ -214,7 +214,7 @@ class SignalLink extends StatelessWidget {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
                     decoration: BoxDecoration(
-                      color: t.color(state.hovered || state.focused ? 'app-paper-3' : 'app-paper').withValues(alpha: .86),
+                      color: t.color(state.focused ? 'app-paper-3' : 'app-paper').withValues(alpha: .86),
                       borderRadius: BorderRadius.circular(24),
                       border: Border.all(color: Color(state.focused ? 0xffffffff : 0x66ffffff)),
                     ),

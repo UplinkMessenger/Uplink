@@ -147,7 +147,7 @@ class _FeedbackTabState extends State<FeedbackTab> {
                               padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
                               child: Text(
                                 'Share feedback'.t,
-                                style: pageText(t, t.fontSize('sm'), weight: 'bold', color: ink.withValues(alpha: state.pressed ? 0.7 : state.hovered ? .92 : 1))
+                                style: pageText(t, t.fontSize('sm'), weight: 'bold', color: ink.withValues(alpha: state.pressed ? 0.7 : 1))
                                     .copyWith(decoration: TextDecoration.underline, decorationColor: ink, decorationThickness: 1.6),
                               ),
                             ),

@@ -338,7 +338,7 @@ class _PinPadState extends State<PinPad> {
         alignment: Alignment.center,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: state.pressed || state.hovered ? t.color('app-paper-3') : face == null ? t.color('app-paper-2') : null,
+          color: state.pressed ? t.color('app-paper-3') : face == null ? t.color('app-paper-2') : null,
           border: face != null ? null : Border.all(color: t.color('app-rule')),
         ),
         child: face ?? Text(label, style: pageText(t, t.fontSize('xl'), weight: 'medium', color: t.color('app-ink'))),
@@ -641,7 +641,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
                 builder: (context, state) => SizedBox(
                   width: t.lenOf('4rem'),
                   height: t.lenOf('4rem'),
-                  child: Center(child: AppIcon(Lucide.shieldCheck, size: 24, wash: false, color: t.color(state.hovered ? 'app-ink' : 'app-ink-2'))),
+                  child: Center(child: AppIcon(Lucide.shieldCheck, size: 24, wash: false, color: t.color('app-ink-2'))),
                 ),
               )
             : null,
@@ -658,7 +658,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
         canRequestFocus: false,
         builder: (context, state) => Padding(
           padding: EdgeInsets.all(t.space(2)),
-          child: Text('Forgot your PIN?', style: pageText(t, t.fontSize('sm'), color: t.color(state.hovered ? 'app-ink' : 'app-ink-2')).copyWith(decoration: TextDecoration.underline)),
+          child: Text('Forgot your PIN?', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')).copyWith(decoration: TextDecoration.underline)),
         ),
       );
 

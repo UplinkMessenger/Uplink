@@ -177,7 +177,7 @@ class SpaceFilesNotHere extends StatelessWidget {
             builder: (context, state) => ConstrainedBox(
               constraints: BoxConstraints(maxWidth: width),
               child: Container(
-                decoration: BoxDecoration(color: state.hovered ? Color.lerp(ground, ink, .08) : ground, border: rim, borderRadius: round),
+                decoration: BoxDecoration(color: ground, border: rim, borderRadius: round),
                 clipBehavior: Clip.antiAlias,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
                   if (f.kind == FileKind.video && f.thumb != null)
@@ -298,7 +298,7 @@ class _PictureState extends State<_Picture> {
       button: true,
       label: '${video ? 'Video' : 'Picture'} ${f.name}, ${fileSize(f.size)}',
       excludeSemantics: true,
-      child: GestureDetector(
+      child: HoverTarget(child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         // A picture or GIF full screen over everything, the chat under it; a video in the player, as before. The …
         // has the file's own page (Save, Share).
@@ -325,7 +325,7 @@ class _PictureState extends State<_Picture> {
             ]),
           ),
         ),
-      ),
+      )),
     );
   }
 }
@@ -364,7 +364,7 @@ class _FileChip extends StatelessWidget {
           constraints: BoxConstraints(maxWidth: math.min(maxWidth, t.lenOf('17rem'))),
           child: Container(
             padding: EdgeInsets.all(t.space(2)),
-            decoration: BoxDecoration(color: state.hovered ? Color.lerp(ground, ink, .08) : ground, border: rim, borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
+            decoration: BoxDecoration(color: ground, border: rim, borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               if (voice)
                 Container(
@@ -536,7 +536,7 @@ class _Link extends StatelessWidget {
       builder: (context, state) => Padding(
         padding: EdgeInsets.symmetric(vertical: t.space(1)),
         child: Text(label, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-accent'))
-            .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
+            .copyWith(decoration: state.focused ? TextDecoration.underline : null)),
       ),
     );
   }

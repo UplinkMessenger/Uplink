@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import '../haptics/haptics.dart';
 import '../motion/motion.dart';
 import '../tokens/theme.dart';
+import 'hover.dart';
 
 /// What a pressable control is doing, for the styles a stylesheet would hang on `:hover`, `:active`,
 /// `:focus-visible` and `:disabled`.
@@ -23,7 +24,8 @@ class PressState {
 }
 
 /// The one way a kit control is pressed: tap, Enter and Space, hover and focus for its styles, the press-in scale of
-/// `@glacier/motion` (`pressTap`), the mark the haptics listener looks for, and a button's semantics. Every ported
+/// `@glacier/motion` (`pressTap`), the mark the haptics listener looks for, and a button's semantics. What a pointer over
+/// it looks like is [HoverGround], the same everywhere: a builder has nothing of its own for `hovered`. Every ported
 /// component that the web kit built on `<button>` builds on this, so they all press alike.
 class GlacierPressable extends StatefulWidget {
   const GlacierPressable({
@@ -156,7 +158,7 @@ class _GlacierPressableState extends State<GlacierPressable> {
   @override
   Widget build(BuildContext context) {
     final state = PressState(hovered: _hovered && !_disabled, pressed: _pressed && !_disabled, focused: _focusVisible && !_disabled, disabled: _disabled);
-    Widget child = widget.builder(context, state);
+    Widget child = HoverGround(on: state.hovered, child: widget.builder(context, state));
     final dip = widget.pressScale;
     if (dip != null) {
       final tokens = GlacierTheme.of(context);
@@ -235,15 +237,15 @@ class _GlacierPressableState extends State<GlacierPressable> {
 // hover until the pointer returns to the row. Keep every gesture detector
 // in the path so taps, holds and the surrounding menus work as before.
 class _PressRegion extends MouseRegion {
-  const _PressRegion({required super.onEnter, required super.onExit, required super.child})
+  const _PressRegion({required super.onEnter, required super.onExit, super.cursor, required super.child})
       : super(hitTestBehavior: HitTestBehavior.deferToChild);
 
   @override
-  RenderMouseRegion createRenderObject(BuildContext context) => _RenderPressRegion(onEnter: onEnter, onExit: onExit);
+  RenderMouseRegion createRenderObject(BuildContext context) => _RenderPressRegion(onEnter: onEnter, onExit: onExit, cursor: cursor);
 }
 
 class _RenderPressRegion extends RenderMouseRegion {
-  _RenderPressRegion({super.onEnter, super.onExit}) : super(hitTestBehavior: HitTestBehavior.deferToChild);
+  _RenderPressRegion({super.onEnter, super.onExit, super.cursor}) : super(hitTestBehavior: HitTestBehavior.deferToChild);
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
@@ -252,6 +254,38 @@ class _RenderPressRegion extends RenderMouseRegion {
       result.add(BoxHitTestEntry(this, position));
     }
     return true;
+  }
+}
+
+/// Something pressed that is no [GlacierPressable] (a face, a chip with gestures of its own), pointed at as one is: the
+/// pressing cursor and [HoverGround]. Inside a pressable row it owns the pointer while that is over it; [whole] is a row
+/// that keeps it while the pointer is over a button in it.
+class HoverTarget extends StatefulWidget {
+  const HoverTarget({super.key, this.enabled = true, this.cursor = SystemMouseCursors.click, this.whole = false, required this.child});
+
+  /// Whether it can be pressed: where not, a pointer passes over it as over anything else.
+  final bool enabled;
+  final MouseCursor cursor;
+  final bool whole;
+  final Widget child;
+
+  @override
+  State<HoverTarget> createState() => _HoverTargetState();
+}
+
+class _HoverTargetState extends State<HoverTarget> {
+  bool _on = false;
+  void _set(bool on) {
+    if (mounted && on != _on) setState(() => _on = on);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final on = widget.enabled, child = HoverGround(on: _on && on, child: widget.child);
+    final cursor = on ? widget.cursor : MouseCursor.defer;
+    return widget.whole
+        ? MouseRegion(cursor: cursor, onEnter: (_) => _set(true), onExit: (_) => _set(false), child: child)
+        : _PressRegion(cursor: cursor, onEnter: on ? (_) => _set(true) : null, onExit: (_) => _set(false), child: child);
   }
 }
 

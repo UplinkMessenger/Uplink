@@ -850,7 +850,7 @@ class _CatalogFilter extends StatelessWidget {
             child: Container(
               constraints: BoxConstraints(minHeight: t.attrs['platform'] == 'desktop' ? 34 : 44),
               padding: const EdgeInsets.symmetric(horizontal: 9),
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(7), color: state.hovered || state.pressed ? t.color('app-paper-2') : null),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(7), color: state.pressed ? t.color('app-paper-2') : null),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Flexible(child: Text(categories[value] ?? categories[null]!, style: pageText(t, 14, weight: 'medium'))),
                 const SizedBox(width: 6),
@@ -1052,7 +1052,7 @@ class PluginsEntry extends StatelessWidget {
           scale: !t.graphite && state.pressed && !isBevelChrome(t) ? 0.985 : 1,
           child: DecoratedBox(
             position: DecorationPosition.foreground,
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(radius), border: selected ? Border.all(color: t.color('app-ink'), width: 2) : state.hovered ? Border.all(color: t.color('app-ink-3')) : null),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(radius), border: selected ? Border.all(color: t.color('app-ink'), width: 2) : null),
             child: ExcludeSemantics(child: PluginsBand(plugins: [...featured, ...all.where((p) => !featured.contains(p))], added: added, line: pluginsLine(), wide: false, compact: true)),
           ),
         ),

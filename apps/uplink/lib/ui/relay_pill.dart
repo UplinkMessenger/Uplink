@@ -336,7 +336,7 @@ class _RelayPillState extends State<RelayPill> {
                       constraints: BoxConstraints(minWidth: widget.side),
                       padding: EdgeInsets.symmetric(horizontal: edge),
                       decoration: BoxDecoration(
-                        color: t.color(press.pressed || open ? 'app-paper-3' : (press.hovered ? 'app-paper-3' : 'app-paper-2')),
+                        color: t.color(press.pressed || open ? 'app-paper-3' : 'app-paper-2'),
                         borderRadius: BorderRadius.circular(widget.side / 2),
                         border: Border.all(color: circle != null || (status != null && !status.up) ? hue.withValues(alpha: 0.6) : t.color('app-rule')),
                       ),
@@ -460,7 +460,7 @@ class RelayCard extends StatelessWidget {
               semanticLabel: 'Relay settings'.t,
               onPressed: onSettings,
               builder: (context, press) => Container(
-                color: press.hovered || press.pressed ? t.color('app-paper-2') : null,
+                color: press.pressed ? t.color('app-paper-2') : null,
                 padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
                 child: ExcludeSemantics(
                   child: Row(children: [
@@ -496,7 +496,7 @@ class RelayCard extends StatelessWidget {
       semanticLabel: '$host, ${pingWords(s)}${inUse ? ', ${'in use'.t}' : ''}',
       onPressed: inUse || onPickAdded == null ? null : () => onPickAdded!(url),
       builder: (context, press) => Container(
-        color: press.hovered || press.pressed ? t.color('app-paper-2') : null,
+        color: press.pressed ? t.color('app-paper-2') : null,
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),
         child: ExcludeSemantics(
           child: Row(children: [

@@ -472,8 +472,8 @@ class _WebNoticeState extends State<WebNotice> {
                         key: const ValueKey('web-notice-action'),
                         behavior: HitTestBehavior.opaque,
                         onTap: _busy ? null : _go,
-                        child: MouseRegion(
-                          cursor: _busy ? SystemMouseCursors.basic : SystemMouseCursors.click,
+                        child: HoverTarget(
+                          enabled: !_busy,
                           child: DecoratedBox(
                             decoration: BoxDecoration(color: _busy ? const Color(0xFF3A3A3A) : ink, borderRadius: BorderRadius.circular(999)),
                             child: Padding(

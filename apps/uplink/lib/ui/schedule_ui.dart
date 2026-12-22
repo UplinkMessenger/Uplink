@@ -110,7 +110,7 @@ class _ScheduleTimePageState extends State<ScheduleTimePage> {
           builder: (context, state) => Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
             decoration: ShapeDecoration(
-              color: on ? t.color('app-ink') : state.hovered || state.pressed ? t.color('app-paper-3') : null,
+              color: on ? t.color('app-ink') : state.pressed ? t.color('app-paper-3') : null,
               shape: StadiumBorder(side: BorderSide(color: on ? t.color('app-ink') : t.color('app-rule'), width: t.len('glacier-hairline'))),
             ),
             child: Text(label, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: on ? t.color('glacier-bg') : t.color('app-ink'))),
@@ -216,7 +216,7 @@ class _ScheduledRow extends StatelessWidget {
         margin: EdgeInsets.only(bottom: t.space(1)),
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
-          color: state.hovered || state.pressed ? t.controlRule : t.color('app-raised'),
+          color: state.pressed ? t.controlRule : t.color('app-raised'),
           borderRadius: BorderRadius.circular(t.lenOf('0.75rem')),
         ),
         child: Row(children: [

@@ -81,7 +81,7 @@ class McpImageEntry extends StatelessWidget {
         builder: (_, state) => Container(
           padding: EdgeInsets.all(t.space(2)),
           decoration: BoxDecoration(
-            color: t.color(state.pressed || state.hovered ? 'glacier-hover' : 'app-paper-3'),
+            color: t.color(state.pressed ? 'glacier-hover' : 'app-paper-3'),
             borderRadius: BorderRadius.circular(t.radius('md')),
           ),
           child: Row(
@@ -310,9 +310,9 @@ class _McpImagePanelState extends State<McpImagePanel> {
           padding: EdgeInsets.symmetric(horizontal: mobile ? 11 : 15, vertical: 7),
           decoration: BoxDecoration(
             gradient: primary
-                ? LinearGradient(colors: state.hovered ? const [Color(0xffffe8c8), Color(0xffffcbd5)] : const [_peach, _pink])
+                ? LinearGradient(colors: const [_peach, _pink])
                 : null,
-            color: primary ? null : t.color(state.hovered ? 'glacier-hover' : 'app-paper-3'),
+            color: primary ? null : t.color('app-paper-3'),
             borderRadius: BorderRadius.circular(50),
           ),
           child: Row(
@@ -433,7 +433,7 @@ class _McpImagePanelState extends State<McpImagePanel> {
                       decoration: BoxDecoration(
                         color: selected
                             ? (t.isDark ? const Color(0xff423039) : const Color(0xffffe4d8))
-                            : state.hovered || state.pressed
+                            : state.pressed
                             ? t.color('glacier-hover')
                             : null,
                         borderRadius: BorderRadius.circular(10),

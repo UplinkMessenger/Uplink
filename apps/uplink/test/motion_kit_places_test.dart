@@ -131,49 +131,49 @@ void main() {
       expect(sum(await light(tester, 'ring', 1, 1)), greaterThan(first.$1));
       set(() => on = 0);
       await settle(tester);
+      await settle(tester);
       expect((await light(tester, 'bars', 4, 1)).first[0], lessThan(.1));
       still();
     });
 
     testWidgets('Seat: a screen opens out of the tile it is shared from ($motion)', (tester) async {
       var shared = false;
-      final set = await stage(tester, () => SizedBox(
+      final set = await stage(tester, () => shot('table', SizedBox(
         width: 400,
         height: 300,
         child: SeatScope(plan: shared, child: Stack(children: [
           const Positioned(left: 0, top: 240, width: 60, height: 60, child: Seat(id: 'maya', child: ColoredBox(key: ValueKey('maya'), color: red))),
           if (shared) const Positioned(left: 0, top: 0, width: 400, height: 220, child: Seat(id: 'screen', outOf: 'maya', child: ColoredBox(key: ValueKey('screen'), color: white))),
         ])),
-      ), motion: motion);
+      )), motion: motion);
       set(() => shared = true);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 20));
-      final corner = tester.getRect(key('screen'));
-      if (moves) {
-        expect(corner.width, lessThan(400));
-        expect(corner.center.dy, greaterThan(tester.getRect(find.byType(SeatScope)).top + 110), reason: 'from below, where the tile is');
-      } else {
-        expect(corner.width, 400);
-      }
+      // It stands in its place at once; only its picture is on its way, from below, where the tile is.
+      expect(tester.getSize(key('screen')), const Size(400, 220));
+      Future<double> far() async => (await light(tester, 'table', 4, 3))[0][3];
+      expect(await far(), moves ? lessThan(.5) : greaterThan(.9));
       await settle(tester);
-      expect(tester.getRect(key('screen')).size, const Size(400, 220));
+      expect(await far(), greaterThan(.9));
       still();
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('Settle: in a sort every row goes the whole way ($motion)', (tester) async {
       var rows = [for (var i = 0; i < 6; i++) 'r$i'];
-      final set = await stage(tester, () => SizedBox(width: 200, child: GlideScope(whole: true, order: rows, child: Column(mainAxisSize: MainAxisSize.min, children: [
-        for (final r in rows) GlideRow(key: ValueKey('at-$r'), id: r, child: SizedBox(key: ValueKey(r), height: 30, width: 200)),
-      ]))), motion: motion);
-      final was = tester.getTopLeft(key('r5')).dy;
+      final set = await stage(tester, () => shot('rows', SizedBox(width: 200, child: GlideScope(whole: true, order: rows, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        for (final r in rows) GlideRow(key: ValueKey('at-$r'), id: r, child: SizedBox(height: 30, width: 200, child: r == 'r5' ? const ColoredBox(color: white) : null)),
+      ])))), motion: motion);
+      Future<List<double>> where() async => [for (final row in await light(tester, 'rows', 1, 6)) row.single];
+      expect((await where()).last, greaterThan(.9));
       set(() => rows = rows.reversed.toList());
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 20));
-      final now = tester.getTopLeft(key('r5')).dy;
-      expect(now, moves ? inExclusiveRange(was - 150, was) : was - 150, reason: 'five rows up, all of it seen');
+      final way = await where();
+      expect(way.first, moves ? lessThan(.1) : greaterThan(.9), reason: 'five rows up');
+      expect(sum([way]), closeTo(1, .1), reason: 'all of it seen on the way');
       await settle(tester);
-      expect(tester.getTopLeft(key('r5')).dy, was - 150);
+      expect((await where()).first, greaterThan(.9));
       still();
     });
 

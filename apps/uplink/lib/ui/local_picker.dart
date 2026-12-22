@@ -50,7 +50,7 @@ class _PickerState extends State<_Picker> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
           color: t.color(
-            state.hovered || state.pressed || state.focused
+            state.pressed || state.focused
                 ? 'app-paper-3'
                 : 'app-paper-2',
           ),

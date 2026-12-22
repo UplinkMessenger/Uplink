@@ -256,7 +256,7 @@ class _RoundButton extends StatelessWidget {
       builder: (context, state) => Container(
         width: size,
         height: size,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: t.color(state.pressed || state.hovered || state.focused ? 'app-paper-3' : 'app-paper-2')),
+        decoration: BoxDecoration(shape: BoxShape.circle, color: t.color(state.pressed || state.focused ? 'app-paper-3' : 'app-paper-2')),
         alignment: Alignment.center,
         child: AppIcon(icon, size: 18, color: t.color('app-ink')),
       ),

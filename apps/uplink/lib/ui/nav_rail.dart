@@ -538,7 +538,6 @@ class _CircleRing extends StatelessWidget {
           onPressed: onPress,
           semanticLabel: '${circle.name}${unread > 0 ? ', $unread unread' : ''}${open ? ', open' : ''}',
           builder: (context, state) {
-            final lit = open || state.hovered;
             return SizedBox(
               width: NavRail.width(t),
               height: ring + (gap + halo) * 2,
@@ -558,7 +557,7 @@ class _CircleRing extends StatelessWidget {
                       height: ring + (gap + halo) * 2,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        border: Border.all(color: hue.withValues(alpha: open ? 1 : (state.hovered ? 0.35 : 0)), width: halo),
+                        border: Border.all(color: hue.withValues(alpha: open ? 1 : 0), width: halo),
                       ),
                     );
                   }),
@@ -568,7 +567,7 @@ class _CircleRing extends StatelessWidget {
                   offset: gap + halo + 2,
                   color: t.color('app-ink'),
                   child: AnimatedScale(
-                    scale: t.graphite ? 1 : state.pressed ? 0.94 : (lit && !open ? 1.05 : 1),
+                    scale: t.graphite ? 1 : state.pressed ? 0.94 : 1,
                     duration: fast,
                     curve: ease,
                     child: RepaintBoundary(
@@ -697,7 +696,6 @@ class _WorkspaceRing extends StatelessWidget {
           onPressed: onPress,
           semanticLabel: label,
           builder: (context, state) {
-            final lit = open || state.hovered;
             final hue = workspaceInk(t, ws.network);
             final side = ring + (gap + halo) * 2;
             return SizedBox(
@@ -713,7 +711,7 @@ class _WorkspaceRing extends StatelessWidget {
                   height: side,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(side * 0.3),
-                    border: Border.all(color: hue.withValues(alpha: open ? 1 : (state.hovered ? 0.35 : 0)), width: halo),
+                    border: Border.all(color: hue.withValues(alpha: open ? 1 : 0), width: halo),
                   ),
                 ),
                 GlacierFocusRing(
@@ -721,10 +719,10 @@ class _WorkspaceRing extends StatelessWidget {
                   offset: gap + halo + 2,
                   color: t.color('app-ink'),
                   child: AnimatedScale(
-                    scale: t.graphite ? 1 : state.pressed ? 0.94 : (lit && !open ? 1.05 : 1),
+                    scale: t.graphite ? 1 : state.pressed ? 0.94 : 1,
                     duration: fast,
                     curve: ease,
-                    child: Opacity(key: ValueKey('rail-workspace-face-${ws.key}'), opacity: quiet && !lit ? 0.5 : 1, child: t.graphite ? ClipOval(child: WorkspaceFace(workspace: ws, size: ring)) : WorkspaceFace(workspace: ws, size: ring)),
+                    child: Opacity(key: ValueKey('rail-workspace-face-${ws.key}'), opacity: quiet && !open ? 0.5 : 1, child: t.graphite ? ClipOval(child: WorkspaceFace(workspace: ws, size: ring)) : WorkspaceFace(workspace: ws, size: ring)),
                   ),
                 ),
                 PositionedDirectional(

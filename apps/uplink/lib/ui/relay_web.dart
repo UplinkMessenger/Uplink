@@ -359,7 +359,6 @@ class RelayWeb extends StatelessWidget {
             shape: BoxShape.circle,
             color: hue,
             border: Border.all(color: inUse ? t.online.withValues(alpha: 0.35) : t.color('app-paper'), width: inUse ? 4 : 2),
-            boxShadow: press.hovered ? [BoxShadow(color: hue.withValues(alpha: 0.5), blurRadius: 8)] : null,
           ),
         );
     if (!named) {
@@ -437,7 +436,7 @@ extension on RelayWeb {
     final t = context.tokens;
     final hue = relayHue(t, s);
     final side = _small ? (inUse ? 9.0 : 7.0) : (inUse ? 12.0 : 9.0);
-    Widget mark(bool hovered) => Transform.rotate(
+    final mark = Transform.rotate(
           angle: math.pi / 4,
           child: Container(
             key: ValueKey('relay-web-added-mark-$url'),
@@ -447,13 +446,12 @@ extension on RelayWeb {
               color: hue,
               borderRadius: BorderRadius.circular(1.5),
               border: Border.all(color: inUse ? t.online.withValues(alpha: 0.35) : t.color('app-paper'), width: inUse ? 3 : 1.5),
-              boxShadow: hovered ? [BoxShadow(color: hue.withValues(alpha: 0.5), blurRadius: 8)] : null,
             ),
           ),
         );
     if (_small) {
       final box = side * 1.5;
-      return Positioned(key: ValueKey('relay-web-added-$url'), left: at.dx - box / 2, top: at.dy - box / 2, width: box, height: box, child: Center(child: mark(false)));
+      return Positioned(key: ValueKey('relay-web-added-$url'), left: at.dx - box / 2, top: at.dy - box / 2, width: box, height: box, child: Center(child: mark));
     }
     const w = RelayWeb._nameWidth, tall = RelayWeb._nameTall;
     final box = side * 1.5 + 8;
@@ -493,7 +491,7 @@ extension on RelayWeb {
             key: ValueKey('relay-web-added-$url'),
             semanticLabel: label,
             onPressed: inUse || circle != null ? null : pick,
-            builder: (context, press) => Center(child: mark(press.hovered)),
+            builder: (context, press) => Center(child: mark),
           ),
         ),
       ]),

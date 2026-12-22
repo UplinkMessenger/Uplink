@@ -104,7 +104,7 @@ class LookPicker extends StatelessWidget {
                 Container(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(corner),
-                    border: Border.all(color: on ? t.color('app-ink') : t.color(state.hovered ? 'app-ink-3' : 'app-rule'), width: on ? 2.5 : 1),
+                    border: Border.all(color: on ? t.color('app-ink') : t.color('app-rule'), width: on ? 2.5 : 1),
                   ),
                   padding: EdgeInsets.all(on ? 1.5 : 3),
                   child: ClipRRect(borderRadius: BorderRadius.circular((corner - 3).clamp(0, corner)), child: preview),

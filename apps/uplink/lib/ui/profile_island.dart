@@ -302,7 +302,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: id == mode ? t.color('app-paper-3') : (state.hovered || state.pressed ? t.color('app-ink').withValues(alpha: 0.06) : null),
+                    color: id == mode ? t.color('app-paper-3') : (state.pressed ? t.color('app-ink').withValues(alpha: 0.06) : null),
                     border: id == mode ? Border.all(color: t.color('app-ink-3'), width: 1.5) : null,
                   ),
                   child: ModeMark(mode: id, size: 12),
@@ -327,7 +327,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
       builder: (context, state) => GlacierFocusRing(
         visible: state.focused,
         child: Opacity(
-          opacity: state.pressed ? 0.7 : state.hovered ? .92 : 1,
+          opacity: state.pressed ? 0.7 : 1,
           child: Row(children: [
             // Their face as the list draws it; by their name alone until whoever is in the conversation is read.
             Avatar(people: people == null || people.isEmpty ? [Person(address: '', name: said.who)] : people, size: face, presence: false),

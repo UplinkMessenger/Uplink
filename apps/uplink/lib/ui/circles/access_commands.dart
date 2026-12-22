@@ -189,7 +189,7 @@ class AccessSuggestions extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(8),
-                            color: i != index && (s.hovered || s.focused) ? t.color('app-accent').withValues(alpha: .13) : null,
+                            color: i != index && (s.focused) ? t.color('app-accent').withValues(alpha: .13) : null,
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,

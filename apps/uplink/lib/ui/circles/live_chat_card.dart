@@ -399,7 +399,7 @@ class _LiveChatCardState extends State<LiveChatCard> {
                 constraints: const BoxConstraints(minHeight: 48),
                 margin: const EdgeInsets.only(top: 6),
                 padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: picked || state.hovered || state.pressed ? t.tray : null),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: picked || state.pressed ? t.tray : null),
                 child: Row(
                   children: [
                     _Badge(
@@ -917,7 +917,7 @@ class _Action extends StatelessWidget {
               ? null
               : t.tray,
           borderRadius: BorderRadius.circular(50),
-          border: !link && (state.hovered || state.pressed) ? Border.all(color: t.tint(1)) : null,
+          border: !link && state.pressed ? Border.all(color: t.tint(1)) : null,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -928,7 +928,7 @@ class _Action extends StatelessWidget {
               child: Text(
                 text,
                 textAlign: TextAlign.center,
-                style: pageText(t, link ? 12 : 13, weight: link ? 'medium' : 'semibold', height: 1.2, color: state.hovered && link ? t.liveInk : ink),
+                style: pageText(t, link ? 12 : 13, weight: link ? 'medium' : 'semibold', height: 1.2, color: ink),
               ),
             ),
           ],

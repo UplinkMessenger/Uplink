@@ -178,7 +178,7 @@ class _CirclePageState extends State<CirclePage> {
         onLongPress: view.onMenu,
         semanticLabel: '${c.name}, $line, options',
         builder: (context, state) => t.spaceTree
-            ? TreeTitle(c.name, line, key: _title, pictured: pictured, highlighted: state.hovered || state.pressed)
+            ? TreeTitle(c.name, line, key: _title, pictured: pictured, highlighted: state.pressed)
             : Row(children: [
           // Larger beside its name.
           // As the bar is tall less a margin, so it sits inside the banner wherever the bar is shorter (the Mac's).
@@ -190,7 +190,7 @@ class _CirclePageState extends State<CirclePage> {
                 Flexible(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: ink).copyWith(shadows: pictured ? shade : null))),
                 // A little room between the name and its chevron.
                 SizedBox(width: t.space(1) + 2),
-                AppIcon(Lucide.chevronDown, size: 16, color: state.hovered || state.pressed ? ink : pictured ? ink2 : t.color('app-ink-2')),
+                AppIcon(Lucide.chevronDown, size: 16, color: state.pressed ? ink : pictured ? ink2 : t.color('app-ink-2')),
               ]),
               Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: ink2).copyWith(shadows: pictured ? shade : null)),
             ]),
@@ -562,7 +562,7 @@ class _NewSpaceRow extends StatelessWidget {
         margin: bevel ? EdgeInsets.only(top: t.space(1)) : EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(1), t.space(2), 0),
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
-          color: !bevel && (state.pressed || state.hovered) ? t.color('app-paper-2') : null,
+          color: !bevel && state.pressed ? t.color('app-paper-2') : null,
           borderRadius: bevel ? null : BorderRadius.circular(t.radius('md')),
         ),
         child: Row(children: [
@@ -744,7 +744,7 @@ class CircleSpaceTile extends StatelessWidget {
         padding: t.spaceTree ? t.treeRowPadding : EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
           color: selected ? d?.highlight
-              : state.pressed || state.hovered ? t.color('app-paper-2') : null,
+              : state.pressed ? t.color('app-paper-2') : null,
           borderRadius: bevel ? null : BorderRadius.circular(t.radius('md')),
         ),
         child: Row(children: [

@@ -508,7 +508,7 @@ class _WordChoices extends StatelessWidget {
           builder: (_, state) => AnimatedOpacity(
             duration: const Duration(milliseconds: 120),
             opacity: used ? 0.3 : 1,
-            child: Container(padding: padding, decoration: state.hovered || state.pressed ? active : normal, child: label),
+            child: Container(padding: padding, decoration: state.pressed ? active : normal, child: label),
           ),
         );
       }),

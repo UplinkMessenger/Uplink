@@ -218,7 +218,7 @@ class _CardBox extends StatelessWidget {
       label: [title, ?line, ?after].join('. '),
       button: onPress != null,
       excludeSemantics: true,
-      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onPress, onLongPress: onLongPress, onSecondaryTap: onLongPress, child: box),
+      child: HoverTarget(enabled: onPress != null, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onPress, onLongPress: onLongPress, onSecondaryTap: onLongPress, child: box)),
     );
   }
 }

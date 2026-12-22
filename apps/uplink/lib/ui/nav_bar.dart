@@ -289,7 +289,7 @@ class _RingState extends State<_Ring> {
             child: OverflowBox(
               maxWidth: double.infinity,
               maxHeight: double.infinity,
-              child: AppIcon(icon, size: ring * 256 / 246, color: t.color(shown || state.hovered ? 'app-ink' : 'app-ink-2'), wash: false),
+              child: AppIcon(icon, size: ring * 256 / 246, color: t.color(shown ? 'app-ink' : 'app-ink-2'), wash: false),
             ),
           ),
         ),
@@ -358,7 +358,7 @@ class _RingState extends State<_Ring> {
                     height: ring,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: state.hovered || state.pressed ? t.color(widget.onPanel ? 'app-paper-3' : 'app-paper-2') : (plain || widget.onPanel ? null : t.color('glacier-bg')),
+                      color: state.pressed ? t.color(widget.onPanel ? 'app-paper-3' : 'app-paper-2') : (plain || widget.onPanel ? null : t.color('glacier-bg')),
                       // The kit's pill radius rather than a circle, so a look's own (`--glacier-radius-full`) reaches it.
                       borderRadius: BorderRadius.circular(corner),
                       border: widget.beside && t.graphite ? null : Border.all(color: t.color(plain ? 'glacier-border' : 'glacier-border-strong'), width: t.len('app-line')),

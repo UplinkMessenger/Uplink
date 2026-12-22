@@ -206,7 +206,7 @@ class _PhotoStackState extends State<PhotoStack> {
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: Color(state.focused || state.hovered ? 0xEC101018 : 0xB8101018),
+                      color: Color(state.focused ? 0xEC101018 : 0xB8101018),
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Padding(
@@ -318,7 +318,7 @@ class _PhotoStackState extends State<PhotoStack> {
                     borderRadius: BorderRadius.circular(radius),
                     border: Border.all(
                       width: 2,
-                      color: state.focused || state.hovered || i == _index ? t.color('app-accent') : const Color(0x00000000),
+                      color: state.focused || i == _index ? t.color('app-accent') : const Color(0x00000000),
                     ),
                   ),
                   child: ClipRRect(

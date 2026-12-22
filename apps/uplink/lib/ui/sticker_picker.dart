@@ -119,7 +119,7 @@ class _StickerSheetState extends State<StickerSheet> {
                               padding: EdgeInsets.symmetric(horizontal: t.lenOf(sliding ? '0.7rem' : '0.4rem')),
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                color: on ? t.color('app-ink') : (state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000)),
+                                color: on ? t.color('app-ink') : (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
                                 borderRadius: BorderRadius.circular(t.lenOf('1.2rem')),
                                 border: Border.all(color: on ? t.color('app-ink') : t.color('app-rule')),
                               ),

@@ -151,7 +151,7 @@ class _AddPeopleButton extends StatelessWidget {
         if (bevel) return Bevel(style: state.pressed && !off ? BevelStyle.sunken : BevelStyle.raised, padding: EdgeInsets.symmetric(vertical: t.space(3) - 2), child: words);
         return Container(
           padding: EdgeInsets.symmetric(vertical: t.space(3) - 2),
-          decoration: BoxDecoration(color: t.color(off ? 'app-paper-3' : (state.pressed || state.hovered ? 'app-ink-2' : 'app-ink')), borderRadius: BorderRadius.circular(t.radius('full'))),
+          decoration: BoxDecoration(color: t.color(off ? 'app-paper-3' : state.pressed ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(t.radius('full'))),
           child: words,
         );
       },
@@ -459,7 +459,7 @@ class _MemberHeading extends StatelessWidget {
           constraints: BoxConstraints(minHeight: t.attrs['platform'] == 'desktop' ? 28 : 42),
           padding: const EdgeInsets.symmetric(horizontal: 9),
           decoration: BoxDecoration(
-            color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
+            color: state.pressed ? t.color('app-paper-3') : null,
             borderRadius: BorderRadius.circular(t.radius('md')),
           ),
           child: Row(children: [
@@ -496,7 +496,7 @@ class _AdminAsk extends StatelessWidget {
           builder: (context, state) => Padding(
             padding: EdgeInsetsDirectional.fromSTEB(0, t.space(1), t.space(4), t.space(1)),
             child: Text(words, style: pageText(t, t.fontSize('sm'), weight: strong ? 'bold' : 'regular', color: t.color(state.pressed ? 'app-ink-3' : (strong ? 'app-ink' : 'app-ink-2')))
-                .copyWith(decoration: state.hovered || state.focused ? TextDecoration.underline : null)),
+                .copyWith(decoration: state.focused ? TextDecoration.underline : null)),
           ),
         );
     return Padding(
@@ -584,7 +584,7 @@ class CircleMemberRow extends StatelessWidget {
       onLongPress: onMenu ?? onPress,
       semanticLabel: [p.name, if (p.owner) 'Owner'.t, if (p.here && (p.voice != null || p.status.isNotEmpty)) 'Online'.t, status].join(', '),
       builder: (context, state) {
-        final highlight = state.hovered || state.pressed ? t.color('app-paper-3') : null;
+        final highlight = state.pressed ? t.color('app-paper-3') : null;
         return Container(
           margin: const EdgeInsets.symmetric(vertical: 1),
           constraints: BoxConstraints(minHeight: p.here ? math.max(44, t.lenOf('3.125rem')) - 2 : 42),
@@ -729,9 +729,9 @@ class _MembersBar extends StatelessWidget {
       builder: (context, state) => Container(
         width: desktop ? 32 : 44,
         height: desktop ? 32 : 44,
-        decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+        decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
         alignment: Alignment.center,
-        child: AppIcon(icon, size: 18, color: state.hovered ? t.color('app-ink') : quiet, wash: false),
+        child: AppIcon(icon, size: 18, color: quiet, wash: false),
       ),
     );
     return Container(

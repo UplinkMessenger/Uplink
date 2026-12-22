@@ -150,12 +150,11 @@ class GlacierPill extends StatelessWidget {
     );
   }
 
-  /// `.remove`: a round hit target in the pill's own colour that fills to a wash of it on hover.
+  /// `.remove`: a round hit target in the pill's own colour.
   Widget _remove(Tokens t, Color color) {
     final side = t.lenOf('1.05em', em: _buttonFontSize);
     final fast = t.duration('glacier-duration-fast');
     final easeOut = t.curve('glacier-ease-out');
-    final wash = t.colorOf('color-mix(in oklch, currentColor 18%, transparent)', current: color);
     // One node for the button: the pressable's own semantics come out as two.
     return MergeSemantics(
       child: GlacierPressable(
@@ -165,7 +164,7 @@ class GlacierPill extends StatelessWidget {
           visible: state.focused,
           offset: 1,
           child: AnimatedOpacity(
-            opacity: state.hovered || state.focused ? 1 : 0.65,
+            opacity: state.focused ? 1 : 0.65,
             duration: fast,
             curve: easeOut,
             child: AnimatedContainer(
@@ -174,10 +173,7 @@ class GlacierPill extends StatelessWidget {
               width: side,
               height: side,
               alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: state.hovered ? wash : wash.withValues(alpha: 0),
-                borderRadius: BorderRadius.circular(t.radius('full')),
-              ),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(t.radius('full'))),
               child: CustomPaint(size: const Size.square(10), painter: _CrossPainter(color)),
             ),
           ),

@@ -146,7 +146,7 @@ class MarketCard extends StatelessWidget {
     final t = context.tokens;
     final bevel = isBevelChrome(t);
     final radius = t.radius('lg');
-    Widget frame(bool hovered, bool pressed) {
+    Widget frame(bool pressed) {
       if (bevel) {
         final c = DialupColors.of(t);
         return DecoratedBox(
@@ -166,7 +166,7 @@ class MarketCard extends StatelessWidget {
         foregroundDecoration: BoxDecoration(
           borderRadius: BorderRadius.circular(radius),
           border: Border.all(
-            color: selected ? t.color('app-ink') : (hovered ? t.colorOf('color-mix(in oklch, var(--app-ink) 22%, transparent)') : (rim?.top.color ?? t.color('app-rule'))),
+            color: selected ? t.color('app-ink') : rim?.top.color ?? t.color('app-rule'),
             width: selected ? 2 : t.len('glacier-hairline'),
           ),
         ),
@@ -175,13 +175,13 @@ class MarketCard extends StatelessWidget {
     }
 
     final press = onPress;
-    if (press == null) return frame(false, false);
+    if (press == null) return frame(false);
     return GlacierPressable(
       onPressed: press,
       onLongPress: onMenu,
       semanticLabel: label,
       selected: selected,
-      builder: (context, state) => GlacierFocusRing(visible: state.focused, radius: bevel ? 0 : radius, child: frame(state.hovered, state.pressed)),
+      builder: (context, state) => GlacierFocusRing(visible: state.focused, radius: bevel ? 0 : radius, child: frame(state.pressed)),
     );
   }
 }
@@ -246,12 +246,12 @@ class MarketButton extends StatelessWidget {
           radius: radius,
           child: AnimatedOpacity(
             duration: t.graphite ? Duration.zero : const Duration(milliseconds: 120),
-            opacity: off ? 0.45 : (state.pressed ? 0.8 : 1),
+            opacity: off ? 0.45 : state.pressed ? 0.8 : 1,
             child: Container(
               height: height,
               padding: EdgeInsets.symmetric(horizontal: large ? t.space(5) : t.space(3)),
               decoration: BoxDecoration(
-                color: state.hovered && !state.pressed ? Color.alphaBlend(ink.withValues(alpha: .09), ground) : ground,
+                color: ground,
                 borderRadius: BorderRadius.circular(radius),
                 border: ring == null ? null : Border.all(color: ring, width: t.len('glacier-hairline')),
               ),
@@ -385,7 +385,7 @@ class MarketChip extends StatelessWidget {
           constraints: BoxConstraints(minHeight: t.space(8)),
           padding: EdgeInsets.symmetric(horizontal: t.space(3)),
           decoration: BoxDecoration(
-            color: !chosen && (state.pressed || state.hovered) ? t.color('app-paper-3') : t.color('app-paper').withValues(alpha: 0),
+            color: !chosen && state.pressed ? t.color('app-paper-3') : t.color('app-paper').withValues(alpha: 0),
             border: Border.all(color: chosen ? const Color(0x00000000) : t.color('app-rule'), width: t.len('glacier-hairline')),
             borderRadius: BorderRadius.circular(t.radius('full')),
           ),

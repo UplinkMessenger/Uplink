@@ -164,7 +164,7 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
           duration: const Duration(milliseconds: 120),
           child: Container(
             height: t.lenOf('2.9rem'),
-            decoration: ShapeDecoration(color: state.hovered ? Color.lerp(widget.hue, const Color(0xFF000000), .09) : widget.hue, shape: const StadiumBorder()),
+            decoration: ShapeDecoration(color: widget.hue, shape: const StadiumBorder()),
             alignment: Alignment.center,
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               const AppIcon(Lucide.messageSquare, size: 16, strokeWidth: 2.3, color: Color(0xFFFFFFFF), wash: false),
@@ -309,7 +309,7 @@ class _Button extends StatelessWidget {
         constraints: BoxConstraints(minHeight: t.lenOf('2.75rem')),
         padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
         decoration: BoxDecoration(
-          color: state.pressed || state.hovered ? t.color('app-paper-3') : const Color(0x00000000),
+          color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000),
           borderRadius: BorderRadius.circular(t.radius('md')),
           border: Border.all(color: t.color('app-ink-3')),
         ),

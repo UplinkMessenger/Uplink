@@ -383,7 +383,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         onLongPress: menu,
         semanticLabel: '${ws.name}, $line, options',
         builder: (context, state) => t.spaceTree
-            ? TreeTitle(ws.name, ws.mutedNow ? '${_n.name} · ${'Muted'.t}' : _n.name, highlighted: state.hovered || state.pressed)
+            ? TreeTitle(ws.name, ws.mutedNow ? '${_n.name} · ${'Muted'.t}' : _n.name, highlighted: state.pressed)
             : Row(children: [
           Stack(clipBehavior: Clip.none, children: [
             WorkspaceFace(workspace: ws, size: t.lenOf('2.75rem')),
@@ -395,7 +395,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               Row(children: [
                 Flexible(child: Text(ws.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink')))),
                 SizedBox(width: t.space(1) + 2),
-                AppIcon(Lucide.chevronDown, size: 16, color: t.color(state.hovered || state.pressed ? 'app-ink' : 'app-ink-2')),
+                AppIcon(Lucide.chevronDown, size: 16, color: t.color(state.pressed ? 'app-ink' : 'app-ink-2')),
               ]),
               Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
             ]),
@@ -745,7 +745,7 @@ class _Heading extends StatelessWidget {
             semanticLabel: '$name, ${folded ? 'folded' : 'open'}',
             builder: (context, state) => Container(
               decoration: BoxDecoration(
-                color: state.hovered || state.pressed ? t.color('glacier-hover') : null,
+                color: state.pressed ? t.color('glacier-hover') : null,
                 borderRadius: BorderRadius.circular(t.radius('sm')),
               ),
               padding: EdgeInsets.symmetric(horizontal: t.spaceTree ? 13 : t.space(2), vertical: t.space(1)),
@@ -788,7 +788,7 @@ class WorkspaceQuickRow extends StatelessWidget {
       builder: (context, state) => Container(
         margin: EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-        decoration: BoxDecoration(color: state.pressed || state.hovered ? t.color('app-paper-2') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+        decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-2') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
         child: Row(children: [
           AppIcon(icon, size: 18, color: t.color('app-ink-2')),
           SizedBox(width: t.space(3)),
@@ -843,7 +843,7 @@ class WorkspaceChatTile extends StatelessWidget {
         constraints: t.spaceTree ? BoxConstraints(minHeight: t.treeRowHeight - t.treeRowMargin.vertical) : null,
         padding: t.spaceTree ? t.treeRowPadding : EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 3),
         decoration: BoxDecoration(
-          color: !selected && (state.pressed || state.hovered) ? t.color('app-paper-2') : null,
+          color: !selected && state.pressed ? t.color('app-paper-2') : null,
           borderRadius: BorderRadius.circular(t.radius('md')),
         ),
         child: Row(children: [

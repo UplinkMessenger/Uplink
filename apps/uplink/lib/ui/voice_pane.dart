@@ -430,7 +430,7 @@ class _AudioTestState extends State<AudioTest> {
                     constraints: BoxConstraints(minHeight: settingsDesktop(t) ? 32 : 44),
                     padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                     decoration: BoxDecoration(
-                      color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+                      color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
                       border: Border.all(color: t.color('app-rule')), borderRadius: BorderRadius.circular(7),
                     ),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
