@@ -938,6 +938,12 @@ void main() {
       expect(imageCache.currentSize - picturesBefore, 1, reason: 'one picture more');
       expect(rect.height, 118);
       expect(rect.width, closeTo(354, 12));
+      // A banner is three across to one down: as wide as it is drawn, inside its inset, or a little more.
+      final drawn = tester.getSize(find.descendant(of: preview, matching: find.byType(RawImage)).first);
+      expect(image.width, 708);
+      expect(image.height, inInclusiveRange(235, 237));
+      expect(drawn.width * 2, lessThanOrEqualTo(image.width));
+      expect(imageCache.currentSizeBytes - heldBefore, lessThan(1000000));
 
       // The window dragged wider and narrower with the palette open: each width asked for is another picture unpacked.
       final widths = {width(preview)};
@@ -951,6 +957,7 @@ void main() {
         widths.add(width(preview));
       }
       _perf('circles35', 'times the banner was unpacked anew for that preview as the window was dragged through 10 widths with the palette open', widths.length - 1, 'pictures');
+      expect(widths, {708});
       tester.view.physicalSize = const Size(1512, 982) * 2.0;
       await settle(tester);
 
