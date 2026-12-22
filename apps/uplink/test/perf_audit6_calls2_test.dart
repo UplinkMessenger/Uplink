@@ -279,7 +279,7 @@ void main() {
         await t.pump();
         final covered = await _aSecond(t, hz);
         _perf('calls21', 'frames drawn in a second of a $hz Hz screen for a talking face, the dot and a falling bar under another page', covered, 'frames');
-        expect(covered, lessThanOrEqualTo(1), reason: 'only the Studio\'s own clock, once a second');
+        expect(covered, lessThanOrEqualTo(1), reason: 'at most the frame they had asked for as they were covered');
         shown.value = true;
         await t.pump();
         expect(IonClock.instance.running, isTrue, reason: 'on as the page over them goes');
