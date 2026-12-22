@@ -237,11 +237,12 @@ abstract class BuddiesAcross {
 }
 
 /// What a [BuddiesPort] adds where the relay says what it did with what it was given: whether it keeps the last thing
-/// sent to someone for when they are next there, and which relay that is, with when it last started (ms since 1970; 0
-/// where it didn't say), as what it keeps may go with a restart. A port without it has every unanswered request sent
-/// again each [Buddies.askEvery], as every port did before.
+/// sent to someone for when they are next there, whether it says that they are there now, and which relay that is, with
+/// when it last started (ms since 1970; 0 where it didn't say), as what it keeps may go with a restart. A port without it
+/// has every unanswered request sent again each [Buddies.askEvery], as every port did before.
 abstract class BuddiesHeld {
   bool heldFor(String id);
+  bool hereNow(String id);
   ({String relay, int since}) get holder;
 }
 
@@ -1208,7 +1209,7 @@ class Buddies extends ChangeNotifier {
     if (holder != null) {
       _heldAsks.removeWhere((id, _) => !waiting.any((b) => b.id == id));
       if (waiting.isNotEmpty) says = deskStamp([_profile(), _homes?.mine?.toJson()]);
-      waiting = [for (final b in waiting) if (_askDue(b, said(b), holder)) b];
+      waiting = [for (final b in waiting) if (_askDue(b, said(b), holder) || held!.hereNow(b.id)) b];
     }
     if (waiting.isEmpty) return 0;
     final ({String id, String key}) me;
@@ -1223,9 +1224,14 @@ class Buddies extends ChangeNotifier {
       try {
         if (!await _sendAsk(b, me.key)) continue;
         sent++;
-        if (holder == null || !held!.heldFor(b.id) || _crosses(b)) continue;
-        final wait = math.min((before?.wait ?? 1) * 2, mostTurns);
-        _heldAsks[b.id] = (said: said(b), holder: holder, wait: wait, left: wait);
+        if (holder == null || _crosses(b)) continue;
+        if (held!.heldFor(b.id)) {
+          final wait = math.min((before?.wait ?? 1) * 2, mostTurns);
+          _heldAsks[b.id] = (said: said(b), holder: holder, wait: wait, left: wait);
+        } else if (before != null && held.hereNow(b.id)) {
+          // Handed over, as they are there: it is kept for them no sooner for that once they are gone.
+          _heldAsks[b.id] = before;
+        }
       } catch (_) {}
     }
     return sent;
@@ -1242,7 +1248,10 @@ class Buddies extends ChangeNotifier {
   /// their devices to connect alone, and the others hear of it by its being asked again. At the very next turn, as all
   /// did, where it says something else by now ([said]), where the relay that keeps it is another or started again
   /// ([holder]; the time it says is worked out at each sign-in, so give or take a few seconds), and where it goes to
-  /// another relay ([_crosses]).
+  /// another relay ([_crosses]). And whatever this says, it goes while they are there ([BuddiesHeld.hereNow]): it takes
+  /// no room then and wakes no phone, and it brings again a yes that went to another of this account's devices, which
+  /// never asked and could not read it. What it waits stays as it was, so that they are not woken the more often once they
+  /// are gone. Not for having been there since: a closed phone is, each time it fetches what is kept for it.
   bool _askDue(Buddy b, String said, ({String relay, int since}) holder) {
     final k = _heldAsks[b.id];
     if (k == null) return true;
@@ -2344,9 +2353,9 @@ class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, B
 
   @override
   Future<void> keep(String json) async {
-    // Not quietly on an iPhone: what is drawn from the choices is drawn again there at that word (lib/main.dart), and
-    // the list of conversations hears nowhere else that a friend has another picture.
-    await Sms.instance.buddiesKeep(json, quiet: Sms.computer || Sms.browser);
+    // Quietly, on an iPhone too, where the word drew every page again (lib/main.dart): who shows a friend's picture
+    // follows it (lib/ui/common/avatar.dart).
+    await Sms.instance.buddiesKeep(json, quiet: true);
     await Net.instance.refresh();
   }
 
@@ -2368,6 +2377,8 @@ class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, IntroductionPort, B
   final _held = <String>{};
   @override
   bool heldFor(String id) => _held.contains(id);
+  @override
+  bool hereNow(String id) => Net.instance.hub?.here.value.contains(id) ?? false;
   @override
   ({String relay, int since}) get holder => (relay: Net.instance.hub?.url ?? '', since: Net.instance.hub?.relayStartedAt ?? 0);
 

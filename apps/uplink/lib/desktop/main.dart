@@ -217,6 +217,8 @@ Future<void> _startDesktop({
       // What it keeps couldn't be read: said, and nothing started, so nothing is written over it.
       return runApp(const StoreUnreadableNotice(device: 'computer'));
     }
+    // A worker makes a long record ([StandaloneCalls]), and a quit asked for meanwhile would leave it unwritten.
+    MacQuit.also(mine.flushed);
     final named = '${(await mine.invokeMethod<Map>('prefs'))?['me_username'] ?? ''}'.isNotEmpty;
     if (!paired || named) {
       alone = true;
@@ -666,6 +668,11 @@ class _DesktopAppState extends State<DesktopApp> {
   /// Tells the title strip when a page comes to or goes from this navigator: its Back arrow closes it.
   final _rootWatch = DeskTitleBar.watch();
 
+  /// Told of the pages opened and closed on the app's navigator: the same ones for as long as the app is drawn. Made
+  /// anew in a build, as they were at every changed choice, they know nothing of the pages already open.
+  /// Each page that opens asks for a look for a newer version, as on the phone.
+  late final _observers = <NavigatorObserver>[UpdateWatch(), AnalyticsWatch(), _rootWatch];
+
   /// [pages] as they are: a call being recorded shows in its banner over the call, whose Mixer opens the tracks full
   /// screen (lib/ui/recording_float.dart); nothing floats over the pages but the note that a call moved to another
   /// of the person's devices (lib/ui/call_moved_note.dart, GMFB-50).
@@ -801,8 +808,7 @@ class _DesktopAppState extends State<DesktopApp> {
             debugShowCheckedModeBanner: false,
             navigatorKey: _navigator,
             pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) => PageRouteBuilder<T>(settings: settings, pageBuilder: (context, _, _) => builder(context)),
-            // Each page that opens asks for a look for a newer version, as on the phone.
-            navigatorObservers: [UpdateWatch(), AnalyticsWatch(), _rootWatch],
+            navigatorObservers: _observers,
             builder: (context, child) => Directionality(textDirection: Words.instance.direction, child: GlacierTheme(
               sheet: accents?.of(state) ?? sheet,
               attrs: ghostAttrs(state, 'desktop'),

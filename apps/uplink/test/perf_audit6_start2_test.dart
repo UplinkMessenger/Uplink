@@ -270,6 +270,24 @@ void main() {
       expect(AppHangoutStore(app).messages(room(5)).single.id, 'one');
     });
 
+    test('it is let go of once all are joined, also where the circles had said their spaces before the relay was there', () async {
+      final all = await kept(with_: 0);
+      read(all);
+      await started();
+      bool ahead(VoiceChannel c) => history.ahead<HangoutMessage>(c.chatRoom) != null;
+      // A computer that took on its phone's identity starts its circles beside its routes (lib/desktop/main.dart).
+      voice.setCircled(all);
+      expect(all.where(ahead), hasLength(spaces), reason: 'still to be joined');
+      voice.testRoute = FakeRoute(FakeHub(), NetKeys.generate().id);
+      final parsed = HangoutMessage.parsed, written = SpaceHistory.bytesWritten;
+      // Has the spaces looked at again, as the relay does as it comes up.
+      final own = await voice.make('Notes', kind: SpaceKind.text);
+      expect([for (final c in all) voice.heldHangout(c)?.messages.length], everyElement(each));
+      expect((HangoutMessage.parsed, SpaceHistory.bytesWritten), (parsed, written));
+      expect(all.where(ahead), isEmpty);
+      await voice.forget(own);
+    });
+
     test('a description and a pin are checked when first asked for, by the roster they were kept under', () async {
       final hub = FakeHub(), owner = NetKeys.generate(), bob = NetKeys.generate();
       final c = VoiceChannel.make('Book club', owner: NetCrypto.hex(owner.public), kind: SpaceKind.text);

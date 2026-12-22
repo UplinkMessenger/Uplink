@@ -484,6 +484,13 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// This account's own contacts on the network, once signed in; none where it keeps none.
   List<InboxContact> get contacts => const [];
 
+  /// Whether the person of [chatId] is among [contacts]. A network with contacts answers without making that list, by
+  /// the test the list itself is filtered with: the Human check goes by this ([HumanCheck.candidate]).
+  bool hasContact(String chatId) => contacts.any((k) => k.id == chatId);
+
+  /// How often a network has made that whole list, counted in a test (test/perf_audit6_inbox4_test.dart).
+  static int debugContactLists = 0;
+
   /// People we can message. Keep this separate from [contacts], which also
   /// determines whether an incoming message is from a stranger.
   List<InboxContact> get directory {

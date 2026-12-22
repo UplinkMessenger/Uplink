@@ -100,6 +100,8 @@ class _Port implements BuddiesPort, BuddiesHeld {
   ({String relay, int since}) holder = (relay: 'wss://relay.test/hub', since: 1000000);
   @override
   bool heldFor(String id) => takes && holds;
+  @override
+  bool hereNow(String id) => false;
 
   @override
   Future<({String id, String key})> me() async => (id: keys.id, key: base64Encode(keys.public));
@@ -151,6 +153,8 @@ class _HeldApp extends RelayApp implements BuddiesHeld {
 
   @override
   bool heldFor(String id) => _held.contains(id);
+  @override
+  bool hereNow(String id) => hub.here.value.contains(id);
   @override
   ({String relay, int since}) get holder => (relay: hub.url, since: hub.relayStartedAt);
 }

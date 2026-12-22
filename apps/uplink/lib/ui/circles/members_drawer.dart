@@ -341,7 +341,9 @@ class _RosterState extends State<_Roster> {
           // of a verified number (VerifiedBadge): yours as you have one, and anyone else's until it is known, as it is
           // asked for each time they are drawn.
           final verified = p.me ? VerifiedNumbers.instance.mine : (VerifiedNumbers.instance.knows(p.id) ? null : Object());
-          children.add(DrawnFor(of: [p, c, t, background, verified, _micOf(p), ...CircleMemberFace.drawnFrom(p)], builder: (_) => MenuTarget(mouse: false, open: actions, child: CircleMemberRow(
+          // Named on the outside, which is where the list looks for a row that moved: one coming in made every row under
+          // it anew (list34).
+          children.add(DrawnFor(key: ValueKey(('member', g.id, p.id)), of: [p, c, t, background, verified, _micOf(p), ...CircleMemberFace.drawnFrom(p)], builder: (_) => MenuTarget(mouse: false, open: actions, child: CircleMemberRow(
             key: ValueKey('circle-member-${p.id}'),
             person: p,
             background: background,
@@ -761,17 +763,18 @@ class CircleMemberFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = person;
+    final p = person, room = p.room;
     Widget face(String? picture) => RippleAvatar(name: p.me ? youFaceName() : p.name, level: 0, size: size, child: pictureOfSpace(context, picture, size));
-    return ListenableBuilder(
-      listenable: Listenable.merge([Me.instance, ProfilePictures.instance, Buddies.instance]),
-      builder: (context, _) {
-        if (p.me) return face(Me.instance.pictureSharp);
-        final friend = Buddies.instance.byId(p.id)?.picture ?? '';
-        if (friend.isNotEmpty) return face(friend);
-        final room = p.room;
+    // Drawn again as its own picture changes, not for anyone else's: each that comes is told to every face on the screen.
+    if (p.me) return Told(listenable: Me.instance, of: () => (Me.instance.pictureSharp, youFaceName()), builder: (_, _) => face(Me.instance.pictureSharp));
+    return Told(
+      listenable: room == null ? Listenable.merge([ProfilePictures.instance, Buddies.instance]) : Buddies.instance,
+      of: () => (friend: Buddies.instance.byId(p.id)?.picture ?? '', kept: room == null ? ProfilePictures.instance.of(p.id) : null),
+      builder: (context, had) {
+        if (had.friend.isNotEmpty) return face(had.friend);
+        // Follows the pictures by itself, and asks the room for theirs.
         if (room != null) return SpacePicture(room: room, id: p.id, builder: (context, picture) => face(picture));
-        return face(ProfilePictures.instance.of(p.id));
+        return face(had.kept);
       },
     );
   }

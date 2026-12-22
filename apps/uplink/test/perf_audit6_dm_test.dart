@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart' as time show clock;
 import 'package:flutter/rendering.dart' show RenderObject, RenderRepaintBoundary, debugOnProfilePaint;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -437,6 +438,10 @@ Finder _inPage(Finder what) => find.descendant(of: find.byType(ThreadScreen), ma
 Finder _ticks(String key, String state) =>
     find.descendant(of: find.byWidgetPredicate((w) => _isBubble(w) && _of(w).key == key), matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.label == state));
 
+/// Now, as the page has it. A test's clock runs ahead of the real one, by over a minute on a fast machine, and what is
+/// kept of a message sent from the box would then be older than the box's own copy of it, which would stay.
+int _now() => time.clock.now().millisecondsSinceEpoch;
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late _Friends friends;
@@ -563,7 +568,7 @@ void main() {
         // From the box: drawn at once, kept, handed on.
         friends.sends = (address, words) async {
           if (!byName) return false;
-          id = own!.chats.textOut(address, words);
+          id = own!.chats.textOut(address, words, at: _now());
           await Future<void>.delayed(const Duration(milliseconds: 120));
           own.chats.textState(id, 'sent');
           return true;
@@ -710,7 +715,7 @@ void main() {
       await page.happens('and is given up', () => tester.tap(find.byKey(const ValueKey('thread-replying-stop'))), most: 0);
       page.holds('the answer is not given up', find.byKey(const ValueKey('thread-replying')).evaluate().isEmpty);
       friends.sends = (address, words) async {
-        id = chats.textOut(address, words);
+        id = chats.textOut(address, words, at: _now());
         await Future<void>.delayed(const Duration(milliseconds: 120));
         chats.textState(id, 'sent');
         return true;

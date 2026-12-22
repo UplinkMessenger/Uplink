@@ -674,7 +674,7 @@ void main() {
     });
   });
 
-  // While a Mac's first pages come the listeners are told every 40 ms: a direct read in between sees every change.
+  // While the first pages come the listeners are told every 40 ms: a direct read in between sees every change.
   testWidgets('tg2: a row read between a change and its telling', (tester) async {
     final td = FakeTd();
     td.answer = (r) => switch (r['@type']) { 'getMe' => {'@type': 'user', 'id': 1, 'first_name': 'Matt'}, 'loadChats' => null, _ => {'@type': 'ok'} };
@@ -709,7 +709,7 @@ void main() {
       td.say({'@type': 'error', 'code': 404, '@extra': td.sent.lastWhere((r) => r['@type'] == 'loadChats')['@extra']});
       await tester.pump();
     }
-  }, skip: !Platform.isMacOS);
+  });
 
   group('tg3: files, the start, statuses, and what is kept', () {
     test('a file coming down in 1,000 steps, then whole', () async {
@@ -748,8 +748,8 @@ void main() {
       expect(told, 0);
     });
 
-    // The start as every computer but a Mac has it, and every phone: each thing said is told at once.
-    test('a start with 200 chats, 60 channels and 120 people, told as each comes', () async {
+    // Said once the first pages are in (the account had no chats): each thing is told at once.
+    test('200 chats, 60 channels and 120 people come to an account that had none, told as each comes', () async {
       final (tg, td) = await signedIn(people: 0, groups: 0);
       watched(tg);
       var told = 0;
@@ -759,17 +759,17 @@ void main() {
         td.say(e);
       }
       await settle();
-      perf('tg3', 'tellings of the whole network as 200 chats, 60 channels and 120 people come at the start, where they are told one by one (not a Mac)', told, 'notifications');
-      perf('tg3', 'chats\' rows made for that start', Telegram.debugRows, 'rows');
-      perf('tg3', 'times the list was made for that start', Telegram.debugLists, 'lists');
+      perf('tg3', 'tellings of the whole network as 200 chats, 60 channels and 120 people come once the first pages are in, told one by one', told, 'notifications');
+      perf('tg3', 'chats\' rows made for them', Telegram.debugRows, 'rows');
+      perf('tg3', 'times the list was made for them', Telegram.debugLists, 'lists');
       expect(told, lessThanOrEqualTo(520), reason: 'a person, a chat and its last message, once each; a channel, never');
       expect(Telegram.debugRows, lessThanOrEqualTo(200), reason: 'each chat\'s once');
       expect(tg.chats, hasLength(200));
     });
 
-    // The same on a Mac, where what comes with the first pages is told together, at most once in 40 ms: four things
-    // said in each millisecond, by the test's own clock.
-    testWidgets('the same start on a Mac, told together while the first pages come', (tester) async {
+    // The same at a start: what comes with the first pages is told together, at most once in 40 ms. Four things are said
+    // in each millisecond, by the test's own clock.
+    testWidgets('the same at a start, told together while the first pages come', (tester) async {
       final td = FakeTd();
       td.answer = (r) => switch (r['@type']) { 'getMe' => {'@type': 'user', 'id': 1, 'first_name': 'Matt'}, 'loadChats' => null, _ => {'@type': 'ok'} };
       final tg = Telegram(apiId: 1, apiHash: 'h', folder: dir.path, transport: () async => td)..listStore = AppState();
@@ -787,16 +787,18 @@ void main() {
         if (i % 4 == 3) await tester.pump(const Duration(milliseconds: 1));
       }
       await tester.pump(const Duration(milliseconds: 40));
-      perf('tg3', 'tellings of the whole network for the same start on a Mac, where they are told together', told, 'notifications');
-      perf('tg3', 'chats\' rows made for that start on a Mac', Telegram.debugRows, 'rows');
-      perf('tg3', 'times the list was made for that start on a Mac', Telegram.debugLists, 'lists');
+      perf('tg3', 'tellings of the whole network as they come with the first pages, told together', told, 'notifications');
+      perf('tg3', 'chats\' rows made as they come with the first pages', Telegram.debugRows, 'rows');
+      perf('tg3', 'times the list was made as they come with the first pages', Telegram.debugLists, 'lists');
+      expect(told, lessThan(20));
+      expect(Telegram.debugLists, lessThan(20));
       expect(Telegram.debugRows, lessThanOrEqualTo(200), reason: 'each chat\'s once');
       for (var page = 0; page < 2; page++) {
         td.say({'@type': 'error', 'code': 404, '@extra': td.sent.lastWhere((r) => r['@type'] == 'loadChats')['@extra']});
         await tester.pump();
       }
       expect(tg.chats, hasLength(200));
-    }, skip: !Platform.isMacOS);
+    });
 
     test('100 posts in channels, which no list of Uplink\'s shows', () async {
       final (tg, td) = await signedIn(channels: 60);

@@ -835,9 +835,12 @@ class _CallPeopleState extends State<CallPeople> {
 /// How loud one person is, for what is drawn of them: built again when their own level changes, not at every reading
 /// of the call's (GMFB-6: a panel of fifty was otherwise built again several times a second while anyone spoke).
 class VoiceLevelBuilder extends StatefulWidget {
-  const VoiceLevelBuilder({super.key, required this.levels, required this.id, required this.builder});
+  const VoiceLevelBuilder({super.key, required this.levels, required this.id, this.absent = 0, required this.builder});
   final ValueListenable<Map<String, double>> levels;
   final String id;
+
+  /// The level of someone the reading says nothing of.
+  final double absent;
   final Widget Function(BuildContext context, double level) builder;
 
   @override
@@ -845,7 +848,7 @@ class VoiceLevelBuilder extends StatefulWidget {
 }
 
 class _VoiceLevelBuilderState extends State<VoiceLevelBuilder> {
-  late double _level = widget.levels.value[widget.id] ?? 0;
+  late double _level = widget.levels.value[widget.id] ?? widget.absent;
 
   @override
   void initState() {
@@ -860,7 +863,7 @@ class _VoiceLevelBuilderState extends State<VoiceLevelBuilder> {
       old.levels.removeListener(_read);
       widget.levels.addListener(_read);
     }
-    _level = widget.levels.value[widget.id] ?? 0;
+    _level = widget.levels.value[widget.id] ?? widget.absent;
   }
 
   @override
@@ -870,7 +873,7 @@ class _VoiceLevelBuilderState extends State<VoiceLevelBuilder> {
   }
 
   void _read() {
-    final next = widget.levels.value[widget.id] ?? 0;
+    final next = widget.levels.value[widget.id] ?? widget.absent;
     if ((next - _level).abs() < 0.01 && (next > SpaceCall.talking) == (_level > SpaceCall.talking)) return;
     if (mounted) setState(() => _level = next);
   }

@@ -441,7 +441,7 @@ GlacierTypography _typography(String emoji) {
 
 /// The phone's app: the choices over everything ([AppScope]), then the theme made from them (stylesheet, look,
 /// emoji set), then [_Home]. Built again whenever a choice changes.
-class GhostMessagingApp extends StatelessWidget {
+class GhostMessagingApp extends StatefulWidget {
   const GhostMessagingApp({super.key, required this.sheet, required this.state, this.accents, this.home, this.startServices});
   final TokenSheet sheet;
   final AppState state;
@@ -459,7 +459,19 @@ class GhostMessagingApp extends StatelessWidget {
   final AccentSheets? accents;
 
   @override
+  State<GhostMessagingApp> createState() => _GhostMessagingAppState();
+}
+
+class _GhostMessagingAppState extends State<GhostMessagingApp> {
+  /// Told of the pages opened and closed on the app's navigator: the same ones for as long as the app is drawn. Made
+  /// anew in a build, as they were at every changed choice, they know nothing of the pages already open.
+  /// Each page that opens asks for a look for a newer version (lib/ui/update_banner.dart); never in the App Store build,
+  /// which the App Store updates.
+  final _observers = <NavigatorObserver>[if (!StoreBuild.on) UpdateWatch(), AnalyticsWatch()];
+
+  @override
   Widget build(BuildContext context) {
+    final GhostMessagingApp(:sheet, :state, :accents, :home, :startServices) = widget;
     return AppScale(child: AppScope(
       state: state,
       child: ListenableBuilder(
@@ -467,9 +479,7 @@ class GhostMessagingApp extends StatelessWidget {
         builder: (context, _) => WidgetsApp(
           title: 'Uplink',
           navigatorKey: _navigator,
-          // Each page that opens asks for a look for a newer version (lib/ui/update_banner.dart); never in the App
-          // Store build, which the App Store updates.
-          navigatorObservers: [if (!StoreBuild.on) UpdateWatch(), AnalyticsWatch()],
+          navigatorObservers: _observers,
           color: const Color(0xFF4F5BD5),
           debugShowCheckedModeBanner: false,
           pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) =>
