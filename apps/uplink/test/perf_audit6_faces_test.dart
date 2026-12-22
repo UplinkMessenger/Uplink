@@ -30,6 +30,8 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
+import 'package:ghost_messaging/inbox/td_json.dart' show TdTransport;
+import 'package:ghost_messaging/inbox/telegram.dart' show Telegram;
 import 'package:ghost_messaging/kit/settings_css.dart' show installSettingsStyles;
 import 'package:ghost_messaging/main.dart' show GhostMessagingApp;
 import 'package:ghost_messaging/me/cosmetics.dart';
@@ -197,6 +199,18 @@ class _Net extends InboxNetwork {
     change();
     presenceChanges.changed();
   }
+}
+
+/// TDLib, saying what the test has it say.
+class _Td implements TdTransport {
+  final _said = StreamController<Map<String, Object?>>.broadcast();
+  void say(Map<String, Object?> m) => _said.add(m);
+  @override
+  Stream<Map<String, Object?>> get received => _said.stream;
+  @override
+  void send(Map<String, Object?> request) {}
+  @override
+  void close() {}
 }
 
 /// Friends kept nowhere and sent nowhere: the list is put in by the test ([Buddies.all]).
@@ -868,6 +882,27 @@ void main() {
       next.says(() => next.online.add('3'));
       await tester.pump();
       expect(on('3', 'online'), findsOneWidget);
+    });
+
+    testWidgets('somebody Telegram tells of for the first time, on the face of their texts', (tester) async {
+      ListPhone(const []).install();
+      final td = _Td(), telegram = Telegram(apiId: 1, apiHash: 'test', transport: () async => td), app = AppState();
+      Inbox.instance = Inbox.of([telegram]);
+      await telegram.start(app);
+      await telegram.begin();
+      td.say({'@type': 'updateAuthorizationState', 'authorization_state': {'@type': 'authorizationStateReady'}});
+      await tester.pump();
+      expect(telegram.state, InboxState.ready);
+      await pumpScreen(tester, await loadSheet(tester), const Center(child: Avatar(people: [Person(address: '+15551230001', name: 'Jo')], size: 40)), app);
+      expect(find.byType(PresenceDot), findsNothing);
+      // Their number comes with the first word of them, and with it that they are on; nobody else is told of after them.
+      td.say({'@type': 'updateUser', 'user': {'id': 7, 'first_name': 'Jo', 'phone_number': '15551230001', 'status': {'@type': 'userStatusOnline', 'expires': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600}}});
+      await tester.pump();
+      await tester.pump();
+      expect(_key('presence-online'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      telegram.dispose();
+      await tester.pump(const Duration(minutes: 5));
     });
 
     testWidgets('what is told of is asked once at each telling, and drawn only as it changes', (tester) async {

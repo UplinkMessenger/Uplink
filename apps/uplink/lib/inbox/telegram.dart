@@ -610,9 +610,10 @@ class Telegram extends InboxNetwork {
         final called = name.isEmpty ? 'Someone' : name;
         if (_users[id] != called) _named++;
         _users[id] = called;
-        _setStatus(id, u['status'] as Map?);
         final phone = '${u['phone_number'] ?? ''}'.replaceAll(RegExp(r'\D'), '');
         if (phone.length >= 7) _byNumber[phone.length > 10 ? phone.substring(phone.length - 10) : phone] = id;
+        // After their number: the face of their texts finds them by it, and asks as it is told (lib/ui/watched.dart, Told).
+        _setStatus(id, u['status'] as Map?);
         // Added to or taken out of this account's contacts, in Telegram or here.
         final moved = contact ? _contactIds.add(id) && _state == InboxState.ready : _contactIds.remove(id);
         // Told once, with all of the above in place. A label of Telegram's, or a contact made, changes how that
