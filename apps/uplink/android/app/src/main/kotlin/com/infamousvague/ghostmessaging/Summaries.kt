@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
  * message conversations like apple does"). The model is Android's own (Gemini Nano, kept by AICore), asked through
  * ML Kit's GenAI Summarization API (com.google.mlkit:genai-summarization 1.0.0-beta1): nothing leaves the phone, and
  * nothing of ours is downloaded. A phone without it says so ([status] "unavailable") and the list shows the texts as
- * it always has. Called off the main thread (MainActivity's bg).
+ * it always has. Called off the main thread (Lanes.THINKS).
  *
  * The words come as a conversation, one line a text, "<name>: <words>", which is the input the API's conversation
  * mode reads; the answer is one bullet, which is a line under the conversation's name.

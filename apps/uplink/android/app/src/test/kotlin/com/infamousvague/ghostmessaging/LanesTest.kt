@@ -60,7 +60,14 @@ class LanesTest {
 
     /** Once this returns, all that can be done while [going] goes on has been: what is left waits for it. */
     private fun settle(going: Held) {
-        if (!going.holdsIo) io.submit {}.get(10, SECONDS)
+        if (going.holdsIo) return
+        val through = io.submit {}
+        // The thread nearly everything is answered on comes to the end of what was asked of it, or waits for a send there.
+        val until = System.nanoTime() + SECONDS.toNanos(10)
+        while (!through.isDone && ioThread.stackTrace.none { it.className == CountDownLatch::class.java.name }) {
+            assertTrue("it comes through, or waits", System.nanoTime() < until)
+            Thread.sleep(1)
+        }
     }
 
     /** Once this returns, everything asked before it has been done. */
@@ -90,12 +97,18 @@ class LanesTest {
     fun anotherChatIsAnsweredWhileTheModelThinks() {
         val answered = listOf("summaryStatus", "summaryPrepare", "summarize", "smartReplies").sumOf { answeredDuring(Held(it)) }
         perf("calls for a chat answered while the phone's model is thinking (5 asked during each of the 4 model calls)", answered, "calls")
+        assertEquals("nothing but the model waits for the model", 20, answered)
     }
 
     @Test
     fun anotherChatIsAnsweredWhileASendGoes() {
-        perf("calls for another chat answered while a picture or a text is being sent (5 asked)", answeredDuring(Held("send", 7)), "calls")
-        perf("calls for another chat answered while something is being sent (5 asked during each of the 7 kinds of send)", sends.sumOf { (method, thread) -> answeredDuring(Held(method, thread)) }, "calls")
+        val one = answeredDuring(Held("send", 7))
+        perf("calls for another chat answered while a picture or a text is being sent (5 asked)", one, "calls")
+        assertEquals("another chat does not wait for a send", 5, one)
+        // The three that do not say which chat they are in could be in the one that is read, and e2eOffer stays in its place.
+        val every = sends.sumOf { (method, thread) -> answeredDuring(Held(method, thread)) }
+        perf("calls for another chat answered while something is being sent (5 asked during each of the 7 kinds of send)", every, "calls")
+        assertEquals("nor for another kind of send", 27, every)
     }
 
     // --- what still waits ---------------------------------------------------------------------------------------------
@@ -165,5 +178,38 @@ class LanesTest {
             assertEquals(listOf("$method${thread ?: ""}", "deleteThread7", "netTextIn"), done.toList())
             done.clear()
         }
+    }
+
+    @Test
+    fun aSendThatFailsLetsGoWhatWaitedForIt() {
+        // What a call could not do is caught before it comes here (answerOnce). An Error is not, and ends its thread.
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, _ -> }
+        try {
+            val asked = CountDownLatch(1)
+            lanes.run("send", 7) { asked.await(); throw OutOfMemoryError("a picture too large") }
+            ask("messages", 7); ask("deleteThread", 7); ask("send", 7)
+            asked.countDown()
+            finish()
+        } finally { Thread.setDefaultUncaughtExceptionHandler(before) }
+        assertEquals(listOf("deleteThread7", "messages7", "send7"), done.sorted())
+    }
+
+    // --- the answer ---------------------------------------------------------------------------------------------------
+
+    /** What is answered when [work] is done and [take] is how an answer is taken. */
+    private fun answers(take: (Any?) -> Unit = {}, work: () -> Any?): List<String> {
+        val said = ArrayList<String>()
+        answerOnce(work, { take(it); said += "made $it" }) { said += "failed ${it.message}" }
+        return said
+    }
+
+    @Test
+    fun aCallIsAnsweredOnce() {
+        assertEquals(listOf("made 3"), answers { 3 })
+        assertEquals(listOf("made null"), answers { null })
+        assertEquals(listOf("failed no such text"), answers { throw IllegalStateException("no such text") })
+        // Something Dart has no word for: refused as it is packed up, before anything of it is answered.
+        assertEquals(listOf("failed Unsupported value"), answers(take = { throw IllegalArgumentException("Unsupported value") }) { Any() })
     }
 }

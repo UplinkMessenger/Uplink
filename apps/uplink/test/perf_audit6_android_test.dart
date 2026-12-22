@@ -36,9 +36,9 @@ Map<String, String> _calls() {
 }
 
 /// The calls [Lanes] keeps under [name], where it keeps such a list.
-Set<String> _lane(String name) {
+List<String> _lane(String name) {
   final list = RegExp('val $name = setOf\\(([^)]*)\\)').firstMatch(_code('Lanes.kt'))?[1] ?? '';
-  return {for (final m in RegExp(r'"(\w+)"').allMatches(list)) m[1]!};
+  return [for (final m in RegExp(r'"(\w+)"').allMatches(list)) m[1]!];
 }
 
 void _perf(String finding, String what, int number, String unit) {
@@ -58,11 +58,34 @@ void main() {
       final sends = shared.keys.where((k) => shared[k]!.contains(RegExp(r'\bSender\.|GmBridge\.sendGroup')));
       _perf('android1', 'kinds of call to the phone\'s model that hold the thread chats are read on', thinks.length, 'calls');
       _perf('android1', 'kinds of send that hold the thread chats are read on', sends.length, 'calls');
+      expect(thinks, isEmpty);
+      // The offer of a key writes down that it went, once it has: it keeps its place among what is read and written there.
+      expect(sends, ['e2eOffer']);
+    });
+
+    test('a call that Lanes knows by name is one of the calls it answers', () {
+      final named = [..._lane('THINKS'), ..._lane('SENDS'), ..._lane('HOLDS')];
+      expect(named.length, greaterThan(20));
+      expect(named.toSet(), hasLength(named.length), reason: 'each in one place only');
+      for (final name in named) {
+        expect(calls[name], matches(RegExp(r'\bbg \{')), reason: name);
+      }
+    });
+
+    test('a voice message stops the microphone at once, not when it is its turn to go', () {
+      final send = calls['voiceSend']!;
+      expect(send, contains('FutureTask { Voice.stop() }'));
+      expect(send.indexOf('io.execute('), inExclusiveRange(0, send.indexOf('bg {')));
+      expect('Voice.stop()'.allMatches(send), hasLength(1));
     });
 
     test('what is made ready for Dart on the thread the app is drawn on', () {
       final on = _between(_code('MainActivity.kt'), 'fun on(executor', 'fun bg(work');
-      _perf('android1', 'kinds of answer (one that worked, one that failed) packed up on the thread the app is drawn on', 'main.post { result.'.allMatches(on).length, 'answers');
+      final packed = 'main.post { result.'.allMatches(on).length;
+      _perf('android1', 'kinds of answer (one that worked, one that failed) packed up on the thread the app is drawn on', packed, 'answers');
+      expect(packed, 0);
+      // What the app is told of by itself is another matter: that goes from the drawing thread alone.
+      expect(on, isNot(contains('events')));
     });
   });
 

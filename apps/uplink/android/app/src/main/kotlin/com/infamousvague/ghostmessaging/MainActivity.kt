@@ -19,7 +19,8 @@ import java.util.concurrent.Executors
 /**
  * The one screen, Flutter's. Two channels: `ghost_messaging/sms` (calls: the provider, sending, the SMS role,
  * permissions) and `ghost_messaging/events` (a conversation changed; a notification or another app asked for one).
- * Every provider call runs on one background thread, in order.
+ * Every provider call runs on one background thread, in order, but for what the phone's model is asked and what is sent
+ * (Lanes.kt).
  */
 open class MainActivity : FlutterActivity() {
     companion object {
@@ -316,11 +317,12 @@ open class MainActivity : FlutterActivity() {
             val timed = android.util.Log.isLoggable("GhostPerf", android.util.Log.VERBOSE)
             fun on(executor: java.util.concurrent.Executor, work: () -> Any?) = executor.execute {
                 val began = android.os.SystemClock.elapsedRealtime()
-                try { val v = work(); main.post { result.success(v) } }
-                catch (e: Exception) {
+                // Answered from the thread it was done on, as Flutter allows (what is told of itself, on [events], is not):
+                // packing up a chat's messages or a picture for Dart held up the thread the app is drawn on.
+                answerOnce(work, result::success) { e ->
                     // What a call could not do goes in the app's own log (Settings › Developer) as well as back to the screen.
                     DevLog.add(applicationContext, "call", "${call.method}: ${e.javaClass.simpleName}: ${e.message ?: ""}")
-                    main.post { result.error("failed", e.message ?: e.toString(), null) }
+                    result.error("failed", e.message ?: e.toString(), null)
                 }
                 if (timed) android.util.Log.v("GhostPerf", "${call.method} ${android.os.SystemClock.elapsedRealtime() - began} ms")
             }
@@ -399,11 +401,16 @@ open class MainActivity : FlutterActivity() {
                 }
                 "voiceLevel" -> result.success(Voice.level())
                 "voiceCancel" -> { Voice.cancel(); result.success(null) }
-                "voiceSend" -> bg {
-                    val recorded = Voice.stop() ?: throw IllegalStateException("That was too short to send")
-                    try {
-                        mapOf("thread" to Sender.sendVoice(applicationContext, call.argument<List<String>>("addresses")!!, recorded.first), "millis" to recorded.second)
-                    } finally { recorded.first.delete() }
+                "voiceSend" -> {
+                    // The microphone stops now, not once what is still being sent has gone.
+                    val stopped = java.util.concurrent.FutureTask { Voice.stop() }
+                    io.execute(stopped)
+                    bg {
+                        val recorded = stopped.get() ?: throw IllegalStateException("That was too short to send")
+                        try {
+                            mapOf("thread" to Sender.sendVoice(applicationContext, call.argument<List<String>>("addresses")!!, recorded.first), "millis" to recorded.second)
+                        } finally { recorded.first.delete() }
+                    }
                 }
                 "voicePlay" -> { Voice.play(applicationContext, call.argument<Number>("part")!!.toLong()); result.success(null) }
                 "voicePause" -> { Voice.pause(); result.success(null) }
