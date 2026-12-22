@@ -478,8 +478,13 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
     for (final c in Voice.instance.channels) {
       if (!_current(epoch)) return;
       if (!c.hangout) continue;
+      final seen = <String>{};
+      final blocked = {
+        for (final b in Buddies.instance.all)
+          if (seen.add(b.id) && b.state == 'blocked') b.id,
+      };
       for (final m in Voice.instance.messagesIn(c).reversed.take(recent)) {
-        final s = TopicSource.inSpace(c, m);
+        final s = TopicSource.inSpace(c, m, blocked: blocked);
         if (s != null) yield s;
       }
       await Future<void>.delayed(Duration.zero);
