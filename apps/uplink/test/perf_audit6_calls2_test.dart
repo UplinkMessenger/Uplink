@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -573,9 +574,14 @@ void main() {
     late Recording recording;
     late List<_Player> players;
 
-    /// Voice [i] as it was said: three minutes, the second one half a second less.
-    Uint8List voice(int i) {
-      final d = Int16List(whole ~/ 2 - i * RecordingPlayback.rate ~/ 2);
+    /// What the decoder says it wrote; what it and the making of a recording wait for; and whether that fails.
+    late ({int rate, int channels}) wrote;
+    Future<void>? decoding, making;
+    var fails = false;
+
+    /// Voice [i] as it was said: [bytes] long, the second one half a second less.
+    Uint8List voice(int i, [int bytes = whole]) {
+      final d = Int16List(bytes ~/ 2 - i * RecordingPlayback.rate ~/ 2);
       for (var s = 0; s < d.length; s++) {
         d[s] = ((s * (37 + i)) % 1201 - 600) * ((s ~/ RecordingMeter.step * 37 + i * 53) % 97) ~/ 4;
       }
@@ -584,6 +590,9 @@ void main() {
 
     setUpAll(() => said = [voice(0), voice(1)]);
     setUp(() {
+      wrote = (rate: RecordingPlayback.rate, channels: 1);
+      decoding = making = null;
+      fails = false;
       dir = Directory.systemTemp.createTempSync('uplink-perf-opened');
       CallRecorder.folderForTest = Directory('${dir.path}/recordings')..createSync();
       decoded.clear();
@@ -606,13 +615,19 @@ void main() {
       messenger.setMockMethodCallHandler(const MethodChannel('ghost/scribe'), (call) async {
         final a = call.arguments as Map;
         decoded.add((track: a['track'] as int, out: a['out'] as String));
-        File(a['out'] as String).writeAsBytesSync(said[(a['track'] as int) - 1]);
-        return {'rate': RecordingPlayback.rate, 'channels': 1, 'samples': said[(a['track'] as int) - 1].length ~/ 2};
+        final sound = said[(a['track'] as int) - 1], out = File(a['out'] as String);
+        out.writeAsBytesSync(Uint8List.sublistView(sound, 0, sound.length ~/ 2));
+        await decoding;
+        if (fails) throw PlatformException(code: 'decode', message: 'no such track');
+        out.writeAsBytesSync(sound);
+        return {'rate': wrote.rate, 'channels': wrote.channels, 'samples': sound.length ~/ 2};
       });
       messenger.setMockMethodCallHandler(const MethodChannel('ghost/recorder'), (call) async {
         if (call.method != 'mux') return null;
         final a = call.arguments as Map;
         handed.addAll([for (final p in a['inputs'] as List) File(p as String).readAsBytesSync()]);
+        await making;
+        if (fails) throw PlatformException(code: 'mux', message: 'no room');
         File(a['out'] as String).writeAsBytesSync(_mp4(3));
         return a['out'];
       });
@@ -645,6 +660,8 @@ void main() {
       final bytes = kept().values.fold<int>(0, (n, b) => n + b);
       _perf('calls23', 'bytes kept on the disk for two opened voices of a three-minute recording (what was said in them is ${said[0].length + said[1].length})', bytes, 'bytes');
       _perf('calls23', 'files as big as a voice written for one voice as a recording is first opened, the decoder\'s own among them', (there.length + decoded.length) / 2, 'files');
+      expect(kept(), {'v1.wav': said[0].length + 44, 'v2.wav': said[1].length + 44}, reason: 'each once: twice until 2026-12-22, with a WAV\'s header and without');
+      expect(there.length + decoded.length, 4);
 
       expect(p.length, said[0].length ~/ 2);
       for (final (i, k) in p.keys.indexed) {
@@ -680,6 +697,260 @@ void main() {
       expect(decoded, isEmpty);
       expect([for (final x in players.skip(2)) x.path], [for (final x in players.take(2)) x.path]);
       again.dispose();
+    });
+
+    group('whatever was left of them', () {
+      late List<Uint8List> long;
+      setUpAll(() {
+        long = said;
+        said = [for (final i in [0, 1]) voice(i, 3 * RecordingPlayback.rate * 2)];
+      });
+      tearDownAll(() => said = long);
+
+      late String folder;
+      setUp(() => folder = (RecordingPlayback.folderFor(recording)..createSync(recursive: true)).path);
+
+      /// Each voice there once, whole, as it was [said], and nothing else; and what is seen of it.
+      void onceEach([RecordingPlayback? p]) {
+        expect(kept(), {for (final i in [0, 1]) 'v${i + 1}.wav': said[i].length + 44});
+        for (final i in [0, 1]) {
+          final wav = File('$folder/v${i + 1}.wav').readAsBytesSync(), plain = '${dir.path}/plain$i.pcm';
+          expect(listEquals(Uint8List.sublistView(wav, 44), said[i]), isTrue, reason: 'voice ${i + 1}');
+          wrapWav((File(plain)..writeAsBytesSync(said[i])).path, '${dir.path}/plain$i.wav');
+          expect(listEquals(wav, File('${dir.path}/plain$i.wav').readAsBytesSync()), isTrue, reason: 'voice ${i + 1}, header and all');
+          if (p != null) expect(p.meter.levels['v${i + 1}'], waveform(plain));
+        }
+      }
+
+      void write(String path, Uint8List bytes, [double part = 1]) => File(path).writeAsBytesSync(Uint8List.sublistView(bytes, 0, (bytes.length * part).round()));
+      void cut(String path, int by) => File(path).openSync(mode: FileMode.append)
+        ..truncateSync(File(path).lengthSync() - by)
+        ..closeSync();
+      void twice(String voice, Uint8List bytes) {
+        write('$voice.pcm', bytes);
+        wrapWav('$voice.pcm', '$voice.wav');
+      }
+
+      // Until 2026-12-22 the decoder's file (.raw) was copied to .pcm and deleted, and the .wav made of that, for each voice
+      // in turn; since then the .wav is made of the .raw, under the name .part.wav until it is whole.
+      for (final (what, leave, anew) in <(String, void Function(String voice, Uint8List said), bool)>[
+        ('both files of an earlier version', twice, false),
+        ('an earlier version ended before it made the WAV', (v, s) => write('$v.pcm', s), false),
+        ('an earlier version ended while it made the WAV', (v, s) {
+          twice(v, s);
+          cut('$v.wav', 5000);
+        }, false),
+        ('an earlier version ended while it copied the samples', (v, s) {
+          write('$v.raw', s);
+          write('$v.pcm', s, 0.5);
+        }, true),
+        ('an earlier version ended while it copied them again, beside a whole WAV', (v, s) {
+          twice(v, s);
+          write('$v.raw', s);
+          write('$v.pcm', s, 0.5);
+        }, true),
+        ('an earlier version ended while it copied the samples, and made a WAV of those there were the next time', (v, s) {
+          twice(v, Uint8List.sublistView(s, 0, s.length ~/ 2));
+          write('$v.raw', s);
+        }, true),
+        ('an earlier version could not decode it', (v, s) => write('$v.pcm', s, 0), true),
+        ('ended while it was decoded', (v, s) => write('$v.raw', s, 0.3), true),
+        ('ended while its WAV was written', (v, s) {
+          write('$v.raw', s);
+          write('$v.part.wav', s, 0.6);
+        }, true),
+        ('ended before its WAV had its name', (v, s) {
+          write('$v.pcm', s);
+          wrapWav('$v.pcm', '$v.part.wav');
+          File('$v.pcm').deleteSync();
+        }, true),
+        ('ended while it was brought to 48 kHz', (v, s) {
+          write('$v.raw', s);
+          write('$v.part.wav.pcm', s, 0.6);
+        }, true),
+        ('a WAV that lost its end', (v, s) {
+          twice(v, s);
+          File('$v.pcm').deleteSync();
+          cut('$v.wav', 2);
+        }, true),
+        ('a WAV of nothing', (v, s) {
+          twice(v, Uint8List(0));
+          File('$v.pcm').deleteSync();
+        }, true),
+        ('a WAV with not even its header', (v, s) => write('$v.wav', s, 0.00001), true),
+        ('both files of a recording that was there before under the same name', (v, s) {
+          twice(v, Uint8List.sublistView(s, 0, s.length ~/ 2));
+          for (final end in ['pcm', 'wav']) {
+            File('$v.$end').setLastModifiedSync(DateTime.now().subtract(const Duration(minutes: 10)));
+          }
+        }, true),
+      ]) {
+        test('$what: it opens, whole', () async {
+          for (final i in [0, 1]) {
+            leave('$folder/v${i + 1}', said[i]);
+          }
+          final p = await open();
+          expect([for (final d in decoded) d.track], anew ? [1, 2] : isEmpty);
+          onceEach(p);
+          p.dispose();
+          decoded.clear();
+          (await open()).dispose();
+          expect(decoded, isEmpty, reason: 'and at once from then on');
+          onceEach();
+        });
+      }
+
+      test('two channels of another rate become one of 48 kHz, as they did', () async {
+        wrote = (rate: 44100, channels: 2);
+        final plain = [
+          for (final i in [0, 1])
+            () {
+              final raw = File('${dir.path}/$i.raw')..writeAsBytesSync(said[i]);
+              toMono48k(raw.path, '${dir.path}/$i.mono', fromRate: 44100, channels: 2);
+              return File('${dir.path}/$i.mono').readAsBytesSync();
+            }(),
+        ];
+        final p = await open(), had = said;
+        addTearDown(() => said = had);
+        said = plain;
+        onceEach(p);
+        p.dispose();
+      });
+
+      test('a voice that can\'t be decoded is said to be, leaves nothing half made, and is decoded the next time', () async {
+        fails = true;
+        final p = RecordingPlayback(recording);
+        await p.open();
+        expect(p.error, contains('no such track'));
+        expect(kept(), isEmpty);
+        p.dispose();
+        fails = false;
+        (await open()).dispose();
+        onceEach();
+      });
+
+      test('a voice that can\'t be decoded leaves what an earlier version ended at in the next one as it was', () async {
+        // Of both the samples were only half copied: with the decoder's file still beside them, nobody takes them for whole.
+        for (final i in [0, 1]) {
+          write('$folder/v${i + 1}.raw', said[i]);
+          write('$folder/v${i + 1}.pcm', said[i], 0.5);
+        }
+        fails = true;
+        final p = RecordingPlayback(recording);
+        await p.open();
+        expect(p.error, contains('no such track'));
+        p.dispose();
+        fails = false;
+        decoded.clear();
+        final again = await open();
+        expect([for (final d in decoded) d.track], [1, 2]);
+        onceEach(again);
+        again.dispose();
+      });
+
+      test('closed and opened again while its voices are being decoded, it is decoded once', () async {
+        final held = Completer<void>();
+        decoding = held.future;
+        final first = RecordingPlayback(recording), opening = first.open();
+        while (decoded.isEmpty) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        first.dispose();
+        final second = RecordingPlayback(recording), far = <double?>[], again = (second..addListener(() => far.add(second.opening))).open();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(decoded, hasLength(1), reason: 'the one waits for the other');
+        held.complete();
+        await opening;
+        expect(decoded, hasLength(1), reason: 'the one that was closed stops at the voice it is at');
+        await again;
+        expect((first.ready, second.ready), (false, true));
+        expect([for (final d in decoded) d.track], [1, 2]);
+        expect(far, [0.4, 0.8, null], reason: 'how far it has come, voice by voice as ever');
+        expect(players, hasLength(2), reason: 'none for the one that was closed');
+        onceEach(second);
+        second.dispose();
+      });
+
+      test('opened twice at once, or closed however often, it is decoded once and nothing waits for ever', () async {
+        final held = Completer<void>();
+        decoding = held.future;
+        final all = [for (var i = 0; i < 4; i++) RecordingPlayback(recording)], opens = [for (final p in all) p.open()];
+        all[2].dispose();
+        all[3].dispose();
+        held.complete();
+        await Future.wait(opens);
+        expect([for (final p in all) p.ready], [true, true, false, false]);
+        expect([for (final d in decoded) d.track], [1, 2]);
+        onceEach(all[1]);
+        all[0].dispose();
+        all[1].dispose();
+
+        // Closed before it came to anything, with none after it: its voices are decoded all the same, as they were.
+        RecordingPlayback.folderFor(recording).deleteSync(recursive: true);
+        decoded.clear();
+        final p = RecordingPlayback(recording), opening = p.open();
+        p.dispose();
+        await opening;
+        expect([for (final d in decoded) d.track], [1, 2]);
+        onceEach();
+      });
+
+      test('a saving leaves nothing behind: made, failed, or cut off as the app ended', () async {
+        // Cut off in an earlier run of the app.
+        final left = Directory('$folder/save-rec1f')..createSync();
+        write('${left.path}/mix.pcm', said[0]);
+        final p = await open();
+        expect(left.existsSync(), isFalse);
+        fails = true;
+        await expectLater(p.save(), throwsA(isA<PlatformException>()));
+        expect(p.saving, isFalse);
+        onceEach();
+        fails = false;
+        handed.clear();
+
+        // One that goes on is let be, however often the recording is opened.
+        final held = Completer<void>();
+        making = held.future;
+        p.setMuted('v2', true);
+        final saving = p.save();
+        while (handed.isEmpty) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        expect(kept(), hasLength(5), reason: 'the two voices; and for the encoders the mix and the voices plain');
+        final again = await open();
+        expect(kept(), hasLength(5));
+        again.dispose();
+        held.complete();
+        final made = await saving;
+        expect(File(made.path).existsSync(), isTrue);
+        expect(listEquals(handed[1], said[0]) && listEquals(handed[2], said[1]), isTrue, reason: 'each as it was said, muted in the mix or not');
+        onceEach();
+        p.dispose();
+      });
+
+      test('one opened from a file that is in no list leaves nothing once it is closed, while it is saved too', () async {
+        final p = RecordingPlayback(recording)..passing = true;
+        await p.open();
+        onceEach(p);
+        p.dispose();
+        await pumpEventQueue();
+        expect(Directory(folder).existsSync(), isFalse);
+
+        final again = RecordingPlayback(recording)..passing = true;
+        await again.open();
+        final held = Completer<void>();
+        making = held.future;
+        final saving = again.save();
+        while (handed.isEmpty) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        again.dispose();
+        await pumpEventQueue();
+        expect(kept(), hasLength(5), reason: 'what is saved is let finish');
+        held.complete();
+        expect(File((await saving).path).existsSync(), isTrue);
+        expect(Directory(folder).existsSync(), isFalse);
+      });
     });
   });
 
