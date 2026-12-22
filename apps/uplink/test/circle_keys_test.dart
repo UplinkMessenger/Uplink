@@ -1122,6 +1122,9 @@ void main() {
       String bent(Object? hex) => (hex as String).replaceRange(70, 71, hex[70] == '0' ? '1' : '0');
       bool admin() => hers.bySeed(c.seed)!.manifest.canSign(maya.id);
 
+      /// Sam's devices [among] those Maya's has heard, which has the owner's too.
+      List<String> sams(Map<String, Object> among) => [for (final n in among.keys) if (n.startsWith(sam.id)) n];
+
       /// Which of Sam's devices were handed a key in the room, by `id:device`, and whether with an ML-KEM secret too.
       Map<String, bool> boxed() => {
             for (final b in ear.heard[c.room] ?? const <Uint8List>[])
@@ -1152,9 +1155,9 @@ void main() {
         [second, forged, forgedKem, {...second, 'k': NetCrypto.hex(maya.public)}, {'t': 'ik'}].forEach(say);
         final first = '${sam.id}:${his.keys!.device}';
         String named(Map<String, Object?> said) => '${sam.id}:${said['d']}';
-        await _until(() => room.unchecked.length >= 4 && mine.roomOf(c)!.inboxes.length >= 4);
+        await _until(() => sams(room.unchecked).length >= 4 && mine.roomOf(c)!.inboxes.length >= 4);
         await _settle();
-        expect(room.unchecked.keys, unorderedEquals([first, named(second), named(forged), named(forgedKem)]));
+        expect(sams(room.unchecked), unorderedEquals([first, named(second), named(forged), named(forgedKem)]));
         expect(room.inboxes, isEmpty);
         expect(mine.roomOf(c)!.unchecked, isEmpty, reason: 'the owner\'s device checks each as it is heard');
         expect(mine.roomOf(c)!.inboxes.keys, unorderedEquals(['${maya.id}:${hers.keys!.device}', first, named(second), named(forgedKem)]));
@@ -1165,8 +1168,7 @@ void main() {
         expect(await mine.grantAdmin(mine.bySeed(c.seed)!, maya.id), isTrue);
         await _until(() => admin() && room.unchecked.isEmpty);
         expect(room.unchecked, isEmpty);
-        Iterable<String> sams() => room.inboxes.keys.where((n) => n.startsWith(sam.id));
-        expect(sams(), unorderedEquals([first, named(second), named(forgedKem)]));
+        expect(sams(room.inboxes), unorderedEquals([first, named(second), named(forgedKem)]));
         expect(await hers.rotateKey(hers.bySeed(c.seed)!), isTrue);
         await _until(() => his.keys!.current(c.seed) != null && boxed().length >= 3);
         expect(boxed(), {first: true, named(second): true, named(forgedKem): false}, reason: 'none for the forged one, and none sealed to a forged ML-KEM key');
@@ -1177,16 +1179,17 @@ void main() {
         await _until(() => !admin());
         final third = await inboxOfSams();
         say(third);
-        await _until(() => room.unchecked.isNotEmpty);
-        expect(room.unchecked.keys, [named(third)]);
-        expect(sams(), unorderedEquals([first, named(second), named(forgedKem)]));
+        await _until(() => sams(room.unchecked).isNotEmpty);
+        expect(sams(room.unchecked), [named(third)]);
+        expect(sams(room.inboxes), unorderedEquals([first, named(second), named(forgedKem)]));
       });
 
       test('a key changed the moment she is made an admin waits for the checks, and goes to everyone who may have it', () async {
         final forged = await inboxOfSams();
         forged['sig'] = bent(forged['sig']);
         say(forged);
-        await _until(() => hers.roomOf(c)!.unchecked.length == 2);
+        await _until(() => sams(hers.roomOf(c)!.unchecked).length == 2);
+        expect(sams(hers.roomOf(c)!.unchecked), hasLength(2));
         late Future<bool> changed;
         await asMade(() => changed = hers.rotateKey(hers.bySeed(c.seed)!));
         expect(await changed, isTrue);
@@ -1231,10 +1234,10 @@ void main() {
         said.forEach(say);
         String named(Map<String, Object?> said) => '${sam.id}:${said['d']}';
         await _until(() => room.unchecked.containsKey(named(said.last)));
-        expect(room.unchecked.keys, [for (final s in said.skip(12 - CircleRoom.mostInboxes)) named(s)]);
+        expect(sams(room.unchecked), [for (final s in said.skip(12 - CircleRoom.mostInboxes)) named(s)]);
         expect(await mine.grantAdmin(mine.bySeed(c.seed)!, maya.id), isTrue);
         await _until(() => admin() && room.unchecked.isEmpty);
-        expect(room.inboxes.keys, [for (final s in said.skip(12 - CircleRoom.mostInboxes)) named(s)]);
+        expect(sams(room.inboxes), [for (final s in said.skip(12 - CircleRoom.mostInboxes)) named(s)]);
       });
     });
 
