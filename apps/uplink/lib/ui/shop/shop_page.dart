@@ -24,7 +24,10 @@ import '../cosmetics_picker.dart' show wear;
 import '../cosmetics_ui.dart';
 import '../name_tags/name_tags.dart' show NameTag;
 import '../profile_card.dart' show ProfileFace;
+import '../../art/stardust_icon.dart';
+import '../motion/motion.dart';
 import '../souls.dart' show SoulFlame, soulsCount, showSouls;
+import '../souls_send.dart' show stardustLight;
 import '../special_badges.dart' show heartIcon;
 
 part 'shop_browser.dart';
@@ -315,11 +318,15 @@ Future<void> levelUp(BuildContext context, Cosmetic c, {bool ask = true}) async 
       return;
     }
     if (c.isWorn(me.cosmetics.of(c.kind))) wear(me.cosmetics.withKind(c.kind, me.wornIdOf(c)));
+    if (context.mounted) _paid(context, c);
     if (context.mounted) toast(context, '{name} is level {n} now.'.tf({'name': c.label, 'n': '${level + 1}'}));
   } catch (e) {
     if (context.mounted) _sayProblem(context, e);
   }
 }
+
+/// Seen to be paid: Stardust out of the balance and into [c], which lights up as it lands.
+void _paid(BuildContext context, Cosmetic c) => sendOver(context, from: Places.purse, to: Places.piece(c.shopId), color: stardustLight, child: const StardustIcon(size: 28));
 
 /// Buys [c] (asked first where [ask]): the relay takes its price and keeps it as theirs. Says how it went.
 Future<void> _buy(BuildContext context, Cosmetic c, {bool ask = true}) async {
@@ -340,6 +347,7 @@ Future<void> _buy(BuildContext context, Cosmetic c, {bool ask = true}) async {
   try {
     if (!_canBuy(c)) return;
     final done = await buyWithStardust(c.shopId, price);
+    if (context.mounted && done.done) _paid(context, c);
     if (context.mounted) toast(context, done.done ? 'It\'s yours: put it on here or in Profile › Look.'.t : 'Signed and on its way. It\'s yours once Monad makes it final, in a few seconds.'.t);
   } catch (e) {
     if (context.mounted) _sayProblem(context, e);

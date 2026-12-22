@@ -9,12 +9,14 @@ import 'package:ghost_messaging/circles/circle.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/standalone/welcome.dart';
+import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/ui/common.dart' show push;
 import 'package:ghost_messaging/ui/motion/motion.dart';
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/shop/shop_page.dart';
 import 'package:ghost_messaging/ui/souls_send.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart';
@@ -212,6 +214,44 @@ void main() {
       await f.roll(2600);
     });
   }, () => data);
+
+  film('shop-bought', 'Stardust out of the balance and into what it buys, which lights up as it lands', (f) async {
+    final was = StardustV2.instance, me = Me.instance;
+    StardustV2.instance = _Ledger();
+    me.hear({'dir': 'souls', 'n': 8400, 'owned': const <String>[]});
+    addTearDown(() {
+      StardustV2.instance = was;
+      me.forgetOwned();
+      me.seedSouls(0);
+    });
+    await f.open();
+    f.tester.state<AppShellState>(find.byType(AppShell)).show(const ShopPage());
+    await f.rest();
+    final card = find.byKey(const ValueKey('d:lotus'));
+    final buy = find.descendant(of: card, matching: find.byKey(const ValueKey('shop-buy-lotus')));
+    f.place(const Offset(640, 700));
+    await f.shoot('shop-bought', const Rect.fromLTWH(0, 0, 1180, 760), () async {
+      await f.roll(200);
+      await f.click(buy.evaluate().isEmpty ? find.descendant(of: card, matching: find.text('Buy')) : buy, ms: 340);
+      await f.roll(520);
+      await f.click(find.text('Buy').last, ms: 320);
+      await f.real(120);
+      await f.roll(2600);
+    });
+  }, () => data);
+}
+
+/// Everything asked for is had at once.
+class _Ledger extends StardustV2 {
+  _Ledger() : super(api: () => throw StateError('offline'));
+  @override
+  bool get on => true;
+  @override
+  Future<StardustSpent> buy(String item, int price) async {
+    final me = Me.instance;
+    me.hear({'dir': 'souls', 'n': me.souls - price, 'owned': [...me.owned, item]});
+    return const StardustSpent(state: 'done');
+  }
 }
 
 class _Receipts extends SoulsReceipts {

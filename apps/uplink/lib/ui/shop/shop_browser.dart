@@ -252,13 +252,14 @@ class _ShopBrowserState extends State<_ShopBrowser> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                SoulFlame(size: 18, twinkleOn: me.souls),
+                Leaving(id: Places.purse, child: SoulFlame(size: 18, twinkleOn: me.souls)),
                 const SizedBox(width: 5),
                 Flexible(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text(
+                    child: RollText(
                       balance,
+                      value: me.souls,
                       style: pageText(t, 14, weight: 'bold', color: t.isDark ? const Color(0xffffdf91) : const Color(0xff734611)),
                     ),
                   ),
@@ -740,155 +741,164 @@ class _ShopCard extends StatelessWidget {
     final price = !s.mine ? c.price : (s.worn && s.next != null ? c.priceOfLevel(s.level) : null);
     final back = Color.lerp(c.second ?? c.accent, const Color(0xff171529), .77)!;
     final rim = t.color('app-accent');
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: t.color('app-paper-2'),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: selected ? rim : t.color('app-rule'), width: selected ? 2 : 1),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                GlacierPressable(
-                  key: ValueKey('shop-try-$id'),
-                  semanticLabel: '${selected ? 'Remove'.t : 'Try on'.t} ${c.label}, ${c.kind.label.t}',
-                  onPressed: onTry,
-                  builder: (context, state) => DecoratedBox(
-                    decoration: GradientBox(
-                      gradient: RadialGradient(
-                        center: const Alignment(-.15, -.15),
-                        radius: .88,
-                        colors: [Color.lerp(back, c.accent, .42)!, back],
+    return Settled(
+      id: Places.piece(c.shopId),
+      waiting: false,
+      done: s.mine,
+      color: stardustLight,
+      radius: 16,
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: t.color('app-paper-2'),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: selected ? rim : t.color('app-rule'), width: selected ? 2 : 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  GlacierPressable(
+                    key: ValueKey('shop-try-$id'),
+                    semanticLabel: '${selected ? 'Remove'.t : 'Try on'.t} ${c.label}, ${c.kind.label.t}',
+                    onPressed: onTry,
+                    builder: (context, state) => DecoratedBox(
+                      decoration: GradientBox(
+                        gradient: RadialGradient(
+                          center: const Alignment(-.15, -.15),
+                          radius: .88,
+                          colors: [Color.lerp(back, c.accent, .42)!, back],
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 10, 4, 4),
+                        child: IgnorePointer(child: _Look(piece: c)),
                       ),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 10, 4, 4),
-                      child: IgnorePointer(child: _Look(piece: c)),
-                    ),
                   ),
-                ),
-                if (selected)
+                  // What is paid for it comes down on it.
+                  Center(child: Leaving(id: Places.piece(c.shopId), child: const SizedBox.square(dimension: 40))),
+                  if (selected)
+                    PositionedDirectional(
+                      top: 8,
+                      start: 8,
+                      child: IgnorePointer(
+                        child: Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: rim,
+                            border: Border.all(color: const Color(0xbaffffff)),
+                          ),
+                          child: AppIcon(Lucide.check, size: 14, color: _onAccent(rim)),
+                        ),
+                      ),
+                    ),
                   PositionedDirectional(
-                    top: 8,
-                    start: 8,
-                    child: IgnorePointer(
-                      child: Container(
-                        width: 22,
-                        height: 22,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: rim,
-                          border: Border.all(color: const Color(0xbaffffff)),
-                        ),
-                        child: AppIcon(Lucide.check, size: 14, color: _onAccent(rim)),
-                      ),
+                    top: 2,
+                    end: 2,
+                    child: _ShopButton(
+                      key: ValueKey('shop-save-$id'),
+                      onTap: onSave,
+                      icon: heartIcon,
+                      compact: true,
+                      overArt: true,
+                      active: saved,
+                      label: '${saved ? 'Remove from saved'.t : 'Save'.t} ${c.label}',
                     ),
                   ),
-                PositionedDirectional(
-                  top: 2,
-                  end: 2,
-                  child: _ShopButton(
-                    key: ValueKey('shop-save-$id'),
-                    onTap: onSave,
-                    icon: heartIcon,
-                    compact: true,
-                    overArt: true,
-                    active: saved,
-                    label: '${saved ? 'Remove from saved'.t : 'Save'.t} ${c.label}',
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 6, 7, 6),
-            child: Column(
-              children: [
-                GlacierPressable(
-                  key: ValueKey('shop-item-$id'),
-                  onPressed: busy ? null : onOpen,
-                  semanticLabel: '${c.label}, ${c.kind.label.t}',
-                  builder: (context, state) => Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          c.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: pageText(t, 14, weight: 'bold', color: t.color('app-ink')),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 6, 7, 6),
+              child: Column(
+                children: [
+                  GlacierPressable(
+                    key: ValueKey('shop-item-$id'),
+                    onPressed: busy ? null : onOpen,
+                    semanticLabel: '${c.label}, ${c.kind.label.t}',
+                    builder: (context, state) => Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            c.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: pageText(t, 14, weight: 'bold', color: t.color('app-ink')),
+                          ),
                         ),
-                      ),
-                      AppIcon(Lucide.info, size: 15, color: t.color('app-ink-3')),
+                        AppIcon(Lucide.info, size: 15, color: t.color('app-ink-3')),
+                      ],
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      if (s.mine && c.levels.isNotEmpty)
+                        Flexible(
+                          child: FittedBox(
+                            key: ValueKey('shop-level-$id'),
+                            fit: BoxFit.scaleDown,
+                            child: Text('Level {n}'.tf({'n': '${s.level}'}), style: pageText(t, 11, color: t.color('app-ink-2'))),
+                          ),
+                        )
+                      else
+                        Flexible(
+                          child: Text(
+                            c.kind.label.t,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: pageText(t, 11, color: t.color('app-ink-2')),
+                          ),
+                        ),
                     ],
                   ),
-                ),
-                Row(
-                  children: [
-                    if (s.mine && c.levels.isNotEmpty)
-                      Flexible(
-                        child: FittedBox(
-                          key: ValueKey('shop-level-$id'),
-                          fit: BoxFit.scaleDown,
-                          child: Text('Level {n}'.tf({'n': '${s.level}'}), style: pageText(t, 11, color: t.color('app-ink-2'))),
-                        ),
-                      )
-                    else
-                      Flexible(
-                        child: Text(
-                          c.kind.label.t,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: pageText(t, 11, color: t.color('app-ink-2')),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Row(
-                  children: [
-                    if (price != null)
-                      Expanded(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: _Price(price, textKey: ValueKey('shop-price-$id')),
-                        ),
-                      )
-                    else
-                      const Spacer(),
-                    if (s.label.isNotEmpty)
-                      Flexible(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: GlacierPressable(
-                            key: ValueKey('shop-action-$id'),
-                            onPressed: busy || (s.worn && s.next == null) ? null : onQuick,
-                            semanticLabel: '${s.label} ${c.label} ${price == null ? '' : soulsCount(price)}',
-                            builder: (context, state) => Container(
-                              constraints: const BoxConstraints(minHeight: 29),
-                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                              decoration: BoxDecoration(color: t.color('app-paper-3'), borderRadius: BorderRadius.circular(12)),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  s.label,
-                                  style: pageText(t, 12, weight: 'semibold', color: t.color('app-ink')),
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      if (price != null)
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: _Price(price, textKey: ValueKey('shop-price-$id')),
+                          ),
+                        )
+                      else
+                        const Spacer(),
+                      if (s.label.isNotEmpty)
+                        Flexible(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: GlacierPressable(
+                              key: ValueKey('shop-action-$id'),
+                              onPressed: busy || (s.worn && s.next == null) ? null : onQuick,
+                              semanticLabel: '${s.label} ${c.label} ${price == null ? '' : soulsCount(price)}',
+                              builder: (context, state) => Container(
+                                constraints: const BoxConstraints(minHeight: 29),
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                                decoration: BoxDecoration(color: t.color('app-paper-3'), borderRadius: BorderRadius.circular(12)),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    s.label,
+                                    style: pageText(t, 12, weight: 'semibold', color: t.color('app-ink')),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

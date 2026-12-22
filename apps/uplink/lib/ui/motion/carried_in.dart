@@ -24,6 +24,11 @@ abstract final class Places {
   static const sending = 'sending';
   static Object money(String id) => (money: id);
 
+  /// What Stardust is spent from, where it is seen (the balance, or a button with the price on it); and a piece of the
+  /// shop it goes into.
+  static const purse = 'purse';
+  static Object piece(String shopId) => (piece: shopId);
+
   /// A circle on its invite, by its seed; and where it lives once it is joined: on the rail, or at the head of its own
   /// page where there is none.
   static Object invite(String seed) => (invite: seed);
