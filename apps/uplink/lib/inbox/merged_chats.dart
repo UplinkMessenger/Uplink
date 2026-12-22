@@ -305,7 +305,7 @@ class MergedChats extends InboxNetwork {
   /// device once brought down.
   final Map<int, Object> _textFiles = {};
   final Map<int, String> _textPaths = {};
-  final Set<int> _textFetching = {};
+  final Map<int, Future<String?>> _textFetching = {};
 
   /// Reads a part of a text from the phone. Replaced in a test.
   static Future<Uint8List?> Function(int id) readPart = (id) => Sms.instance.part(id);
@@ -481,6 +481,11 @@ class MergedChats extends InboxNetwork {
     return path;
   }
 
+  /// [_textFile], the one bringing waited for by all that ask while it is under way.
+  Future<String?> _bringText(int id) => _textFetching[id] ??= _textFile(id).whenComplete(() {
+        _textFetching.remove(id);
+      });
+
   StreamSubscription<int>? _smsChanges;
 
   Future<void> _loadText(String address) async {
@@ -585,12 +590,18 @@ class MergedChats extends InboxNetwork {
   @override
   void wantFile(int fileId) {
     if (_textFiles.containsKey(fileId)) {
-      if (_textPaths.containsKey(fileId) || !_textFetching.add(fileId)) return;
-      unawaited(_textFile(fileId).whenComplete(() => _textFetching.remove(fileId)));
+      if (!_textPaths.containsKey(fileId)) unawaited(_bringText(fileId));
       return;
     }
     final f = _files[fileId];
     if (f != null) _member(f.$1)?.network?.wantFile(f.$2);
+  }
+
+  @override
+  Future<String?>? bring(int fileId) {
+    if (_textFiles.containsKey(fileId)) return _bringText(fileId);
+    final f = _files[fileId];
+    return f == null ? null : _member(f.$1)?.network?.bring(f.$2);
   }
 
   @override

@@ -516,6 +516,13 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Asks for [fileId] to be brought down without waiting: a picture as its bubble is first drawn.
   void wantFile(int fileId) {}
 
+  /// As [wantFile], for a picture that waits to be told: where its file is once the asking has ended, null in it where
+  /// it can't be had. No future at all from a network that does not say how the asking ends.
+  Future<String?>? bring(int fileId) {
+    wantFile(fileId);
+    return null;
+  }
+
   /// Pins [chatId] at the top, or unpins it: the network's own pin where it has one, else Uplink's list.
   Future<void> pin(String chatId, bool pinned) async {
     setLocal('pinned', chatId, pinned);

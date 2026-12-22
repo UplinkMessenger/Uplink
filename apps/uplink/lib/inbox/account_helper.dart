@@ -2970,6 +2970,9 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   @override
   void wantFile(int fileId) => unawaited(fileOf(fileId));
 
+  @override
+  Future<String?>? bring(int fileId) => fileOf(fileId);
+
   /// Files being brought down now, by id: asked for again while one is coming (a picture asks each time it is drawn,
   /// lib/ui/inbox_ui.dart), the one download is waited for. Without it two downloads of one file ran at once into one
   /// path, the helper's `.part` file shared between them: the first renamed it into place and the second's rename found

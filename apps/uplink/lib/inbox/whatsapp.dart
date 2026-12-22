@@ -849,6 +849,9 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   @override
   void wantFile(int fileId) => unawaited(fileOf(fileId));
 
+  @override
+  Future<String?>? bring(int fileId) => fileOf(fileId);
+
   /// Files being brought down now, by id: asked for again while one is coming (a picture asks each time it is drawn),
   /// the one download is waited for, as lib/inbox/signal.dart and lib/inbox/account_helper.dart do. Two at once wrote
   /// one path through one `.part` file, and the second found it renamed away.

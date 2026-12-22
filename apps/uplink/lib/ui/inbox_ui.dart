@@ -2198,15 +2198,12 @@ class InboxMediaView extends StatelessWidget {
     final t = context.tokens;
     final width = photoSize?.width ?? t.lenOf('15rem');
     final ratio = media.width > 0 && media.height > 0 ? (media.width / media.height).clamp(0.5, 2.0) : 4 / 3;
-    Widget picture(String? path, int? id) {
-      if (path == null && id != null && !Boned.within(context)) network.wantFile(id);
-      return SizedBox(
+    Widget picture(String? path, int id) => SizedBox(
         width: width,
         height: photoSize?.height ?? width / ratio,
-        child: path == null ? const SkeletonPicture() : Image.file(File(path), fit: fit, frameBuilder: SkeletonPicture.frame,
-          cacheWidth: fillDecodeWidth(context, photoSize == null ? width * 2 : width).clamp(1, 2048), errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.image))),
+        child: _ComingPicture(network: network, fileId: id, path: path, picture: (context, path) => Image.file(File(path), fit: fit, frameBuilder: SkeletonPicture.frame,
+          cacheWidth: fillDecodeWidth(context, photoSize == null ? width * 2 : width).clamp(1, 2048), errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.image)))),
       );
-    }
 
     Widget file() => Row(mainAxisSize: MainAxisSize.min, children: [
         AppIcon(media.kind == 'audio' ? Lucide.play : Lucide.file, size: 20, color: ink),
@@ -2226,7 +2223,7 @@ class InboxMediaView extends StatelessWidget {
       'video' => ClipRRect(
           borderRadius: BorderRadius.circular(t.radius('md')),
           child: Stack(alignment: Alignment.center, children: [
-            media.thumbId == null ? Container(width: width, height: width / ratio, color: const Color(0xFF111111)) : picture(media.thumbPath, media.thumbId),
+            media.thumbId == null ? Container(width: width, height: width / ratio, color: const Color(0xFF111111)) : picture(media.thumbPath, media.thumbId!),
             Container(
               padding: EdgeInsets.all(t.space(3)),
               decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x99000000)),
@@ -2272,6 +2269,73 @@ class InboxMediaView extends StatelessWidget {
   static String _bytes(int b) => b >= 1 << 20 ? '${(b / (1 << 20)).toStringAsFixed(1)} MB' : '${(b / 1024).ceil()} KB';
 }
 
+/// A picture of [network]'s, drawn by [picture] once its file is on this device, and its place until then, with the
+/// light crossing it while it is on its way. One that can't be had (a network that has dropped it, a helper that is
+/// away) keeps its place at rest, as a text's does: the light went on over it for as long as it was on the screen, and
+/// the whole window was drawn at every frame for it.
+///
+/// The file is asked for as its message is first drawn, and each time that is drawn again, so one refused is tried
+/// again.
+class _ComingPicture extends StatefulWidget {
+  const _ComingPicture({required this.network, required this.fileId, required this.path, required this.picture, this.radius = 0});
+  final InboxNetwork network;
+  final int fileId;
+
+  /// Where the file is, as its message says; null until it does.
+  final String? path;
+  final Widget Function(BuildContext context, String path) picture;
+
+  /// The corners of its place.
+  final double radius;
+
+  @override
+  State<_ComingPicture> createState() => _ComingPictureState();
+}
+
+class _ComingPictureState extends State<_ComingPicture> {
+  Future<String?>? _asked;
+
+  /// Where the last asking found the file, which its message does not say yet; and whether it can't be had.
+  String? _found;
+  bool _gone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ask();
+  }
+
+  @override
+  void didUpdateWidget(_ComingPicture old) {
+    super.didUpdateWidget(old);
+    if (old.fileId != widget.fileId || old.network != widget.network) _found = null;
+    _ask();
+  }
+
+  void _ask() {
+    _gone = false;
+    _asked = widget.path != null || Boned.within(context) ? null : widget.network.bring(widget.fileId);
+    final asked = _asked;
+    if (asked == null) return;
+    unawaited(asked.then((path) {
+      // A later asking, or another file, answers for itself.
+      if (!mounted || _asked != asked) return;
+      if (path != _found || path == null) {
+        setState(() {
+          _found = path;
+          _gone = path == null;
+        });
+      }
+    }));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final path = widget.path ?? _found;
+    return path == null ? SkeletonPicture(radius: widget.radius, still: _gone) : widget.picture(context, path);
+  }
+}
+
 /// [m] is a sticker and nothing else: drawn with no bubble round it.
 bool isStickerAlone(InboxMessage m) => m.media.length == 1 && m.media.single.kind == 'sticker' && m.text.trim().isEmpty && m.replyTo == null;
 
@@ -2288,14 +2352,11 @@ class InboxSticker extends StatelessWidget {
     final most = t.lenOf('9rem');
     final ratio = media.width > 0 && media.height > 0 ? (media.width / media.height).clamp(0.5, 2.0) : 1.0;
     final w = ratio >= 1 ? most : most * ratio, h = ratio >= 1 ? most / ratio : most;
-    final path = media.path;
-    if (path == null && !Boned.within(context)) network.wantFile(media.fileId);
     return SizedBox(
       width: w,
       height: h,
-      child: path == null
-          ? SkeletonPicture(radius: t.radius('lg'))
-          : Image.file(File(path), fit: BoxFit.contain, frameBuilder: SkeletonPicture.frame, cacheWidth: fillDecodeWidth(context, w * 2), errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.image))),
+      child: _ComingPicture(network: network, fileId: media.fileId, path: media.path, radius: t.radius('lg'),
+        picture: (context, path) => Image.file(File(path), fit: BoxFit.contain, frameBuilder: SkeletonPicture.frame, cacheWidth: fillDecodeWidth(context, w * 2), errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.image)))),
     );
   }
 }

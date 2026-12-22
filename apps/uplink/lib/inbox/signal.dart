@@ -930,6 +930,9 @@ class Signal extends InboxNetwork with HelperWatch {
   @override
   void wantFile(int fileId) => unawaited(fileOf(fileId));
 
+  @override
+  Future<String?>? bring(int fileId) => fileOf(fileId);
+
   /// Files being brought down now, by id: asked for again while one is coming (a picture asks each time it is drawn),
   /// the one download is waited for.
   final Map<int, Future<String?>> _fetching = {};
