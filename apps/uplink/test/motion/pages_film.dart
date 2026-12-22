@@ -118,6 +118,42 @@ void main() {
     });
   }, () => data);
 
+  film('files-sort', 'Settle: the same files in another order', (f) async {
+    f.state.set('files_view', 'list');
+    f.state.set('files_sort', 'newest');
+    shelves([for (final x in files()) x.copyWith(clearFolder: true)]);
+    await f.open(size: const Size(1180, 640), screen: FilesSpaceScreen(channel: _space, store: store));
+    f.place(const Offset(560, 420));
+    await f.shoot('files-sort', const Rect.fromLTWH(290, 80, 890, 440), () async {
+      await f.roll(200);
+      for (final sort in ['Name', 'Size', 'Newest']) {
+        await f.click(key('files-sort'), ms: 320);
+        await f.roll(320);
+        final row = find.text(sort);
+        if (row.evaluate().isEmpty) throw StateError('No $sort in the menu');
+        await f.click(row.last, ms: 260);
+        await f.roll(620);
+      }
+    });
+  }, () => data);
+
+  film('files-preview', 'Travel: from one file to the next', (f) async {
+    f.state.set('files_view', 'list');
+    f.state.set('files_sort', 'newest');
+    shelves(files());
+    await f.open(size: const Size(1180, 640), screen: FilesSpaceScreen(channel: _space, store: store));
+    await f.tester.tap(key('folder-Cover').evaluate().isEmpty ? key('folder-tile-Cover') : key('folder-Cover'));
+    await f.rest();
+    f.place(const Offset(560, 420));
+    await f.shoot('files-preview', const Rect.fromLTWH(290, 170, 890, 440), () async {
+      await f.roll(200);
+      for (final n in [2, 3, 1]) {
+        await f.click(key('file-${n.toRadixString(16).padLeft(32, '0')}'), ms: 320);
+        await f.roll(620);
+      }
+    });
+  }, () => data);
+
   film('upload', 'Trace: a file goes up', (f) async {
     f.state.set('files_view', 'activity');
     shelves(files());

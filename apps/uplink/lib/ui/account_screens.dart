@@ -364,9 +364,67 @@ Widget _gap(BuildContext context, [int n = 6]) => SizedBox(height: context.token
 
 /// The twelve words, numbered, as many to a row as fit whole (two on a phone, three or four on a wider window), in the
 /// mono face so l and 1 are not confused. A word is never cut short: a word half shown is a word copied wrong.
-class RecoveryWordsGrid extends StatelessWidget {
+///
+/// They come in the order they are written down in, and one put into its place goes in alone.
+class RecoveryWordsGrid extends StatefulWidget {
   const RecoveryWordsGrid({super.key, required this.words});
   final List<String> words;
+
+  @override
+  State<RecoveryWordsGrid> createState() => _RecoveryWordsGridState();
+}
+
+class _RecoveryWordsGridState extends State<RecoveryWordsGrid> with SingleTickerProviderStateMixin {
+  static const _step = 24, _one = Pace.medium;
+  AnimationController? _clock;
+
+  /// The places whose words are coming in, in turn.
+  List<int> _coming = const [];
+  bool _first = true;
+
+  List<String> get words => widget.words;
+
+  void _bring(List<int> places) {
+    if (places.isEmpty) return;
+    _coming = places;
+    final time = Pace.time(context, _one + _step * (places.length - 1));
+    if (time > Duration.zero) {
+      (_clock ??= AnimationController(vsync: this)).land(time, from: 0, at: 1);
+    } else {
+      _clock?.value = 1;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_first) _bring([for (final (i, w) in words.indexed) if (w.isNotEmpty) i]);
+    _first = false;
+  }
+
+  @override
+  void didUpdateWidget(RecoveryWordsGrid old) {
+    super.didUpdateWidget(old);
+    _bring([for (final (i, w) in words.indexed) if (w.isNotEmpty && (i >= old.words.length || old.words[i] != w)) i]);
+  }
+
+  @override
+  void dispose() {
+    _clock?.dispose();
+    super.dispose();
+  }
+
+  Widget _word(int i, TextStyle style) {
+    final turn = _coming.indexOf(i), all = _one + _step * (_coming.length - 1);
+    return Posed(
+      clock: turn < 0 ? null : _clock,
+      way: (v) {
+        final now = ((v * all - turn * _step) / _one).clamp(0.0, 1.0);
+        return Pose(by: Offset(0, 6 * (1 - Pace.arrive.transform(now))), light: Curves.easeOut.transform(now));
+      },
+      child: Text(words[i], style: style, overflow: TextOverflow.ellipsis),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -391,7 +449,7 @@ class RecoveryWordsGrid extends StatelessWidget {
               decoration: decoration,
               child: Row(children: [
                 SizedBox(width: numberWidth, child: Text('${i + 1}', style: numberStyle)),
-                Expanded(child: Text(words[i], style: wordStyle, overflow: TextOverflow.ellipsis)),
+                Expanded(child: _word(i, wordStyle)),
               ]),
             ),
         ],

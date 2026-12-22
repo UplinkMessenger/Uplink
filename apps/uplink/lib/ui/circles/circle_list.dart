@@ -429,7 +429,7 @@ class CircleSpaceList extends StatelessWidget {
         ),
         for (final g in sections) ...[
           if (g.name != null)
-            CircleDraggable(
+            GlideRow(id: 'grouping ${g.name}', child: CircleDraggable(
               enabled: drags && moveGrouping != null,
               data: CircleGroupingDrag(g.name!),
               label: g.name!,
@@ -456,10 +456,9 @@ class CircleSpaceList extends StatelessWidget {
                   onMenu: view.onGroupingMenu == null ? null : () => view.onGroupingMenu!(g.name!),
                 ),
               ),
-            ),
+            )),
           for (final (i, s) in g.spaces.indexed)
-              Unfold(
-                key: ValueKey('circle-fold-${s.seed}'),
+              GlideRow(key: ValueKey('circle-fold-${s.seed}'), id: s.seed, child: Unfold(
                 from: Alignment.topCenter,
                 rise: 0,
                 child: folded.contains(g.name) && s.seed != view.selected && s.unread <= 0 && !s.live && !s.here ? null :
@@ -488,7 +487,7 @@ class CircleSpaceList extends StatelessWidget {
                   // Its latest threads, each a row under it (GMFB-102).
                   ..._threadRows(view, s),
                 ]),
-              )),
+              ))),
         ],
         if (view.loadingSpaces)
           _LoadingSpaces(circle: view.circle)
@@ -499,7 +498,9 @@ class CircleSpaceList extends StatelessWidget {
           ),
         if (!view.loadingSpaces && view.canEdit) _NewSpaceRow(onPress: () => view.onNewSpace()),
     ];
-    final list = TravelScope(child: header == null
+    // Put somewhere else, a space or a heading goes there and the others make room.
+    final order = <Object>[for (final g in sections) ...[if (g.name != null) 'grouping ${g.name}', for (final s in g.spaces) s.seed]];
+    final list = TravelScope(child: GlideScope(group: view.circle.seed, order: order, child: header == null
         ? ListView(padding: padding, children: rows)
         : CustomScrollView(
             physics: const ClampingScrollPhysics(),
@@ -507,7 +508,7 @@ class CircleSpaceList extends StatelessWidget {
               SliverPersistentHeader(pinned: true, delegate: header),
               SliverPadding(padding: padding, sliver: SliverList.list(children: rows)),
             ],
-          ));
+          )));
     // Dial-Up: the list in the window's white well, sunk into the silver as the Chat List's is (conversations.dart),
     // with its bevel and a margin of silver round it. It was a flat white fill to the window's edges, so a circle in
     // the list's place had no well border.

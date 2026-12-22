@@ -31,6 +31,7 @@ import '../voice/recording_playback.dart';
 import '../voice/channels.dart' show Voice;
 import 'common.dart';
 import 'ion_name.dart' show OnIonClock, thereAndBack;
+import 'motion/motion.dart';
 import 'plugins_page/plugin_art.dart' show PluginHues;
 import 'recording_ui.dart' show RecordingsScreen;
 import '../l10n/words.dart';

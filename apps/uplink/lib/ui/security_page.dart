@@ -23,6 +23,7 @@ import 'app_lock_ui.dart' show PinSetMode, PinSetScreen, appLockAfterWords;
 import 'common.dart';
 import 'hide_from_relay.dart';
 import 'ip_mask.dart';
+import 'motion/motion.dart';
 import 'post_quantum.dart';
 import 'start_over_screens.dart' show startOverSection;
 
@@ -189,7 +190,7 @@ class SecurityShield extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center, spacing: 10, runSpacing: 4,
             children: [
               const PaneCaps('Protection'),
-              Text('{n} of {total} protections on'.tf({'n': on, 'total': all.length}),
+              RollText('{n} of {total} protections on'.tf({'n': on, 'total': all.length}), value: on,
                   key: const ValueKey('security-count'), style: pageText(t, 12, color: t.color('app-ink-3'))),
             ],
           );
@@ -205,24 +206,22 @@ class SecurityShield extends StatelessWidget {
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(5)),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Container(
-                    width: side,
-                    height: side,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: settingsHueWash(t),
-                      border: Border.all(color: hue.withValues(alpha: whole ? 0.9 : 0.35), width: t.lenOf('0.15rem')),
-                    ),
-                    alignment: Alignment.center,
-                    child: AppIcon(whole ? Lucide.shieldCheck : Lucide.shield, size: side * 0.5, color: hue),
+                  ShareRing(
+                    share: all.isEmpty ? 0 : on / all.length,
+                    size: side,
+                    color: hue,
+                    ground: settingsHueWash(t),
+                    width: t.lenOf('0.15rem'),
+                    child: IconChange(whole ? Lucide.shieldCheck : Lucide.shield, size: side * 0.5, color: hue),
                   ),
                   SizedBox(height: t.space(3)),
                   Text('End-to-end encrypted'.t, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xl'), weight: 'semibold', color: t.color('app-ink'))),
                   SizedBox(height: t.lenOf('0.2rem')),
-                  Text(
+                  RollText(
                     '{n} of {total} protections on'.tf({'n': on, 'total': all.length}),
+                    value: on,
                     key: const ValueKey('security-count'),
-                    textAlign: TextAlign.center,
+                    align: TextAlign.center,
                     style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')),
                   ),
                   SizedBox(height: t.space(4)),
@@ -256,17 +255,17 @@ class _Mark extends StatelessWidget {
       ProtectionState.coming => t.warn,
       ProtectionState.off => t.color('app-ink-3'),
     };
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-      decoration: BoxDecoration(
-        color: lit ? settingsHueWash(t) : t.color('app-paper-3'),
-        borderRadius: BorderRadius.circular(t.radius('full')),
+    return Toned(
+      lit ? settingsHueWash(t) : t.color('app-paper-3'),
+      builder: (context, ground) => Container(
+        padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
+        decoration: BoxDecoration(color: ground, borderRadius: BorderRadius.circular(t.radius('full'))),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          p.state == ProtectionState.coming ? const GhostSpinner(size: 14) : Toned(ink, builder: (_, ink) => AppIcon(p.icon, size: 14, color: ink)),
+          SizedBox(width: t.space(1)),
+          Toned(lit ? t.color('app-ink') : t.color('app-ink-3'), builder: (_, ink) => Text(p.label.t, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink))),
+        ]),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        p.state == ProtectionState.coming ? const GhostSpinner(size: 14) : AppIcon(p.icon, size: 14, color: ink),
-        SizedBox(width: t.space(1)),
-        Text(p.label.t, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: lit ? t.color('app-ink') : t.color('app-ink-3'))),
-      ]),
     );
   }
 }

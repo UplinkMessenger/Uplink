@@ -10,6 +10,7 @@ import '../kit/gradient_fill.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
 import 'common.dart';
+import 'motion/motion.dart';
 import 'window_chrome.dart' show MacChrome;
 import '../l10n/words.dart';
 
@@ -151,10 +152,10 @@ class _UpdateCardState extends State<UpdateCard> {
                             height: t.lenOf('2rem'),
                             decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x33FFFFFF)),
                             alignment: Alignment.center,
-                            child: AppIcon(busy ? Lucide.download : Lucide.sparkles, size: 16, color: white, wash: false),
+                            child: IconChange(busy ? Lucide.download : Lucide.sparkles, size: 16, color: white, wash: false),
                           ),
                           SizedBox(width: t.space(2)),
-                          Expanded(child: Text(said ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: white, height: 1.25))),
+                          Expanded(child: Passage(place: _update.phase, at: const ['available', 'downloading', 'installing', 'ready'].indexOf(_update.phase), axis: Axis.vertical, reach: 8, child: Text(said ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: white, height: 1.25)))),
                           if (!busy)
                             GlacierPressable(
                               key: const ValueKey('update-card-act'),
@@ -175,7 +176,14 @@ class _UpdateCardState extends State<UpdateCard> {
                       if (_update.phase == 'downloading')
                         Align(
                           alignment: AlignmentDirectional.centerStart,
-                          child: FractionallySizedBox(widthFactor: (_update.progress ?? 0.04).clamp(0.04, 1.0), child: Container(height: 3, color: white)),
+                          // It is told now and then, and runs on in between.
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(end: (_update.progress ?? 0.04).clamp(0.04, 1.0)),
+                            duration: Pace.time(context, Pace.large),
+                            curve: Curves.easeOut,
+                            builder: (_, v, child) => FractionallySizedBox(widthFactor: v, child: child),
+                            child: Container(height: 3, color: white),
+                          ),
                         ),
                     ]),
                   ),

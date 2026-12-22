@@ -10,7 +10,7 @@ import 'motion.dart';
 /// Rows take their final places in the first frame. Only their pictures move, so nothing is laid out or painted again on
 /// the way, scrolling is never an arrival, and nothing ticks at rest.
 class GlideScope extends StatefulWidget {
-  const GlideScope({super.key, required this.order, required this.child, this.ms = Pace.large, this.group});
+  const GlideScope({super.key, required this.order, required this.child, this.ms = Pace.large, this.group, this.whole = false});
 
   /// The rows' ids, in the order they stand.
   final List<Object> order;
@@ -19,6 +19,10 @@ class GlideScope extends StatefulWidget {
   final Object? group;
   final Widget child;
   final int ms;
+
+  /// Every row still on screen goes the whole way, past the others: the same few things in another order (a sort), where
+  /// all of them move and none is news.
+  final bool whole;
 
   @override
   State<GlideScope> createState() => _GlideScopeState();
@@ -37,7 +41,7 @@ class _GlideScopeState extends State<GlideScope> with SingleTickerProviderStateM
   void didUpdateWidget(GlideScope old) {
     super.didUpdateWidget(old);
     if (widget.group != old.group) return _move.forget();
-    if (!_same(widget.order, old.order)) _move.start(old.order);
+    if (!_same(widget.order, old.order)) _move.start(old.order, whole: widget.whole);
   }
 
   static bool _same(List<Object> a, List<Object> b) {
@@ -78,6 +82,7 @@ class _Move extends ChangeNotifier {
   /// Where the rows were drawn when the order last changed, and which rows the list had then.
   final was = <Object, double>{};
   Set<Object> had = const {};
+  bool _whole = false;
   int turn = 0;
 
   bool get moving => _clock?.isAnimating ?? false;
@@ -86,7 +91,8 @@ class _Move extends ChangeNotifier {
   /// The others make room first: what settles in shows once they are most of the way.
   double get shown => Curves.easeOut.transform((((_clock?.value ?? 1) - .14) / .5).clamp(0.0, 1.0));
 
-  void start(List<Object> before) {
+  void start(List<Object> before, {bool whole = false}) {
+    _whole = whole;
     if (length == Duration.zero) return forget();
     // The rows still stand as the last frame laid them out: this is the moment to ask where they are.
     final places = {for (final row in rows.values) row.id: ?row.drawnTop};
@@ -230,7 +236,7 @@ class _RenderGlide extends RenderProxyBox with Layered, Carried {
     }
     final far = before - (_top ?? 0);
     // A row that came a long way would be read through all the others it passed. It settles in instead.
-    _far = far.abs() > size.height * 1.6 ? null : far;
+    _far = !move._whole && far.abs() > size.height * 1.6 ? null : far;
   }
 
   @override

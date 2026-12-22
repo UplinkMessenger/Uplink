@@ -23,6 +23,7 @@ import 'package:ghost_messaging/ui/schedule_ui.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart' show SpaceComposer;
 import 'package:ghost_messaging/ui/voice.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/hangout.dart' show HangoutMessage;
 import 'package:glacier/glacier.dart';
 
 import '../inbox_screens_test.dart' show FakeNetwork;
@@ -72,15 +73,18 @@ void main() {
     final at = GlobalKey<StageState>();
     var chat = 'T1-C0';
     // The same people's faces are there before the camera rolls, and the chat is not yet read.
-    await f.open(size: const Size(820, 720), screen: Stage(key: at, child: (_) => InboxChatScreen(key: ValueKey(chat), network: data.slack, chatId: chat)));
+    await f.open(size: const Size(820, 720), screen: Stage(key: at, child: (_) => InboxChatScreen(
+      key: ValueKey(chat), network: data.slack, chatId: chat,
+      fallback: InboxChat(network: 'slack', id: chat, title: chat == 'T1-C4' ? '#Engineering' : '#General', date: DateTime.now(), group: true, unread: chat == 'T1-C4' ? 3 : 0),
+    )));
     await f.rest();
     NewMessagesDivider.forget();
     f.hideHand();
-    await f.shoot('new-line', const Rect.fromLTWH(0, 380, 820, 280), () async {
+    await f.shoot('new-line', const Rect.fromLTWH(0, 310, 820, 350), () async {
       await f.roll(250);
       at.currentState!.say(() => chat = 'T1-C4');
       await f.roll(1500);
-    });
+      });
   }, () => data);
 
   film('picture-in', 'Pictures come up out of their places', (f) async {
@@ -148,12 +152,18 @@ void main() {
     await f.rest();
     final room = Voice.instance.heldHangout(data.circle.channels.firstWhere((c) => c.name == 'General'))!;
     final about = room.messages.lastWhere((m) => m.thread == null && m.text.isNotEmpty && room.threadOf(m.id).isEmpty);
+    void say(String id, int who, String text) {
+      room.messages = [...room.messages, HangoutMessage(id: id, thread: about.id, from: 'p$who', name: names[who], text: text, at: DateTime.now().millisecondsSinceEpoch)];
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      room.notifyListeners();
+    }
+
     f.hideHand();
     await f.shoot('first-reply', const Rect.fromLTWH(386, 300, 624, 340), () async {
       await f.roll(300);
-      room.send('On it. The small one first.', thread: about.id);
+      say('r1', 5, 'Same here, any time after ten.');
       await f.roll(1000);
-      room.send('And that is the large one done too.', thread: about.id);
+      say('r2', 1, 'Then ten it is.');
       await f.roll(1000);
     });
   }, () => data);

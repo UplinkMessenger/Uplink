@@ -227,16 +227,16 @@ extension _FileViews on _FilesSpaceScreenState {
                 menu: here == null || searching || box.maxWidth >= 700 ? null : () => _folderMenu(here),
                 child: children.isEmpty && _sorted.isEmpty
                     ? SingleChildScrollView(child: _noItems(t, searching))
-                    : ListView.builder(
+                    : TravelScope(child: GlideScope(whole: true, group: (here, _kind, searching), order: [for (final path in children) path, for (final file in _sorted) file.id], child: ListView.builder(
                         key: const ValueKey('files-list'),
                         primary: false,
                         padding: EdgeInsets.only(bottom: bottom),
                         itemCount: children.length + _sorted.length,
                         itemBuilder: (context, i) {
-                          if (i < children.length) return _folderRow(space, children[i]);
+                          if (i < children.length) return GlideRow(id: children[i], child: _folderRow(space, children[i]));
                           final file = _sorted[i - children.length];
                           final active = preview && file.id == selected.id;
-                          return FileRow(
+                          return GlideRow(id: file.id, child: FileRow(
                             key: ValueKey('file-${file.id}'),
                             file: file,
                             store: _store,
@@ -244,9 +244,9 @@ extension _FileViews on _FilesSpaceScreenState {
                             showFolder: searching || _driveRoot,
                             onPressed: () => !preview || active ? _openFile(file) : _selectFile(file),
                             onMenu: () => _menu(file),
-                          );
+                          ));
                         },
-                      ),
+                      ))),
               ),
             ),
           ],
@@ -255,7 +255,8 @@ extension _FileViews on _FilesSpaceScreenState {
         final inspector = Container(
           key: const ValueKey('files-inspector'),
           decoration: stacked ? BoxDecoration(border: Border(top: rule)) : null,
-          child: _inspector(t, selected, stacked, bottom, box.maxHeight),
+          // The next file's preview comes from the way you went down or up the list.
+          child: Passage(place: selected.id, at: _sorted.indexOf(selected), axis: Axis.vertical, reach: 12, child: _inspector(t, selected, stacked, bottom, box.maxHeight)),
         );
         return stacked
             ? Column(
@@ -451,7 +452,7 @@ extension _FileViews on _FilesSpaceScreenState {
     ),
   );
 
-  Widget _grid(Tokens t, FilesSpace space, bool searching, double bottom) => CustomScrollView(
+  Widget _grid(Tokens t, FilesSpace space, bool searching, double bottom) => Passage(place: FilesSort.of(AppState.maybeOf(context)?.choice('files_sort', 'newest')), dissolve: true, reach: 0, child: CustomScrollView(
     key: const ValueKey('files-grid'),
     slivers: [
       if (_subfolders.isNotEmpty && (searching || _folder != null)) _folderTiles(t, space, searching),
@@ -471,7 +472,7 @@ extension _FileViews on _FilesSpaceScreenState {
         ),
       ),
     ],
-  );
+  ));
 
   Widget _feed(Tokens t, FilesSpace space, bool searching, double bottom) {
     final here = _folder;

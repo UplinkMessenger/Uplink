@@ -203,7 +203,7 @@ class NavRail extends StatelessWidget {
               onMenu: th.menu,
               holdMenu: false,
             );
-      return _RailEntry(
+      final entry = _RailEntry(
         key: ValueKey('rail-entry-$key'),
         id: key,
         inFolder: inFolder,
@@ -214,6 +214,8 @@ class NavRail extends StatelessWidget {
         onTakeOut: inFolder == null ? null : () => order.takeOut(present, key),
         child: Padding(padding: EdgeInsets.only(bottom: t.space(1)), child: face),
       );
+      // What is in a folder goes with it.
+      return inFolder != null ? entry : GlideRow(key: ValueKey('rail-place-$key'), id: key, child: entry);
     }
 
     final out = <Widget>[];
@@ -242,7 +244,7 @@ class NavRail extends StatelessWidget {
           final side = ring + (_CircleRing.gap + _CircleRing.halo) * 2;
           final bevel = isBevelChrome(t);
           final open = folder.open;
-          out.add(AnimatedPadding(
+          out.add(GlideRow(key: ValueKey('rail-place-${folder.id}'), id: folder.id, child: AnimatedPadding(
             key: ValueKey('rail-folder-room-${folder.id}'),
             duration: Pace.time(context, Pace.medium),
             curve: Pace.arrive,
@@ -274,7 +276,7 @@ class NavRail extends StatelessWidget {
                 ),
               ]),
             ]),
-          ));
+          )));
       }
     }
     // Then the places under them, the plus last; something dropped on any of them goes to the rail's end, after the
@@ -432,7 +434,11 @@ class NavRail extends StatelessWidget {
                   : ListenableBuilder(
                       listenable: order!,
                       builder: (context, _) =>
-                          ListView(key: const PageStorageKey('rail-circles'), padding: listPadding, children: [...head, ..._arranged(context, order!)]),
+                          // Dropped somewhere, a circle goes there and the others make room for it.
+                          GlideScope(
+                            order: [for (final slot in order!.arrange(_present)) switch (slot) { RailItemSlot(:final key) => key, RailFolderSlot(:final folder) => folder.id }],
+                            child: ListView(key: const PageStorageKey('rail-circles'), padding: listPadding, children: [...head, ..._arranged(context, order!)]),
+                          ),
                     ),
               )),
             ),

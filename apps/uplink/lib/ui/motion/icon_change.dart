@@ -14,8 +14,11 @@ import 'motion.dart';
 ///
 /// No clip and no layer in the painter: each picture is filled with ink that ends at the front.
 class IconChange extends StatefulWidget {
-  const IconChange(this.icon, {super.key, required this.size, required this.color, this.strokeWidth = 2, this.wash = true, this.any = true});
+  const IconChange(this.icon, {super.key, required this.size, required this.color, this.strokeWidth = 2, this.wash = true, this.any = true, this.from});
   final LucideIcon icon;
+
+  /// What it was before it was here: it comes in as this and changes. Null, it is simply there.
+  final LucideIcon? from;
   final double size, strokeWidth;
   final Color color;
   final bool wash;
@@ -44,10 +47,22 @@ class _IconChangeState extends State<IconChange> with SingleTickerProviderStateM
 
   double get _front => _from + (_to - _from) * Pace.arrive.transform(_clock?.value ?? 1);
 
+  bool _first = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_first && widget.from != null) _change(widget.from!, widget.icon);
+    _first = false;
+  }
+
   @override
   void didUpdateWidget(IconChange old) {
     super.didUpdateWidget(old);
-    final was = old.icon, now = widget.icon;
+    _change(old.icon, widget.icon);
+  }
+
+  void _change(LucideIcon was, LucideIcon now) {
     if (was.name == now.name) return;
     final time = Pace.time(context, Pace.large);
     // One that points a way is drawn mirrored where the text runs right to left, and one made of pixels has no edge

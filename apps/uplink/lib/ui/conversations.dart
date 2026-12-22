@@ -13,7 +13,7 @@ import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/pixel_emoji.dart';
 import '../art/plugin_icon.dart';
-import '../appearance/backgrounds.dart' show lookCorner, lookRim;
+import '../appearance/backgrounds.dart' show inkOn, lookCorner, lookRim;
 import '../circles/circles.dart';
 import '../claude/claude_network.dart';
 import '../chat/chat.dart';
@@ -1924,6 +1924,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
           ]);
 
     Widget body;
+    // Whether the list still stands in bones: what it holds comes up through them.
+    var waiting = false;
     // The way to the archive, a row at the foot of Messages: alone (a test of this screen), and in the frame beside the
     // rail, which has no Archive ring. Under the pills the
     // way is their Archive ring, with its number and its menu. Under an empty list too: archiving the last conversation
@@ -2008,10 +2010,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
     // The Circles and network tabs don't depend on the phone's SMS read.
     if (rows.isEmpty && _section == circlesTab && Circles.instance.loadingList) {
+      waiting = true;
       body = _withLead(lead, EdgeInsets.zero, [const SkeletonCards(label: 'Loading circles…', most: 8, shrink: true)]);
     } else if (texts && _error == null && (_all == null || (rows.isEmpty && _section == null && netsComing))) {
       // The list in bones while it is read (lib/ui/skeleton.dart), where an arc turned in the middle of an empty page.
       const bones = SkeletonCards(label: 'Loading your conversations…');
+      waiting = true;
       body = Padding(
         padding: RefreshableList.gutter(context),
         child: headers.isEmpty
@@ -2034,6 +2038,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       ]);
     } else if (rows.isEmpty && inbox != null && netsComing) {
       // The network's own tab while it starts: its chats in bones, not "Not signed in".
+      waiting = true;
       body = _withLead(lead, EdgeInsets.zero, [SkeletonCards(label: 'Loading ${inbox.name} chats…', most: 8, shrink: true)]);
     } else if (rows.isEmpty && inbox != null) {
       body = _withLead(lead, EdgeInsets.fromLTRB(gutter, t.space(10), gutter, 0), [inboxEmpty(context, inbox)]);
@@ -2269,7 +2274,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     Widget messages() => MenuTarget(
       open: _section == circlesTab || _all == null ? null : () => _backgroundMenu(shown),
       child: LayoutBuilder(builder: (context, box) => Column(children: [
-        Expanded(child: _watched(body)),
+        Expanded(child: Arrived(waiting: waiting, child: _watched(body))),
         if (partDue)
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: box.maxHeight * 0.45),
@@ -2303,14 +2308,18 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               if (!widget.archived) const SizedBox(width: 0) else SizedBox(width: t.space(3)),
               IconTap(icon: Lucide.x, label: 'Stop selecting', onPressed: () => setState(_selected.clear)),
               SizedBox(width: t.space(1)),
-              Expanded(child: Text('${_selected.length} selected', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'semibold', color: t.color('app-ink')))),
+              Expanded(child: RollText('${_selected.length} selected', value: _selected.length, style: pageText(t, t.fontSize('lg'), weight: 'semibold', color: t.color('app-ink')))),
             ]),
       actions: [
         if (_selecting) ...[
-          if (dialup) IconTap(icon: Lucide.x, label: 'Stop selecting', onPressed: () => setState(_selected.clear)),
-          IconTap(icon: Lucide.checkCheck, label: 'Select all', onPressed: () => setState(() => _selected.addAll(shown.map((c) => c.id)))),
-          IconTap(icon: widget.archived ? Lucide.archiveRestore : Lucide.archive, label: widget.archived ? 'Unarchive' : 'Archive', onPressed: _archiveSelected),
-          if (Sms.can('deleteThreads')) IconTap(icon: Lucide.trash2, label: 'Delete', color: t.danger, onPressed: _confirmDeleteSelected),
+          for (final (i, tool) in [
+            if (dialup) IconTap(icon: Lucide.x, label: 'Stop selecting', onPressed: () => setState(_selected.clear)),
+            IconTap(icon: Lucide.checkCheck, label: 'Select all', onPressed: () => setState(() => _selected.addAll(shown.map((c) => c.id)))),
+            IconTap(icon: widget.archived ? Lucide.archiveRestore : Lucide.archive, label: widget.archived ? 'Unarchive' : 'Archive', onPressed: _archiveSelected),
+            if (Sms.can('deleteThreads')) IconTap(icon: Lucide.trash2, label: 'Delete', color: t.danger, onPressed: _confirmDeleteSelected),
+          ].indexed)
+            // One after the other, from the count they act on.
+            Unfold(key: ValueKey('select-tool-$i'), from: Alignment.centerLeft, axis: Axis.horizontal, room: false, onInsert: true, rise: 6.0 * (i + 1), child: tool),
         ] else if (!widget.archived) ...[
           // Plugins: their buttons for the list's header, in the frame and out of it.
           ...headerButtons,
@@ -2959,7 +2968,8 @@ class ConversationRow extends StatelessWidget {
                 if (selecting)
                   PickMark(
                     on: selected, side: face, ground: t.chosen, edge: t.color('app-ink-4'), line: 2,
-                    tick: PickTick(on: selected, size: 22, width: 2.6, color: const Color(0xFFFFFFFF), child: const AppIcon(Lucide.check, size: 22, strokeWidth: 2.6, wash: false, color: Color(0xFFFFFFFF))),
+                    // In whichever of black and white reads on it: Graphite's picked ground is nearly white.
+                    tick: PickTick(on: selected, size: 22, width: 2.6, color: inkOn(t.chosen), child: AppIcon(Lucide.check, size: 22, strokeWidth: 2.6, wash: false, color: inkOn(t.chosen))),
                   )
                 else
                   MotionCue(

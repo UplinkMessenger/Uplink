@@ -950,12 +950,15 @@ class _BrowserEntry extends StatelessWidget {
       onLongPress: onMenu,
       semanticLabel: label,
       selected: selected,
-      builder: (context, state) => Container(
+      builder: (context, state) => Padding(padding: card ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(1), vertical: 1), child: TravelMark(
+        on: active,
+        color: t.color('app-accent').withValues(alpha: .14),
+        radius: bevel ? 0 : t.radius('md'),
+        child: Container(
         constraints: BoxConstraints(minHeight: t.lenOf('2.75rem')),
-        margin: card ? null : EdgeInsets.symmetric(horizontal: t.space(1), vertical: 1),
         padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(1), t.space(2)),
         decoration: BoxDecoration(
-          color: active ? t.color('app-accent').withValues(alpha: .14) : state.pressed || state.hovered || state.focused ? t.color('app-paper-3') : null,
+          color: !active && (state.pressed || state.hovered || state.focused) ? t.color('app-paper-3') : null,
           borderRadius: BorderRadius.circular(bevel ? 0 : t.radius(card ? 'lg' : 'md')),
           border: card ? Border.all(color: t.color('app-rule'), width: t.len('glacier-hairline')) : null,
         ),
@@ -985,7 +988,7 @@ class _BrowserEntry extends StatelessWidget {
             ),
           ),
         ]),
-      ),
+      ))),
     );
   }
 }

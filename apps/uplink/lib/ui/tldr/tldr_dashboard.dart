@@ -45,6 +45,7 @@ import '../../tldr/visual_insights.dart';
 import '../../topics/followed_topics.dart';
 import '../../voice/recorder.dart' show CallRecorder, Recording;
 import '../../voice/scribe.dart' show CallScribe, SaidLine, Transcript;
+import '../motion/motion.dart';
 import '../recording_float.dart' show showRecordingPlayback;
 import '../../chat/typing.dart' show Typing;
 import '../../voice/channels.dart' show Voice;
@@ -194,6 +195,9 @@ class _TldrDashboardState extends State<TldrDashboard> {
   bool _marking = false;
   ({String key, bool missed})? _picked;
   final _spotlight = GlobalKey();
+
+  /// A message to read has been on it since it opened, so nothing left is news.
+  bool _showed = false;
   final _editorFocus = FocusNode(skipTraversal: true);
   final _drafts = <String, String>{};
   TldrLayout? _editing;
@@ -494,13 +498,14 @@ class _TldrDashboardState extends State<TldrDashboard> {
           ? _Empty(day: day)
           : scope.isEmpty && _source == null
           ? _Quiet(icon: Lucide.sparkles, words: 'No matching messages'.t)
-          : _CaughtUpCard(filtered: _source != null, onBrowse: browse);
+          : _CaughtUpCard(filtered: _source != null, onBrowse: browse, fresh: _showed);
+      if (selected != null) _showed = true;
       return KeyedSubtree(
         key: _spotlight,
         child: _BriefDeck(
           count: selected == null ? 0 : queue.length,
           kind: selected?.kind,
-          child: selected == null
+          child: Passage(place: selected == null, at: selected == null ? 1 : 0, axis: Axis.vertical, reach: 10, child: selected == null
               ? slot.options.title.isEmpty
                     ? quiet
                     : _Panel(id: slot.id, child: quiet)
@@ -521,7 +526,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                       _drafts[selected.replyKey] = value;
                     }
                   }),
-                ).controlMotion(context, ControlEffect.deck, value: selected.key, onInsert: true),
+                ).controlMotion(context, ControlEffect.deck, value: selected.key, onInsert: true)),
         ),
       );
     }
@@ -888,8 +893,11 @@ class _Head extends StatelessWidget {
 
 
 class _CaughtUpCard extends StatelessWidget {
-  const _CaughtUpCard({required this.filtered, required this.onBrowse});
+  const _CaughtUpCard({required this.filtered, required this.onBrowse, this.fresh = false});
   final bool filtered;
+
+  /// The last was read just now, with this on the way in: its second tick is drawn.
+  final bool fresh;
   final VoidCallback onBrowse;
 
   @override
@@ -910,7 +918,7 @@ class _CaughtUpCard extends StatelessWidget {
           width: 48, height: 48,
           decoration: BoxDecoration(shape: BoxShape.circle, color: mint.withValues(alpha: .11)),
           alignment: Alignment.center,
-          child: AppIcon(Lucide.checkCheck, size: 26, wash: false, color: mint),
+          child: IconChange(Lucide.checkCheck, from: fresh ? Lucide.check : null, size: 26, wash: false, color: mint),
         ),
         SizedBox(height: t.space(4)),
         Tr('You’re all caught up', textAlign: TextAlign.center,

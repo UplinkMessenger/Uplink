@@ -267,3 +267,86 @@ class _Ring extends CustomPainter {
   @override
   bool shouldRepaint(_Ring old) => old.value != value || old.color != color;
 }
+
+/// A share of a whole as a ring round [child]: the part there is drawn over the faint whole, and goes on or back from
+/// where it stood. The first it says is simply there.
+class ShareRing extends StatelessWidget {
+  const ShareRing({super.key, required this.share, required this.size, required this.color, required this.width, this.ground, this.child});
+  final double share, size, width;
+  final Color color;
+  final Color? ground;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(end: share.clamp(0.0, 1.0)),
+    duration: Pace.time(context, 560),
+    curve: Pace.arrive,
+    builder: (_, v, child) => CustomPaint(painter: _Share(v, color, ground, width), child: child),
+    child: SizedBox.square(dimension: size, child: Center(child: child)),
+  );
+}
+
+class _Share extends CustomPainter {
+  _Share(this.value, this.color, this.ground, this.width);
+  final double value, width;
+  final Color color;
+  final Color? ground;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final whole = Offset.zero & size, box = whole.deflate(width / 2);
+    if (ground != null) canvas.drawOval(whole, Paint()..color = ground!);
+    final pen = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round;
+    canvas.drawOval(box, pen..color = color.withValues(alpha: .25));
+    if (value > 0) canvas.drawArc(box, -math.pi / 2, math.pi * 2 * value, false, pen..color = color.withValues(alpha: .9));
+  }
+
+  @override
+  bool shouldRepaint(_Share old) => old.value != value || old.color != color || old.ground != ground;
+}
+
+/// So many of so many, as bars side by side: the next one fills along the reading direction.
+class CountBars extends StatelessWidget {
+  const CountBars({super.key, required this.count, required this.of, required this.color, required this.ground, this.height = 4, this.gap = 3});
+  final int count, of;
+  final Color color, ground;
+  final double height, gap;
+
+  @override
+  Widget build(BuildContext context) {
+    final back = Directionality.of(context) == TextDirection.rtl;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: count.toDouble()),
+      duration: Pace.time(context, 560),
+      curve: Pace.arrive,
+      builder: (_, v, _) => CustomPaint(size: Size(double.infinity, height), painter: _Bars(v, of, color, ground, gap, back)),
+    );
+  }
+}
+
+class _Bars extends CustomPainter {
+  _Bars(this.value, this.of, this.color, this.ground, this.gap, this.back);
+  final double value, gap;
+  final int of;
+  final Color color, ground;
+  final bool back;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (of < 1) return;
+    final wide = (size.width - gap * (of - 1)) / of, corner = Radius.circular(size.height / 2);
+    for (var n = 0; n < of; n++) {
+      final at = (back ? of - 1 - n : n) * (wide + gap);
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(at, 0, wide, size.height), corner), Paint()..color = ground);
+      final full = wide * (value - n).clamp(0.0, 1.0);
+      if (full > 0) canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(back ? at + wide - full : at, 0, full, size.height), corner), Paint()..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Bars old) => old.value != value || old.of != of || old.color != color || old.ground != ground || old.back != back;
+}
