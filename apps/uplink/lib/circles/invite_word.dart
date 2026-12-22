@@ -112,9 +112,11 @@ class InviteWords {
   InviteWords({InviteAsk? ask}) : _ask = ask ?? askAnyHub;
   final InviteAsk _ask;
 
-  /// Holds [word] for [link]. Throws an [InviteRelayError] saying why where it is taken or refused.
-  Future<void> claim(String word, String link) async {
-    await _ask({'dir': 'word-set', 'h': inviteWordHash(word), 'b': await _sealAside(word, link)});
+  /// Holds [word] for [link]. Throws an [InviteRelayError] saying why where it is taken or refused. The relay is asked
+  /// nothing where [still], looked at once the word's key is made, says it is not wanted any more.
+  Future<void> claim(String word, String link, {bool Function()? still}) async {
+    final sealed = await _sealAside(word, link);
+    if (still?.call() ?? true) await _ask({'dir': 'word-set', 'h': inviteWordHash(word), 'b': sealed});
   }
 
   /// Lets [word] go, where this install holds it.

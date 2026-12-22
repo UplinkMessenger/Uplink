@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/services.dart';
@@ -506,6 +507,30 @@ void main() {
       expect(actions, ['word-set', 'word-set', 'word-drop']);
       expect(getCircle().inviteWord, isNull);
       expect(key('circle-word-remove'), findsNothing);
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('the word a circle has, chosen back while another is still being claimed, stays', (tester) async {
+      await show(tester, section: CircleSettingsSection.invite);
+      final actions = <String>[], answered = Completer<void>();
+      final words = InviteWords(
+        ask: (m) async {
+          actions.add(m['dir'] as String);
+          if (actions.length == 2) await answered.future;
+          return {};
+        },
+      );
+      Future<void> choose(String raw) => chooseCircleInviteWord(host.currentContext!, circle, raw, words: words);
+      await choose('orbit-members');
+      final other = choose('orbit-readers');
+      await settle(tester);
+      expect(actions, ['word-set', 'word-set']);
+      final back = choose('orbit-members');
+      answered.complete();
+      await Future.wait([other, back]);
+      await settle(tester);
+      expect(getCircle().inviteWord, 'orbit-members');
+      expect(actions, ['word-set', 'word-set', 'word-drop', 'word-set', 'word-drop']);
       await tester.pump(const Duration(seconds: 7));
     });
 
