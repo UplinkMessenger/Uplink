@@ -809,6 +809,10 @@ class Voice extends ChangeNotifier {
   @visibleForTesting
   static int threadMessagesVisited = 0;
 
+  /// How many messages [unreadIn] and [mentionsIn] went through (test/perf_audit6_circles3_test.dart).
+  @visibleForTesting
+  static int unreadMessagesVisited = 0;
+
   /// How many of [c]'s messages from others came after this device last read it; those from someone [but] names are
   /// not counted.
   int unreadIn(VoiceChannel c, {bool Function(String from)? but}) {
@@ -822,6 +826,7 @@ class Voice extends ChangeNotifier {
   Iterable<HangoutMessage> _since(VoiceChannel c, HangoutRoom room) sync* {
     final since = _readAt[c.seed] ?? 0, all = room.messages;
     for (var i = all.length - 1; i >= 0 && all[i].at > since; i--) {
+      assert(++unreadMessagesVisited > 0);
       yield all[i];
     }
   }
