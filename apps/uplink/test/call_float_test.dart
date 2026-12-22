@@ -1143,6 +1143,11 @@ void main() {
       final button = tester.getRect(find.byKey(const ValueKey('call-banner-pop-out')));
       expect(at().width, inExclusiveRange(button.width, home.width));
       expect(at().center.dx, inExclusiveRange(button.center.dx, home.center.dx));
+      // Something round it built again on the way: it goes on from where it is.
+      final under = at();
+      tester.element(find.byType(Parting)).markNeedsBuild();
+      await tester.pump();
+      expect(at(), under);
       await on(500);
       expect(find.byType(Parting), findsNothing);
 

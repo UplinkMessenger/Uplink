@@ -24,7 +24,6 @@ import '../cosmetics_picker.dart' show wear;
 import '../cosmetics_ui.dart';
 import '../name_tags/name_tags.dart' show NameTag;
 import '../profile_card.dart' show ProfileFace;
-import '../../art/stardust_icon.dart';
 import '../motion/motion.dart';
 import '../souls.dart' show SoulFlame, soulsCount, showSouls;
 import '../souls_send.dart' show stardustLight;
