@@ -1076,6 +1076,9 @@ void main() {
       await _second(tester);
       final hair = await reading({'p2': 0.005});
       _perf('calls7', 'rows of the list of 30 built again for a move too small to see', hair.rows, 'rows');
+      // All thirty at every reading until 2026-12-21, about seven times a second while anyone was heard.
+      expect(louder.rows, 1);
+      expect(hair.rows, 0);
       expect(find.text('talking'), findsOneWidget);
       levels.value = const {};
       await _second(tester);
@@ -1093,6 +1096,55 @@ void main() {
       _perf('calls7', 'maps of everyone\'s levels made for one reading with 30 people listening and music playing', made.length, 'maps');
       expect(all.value['p0'], 0.5);
       expect(all.value['music'], 0.3);
+      expect(made, hasLength(1));
+      expect(identical(all.value, all.value), isTrue);
+      // The music's own reading, and one of each: what is read is always the newest of both.
+      b.value = const {'music': 0.7};
+      expect(all.value, {...a.value, 'music': 0.7});
+      a.value = const {'p1': 0.2};
+      expect(all.value, {'p1': 0.2, 'music': 0.7});
+      b.value = const {};
+      expect(all.value, {'p1': 0.2});
+    });
+
+    testWidgets('each row and tile still says and shows its own person\'s voice', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final levels = ValueNotifier<Map<String, double>>(const {});
+      final app = AppState()..set(CallLayout.pref, CallLayout.list.name);
+      // Sam (p1) is muted; the music is in it too.
+      final five = crowd(h, 5, levels: levels);
+      final call = SpaceCall(
+        channel: five.channel,
+        levels: levels,
+        changes: five.changes,
+        people: [...five.people, const SpacePerson(id: 'music', name: 'Spotify', tag: 'Music', doing: 'playing Nightswimming')],
+        onMute: () {},
+      );
+      await pumpScreen(tester, h.sheet, TelegramCall(call: call), app, size: SpaceHarness.computer, platform: 'desktop');
+      double ringing(String id) => tester.widget<RippleAvatar>(find.descendant(of: find.byKey(ValueKey('tg-face-$id')), matching: find.byType(RippleAvatar))).level;
+      String says(String id) => tester.widget<Text>(find.descendant(of: find.ancestor(of: find.byKey(ValueKey('tg-face-$id')), matching: find.byWidgetPredicate((w) => '${w.runtimeType}' == '_PersonRow')), matching: find.byType(Text)).last).data!;
+      Future<void> read(Map<String, double> now) async {
+        levels.value = now;
+        await tester.pump();
+      }
+
+      expect([for (final id in ['me', 'p0', 'p1', 'p2', 'p3', 'music']) says(id)], ['listening', 'listening', 'muted', 'listening', 'listening', 'playing Nightswimming']);
+      await read(const {'p0': 0.5, 'p1': 0.4, 'music': 0.3});
+      expect([for (final id in ['me', 'p0', 'p1', 'p2', 'p3', 'music']) says(id)], ['listening', 'talking', 'muted', 'listening', 'listening', 'playing Nightswimming']);
+      expect([for (final id in ['me', 'p0', 'p1', 'p2', 'p3', 'music']) ringing(id)], [0, 0.5, 0, 0, 0, 0.3]);
+      await read(const {'me': 0.2, 'p0': 0.0, 'p2': 0.6});
+      expect([for (final id in ['me', 'p0', 'p1', 'p2', 'p3', 'music']) says(id)], ['talking', 'listening', 'muted', 'talking', 'listening', 'playing Nightswimming']);
+      expect([for (final id in ['me', 'p0', 'p1', 'p2', 'p3', 'music']) ringing(id)], [0.2, 0, 0, 0.6, 0, 0]);
+      expect(tester.widget<RippleAvatar>(find.byKey(const ValueKey('tg-mic-ripples'))).level, 0.2, reason: 'round the microphone too');
+      // A hair past the line at which someone is talking, from a hair under it, is said though it is a small move.
+      await read(const {'p3': SpaceCall.talking - 0.002});
+      expect(says('p3'), 'listening');
+      await read(const {'p3': SpaceCall.talking + 0.002});
+      expect(says('p3'), 'talking');
+      await read(const {});
+      await _second(tester);
+      await _second(tester);
+      expect(tester.takeException(), isNull);
     });
   });
 }

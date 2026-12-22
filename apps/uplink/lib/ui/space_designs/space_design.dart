@@ -23,6 +23,7 @@ import '../../voice/roles.dart';
 import '../../voice/spotify.dart';
 import '../../voice/voice.dart';
 import '../call_float.dart' show CallPageMark, CallPictures, FloatWords, popOutCall;
+import '../call_layouts.dart' show VoiceLevelBuilder;
 import '../common.dart';
 import '../connecting_banner.dart';
 import '../flat_line.dart' show pictureOfSpace;
@@ -490,21 +491,22 @@ class SpaceFace extends StatelessWidget {
   final bool ringed;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<Map<String, double>>(
-        valueListenable: call.levels,
+  Widget build(BuildContext context) => VoiceLevelBuilder(
+        levels: call.levels,
+        id: person.id,
         // With how this device's connection to them stands, where it isn't simply through (GMFB-4).
-        builder: (context, now, _) => person.music
-            ? RippleAvatar(name: person.name, level: now[person.id] ?? 0, size: size, ringed: ringed, isolate: true, child: SongCover(url: person.cover, size: size))
+        builder: (context, level) => person.music
+            ? RippleAvatar(name: person.name, level: level, size: size, ringed: ringed, isolate: true, child: SongCover(url: person.cover, size: size))
             : LinkBadge(
           id: person.id,
           size: size,
-          child: _face(context, now),
+          child: _face(context, level),
         ),
       );
 
   /// Their picture where the space's own room knows it, as the sidebar shows it, and their initial where it does not.
-  Widget _face(BuildContext context, Map<String, double> now) {
-    Widget face(Widget? picture) => RippleAvatar(name: person.me ? (person.name.isEmpty ? 'You' : person.name) : person.name, level: person.muted ? 0 : (now[person.id] ?? 0), muted: person.muted, size: size, ringed: ringed, isolate: true, child: picture);
+  Widget _face(BuildContext context, double level) {
+    Widget face(Widget? picture) => RippleAvatar(name: person.me ? (person.name.isEmpty ? 'You' : person.name) : person.name, level: person.muted ? 0 : level, muted: person.muted, size: size, ringed: ringed, isolate: true, child: picture);
     final room = call.room;
     if (room == null) return face(null);
     return SpacePicture(room: room, id: person.me ? room.me : person.id, builder: (context, picture) => face(pictureOfSpace(context, picture, size)));
@@ -777,8 +779,19 @@ class MergedLevels implements ValueListenable<Map<String, double>> {
   @override
   int get hashCode => Object.hash(a, b);
 
+  /// The two maps [value] was last made of, and it. Each side sets a new map at every reading and never changes one it
+  /// has set, and everyone in the call reads this at each.
+  Map<String, double>? _a, _b;
+  Map<String, double> _merged = const {};
+
   @override
-  Map<String, double> get value => {...a.value, ...b.value};
+  Map<String, double> get value {
+    final a = this.a.value, b = this.b.value;
+    if (identical(a, _a) && identical(b, _b)) return _merged;
+    _a = a;
+    _b = b;
+    return _merged = {...a, ...b};
+  }
 
   @override
   void addListener(VoidCallback listener) {
