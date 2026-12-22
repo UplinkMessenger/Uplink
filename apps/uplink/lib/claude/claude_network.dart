@@ -26,6 +26,7 @@ import '../friends/buddies.dart';
 import '../friends/file_card.dart';
 import '../inbox/inbox.dart';
 import '../l10n/words.dart';
+import '../net/carrier.dart' show LiveLinks;
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../net/own_room.dart';
@@ -72,11 +73,30 @@ class AppClaudeDmPort implements ClaudeDmPort {
       // So does a line of what a task is doing now ([live]), at most every ClaudeRunner.doingEvery and at least every
       // beat of it: the relay kept each of them, and handed the lot to the phone as it opened. Only where this device is
       // not in the room just now does it go as the rest does.
-      if (live && (await Net.instance.sendMine(Envelope(kind: packetKind, body: body, ack: false), room: 'live', relay: false)).sent) return true;
+      if (live) {
+        final line = Envelope(kind: packetKind, body: body, ack: false);
+        if ((await Net.instance.sendMine(line, room: 'live', relay: false)).sent) {
+          unawaited(_straight(line).then((_) {}, onError: (_) {}));
+          return true;
+        }
+      }
       return (await Net.instance.sendMine(Envelope(kind: packetKind, body: body, ack: !here), room: keep ? 'kept' : 'live', relay: !here)).sent;
     } catch (_) {
       return false;
     }
+  }
+
+  /// [line] by a link open now straight to the account's other devices (Direct, the local network) as well, as what goes
+  /// by the relay is given one: a device that can't reach a relay is in no room, and has that alone. And a link nothing
+  /// is said on is let go (P2pPolicy.quiet), so without a task's lines its answer would not come there either.
+  static Future<void> _straight(Envelope line) async {
+    final me = await Net.instance.mine(), board = Net.instance.board;
+    if (me == null || board == null) return;
+    final open = {
+      for (final c in board.routes(me, only: const {'p2p', 'lan'}))
+        if (c is LiveLinks && (c as LiveLinks).linked(me)) c.id,
+    };
+    if (open.isNotEmpty) await board.send(me, line, only: open, linksOnly: true);
   }
 
   void listen(ClaudeDm dm) {
