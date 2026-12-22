@@ -24,6 +24,7 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  // Next release: Point at the Uplink logo and a line climbs around it. Click it and the line goes out like a signal.
   ReleaseNotes('0.15.20', '2026-12-22', [
     'One soft highlight now follows your pointer around Uplink. It slides from one chat, button or setting to the next and fades when you move away.',
     'More of Uplink moves with what you do: translations, voice messages, link cards, scheduled messages, sorted files, shared screens and pairing a device.',

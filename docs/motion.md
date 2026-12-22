@@ -32,6 +32,7 @@ There is one hover, and everything that can be pressed has it: a quiet ground in
 - **Something pressed that is not a `GlacierPressable`** (a face, a chip with gestures of its own) goes in a `HoverTarget`. `whole` is a row that keeps the ground while the pointer is on a button in it. `writing` is a box that is written in: it has the ground until it has the keyboard.
 - **The shape is found**: the first decoration or clip that is most of the control. Where that is not the right one, say so with `HoverShape`. `HoverShape.none` is for lists where pointing chooses, since the choice is what is seen there, and for pictures and video.
 - **Its tone comes from what it lies on**: light on the dark, dark on the light, and more of it on a solid button. A black call in a light theme needs nothing said.
+- **The logo at the head of the rail is the one exception.** It is a bare mark with no shape for a ground to take, so `LogoSignal` answers instead: a line from the bubble's tail up both sides to its tip, and a press sends that line outwards. Nothing else gets an answer of its own.
 - **`state.hovered` is for what a pointer brings out**: the More button of a row, a name too long for its place that moves. Never for a look.
 - It is drawn in a layer of its own. What it is over is neither built, laid out nor painted for it, and at rest nothing runs.
 - Reduce motion has it at once. Dial-Up's pieces answer in their own way and have none.
