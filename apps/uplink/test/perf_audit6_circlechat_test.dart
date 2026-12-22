@@ -302,6 +302,11 @@ void main() {
       expect([for (final m in w.marks()) _fields(m)], [for (final m in before) _fields(m)], reason: 'the same marks, whichever list holds them');
       expect(ticks(tester), same(lines), reason: 'the map\'s lines are not laid out again');
       placed(tester);
+      // Before audit 6: 2,000 marks, 2,014 walks of the friends, 2 passes and a list of its own.
+      expect(ChatMapData.spaceCalls, 0, reason: 'no message changed: no mark is made again');
+      expect(HangoutChat.rowPasses, 0, reason: 'nor the rows, nor where each is');
+      expect(w.friends.walks, lessThan(100), reason: 'no writer is looked up among the friends for the map');
+      expect(w.marks(), same(before), reason: 'the map is handed the list it has, and sees so at once');
 
       // (b) They say something: one message more.
       ChatMapData.spaceCalls = 0;
@@ -316,6 +321,9 @@ void main() {
       _perf('circles4', 'map marks made when one message comes to a space of 2,000', ChatMapData.spaceCalls, 'marks');
       _perf('circles4', 'walks of the 200-friend list when one message comes to a space of 2,000', w.friends.walks, 'walks');
       placed(tester);
+      // Before audit 6: 2,001 marks too, but 2,015 walks of the friends.
+      expect(ChatMapData.spaceCalls, 2001, reason: 'made once for the message that came, and not again for what its coming set off');
+      expect(w.friends.walks, lessThan(100), reason: 'who is blocked is read off the friends once for all of them');
 
       // (c) They put ten reactions on it, one after another.
       const ten = ['👍', '❤️', '😂', '🎉', '🔥', '👀', '🙏', '💯', '✅', '🚀'];
@@ -328,12 +336,17 @@ void main() {
       _perf('rail2', 'map marks made again for ten reactions, one after another, in a space of 2,001 messages', reacted.marks, 'marks');
       _perf('rail2', 'walks of the 200-friend list for ten reactions, one after another, in a space of 2,001 messages', reacted.walks, 'walks');
       expect([for (final m in w.marks()) _fields(m)], [for (final m in after) _fields(m)]);
+      // Before audit 6: 20,010 marks and 20,137 walks of the friends.
+      expect([reacted.marks, reacted.passes], [0, 0]);
+      expect(reacted.walks, lessThan(400));
+      expect(w.marks(), same(after));
 
       // (d) The circles' own news, nothing to do with this space: another circle joined.
       addTearDown(Circles.instance.clear);
       final news = await _counted(w.friends, () => _does(tester, () => Circles.instance.join(Circle(seed: 'e' * 64, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Book Club')))));
       _perf('circles4', 'map marks made again when another circle is joined, in a space of 2,001 messages', news.marks, 'marks');
-      expect([for (final m in w.marks()) _fields(m)], [for (final m in after) _fields(m)]);
+      expect([news.marks, news.passes], [0, 0], reason: 'before audit 6: 2,001 marks');
+      expect(w.marks(), same(after));
       await tester.pump(const Duration(seconds: 1));
     });
 
@@ -348,7 +361,8 @@ void main() {
       _perf('circles4', 'map marks made again when someone comes into a circle\'s General chat of 2,000 messages', came.marks, 'marks');
       _perf('circles4', 'times the chat went through all it holds for its rows and where each is, when someone comes into a circle\'s General chat of 2,000 messages', came.passes, 'passes');
       _perf('rail2', 'the map is handed the list of marks it already has when someone comes into a circle\'s General chat (1 yes, 0 no)', identical(w.marks(), before) ? 1 : 0, 'yes/no');
-      expect([for (final m in w.marks()) _fields(m)], [for (final m in before) _fields(m)]);
+      expect([came.marks, came.passes], [0, 0], reason: 'before audit 6: 2,000 marks and 2 passes');
+      expect(w.marks(), same(before));
 
       // Someone new to the circle: a line for them under the newest message, with its place on the map.
       Finder greeting(String name) => find.text('$name just joined. Say hello!');
@@ -363,13 +377,16 @@ void main() {
       expect(w.marks(), hasLength(2002));
       _perf('circles4', 'map marks made when one message comes to a circle\'s General chat of 2,000 messages', again.marks, 'marks');
       _perf('circles4', 'walks of the 200-friend list when one message comes to a circle\'s General chat of 2,000 messages', again.walks, 'walks');
+      expect(again.marks, 2001);
+      expect(again.walks, lessThan(100), reason: 'before audit 6: 2,014 walks');
       // A reaction, with a newcomer's line there.
       final lined = w.marks();
       final reacted = await _counted(w.friends, () => _does(tester, () => w.peer.react(w.peer.messages.last, '👋')));
       expect([for (final r in w.room.reactionsOn(w.room.messages.last)) r.emoji], ['👋']);
       _perf('rail2', 'map marks made again for a reaction in a circle\'s General chat of 2,001 messages and a newcomer\'s line', reacted.marks, 'marks');
       _perf('rail2', 'times the chat went through all it holds for a reaction in a circle\'s General chat of 2,001 messages and a newcomer\'s line', reacted.passes, 'passes');
-      expect([for (final m in w.marks()) _fields(m)], [for (final m in lined) _fields(m)]);
+      expect([reacted.marks, reacted.passes], [0, 0], reason: 'the line there is the one there was: before audit 6, 2,001 marks and 2 passes');
+      expect(w.marks(), same(lined));
       // Another, and theirs too, in order of when each came.
       await _does(tester, () => Circles.instance.heardJoined(c.circle, 'jordan'.padRight(32, 'f'), 'Jordan', DateTime.now().millisecondsSinceEpoch + 2000));
       expect(greeting('Casey'), findsOneWidget);
@@ -560,7 +577,8 @@ void main() {
       final came = await _counted(w.friends, () => _does(tester, w.peer.open));
       expect(w.room.present.keys, contains(w.peer.me));
       _perf('circles4', 'map marks made again when someone comes into a space of 2,000 messages, one of them with no name on it', came.marks, 'marks');
-      expect([for (final m in w.marks()) _fields(m)], [for (final m in before) _fields(m)]);
+      expect([came.marks, came.passes], [0, 0], reason: 'whoever wrote it goes by what they did: before audit 6, 2,000 marks');
+      expect(w.marks(), same(before));
       await tester.pump(const Duration(seconds: 1));
     });
 
@@ -579,6 +597,36 @@ void main() {
       expect(marks, hasLength(5000));
       expect(marks.every((m) => m.summarize), isTrue);
       _perf('circles4', 'making 5,000 marks with 200 friends, each writer looked up in the friends list (median of 31, noisy)', _median(each).toStringAsFixed(2), 'ms');
+      // The same marks with who is blocked read off the friends once (ChatMapData.blockedIds), as the chat makes them.
+      final once = <int>[];
+      late List<RailMark> quick;
+      for (var run = 0; run < 31; run++) {
+        final clock = Stopwatch()..start();
+        final blocked = ChatMapData.blockedIds();
+        quick = [for (final m in messages) ChatMapData.space(m, me, blocked: blocked)];
+        once.add((clock..stop()).elapsedMicroseconds);
+      }
+      _perf('circles4', 'making 5,000 marks with 200 friends, who is blocked read off the friends once (median of 31, noisy)', _median(once).toStringAsFixed(2), 'ms');
+      expect([for (final m in quick) _fields(m)], [for (final m in marks) _fields(m)]);
+      // With some of the writers blocked, and two of them kept twice: every mark the same either way.
+      friends.all = [
+        Buddy(username: 'kept-first', id: _writer(4), key: 'k'),
+        ...friends.all,
+        Buddy(username: 'blocked', id: _writer(2), key: 'k', state: 'blocked'),
+        Buddy(username: 'kept-second', id: _writer(4), key: 'k', state: 'blocked'),
+        Buddy(username: 'blocked-first', id: _writer(9), key: 'k', state: 'blocked'),
+        Buddy(username: 'blocked-second', id: _writer(9), key: 'k'),
+      ];
+      friends.walks = 0;
+      final slow = [for (final m in messages) ChatMapData.space(m, me)];
+      expect(friends.walks, greaterThanOrEqualTo(5000));
+      friends.walks = 0;
+      final blocked = ChatMapData.blockedIds();
+      final fast = [for (final m in messages) ChatMapData.space(m, me, blocked: blocked)];
+      expect(friends.walks, 1, reason: 'the friends are gone through once, and for no message');
+      expect(blocked, {_writer(2), _writer(9)});
+      expect([for (final m in fast) _fields(m)], [for (final m in slow) _fields(m)]);
+      expect(slow.where((m) => !m.summarize).map((m) => m.who).toSet(), {_writer(2), _writer(9)});
     });
   });
 

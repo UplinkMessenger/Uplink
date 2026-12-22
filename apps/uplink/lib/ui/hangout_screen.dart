@@ -3,7 +3,7 @@ import '../vault/host.dart' show vaultPlugin;
 import '../vault/vault_screen.dart' show openVault;
 import '../chat/composer_handoff.dart';
 import '../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, CircleWelcome, SystemNoteKind, slowModeLabel, slowModeLeft;
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'dart:async';
 import 'dart:io' show File, FileSystemException;
 import 'dart:math' as math;
@@ -1200,6 +1200,8 @@ class _HangoutChatState extends State<HangoutChat> {
     ]..sort((a, b) => a.at.compareTo(b.at));
     final list = entries.reversed.toList();
     final going = room.outgoing.reversed.where((o) => o.thread == null).toList();
+    // Who is blocked, asked of the friends once for all the map's marks and not for each message.
+    final blocked = entries.any((e) => e.m != null && e.m!.from != room.me) ? ChatMapData.blockedIds() : null;
     bool sameDay(int a, int b) {
       final x = DateTime.fromMillisecondsSinceEpoch(a), y = DateTime.fromMillisecondsSinceEpoch(b);
       return x.year == y.year && x.month == y.month && x.day == y.day;
@@ -1217,7 +1219,7 @@ class _HangoutChatState extends State<HangoutChat> {
         controller: _scroll, chat: _spot, lead: going.length,
         marks: [
           for (final entry in list)
-            if (entry.m case final m?) ChatMapData.space(m, room.me)
+            if (entry.m case final m?) ChatMapData.space(m, room.me, blocked: blocked)
             else RailMark(at: entry.at, who: '', mine: false, quiet: true),
         ],
         itemCount: going.length + list.length + 1,
@@ -1323,6 +1325,71 @@ class _HangoutChatState extends State<HangoutChat> {
     });
   }
 
+  /// The chat's rows, newest first, and where each message is among them, kept from one build to the next (performance
+  /// audit 6, circles4). Making either goes through all the room holds, 5,000 messages where a month is kept, and most
+  /// of what the chat is built again for changes none of them: someone coming in, a reaction, the circles' news. Kept
+  /// while they would come out the same: the room's timeline is the list they were made of ([_rowsOf]; one list until a
+  /// message changes, HangoutRoom.timeline), so is each of the circle's lines among them ([_rowsNotes], put in with
+  /// the messages by their time where [_rowsSorted]), and the welcome card is there or not ([_rowsWelcome]).
+  List<Object> _rows = const [];
+  Map<String, int> _places = const {};
+  List<HangoutMessage>? _rowsOf;
+  List<CircleSystemNote> _rowsNotes = const [];
+  bool _rowsSorted = false, _rowsWelcome = false;
+
+  /// The rows for the messages [said] and the circle's [notes], with [_places] theirs.
+  List<Object> _rowsFor(List<HangoutMessage> said, List<CircleSystemNote> notes, {required bool sorted, required bool welcome}) {
+    // The same lines, not equal ones: a line's name is no part of what makes two of them equal.
+    bool sameNotes() => notes.length == _rowsNotes.length && notes.indexed.every((n) => identical(n.$2, _rowsNotes[n.$1]));
+    if (identical(_rowsOf, said) && _rowsSorted == sorted && _rowsWelcome == welcome && sameNotes()) return _rows;
+    final list = <Object>[...said, ...notes];
+    if (sorted) list.sort((a, b) => _atOf(a).compareTo(_atOf(b)));
+    final rows = [...list.reversed, if (welcome) _welcomeRow];
+    _places = {for (final (i, row) in rows.indexed) if (row is HangoutMessage) row.id: i};
+    HangoutChat.rowPasses += 2;
+    _rowsOf = said;
+    _rowsNotes = notes;
+    _rowsSorted = sorted;
+    _rowsWelcome = welcome;
+    return _rows = rows;
+  }
+
+  /// The map's marks (lib/ui/chat_rail.dart) for the rows [_marksOf], kept while they would come out the same: handed
+  /// the list it has, the map sees at once that nothing changed (rail2), and compares every mark of any other. What
+  /// they were made with besides the rows: who this is, who was blocked (null where nobody else wrote any of them), and
+  /// what the writer of each message with no name on it was called, by id.
+  List<RailMark> _marks = const [];
+  List<Object>? _marksOf;
+  String? _marksMe;
+  Set<String>? _marksBlocked;
+  Map<String, String> _marksNames = const {};
+
+  /// The map's marks for [rows], in their order. Who is blocked, and who the nameless are, is asked again each time, as
+  /// it was for every message: this page is told of neither changing, and shows it when it is next built.
+  List<RailMark> _marksFor(List<Object> rows, String me) {
+    Set<String>? blocked;
+    Set<String> blockedNow() => blocked ??= ChatMapData.blockedIds();
+    if (identical(_marksOf, rows) && _marksMe == me && (_marksBlocked == null || setEquals(_marksBlocked, blockedNow())) && _marksNames.entries.every((e) => Voice.instance.nameOf(e.key) == e.value)) {
+      return _marks;
+    }
+    final marks = <RailMark>[], names = <String, String>{};
+    for (final row in rows) {
+      if (row is HangoutMessage) {
+        final theirs = row.from != me;
+        final mark = ChatMapData.space(row, me, blocked: theirs ? blockedNow() : null);
+        if (theirs && row.name.isEmpty) names[row.from] = mark.name;
+        marks.add(mark);
+      } else if (row is CircleSystemNote) {
+        marks.add(RailMark(at: row.at, who: '', mine: false, quiet: true));
+      }
+    }
+    _marksOf = rows;
+    _marksMe = me;
+    _marksBlocked = blocked;
+    _marksNames = names;
+    return _marks = marks;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -1357,19 +1424,15 @@ class _HangoutChatState extends State<HangoutChat> {
         final openThreadId = inAside != null && inAside.startsWith(_asideId('')) ? inAside.substring(_asideId('').length) : _threadRoot?.id;
         // A blend's chat is told of its circles coming and going the same way (lib/circles/blends.dart notesIn).
         final blendNotes = room.channel.blend ? circles.blends.notesIn(room.channel.seed) : const <CircleSystemNote>[];
-        final list = <Object>[
-          if (!loading) ...room.timeline,
+        final notes = [
           if (system) ...circles.systemNotesIn(circle) else if (greet) ...circles.greetingsIn(circle),
           ...blendNotes,
         ];
-        if (system || greet || blendNotes.isNotEmpty) list.sort((a, b) => _atOf(a).compareTo(_atOf(b)));
-        final rows = [...list.reversed, if (welcome) _welcomeRow];
-        HangoutChat.rowPasses++;
+        final rows = _rowsFor(loading ? const [] : room.timeline, notes, sorted: system || greet || blendNotes.isNotEmpty, welcome: welcome);
         // The space's own roles, and in a circle its roles too (lib/circles: CirclePerm.write; spaceMayWrite).
         final mayWrite = spaceMayWrite(room, circles: widget.circles);
         // Where each message is now: a row keeps its place in the tree, and what it holds, as others come in under it.
-        final places = {for (final (i, row) in rows.indexed) if (row is HangoutMessage) row.id: going.length + i};
-        HangoutChat.rowPasses++;
+        final places = _places;
         final chat = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // The message the owner or an admin pinned, over everything (GMFB-134).
           _PinnedBar(room: room, onShow: _showMessage),
@@ -1409,13 +1472,7 @@ class _HangoutChatState extends State<HangoutChat> {
                     controller: _scroll,
                     chat: _spot,
                     follow: (id) => followSpaceChoice(context, room.channel, room.messages.where((m) => m.id == id).firstOrNull),
-                    marks: [
-                      for (final row in rows)
-                        if (row is HangoutMessage)
-                          ChatMapData.space(row, room.me)
-                        else if (row is CircleSystemNote)
-                          RailMark(at: row.at, who: '', mine: false, quiet: true),
-                    ],
+                    marks: _marksFor(rows, room.me),
                     face: (who, name, mine, size) => SpaceFace(room: room, id: mine ? room.me : who, name: name, size: size),
                     lead: going.length,
                     // The list that can go straight to a row (lib/ui/chat_rows.dart).
@@ -1435,7 +1492,10 @@ class _HangoutChatState extends State<HangoutChat> {
                       final row = rows[i - going.length];
                       return row is HangoutMessage ? row.id : (row is CircleSystemNote ? (row.kind, row.id, row.at) : row);
                     },
-                    findChildIndexCallback: (key) => key is ValueKey<String> && key.value.startsWith('row-') ? places[key.value.substring(4)] : null,
+                    findChildIndexCallback: (key) {
+                      final at = key is ValueKey<String> && key.value.startsWith('row-') ? places[key.value.substring(4)] : null;
+                      return at == null ? null : going.length + at;
+                    },
                     itemCount: going.length + rows.length,
                     itemBuilder: (context, i) {
                       if (i < going.length) return SpaceGoing(key: ValueKey('going-${going[i].id}'), room: room, message: going[i], uploads: _uploads);

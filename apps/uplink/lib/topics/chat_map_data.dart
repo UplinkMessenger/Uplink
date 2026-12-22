@@ -48,7 +48,19 @@ abstract final class ChatMapData {
   @visibleForTesting
   static int spaceCalls = 0;
 
-  static RailMark space(HangoutMessage m, String? me) {
+  /// Everyone blocked, by id, as [Buddies.isBlocked] answers for each: where two friends are kept under one id, the
+  /// first is the one that counts ([Buddies.byId]). One walk of the friends for a whole chat's marks ([space]).
+  static Set<String> blockedIds() {
+    final seen = <String>{}, blocked = <String>{};
+    for (final b in Buddies.instance.all) {
+      if (seen.add(b.id) && b.state == 'blocked') blocked.add(b.id);
+    }
+    return blocked;
+  }
+
+  /// [blocked]: [blockedIds], from whoever makes a whole chat's marks at once; with none, the friends are asked for
+  /// this one writer.
+  static RailMark space(HangoutMessage m, String? me, {Set<String>? blocked}) {
     spaceCalls++;
     return RailMark(
       id: m.id,
@@ -58,7 +70,7 @@ abstract final class ChatMapData {
       name: m.from == me ? 'You' : (m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name),
       text: m.text,
       attachment: m.text.isEmpty ? m.what : '',
-      summarize: m.from == me || !Buddies.instance.isBlocked(m.from),
+      summarize: m.from == me || !(blocked?.contains(m.from) ?? Buddies.instance.isBlocked(m.from)),
     );
   }
 
