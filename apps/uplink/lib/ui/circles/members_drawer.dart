@@ -5,6 +5,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -16,6 +17,7 @@ import '../../friends/buddies.dart';
 import '../../kit/graphite.dart';
 import '../../me/me.dart';
 import '../../me/pictures.dart' show ProfilePictures;
+import '../../me/verified_numbers.dart' show VerifiedNumbers;
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
@@ -33,6 +35,7 @@ import '../hangout_screen.dart' show SpacePicture;
 import '../nav_bar.dart' show HoverTip;
 import '../ripple_avatar.dart';
 import '../space_designs/space_design.dart' show callLevels;
+import '../watched.dart';
 import 'circle_face.dart';
 import 'circle_invite.dart';
 import 'circle_relays_ui.dart';
@@ -333,13 +336,18 @@ class _RosterState extends State<_Roster> {
           void open() => circlePersonMenu(context, c, p);
           openFirst ??= open;
           void actions() => circleMemberActions(context, c, p);
-          children.add(MenuTarget(mouse: false, open: actions, child: CircleMemberRow(
+          final background = close == null ? null : _asideColor(t);
+          // Someone coming or going anywhere makes the roster anew: only a row it changes is drawn again. With it the mark
+          // of a verified number (VerifiedBadge): yours as you have one, and anyone else's until it is known, as it is
+          // asked for each time they are drawn.
+          final verified = p.me ? VerifiedNumbers.instance.mine : (VerifiedNumbers.instance.knows(p.id) ? null : Object());
+          children.add(DrawnFor(of: [p, c, t, background, verified, _micOf(p), ...CircleMemberFace.drawnFrom(p)], builder: (_) => MenuTarget(mouse: false, open: actions, child: CircleMemberRow(
             key: ValueKey('circle-member-${p.id}'),
             person: p,
-            background: close == null ? null : _asideColor(t),
+            background: background,
             onPress: open,
             onMenu: actions,
-          )));
+          ))));
         }
       }
     }
@@ -488,6 +496,15 @@ class _AdminAsk extends StatelessWidget {
   }
 }
 
+/// What the call this device is in says of [p]'s microphone, where they are in it: what [_VoiceMark] draws. Null
+/// outside it, where only the room is known.
+({ValueListenable<Map<String, double>> levels, bool deafened, bool muted})? _micOf(CirclePerson p) {
+  final call = p.voice, s = Voice.instance.session;
+  if (call == null || s == null || s.channel.room != call.channel.room) return null;
+  final mine = call.id == 'me';
+  return (levels: callLevels(s), deafened: mine && s.deafened, muted: mine ? s.muted : s.members[call.id]?.muted == true);
+}
+
 /// Only this mark listens to audio frames. The roster and pictures stay still
 /// while someone speaks. Outside the joined call only the room is known.
 class _VoiceMark extends StatelessWidget {
@@ -497,9 +514,8 @@ class _VoiceMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final call = person.voice!;
-    final s = Voice.instance.session;
-    if (s == null || s.channel.room != call.channel.room) return const SizedBox.shrink();
-    final mine = call.id == 'me';
+    final mic = _micOf(person);
+    if (mic == null) return const SizedBox.shrink();
     final t = context.tokens;
     Widget mark(String state, String label, LucideIcon icon, {bool speaking = false}) => Semantics(
       label: label,
@@ -512,10 +528,10 @@ class _VoiceMark extends StatelessWidget {
         ),
       ),
     );
-    if (mine && s.deafened) return mark('deafened', 'Deafened'.t, LucideMore.headphoneOff);
-    if (mine ? s.muted : s.members[call.id]?.muted == true) return mark('muted', 'Muted'.t, LucideMore.micOff);
+    if (mic.deafened) return mark('deafened', 'Deafened'.t, LucideMore.headphoneOff);
+    if (mic.muted) return mark('muted', 'Muted'.t, LucideMore.micOff);
     return ValueListenableBuilder<Map<String, double>>(
-      valueListenable: callLevels(s),
+      valueListenable: mic.levels,
       builder: (context, levels, _) => (levels[call.id] ?? 0) > RippleAvatar.talking
           ? mark('speaking', 'Speaking'.t, Lucide.audioLines, speaking: true)
           : mark('mic', 'Microphone'.t, Lucide.mic),
@@ -733,6 +749,15 @@ class CircleMemberFace extends StatelessWidget {
   const CircleMemberFace({super.key, required this.person, required this.size});
   final CirclePerson person;
   final double size;
+
+  /// What [p]'s face is drawn from besides what it follows by itself, for whoever draws it again only as this changes:
+  /// the mark of the picture they say they have among it, and something new each time while that picture is still to
+  /// come, since each look asks for it again where none was sent ([SpacePicture]).
+  static List<Object?> drawnFrom(CirclePerson p) {
+    final hash = p.me ? null : p.room?.present[p.id]?.pictureHash;
+    final awaited = hash != null && hash.isNotEmpty && ProfilePictures.instance.of(p.id, hash: hash) == null && (Buddies.instance.byId(p.id)?.picture ?? '').isEmpty;
+    return [p.id, p.name, p.me, p.room, hash, if (awaited) Object()];
+  }
 
   @override
   Widget build(BuildContext context) {

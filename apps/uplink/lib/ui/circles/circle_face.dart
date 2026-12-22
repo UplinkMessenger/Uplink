@@ -135,6 +135,15 @@ class CircleFulls extends ImageProvider<String> {
   /// of a circle's settings on a computer) was drawn from that.
   static const fullFrom = 160;
 
+  /// The files of those that could not be brought down. One is asked for again as a face of it is next drawn.
+  static final Set<String> _missed = {};
+
+  /// Whether [circle]'s is on this device after all, where it could not be brought down: a face drawn now has it.
+  static bool cameAfterAll(Circle circle) {
+    final file = _missed.isEmpty ? null : SpaceFile.fromJson(circle.pictureFile, by: circle.manifest.by ?? '');
+    return file != null && _missed.contains(file.id) && FilesStore.instance.cached(file) != null;
+  }
+
   @override
   Future<String> obtainKey(ImageConfiguration configuration) => SynchronousFuture('circle-face:${file.id}');
 
@@ -144,7 +153,13 @@ class CircleFulls extends ImageProvider<String> {
 
   Future<ui.Codec> _load(ImageDecoderCallback decode) async {
     final store = FilesStore.instance;
-    final path = await store.fetch(circle.bannerChannel, file);
+    final String path;
+    try {
+      path = await store.fetch(circle.bannerChannel, file);
+    } catch (_) {
+      _missed.add(file.id);
+      rethrow;
+    }
     if (!store.browser) return decode(await ui.ImmutableBuffer.fromFilePath(path));
     final bytes = await HeldFiles.bytes(path);
     if (bytes == null) throw StateError('Circle picture is no longer in the tab');

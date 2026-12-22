@@ -2372,7 +2372,8 @@ Widget _membersButton(BuildContext context, HangoutRoom room) {
       final people = circlePeople(circle);
       if (people.isEmpty) return button;
       final faces = people.take(3).toList();
-      return HoverTip(
+      // Drawn again for these faces and the count, not for whoever else comes or goes.
+      return DrawnFor(of: [t, narrow, room, people.length, for (final p in faces) ...CircleMemberFace.drawnFrom(p)], builder: (_) => HoverTip(
         message: 'Members'.t,
         below: true,
         child: GlacierPressable(
@@ -2404,7 +2405,7 @@ Widget _membersButton(BuildContext context, HangoutRoom room) {
             ),
           ),
         ),
-      );
+      ));
     },
   );
 }

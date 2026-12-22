@@ -21,8 +21,10 @@ import '../../store_build.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/own_wallet.dart' show OwnSendQuote;
 import '../../wallet/wallet.dart';
+import '../../voice/channels.dart' show Voice;
 import '../../voice/voice.dart' show VoiceChannel;
 import '../common.dart';
+import '../watched.dart';
 import '../wallet/own_approve.dart';
 import '../wallet/wallet_screen.dart' show WalletScreen;
 import 'circle_device.dart';
@@ -89,10 +91,17 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
   final _days = TextEditingController();
   final _post = TextEditingController();
 
+  /// What may be collected comes with a post, and the settings are not drawn again for what is written in the spaces.
+  late final Look _paidPosts;
+
   @override
   void initState() {
     super.initState();
     _reset(widget.circle.manifest.pay);
+    _paidPosts = Look(Voice.instance.messageChanges, () {
+      final pay = (Circles.instance.bySeed(widget.circle.seed) ?? widget.circle).manifest.pay;
+      return pay == null ? const [] : PaidPosts.instance.toCollect(pay);
+    }, () => setState(() {}));
   }
 
   bool _busy = false;
@@ -114,6 +123,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
 
   @override
   void dispose() {
+    _paidPosts.dispose();
     _search.dispose();
     _price.dispose();
     _days.dispose();

@@ -26,7 +26,7 @@ import 'package:image/image.dart' as img;
 
 import 'support/list_harness.dart';
 
-class _PictureUploads implements FilesStore {
+class _PictureUploads with ChangeNotifier implements FilesStore {
   bool offline = false;
   @override
   bool browser = false;
