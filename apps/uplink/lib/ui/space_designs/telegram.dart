@@ -64,7 +64,7 @@ class _TelegramCallState extends State<TelegramCall> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final call = widget.spaceCall;
-    final media = MediaQuery.of(context);
+    final pad = MediaQuery.paddingOf(context);
     final layout = CallLayout.at(context);
     return SizedBox.expand(
       child: ColoredBox(
@@ -77,11 +77,11 @@ class _TelegramCallState extends State<TelegramCall> {
           Widget page(Widget Function(Widget? stage) draw) => stage == null || among ? draw(stage) : Stack(children: [draw(null), Positioned.fill(child: stage)]);
           // The top of a computer's pane, its chat under it (SpaceSplit): the computer's panel, without a chat of its own,
           // however short the part it is given.
-          if (call.chatBelow) return page((stage) => _computer(context, call, box, media, false, () {}, layout, stage));
+          if (call.chatBelow) return page((stage) => _computer(context, call, box, pad, false, () {}, layout, stage));
           final chat = _chat ?? wide;
           void toggleChat() => setState(() => _chat = !chat);
-          if (wide) return page((stage) => _computer(context, call, box, media, chat, toggleChat, layout, stage));
-          return page((stage) => _phone(context, call, media, chat, toggleChat, layout, stage));
+          if (wide) return page((stage) => _computer(context, call, box, pad, chat, toggleChat, layout, stage));
+          return page((stage) => _phone(context, call, pad, chat, toggleChat, layout, stage));
         }),
       ),
     );
@@ -90,15 +90,9 @@ class _TelegramCallState extends State<TelegramCall> {
   /// The voice chat, black from the top of the screen (it was a sheet with rounded top corners on a strip of the
   /// page's paper, which on black was an edge under the status bar for nothing); open, the chat is a sheet over it,
   /// behind a dimmed layer that closes it when tapped.
-  Widget _phone(BuildContext context, SpaceCall call, MediaQueryData media, bool chat, VoidCallback toggleChat, CallLayout layout, Widget? stage) {
+  Widget _phone(BuildContext context, SpaceCall call, EdgeInsets pad, bool chat, VoidCallback toggleChat, CallLayout layout, Widget? stage) {
     final t = context.tokens;
-    final pad = media.padding;
     final top = BorderRadius.vertical(top: Radius.circular(t.radius('xl')));
-    // Typing, the message bar stands just above the keyboard. The chat adds the screen's own foot to what it is
-    // given, so the keyboard's height less that foot puts the bar on the keyboard; without a keyboard, room for the
-    // foot as before.
-    final keyboard = media.viewInsets.bottom;
-    final chatBottom = keyboard > 0 ? math.max(1.0, keyboard - pad.bottom) : pad.bottom;
     return Stack(children: [
       Positioned.fill(
         child: CallGround(
@@ -123,7 +117,9 @@ class _TelegramCallState extends State<TelegramCall> {
           top: pad.top + t.space(2) + 58 + t.space(1),
           child: ClipRRect(
             borderRadius: top,
-            child: _ChatPanel(call: call, onClose: toggleChat, bottom: chatBottom),
+            // Typing, the message bar stands just above the keyboard: the chat sees to that itself (KeyboardFoot), and
+            // passes over the room it is given here, the foot's, while one is up.
+            child: _ChatPanel(call: call, onClose: toggleChat, bottom: pad.bottom),
           ),
         ),
       ],
@@ -131,7 +127,7 @@ class _TelegramCallState extends State<TelegramCall> {
   }
 
   /// The voice chat and, open, the chat docked to its right: the chat a third of the window, the voice chat the rest.
-  Widget _computer(BuildContext context, SpaceCall call, BoxConstraints box, MediaQueryData media, bool chat, VoidCallback toggleChat, CallLayout layout, Widget? stage) {
+  Widget _computer(BuildContext context, SpaceCall call, BoxConstraints box, EdgeInsets pad, bool chat, VoidCallback toggleChat, CallLayout layout, Widget? stage) {
     final t = context.tokens;
     // A third of the window, or as dragged (lib/ui/split_handle.dart): from 280 to what leaves the voice chat 380.
     _chatWidth ??= PaneWidth.of(AppState.of(context), 'call_chat');
@@ -150,8 +146,8 @@ class _TelegramCallState extends State<TelegramCall> {
               key: const ValueKey('tg-ground'),
               color: context.tokens.color('glacier-bg'),
               child: Padding(
-                padding: EdgeInsets.only(top: media.padding.top),
-                child: _VoicePanel(call: call, chatOpen: chat, onChat: toggleChat, bottom: media.padding.bottom, compact: true, maxWidth: 620, layout: layout, stage: stage),
+                padding: EdgeInsets.only(top: pad.top),
+                child: _VoicePanel(call: call, chatOpen: chat, onChat: toggleChat, bottom: pad.bottom, compact: true, maxWidth: 620, layout: layout, stage: stage),
               ),
             ),
           ),
@@ -161,13 +157,13 @@ class _TelegramCallState extends State<TelegramCall> {
         Container(
           key: const ValueKey('tg-chat-panel'),
           width: side,
-          padding: EdgeInsets.only(top: media.padding.top),
+          padding: EdgeInsets.only(top: pad.top),
           decoration: BoxDecoration(
             color: t.color('glacier-bg'),
             // Toward the call, whichever side that is: the left, or the right where the app is drawn right to left.
             border: BorderDirectional(start: BorderSide(color: t.color('app-rule'))),
           ),
-          child: _ChatPanel(call: call, onClose: toggleChat, bottom: media.padding.bottom),
+          child: _ChatPanel(call: call, onClose: toggleChat, bottom: pad.bottom),
         ),
       ]),
       if (chat)

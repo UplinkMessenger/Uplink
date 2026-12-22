@@ -480,6 +480,27 @@ EdgeInsets composerFootPadding(Tokens t, {double bottom = 0}) => t.graphite && !
       (isBevelChrome(t) ? t.space(2) : (NavPill.inset(t) * (Sms.computer ? pillScrolledScale : 1)).roundToDouble()) + bottom,
     );
 
+/// [composerFootPadding] round the box a conversation is written in ([child]): over the keyboard while it is up, else
+/// over the screen's own foot and [bottom], what the page keeps clear on top of that.
+///
+/// A phone tells how high its keyboard stands at every frame of its coming and going, and this alone reads it. [child]
+/// is made by whoever draws the conversation, not in here, so such a frame moves the box and builds neither it nor the
+/// messages over it.
+class KeyboardFoot extends StatelessWidget {
+  const KeyboardFoot({super.key, this.bottom = 0, required this.child});
+  final double bottom;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: composerFootPadding(context.tokens, bottom: keyboard > 0 ? keyboard : bottom + MediaQuery.paddingOf(context).bottom),
+      child: child,
+    );
+  }
+}
+
 /// Keep the plus turned while its sheet or system picker owns the interaction.
 class _AttachmentButton extends StatefulWidget {
   const _AttachmentButton(this.open, this.box, this.ink);

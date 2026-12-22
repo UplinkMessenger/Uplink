@@ -16,7 +16,7 @@ import '../circles/circles.dart' show Circles;
 import '../files/files_store.dart' show FilesStore;
 import '../voice/hangout.dart';
 import 'common.dart';
-import 'composer_box.dart' show composerFootPadding;
+import 'composer_box.dart' show KeyboardFoot;
 import 'hangout_screen.dart' show SpaceComposer, SpaceComposerState, SpaceGoing, SpaceLine;
 import 'shell.dart' show ShellAside;
 import 'thread_aside.dart';
@@ -164,7 +164,6 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
         final root = room.messages.where((m) => m.id == widget.root.id).firstOrNull ?? widget.root;
         final replies = room.threadOf(root.id);
         final going = _going;
-        final inset = MediaQuery.viewInsetsOf(context).bottom;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
             child: ThreadList(
@@ -193,10 +192,9 @@ class _SpaceThreadViewState extends State<SpaceThreadView> {
               ],
             ),
           ),
-          Padding(
-            // The chat's own foot (composerFootPadding), over the keyboard while it is up: on a phone the thread is a
-            // page's body, which the page leaves under the keyboard.
-            padding: composerFootPadding(t, bottom: inset > 0 ? inset : MediaQuery.paddingOf(context).bottom),
+          KeyboardFoot(
+            // The chat's own foot, over the keyboard while it is up: on a phone the thread is a page's body, which the
+            // page leaves under the keyboard.
             child: SpaceComposer(key: _composer, room: room, thread: root.id, uploads: widget.uploads, circles: widget.circles, write: widget.write),
           ),
         ]);

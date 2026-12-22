@@ -85,6 +85,7 @@ import '../shell.dart';
 import '../skeleton.dart' show SkeletonPicture;
 import '../thread.dart' show callFriend, callableFriend;
 import '../tor_chip.dart' show TorChip;
+import '../watched.dart' show DrawnFor;
 
 part 'command_results.dart';
 part 'command_preview.dart';
