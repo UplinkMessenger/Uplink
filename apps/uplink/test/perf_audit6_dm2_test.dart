@@ -179,6 +179,9 @@ void main() {
         _perf('dm21', 'times a video\'s picture in a chat went grey as ten messages arrived, in $look', went, 'times');
         _perf('dm21', 'pictures it was unpacked to anew meanwhile, each kept in the picture cache, in $look', cache.currentSize - cached, 'pictures');
         _perf('dm22', 'times its card was read from its words meanwhile, in $look', FileCard.reads - read, 'times');
+        expect(went, 0, reason: 'it is the picture it was');
+        expect(cache.currentSize, cached);
+        expect(FileCard.reads, read);
         await _close(t);
       });
 
@@ -200,7 +203,9 @@ void main() {
         _perf('dm22', 'sheets behind an album dropped, to be unpacked anew, as a message arrived, in $look', [for (final (i, s) in now.indexed) if (s != before[i]) s].length, 'sheets');
         _perf('dm22', 'times its front picture went grey as it did, in $look', grey.evaluate().length, 'times');
         _perf('dm22', 'times its card was read from its words as it did, in $look', FileCard.reads - read, 'times');
-        await _until(t, there, 'the album again');
+        expect(now, before, reason: 'the very pictures they were');
+        expect(grey, findsNothing);
+        expect(FileCard.reads, read);
         await _close(t);
       });
     }
@@ -217,6 +222,9 @@ void main() {
       }
 
       expect((shown().name, shown().by), ('walk.mp4', '@maya'));
+      final small = shown().thumb;
+      await becomes(const {}, 'Nothing of it changed');
+      expect(shown().thumb, same(small));
       await becomes({'body': card([file('run.mp4', 2)])}, 'Other words');
       expect(shown().name, 'run.mp4');
       expect(shown().thumb, _flat(160, 120, 2));

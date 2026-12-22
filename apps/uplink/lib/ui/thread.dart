@@ -1801,10 +1801,22 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
   }
 
+  /// The cards of files read last, by their messages' keys: what each was read from, and null where that is no card
+  /// after all. Read again at every build, a card had its small pictures as new ones, so a video's went grey and the
+  /// sheets behind an album were bare until each was decoded again. The page's own, gone when it is closed: a card has
+  /// its files' keys.
+  final _fileCards = <String, ({String body, String by, int at, FileCard? card})>{};
+  static const _fileCardsKept = 100;
+
   /// [m] as a card of files a friend sent, or you sent them ([FileCard]); null for every other message.
   FileCard? _fileCardOf(Message m) {
     if (!_byName || m.notice != null || m.attachments.isNotEmpty || !m.body.trimLeft().startsWith('📎 ')) return null;
-    return FileCard.of(m.body, by: m.outgoing ? 'me' : m.address, at: m.date.millisecondsSinceEpoch);
+    final body = m.body, by = m.outgoing ? 'me' : m.address, at = m.date.millisecondsSinceEpoch;
+    var read = _fileCards.remove(m.key);
+    if (read == null || read.at != at || read.by != by || read.body != body) read = (body: body, by: by, at: at, card: FileCard.of(body, by: by, at: at));
+    _fileCards[m.key] = read;
+    if (_fileCards.length > _fileCardsKept) _fileCards.remove(_fileCards.keys.first);
+    return read.card;
   }
 
   /// A card's files as a space's chat draws a message's (lib/ui/space_chat_files.dart): pictures as pictures, a chip
