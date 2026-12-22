@@ -3718,7 +3718,14 @@ class HangoutMessage {
   static String? _sealField(Object? v, int most) => v is String && v.isNotEmpty && v.length <= most ? v : null;
 
   /// As kept on the device and handed over in a history: [toJson] with who wrote it (`f`).
-  Map<String, Object> toStored() => {...toJson(), 'f': from};
+  Map<String, Object> toStored() {
+    assert(++storedMade > 0);
+    return {...toJson(), 'f': from};
+  }
+
+  /// How many times [toStored] was asked for on this isolate, for a test that counts them.
+  @visibleForTesting
+  static int storedMade = 0;
 }
 
 /// A file on its way up for a message in a space's chat ([OutgoingMessage]): where it is here, and how far it has got.

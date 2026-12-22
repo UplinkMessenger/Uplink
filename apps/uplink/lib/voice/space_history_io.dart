@@ -127,6 +127,16 @@ class SpaceHistory {
 
   final _failed = <String>{};
 
+  /// How many files were written whole, and the bytes given to the disk in all, for a test that counts them.
+  @visibleForTesting
+  static int wholeWrites = 0, bytesWritten = 0;
+
+  static bool _counted(int bytes, {bool whole = false}) {
+    if (whole) wholeWrites++;
+    bytesWritten += bytes;
+    return true;
+  }
+
   Future<void> checkpoint(String room) async {
     await flush();
     if (_failed.contains(room) || _unmade.containsKey(room) || _waiting.containsKey(room)) {
@@ -150,6 +160,7 @@ class SpaceHistory {
           try {
             final tmp = File('${f.path}.new');
             await tmp.writeAsString(e.value, flush: true);
+            assert(_counted(tmp.lengthSync(), whole: true));
             await tmp.rename(f.path);
             _failed.remove(e.key);
           } catch (_) {
