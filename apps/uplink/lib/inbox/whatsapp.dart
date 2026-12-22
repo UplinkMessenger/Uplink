@@ -115,14 +115,18 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     _app = app;
     if (soon) return;
     helperAsked();
-    final link = await (this.link ?? _process)();
+    // Read elsewhere while the helper is found, and waited for before it is started: from there to [_listen] nothing may
+    // be, or what it says first is heard by no one.
+    final ahead = KeptAhead.begin(_file), given = this.link;
+    if (ahead != null && given != null) await ahead.done;
+    final link = await (given ?? () => _process(ahead))();
     if (link == null) {
       _state = InboxState.unavailable;
       _error = HelperStore.instance.error('whatsapp') ?? 'The WhatsApp helper isn\'t in this build.';
       notifyListeners();
       return;
     }
-    _read();
+    _read(ahead);
     _listen(link);
     _state = InboxState.signedOut;
     notifyListeners();
@@ -213,7 +217,8 @@ class WhatsApp extends InboxNetwork with HelperWatch {
 
   /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac), else fetched
   /// (lib/inbox/helper_store.dart), as it always is on Android.
-  Future<WhatsAppLink?> _process() async {
+  /// [ahead] is waited for before it is started ([start]).
+  Future<WhatsAppLink?> _process([KeptAhead? ahead]) async {
     String? binary;
     if (PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
       // Beside the app where this copy carries it (and, in a build of one's own, where helperPlace says), else fetched
@@ -224,6 +229,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     await Directory(_dir).create(recursive: true);
     try {
       final (program, args) = helperCommand(binary, ['--dir', _dir]);
+      if (ahead != null) await ahead.done;
       return _ProcessLink(await Process.start(program, args));
     } catch (_) {
       return null;
@@ -388,21 +394,30 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       final jid = m['jid'] as String?;
       if (jid == null) continue;
       _takeName(m);
-      final number = (m['number'] as String?)?.trim();
-      _contacts[jid] = number == null || number.isEmpty ? null : number;
+      final said = (m['number'] as String?)?.trim();
+      final number = said == null || said.isEmpty ? null : said;
+      // It may show in any chat ([_titleOf], [_quoteName]).
+      if (_contacts[jid] != number) touch();
+      _contacts[jid] = number;
     }
   }
 
-  /// Someone's name, as the helper found it. An empty name never stands in for one.
-  void _takeName(Map m) {
+  /// Someone's name, as the helper found it; false where it says nothing new. An empty name never stands in for one.
+  bool _takeName(Map m) {
     final jid = m['jid'] as String?;
-    if (jid == null) return;
-    touch();
-    final name = (m['name'] as String?)?.trim();
-    if (name != null && name.isNotEmpty) _names[jid] = name;
-    if (m['avatar'] is String) _avatars[jid] = m['avatar'] as String;
-    final number = (m['number'] as String?)?.trim();
-    if (number != null && number.isNotEmpty) _numbers[jid] = number;
+    if (jid == null) return false;
+    final name = (m['name'] as String?)?.trim() ?? '', number = (m['number'] as String?)?.trim() ?? '';
+    final named = name.isNotEmpty && _names[jid] != name, numbered = number.isNotEmpty && _numbers[jid] != number;
+    if (named) _names[jid] = name;
+    if (numbered) _numbers[jid] = number;
+    // Either may show in any chat. A face is in the row of their own alone: beside a message it is asked for as it is
+    // drawn ([faceOf]).
+    if (named || numbered) touch();
+    final face = m['avatar'];
+    if (face is! String || _avatars[jid] == face) return named || numbered;
+    _avatars[jid] = face;
+    touch(jid);
+    return true;
   }
 
   @override
@@ -425,11 +440,20 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       : InboxContact(network: id, id: chat.id, name: chat.title, avatar: chat.avatar, number: _numbers[chat.id] ?? _numberOf(chat.id));
 
   @override
-  List<InboxContact> get contacts => [
-        for (final e in _contacts.entries)
-          if (e.key != _jid)
-            InboxContact(network: id, id: e.key, name: _titleOf(e.key, false), number: _numbers[e.key] ?? e.value ?? _numberOf(e.key), avatar: _avatars[e.key]),
-      ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  List<InboxContact> get contacts {
+    assert(() {
+      InboxNetwork.debugContactLists++;
+      return true;
+    }());
+    return [
+      for (final e in _contacts.entries)
+        if (hasContact(e.key))
+          InboxContact(network: id, id: e.key, name: _titleOf(e.key, false), number: _numbers[e.key] ?? e.value ?? _numberOf(e.key), avatar: _avatars[e.key]),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  }
+
+  @override
+  bool hasContact(String chatId) => chatId != _jid && _contacts.containsKey(chatId);
 
   /// A chat with someone on WhatsApp is named by their JID: it is in the list from the first message sent.
   @override
@@ -490,9 +514,10 @@ class WhatsApp extends InboxNetwork with HelperWatch {
         _takeContacts((m['list'] as List?) ?? const []);
         notifyListeners();
       case 'name':
-        _takeName(m);
-        _save();
-        notifyListeners();
+        if (_takeName(m)) {
+          _save();
+          tellAside(notifyListeners);
+        }
       case 'group':
         _takeGroup(m);
         _save();
@@ -521,11 +546,18 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       case 'receipt':
         final kind = m['kind'] == 'read' ? 'read' : 'delivered';
         final ids = {for (final i in (m['ids'] as List? ?? const [])) '$i'};
+        // As Signal's: the screens are given one word, sent, for one brought and one read, so the chat is told only of a
+        // message they still had as going, or as not gone. Whoever draws either tells the chat of it here.
+        var news = false, shown = false;
         for (final x in _messages['${m['chat']}'] ?? const <Map<String, Object?>>[]) {
-          if (x['mine'] == true && ids.contains(x['id']) && x['state'] != 'read') x['state'] = kind;
+          if (x['mine'] == true && ids.contains(x['id']) && x['state'] != 'read' && x['state'] != kind) {
+            if (x['state'] == 'sending' || x['state'] == 'failed') shown = true;
+            x['state'] = kind;
+            news = true;
+          }
         }
-        _save();
-        notifyChat(m['chat'].toString());
+        if (news) _save();
+        if (shown) notifyChat(m['chat'].toString());
       case 'deleted':
         _messages['${m['chat']}']?.removeWhere((x) => x['id'] == '${m['target_id']}');
         _ids.remove('${m['chat']}');
@@ -678,7 +710,14 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       _error = '$e';
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
+  }
+
+  /// A send is over: something changed in [chatId] alone. Told to all, for every open chat says at its foot how the last
+  /// thing asked of WhatsApp went ([error]).
+  void _tellSent(String chatId) {
+    touch(chatId);
+    tellAside(notifyListeners);
   }
 
   // --- the chats and their messages, as the screens have them -----------------------------------------------------
@@ -836,7 +875,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       }
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
   }
 
   /// Copies a file being sent into this network's own folder, so its bubble still has it after the place it was
@@ -907,8 +946,8 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       await Directory('$_dir/files').create(recursive: true);
       await _ask('download', {'pointer': pointer, 'path': path});
       await markFetchedFile(path);
-      _files[fileId] = path;
-      notifyListeners();
+      _foundHere(fileId, path);
+      tellAside(notifyListeners);
       return path;
     } catch (e) {
       _error = '$e';
@@ -997,10 +1036,10 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   // --- keeping ------------------------------------------------------------------------------------------------------
 
   /// Reads the file back, to show what was seen before the helper has said anything.
-  void _read() {
+  void _read([KeptAhead? ahead]) {
     try {
-      if (!_file.existsSync()) return;
-      final all = jsonDecode(_file.readAsStringSync()) as Map;
+      final all = ahead?.take() ?? readKept(_file);
+      if (all == null) return;
       (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = stringMap(v as Map));
       (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) stringMap(m as Map)]);
       (all['names'] as Map? ?? const {}).forEach((k, v) {

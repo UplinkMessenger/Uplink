@@ -399,13 +399,11 @@ class HumanCheck extends ChangeNotifier {
 
   /// Whether [c] on [n] may be held at all: one to one (or a group, where chosen), not the network's own account or a
   /// bot, and not one of the network's contacts.
-  /// [contacts]: the ids of the network's contacts, asked for only where needed (a network makes its list anew at
-  /// each asking).
-  static bool candidate(InboxNetwork n, InboxChat c, HumanCheckChoices choices, {Set<String> Function()? contacts}) {
+  static bool candidate(InboxNetwork n, InboxChat c, HumanCheckChoices choices) {
     if (c.service || !n.personalCheckTarget(c.id)) return false;
     if (c.group && !choices.groups) return false;
     if (n.marksStrangers && !c.stranger) return false;
-    return !(contacts ?? () => {for (final k in n.contacts) k.id})().contains(c.id);
+    return !n.hasContact(c.id);
   }
 
   /// How many chats [review] has gone over, counted in a test (test/perf_audit6_inboxcore_test.dart).
@@ -437,8 +435,6 @@ class HumanCheck extends ChangeNotifier {
     var started = false;
     final since = DateTime.fromMillisecondsSinceEpoch(st.since!);
     final gone = {...blocked, ...deleted};
-    Set<String>? contactIds;
-    Set<String> contacts() => contactIds ??= {for (final k in n.contacts) k.id};
     for (final c in n.chats) {
       assert(() {
         debugVisited++;
@@ -447,7 +443,7 @@ class HumanCheck extends ChangeNotifier {
       final r = st.chats[c.id];
       // Free channels held by earlier versions, and stop outstanding retries if
       // the person changed the scope while the helper was loading history.
-      if (r != null && r.state.held && !candidate(n, c, choice, contacts: contacts)) {
+      if (r != null && r.state.held && !candidate(n, c, choice)) {
         st.chats.remove(c.id);
         st.known.add(c.id);
         changed = true;
@@ -461,7 +457,7 @@ class HumanCheck extends ChangeNotifier {
         final asked = c.lastFromMe && _checkText(c.snippet);
         if (st.known.contains(c.id)) {
           // Taken as a conversation for that check before this was seen to: held again, where it may be.
-          if (!asked || !c.date.isAfter(since) || !candidate(n, c, choice, contacts: contacts)) continue;
+          if (!asked || !c.date.isAfter(since) || !candidate(n, c, choice)) continue;
           st.known.remove(c.id);
         } else if ((c.lastFromMe && !asked) || !c.date.isAfter(since)) {
           // Written in by this account, or older than the guard: a conversation already.
@@ -469,7 +465,7 @@ class HumanCheck extends ChangeNotifier {
           changed = true;
           continue;
         }
-        if (!candidate(n, c, choice, contacts: contacts)) continue;
+        if (!candidate(n, c, choice)) continue;
         st.chats[c.id] = HoldRecord(state: n.id == 'discord' ? HoldState.manual : HoldState.checking, title: c.title, at: now);
         changed = true;
         unawaited(_look(n, c.id));

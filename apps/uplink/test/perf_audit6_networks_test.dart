@@ -463,8 +463,8 @@ void main() {
       expect(((kept['messages'] as Map)['T1-D199'] as List).length, 200);
       expect((((kept['messages'] as Map)['T1-D199'] as List).last as Map)['text'], 'Message 199 of chat 199, with a few more words to make it a line.');
       expect(kept.keys, ['chats', 'workspaces', 'messages', 'names', 'avatars']);
-      // The same again written at once (a receipt for nothing changes nothing): byte for byte the same.
-      helper.event({'ev': 'receipt', 'chat': 'nowhere', 'from': 'U7', 'id': 'none'});
+      // The same again written at once (a chat said as it is changes nothing): byte for byte the same.
+      helper.event({'ev': 'chat', 'id': 'T1-D5', 'team': 'T1', 'kind': 'dm'});
       await settle();
       n.flush();
       expect(sha256.convert(file.readAsBytesSync()), sha256.convert(timed));

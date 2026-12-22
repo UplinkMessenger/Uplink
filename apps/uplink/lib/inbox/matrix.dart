@@ -104,14 +104,18 @@ class Matrix extends InboxNetwork with HelperWatch {
     _app = app;
     if (soon) return;
     helperAsked();
-    final link = await (this.link ?? _process)();
+    // Read elsewhere while the helper is found, and waited for before it is started: from there to [_listen] nothing may
+    // be, or what it says first is heard by no one.
+    final ahead = KeptAhead.begin(_file), given = this.link;
+    if (ahead != null && given != null) await ahead.done;
+    final link = await (given ?? () => _process(ahead))();
     if (link == null) {
       _state = InboxState.unavailable;
       _error = HelperStore.instance.error('matrix') ?? 'The Matrix helper isn\'t in this build.';
       notifyListeners();
       return;
     }
-    _read();
+    _read(ahead);
     _listen(link);
     _state = InboxState.signedOut;
     notifyListeners();
@@ -209,7 +213,8 @@ class Matrix extends InboxNetwork with HelperWatch {
 
   /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac), else fetched
   /// (lib/inbox/helper_store.dart), as it always is on Android.
-  Future<MatrixLink?> _process() async {
+  /// [ahead] is waited for before it is started ([start]).
+  Future<MatrixLink?> _process([KeptAhead? ahead]) async {
     String? binary;
     if (PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
       // Beside the app where this copy carries it (and, in a build of one's own, where helperPlace says), else fetched
@@ -219,7 +224,9 @@ class Matrix extends InboxNetwork with HelperWatch {
     if (binary == null || !File(binary).existsSync()) return null;
     await Directory(_dir).create(recursive: true);
     try {
-      return _ProcessLink(await HelperSeal.start(binary, _dir, key: await HelperSeal.keyFor(id, _dir)));
+      final key = await HelperSeal.keyFor(id, _dir);
+      if (ahead != null) await ahead.done;
+      return _ProcessLink(await HelperSeal.start(binary, _dir, key: key));
     } catch (_) {
       return null;
     }
@@ -477,11 +484,15 @@ class Matrix extends InboxNetwork with HelperWatch {
         if (list == null) return;
         final at = list.indexWhere((x) => x['id'] == m['id']);
         if (at < 0) return;
+        var news = false;
         for (final x in list.take(at + 1)) {
-          if (x['mine'] == true && x['state'] != 'sending' && x['state'] != 'failed') x['state'] = 'read';
+          if (x['mine'] != true || x['state'] == 'read' || x['state'] == 'sending' || x['state'] == 'failed') continue;
+          x['state'] = 'read';
+          news = true;
         }
-        _save();
-        notifyChat('${m['room']}');
+        // Kept, and told to nobody: the screens are given one word, sent, for one sent and one read ([messagesOf]).
+        // Whoever draws the second tells the room of it here (notifyChat).
+        if (news) _save();
       case 'logged_out':
         _rooms.clear();
         _messages.clear();
@@ -846,7 +857,14 @@ class Matrix extends InboxNetwork with HelperWatch {
       _error = '$e';
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
+  }
+
+  /// A send is over: something changed in [chatId] alone. Told to all, for every open chat says at its foot how the last
+  /// thing asked of Matrix went ([error]).
+  void _tellSent(String chatId) {
+    touch(chatId);
+    tellAside(notifyListeners);
   }
 
   @override
@@ -946,7 +964,7 @@ class Matrix extends InboxNetwork with HelperWatch {
       }
     }
     _save();
-    notifyListeners();
+    _tellSent(chatId);
   }
 
   /// Copies a file being sent into this network's own folder, so its bubble still has it after the place it was
@@ -1009,8 +1027,8 @@ class Matrix extends InboxNetwork with HelperWatch {
       await Directory('$_dir/files').create(recursive: true);
       await _ask('download', {'mxc': mxc, 'file': a['file'], 'path': path});
       await markFetchedFile(path);
-      _files[fileId] = path;
-      notifyListeners();
+      _foundHere(fileId, path);
+      tellAside(notifyListeners);
       return path;
     } catch (e) {
       _error = '$e';
@@ -1072,10 +1090,10 @@ class Matrix extends InboxNetwork with HelperWatch {
       };
 
   /// Reads the file back, to show what was seen before the helper has said anything.
-  void _read() {
+  void _read([KeptAhead? ahead]) {
     try {
-      if (!_file.existsSync()) return;
-      final all = jsonDecode(_file.readAsStringSync()) as Map;
+      final all = ahead?.take() ?? readKept(_file);
+      if (all == null) return;
       _me = all['me'] as String?;
       _account = all['account'] as String?;
       _verified = all['verified'] == true;

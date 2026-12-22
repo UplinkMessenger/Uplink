@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import '../platform_info.dart';
 import '../files/received_file.dart';
 
@@ -391,14 +392,18 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _app = app;
     if (soon) return;
     helperAsked();
-    final link = await (this.link ?? _process)();
+    // Read elsewhere while the helper is found, and waited for before it is started: from there to [_listen] nothing may
+    // be, or what it says first is heard by no one.
+    final ahead = KeptAhead.begin(_file), given = this.link;
+    if (ahead != null && given != null) await ahead.done;
+    final link = await (given ?? () => _process(ahead))();
     if (link == null) {
       _state = InboxState.unavailable;
       _error = HelperStore.instance.error(service.helper) ?? 'The ${service.name} helper isn\'t in this build.';
       notifyListeners();
       return;
     }
-    _read();
+    _read(ahead);
     _listen(link);
     _state = InboxState.signedOut;
     notifyListeners();
@@ -495,7 +500,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac, the program's
   /// folder on Windows and Linux), else fetched (lib/inbox/helper_store.dart), as it always is on Android.
-  Future<HelperLink?> _process() async {
+  /// [ahead] is waited for before it is started ([start]).
+  Future<HelperLink?> _process([KeptAhead? ahead]) async {
     String? binary;
     final h = service.helper;
     if (PlatformInfo.isAndroid || PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
@@ -507,6 +513,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     await Directory(_dir).create(recursive: true);
     try {
       _sealKey = await HelperSeal.keyFor(service.id, _dir);
+      if (ahead != null) await ahead.done;
       return _ProcessLink(await HelperSeal.start(binary, _dir, key: _sealKey), service.id);
     } catch (_) {
       return null;
@@ -712,6 +719,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// Drops everything held of the account in memory, on signing out.
   void _forget() {
     _accessEpoch++;
+    _saveGeneration++;
     sources.purge();
     _clearTyping();
     _chats.clear();
@@ -766,9 +774,9 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (ev is String && ev.startsWith('voice_')) {
       if (_state == InboxState.ready && (ev == 'voice_avatar' || ev == 'voice_member')) {
         final person = ev == 'voice_avatar' ? m : m['person'];
-        if (person is Map && _keepVoiceFace(person['id'], person['avatar'])) {
+        if (person is Map && _keepFace(person['id'], person['avatar'])) {
           _save();
-          notifyListeners();
+          tellAside(notifyListeners);
         }
       }
       if (ev == 'voice_states') _voiceStatesChanged('${m['team'] ?? ''}');
@@ -813,9 +821,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         _save();
         tellAside(notifyListeners);
       case 'name':
-        _takeName(m);
-        _save();
-        notifyListeners();
+        if (_takeName(m)) {
+          _save();
+          tellAside(notifyListeners);
+        }
       case 'message':
         if (_take(m)) {
           if ((service.threads || id == 'discord') && !sources.isEmpty) {
@@ -910,12 +919,17 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         final list = _messages[chat] ?? const <Map<String, Object?>>[];
         final upTo = (_find(chat, '${m['id'] ?? ''}')?['ts'] as int?) ?? (m['ts'] as num?)?.toInt();
         final kind = m['kind'] == 'read' ? 'read' : 'delivered';
+        var news = false;
         for (final x in list) {
-          if (x['mine'] != true || x['state'] == 'read' || x['state'] == 'sending' || x['state'] == 'failed') continue;
-          if (upTo == null ? x['id'] == '${m['id']}' : (x['ts'] as int) <= upTo) x['state'] = kind;
+          if (x['mine'] != true || x['state'] == kind || x['state'] == 'read' || x['state'] == 'sending' || x['state'] == 'failed') continue;
+          if (upTo == null ? x['id'] == '${m['id']}' : (x['ts'] as int) <= upTo) {
+            x['state'] = kind;
+            news = true;
+          }
         }
-        _save();
-        notifyChat(chat);
+        // Kept, and told to nobody: the screens are given one word, sent, for one brought and one read ([_inboxOf]).
+        // Whoever draws either tells the chat of it here (notifyChat).
+        if (news) _save();
       case 'deleted':
         final route = ('${m['chat']}', '${m['target']}');
         _deleted.add(route);
@@ -1258,19 +1272,43 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     touch(chat);
   }
 
-  /// Someone's name, as the helper found it. An empty name never stands in for one.
-  void _takeName(Map m) {
+  /// Someone's name, as the helper found it; false where it says nothing new. An empty name never stands in for one.
+  bool _takeName(Map m) {
     final who = '${m['id'] ?? ''}';
-    if (who.isEmpty) return;
-    final name = (m['name'] as String?)?.trim() ?? '';
+    if (who.isEmpty) return false;
+    var name = (m['name'] as String?)?.trim() ?? '';
     final handle = _handle(m['handle']);
-    if (handle != null) _handles[who] = handle;
-    if (name.isNotEmpty) {
-      _names[who] = name;
-    } else if (handle != null) {
-      _names.putIfAbsent(who, () => handle);
+    var news = false;
+    if (handle != null) {
+      // In no message and no row by itself; it stands in where there is no name at all.
+      if (_handles[who] != handle) news = true;
+      _handles[who] = handle;
+      if (name.isEmpty && !_names.containsKey(who)) name = handle;
     }
-    if (m['avatar'] is String && (m['avatar'] as String).isNotEmpty) _avatars[who] = m['avatar'] as String;
+    if (name.isNotEmpty && _names[who] != name) {
+      _names[who] = name;
+      // It may show in any chat.
+      touch();
+      news = true;
+    }
+    return _keepFace(who, m['avatar']) || news;
+  }
+
+  /// Keeps [photo] as [who]'s face; false where it is none, or the one held. Of what is kept only the row of a chat of
+  /// two wears it ([_chatRow]): beside a message a face is asked for as it is drawn ([faceOf]).
+  bool _keepFace(Object? who, Object? photo) {
+    if (who is! String || who.isEmpty || photo is! String || photo.isEmpty || _avatars[who] == photo) return false;
+    _avatars[who] = photo;
+    for (final e in _chats.entries) {
+      if (_otherIn(e.value) == who) touch(e.key);
+    }
+    return true;
+  }
+
+  /// Who the chat [c] is with where it is one of two, as its service names the people in it.
+  static String? _otherIn(Map<String, Object?> c) {
+    final members = c['members'] as List? ?? const [];
+    return c['group'] != true && members.length == 1 && members.first is Map ? '${(members.first as Map)['id']}' : null;
   }
 
   /// Keeps [name] for [who], where none is held yet. It may show in any chat, and nobody is told of it.
@@ -1930,7 +1968,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       }
     }
     _save();
-    notifyListeners();
+    // In this chat alone ([touch], above).
+    tellAside(notifyListeners);
   }
 
   /// Copies a file that was sent into this network's folder; the path of the copy, or [path] itself if it could not be.
@@ -1996,8 +2035,6 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     // The newest words: the last message kept, unless the service's own line for the chat is newer.
     final lastAt = (last?['ts'] as int?) ?? 0;
     final fromService = ((c['snippet_at'] as int?) ?? 0) > lastAt && '${c['snippet'] ?? ''}'.isNotEmpty;
-    final members = (c['members'] as List? ?? const []);
-    final one = members.length == 1 && members.first is Map ? '${(members.first as Map)['id']}' : null;
     return InboxChat(
       network: id,
       id: chatId,
@@ -2006,7 +2043,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       snippet: fromService ? '${c['snippet']}' : (last == null ? '${c['snippet'] ?? ''}' : _snippet(last)),
       unread: (c['unread'] as int? ?? 0) + _unreadReplies(chatId).length,
       group: c['group'] == true,
-      avatar: (one == null || c['group'] == true ? null : _avatars[one]) ?? (c['avatar'] as String?),
+      avatar: _avatars[_otherIn(c)] ?? (c['avatar'] as String?),
       lastFromMe: fromService || last == null ? c['snippet_mine'] == true : last['mine'] == true,
       // Muted in the service (a Discord channel, its category or its server muted there): no notification from
       // Uplink, nothing counted on the rail.
@@ -2066,12 +2103,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
           final result = await _ask('who', {'who': who, 'team': ?team});
           if (_disposed || _state != InboxState.ready || generation != _faceGeneration || _off.contains(team)) return;
           if (result is! Map || result['id'] != who || _avatars.containsKey(who)) return;
-          final picture = result['avatar'];
-          if (picture is! String || picture.isEmpty) return;
-          _avatars[who] = picture;
+          if (!_keepFace(who, result['avatar'])) return;
           _faceRetry.remove(who);
           _save();
-          notifyListeners();
+          tellAside(notifyListeners);
         } catch (_) {
           // Leave initials in place until a later attempt.
         } finally {
@@ -2568,12 +2603,6 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   final Map<String, Future<void>> _voiceReading = {};
   final Set<String> _voiceChanged = {};
 
-  bool _keepVoiceFace(Object? who, Object? photo) {
-    if (who is! String || who.isEmpty || photo is! String || photo.isEmpty || _avatars[who] == photo) return false;
-    _avatars[who] = photo;
-    return true;
-  }
-
   /// [workspace]'s voice channels as last read: none until [readVoiceChannels] has been, or where it has none.
   List<DiscordVoiceChannel> voiceChannels(String workspace) => _voiceList[workspace] ?? const [];
 
@@ -2590,11 +2619,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         var changed = false;
         for (final c in channels) {
           for (final p in c.people) {
-            if (_keepVoiceFace(p.id, p.avatar)) changed = true;
+            if (_keepFace(p.id, p.avatar)) changed = true;
           }
         }
         if (changed) _save();
-        notifyListeners();
+        tellAside(notifyListeners);
       } catch (e) {
         debugPrint('${service.id} voice_channels: $e');
       } finally {
@@ -3113,8 +3142,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       await Directory('$_dir/files').create(recursive: true);
       await _ask('download', {'pointer': pointer, 'path': path});
       await markFetchedFile(path);
-      _files[fileId] = path;
-      notifyListeners();
+      _foundHere(fileId, path);
+      tellAside(notifyListeners);
       return path;
     } catch (e) {
       _error = _words(e);
@@ -3304,10 +3333,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   // --- keeping ------------------------------------------------------------------------------------------------------
 
   /// Reads what was kept ([_file]) as the helper starts, so the chats are there before it has connected.
-  void _read() {
+  void _read([KeptAhead? ahead]) {
     try {
-      if (!_file.existsSync()) return;
-      final all = jsonDecode(_file.readAsStringSync()) as Map;
+      final all = ahead?.take() ?? readKept(_file);
+      if (all == null) return;
       sources.restore(all['localSources'], id);
       (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = stringMap(v as Map));
       (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) stringMap(m as Map)]);
@@ -3327,18 +3356,91 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// What is kept: every chat, and the newest [_mostKept] messages of each (older ones are the service's to give
   /// again), so the file does not grow for ever (docs/performance-audit.md, finding 4).
   String _kept() => jsonEncode({
+        ..._beforeMessages(),
+        'messages': {for (final e in _messages.entries) e.key: _newest(e.value)},
+        ..._afterMessages(),
+      });
+
+  // All of it but the messages, as it stands around them in the file.
+  Map<String, Object?> _beforeMessages() => {
         'chats': _chats,
         if (!sources.isEmpty) 'localSources': sources.encode(),
         if (_workspaces.isNotEmpty) 'workspaces': [for (final w in _workspaces.values) _workspaceJson(w)],
-        'messages': {for (final e in _messages.entries) e.key: e.value.length > _mostKept ? e.value.sublist(e.value.length - _mostKept) : e.value},
+      };
+  Map<String, Object?> _afterMessages() => {
         'names': _names,
         'avatars': _avatars,
         if (_handles.isNotEmpty) 'handles': _handles,
-      });
+      };
+
+  static List<Map<String, Object?>> _newest(List<Map<String, Object?>> list) => list.length > _mostKept ? list.sublist(list.length - _mostKept) : list;
+
+  /// With fewer messages than this a timed write is made in one go.
+  static const _inOneGo = 1000;
+
+  /// About how much of the file is made in one turn of the event loop where there are more, in bytes: a millisecond's
+  /// work on a computer, a few on a phone.
+  static const _aTurn = 32 * 1024;
+
+  /// What [_kept] says, to the byte, made a few chats at a time: some megabytes in one go are several frames missed.
+  ///
+  /// Anything may change between two turns. In the last one, with the list of chats, a chat that has gone is left out,
+  /// and one that is new, or has other messages than when it was made, is made again: so none here is without its row,
+  /// and no row counts a message that is missing. Any other change asked to be saved, and is in the next write. Null
+  /// once [stopped].
+  Future<Uint8List?> _keptInTurns(bool Function() stopped) async {
+    final json = JsonUtf8Encoder();
+    final chats = <String, (int, Object?, List<int>)>{};
+    var made = 0;
+    List<int> chat(String id, List<Map<String, Object?>> list) {
+      final had = chats[id], last = list.lastOrNull;
+      if (had != null && had.$1 == list.length && identical(had.$2, last)) return had.$3;
+      final bytes = json.convert(_newest(list));
+      made += bytes.length;
+      chats[id] = (list.length, last, bytes);
+      return bytes;
+    }
+
+    // Twice: the second time only what came meanwhile is made, so that little of it is left for the last turn.
+    for (final id in [..._messages.keys, ..._messages.keys]) {
+      final list = _messages[id];
+      if (list == null) continue;
+      chat(id, list);
+      if (made < _aTurn) continue;
+      assert(_madeAtOnce(made));
+      made = 0;
+      await Future<void>.delayed(Duration.zero);
+      if (stopped()) return null;
+    }
+
+    final before = json.convert(_beforeMessages()), after = json.convert(_afterMessages());
+    final all = BytesBuilder(copy: false)
+      ..add(before.sublist(0, before.length - 1))
+      ..add(utf8.encode(',"messages":{'));
+    var between = '';
+    _messages.forEach((id, list) {
+      all
+        ..add(utf8.encode('$between${jsonEncode(id)}:'))
+        ..add(chat(id, list));
+      between = ',';
+    });
+    all
+      ..add(utf8.encode('},'))
+      ..add(after.sublist(1));
+    assert(_madeAtOnce(made + before.length + after.length));
+    return all.takeBytes();
+  }
 
   Timer? _saving;
   DateTime? _savingSince;
   Future<void> _writing = Future.value();
+
+  // Raised where what is kept is written at once ([flush]) or let go of ([_forget]): a timed write begun before that
+  // holds something older, and stops.
+  int _saveGeneration = 0;
+
+  // How many timed writes under way are made in turns: not all they are to say has been taken, so [flush] writes it.
+  int _savingInTurns = 0;
 
   /// How long after the last change the file is written, and the longest a first change waits while more keep coming
   /// (a test sets them shorter).
@@ -3347,38 +3449,67 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   @visibleForTesting
   static Duration saveWithin = const Duration(seconds: 10);
 
+  /// The most of the file that a timed save has made into JSON in one go, in bytes (characters, where all of it was),
+  /// for a test (test/perf_audit6_inbox4_test.dart).
+  @visibleForTesting
+  static int debugMadeAtOnce = 0;
+  static bool _madeAtOnce(int made) {
+    if (made > debugMadeAtOnce) debugMadeAtOnce = made;
+    return true;
+  }
+
   /// Written two seconds after the last change, off the frame: the file is written without waiting on it. And no
   /// later than ten seconds after the first, as KeptWriter does: in a busy account something changes more often than
   /// every two seconds, and a chat read was never written, so the app opened again with it unread.
   void _save() {
+    assert(() {
+      KeptWriter.debugSaves++;
+      return true;
+    }());
     final now = DateTime.now();
     _savingSince ??= now;
     final left = saveWithin - now.difference(_savingSince!);
     _saving?.cancel();
     _saving = Timer(left < saveAfter ? (left.isNegative ? Duration.zero : left) : saveAfter, () {
       _savingSince = null;
-      final text = _kept();
+      final generation = _saveGeneration;
+      bool stopped() => generation != _saveGeneration;
+      // Few messages are taken as they stand now; many are in turns, once the write before this one has ended.
+      final text = _messages.values.fold(0, (n, list) => n + list.length) < _inOneGo ? _kept() : null;
+      assert(text == null || _madeAtOnce(text.length));
+      if (text == null) _savingInTurns++;
       _writing = _writing.then((_) async {
-        await KeptWriter.holdForTest?.call();
         try {
+          final bytes = text != null ? utf8.encode(text) : stopped() ? null : await _keptInTurns(stopped);
+          await KeptWriter.holdForTest?.call();
+          if (bytes == null || stopped()) return;
           await _file.parent.create(recursive: true);
           final tmp = File('${_file.path}.tmp');
-          await tmp.writeAsString(text);
-          await tmp.rename(_file.path);
-        } catch (_) {}
+          await tmp.writeAsBytes(bytes);
+          // Asked in the turn that moves it into place, so it never lands on top of what was written at once meanwhile.
+          if (stopped()) {
+            tmp.deleteSync();
+          } else {
+            tmp.renameSync(_file.path);
+          }
+        } catch (_) {
+        } finally {
+          if (text == null) _savingInTurns--;
+        }
       });
     });
   }
 
   /// Writes what is kept now (a test's end, the app going).
   void flush() {
-    if (_saving?.isActive ?? false) {
-      _saving!.cancel();
+    if ((_saving?.isActive ?? false) || _savingInTurns > 0) {
+      _saving?.cancel();
       _saving = null;
       _savingSince = null;
       try {
         _file.parent.createSync(recursive: true);
         _file.writeAsStringSync(_kept());
+        _saveGeneration++;
       } catch (_) {}
     }
   }
