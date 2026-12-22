@@ -847,10 +847,29 @@ class VoiceLevelBuilder extends StatefulWidget {
 class _VoiceLevelBuilderState extends State<VoiceLevelBuilder> {
   late double _level = widget.levels.value[widget.id] ?? 0;
 
+  /// Whether the page it is on is in front. Under another nobody sees how loud they are: nothing is built for it, and
+  /// it is read as that page goes.
+  ValueListenable<TickerModeData>? _front;
+
   @override
   void initState() {
     super.initState();
     widget.levels.addListener(_read);
+    _follow();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _follow();
+  }
+
+  void _follow() {
+    final front = TickerMode.getValuesNotifier(context);
+    if (identical(front, _front)) return;
+    _front?.removeListener(_read);
+    _front = front..addListener(_read);
+    _read();
   }
 
   @override
@@ -866,13 +885,14 @@ class _VoiceLevelBuilderState extends State<VoiceLevelBuilder> {
   @override
   void dispose() {
     widget.levels.removeListener(_read);
+    _front?.removeListener(_read);
     super.dispose();
   }
 
   void _read() {
     final next = widget.levels.value[widget.id] ?? 0;
     if ((next - _level).abs() < 0.01 && (next > SpaceCall.talking) == (_level > SpaceCall.talking)) return;
-    if (mounted) setState(() => _level = next);
+    if (mounted && _front!.value.enabled) setState(() => _level = next);
   }
 
   @override

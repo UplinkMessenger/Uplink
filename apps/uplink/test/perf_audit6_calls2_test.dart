@@ -1251,6 +1251,7 @@ void main() {
         await t.pump();
       }
       _perf('calls26', 'times what shows someone\'s voice is built for ten new levels under another page', builds, 'builds');
+      expect(builds, 0);
       shown.value = true;
       await t.pump();
       expect(drawn, 10 / 12, reason: 'as loud as they are by then, in the first frame back');
@@ -1258,6 +1259,43 @@ void main() {
       levels.value = const {'a': 0.1};
       await t.pump();
       expect((builds, drawn), (1, 0.1));
+      // A page that comes and goes with nobody any louder has nothing built.
+      for (final on in [false, true]) {
+        shown.value = on;
+        await t.pump();
+      }
+      expect(builds, 1);
+    });
+
+    testWidgets('put on another page, as that page is', (t) async {
+      final levels = ValueNotifier<Map<String, double>>(const {'a': 0.02}), key = GlobalKey();
+      double? drawn;
+      Widget pages({required bool behind}) => Column(children: [
+        for (final covered in [false, true])
+          TickerMode(
+            enabled: !covered,
+            child: covered != behind
+                ? const SizedBox()
+                : VoiceLevelBuilder(
+                    key: key,
+                    levels: levels,
+                    id: 'a',
+                    builder: (_, level) {
+                      drawn = level;
+                      return const SizedBox();
+                    },
+                  ),
+          ),
+      ]);
+      var level = 0.02;
+      for (final behind in [true, false, true, false]) {
+        await t.pumpWidget(pages(behind: behind));
+        expect(drawn, level, reason: 'as loud as they are by then');
+        final was = level;
+        levels.value = {'a': level += 0.2};
+        await t.pump();
+        expect(drawn, behind ? was : level);
+      }
     });
   });
 }
