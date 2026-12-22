@@ -13,6 +13,7 @@ import 'package:ghost_messaging/desktop/main.dart' show watchDeskHandover;
 import 'package:ghost_messaging/desktop/own_calls.dart';
 import 'package:ghost_messaging/desktop/remote.dart';
 import 'package:ghost_messaging/desktop/store.dart';
+import 'package:ghost_messaging/desktop/wake_watch.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/friends/handover.dart';
@@ -783,6 +784,7 @@ void main() {
     late MemoryHub memory;
     late HubCarrier hub;
     late DateTime clock;
+    late WakeWatch woken;
     var pings = 0;
 
     setUp(() async {
@@ -790,6 +792,7 @@ void main() {
       HubCarrier.nudgeWait = const Duration(milliseconds: 150);
       hub = HubCarrier(url: memory.url, signer: KeysSigner(NetKeys.generate()), retry: const Duration(milliseconds: 20), dial: memory.dial);
       clock = DateTime(2026, 12, 21, 9);
+      woken = WakeWatch(resume: (away) => hub.nudge(away: away), hub: () => hub.state.value, now: () => clock);
       pings = 0;
       await hub.start();
       await _until(() => hub.state.value == CarrierState.up, hub.problem ?? 'it never signed in');
@@ -803,9 +806,9 @@ void main() {
       await hub.stop();
     });
 
-    /// What a computer does of its own at each look (every ten seconds: CircleFallback's): nothing. Net.resume, which
-    /// asks the relay whether it is there, is called by the phone's app alone (lib/main.dart).
-    void look() {}
+    /// What a computer does of its own at each look (every ten seconds: CircleFallback's), Net.resume standing for its
+    /// part of the relay's connection.
+    void look() => woken.look();
 
     test('an hour of looks on time', () async {
       for (var i = 0; i < 360; i++) {
@@ -825,6 +828,73 @@ void main() {
       look();
       await Future<void>.delayed(const Duration(milliseconds: 700));
       _perf('background4', 'dead connections still held 0.7 s after the first look, the computer an hour asleep', memory.pairs.length == 1 ? 1 : 0, 'connections');
+      expect((memory.pairs.length, hub.state.value), (2, CarrierState.up));
+      // And no more of it once it is back.
+      for (var i = 0; i < 10; i++) {
+        clock = clock.add(const Duration(seconds: 10));
+        look();
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(memory.pairs, hasLength(2));
+    });
+
+    test('a connection that still answers after the sleep is kept', () async {
+      look();
+      clock = clock.add(const Duration(hours: 1));
+      look();
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect((pings, memory.pairs.length, hub.state.value), (1, 1, CarrierState.up));
+    });
+
+    test('when it is that a computer slept, and what is done of it', () {
+      var state = CarrierState.up;
+      final came = <Duration>[];
+      final w = WakeWatch(resume: came.add, hub: () => state, now: () => clock);
+      void after(Duration d) {
+        clock = clock.add(d);
+        w.look();
+      }
+
+      const turn = Duration(seconds: 10);
+      w.look();
+      // On time, late by less than a sleep, and looked at between two turns as the window is shown.
+      for (final seconds in [10, 10, 3, 7, 55, 10]) {
+        after(Duration(seconds: seconds));
+      }
+      // A clock set back is passed over.
+      after(const Duration(hours: -2));
+      after(turn);
+      expect(came, isEmpty);
+      after(const Duration(seconds: 56));
+      expect(came, [const Duration(seconds: 56)]);
+      // Asleep with a dial under way: nothing beside it, and the app told once it has ended, however long it took.
+      came.clear();
+      state = CarrierState.connecting;
+      after(const Duration(hours: 1));
+      for (var i = 0; i < 8; i++) {
+        after(turn);
+      }
+      expect(came, isEmpty);
+      state = CarrierState.up;
+      after(turn);
+      after(turn);
+      expect(came, [const Duration(hours: 1)]);
+      // The network not back yet: dialled at each look for a minute, unless a dial is under way, then left to its own wait.
+      came.clear();
+      state = CarrierState.down;
+      after(const Duration(hours: 8));
+      after(turn);
+      state = CarrierState.connecting;
+      after(turn);
+      state = CarrierState.down;
+      for (var i = 0; i < 10; i++) {
+        after(turn);
+      }
+      expect(came, [const Duration(hours: 8), for (var i = 0; i < 5; i++) Duration.zero]);
+      // Down with no sleep before it: the connection's own.
+      came.clear();
+      after(turn);
+      expect(came, isEmpty);
     });
   });
 

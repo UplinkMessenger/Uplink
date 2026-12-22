@@ -20,6 +20,7 @@ import '../appearance/accent.dart';
 import '../account/account.dart';
 import '../api/methods.dart' show startAgentsGateway;
 import '../app_lock/app_lock.dart';
+import '../app_seen.dart';
 import '../app_state.dart';
 import '../kit/settings_css.dart';
 import '../appearance/looks.dart';
@@ -29,6 +30,7 @@ import '../ui/text_scale.dart';
 import '../main.dart' show InkOverrides, ghostTypography, startAppInbox;
 import '../sounds.dart';
 import '../keys.dart';
+import '../net/circle_fallback.dart' show CircleFallback;
 import '../net/net.dart';
 import '../net/p2p/node_factory.dart';
 import '../sms.dart';
@@ -68,6 +70,7 @@ import '../circles/circles.dart';
 import '../files/folder_sync.dart';
 import 'gm_web.dart';
 import 'updates.dart';
+import 'wake_watch.dart';
 import '../people.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins;
 import '../plugins/plugin_sync.dart' show PluginSync;
@@ -333,6 +336,13 @@ Future<VoidCallback> _startServices(DesktopLaunch launch) async {
       local.add(Buddies.instance.start());
     }
     watchDeskHandover(link, calls, own, ownDir, store.keychain, state);
+  }
+  // Woken from sleep, with routes of its own: the relay's connection is looked at at once, or as the window is shown.
+  if (alone || own != null) {
+    final woken = WakeWatch(resume: Net.instance.resume, hub: () => Net.instance.hub?.state.value, every: CircleFallback.instance.every);
+    CircleFallback.instance.onTick = woken.look;
+    AppSeen.follow();
+    AppSeen.now.addListener(woken.look);
   }
   final peopleUp = Future.wait<void>(local).then<void>((_) {}, onError: (Object error) {
     debugPrint('Desktop conversation startup failed: $error');

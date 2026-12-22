@@ -156,6 +156,9 @@ class CircleFallback extends ChangeNotifier {
   /// How often it looks.
   final Duration every;
 
+  /// Called as each of its looks comes round: a computer sees by them that it slept (lib/desktop/wake_watch.dart).
+  VoidCallback? onTick;
+
   /// Asked before reaching a circle's only relay up straight from this device: "Ana's relay will see your IP
   /// address. Go on?" (lib/ui/circle_fallback_ui.dart sets it). Null: nobody to ask, so it doesn't.
   Future<bool> Function(String hostName)? confirm;
@@ -191,7 +194,10 @@ class CircleFallback extends ChangeNotifier {
     restore(app);
     // Under the tests the app's own looks at nothing; a test makes one of its own.
     if (identical(this, instance) && PlatformInfo.environment.containsKey('FLUTTER_TEST')) return;
-    _timer = Timer.periodic(every, (_) => unawaited(look()));
+    _timer = Timer.periodic(every, (_) {
+      onTick?.call();
+      unawaited(look());
+    });
   }
 
   /// Reads from [app] whether the app was on a circle's relays when it last ran, and keeps there from now on.
