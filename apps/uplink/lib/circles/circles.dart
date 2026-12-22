@@ -2472,6 +2472,9 @@ class Circles extends ChangeNotifier {
     }
     final route = _route;
     if (route == null) return;
+    // On every way to the relay, not only the one something that waits was heard on: handed over again on the next, it
+    // is no news there ([_wait]).
+    if (route is HubVoiceRoute) route.hub.flushReplay = _writeLateOf;
     for (final c in all) {
       if (_rooms.containsKey(c.seed)) continue;
       final room = _rooms[c.seed] = CircleRoom(
@@ -2555,7 +2558,11 @@ class Circles extends ChangeNotifier {
   /// each. In memory all is as heard at once; should the app end in that moment, it is as if it had ended before it,
   /// for the relay hands the same over again ([_wait]).
   void _keep(String key, Map<String, Object?> record, {Circle? late}) {
+    // Written in the order last noted, and who joined never ahead of the note of it, which is not made again of one
+    // known to have joined.
+    _late.remove(key);
     if (late == null || _app == null) {
+      if (key == 'circles_joins' && _late.remove('circles_system') != null) _app?.keep('circles_system', jsonEncode(_notes));
       _app?.keep(key, jsonEncode(record));
       return;
     }
@@ -2565,11 +2572,9 @@ class Circles extends ChangeNotifier {
 
   /// Something heard in [c]'s room waits to be written: for [InitialReplay.quiet] at most, not past the app's being put
   /// away, and never past the relay's place in that room, from which on it hands nothing over again
-  /// ([HubCarrier.flushReplay]).
+  /// ([HubCarrier.flushReplay], [_openRooms]).
   void _wait(Circle c) {
     _lateIn[c.seed] ??= c.room;
-    final route = _route;
-    if (route is HubVoiceRoute) route.hub.flushReplay = _writeLateOf;
     if (_lateTimer != null) return;
     _lateTimer = Timer(InitialReplay.quiet, writeLate);
     AppSeen.now.addListener(writeLate);
@@ -2580,21 +2585,21 @@ class Circles extends ChangeNotifier {
   }
 
   /// Writes what waits to be written, now, and does for the lists among it what a change of the circles does
-  /// ([_changed]), once; whether there were any.
-  bool writeLate() {
-    final records = {..._late}, lists = {..._lateLists};
+  /// ([_changed]), once; whether there were any. Without [lists] those are let go of, where this device's circles are
+  /// being taken off it (lib/account/account.dart).
+  bool writeLate({bool lists = true}) {
+    final records = {..._late}, newer = {if (lists) ..._lateLists};
     dropLate();
     records.forEach((key, record) => _app?.keep(key, jsonEncode(record)));
-    if (lists.isEmpty) return false;
+    if (newer.isEmpty) return false;
     _changed();
     for (final c in [...all]) {
-      if (lists.contains(c.seed)) _toPhone(c);
+      if (newer.contains(c.seed)) _toPhone(c);
     }
     return true;
   }
 
-  /// Lets what waits go unwritten: where this device stops being the person, its circles are taken off it
-  /// (lib/account/account.dart).
+  /// Lets what waits go unwritten: where this device stopped being the person (lib/account/account.dart).
   void dropLate() {
     _lateTimer?.cancel();
     _lateTimer = null;
