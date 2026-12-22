@@ -240,6 +240,12 @@ class _Open implements RandomAccessFile {
   }
 
   @override
+  int readIntoSync(List<int> buffer, [int start = 0, int? end]) {
+    _disk.reads++;
+    return _file.readIntoSync(buffer, start, end);
+  }
+
+  @override
   void closeSync() {
     _disk.closed++;
     _file.closeSync();

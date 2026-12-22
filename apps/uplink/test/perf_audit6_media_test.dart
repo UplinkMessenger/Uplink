@@ -138,12 +138,14 @@ void main() {
       final drawn = _Disk();
       final wave = IOOverrides.runWithIOOverrides(() => waveform(pcm), drawn);
       _perf('media1', 'a voice of three minutes opened: memory asked for to read it for its waveform', drawn.asked, 'bytes');
+      expect(drawn.asked, lessThanOrEqualTo(1000000));
       expect(wave, hasLength(1800));
       expect(wave, _waveform(pcm));
 
       final wrapped = _Disk();
       IOOverrides.runWithIOOverrides(() => wrapWav(pcm, wav), wrapped);
       _perf('media1', 'a voice of three minutes opened: memory asked for to read it for the WAV its player plays', wrapped.asked, 'bytes');
+      expect(wrapped.asked, lessThanOrEqualTo(1000000));
       expect(File(wav).lengthSync(), bytes + 44, reason: 'what the next opening knows a whole one by');
       expect(_same(File(wav).readAsBytesSync(), _wav(voice)), isTrue);
     });
@@ -195,6 +197,7 @@ void main() {
       w.stop();
       const where = 'someone first heard half an hour into a recording, the meters\' next look, on the thread that draws';
       _perf('media1', '$where: memory asked for to read what their file has grown by', disk.asked, 'bytes');
+      expect(disk.asked, lessThanOrEqualTo(1000000));
       _perf('media1', '$where: how long it takes in a debug build (a noisy timing)', w.elapsedMilliseconds, 'milliseconds');
       expect(meter.now['late']!.peak, greaterThan(0));
       expect(meter.levels['late'], _waveform(path));

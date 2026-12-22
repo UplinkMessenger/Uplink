@@ -468,28 +468,44 @@ void toMono48k(String raw, String out, {required int fromRate, required int chan
   File(out).writeAsBytesSync(dst.buffer.asUint8List());
 }
 
+/// Hands [give] the file at [path] a piece at a time, [RecordingMeter.piece] bytes each but the last, all of them read
+/// into the same bytes: held whole, an hour of a voice is 346 MB.
+void _inPieces(String path, void Function(Uint8List piece) give) {
+  final file = File(path).openSync();
+  try {
+    final bytes = Uint8List(math.min(file.lengthSync(), RecordingMeter.piece));
+    for (var n = 0; (n = file.readIntoSync(bytes)) > 0;) {
+      give(Uint8List.sublistView(bytes, 0, n));
+    }
+  } finally {
+    file.closeSync();
+  }
+}
+
 /// The waveform of [pcm] (48 kHz mono 16-bit) as the live recording draws it: the loudest sample of each tenth of a
 /// second, 0 to 1.
 List<double> waveform(String pcm) {
-  final d = ByteData.sublistView(File(pcm).readAsBytesSync());
-  final n = d.lengthInBytes ~/ 2;
   const step = RecordingMeter.step;
   final out = <double>[];
-  for (var at = 0; at < n; at += step) {
-    var peak = 0;
-    final end = math.min(n, at + step);
-    for (var i = at; i < end; i++) {
-      final v = d.getInt16(i * 2, Endian.little).abs();
-      if (v > peak) peak = v;
+  _inPieces(pcm, (piece) {
+    final d = ByteData.sublistView(piece);
+    final n = d.lengthInBytes ~/ 2;
+    for (var at = 0; at < n; at += step) {
+      var peak = 0;
+      final end = math.min(n, at + step);
+      for (var i = at; i < end; i++) {
+        final v = d.getInt16(i * 2, Endian.little).abs();
+        if (v > peak) peak = v;
+      }
+      out.add(peak / 32768);
     }
-    out.add(peak / 32768);
-  }
+  });
   return out;
 }
 
 /// [pcm] (48 kHz mono 16-bit samples) as a WAV file at [wav], for a player.
 void wrapWav(String pcm, String wav) {
-  final data = File(pcm).readAsBytesSync();
+  final length = File(pcm).lengthSync();
   final h = ByteData(44);
   void tag(int at, String s) {
     for (var i = 0; i < 4; i++) {
@@ -499,7 +515,7 @@ void wrapWav(String pcm, String wav) {
 
   // The 44-byte header of a plain PCM WAV: format 1, one channel, 48 kHz, 16 bits a sample.
   tag(0, 'RIFF');
-  h.setUint32(4, 36 + data.length, Endian.little);
+  h.setUint32(4, 36 + length, Endian.little);
   tag(8, 'WAVE');
   tag(12, 'fmt ');
   h.setUint32(16, 16, Endian.little);
@@ -510,11 +526,11 @@ void wrapWav(String pcm, String wav) {
   h.setUint16(32, 2, Endian.little);
   h.setUint16(34, 16, Endian.little);
   tag(36, 'data');
-  h.setUint32(40, data.length, Endian.little);
+  h.setUint32(40, length, Endian.little);
   final sink = File(wav).openSync(mode: FileMode.write);
   try {
     sink.writeFromSync(h.buffer.asUint8List());
-    sink.writeFromSync(data);
+    _inPieces(pcm, sink.writeFromSync);
   } finally {
     sink.closeSync();
   }
