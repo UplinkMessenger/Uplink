@@ -757,6 +757,7 @@ void main() {
         await t.pump();
       }
       _perf('tldr23', 'The dashboard drawn 20 times with Call rewind of a 200-line call: digests worked out', FollowedTopics.debugDigests, 'digests');
+      expect(FollowedTopics.debugDigests, 0);
       expect(reads.transcripts, 0);
       expect(find.text(' 2 / 2'), findsOneWidget);
       var kept = 0;
@@ -769,6 +770,7 @@ void main() {
       await read(t);
       _perf('tldr23', '20 changes to friends, none to who is blocked: transcripts read from their files again', reads.transcripts, 'reads');
       _perf('tldr23', '20 changes to friends, none to who is blocked: the page chosen still in view', kept, 'of 20 times');
+      expect((reads.transcripts, kept), (0, 20));
 
       reads.transcripts = 0;
       for (var i = 0; i < 20; i++) {
@@ -777,6 +779,7 @@ void main() {
       }
       await read(t);
       _perf('tldr23', '20 words from the recorder, the kept calls the same: transcripts read again', reads.transcripts, 'reads');
+      expect(reads.transcripts, 0);
       reads.transcripts = 0;
       CallScribe.instance.working['another'] = 0;
       tells(CallScribe.instance);
@@ -790,6 +793,7 @@ void main() {
       }
       await read(t);
       _perf('tldr23', 'Another call written out in 20 steps: transcripts read again', reads.transcripts, 'reads');
+      expect(reads.transcripts, 0);
       expect(_key('callRewind-mark-0'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     }, skip: !CallRecorder.supported);
@@ -875,6 +879,7 @@ void main() {
         await t.pump();
       }
       _perf('tldr23', 'The dashboard drawn 20 times with one change of plans in it: digests worked out', FollowedTopics.debugDigests, 'digests');
+      expect(FollowedTopics.debugDigests, 0);
       expect(_key('planChanges-mark-0'), findsOneWidget);
       topics.undoChange('Rooftop');
       await settle(t);

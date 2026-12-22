@@ -39,7 +39,7 @@ import '../../tldr.dart';
 import '../../tldr/visual_insights.dart';
 import '../../topics/followed_topics.dart';
 import '../../voice/recorder.dart' show CallRecorder, Recording;
-import '../../voice/scribe.dart' show CallScribe, Transcript;
+import '../../voice/scribe.dart' show CallScribe, SaidLine, Transcript;
 import '../recording_float.dart' show showRecordingPlayback;
 import '../../chat/typing.dart' show Typing;
 import '../../voice/channels.dart' show Voice;
