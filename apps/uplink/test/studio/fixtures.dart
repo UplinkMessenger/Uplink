@@ -271,8 +271,8 @@ class SampleChat extends InboxNetwork {
   Future<void> markRead(String chatId) async {}
 }
 
-class _LocalRoute implements VoiceRoute {
-  _LocalRoute(this.me);
+class LocalRoute implements VoiceRoute {
+  LocalRoute(this.me);
   @override
   final String me;
   @override
@@ -532,7 +532,7 @@ class StudioData {
           if (ch.name == 'General')
             for (final i in [6, 7]) HangoutMessage(id: 'g$i', from: 'p$i', name: names[i], text: 'Friday works for me.', at: ago(120 - i)),
         ]);
-      final chat = HangoutRoom(channel: ch, route: _LocalRoute(keys.id), name: names[3], signer: KeysSigner(keys), store: store);
+      final chat = HangoutRoom(channel: ch, route: LocalRoute(keys.id), name: names[3], signer: KeysSigner(keys), store: store);
       for (final i in [0, 1, 2, 4, 5]) {
         final photo = ProfilePictures.instance.of('p$i');
         chat.present['p$i'] = HangoutPerson('p$i', name: names[i], inVoice: ch.hasVoice && i < 2,

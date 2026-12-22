@@ -187,10 +187,13 @@ void main() {
     await _show(tester, Center(child: EmojiSuggestions(suggester: suggestions)), rtl: true);
     c.value = const TextEditingValue(text: 'Hi :joy there', selection: TextSelection.collapsed(offset: 7));
     await tester.pump();
+    // Once the list has opened.
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.byKey(const ValueKey('emoji-suggestion-joy')));
     await tester.pump();
     expect(c.text, 'Hi 😂 there');
     expect(c.selection, const TextSelection.collapsed(offset: 5));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('emoji-suggestions')), findsNothing);
   });
 

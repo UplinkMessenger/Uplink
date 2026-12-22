@@ -277,6 +277,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(v.wallet.session, isNotNull);
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('vpn-connect-qr')), findsNothing);
     expect(find.text('Connected'), findsOneWidget);
     await unmount(tester);

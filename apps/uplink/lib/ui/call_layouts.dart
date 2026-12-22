@@ -756,9 +756,9 @@ class _CallPeopleState extends State<CallPeople> {
     return KeyedSubtree(
       key: const ValueKey('call-faces'),
       child: _rows([
-        for (final p in people) Seat(id: p.id, child: _FaceCell(key: ValueKey('call-face-${p.id}'), call: call, person: p, face: fit.face)),
-        for (var i = people.length; i < fit.shown; i++) Seat(id: 'coming $i', child: _ComingFace(key: ValueKey('call-coming-$i'), face: fit.face)),
-        if (fit.more > 0) Seat(id: 'more', child: _more(fit.more, round: true, face: fit.face)),
+        for (final p in people) Seat(id: p.id, grows: false, child: _FaceCell(key: ValueKey('call-face-${p.id}'), call: call, person: p, face: fit.face)),
+        for (var i = people.length; i < fit.shown; i++) Seat(id: 'coming $i', grows: false, child: _ComingFace(key: ValueKey('call-coming-$i'), face: fit.face)),
+        if (fit.more > 0) Seat(id: 'more', grows: false, child: _more(fit.more, round: true, face: fit.face)),
       ], fit.cols, fit.cell, 8, 10),
     );
   }
@@ -834,7 +834,7 @@ class _CallPeopleState extends State<CallPeople> {
     return Center(
       key: const ValueKey('call-row'),
       child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
-        for (final p in people) Seat(key: ValueKey('call-face-${p.id}'), id: p.id, child: call.whisperTarget(p, _Face(call: call, person: p, size: fit.face))),
+        for (final p in people) Seat(key: ValueKey('call-face-${p.id}'), id: p.id, grows: false, child: call.whisperTarget(p, _Face(call: call, person: p, size: fit.face))),
         if (fit.more > 0) SizedBox.square(dimension: fit.face, child: _more(fit.more, round: true, face: fit.face)),
       ]),
     );
@@ -1214,7 +1214,7 @@ class _Alone extends StatelessWidget {
     Widget picture(double h) => video
         ? SizedBox(width: math.min(room.width, h * tileAspect).floorToDouble(), height: h.floorToDouble(), child: Seat(id: me.id, child: _PersonTile(key: const ValueKey('call-tile-me'), call: call, person: me, whole: whole)))
         // The rings reach 1.85 times the face's radius: the room round a face is theirs.
-        : SizedBox(width: math.min(room.width, h * tileAspect), height: h, child: Seat(id: me.id, child: Center(child: _Face(call: call, person: me, size: (h / 1.85).clamp(24.0, 96.0)))));
+        : SizedBox(width: math.min(room.width, h * tileAspect), height: h, child: Seat(id: me.id, grows: false, child: Center(child: _Face(call: call, person: me, size: (h / 1.85).clamp(24.0, 96.0)))));
     final words = [title, SizedBox(height: t.space(1)), sub];
     final wordsH = titleH + t.space(1) + subH;
     List<Widget> body;

@@ -5,7 +5,8 @@ import 'motion.dart';
 
 /// **Settle**, across a table: people (or cards) seated in both directions, who move up when someone sits down or
 /// leaves. Put a [SeatScope] round them with their [plan] and a [Seat] round each. When the plan changes, each one
-/// goes from the place and the size it had to the ones it has now, and someone new settles in.
+/// goes from the place and the size it had to the ones it has now, and someone new settles in. One who changes rows would
+/// cross over the others on the way, so they settle in at their new place as well.
 ///
 /// The seats themselves are laid out once, in their final places. A seat that grows lays out only what is in it on the
 /// way, so nothing is stretched; past [most] seats they only move. A window dragged to another size is not a new plan.
@@ -111,31 +112,35 @@ class _RenderTable extends RenderProxyBox {
   }
 }
 
-/// One place at the table, known by its [id]. Outside a scope it is only its child.
+/// One place at the table, known by its [id]. Outside a scope it is only its child. [grows]: what is in it can be laid
+/// out at any size on the way to its new one; a round face of one size only moves.
 class Seat extends SingleChildRenderObjectWidget {
-  const Seat({super.key, required this.id, required super.child});
+  const Seat({super.key, required this.id, this.grows = true, required super.child});
   final Object id;
+  final bool grows;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderSeat(id, _of(context));
+  RenderObject createRenderObject(BuildContext context) => _RenderSeat(id, _of(context), grows);
 
   @override
-  void updateRenderObject(BuildContext context, RenderObject renderObject) => (renderObject as _RenderSeat).be(id, _of(context));
+  void updateRenderObject(BuildContext context, RenderObject renderObject) => (renderObject as _RenderSeat).be(id, _of(context), grows);
 
   static _Table? _of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_TableScope>()?.table;
 }
 
 class _RenderSeat extends RenderProxyBox {
-  _RenderSeat(this._id, this._table);
+  _RenderSeat(this._id, this._table, this._may);
   Object _id;
   _Table? _table;
+  bool _may;
   bool _moving = false;
 
-  void be(Object id, _Table? table) {
-    if (id == _id && identical(table, _table)) return;
+  void be(Object id, _Table? table, bool may) {
+    if (id == _id && identical(table, _table) && may == _may) return;
     if (attached) _table?.removeListener(_moved);
     _id = id;
     _table = table;
+    _may = may;
     if (attached) _table?.addListener(_moved);
     markNeedsLayout();
   }
@@ -163,7 +168,13 @@ class _RenderSeat extends RenderProxyBox {
   }
 
   Rect? get _from => _table?.was[_id];
-  bool get _grows => _from != null && constraints.isTight && _table!.was.length <= _table!.most && _from!.size != constraints.biggest;
+  bool get _grows => _may && _from != null && constraints.isTight && _table!.was.length <= _table!.most && _from!.size != constraints.biggest;
+
+  /// Whether going from [a] to [b] is going to another row and another column, among seats of about one size.
+  static bool _crosses(Rect a, Rect b) {
+    final way = b.center - a.center, area = (a.width * a.height) / (b.width * b.height);
+    return way.dx.abs() > b.width / 2 && way.dy.abs() > b.height / 2 && area > .4 && area < 2.5;
+  }
 
   @override
   void performLayout() {
@@ -184,10 +195,11 @@ class _RenderSeat extends RenderProxyBox {
       return super.paint(context, offset);
     }
     final from = _from;
-    if (from == null) {
-      // Someone new: in their place, once the others have made room for them.
+    if (from == null || _crosses(from, home & size)) {
+      // Someone new here: in their place, once the others have made room for them.
       table.seen[_id] = home & size;
-      layer = context.pushOpacity(offset + Offset(0, Pace.rise * (1 - table.at)), (table.shown * 255).round(), super.paint, oldLayer: layer as OpacityLayer?);
+      final middle = size.center(Offset.zero) - child!.size.center(Offset.zero);
+      layer = context.pushOpacity(offset + middle + Offset(0, Pace.rise * (1 - table.at)), (table.shown * 255).round(), super.paint, oldLayer: layer as OpacityLayer?);
       return;
     }
     layer = null;

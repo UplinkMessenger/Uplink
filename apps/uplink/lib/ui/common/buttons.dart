@@ -134,15 +134,17 @@ class IconTap extends StatelessWidget implements UsageLabeled {
     final press = onPressed;
     if (icon == Lucide.copy && mark == null && press != null) {
       final ink = color ?? t.color(filled ? 'app-on-accent' : 'app-ink');
-      return CopyAnswer(builder: (context, said, say) => IconTap(
-        icon: icon, label: this.label, size: size, color: color, filled: filled, box: this.box,
-        mark: CopyMark(said: said, size: size, color: ink, child: AppIcon(icon, size: size, color: ink)),
-        onPressed: () {
-          say();
-          press();
-        },
-      ));
+      return CopyAnswer(builder: (context, said, say) => _button(context, CopyMark(said: said, size: size, color: ink, child: AppIcon(icon, size: size, color: ink)), () {
+        say();
+        press();
+      }));
     }
+    return _button(context, mark, onPressed);
+  }
+
+  Widget _button(BuildContext context, Widget? mark, VoidCallback? onPressed) {
+    final t = context.tokens;
+    final box = this.box ?? t.lenOf('2.75rem');
     final motion = UiMotion.of(context);
     // A generous tap target can surround a smaller tool. Keep the wash inside
     // that target even in a tight header or at the edge of a banner.
@@ -150,7 +152,7 @@ class IconTap extends StatelessWidget implements UsageLabeled {
     final corner = filled && t.graphite && icon != Lucide.send ? 7.0 : null;
     return GlacierPressable(
       onPressed: onPressed,
-      semanticLabel: label,
+      semanticLabel: label.t,
       builder: (context, state) {
         final off = onPressed == null;
         // A filled disc (Send) wears the app's accent: the bubble colour chosen everywhere (lib/appearance/accent.dart).
