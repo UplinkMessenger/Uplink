@@ -531,8 +531,10 @@ class FileOp {
   /// the one or what is inside isn't an entry.
   static Uint8List seal(Uint8List filesKey, Map<String, Object?> op) => NetCrypto.seal(filesKey, utf8.encode(jsonEncode(op)));
 
-  static Map<String, Object?>? open(Uint8List filesKey, List<int> sealed) {
-    final clear = NetCrypto.open(filesKey, sealed);
+  static Map<String, Object?>? open(Uint8List filesKey, List<int> sealed) => read(NetCrypto.open(filesKey, sealed));
+
+  /// The entry [clear] is, once opened; null for none, or where it isn't one.
+  static Map<String, Object?>? read(Uint8List? clear) {
     if (clear == null) return null;
     try {
       return (jsonDecode(utf8.decode(clear)) as Map).cast<String, Object?>();

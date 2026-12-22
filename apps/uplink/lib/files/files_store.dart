@@ -218,17 +218,21 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// [waiting] where it was sealed under a key of the circle this device doesn't hold yet and a newer key is known
   /// than it holds (named in the circle's signed manifest): the log is read no further until the key comes. An entry
   /// under a key no signed manifest names is skipped as one that doesn't open, so nobody holding the seed can stop
-  /// the log with one.
-  ({Map<String, Object?>? op, bool waiting}) _openEntry(VoiceChannel c, Uint8List key, List<int> sealed) {
+  /// the log with one. [clear] where the browser has opened it already ([_openPage]).
+  ({Map<String, Object?>? op, bool waiting}) _openEntry(VoiceChannel c, Uint8List key, List<int> sealed, [Uint8List? clear]) {
     final circle = c.circle, k = circleKeys;
+    if (clear != null) return (op: FileOp.read(clear), waiting: false);
     if (circle == null || k == null || c.blend) return (op: FileOp.open(key, sealed), waiting: false);
     final o = k.open(circle, key, 'files', sealed);
-    if (o.clear == null) return (op: null, waiting: o.unknown && k.lacking(circle));
-    try {
-      return (op: (jsonDecode(utf8.decode(o.clear!)) as Map).cast<String, Object?>(), waiting: false);
-    } catch (_) {
-      return (op: null, waiting: false);
-    }
+    return (op: FileOp.read(o.clear), waiting: o.clear == null && o.unknown && k.lacking(circle));
+  }
+
+  /// What is in each of [sealed], a page of [c]'s log, opened by the browser itself beside the page (SealAsync.openEach):
+  /// in Dart a photo's entry holds the page still for some tens of milliseconds. Only what opens under the keys held now;
+  /// null for the rest, which [_openEntry] is asked of in its turn: it alone says that one waits for a key.
+  Future<List<Uint8List?>> _openPage(VoiceChannel c, Uint8List key, List<Uint8List> sealed) {
+    final circle = c.circle, k = circleKeys;
+    return SealAsync.openEach([for (final s in sealed) circle == null || k == null || c.blend ? NetCrypto.boxOf(key, s) : k.boxOf(circle, key, 'files', s)]);
   }
   String? _meOf(VoiceChannel c) => Drive.signerOf(c)?.id ?? _me();
 
@@ -2359,19 +2363,16 @@ class FilesSpace {
         fresh = [];
         continue;
       }
-      for (final o in page.ops) {
+      // What is new of it: a relay from before `?after=` hands over the whole log each time.
+      final ops = [for (final o in page.ops) if ((o['s'] as num) > cursor) o], sealed = [for (final o in ops) _sealedOf(o)];
+      final clear = _store.browser ? await _store._openPage(channel, key, sealed) : null;
+      for (final (i, o) in ops.indexed) {
         final s = (o['s'] as num).toInt();
         if (s <= cursor) continue;
         if (s != cursor + 1) throw FilesError(0, 'Incomplete files log.');
-        List<int> sealed;
-        try {
-          sealed = base64Decode(o['o'] as String);
-        } catch (_) {
-          sealed = const [];
-        }
         // Under a key of the circle not here yet (D10): read no further, so nothing after it is taken out of order,
         // and read again from here once the key comes.
-        final opened = _store._openEntry(channel, key, sealed);
+        final opened = _store._openEntry(channel, key, sealed[i], clear?[i]);
         if (opened.waiting) {
           waiting = true;
           break;
@@ -2382,7 +2383,7 @@ class FilesSpace {
           at: (o['at'] as num?)?.toInt() ?? 0,
           op: opened.op,
           relayRv: (o['rv'] as num?)?.toInt(),
-          sh: FileOp.sealedHash(sealed),
+          sh: FileOp.sealedHash(sealed[i]),
           cas: o['c'] == 1,
         ));
         cursor = s;
@@ -2411,6 +2412,15 @@ class FilesSpace {
     info = got;
     // Heard for the first time that this relay takes `?after=`: from here on, a signed entry out of its place was moved.
     if (info!.cas && _strictAfter == null) _strictAfter = seq;
+  }
+
+  /// An entry of the log as the relay hands it over, sealed; empty where it is none.
+  static Uint8List _sealedOf(Map<String, dynamic> o) {
+    try {
+      return base64Decode(o['o'] as String);
+    } catch (_) {
+      return Uint8List(0);
+    }
   }
 
   /// Whether the log is read no further just now for a key of the circle this device doesn't hold yet (D10); the

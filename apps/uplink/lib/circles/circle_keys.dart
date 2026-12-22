@@ -797,6 +797,19 @@ class CircleKeys {
     final clear = NetCrypto.open(base, b);
     return (clear: clear, unknown: clear == null && unknown, stale: clear != null && stale(seed, 0));
   }
+
+  /// [b] in its parts, for a browser to open as [open] would (SealAsync.openEach): under the epoch's key it says, where
+  /// this device holds that one, else the old way. Of one that doesn't open so, only [open] can say why.
+  GcmBox? boxOf(String seed, Uint8List base, String purpose, Uint8List b) {
+    if (b.length > _head + 28 && b[0] == _magic[0] && b[1] == _magic[1] && b[2] == _magic[2]) {
+      final epoch = ByteData.sublistView(b, 3, 7).getUint32(0);
+      final epochKey = _keys[seed]?['$epoch:${NetCrypto.hex(b.sublist(7, 11))}'];
+      if (epochKey != null) {
+        return (key: _keyFor(epochKey, base, purpose, epoch), nonce: Uint8List.sublistView(b, _head, _head + 12), aad: _aad(b.sublist(0, _head), purpose), sealed: Uint8List.sublistView(b, _head + 12));
+      }
+    }
+    return NetCrypto.boxOf(base, b);
+  }
 }
 
 /// A member's device's inbox in a circle: who (their id), which device, its public key.

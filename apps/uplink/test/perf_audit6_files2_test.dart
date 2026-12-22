@@ -11,11 +11,13 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/inbox/kept_writer.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/file_seal.dart';
+import 'package:ghost_messaging/net/file_seal_async.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/ui/common/skeleton.dart' show SkeletonPicture;
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
@@ -25,6 +27,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:image/image.dart' as img;
 
 import 'support/list_harness.dart';
+import 'support/open_space_fakes.dart';
 
 /// What one new entry costs a Files space, and what reading a space's list costs a browser (the sixth performance
 /// audit, batch "files2"). Each number is printed as `PERF|<finding>|<what>|<number>|<unit>`.
@@ -495,9 +498,59 @@ void main() {
         if (more <= 8) _perf('files23', 'signatures checked in Dart, the page held still, as $what', NetCrypto.verifications - checked, 'signatures');
         expect(NetCrypto.verifications - checked, 0);
         _perf('files23', 'entries opened in Dart, the page held still, as $what', NetCrypto.openings - opened, 'entries');
+        expect(NetCrypto.openings - opened, 0);
       }
       expect(s.files.length, 68);
       expect([for (final e in s.log) e.trust], everyElement(OpTrust.signed));
+    });
+
+    test('what is opened a page at a time is what is opened one by one', () async {
+      final key = _bytes(32), sealed = [for (final n in [0, 1, 700, 18000]) NetCrypto.seal(key, _bytes(n))];
+      final all = [
+        for (final s in sealed) ...[s, Uint8List.fromList(s)..[s.length - 1] ^= 1, Uint8List.fromList(s)..[3] ^= 1, Uint8List.sublistView(s, 0, 27)],
+        Uint8List(0),
+      ];
+      for (final k in [key, _bytes(32)]) {
+        expect(await SealAsync.openEach([for (final s in all) NetCrypto.boxOf(k, s)]), [for (final s in all) NetCrypto.open(k, s)]);
+      }
+    });
+
+    // D10, as files_space_test.dart has it of a computer.
+    test('under a circle\'s keys, a page reads as far as a computer does while one is not here yet, and on once it is', () async {
+      final circles = Circles.forTest(signer: _maya, route: FakeRoute(FakeHub(), _maya.id)), mayas = CircleKeys.fresh(), sams = CircleKeys.fresh();
+      addTearDown(circles.clear);
+      final c = (await circles.make(name: 'Book club'))!, space = VoiceChannel(seed: _space.seed, name: 'Photos', kind: SpaceKind.files, circle: c.seed), key = FileSeal.filesKey(_space.seed);
+      Future<Map<String, Object?>> handed() async => (await mayas.rotate(c, _maya, [CircleKeys.inboxOf(c.seed, _sam.id, await sams.inboxSaid(c.seed, _sam))!]))!.single;
+      Uint8List entry(int n) => utf8.encode(jsonEncode(FileOp.add(_picture(n))));
+      void under(int n) => relay.put(_maya.id, mayas.seal(c.seed, key, 'files', entry(n))!);
+
+      relay.put(_maya.id, NetCrypto.seal(key, entry(1))); // the old way
+      final first = await handed();
+      under(2);
+      final second = await handed();
+      under(3);
+      relay.put(_maya.id, NetCrypto.seal(key, entry(4)));
+      under(5);
+      expect(sams.take(c, _sam.id, first), isTrue);
+      expect(sams.hint(c.seed, 2), isTrue, reason: 'told of the second key, not handed it yet');
+
+      final page = (device(browser: true)..circleKeys = sams).of(space), computer = (store..circleKeys = sams).of(space);
+      List<String> names(FilesSpace s) => [for (final f in s.files.values) f.name]..sort();
+      final opened = NetCrypto.openings;
+      await page.refresh();
+      expect(NetCrypto.openings - opened, 1, reason: 'the first that waits for its key, asked of in Dart');
+      await computer.refresh();
+      for (final s in [page, computer]) {
+        expect((s.seq, s.waitingForKey, names(s).join(' ')), (2, true, 'Photo 1.jpg Photo 2.jpg'));
+      }
+      // The key comes: both read on by themselves.
+      expect(sams.take(c, _sam.id, second), isTrue);
+      for (var i = 0; i < 500 && (page.seq < 5 || computer.seq < 5); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      for (final s in [page, computer]) {
+        expect((s.seq, s.waitingForKey, names(s).join(' ')), (5, false, 'Photo 1.jpg Photo 2.jpg Photo 3.jpg Photo 4.jpg Photo 5.jpg'));
+      }
     });
   });
 }
