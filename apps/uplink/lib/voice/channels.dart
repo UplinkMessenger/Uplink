@@ -431,8 +431,14 @@ class Voice extends ChangeNotifier {
   @visibleForTesting
   DateTime Function() deskClock = DateTime.now;
 
-  /// Whether the last asking failed; and whether the last turn went by without one ([_turn]).
-  bool _askFailed = false, _turnMissed = false;
+  /// Whether the last asking failed; and how many turns have gone by without one since ([_turn]).
+  bool _askFailed = false;
+  int _turnsMissed = 0;
+
+  /// While an answer is taken in that came after turns gone by: the first of them. What was said since in a space the
+  /// answer is the first to tell of is news here ([_listenAll]), as if the phone had been asked then; read up to now, it
+  /// would never be notified, and be read on the phone too as that next caught up (Friends.readKind).
+  DateTime? _newsFrom;
 
   /// On a computer: asks the phone for its channels now, and from here on every eight seconds where that is due ([_turn]).
   @visibleForTesting
@@ -458,23 +464,24 @@ class Voice extends ChangeNotifier {
     final taken = _phoneTaken;
     // abs: a clock set back since is not waited for.
     final due = AppSeen.now.value || session != null || _askFailed || taken == null || deskClock().difference(taken).abs() >= deskFullEvery;
-    _turnMissed = !due;
-    if (due) unawaited(syncNow());
+    if (due) unawaited(syncNow(missed: _turnsMissed));
+    _turnsMissed = due ? 0 : _turnsMissed + 1;
   }
 
   /// The window is seen again: asked at once where a turn was missed, as if none had been.
   void _windowSeen() {
-    if (_turnMissed) _turn();
+    if (_turnsMissed > 0) _turn();
   }
 
-  /// On a computer: asks the phone for its channels now.
-  Future<void> syncNow() async {
+  /// On a computer: asks the phone for its channels now, [missed] turns having gone by without that.
+  Future<void> syncNow({int missed = 0}) async {
     if (!Sms.paired) return;
     try {
       final now = deskClock();
       final said = _phoneSaid;
       var got = await Sms.instance.voiceSync({'op': 'list', if (said != null && now.difference(said.at) < deskWholeEvery) 'have': said.stamp});
       _askFailed = false;
+      if (missed > 0) _newsFrom = now.subtract(Duration(seconds: 8 * missed));
       if (got['same'] == 1) {
         // Nothing has changed on the phone since the list this computer has (unless another came meanwhile).
         if (said == null || said.stamp != _phoneSaid?.stamp || now.difference(_phoneTaken!) < deskFullEvery) return;
@@ -523,6 +530,8 @@ class Voice extends ChangeNotifier {
     } catch (_) {
       // The phone is away or older: the computer keeps what it last heard, and asks again at the next turn.
       _askFailed = true;
+    } finally {
+      _newsFrom = null;
     }
   }
 
@@ -774,7 +783,7 @@ class Voice extends ChangeNotifier {
       _letGo.remove(c.seed);
       // A space first listened to starts read: what was said in it before is not news.
       if (!_readAt.containsKey(c.seed)) {
-        _readAt[c.seed] = _newestAt(c) ?? DateTime.now().millisecondsSinceEpoch;
+        _readAt[c.seed] = _newestAt(c) ?? (_newsFrom ?? DateTime.now()).millisecondsSinceEpoch;
         _app?.keep('voice_read', jsonEncode(_readAt));
       }
       unawaited(hold(c).catchError((_) => null));
