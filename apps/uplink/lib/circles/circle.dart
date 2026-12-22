@@ -1118,7 +1118,18 @@ class Circle {
   // The circle's room on the hub, the token to join it, and the key what is said there is sealed with: each made
   // from the seed, so holding the seed is all it takes.
   Uint8List get _seed => NetCrypto.unhex(seed);
-  String get room => NetCrypto.hex(NetCrypto.derive(_seed, 'circle room').sublist(0, 16));
+
+  // Worked out once for a seed and kept, as a space's is ([VoiceChannel.room]): TL;DR asks for it for every message.
+  static final Map<String, String> _rooms = {};
+  String get room => _rooms[seed] ??= _hashRoom();
+  String _hashRoom() {
+    assert(++roomHashes > 0);
+    return NetCrypto.hex(NetCrypto.derive(_seed, 'circle room').sublist(0, 16));
+  }
+
+  /// How many times a circle's room was hashed from its seed, for a test to count (test/perf_audit6_tldr2_test.dart).
+  @visibleForTesting
+  static int roomHashes = 0;
   String get token => NetCrypto.hex(NetCrypto.derive(_seed, 'circle token'));
   Uint8List get key => NetCrypto.derive(_seed, 'circle key');
 

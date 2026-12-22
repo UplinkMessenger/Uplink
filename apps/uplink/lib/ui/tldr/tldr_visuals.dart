@@ -16,7 +16,15 @@ String? _address(TldrCard card) => switch (card.opens) {
   _ => null,
 };
 
-Widget _handoffs(BuildContext context, List<DashboardMessage> items) {
+Widget _handoffs(BuildContext context, List<DashboardMessage> items) =>
+    _Pictures([
+      items,
+      // Who is linked to whom, and what a chat's place is called, are looked up beside the messages.
+      for (final card in {for (final m in items) if (m.card.kind == TldrKind.dm) m.card})
+        if (_address(card) case final a?) (ChatLinks.instance.personOf(a), MergedChats.placeName(a)),
+    ], (context) => _handoffsPages(context, items), 'Link DMs from different apps with Same person as to see handoffs.'.t);
+
+List<_PlotPage> _handoffsPages(BuildContext context, List<DashboardMessage> items) {
   final runs = linkedRuns(items, (card) {
     final a = _address(card);
     return a == null ? null : ChatLinks.instance.personOf(a);
@@ -63,10 +71,13 @@ Widget _handoffs(BuildContext context, List<DashboardMessage> items) {
       );
     }
   }
-  return _Plots(pages, 'Link DMs from different apps with Same person as to see handoffs.'.t);
+  return pages;
 }
 
-Widget _buriedMentions(BuildContext context, List<DashboardMessage> items) {
+Widget _buriedMentions(BuildContext context, List<DashboardMessage> items) =>
+    _Pictures([items], (context) => _buriedMentionsPages(context, items), 'No mentions'.t);
+
+List<_PlotPage> _buriedMentionsPages(BuildContext context, List<DashboardMessage> items) {
   final runs = mentionRuns(items)..sort((a, b) => b.index.compareTo(a.index));
   final deepest = math.max(1, runs.firstOrNull?.index ?? 0);
   final pages = <_PlotPage>[];
@@ -95,10 +106,13 @@ Widget _buriedMentions(BuildContext context, List<DashboardMessage> items) {
       }),
     );
   }
-  return _Plots(pages, 'No mentions'.t);
+  return pages;
 }
 
-Widget _linkEchoes(BuildContext context, List<DashboardMessage> items) {
+Widget _linkEchoes(BuildContext context, List<DashboardMessage> items) =>
+    _Pictures([items], (context) => _linkEchoesPages(context, items), 'No links shared across chats'.t);
+
+List<_PlotPage> _linkEchoesPages(BuildContext context, List<DashboardMessage> items) {
   final pages = <_PlotPage>[];
   for (final group in repeatedLinks(items)) {
     final bySource = <String, DashboardMessage>{for (final m in group.items) visualSource(m): m};
@@ -140,10 +154,13 @@ Widget _linkEchoes(BuildContext context, List<DashboardMessage> items) {
       );
     }
   }
-  return _Plots(pages, 'No links shared across chats'.t);
+  return pages;
 }
 
-Widget _seatingChart(BuildContext context, List<_LiveRoom> rooms) {
+Widget _seatingChart(BuildContext context, List<_LiveRoom> rooms, void Function(BuildContext, _LiveRoom) join) =>
+    _Pictures(_drawnOf(rooms), (context) => _seatingChartPages(context, rooms, join), 'No active rooms'.t);
+
+List<_PlotPage> _seatingChartPages(BuildContext context, List<_LiveRoom> rooms, void Function(BuildContext, _LiveRoom) join) {
   final pages = <_PlotPage>[];
   for (final list in _chunks(rooms, 3)) {
     final n = list.length;
@@ -153,7 +170,7 @@ Widget _seatingChart(BuildContext context, List<_LiveRoom> rooms) {
           _column(i, n),
           '${r.title} · ${r.people.length}${r.streaming ? ' · ${'Screen sharing'.t}' : ''}',
           r.people.join(', '),
-          () => r.join(context),
+          () => join(context, r),
           label: 'Join'.t,
         ),
     ];
@@ -189,10 +206,13 @@ Widget _seatingChart(BuildContext context, List<_LiveRoom> rooms) {
       }, initial: math.max(0, list.indexWhere((r) => r.streaming))),
     );
   }
-  return _Plots(pages, 'No active rooms'.t);
+  return pages;
 }
 
-Widget _replyBranches(BuildContext context, List<DashboardMessage> items) {
+Widget _replyBranches(BuildContext context, List<DashboardMessage> items) =>
+    _Pictures([items], (context) => _replyBranchesPages(context, items), 'No linked replies in these chats'.t);
+
+List<_PlotPage> _replyBranchesPages(BuildContext context, List<DashboardMessage> items) {
   final o = _WidgetStyle.of(context).options;
   final pages = <_PlotPage>[];
   for (final tree in replyTrees(items)) {
@@ -230,10 +250,13 @@ Widget _replyBranches(BuildContext context, List<DashboardMessage> items) {
       );
     }
   }
-  return _Plots(pages, 'No linked replies in these chats'.t);
+  return pages;
 }
 
-Widget _contextZoom(BuildContext context, List<DashboardMessage> items) {
+Widget _contextZoom(BuildContext context, List<DashboardMessage> items) =>
+    _Pictures([items], (context) => _contextZoomPages(context, items), 'No mentions'.t);
+
+List<_PlotPage> _contextZoomPages(BuildContext context, List<DashboardMessage> items) {
   final options = _WidgetStyle.of(context).options;
   final pages = <_PlotPage>[];
   for (final runs in _chunks(mentionRuns(items), 3)) {
@@ -274,10 +297,14 @@ Widget _contextZoom(BuildContext context, List<DashboardMessage> items) {
       }, initial: 1),
     );
   }
-  return _Plots(pages, 'No mentions'.t);
+  return pages;
 }
 
-Widget _topicTides(BuildContext context, List<DashboardMessage> items, DateTime now) {
+// Its hours move on with the minute's tick, which makes a new list wherever this is placed (TldrDay.clockSensitive).
+Widget _topicTides(BuildContext context, List<DashboardMessage> items, DateTime now) =>
+    _Pictures([items], (context) => _topicTidesPages(context, items, now), 'No shared topics in this time range'.t);
+
+List<_PlotPage> _topicTidesPages(BuildContext context, List<DashboardMessage> items, DateTime now) {
   final options = _WidgetStyle.of(context).options;
   final hours = options.hours == 0 ? 24 : options.hours;
   final step = Duration(minutes: hours * 10);
@@ -350,5 +377,5 @@ Widget _topicTides(BuildContext context, List<DashboardMessage> items, DateTime 
       );
     }
   }
-  return _Plots(pages, 'No shared topics in this time range'.t);
+  return pages;
 }

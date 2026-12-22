@@ -130,18 +130,47 @@ class _CallRewind extends StatefulWidget {
 }
 
 class _CallRewindState extends State<_CallRewind> {
-  final changes = Listenable.merge([CallRecorder.instance, CallScribe.instance, Buddies.instance]);
+  final recorder = CallRecorder.instance, scribe = CallScribe.instance, buddies = Buddies.instance;
   final accounts = FollowedTopics.accounts;
   String? owner = FollowedTopics.owner;
-  final transcripts = <Recording, Future<Transcript?>>{};
+
+  /// What was said in each recording, but what is no one's to read; nothing where no words are kept of it.
+  final transcripts = <Recording, Future<List<SaidLine>>>{};
   Object? input;
-  Future<List<({Recording recording, Transcript? transcript})>>? read;
+  Future<List<({Recording recording, List<SaidLine> lines})>>? read;
+
+  // What the calls were read by. Those listened to tell of much else (a call going on, how far one is written out, a
+  // friend come online), and a call read again leaves nothing in view until it has been, and then its first page.
+  List<Recording>? _kept;
+  List<String> _blocked = _blockedNow();
+  Map<String, double> _working = {...CallScribe.instance.working};
+  static List<String> _blockedNow() => [for (final b in Buddies.instance.blocked) b.id];
 
   @override
   void initState() {
     super.initState();
-    changes.addListener(_invalidate);
+    recorder.addListener(_recorded);
+    scribe.addListener(_written);
+    buddies.addListener(_friendsChanged);
     accounts.addListener(_accountChanged);
+  }
+
+  void _recorded() {
+    if (_kept != null && !listEquals(recorder.kept, _kept)) _invalidate();
+  }
+
+  void _friendsChanged() {
+    final now = _blockedNow();
+    if (listEquals(now, _blocked)) return;
+    _blocked = now;
+    _invalidate();
+  }
+
+  void _written() {
+    final had = _working, now = _working = {...scribe.working};
+    // Only how far one has come. Where it is all as it was, words were forgotten ([CallScribe.forget]).
+    if (now.length == had.length && now.keys.every(had.containsKey) && now.keys.any((id) => now[id] != had[id])) return;
+    _invalidate();
   }
 
   void _accountChanged() {
@@ -161,7 +190,9 @@ class _CallRewindState extends State<_CallRewind> {
 
   @override
   void dispose() {
-    changes.removeListener(_invalidate);
+    recorder.removeListener(_recorded);
+    scribe.removeListener(_written);
+    buddies.removeListener(_friendsChanged);
     accounts.removeListener(_accountChanged);
     super.dispose();
   }
@@ -185,82 +216,87 @@ class _CallRewindState extends State<_CallRewind> {
     final key = (widget.day.cards, _WidgetStyle.of(context).options, current);
     if (input != key) {
       input = key;
-      final kept = CallRecorder.instance.kept
+      final kept = (_kept = recorder.kept)
           .where((r) => r.mixedFrom == null && during(r).isNotEmpty && TopicSource.transcriptReader(r) != null)
           .toSet();
       transcripts.removeWhere((r, _) => !kept.contains(r));
+      Future<List<SaidLine>> said(Recording r) async =>
+          (await scribe.readSaved(r))?.lines.where(TopicSource.quotable).toList() ?? const [];
       read = Future.wait([
-        for (final r in kept) transcripts.putIfAbsent(r, () => CallScribe.instance.readSaved(r)).then((t) => (recording: r, transcript: t)),
+        for (final r in kept) transcripts.putIfAbsent(r, () => said(r)).then((lines) => (recording: r, lines: lines)),
       ]);
     }
     return FutureBuilder(
       future: read,
       builder: (context, result) {
-        if (result.connectionState != ConnectionState.done || !result.hasData) return _Plots(const [], empty);
-        final pages = <_PlotPage>[];
-        for (final saved in result.data!) {
-          final r = saved.recording;
-          final resolve = TopicSource.transcriptReader(r);
-          if (resolve == null || saved.transcript == null) continue;
-          final lines = saved.transcript!.lines.where((l) => resolve(l) != null).toList();
-          if (lines.isEmpty) continue;
-          for (final group in _chunks(during(r), 4)) {
-            final list = group.reversed.toList();
-            final marks = <_Mark>[];
-            final offsets = list.map((m) => m.event.line.at.difference(r.at)).toList();
-            for (final (i, m) in list.indexed) {
-              final offset = offsets[i], line = speakingAt(lines, offset);
-              final asset = m.event.assets.first;
-              final additional = m.event.assets.length - 1;
-              marks.add(
-                _Mark(
-                  _column(i, list.length, top: .65),
-                  '${Transcript.clock(offset)} · ${asset.label.isEmpty ? asset.kind : asset.label}${additional > 0 ? ' +$additional' : ''}',
-                  line == null ? 'No speech at this point'.t : '${line.who}: ${line.text}',
-                  () {
-                    if (FollowedTopics.owner == current &&
-                        CallRecorder.instance.kept.contains(r) &&
-                        TopicSource.transcriptReader(r) != null) {
-                      showRecordingPlayback(context, r, start: offset);
+        // Whether a call may be read is asked each time it is drawn, and again as it is played: its file is here, its
+        // space is one's own to see, and no one is blocked.
+        final open = [
+          if (result.connectionState == ConnectionState.done)
+            for (final saved in result.data ?? const <({Recording recording, List<SaidLine> lines})>[])
+              if (saved.lines.isNotEmpty && TopicSource.transcriptReader(saved.recording) != null) saved,
+        ];
+        return _Pictures([widget.items, current, for (final saved in open) ...[saved.recording, saved.lines]], (context) {
+          final pages = <_PlotPage>[];
+          for (final (recording: r, :lines) in open) {
+            for (final group in _chunks(during(r), 4)) {
+              final list = group.reversed.toList();
+              final marks = <_Mark>[];
+              final offsets = list.map((m) => m.event.line.at.difference(r.at)).toList();
+              for (final (i, m) in list.indexed) {
+                final offset = offsets[i], line = speakingAt(lines, offset);
+                final asset = m.event.assets.first;
+                final additional = m.event.assets.length - 1;
+                marks.add(
+                  _Mark(
+                    _column(i, list.length, top: .65),
+                    '${Transcript.clock(offset)} · ${asset.label.isEmpty ? asset.kind : asset.label}${additional > 0 ? ' +$additional' : ''}',
+                    line == null ? 'No speech at this point'.t : '${line.who}: ${line.text}',
+                    () {
+                      if (FollowedTopics.owner == current &&
+                          CallRecorder.instance.kept.contains(r) &&
+                          TopicSource.transcriptReader(r) != null) {
+                        showRecordingPlayback(context, r, start: offset);
+                      }
+                    },
+                    action: Lucide.play,
+                    label: 'Play'.t,
+                  ),
+                );
+              }
+              pages.add(
+                _PlotPage('${r.space} · ${messageWhen(r.at)}', marks, (g, s) {
+                  final at = offsets[s];
+                  final active = speakingAt(lines, at);
+                  final voices = <String>{if (active != null) active.who, ...lines.map((l) => l.who)}.take(3).toList();
+                  double x(Duration d) => .23 + .75 * (d.inMilliseconds / (1000 * r.seconds)).clamp(0.0, 1.0);
+                  for (final (i, name) in voices.indexed) {
+                    final y = .55 * (i + .5) / voices.length;
+                    g.text(name, .10, y, .20, g.muted);
+                    g.line(.23, y, .98, y, g.rule);
+                    for (final l in lines.where((l) => l.who == name && l.start < l.end)) {
+                      g.rect(
+                        Rect.fromLTWH(x(l.start), y - .04, math.max(1 / g.w, x(l.end) - x(l.start)), .08),
+                        g.color(i).withValues(alpha: l == active ? 1 : .48),
+                        3,
+                      );
                     }
-                  },
-                  action: Lucide.play,
-                  label: 'Play'.t,
-                ),
+                  }
+                  for (final (i, m) in list.indexed) {
+                    final area = marks[i].area, px = x(offsets[i]);
+                    final asset = m.event.assets.first;
+                    g.dot(px, .61, i == s ? 4 : 2, g.accent);
+                    g.line(px, .61, area.center.dx, .73, i == s ? g.accent : g.rule);
+                    g.rect(Rect.fromLTWH(area.left + .01, .73, area.width - .02, .21), i == s ? g.accent.withValues(alpha: .17) : g.rule);
+                    g.text(asset.label.isEmpty ? asset.kind : asset.label, area.center.dx, .835, area.width - .04, i == s ? g.accent : g.ink);
+                  }
+                  g.line(x(at), .01, x(at), .61, g.accent, 2);
+                }),
               );
             }
-            pages.add(
-              _PlotPage('${r.space} · ${messageWhen(r.at)}', marks, (g, s) {
-                final at = offsets[s];
-                final active = speakingAt(lines, at);
-                final voices = <String>{if (active != null) active.who, ...lines.map((l) => l.who)}.take(3).toList();
-                double x(Duration d) => .23 + .75 * (d.inMilliseconds / (1000 * r.seconds)).clamp(0.0, 1.0);
-                for (final (i, name) in voices.indexed) {
-                  final y = .55 * (i + .5) / voices.length;
-                  g.text(name, .10, y, .20, g.muted);
-                  g.line(.23, y, .98, y, g.rule);
-                  for (final l in lines.where((l) => l.who == name && l.start < l.end)) {
-                    g.rect(
-                      Rect.fromLTWH(x(l.start), y - .04, math.max(1 / g.w, x(l.end) - x(l.start)), .08),
-                      g.color(i).withValues(alpha: l == active ? 1 : .48),
-                      3,
-                    );
-                  }
-                }
-                for (final (i, m) in list.indexed) {
-                  final area = marks[i].area, px = x(offsets[i]);
-                  final asset = m.event.assets.first;
-                  g.dot(px, .61, i == s ? 4 : 2, g.accent);
-                  g.line(px, .61, area.center.dx, .73, i == s ? g.accent : g.rule);
-                  g.rect(Rect.fromLTWH(area.left + .01, .73, area.width - .02, .21), i == s ? g.accent.withValues(alpha: .17) : g.rule);
-                  g.text(asset.label.isEmpty ? asset.kind : asset.label, area.center.dx, .835, area.width - .04, i == s ? g.accent : g.ink);
-                }
-                g.line(x(at), .01, x(at), .61, g.accent, 2);
-              }),
-            );
           }
-        }
-        return _Plots(pages, empty);
+          return pages;
+        }, empty);
       },
     );
   }

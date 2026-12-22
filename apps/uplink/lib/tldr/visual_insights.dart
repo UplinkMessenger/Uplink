@@ -4,6 +4,8 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../voice/scribe.dart' show SaidLine;
 import 'tldr.dart';
 import 'tldr_insights.dart';
@@ -56,7 +58,13 @@ List<MessageGroup> linkedRuns(List<DashboardMessage> items, String? Function(Tld
 // unmatched closing delimiters and sentence punctuation from plain text.
 final _http = RegExp(r'''https?://[^\s<>"\x00-\x1f]+''', caseSensitive: false);
 final _end = RegExp(r'[.,;!]+$');
+
+/// How many times messages were gone through for their links, for a test to count (test/perf_audit6_tldr2_test.dart).
+@visibleForTesting
+int debugLinks = 0;
+
 List<MessageGroup> repeatedLinks(List<DashboardMessage> items) {
+  assert(++debugLinks > 0);
   final groups = <String, List<DashboardMessage>>{};
   for (final m in items) {
     final seen = <String>{};
