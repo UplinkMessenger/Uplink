@@ -117,6 +117,7 @@ class _Hit {
     this.results,
     this.member,
     this.authorId = '',
+    this.senderId = '',
     this.unread = false,
     this.attachment = false,
     this.image = false,
@@ -126,6 +127,9 @@ class _Hit {
   }) : account = network?.account ?? '';
 
   final String authorId;
+
+  /// Whose message it is, by the id a block goes by: [authorId] is the chat's in a chat of two.
+  final String senderId;
   final bool unread, attachment, image, draft, eligible;
   final String? stampKey;
   final String account;
@@ -278,6 +282,9 @@ class _PaletteIndex {
   final Set<String> _indexed = {};
   bool _scanned = false;
   bool deep = false;
+
+  /// Whether messages and files were asked of it ([prepare]) since this was last put back.
+  bool asked = false;
   int total = 0;
   final _marks = Voice.instance.readMarks;
   final _senders = <(String, String?, String), String>{};
@@ -425,12 +432,17 @@ class _PaletteIndex {
     String by = '',
     bool draft = false,
     String authorId = '',
+    String senderId = '',
     bool unread = false,
     bool attachment = false,
     bool image = false,
     String filenames = '',
     bool eligible = true,
   }) {
+    assert(() {
+      CommandPalette.debugMessagesRead++;
+      return true;
+    }());
     if (after != null && date.millisecondsSinceEpoch <= after!) return;
     if (body.trim().isEmpty && !attachment) return;
     final row = source.row;
@@ -460,6 +472,7 @@ class _PaletteIndex {
       by: who,
       parent: source,
       authorId: authorId,
+      senderId: senderId,
       unread: unread,
       attachment: attachment || card != null,
       image: image || (card?.files.any((f) => f.kind == FileKind.image) ?? false),
@@ -553,6 +566,7 @@ class _PaletteIndex {
               : chat.group
               ? m.senderId
               : chat.id,
+          senderId: m.senderId,
           unread: !m.mine && unread-- > 0,
           attachment: m.media.isNotEmpty,
           image: m.media.any((a) => a.kind == 'photo' || a.kind == 'sticker'),
@@ -579,6 +593,7 @@ class _PaletteIndex {
           key: m.id,
           by: m.from == me ? 'You'.t : m.name,
           authorId: m.from == me ? 'self' : m.from,
+          senderId: m.from,
           unread: m.from != me && m.at > (_marks[space.seed] ?? 0),
           attachment: m.files.isNotEmpty,
           image: m.files.any((f) => f.kind == FileKind.image),
@@ -592,7 +607,29 @@ class _PaletteIndex {
     }
   }
 
-  void addDrive(VoiceChannel channel) => _folder(channel);
+  /// My files, once they have been added.
+  VoiceChannel? drive;
+  void addDrive(VoiceChannel channel) => _folder(drive = channel);
+
+  /// Lets go of all that is from a place [next] has no more (signed out, held back, archived, deleted, blocked, left)
+  /// and, where what is shown is [filtered], from a conversation blocked since, which is found by its words alone.
+  /// Whether there was any.
+  bool leave(_PaletteIndex next, {required bool filtered}) {
+    (String, String, bool?) key(_Hit h) => (h.id, h.account, filtered ? h.row.conversation?.blocked : null);
+    final there = next.destinations.map(key).toSet();
+    bool gone(_Hit h) => !there.contains(key(h));
+    if (!destinations.any(gone)) return false;
+    invalidate();
+    _messages.removeWhere((_, h) => gone(h.parent!));
+    _files.removeWhere((_, h) => h.parent != null && gone(h.parent!));
+    _at -= destinations.take(_at).where(gone).length;
+    destinations.removeWhere(gone);
+    recent.removeWhere(gone);
+    actions
+      ..clear()
+      ..addAll(next.actions);
+    return true;
+  }
 
   Iterable<_Hit> _contacts() sync* {
     if (owner._contacts.isEmpty || owner._contactsFor != owner._query) return;
@@ -636,6 +673,7 @@ class _PaletteIndex {
   /// thread may read it. Broad searches stay within the local listings.
   void prepare(_Hit? scope) {
     if (scope?.results != null) return;
+    asked = true;
     if (scope != _scope) {
       resetContent(older: deep);
       _scope = scope;
@@ -722,7 +760,10 @@ class _PaletteIndex {
     ...facets.options(key),
   };
 
-  bool available(_Hit h) => h.canKeep && visible(h);
+  /// Whether a collection may hold [h] and a rule may take it: not what someone blocked has said, even where they were
+  /// blocked after it was read.
+  bool available(_Hit h) =>
+      h.canKeep && visible(h) && !(h.parent?.network?.isBlocked(h.senderId) ?? Buddies.instance.isBlocked(h.senderId));
 
   bool visible(_Hit h) {
     final source = h.parent ?? h, list = ConversationsScreen.live;

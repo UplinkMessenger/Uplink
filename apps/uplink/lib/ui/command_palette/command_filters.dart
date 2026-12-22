@@ -539,8 +539,8 @@ extension _QuickControls on _CommandPreviewState {
                 : "${_effectLabel(rule.effect)} · ${'{n} already applied'.tf({'n': matches.length - targets.length})}",
           );
         }
-        for (final (i, h) in targets.indexed) {
-          yield _action('sample:$i', h.title, Lucide.eye, () => _run(h), detail: h.detail);
+        for (final h in targets) {
+          yield _action('sample:${h.id}', h.title, Lucide.eye, () => _run(h), detail: h.detail);
         }
       case _Panel.delete:
         yield _action('cancel', 'Cancel'.t, Lucide.arrowLeft, _backPanel);

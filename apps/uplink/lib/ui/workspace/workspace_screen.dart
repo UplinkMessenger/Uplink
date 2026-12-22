@@ -10,6 +10,7 @@ import '../sidebar_typing.dart';
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -44,6 +45,7 @@ import '../shell.dart';
 import '../sidebar_group_folding.dart';
 import '../sidebar_thread.dart';
 import '../sidebar_space.dart';
+import '../sidebar_voice.dart' show SidebarVoicePeople;
 import '../../voice/channels.dart' show Voice;
 import 'arrange_channels.dart';
 import 'discord_voice_rows.dart';
@@ -139,6 +141,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   @override
   void initState() {
     super.initState();
+    _hear();
     unawaited(_list());
   }
 
@@ -146,11 +149,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   void didUpdateWidget(WorkspaceScreen old) {
     super.didUpdateWidget(old);
     if (old.workspace != widget.workspace || old.network != widget.network) {
+      _heard.removeListener(_look);
+      _hear();
       _joined = const [];
       _read = false;
       _error = null;
       unawaited(_list());
     }
+  }
+
+  @override
+  void dispose() {
+    _heard.removeListener(_look);
+    super.dispose();
   }
 
   /// The network as Discord's helper, where its servers have voice channels (lib/inbox/discord_voice.dart).
@@ -186,11 +197,66 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   /// The workspace's chats the network lists.
   List<InboxChat> _chats() => [for (final c in _n.shownChats) if (_w.workspaceOf(c.id)?.id == widget.workspace) c];
 
+  /// Everything the network says, and every other one, and with voice channels Uplink's own rooms: its lists of what is
+  /// archived, deleted or blocked, and a mute that has run out, show with the next word from any of them.
+  late Listenable _heard;
+  void _hear() => _heard = Listenable.merge([_n, Inbox.instance.changes, if (_voiceHelper != null) Voice.instance])..addListener(_look);
+
+  /// What the page showed of all that when it was last drawn ([_shown]): none once it is to be drawn again.
+  List<Object?>? _drawn;
+  void _look() {
+    if (_drawn == null || listEquals(_drawn, _shown())) return;
+    setState(() => _drawn = null);
+  }
+
+  /// What the page shows of all that, so it is drawn again for this alone: not for someone typing (each row's mark
+  /// listens by itself), nor for what is said elsewhere. The count of the network's changes covers its messages, rows
+  /// and channels; the rest of it may change without that count moving.
+  List<Object?> _shown() {
+    final n = _n, ws = _ws, voice = _voiceHelper;
+    return [
+      n.state,
+      n.changeCount,
+      n.heldIds,
+      for (final list in const ['archived', 'deleted', 'blocked']) n.localList(list),
+      ws,
+      ws?.mutedNow,
+      ..._mutedChats(),
+      PluginRegistry.instance.version,
+      if (n is AccountHelper && ws != null) n.sources.forOwner(n.id, ws.me, ws.id).isNotEmpty,
+      if (voice != null && ws != null) ...[
+        voice.voiceChannels(ws.id),
+        for (final c in voice.voiceChannels(ws.id))
+          for (final p in c.people.take(SidebarVoicePeople.most)) voice.faceOf(p.id) ?? p.avatar,
+      ],
+    ];
+  }
+
+  /// The chats muted as of the network's last word, for a mute for a while runs out by itself and shows with the next
+  /// one, as it does in [_listNow]. Those left out of the chats shown are among them: a channel the service lists is a
+  /// row though it is archived in Uplink.
+  List<String> _mutedChats() {
+    final n = _n, at = (n, n.stamp);
+    if (_mutedAt == at) return _muted;
+    _mutedAt = at;
+    return _muted = [
+      for (final c in n.shownChats)
+        if (c.muted) c.id,
+      for (final left in [n.heldIds, for (final list in const ['archived', 'deleted', 'blocked']) n.localList(list)])
+        for (final id in left)
+          if (n.chatById(id)?.muted ?? false) id,
+    ];
+  }
+
+  List<String> _muted = const [];
+  (InboxNetwork, int)? _mutedAt;
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([_n, Inbox.instance.changes, AppShell.paneShown, WorkspaceLayouts.of(AppState.of(context)), if (_voiceHelper != null) Voice.instance]),
+      listenable: Listenable.merge([AppShell.paneShown, WorkspaceLayouts.of(AppState.of(context)), if (_voiceHelper != null) Voice.instance.shape]),
       builder: (context, _) {
+        _drawn = _shown();
         final ws = _ws;
         if (ws == null) {
           return GhostPage(title: _n.name, onBack: widget.onBack, body: Center(child: Text('Not signed in to this workspace'.t, style: pageText(context.tokens, context.tokens.fontSize('sm'), color: context.tokens.color('app-ink-3')))));
@@ -205,9 +271,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Object? _listedFrom;
 
   /// The workspace's channels as they are arranged, and its direct messages: worked out again only where something it
-  /// comes from is another, so a word from another network, or the chat beside the list chosen, draws the page again
-  /// from the same list. Everything a network says raises its [InboxNetwork.stamp]; the chats archived, deleted or
-  /// blocked in Uplink are in [InboxNetwork.shownChats], the same list until they change.
+  /// comes from is another, so the chat beside the list chosen, or a call joined, draws the page again from the same
+  /// list. Everything a network says raises its [InboxNetwork.stamp]; the chats archived, deleted or blocked in Uplink
+  /// are in [InboxNetwork.shownChats], the same list until they change.
   _Listed _listNow(InboxWorkspace ws, WorkspaceLayouts layouts) {
     final voiced = _voiceHelper?.voiceChannels(ws.id);
     final from = (_n, _n.stamp, _n.shownChats, _joined, voiced, ws.id, ws.mutedNow, layouts, layouts.version);
