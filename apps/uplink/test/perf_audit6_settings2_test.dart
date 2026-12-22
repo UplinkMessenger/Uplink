@@ -722,6 +722,7 @@ void main() {
       });
       expect(ledger.gotFrom(sam.id), hasLength(50));
       _perf('settings23', 'times Settings is told to draw again for 50 texts from a friend, with Direct on', came, 'times');
+      expect((sent, answered, came), (0, 0, 0));
 
       // What it does show of the ledger, what a comparison found of a relay, is told as it is found.
       const relay = 'wss://relay.example';
