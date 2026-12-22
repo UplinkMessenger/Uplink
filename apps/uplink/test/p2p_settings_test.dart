@@ -48,6 +48,8 @@ Future<void> _until(WidgetTester tester, bool Function() ok) async {
     await tester.pump();
   }
   await tester.pump(const Duration(milliseconds: 50));
+  // A line that comes or goes with it is there, or gone.
+  await tester.pump(const Duration(milliseconds: 400));
 }
 
 Future<void> _pump(WidgetTester tester, AppState state, Listenable listenable, List<Widget> Function(BuildContext) rows) async {
@@ -320,6 +322,7 @@ void main() {
       // The relay names a link helper: that line goes.
       Net.instance.p2p!.setHelpers(const [_helper]);
       await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const ValueKey('direct-no-helpers')), findsNothing);
 
       // Switched off: the route and its lines go, the switch and the words before it is on come back.

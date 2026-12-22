@@ -89,6 +89,23 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Comings: one taken away before any of it was seen is gone at once, and its place with it ($motion)', (tester) async {
+      var rows = ['a', 'b'];
+      final set = await stage(tester, () => Comings(key: const ValueKey('all'), children: [for (final r in rows) bar(r)]), motion: motion);
+      // Both within one moment, so its clock has not moved when it is told to go: it says so while the column is being
+      // built, which may not be built again just then.
+      set(() => rows = ['a', 'x', 'b']);
+      await tester.pump();
+      set(() => rows = ['a', 'b']);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(key('x'), findsNothing);
+      await tester.pump();
+      expect(find.byType(Unfold), findsNWidgets(2), reason: 'its place is let go once the build is over');
+      expect(tester.getSize(key('all')).height, 80);
+      still();
+    });
+
     testWidgets('Seats: people move up to their new places and sizes ($motion)', (tester) async {
       var people = ['a', 'b'];
       Widget table() {

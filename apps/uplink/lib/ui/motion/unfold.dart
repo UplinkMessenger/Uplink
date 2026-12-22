@@ -45,18 +45,36 @@ class _UnfoldState extends State<Unfold> with SingleTickerProviderStateMixin {
   Widget? _held;
   bool _first = true;
 
+  /// While the clock is set in the middle of a build: what it says then is dealt with by who set it.
+  bool _setting = false;
+
   AnimationController get _c => _clock ??= AnimationController(vsync: this, value: widget.child == null ? 0 : 1)
     ..addStatusListener((s) {
-      if (s != AnimationStatus.dismissed || !mounted) return;
+      if (s != AnimationStatus.dismissed || _setting || !mounted) return;
       setState(() => _held = null);
       widget.onGone?.call();
     });
+
+  /// It has gone in this very build: nothing of it was seen yet, or nothing moves here. Whoever keeps its place hears of
+  /// it once the build is over.
+  void _over() {
+    _held = null;
+    if (widget.onGone == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.child == null) widget.onGone?.call();
+    });
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_first) {
-      if (Pace.still(context) && (_clock?.isAnimating ?? false)) _clock!.value = widget.child == null ? 0 : 1;
+      if (Pace.still(context) && (_clock?.isAnimating ?? false)) {
+        _setting = true;
+        _clock!.value = widget.child == null ? 0 : 1;
+        _setting = false;
+        if (widget.child == null) _over();
+      }
       return;
     }
     _first = false;
@@ -74,20 +92,22 @@ class _UnfoldState extends State<Unfold> with SingleTickerProviderStateMixin {
   void _show(bool on, {double? from}) {
     if (!on) _letGo();
     final time = Pace.time(context, widget.ms);
+    _setting = true;
     if (time == Duration.zero) {
       _clock?.value = on ? 1 : 0;
-      if (!on) _held = null;
-      return;
+    } else {
+      final c = _c;
+      if (from != null) {
+        c.value = from;
+      } else if (on && !c.isAnimating) {
+        c.value = 0;
+      } else if (!on && !c.isAnimating) {
+        c.value = 1;
+      }
+      on ? c.animateTo(1, duration: time) : c.animateBack(0, duration: time * Pace.leaving);
     }
-    final c = _c;
-    if (from != null) {
-      c.value = from;
-    } else if (on && !c.isAnimating) {
-      c.value = 0;
-    } else if (!on && !c.isAnimating) {
-      c.value = 1;
-    }
-    on ? c.animateTo(1, duration: time) : c.animateBack(0, duration: time * Pace.leaving);
+    _setting = false;
+    if (!on && !(_clock?.isAnimating ?? false)) _over();
   }
 
   /// What is on its way out holds no focus.

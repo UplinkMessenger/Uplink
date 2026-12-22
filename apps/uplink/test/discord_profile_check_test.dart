@@ -196,6 +196,7 @@ void main() {
     await tester.tap(button);
     await tester.pump();
     expect(find.text('Waiting for Discord…'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(find.text('Cancel'));
     await tester.pump();
     expect(attempts.first.cancelled, isTrue);

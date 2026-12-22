@@ -284,7 +284,7 @@ void main() {
     await type(tester, find.byKey(const ValueKey('relay-pass-field')), 'their own phrase');
     await tap(tester, find.byKey(const ValueKey('relay-pass-try')));
     await until(tester, () => Net.instance.hub!.state.value == CarrierState.up, 'it never signed in with the right phrase');
-    expect(find.byKey(const ValueKey('relay-pass-field')), findsNothing);
+    await until(tester, () => find.byKey(const ValueKey('relay-pass-field')).evaluate().isEmpty, 'the phrase is still asked for once it is right');
     // On it, what its keeper sees is said for as long as this app is there, and it is nobody's "own relay".
     await until(tester, () => find.byKey(const ValueKey('relay-hosted')).evaluate().isNotEmpty, 'what its keeper sees was never said');
     expect(find.text(joinHostedWords), findsOneWidget);
