@@ -102,7 +102,8 @@ Future<void> _shut(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 5));
 }
 
-/// A circle of three texting spaces, joined for the test.
+/// A circle of three texting spaces, joined for the test, and their chats listened to from the start, as the app listens
+/// to every space for as long as it runs (Voice): a space's page finds its room open, and leaves it so.
 Circle _circle() {
   final circle = Circle(
     seed: '7' * 64,
@@ -113,9 +114,12 @@ Circle _circle() {
   );
   Circles.instance.join(circle);
   Voice.instance.testRoute = _NoRoute(NetKeys.generate().id);
+  for (final c in circle.channels) {
+    unawaited(Voice.instance.hold(c));
+  }
   addTearDown(() async {
     for (final c in circle.channels) {
-      await Voice.instance.heldHangout(c)?.close();
+      await Voice.instance.release(c);
     }
     Voice.instance.clearHangouts();
     Voice.instance.testRoute = null;
