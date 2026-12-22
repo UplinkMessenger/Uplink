@@ -827,6 +827,39 @@ void main() {
       _perf('calls8', 'a voice message recorded for a second: widgets built', c.built, 'widgets');
       _perf('calls8', 'a voice message recorded for a second: paintings of its bars', c.paints('_LevelsPainter'), 'paintings');
       _perf('calls8', 'a voice message recorded for a second: render objects painted', c.painted, 'paintings');
+      expect(c.paints('_LevelsPainter'), 10, reason: 'the bars, at every reading');
+      expect(c.built, lessThan(240), reason: 'the row round them when the second changes, not at every reading');
+      expect(c.painted, lessThan(260));
+      await close(t);
+    });
+
+    testWidgets('its clock, its bars and the end of the time it may run', (t) async {
+      final h = await SpaceHarness.load(t);
+      var n = 0;
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => call.method == 'voiceLevel' ? _loud(n++, 0) : null);
+      await pumpScreen(t, h.sheet, Column(children: [const Spacer(), VoiceRecorder(limit: 9, onDiscard: () {}, onSend: () {}, carrier: false)]), AppState());
+      Finder says(String words) => find.byWidgetPredicate((w) => w is Semantics && w.properties.label == words);
+      List<double> bars() => [
+            for (final w in t.widgetList<CustomPaint>(find.descendant(of: find.byType(VoiceRecorder), matching: find.byType(CustomPaint))))
+              if ('${w.painter.runtimeType}' == '_LevelsPainter') ...((w.painter as dynamic).readings.all as List<double>),
+          ];
+      // At least what the beats have counted (a slow machine's own clock may be ahead of them).
+      for (var i = n + 1; i <= 80; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+        final said = t.widgetList<Text>(find.descendant(of: find.byType(VoiceRecorder), matching: find.byType(Text))).first.data!;
+        expect(int.parse(said.split(':').last), greaterThanOrEqualTo(i ~/ 10));
+        if (n < i) break;
+        expect(says('Recording, $said'), findsOneWidget);
+        expect(bars(), [for (var r = math.max(0, n - 64); r < n; r++) _loud(r, 0)]);
+      }
+      for (var i = 0; i < 12; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      final asked = n;
+      expect(says('Recording stopped at 0:09'), findsOneWidget);
+      expect(find.text('That\'s as long as a voice message can be.'), findsOneWidget);
+      await t.pump(const Duration(seconds: 1));
+      expect(n, asked);
       await close(t);
     });
   });
