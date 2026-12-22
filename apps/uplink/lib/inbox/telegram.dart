@@ -775,6 +775,10 @@ class Telegram extends InboxNetwork {
   /// What TDLib said of each user: whether a contact, and whether Telegram marks them a scam or a fake.
   final Map<int, Map> _people = {};
 
+  /// [_people], counted in a test (test/perf_audit6_tele2_test.dart).
+  @visibleForTesting
+  Map<int, Map> get debugPeople => _people;
+
   /// What Telegram itself says of a private chat's account, in words: its scam and fake labels.
   String? _flagOf(int? user) {
     final u = user == null ? null : _people[user];
