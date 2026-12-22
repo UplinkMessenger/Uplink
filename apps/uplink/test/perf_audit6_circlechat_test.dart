@@ -683,6 +683,9 @@ void main() {
       _perf('circles3', 'messages looked at for names to list who "@" offers (500 seen, 5,000 messages)', spaceNameVisits, 'messages');
       _perf('circles3', 'listing who "@" offers, once (noisy)', (clock.elapsedMicroseconds / 1000).toStringAsFixed(2), 'ms');
       expect(now, was, reason: 'the same people, names and order as each name asked for by itself');
+      // Before audit 6: 482 maps and 2,406,181 messages.
+      expect(Circles.seenInCalls, 1, reason: 'everyone seen in the circle is read once for the whole list');
+      expect(spaceNameVisits, room.messages.length, reason: 'each writer\'s name is read in the one pass that dates them, and nobody\'s searched for');
       expect(now, hasLength(502), reason: 'the five hundred, the one with a role nobody has seen, and Dana once');
       Object? of(String id) => now.where((p) => p.$1 == id).map((p) => p.$2).singleOrNull;
       expect(of(member(3)), 'Avery Here', reason: 'here now: as they say it now');
@@ -695,6 +698,20 @@ void main() {
       expect(of(unknown), 'Someone (unknow)', reason: 'never seen');
       expect(of(laptop), 'Dana', reason: 'two installs of one person: the one that wrote last');
       expect(of(phone), isNull);
+      // One person's name asked of the circle, with no map made: what the map has for them.
+      final seen = circles.seenIn(c);
+      Circles.seenInCalls = 0;
+      for (final id in [member(3), member(27), member(101), member(149), unknown, phone]) {
+        expect(circles.seenNameIn(c, id), seen[id], reason: id);
+      }
+      for (final id in [member(3), member(4), member(7), member(27), member(101), member(149), unknown]) {
+        expect(spaceNameOf(room, id), of(id), reason: 'asked for alone, the same name');
+      }
+      expect(Circles.seenInCalls, 0);
+      // Nothing is kept from one list to the next: a name the circle sees change is the name offered next.
+      circles.noteSeen(c, {member(101): 'Robin Renamed'});
+      expect(composer.mentionableForTest.firstWhere((p) => p.id == member(101)).name, 'Robin Renamed');
+      expect([for (final p in composer.mentionableForTest) _person(p)], _offeredBefore(room));
 
       // One key pressed after the "@".
       Circles.seenInCalls = 0;
@@ -703,6 +720,7 @@ void main() {
       _perf('circles3', 'maps of everyone seen in the circle made for one key typed after "@" (500 seen, 5,000 messages)', Circles.seenInCalls, 'maps');
       _perf('circles3', 'messages looked at for names for one key typed after "@" (500 seen, 5,000 messages)', spaceNameVisits, 'messages');
       expect(find.byKey(const ValueKey('mention-suggestions')), findsOneWidget);
+      expect([Circles.seenInCalls, spaceNameVisits], [1, room.messages.length], reason: 'before audit 6: 482 maps and 2,406,181 messages');
       await tester.pump(const Duration(seconds: 1));
     });
   });
@@ -732,6 +750,7 @@ void main() {
       'Someone was banned from the circle',
       'Someone was banned from the circle',
     ]);
+    expect(Circles.seenInCalls, 0, reason: 'each name is asked for by itself: before audit 6, 5 maps');
   });
 
   group('circles8: a history lot handed over', () {

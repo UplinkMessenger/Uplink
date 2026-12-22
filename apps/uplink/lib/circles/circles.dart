@@ -522,6 +522,13 @@ class Circles extends ChangeNotifier {
   @visibleForTesting
   static int seenInCalls = 0;
 
+  /// The name [id] was seen under in [c] ('' where they gave none), null where they were not seen: one of [seenIn]'s,
+  /// for whoever asks after one person and has no use for a map of everyone.
+  String? seenNameIn(Circle c, String id) {
+    final name = _seen[c.seed]?[id];
+    return name == null ? null : bareName(name);
+  }
+
   // A greeting can populate _seen before any history has arrived. Only a
   // cached or previously displayed roster is safe to show during a replay.
   final _knownRosters = <String>{};
@@ -971,7 +978,7 @@ class Circles extends ChangeNotifier {
   }
 
   /// The name [id] goes by in [c], as far as this device knows.
-  String _nameIn(Circle c, String id) => seenIn(c)[id] ?? seenIn(c)[sameAs(id)] ?? '';
+  String _nameIn(Circle c, String id) => seenNameIn(c, id) ?? seenNameIn(c, sameAs(id)) ?? '';
 
   /// For a test: [notes] written in [c]'s system space.
   @visibleForTesting

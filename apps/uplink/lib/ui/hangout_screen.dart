@@ -2795,13 +2795,15 @@ class RolesScreen extends StatelessWidget {
 }
 
 /// The name [id] goes by in [room]: what they said here, what they last wrote under, a friend's or a group's name.
-String spaceNameOf(HangoutRoom room, String id) => _nameOf(room, id);
+/// [wrote], [seen]: read once by whoever names many at once ([_nameOf]).
+String spaceNameOf(HangoutRoom room, String id, {Map<String, String>? wrote, Map<String, String>? seen}) => _nameOf(room, id, wrote: wrote, seen: seen);
 
 /// The members a circle's space has through its circle (they need not have been in the space); none outside a circle.
-Iterable<String> spaceCircleMembers(HangoutRoom room) {
+/// [seen]: everyone the circle saw ([Circles.seenIn]), where it has been read already.
+Iterable<String> spaceCircleMembers(HangoutRoom room, {Map<String, String>? seen}) {
   final circle = Circles.instance.circleOf(room.channel);
   if (circle == null) return const [];
-  return {...Circles.instance.seenIn(circle).keys, ...Circles.instance.presentIn(circle)};
+  return {...(seen ?? Circles.instance.seenIn(circle)).keys, ...Circles.instance.presentIn(circle)};
 }
 
 /// How many messages have been looked at for a person's name ([_nameOf]), for a test to count
@@ -2811,17 +2813,24 @@ int spaceNameVisits = 0;
 
 /// A person's name in [room], from the nearest place that knows it: as they say it here now, as their last message
 /// had it, as the space's circle saw them, as Voice knows them; else "Someone" with the start of their id.
-String _nameOf(HangoutRoom room, String id) {
+/// For whoever names many at once (the "@" list): [wrote], the name each writer's newest message with one had, and
+/// [seen], everyone the circle saw ([Circles.seenIn]; empty outside a circle), each read once for all of them. Without
+/// them each name is a search through the messages held, and one asked of the circle.
+String _nameOf(HangoutRoom room, String id, {Map<String, String>? wrote, Map<String, String>? seen}) {
   final said = room.present[id]?.name;
   if (said != null && said.isNotEmpty) return said;
-  for (final m in room.messages.reversed) {
-    spaceNameVisits++;
-    if (m.from == id && m.name.isNotEmpty) return m.name;
+  if (wrote != null) {
+    if (wrote[id] case final name?) return name;
+  } else {
+    for (final m in room.messages.reversed) {
+      spaceNameVisits++;
+      if (m.from == id && m.name.isNotEmpty) return m.name;
+    }
   }
   // Someone seen elsewhere in the space's circle, by the name they gave there.
-  final circle = Circles.instance.circleOf(room.channel);
-  final seen = circle == null ? '' : (Circles.instance.seenIn(circle)[id] ?? '');
-  if (seen.isNotEmpty) return seen;
+  final circle = seen == null ? Circles.instance.circleOf(room.channel) : null;
+  final known = seen?[id] ?? (circle == null ? null : Circles.instance.seenNameIn(circle, id)) ?? '';
+  if (known.isNotEmpty) return known;
   final named = Voice.instance.nameOf(id);
   return named == 'Someone' ? 'Someone (${id.substring(0, 6)})' : named;
 }
@@ -3623,10 +3632,16 @@ class SpaceComposerState extends State<SpaceComposer> {
   List<MentionPerson> _mentionable() {
     final room = widget.room;
     final last = <String, int>{};
+    // The name each wrote under last, and everyone the circle saw, read once for all of them ([spaceNameOf]).
+    final wrote = <String, String>{};
     for (final m in room.messages) {
       last[m.from] = m.at;
+      spaceNameVisits++;
+      if (m.name.isNotEmpty) wrote[m.from] = m.name;
     }
-    final ids = <String>{...spacePeopleByRole(room).values.expand((l) => l), ...last.keys, ...spaceCircleMembers(room)}
+    final circle = Circles.instance.circleOf(room.channel);
+    final seen = circle == null ? const <String, String>{} : Circles.instance.seenIn(circle);
+    final ids = <String>{...spacePeopleByRole(room).values.expand((l) => l), ...last.keys, ...spaceCircleMembers(room, seen: seen)}
       ..remove(room.me)
       ..removeWhere((id) => id.isEmpty || room.roster.banned.contains(id));
     // One person's phone and computer are two installs here: offered once, as the one here now (else the one that
@@ -3636,7 +3651,7 @@ class SpaceComposerState extends State<SpaceComposer> {
     for (final id in ids) {
       final user = room.present[id]?.username ?? room.usernames[id];
       if (user != null && user.isNotEmpty && user == room.username) continue;
-      final p = MentionPerson(id: id, name: spaceNameOf(room, id), username: user, here: room.present.containsKey(id), last: last[id] ?? 0, role: room.roster.roleOf(id));
+      final p = MentionPerson(id: id, name: spaceNameOf(room, id, wrote: wrote, seen: seen), username: user, here: room.present.containsKey(id), last: last[id] ?? 0, role: room.roster.roleOf(id));
       final had = user == null || user.isEmpty ? null : byUser[user];
       if (had == null) {
         if (user != null && user.isNotEmpty) byUser[user] = people.length;
