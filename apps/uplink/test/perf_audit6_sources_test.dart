@@ -465,6 +465,21 @@ void main() {
       await close(t);
     });
 
+    testWidgets('nothing typed in it yet, and a message in another chat', (t) async {
+      make();
+      await open(t);
+      const newest = ['inbox:telegram:c0', 'inbox:telegram:c1', 'inbox:telegram:c2', 'inbox:telegram:c3'];
+      expect(rows().take(4), newest);
+      await down(t);
+      expect(chosen(t), newest[1]);
+      // Its first page asks for no messages, so the news is on it as soon as it is looked at, with none gone through.
+      final said = await during(t, () => say(5, 'fresh', 'Nothing of the kind'));
+      expect(said, (least: rows().length, lost: 0, read: 0));
+      expect(rows().take(4), ['inbox:telegram:c5', ...newest.take(3)]);
+      expect(chosen(t), newest[1]);
+      await close(t);
+    });
+
     testWidgets('a message found by its one letter after a longer word, and a message in another chat', (t) async {
       make();
       say(2, 'zebra', 'A zebra');
