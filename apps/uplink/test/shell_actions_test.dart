@@ -16,6 +16,7 @@ import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart' show InboxWorkspace;
 import 'package:ghost_messaging/invites/invite_relay.dart';
+import 'package:ghost_messaging/invites/invite_seal.dart' show inviteWorker;
 import 'package:ghost_messaging/keys.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
@@ -88,6 +89,8 @@ void main() {
   late GlobalKey<NavigatorState> root;
   late int reviews;
 
+  // An invite word's slow key made in place: a widget test's clock is its own, and another isolate's answer would wait on it.
+  setUpAll(() => inviteWorker = <R>(work) async => await work());
   setUp(() {
     phone = ListPhone([
       ListPhone.conversation(1, '+15550100', 'Call me when you land', name: 'Maya'),

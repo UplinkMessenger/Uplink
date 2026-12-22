@@ -665,23 +665,25 @@ class Account extends ChangeNotifier {
     final today = DateTime.now().toUtc().toIso8601String().substring(0, 10);
     if (address == null || (!force && store.choice('acct_refreshed', '') == today)) return false;
     final words = await _keptWords();
+    if (words == null || PasswordKey.fromJson(await port.secretRead(_pwKey)) == null) return false;
+    final keys = await _readSyncKeys(words);
+    // The password's key as it is once they are made: a new password may have been chosen meanwhile.
     final pk = PasswordKey.fromJson(await port.secretRead(_pwKey));
-    if (words == null || pk == null) return false;
-    return _reseal(words, pk, address, today);
+    return pk != null && await _reseal(words, keys, pk, address, today);
   }
 
   /// [refresh] where this install keeps no words (a browser): the backup opened with [password], brought up to now and
   /// sealed again both ways. Throws [AccountError] where the password isn't right; false where nothing could be sealed.
   Future<bool> refreshWith(String password) async {
     final k = await keysWith(password);
-    return _reseal(k._words, k._pk, k._keys.address, DateTime.now().toUtc().toIso8601String().substring(0, 10));
+    return _reseal(k._words, k._keys, k._pk, k._keys.address, DateTime.now().toUtc().toIso8601String().substring(0, 10));
   }
 
   /// Seals the backup again, both ways (under the words and under the password's key), put together with what the
-  /// relay keeps now. False where [words] do not make [address], or nothing could be sealed.
-  Future<bool> _reseal(List<String> words, PasswordKey pk, String address, String today) async {
-    final keys = _keysOf(words);
-    if (keys.address != address) return false;
+  /// relay keeps now. False where [words] do not make [address] ([keys] are what they make), nothing could be sealed, or
+  /// this device is out of the account by now (its identity and profile are then no longer that account's).
+  Future<bool> _reseal(List<String> words, ({Uint8List seed, Uint8List key, String address}) keys, PasswordKey pk, String address, String today) async {
+    if (this.address != address || keys.address != address) return false;
     final identity = NetKeys.fromScalar(await port.identityExport());
     final mine = profiles.fill(AccountBackup(words: words, identity: NetCrypto.hex(identity.scalar), mode: mode));
     var backup = mine;
@@ -705,6 +707,7 @@ class Account extends ChangeNotifier {
       if (identical(backup, mine) || !e.message.contains('too big')) rethrow;
       sealed = await _put(keys, identity, mine, pk);
     }
+    if (this.address != address) return false;
     store.set('acct_sealed', sealed);
     store.set('acct_refreshed', today);
     return true;
@@ -732,7 +735,7 @@ class Account extends ChangeNotifier {
     if (!force && now - last < const Duration(minutes: 10).inMilliseconds) return false;
     final words = await _keptWords();
     if (words == null) return false;
-    final keys = PlatformInfo.isMacOS ? await _readSyncKeys(words) : _keysOf(words);
+    final keys = await _readSyncKeys(words);
     if (this.address != address || keys.address != address) return false;
     lastListError = null;
     final Map<String, dynamic> got;
@@ -781,9 +784,11 @@ class Account extends ChangeNotifier {
   /// The account's keys, from the words kept here; throws where this device isn't signed in or can't read them.
   Future<({Uint8List seed, Uint8List key, String address})> _keys() async {
     if (!keepsWords) throw AccountError('Type your password first: this browser keeps nothing that can change your account.');
-    final words = await _keptWords();
-    if (words == null || address == null) throw AccountError('This device\'s copy of the account can\'t be read. Sign in again.');
-    return _keysOf(words);
+    final words = await _keptWords(), address = this.address;
+    final keys = words == null || address == null ? null : await _readSyncKeys(words);
+    // Out of the account while they were made: they are not this device's to use any more.
+    if (keys == null || this.address != address) throw AccountError('This device\'s copy of the account can\'t be read. Sign in again.');
+    return keys;
   }
 
   /// The devices signed in to the account; with [keys] ([keysWith]) where this install keeps no words (a browser).
@@ -854,7 +859,7 @@ class Account extends ChangeNotifier {
     }
     final keys = _keysOf(words);
     if (keys.address != address) throw AccountError('That backup is not this account\'s.');
-    if (!await _reseal(words, pk, address, DateTime.now().toUtc().toIso8601String().substring(0, 10))) throw AccountError('Your account could not be put on this relay just now. Try again in a while.');
+    if (!await _reseal(words, keys, pk, address, DateTime.now().toUtc().toIso8601String().substring(0, 10))) throw AccountError('Your account could not be put on this relay just now. Try again in a while.');
     await _addDevice(keys.key, keys.address);
     unknownHere = false;
     removedHere = false;
