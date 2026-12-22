@@ -337,6 +337,31 @@ void main() {
       expect(clock.running, isFalse);
     });
 
+    testWidgets('put away as someone talks and brought back ten minutes later, the names go on from where they stood', (t) async {
+      _countFrames(t);
+      addTearDown(() => t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+      const name = NameTag('Matt Wisniewski', id: 'galaxy-5-prismatic-uplink', style: TextStyle(fontSize: 15));
+      await pumpScreen(t, await loadSheet(t), const Column(children: [name, RippleAvatar(name: 'Maya', level: 0.6, size: 56, isolate: true)]), AppState(), platform: 'desktop');
+      final clock = IonClock.instance;
+      final told = <int>[];
+      void tell() => told.add((clock.seconds * IonClock.fps).round());
+      clock.addListener(tell);
+      addTearDown(() => clock.removeListener(tell));
+      await _aSecond(t, 60);
+      for (final away in const [[AppLifecycleState.inactive, AppLifecycleState.hidden], [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]]) {
+        final stood = clock.seconds;
+        told.clear();
+        away.forEach(t.binding.handleAppLifecycleStateChanged);
+        expect(await _aSecond(t, 60), lessThan(3), reason: 'nothing is drawn of a window nobody sees');
+        await t.pump(const Duration(minutes: 10));
+        expect(told, isEmpty);
+        [...away.reversed.skip(1), AppLifecycleState.resumed].forEach(t.binding.handleAppLifecycleStateChanged);
+        expect(await _aSecond(t, 60), inInclusiveRange(25, 32), reason: 'the rings go on too');
+        expect(told, [for (var i = 0; i < told.length; i++) (stood * IonClock.fps).round() + i]);
+        expect(clock.seconds - stood, closeTo(1, 0.05));
+      }
+    });
+
     testWidgets('a talking face put on another page moves as that page does', (t) async {
       final sheet = await loadSheet(t), key = GlobalKey();
       Widget pages({required bool behind}) => Column(children: [

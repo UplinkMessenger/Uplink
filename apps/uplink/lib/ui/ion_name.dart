@@ -119,30 +119,28 @@ class IonClock extends ChangeNotifier {
   /// for the next start.
   void _run() {
     final names = _users > 0 && _inFront;
-    if (names && !_names) {
-      // Their time goes on from where it stood, by whole ticks: an effect is kept drawn by the tick it was drawn at.
-      final ticks = ((_ticked - _seconds) * fps).round();
-      _offset -= ticks / fps;
-      _ticked -= ticks / fps;
-      _awaited -= ticks / fps;
-      _lastFrame -= ticks;
-    }
+    // Begun anew where it ran for the pieces alone: the names' time goes on from where it stood, however long it did.
+    if (names && !_names && running) _stop();
     _names = names;
     final on = names || _pieces.any;
     if (on == running) return;
     if (on) {
       (_ticker ??= Ticker(_tick, debugLabel: 'IonClock')).start();
     } else {
-      _offset = _ticked;
-      _lastFrame = -1;
-      _awaited = double.infinity;
-      _wake?.cancel();
-      _wake = null;
-      // Unmuted once stopped: a ticker stays muted through a stop, and one started muted would never tick.
-      _ticker
-        ?..stop()
-        ..muted = false;
+      _stop();
     }
+  }
+
+  void _stop() {
+    _offset = _seconds;
+    _lastFrame = -1;
+    _awaited = double.infinity;
+    _wake?.cancel();
+    _wake = null;
+    // Unmuted once stopped: a ticker stays muted through a stop, and one started muted would never tick.
+    _ticker
+      ?..stop()
+      ..muted = false;
   }
 
   void _tick(Duration elapsed) {
