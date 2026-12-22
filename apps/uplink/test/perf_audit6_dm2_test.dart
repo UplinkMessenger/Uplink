@@ -18,6 +18,7 @@ import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/file_card.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/kit/picture_decode.dart' show fittedPicture;
 import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/plugins/conversation.dart' show PluginThread;
 import 'package:ghost_messaging/plugins/embeds.dart';
@@ -339,36 +340,83 @@ void main() {
     testWidgets('in a text, by itself and in an album', (t) async {
       // The largest as a phone's camera has it, a JPEG.
       final photograph = img.encodeJpg(img.Image(width: 3024, height: 4032)..clear(img.ColorRgb8(0x33, 0x66, 0x99)), quality: 80);
-      for (final (w, h, album) in [(1200, 1600, false), (1179, 2556, false), (3024, 4032, false), (1600, 1200, false), (1600, 900, false), (1200, 1600, true)]) {
+      for (final (w, h, album, to) in [
+        (1200, 1600, false, (720, 960)), (1179, 2556, false, (590, 1278)), (3024, 4032, false, (756, 1008)), (1600, 1200, false, (1280, 960)), //
+        (1600, 900, false, (1444, 812)), (1200, 1600, true, (720, 960)),
+      ]) {
         final phone = _Phone()
           ..messages.add(_line('', id: 1, from: _number.address, parts: [
             for (var i = 0; i < (album ? 3 : 1); i++) {'id': part(w == 3024 ? photograph : _flat(w, h)), 'name': 'photo $i', 'type': w == 3024 ? 'image/jpeg' : 'image/png'},
           ]));
         await _open(t, phone, _number, size: window, platform: 'desktop');
-        await unpacked(t, album ? 'an album in a text' : 'a text', w, h);
+        final image = await unpacked(t, album ? 'an album in a text' : 'a text', w, h);
+        expect((image.width, image.height), to);
         await _close(t);
       }
     });
 
     testWidgets('of a friend\'s files, on their way to a space, in a network\'s album, by a link and on a card', (t) async {
-      Future<ui.Image> one(String where, int w, int h, Widget picture) async {
+      Future<void> one(String where, int w, int h, Widget picture, (int, int) to) async {
         await show(t, [picture]);
-        return unpacked(t, where, w, h);
+        final image = await unpacked(t, where, w, h);
+        expect((image.width, image.height), to, reason: where);
       }
 
       await online(() async {
-        await one('an album of a friend\'s files', 1200, 1600, friendsFiles([for (var n = 1; n <= 3; n++) spaceFile(1200, 1600, n)]));
+        await one('an album of a friend\'s files', 1200, 1600, friendsFiles([for (var n = 1; n <= 3; n++) spaceFile(1200, 1600, n)]), (720, 960));
         // One whose size its message tells was unpacked as it is drawn already.
-        await one('a friend\'s card by itself', 1200, 1600, friendsFiles([spaceFile(1200, 1600, 4)]));
-        await one('a message on its way to a space', 1200, 1600, goingUp(1200, 1600));
-        await one('a network\'s album', 1200, 1600, networkPage(1200, 1600));
-        await one('a link to a picture', 1200, 1600, link(1200, 1600));
-        await one('a network\'s card', 1200, 1600, networkCard(1200, 1600));
+        await one('a friend\'s card by itself', 1200, 1600, friendsFiles([spaceFile(1200, 1600, 4)]), (707, 942));
+        await one('a message on its way to a space', 1200, 1600, goingUp(1200, 1600), (720, 960));
+        await one('a network\'s album', 1200, 1600, networkPage(1200, 1600), (720, 960));
+        await one('a link to a picture', 1200, 1600, link(1200, 1600), (720, 960));
+        await one('a network\'s card', 1200, 1600, networkCard(1200, 1600), (600, 800));
         // Cropped to fill its place, it needs all of its width.
-        final cropped = await one('the page of all an album\'s pictures', 1200, 1600, networkPage(1200, 1600, fit: BoxFit.cover));
-        expect((cropped.width, cropped.height), (1200, 1600));
+        await one('the page of all an album\'s pictures', 1200, 1600, networkPage(1200, 1600, fit: BoxFit.cover), (1200, 1600));
         await show(t, [const SizedBox()]);
       });
+    });
+
+    test('none is unpacked so small that it would be seen', () async {
+      final jpeg = MemoryImage(Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0])), other = MemoryImage(_flat(200, 300));
+      ImageProvider file(String name) => FileImage(File('${dir.path}/$name')..writeAsBytesSync([1, 2, 3, 4]));
+
+      /// What is asked for of [picture], one of [w] by [h], for a place [across] wide and [tall] high.
+      Future<(int, int)> asked(ImageProvider picture, int w, int h, int across, int tall) async {
+        final asked = Completer<ui.TargetImageSize>(), fitted = fittedPicture(picture, across, tall);
+        fitted.loadImage(await fitted.obtainKey(ImageConfiguration.empty), (buffer, {getTargetSize}) {
+          asked.complete(getTargetSize!(w, h));
+          return Completer<ui.Codec>().future;
+        });
+        final size = await asked.future;
+        return (size.width!, size.height ?? size.width! ~/ (w / h));
+      }
+
+      // A camera's photographs of 12, 24 and 48 megapixels in a text of a computer's window: at two eighths of their size
+      // and at one, the first with a pixel for each they are drawn with ...
+      expect(await asked(jpeg, 3024, 4032, 1444, 960), (756, 1008));
+      expect(await asked(jpeg, 4284, 5712, 1444, 960), (1071, 1428));
+      expect(await asked(jpeg, 6048, 8064, 1444, 960), (756, 1008));
+      expect(await asked(file('IMG_0001.JPG'), 3024, 4032, 1444, 960), (756, 1008));
+      // ... and what is no JPEG never under half its size, or as it was.
+      expect(await asked(other, 1290, 2796, 1444, 960), (645, 1398));
+      expect(await asked(file('IMG_0002.heic'), 1290, 2796, 1444, 960), (645, 1398));
+      expect(await asked(other, 3024, 4032, 1444, 960), (1444, 1925));
+      for (final picture in [jpeg, other]) {
+        for (final (w, h) in [(1179, 2556), (1200, 1600), (1080, 1920), (2448, 3264), (3024, 4032), (4284, 5712), (4000, 6000), (6048, 8064), (3000, 3000), (4032, 3024), (500, 600), (300, 200)]) {
+          for (final (across, tall) in [(722, 480), (1444, 960), (1545, 1008), (920, 1440)]) {
+            final (a, b) = await asked(picture, w, h, across, tall);
+            final reason = '$w by $h in $across by $tall, ${picture == jpeg ? 'a JPEG' : 'no JPEG'}: $a by $b';
+            final was = math.min(w, across);
+            expect(a, lessThanOrEqualTo(was), reason: reason);
+            if (a == was) continue;
+            expect(a / b, closeTo(w / h, 0.005), reason: reason);
+            expect(b, greaterThanOrEqualTo(tall), reason: reason);
+            // As the engine reads a JPEG, which is not made smaller after it, and nothing larger than need be.
+            if (picture == jpeg) expect([for (var n = 1; n <= 8; n++) if (h * n / 8 >= tall) ((w * n / 8).ceil(), (h * n / 8).ceil())].first, (a, b), reason: reason);
+            if (picture == other) expect(b, math.max(tall, (h / 2).ceil()), reason: reason);
+          }
+        }
+      }
     });
 
     const shapes = [(1200, 1600), (1179, 2556), (1600, 1200), (1400, 1400), (200, 300)];
@@ -441,8 +489,6 @@ void main() {
 
     testWidgets('drawn as they were, at one, two and three pixels a point', (t) async {
       final now = GlobalKey(), was = GlobalKey();
-      // As it is drawn from the picture averaged down to the very pixels it covers, the best that can be had.
-      final best = GlobalKey();
       Future<ui.Image> shot(GlobalKey key, double ratio) async => (await t.runAsync(() => (key.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: ratio)))!;
       Future<ByteData> pixels(ui.Image image) async => (await t.runAsync(() => image.toByteData()))!;
 
@@ -462,42 +508,55 @@ void main() {
         return (sum / (w * h * 3) * 100).round() / 100;
       }
 
+      /// How sharp one is: the mean step from each of its pixels to the next, across and down, of 255. A picture drawn
+      /// from too few pixels has less of it, and words with some of theirs left out have more.
+      Future<double> sharp(ui.Image image) async {
+        final at = await pixels(image);
+        final w = image.width - 1, h = image.height - 1, down = image.width * 4;
+        var sum = 0;
+        for (var y = 0; y < h; y++) {
+          for (var i = y * down; i < y * down + w * 4; i++) {
+            if (i % 4 != 3) sum += (at.getUint8(i) - at.getUint8(i + 4)).abs() + (at.getUint8(i) - at.getUint8(i + down)).abs();
+          }
+        }
+        return sum / (w * h * 3);
+      }
+
       Widget framed(GlobalKey key, Widget Function(BuildContext context) picture) => Align(
           alignment: Alignment.topLeft, heightFactor: 1, //
           child: RepaintBoundary(key: key, child: Builder(builder: (context) => ConstrainedBox(constraints: BoxConstraints(maxHeight: PhotoStack.maxHeight(context)), child: picture(context)))));
 
       Uint8List png(img.Image scene) => img.encodePng(scene, level: 1);
+      final looks = <(String, double, double)>[];
       for (final (name, scene, kept) in [
         ('an upright photograph', _photograph(1200, 1600), png), ('a lying photograph', _photograph(1600, 1200), png), ('a square photograph', _photograph(1400, 1400), png), //
         ('a screenshot of words', _words(1179, 2556), png),
         // A JPEG is read at the nearest eighth of its size, which can be fewer pixels than are asked for.
-        ('a camera\'s JPEG', _photograph(2142, 2856), (img.Image scene) => img.encodeJpg(scene, quality: 92)),
+        ('a page a camera took', _words(2142, 2856), (img.Image scene) => img.encodeJpg(scene, quality: 92)),
       ]) {
         final bytes = kept(scene), id = part(bytes);
         for (final ratio in [1.0, 2.0, 3.0]) {
-          Widget here() => framed(now, (_) => threadPictureForTest(id: id, maxWidth: 722));
           await show(t, [
-            here(),
+            framed(now, (_) => threadPictureForTest(id: id, maxWidth: 722)),
             framed(was, (context) => ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 722, maxHeight: 722 * 1.3), //
                 child: Image.memory(bytes, fit: BoxFit.contain, cacheWidth: (722 * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048)))),
           ], ratio: ratio);
           await _until(t, () => renders(t).length == 2, '$name at $ratio');
-          final size = renders(t).last.size;
-          final isNow = await shot(now, ratio), itWas = await shot(was, ratio);
-          final down = img.encodePng(img.copyResize(scene, width: (size.width * ratio).round(), height: (size.height * ratio).round(), interpolation: img.Interpolation.average), level: 1);
-          await show(t, [framed(best, (_) => Image.memory(down, width: size.width, height: size.height, fit: BoxFit.fill))], ratio: ratio);
-          await _until(t, () => renders(t).length == 1, '$name averaged down');
-          final ideal = await shot(best, ratio);
-          final at = '$name at ${ratio.toInt()} pixels a point';
-          final (moved, fromNow, fromWas) = (await apart(isNow, itWas), await apart(isNow, ideal), await apart(itWas, ideal));
+          final isNow = await shot(now, ratio), itWas = await shot(was, ratio), at = '$name at ${ratio.toInt()} pixels a point';
+          final moved = await apart(isNow, itWas), asSharp = await sharp(isNow) / await sharp(itWas);
+          looks.add((at, moved, asSharp));
           _perf('dm23', 'mean difference of $at from how it was drawn', moved, 'of 255');
-          // ignore: avoid_print
-          print('NEAR|$at|now ${isNow.width}x${isNow.height}, $fromNow from the best that can be had|before ${itWas.width}x${itWas.height}, $fromWas');
-          for (final image in [isNow, itWas, ideal]) {
-            image.dispose();
-          }
+          _perf('dm23', 'sharpness of $at, of what it had', (asSharp * 100).round(), 'percent');
+          isNow.dispose();
+          itWas.dispose();
         }
+      }
+      // Unpacked by their places alone, the words of the screenshot frayed, 10.4 from how they were drawn, and those of the
+      // camera's page were two thirds as sharp.
+      for (final (at, moved, asSharp) in looks) {
+        expect(moved, lessThan(5), reason: '$at, of 255 from how it was drawn');
+        expect(asSharp, inInclusiveRange(0.75, 1.25), reason: '$at, as sharp as it was');
       }
       await _close(t);
     }, timeout: const Timeout(Duration(minutes: 5)));

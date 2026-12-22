@@ -6,6 +6,7 @@ import '../app_state.dart';
 import '../plugins/embeds.dart';
 import '../plugins/registry.dart';
 import '../claude/claude_network.dart';
+import '../kit/picture_decode.dart' show fittedPicture, wholeDecodeHeight;
 import '../kit/settings_type.dart';
 import '../sms.dart';
 import 'boned.dart';
@@ -178,7 +179,7 @@ class _CardImage extends StatelessWidget {
             borderRadius: BorderRadius.circular(t.radius('sm')),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 260),
-              child: Image.network(preview, fit: BoxFit.contain, cacheWidth: 880, excludeFromSemantics: true,
+              child: Image(image: fittedPicture(NetworkImage(preview), 880, wholeDecodeHeight(context, 260)), fit: BoxFit.contain, excludeFromSemantics: true,
                 frameBuilder: SkeletonPicture.sized(240, 160),
                 errorBuilder: (_, _, _) => fallback()),
             ),

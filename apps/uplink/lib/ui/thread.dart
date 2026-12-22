@@ -31,6 +31,7 @@ import '../friends/friend_files.dart';
 import '../friends/friends.dart';
 import '../friends/groups.dart';
 import '../kit/graphite.dart';
+import '../kit/picture_decode.dart' show fittedPicture;
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
@@ -972,7 +973,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// held whole until the app quit, by [Sms.photo] and by its place in the picture cache.
   void _letPhotosGo(List<String> paths) => _onceDown(() {
         for (final path in paths) {
-          if (!_opened.any((s) => s._attachments.contains(path))) _forgetDrawn(Sms.instance.dropPhoto(path), const {_tileDecode});
+          if (!_opened.any((s) => s._attachments.contains(path))) _forgetDrawn(Sms.instance.dropPhoto(path), const {(_tileDecode, null)});
         }
       });
 
@@ -984,12 +985,12 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         }
       });
 
-  /// Takes what was decoded of [read] at [widths] out of the picture cache, where each has the whole file for its name.
-  /// One still on the screen stays that widget's.
-  static void _forgetDrawn(Future<Uint8List?>? read, Set<int> widths) => read?.then((bytes) async {
+  /// Takes what was decoded of [read] at [sizes] ([fittedPicture]'s) out of the picture cache, where each has the whole
+  /// file for its name. One still on the screen stays that widget's.
+  static void _forgetDrawn(Future<Uint8List?>? read, Set<(int, int?)> sizes) => read?.then((bytes) async {
         if (bytes == null) return;
-        for (final width in widths) {
-          final source = await ResizeImage.resizeIfNeeded(width, null, MemoryImage(bytes)).obtainKey(ImageConfiguration.empty);
+        for (final (across, tall) in sizes) {
+          final source = await fittedPicture(MemoryImage(bytes), across, tall).obtainKey(ImageConfiguration.empty);
           PaintingBinding.instance.imageCache.evict(source, includeLive: false);
         }
       }, onError: (_) {});
@@ -3606,8 +3607,8 @@ class _Picture extends StatelessWidget {
     }
   }
 
-  /// How wide each picture of a message being sent was decoded, by its number, to be let go with it.
-  static final _drawnAt = <int, Set<int>>{};
+  /// How large each picture of a message being sent was decoded ([fittedPicture]), by its number, to be let go with it.
+  static final _drawnAt = <int, Set<(int, int?)>>{};
 
   /// The whole file, of which [drawn] is the start alone where its name says it is no picture ([Sms.partToDraw]); null
   /// where it can't be read.
@@ -3642,8 +3643,9 @@ class _Picture extends StatelessWidget {
       builder: (context, snap) {
         final bytes = snap.data;
         if (bytes == null) return snap.connectionState == ConnectionState.done ? gone() : waiting();
-        final decode = (maxWidth * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048);
-        if (Sms.instance.isDraft(id)) (_drawnAt[id] ??= {}).add(decode);
+        final across = (maxWidth * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048);
+        final tall = PhotoStack.decodeHeight(context, fixed ?? Size(maxWidth, maxWidth * 1.3), fit);
+        if (Sms.instance.isDraft(id)) (_drawnAt[id] ??= {}).add((across, tall));
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap ?? () => unawaited(_open(context, bytes)),
@@ -3662,10 +3664,9 @@ class _Picture extends StatelessWidget {
               // One that cannot be drawn is its file's row, which opens, saves and shares it ([otherwise]; its own
               // press wins over this one's); with none given it keeps its place as the grey of one coming: it drew as
               // nothing at all, and a picture message showed only its "Delivered".
-              child: Image.memory(
-                bytes,
+              child: Image(
+                image: fittedPicture(MemoryImage(bytes), across, tall),
                 width: fixed?.width, height: fixed?.height, fit: fit,
-                cacheWidth: decode,
                 gaplessPlayback: true,
                 // Until its first frame is made an image has no size at all: the room it will take stands for it.
                 frameBuilder: (context, child, frame, _) {
