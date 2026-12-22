@@ -308,6 +308,9 @@ class _JumpToLatestState extends State<JumpToLatest> {
   /// the halved list would bring the arrow up on its own for someone who has not moved.
   double _tallest = 0;
 
+  /// How tall the list was last laid out ([build]).
+  double? _height;
+
   @override
   void initState() {
     super.initState();
@@ -517,6 +520,14 @@ class _JumpToLatestState extends State<JumpToLatest> {
           _entered = false;
           _shown = false;
         }
+      }
+      // Another height alone, which a phone's keyboard gives it at every frame of its coming and going, builds nothing
+      // else of the chat. A short chat read back a little has room for all of it again once the keyboard goes, and the
+      // list is put back at its newest as it is laid out, which tells nobody: where it stands is looked at after. And a
+      // spot kept with the keyboard up, too far back for the taller list, is there to go to once it is up again.
+      if (_height != box.maxHeight) {
+        _height = box.maxHeight;
+        _afterFrame();
       }
       final unread = _shown ? _unread : 0;
       return Stack(
