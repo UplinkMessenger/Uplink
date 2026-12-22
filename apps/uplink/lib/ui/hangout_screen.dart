@@ -719,14 +719,14 @@ class _WhoIsTalking extends StatelessWidget {
             ]),
           ),
         SizedBox(height: t.space(1)),
-        if (busy)
-          Row(children: [
-            const SizedBox.square(dimension: 16, child: GhostSpinner(size: 14)),
-            SizedBox(width: t.space(2)),
-            Text('Joining…', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2'))),
-          ])
-        else
-          Text('Tap to join', style: pageText(t, t.fontSize('sm'), color: t.color(state.pressed ? 'app-ink-2' : 'app-ink-3'))),
+        // The whole page is pressed; the call opens out of the line that says so.
+        Align(alignment: AlignmentDirectional.centerStart, child: Leaving(id: Places.join, child: busy
+            ? Row(mainAxisSize: MainAxisSize.min, children: [
+                const SizedBox.square(dimension: 16, child: GhostSpinner(size: 14)),
+                SizedBox(width: t.space(2)),
+                Flexible(child: Text('Joining…', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2')))),
+              ])
+            : Text('Tap to join', style: pageText(t, t.fontSize('sm'), color: t.color(state.pressed ? 'app-ink-2' : 'app-ink-3'))))),
       ],
       ),
     );
