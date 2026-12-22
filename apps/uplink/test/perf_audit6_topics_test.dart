@@ -715,6 +715,16 @@ void main() {
         phone.say(3, '@bob', 'See you at the station', before + 7300000 + 5, edited: true);
         Sms.instance.changes.add(3);
       }), isNot(contains('sms:3000')));
+      expect(await then('a text about it once more', () {
+        phone.say(3, '@bob', 'Friday show moved to the south gate', before + 7300000 + 5, edited: true);
+        Sms.instance.changes.add(3);
+      }), contains('sms:3000'));
+      // Nothing is said of it on Sms.changes: a phone's own store tells nobody what this app deletes.
+      final gone = (await Sms.instance.messages(3)).single;
+      expect(await then('that text deleted here', () {
+        phone.say(3, '@bob', 'See you at the station', before + 7200000 + 5);
+        unawaited(Sms.instance.deleteMessage(gone));
+      }), isNot(contains('sms:3000')));
       expect(await then('a conversation snoozed', () => Snoozed.instance.snooze(Snoozed.text(2), DateTime.now().add(const Duration(days: 1)))), isNot(contains('sms:2000')));
       expect(await then('and woken again', () => Snoozed.instance.unsnooze(Snoozed.text(2))), contains('sms:2000'));
       expect(await then('a conversation muted', () {

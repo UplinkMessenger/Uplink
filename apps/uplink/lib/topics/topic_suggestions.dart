@@ -430,6 +430,7 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
         _schedule();
       }
     });
+    _listen(Sms.instance.deletions, () => _invalidate('text'));
     for (final network in _networks) {
       _listen(network, () => _told(network.id));
     }

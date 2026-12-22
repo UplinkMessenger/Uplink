@@ -1511,8 +1511,16 @@ class Sms {
   Future<void> retryDownload(Message m) => _calls.invokeMethod('retryDownload', {'id': m.id});
   // Deleted beside Google Messages, a conversation or text may be one Uplink only leaves out: that list is kept on the
   // account too (lib/kept_lists.dart).
-  Future<void> deleteThread(int thread) => _calls.invokeMethod('deleteThread', {'thread': thread}).then((_) => KeptLists.instance.changed());
-  Future<void> deleteThreads(List<int> threads) => _calls.invokeMethod('deleteThreads', {'threads': threads}).then((_) => KeptLists.instance.changed());
+  Future<void> deleteThread(int thread) => _calls.invokeMethod('deleteThread', {'thread': thread}).then(_wentAway);
+  Future<void> deleteThreads(List<int> threads) => _calls.invokeMethod('deleteThreads', {'threads': threads}).then(_wentAway);
+
+  /// Moves as texts or conversations were deleted from here, which a phone's own store says nothing of on [changes]: the
+  /// page they were on draws itself again, and what was made of them elsewhere is made again (lib/topics/topic_suggestions.dart).
+  final deletions = ValueNotifier<int>(0);
+  void _wentAway(Object? _) {
+    deletions.value++;
+    KeptLists.instance.changed();
+  }
 
   /// Coming from another texting app: what can be seen (null where Android will not say), and the ways out.
   Future<Arriving> arriving() async {
@@ -1530,7 +1538,7 @@ class Sms {
   Future<void> openAppInfo() => _calls.invokeMethod('openAppInfo');
   Future<void> openDefaultApps() => _calls.invokeMethod('openDefaultApps');
   Future<void> openRcsOff() => _calls.invokeMethod('openRcsOff');
-  Future<void> deleteMessage(Message m) => _calls.invokeMethod('deleteMessage', {'kind': m.kind, 'id': m.id}).then((_) => KeptLists.instance.changed());
+  Future<void> deleteMessage(Message m) => _calls.invokeMethod('deleteMessage', {'kind': m.kind, 'id': m.id}).then(_wentAway);
   Future<void> editMessage(Message m, String body) => _calls.invokeMethod('editMessage', {'kind': m.kind, 'id': m.id, 'body': body});
   /// Archives [thread], or brings it back out, then says so on [changes], as a change to its flags is said: Android's
   /// own store says nothing of it (MainActivity's `archive`), and Messages, the archive and the conversation's settings
