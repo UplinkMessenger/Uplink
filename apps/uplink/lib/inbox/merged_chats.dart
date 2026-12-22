@@ -202,6 +202,11 @@ class MergedChats extends InboxNetwork {
   @visibleForTesting
   static int walks = 0;
 
+  /// How many messages have been put together from a member's own ([_as]), counted in debug builds alone: a test counts
+  /// by it.
+  @visibleForTesting
+  static int copies = 0;
+
   /// Each person with two or more chats here, as a chat: those with any member not archived ([archived] false), or
   /// those with every member archived.
   List<InboxChat> _people({required bool archived}) {
@@ -347,6 +352,10 @@ class MergedChats extends InboxNetwork {
       for (final x in own) {
         final id = '${m.address}$_sep${x.id}';
         _originals[id] = x;
+        assert(() {
+          copies++;
+          return true;
+        }());
         // A text's files are numbered here already (fromText); a network's are numbered here now.
         all.add(_as(x, id: id, via: m.network == null ? (x.via ?? via) : via, address: m.address, renumber: m.network != null));
       }
