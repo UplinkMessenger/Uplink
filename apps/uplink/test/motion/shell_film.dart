@@ -68,15 +68,16 @@ void main() {
     });
   }, () => data);
 
-  film('side-panel', 'Unfold: who is here', (f) async {
+  film('side-panel', 'Unfold: a thread beside the chat', (f) async {
     await owls(f);
-    f.hideHand();
-    await f.shoot('side-panel', const Rect.fromLTWH(386, 0, 794, 560), () async {
-      await f.roll(250);
-      f.app.toggleCircleMembers(circle());
+    final line = find.text('Mobile crop');
+    f.place(f.tester.getCenter(line.first) + const Offset(120, 120));
+    await f.shoot('side-panel', const Rect.fromLTWH(386, 0, 794, 640), () async {
+      await f.roll(200);
+      await f.click(line, ms: 320);
       await f.roll(1100);
-      f.app.toggleCircleMembers(circle());
-      await f.roll(800);
+      await f.click(find.byKey(const ValueKey('thread-panel-close')), ms: 420);
+      await f.roll(700);
     });
   }, () => data);
 
@@ -120,8 +121,12 @@ void main() {
     f.place(const Offset(260, 480));
     await f.shoot('travel-settings', const Rect.fromLTWH(70, 60, 560, 480), () async {
       await f.roll(150);
-      for (final id in ['alerts', 'privacy', 'appearance']) {
-        await f.click(key('settings-nav-$id'), ms: 300);
+      final rows = [
+        for (final e in find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('settings-nav-')).evaluate())
+          if (e.renderObject case final RenderBox box when box.hasSize && box.localToGlobal(Offset.zero).dy < 460) (e.widget.key! as ValueKey<String>).value,
+      ];
+      for (final i in [3, 5, 1]) {
+        await f.click(key(rows[i % rows.length]), ms: 300);
         await f.roll(560);
       }
     });
@@ -132,6 +137,11 @@ void main() {
     f.app.openThread(1, [Person.from(person(0))]);
     await f.rest();
     f.hideHand();
+    // Its face is read once off camera.
+    IslandNotices.say(5, 'David Park', 'The new icons look good.', people: [Person.from(person(4))]);
+    await f.rest();
+    IslandNotices.latest.value = null;
+    await f.rest();
     await f.shoot('notice', const Rect.fromLTWH(660, 0, 520, 300), () async {
       await f.roll(250);
       IslandNotices.say(5, 'David Park', 'The new icons look good.', people: [Person.from(person(4))]);

@@ -133,7 +133,7 @@ class Film {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
     }
     // On a busy computer a face can take a while to decode, and a film of grey rounds is no use.
-    for (var i = 0, still = 0; i < 40 && still < 2; i++) {
+    for (var i = 0, still = 0; i < 50 && still < 5; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
       await tester.pump(const Duration(milliseconds: 50));
       still = PaintingBinding.instance.imageCache.pendingImageCount == 0 ? still + 1 : 0;
