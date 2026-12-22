@@ -28,6 +28,7 @@ import '../../inbox/account_helper.dart' show AccountHelper;
 import '../../inbox/inbox.dart' show InboxChat, Inbox;
 import '../../inbox/chat_links.dart';
 import '../../inbox/merged_chats.dart' show MergedChats;
+import '../../kit/gradient_fill.dart';
 import '../../kit/graphite.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
@@ -867,6 +868,7 @@ class _BriefDeck extends StatelessWidget {
     final layers = (count - 1).clamp(0, 2);
     Color tint(double opacity) => Color.alphaBlend(accent.withValues(alpha: opacity), base);
     final edge = Border.all(color: Color.alphaBlend(accent.withValues(alpha: .16), t.color('app-rule')));
+    final shadow = layers == 0 ? null : const [BoxShadow(color: Color(0x40081120), offset: Offset(0, 2), blurRadius: 6)];
     return LayoutBuilder(
       builder: (context, box) {
         final step = box.maxHeight < 310 ? 5.0 : 7.0;
@@ -894,20 +896,19 @@ class _BriefDeck extends StatelessWidget {
               bottom: layers * step,
               child: DecoratedBox(
                 key: const ValueKey('tldr-brief-face'),
-                decoration: BoxDecoration(
-                  borderRadius: radius,
-                  color: base,
-                  gradient: kind == null
-                      ? null
-                      : LinearGradient(
+                decoration: kind == null
+                    ? BoxDecoration(borderRadius: radius, color: base, border: Border.all(color: t.color('app-rule')), boxShadow: shadow)
+                    : GradientBox(
+                        borderRadius: radius,
+                        gradient: LinearGradient(
                           begin: AlignmentDirectional.topStart,
                           end: AlignmentDirectional.bottomEnd,
                           colors: [tint(t.isDark ? .18 : .13), tint(.065), base],
                           stops: const [0, .54, 1],
                         ),
-                  border: kind == null ? Border.all(color: t.color('app-rule')) : edge,
-                  boxShadow: layers == 0 ? null : const [BoxShadow(color: Color(0x40081120), offset: Offset(0, 2), blurRadius: 6)],
-                ),
+                        border: edge,
+                        boxShadow: shadow,
+                      ),
                 child: ClipRRect(borderRadius: radius, child: child),
               ),
             ),
@@ -1715,7 +1716,7 @@ class _Rim extends CustomPainter {
     final r = RRect.fromRectAndRadius((Offset.zero & size).deflate(0.5), Radius.circular(corner));
     canvas.drawRRect(r, Paint()..style = PaintingStyle.stroke..strokeWidth = 1..color = rule);
     final faint = ink.withValues(alpha: 0);
-    canvas.drawRRect(
+    canvas.pourRRect(
       r.deflate(0.25),
       Paint()
         ..style = PaintingStyle.stroke

@@ -255,8 +255,17 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   void openSpace(VoiceChannel v) => unawaited(_openVoice(v));
 
   /// The conversations and how the reading of them stands (lib/chat/conversation_feed.dart): read there, drawn here.
-  late final ConversationFeed _feed = ConversationFeed(archived: widget.archived, onRead: (lot) => _plugins.take(lot))..addListener(_fed);
+  late final ConversationFeed _feed = ConversationFeed(archived: widget.archived, onRead: (lot) => _plugins.take(lot), stale: () => _besides != _drawnBesides)..addListener(_fed);
   List<Conversation>? get _all => _feed.items;
+
+  /// What the list is drawn by that comes with a reading and is in none of the conversations read: how the plugins have
+  /// sorted them, of which nobody is told where it is done as a lot is handed over (TagStore.take: a plugin just switched
+  /// on, a long list still being sorted), and whether the phone this computer is paired with deletes for one, which it
+  /// says once it is reached ([Sms.can], lib/desktop/remote.dart: the chosen ones' bar and the cleaner's Clean up).
+  (int, bool) get _besides => (_plugins.tags.version, Sms.can('deleteThreads'));
+
+  /// [_besides] as the list was last drawn.
+  (int, bool)? _drawnBesides;
   String _query = '';
   StreamSubscription<int>? _changes;
   StreamSubscription<int>? _readsHere;
@@ -1728,6 +1737,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final networkSpam = <String, bool>{};
     final sorted = _plugins.sort(widget.archived ? null : _all,
         chats: widget.archived ? const [] : _chatFacts(networkSpam), networkSpam: networkSpam);
+    _drawnBesides = _besides;
     final network = widget.archived ? null : inboxOfTab(_section);
     final inbox = network != null && (t.graphite ? _hasNetworkTab(network) : network.state == InboxState.ready) ? network : null;
     // Under the rail there is no Circles tab: what was on it is the rail's, and its invites are atop Messages.

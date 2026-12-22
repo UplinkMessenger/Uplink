@@ -148,10 +148,10 @@ void main() {
 
       var from = NetCrypto.verifications;
       final rooms = [for (final c in channels) HangoutRoom(channel: c, route: FakeRoute(hub, bob.id), name: 'Bob', store: store)];
+      expect([for (final r in rooms) r.about], [for (var i = 0; i < 50; i++) 'What space $i is for']);
       final made = NetCrypto.verifications - from;
       _perf('crypto3', 'signatures checked as 50 spaces with a description are made', made, 'signature checks');
-      expect(made, 50, reason: 'each description, once');
-      expect([for (final r in rooms) r.about], [for (var i = 0; i < 50; i++) 'What space $i is for']);
+      expect(made, 50, reason: 'each description, once, as it is first asked for');
 
       for (final r in rooms) {
         await r.open();

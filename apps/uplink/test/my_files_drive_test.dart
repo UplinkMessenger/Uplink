@@ -210,9 +210,11 @@ void main() {
         await desk.start();
         final sync = StoreDrive(desk, drive, tick: const Duration(milliseconds: 20));
         final sending = sync.upload(fileOf('big.bin', bytesOf(9000 * 1000, 4)).path, null, 'big.bin');
+        // Heard from here on: it is over as the store takes it off its list, inside leaveDrives.
+        final over = expectLater(sending.timeout(const Duration(seconds: 5)), throwsA(isA<SyncSkip>()));
         await until(() => desk.transfers.isNotEmpty);
         await desk.leaveDrives();
-        await expectLater(sending.timeout(const Duration(seconds: 5)), throwsA(isA<SyncSkip>()));
+        await over;
       });
 
       test('what waited to go up to it is stopped and off the queue on disk, so a restart sends none of it; another space\'s uploads stay', () async {

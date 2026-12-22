@@ -242,8 +242,9 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
     accentsReady,
     state.load(),
     PhonePalette.load(),
-    // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart).
-    SpaceHistory.instance.ready(),
+    // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart); then what is
+    // there is read ahead of the relay, aside, and nothing waits for it.
+    SpaceHistory.instance.ready().then((_) => unawaited(AppHangoutStore.readAhead())),
   ]);
   // Asked for together, none waiting on another:
   //  - the language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32);

@@ -19,6 +19,7 @@ import '../art/app_icon.dart';
 import '../friends/buddies.dart';
 import '../island_notice.dart';
 import '../app_state.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/graphite.dart';
 import '../kit/settings_type.dart';
@@ -243,12 +244,12 @@ class _ProfileBubbleState extends State<ProfileBubble> {
 /// press, and draws back
 /// (lib/ui/profile_island.dart's [_Island]). It keeps the panel's room, so nothing round it moves.
 class ProfilePanel extends StatelessWidget {
-  const ProfilePanel({super.key, required this.onOpenProfile, required this.settings, required this.settingsShown, required this.onSettings, this.call});
+  const ProfilePanel({super.key, required this.onOpenProfile, required this.settings, required this.settingsShown, required this.onSettings, Widget? call}) : callBanner = call;
   final VoidCallback onOpenProfile;
 
   /// The call you are in, drawn for the island to hold (lib/ui/voice_screen.dart's CallBanner, `island`); null while
   /// the call is on the screen itself. The bevelled chrome's panel holds none: its bar stays above it.
-  final Widget? call;
+  final Widget? callBanner;
 
   /// The Settings ring, with its count and its menu.
   final NavItem settings;
@@ -289,7 +290,7 @@ class ProfilePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    if (!isBevelChrome(t)) return _Island(onOpenProfile: onOpenProfile, settings: settings, settingsShown: settingsShown, onSettings: onSettings, call: call);
+    if (!isBevelChrome(t)) return _Island(onOpenProfile: onOpenProfile, settings: settings, settingsShown: settingsShown, onSettings: onSettings, call: callBanner);
     // The bevelled chrome's own: a raised, square frame, the face inside it a step in from its start, top and foot.
     return ListenableBuilder(
       listenable: Me.instance,
@@ -470,7 +471,7 @@ class _PeekState extends State<_Peek> {
                 child: CosmeticBanner(
                   id: dress.banner,
                   picture: me.banner,
-                  fallback: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [hues.start, hues.end]))),
+                  fallback: GradientFill(LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [hues.start, hues.end])),
                 ),
               ),
               PositionedDirectional(
@@ -689,7 +690,7 @@ extension on _PeekState {
                 child: CosmeticBanner(
                   id: id,
                   // None: the band in your own colour, as the card draws it then.
-                  fallback: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [hues.start, hues.end]))),
+                  fallback: GradientFill(LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [hues.start, hues.end])),
                 ),
               ),
             ),

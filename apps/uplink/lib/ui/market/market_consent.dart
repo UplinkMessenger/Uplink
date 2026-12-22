@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
+import '../../kit/gradient_fill.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/pack/pack.dart';
@@ -385,7 +386,7 @@ class _Rings extends CustomPainter {
     final radius = size.width * .65;
     canvas.save();
     canvas.scale(1, .46);
-    canvas.drawRect(
+    canvas.pourRect(
       Rect.fromLTWH(0, 0, size.width, size.height / .46),
       Paint()..shader = ui.Gradient.radial(Offset(size.width / 2, 56), radius, [color.withValues(alpha: .34), color.withValues(alpha: 0)]),
     );

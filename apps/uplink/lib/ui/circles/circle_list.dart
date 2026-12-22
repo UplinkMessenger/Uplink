@@ -20,6 +20,7 @@ import '../boned.dart';
 import '../skeleton.dart' show Bone, Skeleton, SkeletonPicture;
 
 import '../interaction_motion.dart';
+import '../../kit/gradient_fill.dart';
 import '../../kit/graphite.dart';
 import '../../agents/agent.dart' show SpaceAgentMode;
 import '../../app_state.dart';
@@ -375,16 +376,12 @@ class _CircleBannerState extends State<CircleBanner> {
                     child: ClipRect(child: ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14, tileMode: TileMode.mirror), child: animated ? small ?? image : image)),
                   ),
                   // And a subtle black under the words, gone by the middle; a touch at the foot against the list.
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0x73000000), Color(0x33000000), Color(0x00000000), Color(0x26000000)],
-                        stops: [0, 0.4, 0.68, 1],
-                      ),
-                    ),
-                  ),
+                  const GradientFill(LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x73000000), Color(0x33000000), Color(0x00000000), Color(0x26000000)],
+                    stops: [0, 0.4, 0.68, 1],
+                  )),
                 ]),
         ),
       ),

@@ -5,17 +5,21 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../appearance/backgrounds.dart' show lookCorner;
+import '../../kit/gradient_fill.dart';
 import '../../l10n/words.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
 
 /// The shapes under it share one light, which crosses the whole window at once and not each shape by itself. What is
 /// being waited for ([label]) is read aloud in their place. Still under "Remove animations".
 class Skeleton extends StatefulWidget {
-  const Skeleton({super.key, required this.child, this.label = 'Loading'});
+  const Skeleton({super.key, required this.child, this.label = 'Loading', this.still = false});
   final Widget child;
 
   /// What is being waited for; null where what is round it says so.
   final String? label;
+
+  /// At rest, as under "Remove animations": what it stands for is not on its way.
+  final bool still;
 
   /// How long the light takes to cross, and to come again.
   static const every = Duration(milliseconds: 1500);
@@ -34,12 +38,22 @@ class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _run();
+  }
+
+  @override
+  void didUpdateWidget(Skeleton old) {
+    super.didUpdateWidget(old);
+    if (old.still != widget.still) _run();
+  }
+
+  void _run() {
     if (Skeleton.clockOf(context) != null) {
       _sweep?.stop();
       return;
     }
     final sweep = _sweep ??= AnimationController(vsync: this, duration: Skeleton.every);
-    if (MediaQuery.disableAnimationsOf(context) || context.tokens.reducedMotion) {
+    if (widget.still || MediaQuery.disableAnimationsOf(context) || context.tokens.reducedMotion) {
       sweep
         ..stop()
         ..value = 0;
@@ -237,7 +251,7 @@ class _RenderBone extends RenderBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     final shape = RRect.fromRectAndRadius(offset & size, Radius.circular(_corner));
-    context.canvas.drawRRect(shape, boneLight(at: _clock?.value ?? 0, window: _window, rest: _rest, light: _light, shift: offset - localToGlobal(Offset.zero)));
+    context.canvas.pourRRect(shape, boneLight(at: _clock?.value ?? 0, window: _window, rest: _rest, light: _light, shift: offset - localToGlobal(Offset.zero)));
   }
 }
 
@@ -266,9 +280,12 @@ const _lean = 0.35;
 
 /// A picture's place while the picture is fetched: all of the room it is given, in bone.
 class SkeletonPicture extends StatelessWidget {
-  const SkeletonPicture({super.key, this.label = 'Loading the picture', this.radius = 0});
+  const SkeletonPicture({super.key, this.label = 'Loading the picture', this.radius = 0, this.still = false});
   final String label;
   final double radius;
+
+  /// Its place kept at rest: a picture that can't be had ([Skeleton.still]).
+  final bool still;
 
   /// For an image in a bounded slot. Covers the wait before the first byte
   /// and while decoding, without listening to each download progress event.
@@ -288,5 +305,5 @@ class SkeletonPicture extends StatelessWidget {
           : child;
 
   @override
-  Widget build(BuildContext context) => Skeleton(label: label, child: Bone(height: double.infinity, radius: radius));
+  Widget build(BuildContext context) => Skeleton(label: label, still: still, child: Bone(height: double.infinity, radius: radius));
 }

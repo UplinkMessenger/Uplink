@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
 import '../me/me.dart';
@@ -41,10 +42,10 @@ class SettingsProfilePreview extends StatelessWidget implements PaneFindable {
               id: me.cosmetics.banner, picture: me.banner,
               fallback: Image.asset('assets/art/profile-panorama.webp', fit: BoxFit.cover, cacheWidth: 1200),
             )),
-            const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+            const Positioned.fill(child: GradientFill(LinearGradient(
               begin: Alignment.topCenter, end: Alignment.bottomCenter,
               colors: [Color(0x10101016), Color(0x40101016), Color(0xf5101016)], stops: [0, .36, 1],
-            )))),
+            ))),
             LayoutBuilder(builder: (context, box) {
               final wide = box.maxWidth > 490;
               final size = wide ? 66.0 : 48.0;

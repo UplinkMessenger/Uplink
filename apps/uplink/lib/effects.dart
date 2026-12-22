@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'chat/reactions.dart' show isEmojiRun;
+import 'kit/gradient_fill.dart';
 
 /// The effects a message can set off over the conversation.
 ///
@@ -960,7 +961,7 @@ class EffectPainter extends CustomPainter {
     // The dark is drawn in a layer of its own and the light cut out of it, soft at its edge.
     canvas.saveLayer(Offset.zero & size, Paint());
     canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF000000).withValues(alpha: 0.78 * env));
-    canvas.drawCircle(
+    canvas.pourCircle(
       centre,
       radius,
       Paint()

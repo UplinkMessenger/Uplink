@@ -51,14 +51,14 @@ import '../analytics/analytics.dart';
 /// Someone calling a group: its channel, and who. Or, with [invite], a friend who invited this phone into a space.
 @immutable
 class VoiceRing {
-  const VoiceRing(this.channel, this.from, this.at, {this.invite = false, this.offer = false, this.call, this.video = false, this.caller});
+  const VoiceRing(this.channel, this.from, this.at, {this.invite = false, this.offer = false, String? call, this.video = false, this.caller}) : callId = call;
   final VoiceChannel channel;
   final String from;
   final DateTime at;
 
   /// A friend calling this device alone (lib/voice/friend_calls.dart, GMFB-28): the call's id, whether it is a video
   /// call, and the caller's install name.
-  final String? call;
+  final String? callId;
   final bool video;
   final String? caller;
 
@@ -163,6 +163,8 @@ class Voice extends ChangeNotifier {
       final held = _hangouts[c.seed];
       if (held != null) unawaited(held.setReadOnly(Circles.instance.readOnlyRoomFor(c)));
     }
+    // The spaces are all joined now, or there are none: what was read ahead for it is let go (AppHangoutStore.readAhead).
+    if (_route != null || channels.isEmpty) SpaceHistory.instance.dropAhead();
   }
 
   /// What this device's spaces stand on, once the relay is connected: the circles' rooms go through it too.
@@ -1012,7 +1014,7 @@ class Voice extends ChangeNotifier {
     final r = ringing;
     if (r != null && r.offer) _putOff.add(r.channel.seed);
     // A friend's call: Decline, and the caller is told (GMFB-28).
-    if (r != null && r.call != null) {
+    if (r != null && r.callId != null) {
       FriendCalls.instance.decline(r);
       unawaited(Sms.instance.ringEnded().catchError((_) {}));
     }
@@ -1328,7 +1330,7 @@ class Voice extends ChangeNotifier {
     if (ringing?.channel.room == c.room) {
       // A friend's call answered here: this account's other devices stop ringing (GMFB-28).
       final r = ringing!;
-      if (r.call != null) {
+      if (r.callId != null) {
         FriendCalls.instance.answered(r);
         unawaited(Sms.instance.ringEnded().catchError((_) {}));
       }
@@ -1654,6 +1656,8 @@ class AppHangoutStore implements HangoutStore, HangoutChangesStore, HangoutVotes
     final files = SpaceHistory.instance;
     final key = 'hangout_${room}_m';
     if (files.on) {
+      final ahead = files.ahead<HangoutMessage>(room);
+      if (ahead != null) return ahead;
       final kept = files.rows(room);
       if (kept != null) return _read(kept);
       final old = app.choice(key, '');
@@ -1664,6 +1668,10 @@ class AppHangoutStore implements HangoutStore, HangoutChangesStore, HangoutVotes
     }
     return _parse(app.choice(key, '[]'));
   }
+
+  /// Has every space's messages read and made aside as the app starts (SpaceHistory.readAhead), for when the relay
+  /// comes up and joins them all.
+  static Future<void> readAhead() => SpaceHistory.instance.readAhead(_read);
 
   static List<HangoutMessage> _parse(String json) {
     try {

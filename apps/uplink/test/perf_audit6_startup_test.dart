@@ -616,6 +616,8 @@ void main() {
         if (Words.instance.language != next) await Words.instance.settled;
         german.complete();
         await read;
+        // The one gone back to may be read once more: it is over before the next begins.
+        await Words.instance.settled;
         expect(Words.instance.language, next, reason: 'chosen after German');
         expect('Appearance'.t, arb(next)[arb('en').entries.firstWhere((e) => e.value == 'Appearance').key]);
       }

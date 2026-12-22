@@ -139,8 +139,8 @@ class HangoutRoom extends ChangeNotifier {
     // A kept roster for another owner is not this space's: start from the first.
     if (roster.owner != channel.owner) roster = Roster.first(channel.owner, kind: channel.kind);
     messages = this.store.messages(channel.chatRoom);
-    _loadAbout();
-    _loadPin();
+    _aboutWords = _readAbout();
+    _pinWords = _readPin();
     _loadAutomod();
     _loadVotes();
     _loadReactions();
@@ -2636,6 +2636,9 @@ class HangoutRoom extends ChangeNotifier {
   /// Makes [r] the roster in force (the caller has checked it): saved, the description checked against it again, and
   /// the call told.
   void _take(Roster r) {
+    // The kept description and pin are judged by the roster they were kept under, before there is another.
+    _aboutKept;
+    _pinKept;
     roster = r;
     store.keepRoster(channel.chatRoom, r);
     // A description by someone this roster no longer makes owner or admin goes from under the name: it stayed there
@@ -2679,10 +2682,10 @@ class HangoutRoom extends ChangeNotifier {
   String? get about => (_about?.text ?? '').isEmpty ? null : _about!.text;
 
   /// The description in force, signed; an empty one is a cleared one, kept for its version.
-  SpaceAbout? _about;
+  late SpaceAbout? _about = _aboutKept.trusted;
 
   /// The newest about heard that the roster doesn't yet trust (its admin's roster not here yet).
-  SpaceAbout? _waitingAbout;
+  late SpaceAbout? _waitingAbout = _aboutKept.waiting;
 
   /// Writes [text] as the space's description, for everyone in it; false where this install may not (only the owner
   /// and admins, as with the roster).
@@ -2735,21 +2738,25 @@ class HangoutRoom extends ChangeNotifier {
     }
   }
 
-  /// Reads the kept description back: in force where the kept roster trusts it, waiting where not.
-  void _loadAbout() {
+  /// The description as it was kept when the room was made, and what it comes to: in force where the kept roster trusts
+  /// it, waiting where not. Checked when it is first asked for, at the latest before another roster is taken ([_take]):
+  /// every space's room is made in the one turn that joins them, and this and the pin are a signature each
+  /// (test/perf_audit6_start2_test.dart).
+  late final _aboutKept = _judged(_aboutWords, SpaceAbout.fromJson, (a) => a.trustedFor(channel.chatRoom, roster));
+  late final String? _aboutWords;
+
+  String? _readAbout() {
     final s = store;
-    String? words;
-    if (s is HangoutAboutStore) {
-      words = (s as HangoutAboutStore).aboutOf(channel.chatRoom);
-    } else if (s is AppHangoutStore) {
-      words = s.app.choice(_aboutKey(channel.chatRoom), '');
-    }
-    if (words == null || words.isEmpty) return;
+    if (s is HangoutAboutStore) return (s as HangoutAboutStore).aboutOf(channel.chatRoom);
+    return s is AppHangoutStore ? s.app.choice(_aboutKey(channel.chatRoom), '') : null;
+  }
+
+  static ({T? trusted, T? waiting}) _judged<T extends Object>(String? words, T? Function(Object? json) made, bool Function(T it) trusted) {
     try {
-      final a = SpaceAbout.fromJson(jsonDecode(words));
-      if (a == null) return;
-      a.trustedFor(channel.chatRoom, roster) ? _about = a : _waitingAbout = a;
+      final it = words == null || words.isEmpty ? null : made(jsonDecode(words));
+      if (it != null) return trusted(it) ? (trusted: it, waiting: null) : (trusted: null, waiting: it);
     } catch (_) {}
+    return (trusted: null, waiting: null);
   }
 
   // --- the pin -------------------------------------------------------------------------------------------------------
@@ -2759,8 +2766,8 @@ class HangoutRoom extends ChangeNotifier {
   String? get pinned => (_pin?.id ?? '').isEmpty ? null : _pin!.id;
 
   /// The pin in force, signed; an empty one is an unpinning, kept for its version.
-  SpacePin? _pin;
-  SpacePin? _waitingPin;
+  late SpacePin? _pin = _pinKept.trusted;
+  late SpacePin? _waitingPin = _pinKept.waiting;
 
   /// Pins the message [id] for everyone in the space, in place of any pinned before; '' unpins. False where this
   /// install may not (only the owner and admins, as with the description).
@@ -2802,20 +2809,14 @@ class HangoutRoom extends ChangeNotifier {
   /// Kept as the description is, under a key of its own (`hangout_<room>_pin`).
   static String _pinKey(String room) => 'hangout_${room}_pin';
 
-  void _loadPin() {
+  /// The kept pin, as the description is ([_aboutKept]).
+  late final _pinKept = _judged(_pinWords, SpacePin.fromJson, (p) => p.trustedFor(channel.chatRoom, roster));
+  late final String? _pinWords;
+
+  String? _readPin() {
     final s = store;
-    String? words;
-    if (s is HangoutPinStore) {
-      words = (s as HangoutPinStore).pinOf(channel.chatRoom);
-    } else if (s is AppHangoutStore) {
-      words = s.app.choice(_pinKey(channel.chatRoom), '');
-    }
-    if (words == null || words.isEmpty) return;
-    try {
-      final p = SpacePin.fromJson(jsonDecode(words));
-      if (p == null) return;
-      p.trustedFor(channel.chatRoom, roster) ? _pin = p : _waitingPin = p;
-    } catch (_) {}
+    if (s is HangoutPinStore) return (s as HangoutPinStore).pinOf(channel.chatRoom);
+    return s is AppHangoutStore ? s.app.choice(_pinKey(channel.chatRoom), '') : null;
   }
 
   // --- the room ------------------------------------------------------------------------------------------------------
@@ -3733,6 +3734,7 @@ class HangoutMessage {
   /// From what [from] said: its id, words and time; null where it is not a message. A message whose files and sticker
   /// can't be read is shown as a build from before shows it, by its `x`.
   static HangoutMessage? fromJson(Map<String, dynamic> j, String from) {
+    assert(++parsed > 0);
     if (j['id'] is! String || j['x'] is! String || j['at'] is! int) return null;
     final at = j['at'] as int;
     final name = j['n'] is String ? bareName(j['n'] as String) : '';
@@ -3791,9 +3793,9 @@ class HangoutMessage {
     return {...toJson(), 'f': from};
   }
 
-  /// How many times [toStored] was asked for on this isolate, for a test that counts them.
+  /// How many times [toStored] was asked for on this isolate, and [fromJson], for a test that counts them.
   @visibleForTesting
-  static int storedMade = 0;
+  static int storedMade = 0, parsed = 0;
 }
 
 /// A file on its way up for a message in a space's chat ([OutgoingMessage]): where it is here, and how far it has got.

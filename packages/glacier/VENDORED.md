@@ -45,3 +45,8 @@ asking (size, weight, face, colour, line, tracking, inherited or not), for as lo
 512 at once; a style is two `TextStyle`s built and a line measured, and a widget asks for its own at every build. Its
 line of `line-height: normal` is the face's as measured, so the styles are let go whenever the faces' measures are: when
 a font arrives, which line_height.dart now counts (`normalLineGeneration`). Copy it upstream with the next sync.
+
+Local addition (2026-12-21): a `GlacierProgressBar` of unknown length paints its moving fill from its clock, on a layer
+of its own, where it built a widget at every tick (Uplink's sixth performance audit: under a `LayoutBuilder` each of
+those had all round the bar laid out and painted again, a whole chat for a bar in one message). The same shapes in the
+same places; a bar with a value is as it was. Copy it upstream with the next sync.

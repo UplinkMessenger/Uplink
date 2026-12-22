@@ -32,6 +32,7 @@ import '../inbox/inbox.dart';
 import '../inbox/workspaces.dart';
 import '../invites/invite_relay.dart' show InviteRelayError;
 import '../keys.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
@@ -1159,7 +1160,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   Future<void> _ringAction(String what) async {
     final v = Voice.instance;
     final r = v.ringing;
-    if (r == null || r.call == null) return;
+    if (r == null || r.callId == null) return;
     if (what == 'decline') return v.dismissRing();
     try {
       await v.join(r.channel, video: r.video);
@@ -2942,15 +2943,13 @@ class _ProfileFade extends StatelessWidget {
     final ground = context.tokens.color('glacier-bg');
     return Column(children: [
       Expanded(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              // Eased, not straight: no hard line where the fade starts.
-              colors: [for (final a in const [0.0, 0.18, 0.5, 0.82, 1.0]) ground.withValues(alpha: ground.a * a)],
-              stops: const [0.0, 0.3, 0.6, 0.85, 1.0],
-            ),
+        child: GradientFill(
+          LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            // Eased, not straight: no hard line where the fade starts.
+            colors: [for (final a in const [0.0, 0.18, 0.5, 0.82, 1.0]) ground.withValues(alpha: ground.a * a)],
+            stops: const [0.0, 0.3, 0.6, 0.85, 1.0],
           ),
           child: const SizedBox.expand(),
         ),

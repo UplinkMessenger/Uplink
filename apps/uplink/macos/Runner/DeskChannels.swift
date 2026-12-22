@@ -257,7 +257,7 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
     let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
     defer { try? file.close() }
     var hash = SHA256()
-    while let block = try file.read(upToCount: 256 * 1024), !block.isEmpty {
+    while let block = try autoreleasepool(invoking: { try file.read(upToCount: 256 * 1024) }), !block.isEmpty {
       hash.update(data: block)
     }
     return hash.finalize().map { String(format: "%02x", $0) }.joined()

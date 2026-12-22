@@ -196,7 +196,10 @@ The disk is what is installed; prefs hold small indexes, each starting `plugins_
   the rest carries on): `revoked.json` merged with the lists the build ships, each verified again; for each store pack,
   the highest version that passes the install checks 1 to 6 below, installed after the built-ins in the order they were
   added, within the device's caps; anything that fails is listed with its problem and drawn as stuck, not run. Dev packs
-  only where Developer mode is on (and not in an App Store build).
+  only where Developer mode is on (and not in an App Store build). A withdrawal signed by a wallet needs the chain to say
+  who is on Team Uplink: with a store pack here the start waits for that answer, which a computer asks for while it looks
+  for its update (`prepare`); with none, it is checked as the next thing in the installer's queue, and MarketState waits
+  for it (`withdrawalsDue`).
 - **Installing** (`installReviewed`), in order, stopping at the first that fails: not an iPhone; at most 262,144 bytes;
   the bytes' SHA-256 is the approval's; not revoked; it parses with an icon and is canonical; its id and version are the
   approval's and the approval verifies with a pinned key that isn't retired; no dev pack of that id; not lower than the

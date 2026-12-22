@@ -11,6 +11,7 @@ import 'package:glacier/glacier.dart';
 
 import '../settings_hover.dart';
 import '../../art/app_icon.dart';
+import '../../kit/gradient_fill.dart';
 import '../../kit/graphite.dart';
 import '../../kit/settings_type.dart';
 import '../../market/listing_plugin.dart' show StuckPackPlugin;
@@ -215,7 +216,7 @@ class PluginCard extends StatelessWidget {
           SizedBox(
             height: head,
             child: DecoratedBox(
-              decoration: BoxDecoration(gradient: c.gradient),
+              decoration: GradientBox(gradient: c.gradient),
               child: Stack(
                 clipBehavior: Clip.hardEdge,
                 fit: StackFit.expand,
@@ -290,7 +291,7 @@ class FeaturedPluginCard extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(radius),
             child: DecoratedBox(
-              decoration: BoxDecoration(gradient: c.gradient),
+              decoration: GradientBox(gradient: c.gradient),
               child: Stack(
                 fit: StackFit.expand,
                 children: [

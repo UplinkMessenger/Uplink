@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../kit/gradient_fill.dart';
 import '../../kit/settings_type.dart';
 import '../../packs/pack_paint.dart';
 import 'bevel.dart';
@@ -79,7 +80,7 @@ class TitleBar extends StatelessWidget {
       final buttonsWidth = buttons.length * (desk ? TitleBarButton.deskTarget : TitleBarButton.target);
       final hold = box.maxWidth.isFinite && box.maxWidth > 0 ? ((box.maxWidth - buttonsWidth - 8) / box.maxWidth).clamp(0.0, 1.0) : 1.0;
       final paint = gradient && buttons.isNotEmpty && end != band
-          ? BoxDecoration(gradient: LinearGradient(colors: [band, band, end], stops: [0, hold, 1]))
+          ? GradientBox(gradient: LinearGradient(colors: [band, band, end], stops: [0, hold, 1]))
           : BoxDecoration(color: band);
       // A pack's strip of stone under the band's colour, where the look draws with one (lib/packs/).
       final strip = packOf(t)?['chatbox/buttons_background_stones'];

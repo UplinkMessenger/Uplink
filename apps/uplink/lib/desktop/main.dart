@@ -240,8 +240,9 @@ Future<void> _startDesktop({
   // made small for it. Read only now that what answers the screens is chosen (Sms.calls, above): read before, as 0.10.0
   // did, the choices came from nowhere and every launch started with none, a computer of its own back at the welcome.
   final state = AppState();
-  // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart).
-  final loaded = await Future.wait<Object?>([accentsReady, state.load(), SpaceHistory.instance.ready()]);
+  // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart); then what is
+  // there is read ahead of the relay, aside, and nothing waits for it.
+  final loaded = await Future.wait<Object?>([accentsReady, state.load(), SpaceHistory.instance.ready().then((_) => unawaited(AppHangoutStore.readAhead()))]);
   // The language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32).
   final lock = AppLock.start(state, folder: store.dir, keychain: store.keychain);
   // Asked for beside the language, and waited for below, where what went wrong with it is said.

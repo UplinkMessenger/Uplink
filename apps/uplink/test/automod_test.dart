@@ -821,7 +821,7 @@ void main() {
         reviews.waiting['checkpoint 1']!.complete(const AutomodAiReview(AutomodAiCall.fine, 'Now only a suggestion'));
         await _settle();
         expect(room.reviewable, hasLength(1));
-        expect(ai.opinionOf(h)?.call, AutomodAiCall.fine);
+        expect(ai.opinionOf(h)?.answer, AutomodAiCall.fine);
       });
 
       Future<void> tap(WidgetTester tester, Finder target) async {
@@ -967,7 +967,7 @@ void main() {
         final retryAnswer = reviews.waiting[first.message.text]!;
         expect(retryAnswer.isCompleted, isFalse);
         retryAnswer.complete(const AutomodAiReview(AutomodAiCall.fine, 'first only'));
-        expect((await retry)?.call, AutomodAiCall.fine);
+        expect((await retry)?.answer, AutomodAiCall.fine);
         expect(ai.opinionOf(second), isNull);
       });
 
@@ -1090,9 +1090,9 @@ void main() {
 
   group('a moderator\'s model', () {
     test('its answer is read alike from any model', () {
-      expect(automodAiRead('FINE - it quotes the word')?.call, AutomodAiCall.fine);
+      expect(automodAiRead('FINE - it quotes the word')?.answer, AutomodAiCall.fine);
       expect(automodAiRead('Breaks — a slur at someone')?.why, 'a slur at someone');
-      expect(automodAiRead('**UNSURE**: no context')?.call, AutomodAiCall.unsure);
+      expect(automodAiRead('**UNSURE**: no context')?.answer, AutomodAiCall.unsure);
       expect(automodAiRead('I think it is fine'), isNull);
       expect(LocalServerReviewer.local(Uri.parse('http://127.0.0.1:11434/v1')), isTrue);
       expect(LocalServerReviewer.local(Uri.parse('https://api.example.com/v1')), isFalse, reason: 'nothing leaves the computer');

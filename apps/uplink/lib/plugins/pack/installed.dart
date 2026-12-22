@@ -401,7 +401,11 @@ class InstalledPlugins extends ChangeNotifier {
   /// Reads the folder, once however often it is called, and puts what checks out into the registry. Returns when that
   /// is done or after [within], whichever comes first, so a slow disk never holds up the app's start.
   Future<void> load(AppState app, {required String appVersion, Duration within = const Duration(seconds: 3)}) async {
-    _loading ??= _serial(() => _load(app, appVersion));
+    if (_loading == null) {
+      _loading = _serial(() => _load(app, appVersion));
+      // Right behind it: before any Add, Remove or withdrawal asked for from here on.
+      _dueChecked = _serial(_checkDue);
+    }
     final done = Completer<void>();
     void end([Object? _]) {
       if (!done.isCompleted) done.complete();
@@ -419,8 +423,8 @@ class InstalledPlugins extends ChangeNotifier {
     _appVersion = appVersion;
     _devOn = app.flag('dev_mode', fallback: false);
     try {
-      await _readRevoked();
-      if (storeAllowed) await _loadStore();
+      final byWallet = await _readRevoked();
+      if (storeAllowed) await _loadStore(byWallet);
       if (devAllowed) _loadDev();
     } catch (e) {
       Sms.instance.devLog('plugin', 'plugins: ${'$e'.split('\n').first}');
@@ -432,12 +436,50 @@ class InstalledPlugins extends ChangeNotifier {
     _later();
   }
 
-  /// The withdrawals and retirements this build ships with and those kept in revoked.json, checked and merged.
-  Future<void> _readRevoked() async {
+  /// The withdrawals and retirements this build ships with and those kept in revoked.json, checked and merged; gives
+  /// back those signed by a wallet. One of these holds only where the chain says its wallet is on Team Uplink
+  /// ([_check]). With a pack of the Marketplace here the start waits for that answer, since it says whether the pack may
+  /// run. With none, nothing in the start asks about a withdrawal, and they are left for right after it ([_checkDue]):
+  /// once one was kept, the first page waited for the chain at every start (test/perf_audit6_start2_test.dart).
+  Future<List<Object?>> _readRevoked() async {
     final saved = _readJson('${root.path}/revoked.json');
     _readFailed();
-    final (revs, rets) = shipped;
-    _merge(await _check([...revs, if (saved is Map && saved['revoked'] is List) ...saved['revoked'] as List], [...rets, if (saved is Map && saved['retired'] is List) ...saved['retired'] as List]));
+    final revs = _withdrawn(saved), byWallet = revs.where(_byWallet).toList();
+    if (byWallet.isNotEmpty && !_storeKept()) _due = byWallet;
+    _merge(await _check(_due == null ? revs : revs.where((r) => !_byWallet(r)).toList(), [...shipped.$2, if (saved is Map && saved['retired'] is List) ...saved['retired'] as List]));
+    return byWallet;
+  }
+
+  /// The withdrawals this build ships with and those in [saved], revoked.json as read, none of them checked.
+  static List<Object?> _withdrawn(Object? saved) => [...shipped.$1, if (saved is Map && saved['revoked'] is List) ...saved['revoked'] as List];
+
+  static bool _byWallet(Object? withdrawal) => withdrawal is Map && withdrawal['v'] == 2;
+
+  /// Whether a pack of the Marketplace may be on this device; a folder that can't be listed may hold one.
+  bool _storeKept() {
+    try {
+      final store = Directory('${root.path}/store');
+      return store.existsSync() && store.listSync().any((e) => e is Directory);
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// The withdrawals [_readRevoked] left for after the start, until they are checked.
+  List<Object?>? _due;
+  Future<void>? _dueChecked;
+
+  /// Done once every withdrawal kept here is checked, where the start left some for after it: until then [isRevoked]
+  /// doesn't know of those. Null where there is nothing to wait for.
+  Future<void>? get withdrawalsDue => _due == null ? null : _dueChecked;
+
+  Future<void> _checkDue() async {
+    try {
+      if (_due case final due?) _merge(await _check(due, const []));
+    } catch (e) {
+      Sms.instance.devLog('plugin', 'plugins: ${'$e'.split('\n').first}');
+    }
+    _due = null;
   }
 
   /// The marks ([_markOf]) of withdrawals and retirements signed, or said to be signed, by a pinned key whose check
@@ -566,11 +608,20 @@ class InstalledPlugins extends ChangeNotifier {
 
   /// Read-only work that can overlap the desktop update check. No
   /// registry entries are created until load verifies the approvals.
+  /// Where load will wait for the chain to say who is on Team Uplink,
+  /// that is asked here: never before Tunnel.useForApp has chosen how
+  /// the app's connections leave this device.
   void prepare(String appVersion) {
     if (!storeAllowed || _loading != null || _prepared != null) return;
     _preparedVersion = appVersion;
     final scan = _prepared = _readInstalled(root.path, appVersion);
-    scan.ignore();
+    scan.then((packs) {
+      final copies = [for (final (_, copies) in packs) ...copies];
+      final asks = copies.any((c) => c.problem == null && c.approval!.v == 2) ||
+          copies.isNotEmpty && _withdrawn(_readJson('${root.path}/revoked.json')).any(_byWallet);
+      // Load joins this request, or has its answer (TeamRoster).
+      if (asks && _loading == null) unawaited(team.refresh());
+    }).ignore();
   }
 
   static Future<List<(String, List<_Copy>)>> _readInstalled(String root, String appVersion) async {
@@ -593,8 +644,8 @@ class InstalledPlugins extends ChangeNotifier {
   }
 
   /// Reads `store/<id>/<version>/` for every pack, checks every copy, and puts one copy of each into the registry in
-  /// install order, as far as the caps allow.
-  Future<void> _loadStore() async {
+  /// install order, as far as the caps allow. [byWallet] are the withdrawals signed by a wallet, held or not.
+  Future<void> _loadStore(List<Object?> byWallet) async {
     final prepared = _preparedVersion == _appVersion ? _prepared : null;
     _prepared = null;
     final packs = await (prepared ?? _readInstalled(root.path, _appVersion));
@@ -606,7 +657,18 @@ class InstalledPlugins extends ChangeNotifier {
     }
     // Every copy still standing after checks 1 to 5 has its approval checked, all at once.
     final asked = [for (final (_, copies) in packs) for (final c in copies) if (c.problem == null) c];
-    if (asked.any((c) => c.approval!.v == 2)) await team.refresh();
+    if (asked.any((c) => c.approval!.v == 2)) {
+      await team.refresh();
+      // Answered now where it wasn't for [_readRevoked]: what makes these approvals count makes the withdrawals signed by
+      // the same wallets count, and they come first.
+      if (team.admins.isNotEmpty) {
+        _merge(await _check(byWallet, const []));
+        for (final c in asked) {
+          if (isRevoked(c.id, c.sha256!)) c.problem = 'revoked';
+        }
+        asked.removeWhere((c) => c.problem != null);
+      }
+    }
     final held = await _approvalsHold([for (final c in asked) (c.approval!, c.id, c.version, c.sha256!)], trustedReviewers, retiredKeys);
     for (var i = 0; i < asked.length; i++) {
       final (signed, trusted) = held[i];
@@ -1352,6 +1414,8 @@ class InstalledPlugins extends ChangeNotifier {
     if (json is! Map) return 0;
     final revs = json['revoked'] is List ? (json['revoked'] as List).take(revocationsTaken).toList() : const <Object?>[];
     final rets = json['retired'] is List ? (json['retired'] as List).take(retirementsTaken).toList() : const <Object?>[];
+    // Those the start left are checked first, so that none is checked twice; the queue would wait for them here too.
+    if (withdrawalsDue case final due?) await due;
     final held = await _check(revs, rets);
     return _serial(() async {
       _merge(held);

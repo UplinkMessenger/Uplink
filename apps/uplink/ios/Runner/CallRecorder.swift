@@ -304,7 +304,7 @@ final class CallRecorder: NSObject {
         }
       }
       for i in feeds.indices where !feeds[i].done && feeds[i].input.isReadyForMoreMediaData {
-        let data = feeds[i].file.readData(ofLength: rate * 2)
+        let data = autoreleasepool { feeds[i].file.readData(ofLength: rate * 2) }
         if data.isEmpty {
           feeds[i].input.markAsFinished()
           feeds[i].done = true

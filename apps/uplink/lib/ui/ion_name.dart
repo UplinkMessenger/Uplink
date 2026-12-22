@@ -12,6 +12,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../kit/gradient_fill.dart';
 import 'fx_cache.dart' show FxProgram;
 import 'name_raster_cache.dart';
 
@@ -324,7 +325,7 @@ class _IonPainter extends CustomPainter {
         ..setFloat(7, fs)
         ..setFloat(8, moving ? 1 : 0)
         ..setImageSampler(0, name.image);
-      canvas.drawRect(Offset.zero & drawn, Paint()..shader = s);
+      canvas.pourRect(Offset.zero & drawn, Paint()..shader = s);
       return;
     }
     // Without the shader: the name, lit, and a plain plume.

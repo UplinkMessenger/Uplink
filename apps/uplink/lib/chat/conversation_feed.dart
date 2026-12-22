@@ -23,13 +23,17 @@ import '../sms.dart';
 /// - [patch], [patchAll] and [remove] change what is held at once, before the phone has answered: a row changes as
 ///   the finger lets go, not when the reading that follows comes back.
 class ConversationFeed extends ChangeNotifier {
-  ConversationFeed({this.archived = false, this.onRead});
+  ConversationFeed({this.archived = false, this.onRead, this.stale});
 
   /// The archived conversations alone, which are few: asked for by name, all at once.
   final bool archived;
 
   /// Told of each lot as it is read, before it is shown: the plugins sort what is new (lib/plugins).
   final void Function(List<Conversation> lot)? onRead;
+
+  /// Whether the list as it was last drawn is behind in something the conversations do not say themselves. Asked where a
+  /// reading found nothing new in them, which is told all the same then.
+  final bool Function()? stale;
 
   /// The first lot: what fills the screen a few times over. And each lot after it.
   static const first = 40;
@@ -269,7 +273,7 @@ class ConversationFeed extends ChangeNotifier {
       // Read again and nothing in it is new, as at most openings and closings of a page: nobody is told, and the list
       // held stays the very one it was. Held against what is shown now, which a finger may have changed since the reading
       // began ([patch], [remove]).
-      if (_error == null && _more == more && _saidOn == clock().day && sameConversations(_items!, next)) return;
+      if (_error == null && _more == more && _saidOn == clock().day && sameConversations(_items!, next) && !(stale?.call() ?? false)) return;
       _items = next;
       _error = null;
       _say();

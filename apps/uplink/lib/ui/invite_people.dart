@@ -27,6 +27,7 @@ import '../inbox/inbox.dart';
 import '../inbox/people.dart';
 import '../invites/invite_seal.dart';
 import '../invites/text_invites.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
@@ -603,9 +604,7 @@ class _FadedFoot extends StatelessWidget {
         bottom: 0,
         height: height(t),
         child: IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [ground.withValues(alpha: 0), ground])),
-          ),
+          child: GradientFill(LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [ground.withValues(alpha: 0), ground])),
         ),
       ),
     ]);

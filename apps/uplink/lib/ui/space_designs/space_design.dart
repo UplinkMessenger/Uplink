@@ -131,7 +131,8 @@ class SpacePerson {
 }
 
 /// Everything the page needs to draw a space's call, and do what its buttons say. Made from the call there is
-/// ([SpaceCall.live]); a test makes one of its own ([SpaceCall.new]) with no WebRTC underneath.
+/// ([SpaceCall.live]); a test makes one of its own ([SpaceCall.new]) with no WebRTC underneath. What holds one names
+/// the field `spaceCall`, not `call`, which would cost a browser hundreds of functions (test/source_guards_test.dart).
 class SpaceCall {
   SpaceCall({
     required this.channel,
@@ -484,15 +485,15 @@ class _NoChat extends StatelessWidget {
 
 /// A face that ripples while they talk, from [SpaceCall.levels]: the app's RippleAvatar, kept moving on its own.
 class SpaceFace extends StatelessWidget {
-  const SpaceFace({super.key, required this.call, required this.person, this.size = 44, this.ringed = false});
-  final SpaceCall call;
+  const SpaceFace({super.key, required SpaceCall call, required this.person, this.size = 44, this.ringed = false}) : spaceCall = call;
+  final SpaceCall spaceCall;
   final SpacePerson person;
   final double size;
   final bool ringed;
 
   @override
   Widget build(BuildContext context) => VoiceLevelBuilder(
-        levels: call.levels,
+        levels: spaceCall.levels,
         id: person.id,
         // With how this device's connection to them stands, where it isn't simply through (GMFB-4).
         builder: (context, level) => person.music
@@ -507,7 +508,7 @@ class SpaceFace extends StatelessWidget {
   /// Their picture where the space's own room knows it, as the sidebar shows it, and their initial where it does not.
   Widget _face(BuildContext context, double level) {
     Widget face(Widget? picture) => RippleAvatar(name: person.me ? (person.name.isEmpty ? 'You' : person.name) : person.name, level: person.muted ? 0 : level, muted: person.muted, size: size, ringed: ringed, isolate: true, child: picture);
-    final room = call.room;
+    final room = spaceCall.room;
     if (room == null) return face(null);
     return SpacePicture(room: room, id: person.me ? room.me : person.id, builder: (context, picture) => face(pictureOfSpace(context, picture, size)));
   }
@@ -516,11 +517,11 @@ class SpaceFace extends StatelessWidget {
 /// Someone's picture where their video is on and has arrived; else [fallback] (or their face on a dark ground), so a
 /// tile is never empty.
 class SpaceVideo extends StatelessWidget {
-  const SpaceVideo({super.key, required this.call, required this.person, this.fallback, this.faceSize = 64, this.whole = false});
+  const SpaceVideo({super.key, required SpaceCall call, required this.person, this.fallback, this.faceSize = 64, this.whole = false}) : spaceCall = call;
 
   /// The camera's picture drawn whole, as a shared screen's always is, where the tile has its shape (GMFB-71).
   final bool whole;
-  final SpaceCall call;
+  final SpaceCall spaceCall;
   final SpacePerson person;
   final Widget? fallback;
   final double faceSize;
@@ -533,7 +534,7 @@ class SpaceVideo extends StatelessWidget {
       final view = StreamView(key: ObjectKey(stream), stream: stream, mirror: person.me && !person.screen && !person.back, contain: person.screen || whole);
       return person.screen ? ColoredBox(color: const Color(0xFF000000), child: view) : view;
     }
-    return fallback ?? ColoredBox(color: const Color(0xFF1C1C1F), child: Center(child: SpaceFace(call: call, person: person, size: faceSize)));
+    return fallback ?? ColoredBox(color: const Color(0xFF1C1C1F), child: Center(child: SpaceFace(call: spaceCall, person: person, size: faceSize)));
   }
 }
 
