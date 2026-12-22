@@ -216,6 +216,9 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   // is read; the app goes under it at the end of this, and the splash comes off as soon as the app has drawn under
   // it.
   final launch = LaunchGate.show();
+  // The stylesheets wait on nothing that is read below: asked for now, and waited for beside the person's choices,
+  // where what went wrong with them is said.
+  final accentsReady = AccentSheets.load()..ignore();
   CallRecorder.reconcileWork();
   if (PlatformInfo.isIOS) {
     if (!await openStandalonePhone(StandaloneCalls.defaultDir())) return;
@@ -228,10 +231,10 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   final state = AppState();
   KeptLists.instance.app = state;
   CurlSync.instance.app = state;
-  // The stylesheets, the person's choices and the wallpaper's colours (for a chat background and bubbles that follow
-  // the phone) are asked for together: none waits on another.
+  // The person's choices and the wallpaper's colours (for a chat background and bubbles that follow the phone) are
+  // asked for together, and waited for with the stylesheets: none waits on another.
   final loaded = await Future.wait<Object?>([
-    AccentSheets.load(),
+    accentsReady,
     state.load(),
     PhonePalette.load(),
     // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart).

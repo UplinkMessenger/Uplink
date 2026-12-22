@@ -66,7 +66,7 @@ class EmojiData {
   static Future<EmojiData> load() {
     final had = _loaded;
     if (had != null) return SynchronousFuture(had);
-    return _loading ??= rootBundle.loadString('assets/emoji/emoji.tsv').then((tsv) => _loaded = parse(tsv));
+    return _loading ??= rootBundle.loadString('assets/emoji/emoji.tsv', cache: false).then((tsv) => _loaded = parse(tsv));
   }
 
   /// What is loaded already, where it is.

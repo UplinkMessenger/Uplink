@@ -145,6 +145,9 @@ Future<void> _startDesktop({
 }) async {
   // A right click remembered, so the menu it asks for opens beside the pointer (GMFB-140).
   RightClick.watch();
+  // The stylesheets wait on nothing that is read below: asked for now, and waited for beside the person's choices,
+  // where what went wrong with them is said.
+  final accentsReady = AccentSheets.load()..ignore();
   // Every connection the app makes asks the tunnel first (lib/net/tunnel/tunnel.dart): through Tor or another relay
   // where the person chose one, straight otherwise. Installed before anything connects; what was chosen is read below.
   HttpOverrides.global = TunnelHttpOverrides();
@@ -233,7 +236,7 @@ Future<void> _startDesktop({
   // did, the choices came from nowhere and every launch started with none, a computer of its own back at the welcome.
   final state = AppState();
   // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart).
-  final loaded = await Future.wait<Object?>([AccentSheets.load(), state.load(), SpaceHistory.instance.ready()]);
+  final loaded = await Future.wait<Object?>([accentsReady, state.load(), SpaceHistory.instance.ready()]);
   // The language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32).
   final lock = AppLock.start(state, folder: store.dir, keychain: store.keychain);
   // Asked for beside the language, and waited for below, where what went wrong with it is said.
