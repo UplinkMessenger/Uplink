@@ -128,6 +128,7 @@ void main() {
       perf('web7', 'the effects\' folder', files.values.fold(0, (a, b) => a + b), 'bytes');
       perf('web7', 'pictures of a character nothing draws', unread.length, 'files');
       perf('web7', 'those pictures', unread.fold(0, (sum, name) => sum + files[name]!), 'bytes');
+      expect(unread, isEmpty);
     });
   });
 }

@@ -250,9 +250,9 @@ const _durations = <ScreenEffect, int>{
 Duration effectDuration(ScreenEffect effect) => Duration(milliseconds: _durations[effect]!);
 
 /// An effect's own pictures: the ghost characters and the small props cut from its sheet by tool/generators/effect_sprites.py into
-/// `assets/effects/<effect>-h1.webp…` and `<effect>-p1.webp…`. Where an effect has them, the app moves them in place
-/// of the emoji and plain shapes it drew; the light and the message's own words (fireworks, lasers, the spotlight,
-/// echo) are still drawn, under them.
+/// `assets/effects/<effect>-h1.webp…` and `<effect>-p1.webp…`, a character that moves in `<effect>-a1.webp…` instead.
+/// Where an effect has them, the app moves them in place of the emoji and plain shapes it drew; the light and the
+/// message's own words (fireworks, lasers, the spotlight, echo) are still drawn, under them.
 class EffectSprites {
   const EffectSprites(this.heroes, this.props);
 
@@ -288,7 +288,7 @@ class EffectSprites {
     try {
       final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
       // -h1… the characters, -p1… the props, and -a1… a character's six drawings in a row (tool/generators/effect_anims.py),
-      // played where there is one in place of its still.
+      // played where there is one in place of its still. The characters are in the order of their numbers, moving or not.
       final mine = RegExp('^assets/effects/${effect.name}-([hpa])(\\d+)\\.webp\$');
       final found = [for (final a in manifest.listAssets()) (a, mine.firstMatch(a))].where((f) => f.$2 != null).toList()
         ..sort((a, b) => int.parse(a.$2!.group(2)!).compareTo(int.parse(b.$2!.group(2)!)));
@@ -298,18 +298,12 @@ class EffectSprites {
         return (await codec.getNextFrame()).image;
       }
 
-      final moving = {for (final f in found) if (f.$2!.group(1) == 'a') f.$2!.group(2)!: f.$1};
+      final moving = {for (final f in found) if (f.$2!.group(1) == 'a') f.$2!.group(2)!};
       final heroes = <EffectSprite>[];
       for (final f in found) {
         final kind = f.$2!.group(1), number = f.$2!.group(2)!;
-        if (kind == 'h') {
-          heroes.add(moving.containsKey(number) ? EffectSprite(await picture(moving[number]!), EffectSprite.drawings) : EffectSprite(await picture(f.$1)));
-        }
-      }
-      // A character with drawings and no still is a character too.
-      final stills = {for (final f in found) if (f.$2!.group(1) == 'h') f.$2!.group(2)!};
-      for (final e in moving.entries) {
-        if (!stills.contains(e.key)) heroes.add(EffectSprite(await picture(e.value), EffectSprite.drawings));
+        if (kind == 'a') heroes.add(EffectSprite(await picture(f.$1), EffectSprite.drawings));
+        if (kind == 'h' && !moving.contains(number)) heroes.add(EffectSprite(await picture(f.$1)));
       }
       final props = [for (final f in found) if (f.$2!.group(1) == 'p') EffectSprite(await picture(f.$1))];
       return heroes.isEmpty && props.isEmpty ? null : EffectSprites(heroes, props);
