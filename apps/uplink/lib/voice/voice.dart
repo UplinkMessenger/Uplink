@@ -805,6 +805,7 @@ class VoiceSession extends ChangeNotifier {
   Future<void> join({bool withVideo = false}) async {
     video = withVideo;
     _gone = false;
+    if (media case final QuietMedia m) m.quiet = _silent;
     _step(JoinStep.microphone);
     await media.start();
     // Left while the microphone was starting (Leave pressed on "Connecting…", which is on the screen from the first
@@ -1166,6 +1167,11 @@ class VoiceSession extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  /// Whether [id] sends only silence: their microphone is off, by the last they said ([QuietMedia]). Not known while
+  /// the relay is lost, when they may have unmuted unheard; nor in another app's call ([SessionRoute]), where whoever
+  /// is only deafened is said to be muted too, and a music bot that is plays on.
+  bool _silent(String id) => !_lost && route is! SessionRoute && (members[id]?.muted ?? false);
 
   /// How the connection to [id] stands: true through, false finding its way, null none or failed. Media that can't say
   /// counts a connection there is as through.

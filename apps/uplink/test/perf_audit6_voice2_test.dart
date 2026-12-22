@@ -437,6 +437,19 @@ void main() {
         expect(told, 0, reason: 'nobody speaks: no face is told anything');
         c.end();
       }
+      // It was 67 with one other, and 268 whoever was muted with four or more. Now each who is not muted is asked at
+      // their turn, and where this device is not, one at every reading at least: it has this device's own level too.
+      expect(counted, {
+        '1/0/muted': 0,
+        '4/0/muted': 0,
+        '4/0/open': 67,
+        '4/2/muted': 134,
+        '4/2/open': 134,
+        '11/0/muted': 0,
+        '11/0/open': 67,
+        '11/2/muted': 48,
+        '11/2/open': 85,
+      });
     });
 
     test('the round trips, read every 3 s, are read of everyone, muted or not', () {
@@ -453,6 +466,7 @@ void main() {
         _perf('voice21', 'whole connection statistics asked of WebRTC in 10 s of a call with $others others, everyone muted, the 3 s round trips with them', all.length, 'times');
         _perf('voice21', 'connections asked at each 3 s reading of the round trips, $others others, everyone muted', each.first.length, 'connections');
         expect(each, List.filled(3, c.ids.toSet()));
+        expect(all.length, 3 * others, reason: 'and nothing between them: it was 268 and 289');
         // And what comes of them: a slow way through is marked, on someone muted as on anyone.
         expect(c.media.links.value.values.toSet(), {PeerLink.connected});
         c.far[c.ids.last]!.trip = 0.9;
