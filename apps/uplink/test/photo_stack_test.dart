@@ -109,6 +109,56 @@ void main() {
     expect(tile(1), findsOneWidget);
   });
 
+  for (final direction in TextDirection.values) {
+    testWidgets('a portrait reveals the next preview without opening either original ($direction)', (tester) async {
+      final sheet = await loadSheet(tester);
+      final preview = MemoryImage(File('assets/stickers/mischief/14.png').readAsBytesSync());
+      var opened = false;
+      final photos = [
+        photo(1, width: 600, height: 900),
+        ChatPhoto(name: 'Ridge.jpg', width: 1600, height: 900, preview: preview, build: photo(2, open: () => opened = true).build),
+        photo(3),
+      ];
+      final rtl = direction == TextDirection.rtl;
+      for (final width in [330.0, 520.0]) {
+        await pumpScreen(tester, sheet, Center(child: PhotoStack(key: ValueKey(width), maxWidth: width, photos: photos)),
+            AppState(), size: const Size(1200, 720), direction: direction);
+        final stack = tester.getRect(find.byType(PhotoStack));
+        final front = tester.getRect(tile(1));
+        expect(front.width / front.height, closeTo(2 / 3, .01));
+        expect(rtl ? stack.right - front.right : front.left - stack.left, lessThan(8));
+        expect(stack.width - front.width, greaterThan(stack.width * .35));
+        expect(tile(2), findsNothing);
+        final point = Offset(rtl ? stack.left + 48 : stack.right - 48, front.center.dy);
+        await tester.tapAt(point);
+        await settle(tester);
+        expect(opened, isFalse);
+        expect(tile(2), findsOneWidget);
+        expect(tester.getSize(tile(2)).width, greaterThan(front.width));
+        expect(tester.getRect(find.byType(PhotoStack)), stack);
+        await tester.drag(tile(2), Offset(rtl ? -100 : 100, 0));
+        await settle(tester);
+        expect(tester.getRect(tile(1)), front);
+        await tester.dragFrom(point, Offset(rtl ? 100 : -100, 0));
+        await settle(tester);
+        expect(tile(2), findsOneWidget);
+        expect(opened, isFalse);
+      }
+    });
+  }
+
+  testWidgets('absent thumbnails leave only a narrow edge behind the portrait', (tester) async {
+    final photos = [photo(1, width: 400, height: 800), photo(2)];
+    await pumpScreen(tester, await loadSheet(tester), Center(child: PhotoStack(photos: photos)), AppState());
+    final front = tester.getRect(tile(1));
+    final back = find.byKey(const ValueKey('photo-preview-1'));
+    expect(tester.getRect(back).right - front.right, lessThan(30));
+    expect(tile(2), findsNothing);
+    await tester.tap(arrow('Next image'));
+    await settle(tester);
+    expect(tile(2), findsOneWidget);
+  });
+
   testWidgets('a narrow RTL pane reverses swipe direction and survives an album shrinking', (tester) async {
     final sheet = await loadSheet(tester);
     Future<void> show(int count) => pumpScreen(

@@ -45,9 +45,8 @@ class PhotoStack extends StatefulWidget {
 
   /// How tall to unpack a picture drawn in a slot of [size] with [fit] ([fittedPicture]); null where it is cropped to
   /// fill it, which takes all of its width. For the tallest the slot can be with the window as wide as it is, not for
-  /// its height now: a window made taller or shorter would unpack every picture in it again. An album's slot is never
-  /// taller than it is wide. One that is taller has a single picture whose size is known, as wide as its height makes it
-  /// but for a strip, which is given 96 points however tall it is.
+  /// its height now: a window made taller or shorter would unpack every picture in it again. In an album the decoder
+  /// keeps that stable slot size even as the front frame follows the selected picture.
   static int? decodeHeight(BuildContext context, Size size, [BoxFit fit = BoxFit.contain]) =>
       fit == BoxFit.contain ? wholeDecodeHeight(context, size.height > size.width ? _tallest(context) : math.min(_tallest(context), size.width)) : null;
 
@@ -56,6 +55,8 @@ class PhotoStack extends StatefulWidget {
 }
 
 class _PhotoStackState extends State<PhotoStack> {
+  static const _rim = 4.0;
+
   int _index = 0;
   bool _all = false;
   double _drag = 0;
@@ -80,9 +81,6 @@ class _PhotoStackState extends State<PhotoStack> {
     final album = photos.length > 1;
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final radius = lookCorner(t, '1rem', most: 1);
-    final ink = t.color('app-ink');
-    final paper = t.color('app-paper-2');
-    final edge = t.color('app-rule');
     final limit = math.min(widget.maxWidth, PhotoStack.maxAcross(context));
     final maxHeight = PhotoStack.maxHeight(context);
     return LayoutBuilder(
@@ -91,82 +89,43 @@ class _PhotoStackState extends State<PhotoStack> {
         if (available < 24) return const SizedBox.shrink();
         if (_all) return _grid(context, available, radius);
 
-        final first = photos.first, current = photos[_index];
-        final layers = math.min(photos.length - 1, 2);
-        final shift = math.min(available * .038, 22.0);
+        final first = photos.first;
         final pad = math.min(available * .02, 6.0);
         final inset = pad + 1;
-        final room = available - layers * shift - inset * 2;
         final ratio = first.hasSize ? first.width / first.height : 1.5;
-        final natural = !album && widget.naturalSingle;
-        final width = album || !first.hasSize ? room : math.min(room, math.max(96.0, maxHeight * ratio));
-        final height = natural ? maxHeight : math.min(maxHeight, width / (album ? ratio.clamp(1.05, 3.0) : ratio));
-        final size = Size(width, height);
-        final inner = BorderRadius.circular(math.max(0, radius - pad));
-        final title = current.name;
-        final footer = album || current.hasSize || (title != null && title.isNotEmpty);
-        final image = ClipRRect(
-          borderRadius: inner,
-          child: KeyedSubtree(key: ValueKey(_index), child: current.build(size, BoxFit.contain)),
-        );
-        final front = Container(
+        if (album) {
+          final layers = math.min(photos.length - 1, 2);
+          final shift = math.min(available * .038, 22.0);
+          final room = available - layers * shift - math.max(inset, _rim) * 2;
+          // Only the first picture sets the height. A swipe mustn't move the messages below.
+          final height = math.min(maxHeight, room / ratio.clamp(1.05, 3.0));
+          return _album(context, Size(room, height), available, shift, radius, rtl);
+        }
+
+        final room = available - inset * 2;
+        final width = !first.hasSize ? room : math.min(room, math.max(96.0, maxHeight * ratio));
+        final height = widget.naturalSingle ? maxHeight : math.min(maxHeight, width / ratio);
+        final footer = first.hasSize || (first.name?.isNotEmpty ?? false);
+        return Container(
           width: width + 2 * inset,
           decoration: BoxDecoration(
-            color: paper,
+            color: t.color('app-paper-2'),
             boxShadow: const [BoxShadow(color: Color(0x10000000), offset: Offset(0, 2), blurRadius: 5)],
             borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: edge),
+            border: Border.all(color: t.color('app-rule')),
           ),
           padding: EdgeInsets.fromLTRB(pad, pad, pad, footer ? 0 : pad),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (!album)
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: height),
-                  child: image,
-                )
-              else
-                _albumImage(context, image, size, rtl),
-              if (footer) _footer(context, current, width, rtl),
-            ],
-          ),
-        );
-        if (!album) return front;
-
-        return CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _show(_index + (rtl ? 1 : -1)),
-            const SingleActivator(LogicalKeyboardKey.arrowRight): () => _show(_index + (rtl ? -1 : 1)),
-          },
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              for (var depth = layers; depth > 0; depth--)
-                PositionedDirectional(
-                  start: depth * shift,
-                  end: (layers - depth) * shift,
-                  top: depth * 5,
-                  bottom: (layers - depth) * 5 + depth * width * .006,
-                  child: Transform.rotate(
-                    angle: (rtl ? -1 : 1) * depth * .012,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Color.lerp(paper, ink, .09 * depth),
-                        border: Border.all(color: edge, width: 2),
-                        borderRadius: BorderRadius.circular(radius),
-                        image: switch (photos[(_index + depth) % photos.length].preview) {
-                          final preview? => DecorationImage(image: preview, fit: BoxFit.cover, onError: (_, _) {}),
-                          null => null,
-                        },
-                      ),
-                    ),
-                  ),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: height),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(math.max(0, radius - pad)),
+                  child: KeyedSubtree(key: ValueKey(_index), child: first.build(Size(width, height), BoxFit.contain)),
                 ),
-              Padding(
-                padding: EdgeInsetsDirectional.only(end: layers * shift, bottom: layers * 5),
-                child: front,
               ),
+              if (footer) _footer(context, first, width, rtl),
             ],
           ),
         );
@@ -174,64 +133,154 @@ class _PhotoStackState extends State<PhotoStack> {
     );
   }
 
-  Widget _albumImage(BuildContext context, Widget image, Size size, bool rtl) {
+  Widget _album(BuildContext context, Size slot, double available, double shift, double radius, bool rtl) {
+    final photos = widget.photos;
+    final current = photos[_index], next = photos[(_index + 1) % photos.length];
     final t = context.tokens;
-    final width = size.width;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      dragStartBehavior: DragStartBehavior.down,
-      onHorizontalDragStart: (_) => _drag = 0,
-      onHorizontalDragUpdate: (d) => _drag += d.delta.dx,
-      onHorizontalDragEnd: (d) {
-        final dx = d.velocity.pixelsPerSecond.dx;
-        if (_drag.abs() < math.min(32, width * .15) && dx.abs() < 350) return;
-        final forward = (dx.abs() >= 350 ? dx : _drag) < 0;
-        _show(_index + (forward != rtl ? 1 : -1));
+    final fitted = current.hasSize
+        ? applyBoxFit(BoxFit.contain, Size(current.width.toDouble(), current.height.toDouble()), slot).destination
+        : slot;
+    // Leave a target for All even on a panorama or a very narrow screenshot.
+    final size = Size(math.min(slot.width, math.max(48, fitted.width)), math.min(slot.height, math.max(44, fitted.height)));
+    final frame = size.width + 2 * _rim;
+    final stage = slot.height + 2 * _rim;
+    final layers = math.min(photos.length - 1, 2);
+    // A wide preview can fill the side. Keep narrow prints overlapping and show
+    // only the stacked edges when the sender hasn't supplied a thumbnail.
+    final ratio = next.hasSize ? (next.width / next.height).clamp(.5, 2.5) : 1.5;
+    final backHeight = math.min((size.height + 2 * _rim) * .91, (available - (layers - 1) * shift - _rim) / ratio);
+    final reveal = next.preview == null ? 0.0 : math.min(slot.width - size.width, backHeight * ratio * .75);
+    final rounded = BorderRadius.circular(radius);
+
+    Widget back(int depth) {
+      final photo = photos[(_index + depth) % photos.length];
+      final preview = photo.preview;
+      final h = depth == 1 ? backHeight : backHeight * .92;
+      final paper = t.color('app-paper-2');
+      return PositionedDirectional(
+        start: depth * shift,
+        width: frame + reveal,
+        top: (stage - h) / 2,
+        height: h,
+        child: Transform.rotate(
+          key: ValueKey('photo-preview-$depth'),
+          angle: (rtl ? -1 : 1) * depth * .015,
+          child: GlacierPressable(
+            onPressed: preview == null ? null : () => _show(_index + depth),
+            excludeSemantics: preview == null,
+            semanticLabel: photo.name ?? 'Picture'.t,
+            builder: (context, state) => DecoratedBox(
+              decoration: BoxDecoration(
+                color: Color.lerp(paper, t.color('app-ink'), .09 * depth),
+                border: Border.all(color: state.focused ? t.color('app-accent') : paper, width: 2),
+                borderRadius: rounded,
+                image: preview == null ? null : DecorationImage(image: preview, fit: BoxFit.cover, onError: (_, _) {}),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final front = Container(
+      width: frame,
+      height: size.height + 2 * _rim,
+      decoration: BoxDecoration(
+        color: t.color('app-paper-2'),
+        border: Border.all(color: t.color('app-rule')),
+        boxShadow: const [BoxShadow(color: Color(0x40000000), offset: Offset(0, 3), blurRadius: 9)],
+        borderRadius: rounded,
+      ),
+      padding: const EdgeInsets.all(_rim - 1),
+      // Tight layout constraints fit the frame. Keep the decode width independent of window height.
+      child: _albumImage(context, size.width, current.build(slot, BoxFit.contain), radius),
+    );
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _show(_index + (rtl ? 1 : -1)),
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () => _show(_index + (rtl ? -1 : 1)),
       },
-      child: SizedBox.fromSize(
-        size: size,
-        child: Stack(
-          fit: StackFit.expand,
+      child: SizedBox(
+        width: available,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            MotionCue(value: _index, cue: Cue.swap, ms: 175, child: image),
-            PositionedDirectional(
-              top: 0,
-              end: 0,
-              child: GlacierPressable(
-                semanticLabel: 'All'.t,
-                onPressed: () => setState(() => _all = true),
-                builder: (context, state) => Container(
-                  alignment: Alignment.center,
-                  height: 44,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Color(state.focused ? 0xEC101018 : 0xB8101018),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const AppIcon(Lucide.layoutGrid, size: 15, color: Color(0xFFFFFFFF), wash: false),
-                          if (width >= 200) ...[
-                            const SizedBox(width: 6),
-                            Text(
-                              'All'.t,
-                              style: pageText(t, t.fontSize('xs'), color: const Color(0xFFFFFFFF), weight: 'semibold'),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              dragStartBehavior: DragStartBehavior.down,
+              onHorizontalDragStart: (_) => _drag = 0,
+              onHorizontalDragUpdate: (d) => _drag += d.delta.dx,
+              onHorizontalDragEnd: (d) {
+                final dx = d.velocity.pixelsPerSecond.dx;
+                if (_drag.abs() < math.min(32, available * .15) && dx.abs() < 350) return;
+                final forward = (dx.abs() >= 350 ? dx : _drag) < 0;
+                _show(_index + (forward != rtl ? 1 : -1));
+              },
+              child: SizedBox(
+                width: available,
+                height: stage,
+                child: Stack(
+                  alignment: AlignmentDirectional.centerStart,
+                  children: [
+                    for (var depth = layers; depth > 0; depth--) back(depth),
+                    front,
+                  ],
+                ),
+              ),
+            ),
+            _footer(context, current, available, rtl),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _albumImage(BuildContext context, double width, Widget picture, double radius) {
+    final t = context.tokens;
+    final image = ClipRRect(
+      borderRadius: BorderRadius.circular(math.max(0, radius - _rim)),
+      child: KeyedSubtree(key: ValueKey(_index), child: picture),
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        MotionCue(value: _index, cue: Cue.swap, ms: 175, child: image),
+        PositionedDirectional(
+          top: 0,
+          end: 0,
+          child: GlacierPressable(
+            semanticLabel: 'All'.t,
+            onPressed: () => setState(() => _all = true),
+            builder: (context, state) => Container(
+              alignment: Alignment.center,
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Color(state.focused ? 0xEC101018 : 0xB8101018),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const AppIcon(Lucide.layoutGrid, size: 15, color: Color(0xFFFFFFFF), wash: false),
+                      if (width >= 200) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          'All'.t,
+                          style: pageText(t, t.fontSize('xs'), color: const Color(0xFFFFFFFF), weight: 'semibold'),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ),
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
