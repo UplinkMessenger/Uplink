@@ -236,7 +236,7 @@ class FilesShareIn {
     if (FilePlatform.canDrop && _drops == null) {
       _drops = FilePlatform.dropped.listen(_dropped);
       FilePlatform.over.addListener(_hint);
-      Voice.instance.addListener(_followSpaces);
+      Voice.instance.shape.addListener(_followSpaces);
       _followSpaces();
     }
   }

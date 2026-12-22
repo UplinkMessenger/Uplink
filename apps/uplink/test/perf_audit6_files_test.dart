@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon, Lucide;
 import 'package:ghost_messaging/desktop/ui/qr.dart' show QrView;
+import 'package:ghost_messaging/circles/circles.dart' show Circles;
 import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/local_thumbs.dart';
@@ -24,6 +25,7 @@ import 'package:ghost_messaging/ui/shell.dart' show AppShell, AppShellState;
 import 'package:ghost_messaging/ui/space_chat_files.dart' show autoFetchMost;
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/hangout.dart' show HangoutRoom, MemoryHangoutStore;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
@@ -32,6 +34,7 @@ import 'package:glacier/glacier.dart';
 import 'package:qr/qr.dart';
 
 import 'support/list_harness.dart';
+import 'support/open_space_fakes.dart' show FakeHub, FakeRoute;
 import 'support/wallet_harness.dart';
 
 /// What the Files page costs while a file goes up or comes down, and a QR code on a page that is drawn again (the
@@ -165,6 +168,38 @@ class _Relay implements FilesHttp {
 
   @override
   void close({bool force = false}) {}
+}
+
+/// A file of [size] zeros picked in a browser, each piece of which is read as the test says so ([step]).
+class _Steps implements FileSource {
+  _Steps(this.name, this.size);
+  @override
+  final String name;
+  @override
+  final int size;
+  @override
+  String get mime => '';
+  @override
+  int get modified => 0;
+
+  Completer<void>? waiting;
+  bool _ended = false;
+  void step() {
+    final w = waiting;
+    waiting = null;
+    w?.complete();
+  }
+
+  void end() {
+    _ended = true;
+    step();
+  }
+
+  @override
+  Future<Uint8List> read(int from, int length) async {
+    if (!_ended) await (waiting = Completer<void>()).future;
+    return Uint8List((from + length).clamp(0, size) - from.clamp(0, size));
+  }
 }
 
 /// What was drawn while something ran: widgets built again, by what they are, and render objects painted.
@@ -584,6 +619,93 @@ void main() {
       await tester.pump(const Duration(milliseconds: 130));
       expect(told, 1);
       expect(left, findsNothing);
+      await leave(tester);
+    });
+  });
+
+  group('what is said elsewhere', () {
+    /// Twenty words of a room, as every message, reaction and read mark in any space is told to Voice's own listeners.
+    Future<_Drawn> wordsElsewhere(WidgetTester tester) => _Drawn.during(() async {
+          for (var i = 0; i < 20; i++) {
+            Voice.instance.setVolume('someone', i / 20);
+            await tester.pump(const Duration(milliseconds: 20));
+          }
+        });
+
+    for (final grid in [false, true]) {
+      final view = grid ? 'grid' : 'list';
+      testWidgets('in twenty words of other spaces, over the $view of a space of 200 documents', (tester) async {
+        await open(tester, documents, grid: grid);
+        final built = find.byType(grid ? FileTile : FileRow).evaluate().length;
+        final drawn = await wordsElsewhere(tester);
+        _perf('spaces2-3', 'the whole Files page built again for 20 words said in other spaces, $view', drawn.pages, 'builds');
+        _perf('spaces2-3', 'file ${grid ? 'tiles' : 'rows'} built again for them, $view of 200 documents ($built drawn)', grid ? drawn.tiles : drawn.rows, 'builds');
+        _perf('spaces2-3', 'widgets built again for them, $view', drawn.widgets, 'widgets');
+        expect((drawn.pages, drawn.rows, drawn.tiles), (0, 0, 0));
+        // What changes the page still draws it: the calls and spaces themselves, and what a circle allows.
+        for (final tell in <void Function()>[
+          // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+          () => Voice.instance.notifyListeners(),
+          // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+          () => Circles.instance.notifyListeners(),
+        ]) {
+          final told = await _Drawn.during(() async {
+            tell();
+            await tester.pump(const Duration(milliseconds: 20));
+          });
+          expect(told.pages, 1);
+        }
+        await leave(tester);
+      });
+    }
+
+    testWidgets('the space\'s own room: put out of it, the page says so at once, and a word written in it draws nothing', (tester) async {
+      const own = VoiceChannel(seed: '6363636363636363636363636363636363636363636363636363636363636363', name: 'Drop box', kind: SpaceKind.files);
+      final room = HangoutRoom(channel: own, route: FakeRoute(FakeHub(), me.id), name: 'Me', store: MemoryHangoutStore());
+      Voice.instance.putHangout(room);
+      relay.start = documents.length;
+      store.put(own, documents, info: relay.info);
+      await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: own, store: store), AppState()..set('files_view', 'columns'), size: const Size(1440, 900));
+      Future<_Drawn> after(void Function() change) => _Drawn.during(() async {
+            change();
+            await tester.pump(const Duration(milliseconds: 20));
+          });
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      expect((await after(room.notifyListeners)).pages, 1);
+      await leave(tester);
+    });
+
+    testWidgets('each per cent of a big file\'s check is said by its own row alone', (tester) async {
+      // As a page in a browser reads a file: a piece of 4 MB at a time, each told of.
+      final page = FilesStore.forTest(base: Uri.parse('https://files.test/files'), signer: me, data: dir, browser: true, http: () => relay, piece: 1);
+      addTearDown(() => page.clear().timeout(const Duration(seconds: 2), onTimeout: () {}));
+      relay.start = documents.length;
+      page.put(space, documents, info: relay.info);
+      final hold = Completer<void>();
+      relay.place = () => hold.future;
+      await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: page), AppState()..set('files_view', 'columns'), size: const Size(1440, 900));
+      final source = _Steps('Backup.zip', 40 << 20);
+      page.uploadSources(space, [source]);
+      await until(tester, () => source.waiting != null);
+      await tester.pump(const Duration(milliseconds: 130));
+      final row = find.byKey(ValueKey('transfer-${page.transfers.single.id}'));
+      final words = <String>{};
+      final drawn = await _Drawn.during(() async {
+        for (var i = 0; i < 9; i++) {
+          source.step();
+          await until(tester, () => source.waiting != null, step: const Duration(milliseconds: 130));
+          await tester.pump(const Duration(milliseconds: 130));
+          words.add(tester.widgetList<Text>(find.descendant(of: row, matching: find.byType(Text))).map((t) => t.data ?? '').firstWhere((s) => s.startsWith('Getting it ready'), orElse: () => ''));
+        }
+      });
+      _perf('spaces2-4', 'the whole Files page built again in nine steps of a big file\'s check', drawn.pages, 'builds');
+      _perf('spaces2-4', 'file rows built again in them', drawn.rows, 'builds');
+      _perf('spaces2-4', 'widgets built again in them', drawn.widgets, 'widgets');
+      expect(words.length, greaterThanOrEqualTo(8), reason: 'its own row says each: $words');
+      expect((drawn.pages, drawn.rows), (0, 0));
+      unawaited(page.cancel(page.transfers.single));
+      source.end();
+      hold.complete();
       await leave(tester);
     });
   });

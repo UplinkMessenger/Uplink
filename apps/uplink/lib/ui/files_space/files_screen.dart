@@ -23,6 +23,7 @@ import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../appearance/backgrounds.dart' show strongFill;
+import '../../circles/circles.dart' show Circles;
 import '../../files/browser_files.dart';
 import '../../files/drive.dart';
 import '../../files/file_platform.dart';
@@ -406,8 +407,15 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
     final t = context.tokens;
     final app = AppState.maybeOf(context);
     return LayoutBuilder(builder: (context, box) => ListenableBuilder(
-      // How far a transfer has got is drawn by its own row or bar alone ([_TransferRow], [_Coming]).
-      listenable: Listenable.merge([_store.changes, Voice.instance, ?heldSpace, if (FilePlatform.canDrop) _over]),
+      // How far a transfer has got is drawn by its own row or bar alone ([_TransferRow], [_Coming]). Nothing here is
+      // made of what is written in a space, of which there can be several a second (a chat shown here follows its own
+      // room): of the spaces and this one's room, only the rest is listened to. What a circle allows is the circles' to
+      // tell. My files read none of them.
+      listenable: Listenable.merge([
+        _store.changes,
+        if (!_mine) ...[Voice.instance.shape, ?heldSpace?.shape, Circles.instance],
+        if (FilePlatform.canDrop) _over,
+      ]),
       builder: (context, _) {
         final room = heldSpace;
         final space = _store.of(_c);

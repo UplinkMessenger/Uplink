@@ -1168,7 +1168,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
           if (pct == said) return;
           said = pct;
           t.status = 'Getting it ready · $pct%';
-          notifyListeners();
+          _moved(); // Its own row draws it, and nothing else.
         });
         t.fileKey ??= NetCrypto.randomBytes(32);
         t.prefix ??= NetCrypto.randomBytes(8);
@@ -1216,7 +1216,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
           if (pct == said) return;
           said = pct;
           t.status = 'Checking it before going on · $pct%';
-          notifyListeners();
+          _moved(); // Its own row draws it, and nothing else.
         });
         t.status = null;
         return sha == t.sha;
