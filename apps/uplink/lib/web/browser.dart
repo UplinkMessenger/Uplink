@@ -115,9 +115,9 @@ class BrowserStoreLost implements Exception {
 
 /// Named records that outlast the page, every one sealed: opened only with a key the browser holds for this page.
 abstract class BrowserStore {
-  /// A record kept plain by a build from before every record was sealed (lib/web/store.dart moves it); null where
-  /// there is none, or it is sealed.
-  Future<String?> readPlain(String name);
+  /// What is kept as [name], in one read, and whether it was kept plain, as a build from before every record was sealed
+  /// did (lib/web/store.dart seals it then). Null where nothing is kept; throws as [readSealed] does.
+  Future<({String text, bool plain})?> read(String name);
 
   Future<void> delete(String name);
 
@@ -283,10 +283,15 @@ class MemoryBrowserStore implements BrowserStore {
   static String _seal(String value) => 'sealed:${String.fromCharCodes(value.codeUnits.reversed)}';
 
   @override
-  Future<String?> readPlain(String name) async {
+  Future<({String text, bool plain})?> read(String name) async {
+    final asWritten = plain[name];
+    if (asWritten == null) {
+      final text = await readSealed(name);
+      return text == null ? null : (text: text, plain: false);
+    }
     reads.add(name);
     if (failReads) throw StateError('the browser\'s store: busy');
-    return plain[name];
+    return (text: asWritten, plain: true);
   }
 
   @override

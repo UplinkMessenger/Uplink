@@ -53,11 +53,13 @@ void main() {
       // The first visit: nothing kept yet, and the page's own key made.
       final (_, none) = await start(store);
       perf('web8', 'times a first visit reads the record of choices and conversations', none, 'reads');
+      expect(none, 1);
 
       // A build from before every record was sealed kept it plain: sealed in the same place, at once.
       store.plain[state] = text;
       final (fromPlain, plain) = await start(store);
       perf('web8', 'times a start reads the record an old build kept plain', plain, 'reads');
+      expect(plain, 1);
       expect(store.plain, isEmpty);
       expect(await store.readSealed(state), text);
       expect((await fromPlain.invokeMethod<Map>('prefs'))!['theme'], 'dark');
@@ -65,6 +67,7 @@ void main() {
       final (again, sealed) = await start(store);
       perf('web8', 'times a start reads the record of choices and conversations', sealed, 'reads');
       perf('web8', 'characters of it handed over by the browser for one start', sealed * text.length, 'characters');
+      expect(sealed, 1);
       expect(jsonEncode(again.chats.toJson()), jsonEncode(fromPlain.chats.toJson()));
       expect(again.chats.threads, hasLength(40));
       expect((await again.invokeMethod<Map>('prefs'))!['theme'], 'dark');
