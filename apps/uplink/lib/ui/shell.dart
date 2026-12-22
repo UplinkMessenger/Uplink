@@ -2421,7 +2421,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                         // looking at another space.
                         // Not where your profile is an island at the sidebar's foot, which holds the call itself
                         // (below): only the bevelled chrome's square panel keeps the bar above it.
-                        if (!(panel && !dialup) && _showing != 'voice' && !(!wide && (settingsOpen || _open != null)) && !(wide && (_paneShowsCall || OpenSpaces.isCall(Voice.instance.session))))
+                        // And not in a list put away or under a page over the whole window, where nobody sees it: its
+                        // faces had the window drawn at the screen's rate while anyone talked (the sixth performance
+                        // audit, shell23). It is made as the call then is when the list comes back.
+                        if (!hidden && !(panel && !dialup) && _showing != 'voice' && !(!wide && (settingsOpen || _open != null)) && !(wide && (_paneShowsCall || OpenSpaces.isCall(Voice.instance.session))))
                           PositionedDirectional(
                             start: t.space(3),
                             end: docked ? edges.right + NavPill.railWidth(t) : t.space(3),

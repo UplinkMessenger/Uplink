@@ -773,15 +773,18 @@ void main() {
         return (frames: _drawn - before, built: built);
       }
 
+      final unseen = <String, ({int frames, _Count built})>{};
       Future<void> say(String where, {required bool seen}) async {
         for (final talking in [true, false]) {
           final n = await five(talking: talking);
           final when = '$where, ${talking ? 'one person talking' : 'nobody talking'}, 5 s, $theme look';
+          if (!seen) unseen[when] = n;
           _perf('shell23', 'frames of the whole window asked for, $when', n.frames, 'frames');
           _perf('shell23', 'widgets built, $when', n.built.all, 'widget builds');
           _perf('shell23', 'of those, the call\'s banner\'s, $when', n.built.banner, 'widget builds');
         }
         expect(find.byType(CallBanner), seen ? findsOneWidget : findsNothing, reason: where);
+        expect(find.byType(CallBanner, skipOffstage: false), seen ? findsOneWidget : findsNothing, reason: '$where: nor made out of sight');
       }
 
       await say('the list shown', seen: true);
@@ -810,6 +813,9 @@ void main() {
         await settle(tester);
         expect(find.byType(CallBanner), findsOneWidget, reason: 'back from $place');
       }
+      // Out of sight nothing of it is drawn, and it asks for no frames.
+      expect([for (final n in unseen.values) n.built.banner], everyElement(0), reason: '$unseen');
+      expect([for (final n in unseen.values) n.frames], everyElement(lessThan(100)), reason: '$unseen');
       expect(tester.takeException(), isNull);
       Voice.instance.session = null;
       Voice.instance.putLook(lounge.room, const []);
