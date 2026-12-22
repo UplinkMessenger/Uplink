@@ -421,42 +421,54 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
         final ghost = [for (final c in all) if (c.ghost) c];
         final others = [for (final c in all) if (!c.ghost) c];
         final friendless = _buddies.friends.isEmpty && _query.trim().isEmpty;
-        final rows = <Widget>[
-          if (target.channel?.circle != null && _query.isEmpty && _chosen.isEmpty)
-            LiveChats(channel: target.channel),
-          if (ghost.isNotEmpty || friendless) const _Heading('On Uplink'),
-          if (friendless) ...[
-            Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(t._side, 0, t._side, t.space(1)),
-              child: Text('No friends here yet. Add someone by their username and you can invite them in one press.', style: pageText(t, t._lineSize, color: t.color('app-ink-2'), height: 1.4)),
-            ),
-            _AddFriend(onPress: () {
-              final root = Navigator.of(context, rootNavigator: true).context;
-              Navigator.of(context).pop();
-              unawaited(showAddFriendDrawer(root));
-            }),
-          ],
-          for (final c in ghost)
-            _PersonRow(
-              key: ValueKey('invite-${c.key}'),
-              candidate: c,
-              inside: c.friend != null && inside.contains(c.friend!.id),
-              insideWord: 'In the ${target.kind}',
-              chosen: _chosen.contains(c.key),
-              onPress: () => _toggle(c),
-            ),
-          if (others.isNotEmpty) _Heading(_canText ? 'Contacts · invited by text' : 'Contacts'),
-          for (final c in others) _PersonRow(key: ValueKey('invite-${c.key}'), candidate: c, chosen: _chosen.contains(c.key), onPress: () => _toggle(c)),
-          if (all.isEmpty && _contacts != null && (!friendless || _contactsFailed)) _Empty(query: _query, noContacts: _contactsFailed),
-          if (_contacts == null) ...[
-            if (others.isEmpty) _Heading(_canText ? 'Contacts · invited by text' : 'Contacts'),
-            BonedList(
-              label: 'Reading your contacts…',
-              count: 8,
-              row: (context, i) => _PersonRow(candidate: InviteCandidate(key: 'bone-$i', name: boneWords(13, i), number: '+1 555 010 00${10 + i}'), chosen: false, onPress: () {}),
-            ),
-          ],
-        ];
+        final items = <WidgetBuilder>[];
+        final indexByKey = <Key, int>{};
+        void add(WidgetBuilder build, {Key? key}) {
+          if (key != null) indexByKey[key] = items.length;
+          items.add(build);
+        }
+        if (target.channel?.circle != null && _query.isEmpty && _chosen.isEmpty) {
+          add((_) => LiveChats(channel: target.channel));
+        }
+        if (ghost.isNotEmpty || friendless) add((_) => const _Heading('On Uplink'));
+        if (friendless) {
+          add((_) => Padding(
+                padding: EdgeInsetsDirectional.fromSTEB(t._side, 0, t._side, t.space(1)),
+                child: Text('No friends here yet. Add someone by their username and you can invite them in one press.', style: pageText(t, t._lineSize, color: t.color('app-ink-2'), height: 1.4)),
+              ));
+          add((_) => _AddFriend(onPress: () {
+                final root = Navigator.of(context, rootNavigator: true).context;
+                Navigator.of(context).pop();
+                unawaited(showAddFriendDrawer(root));
+              }));
+        }
+        for (final c in ghost) {
+          final key = ValueKey('invite-${c.key}');
+          add((_) => _PersonRow(
+                key: key,
+                candidate: c,
+                inside: c.friend != null && inside.contains(c.friend!.id),
+                insideWord: 'In the ${target.kind}',
+                chosen: _chosen.contains(c.key),
+                onPress: () => _toggle(c),
+              ), key: key);
+        }
+        if (others.isNotEmpty) add((_) => _Heading(_canText ? 'Contacts · invited by text' : 'Contacts'));
+        for (final c in others) {
+          final key = ValueKey('invite-${c.key}');
+          add((_) => _PersonRow(key: key, candidate: c, chosen: _chosen.contains(c.key), onPress: () => _toggle(c)), key: key);
+        }
+        if (all.isEmpty && _contacts != null && (!friendless || _contactsFailed)) {
+          add((_) => _Empty(query: _query, noContacts: _contactsFailed));
+        }
+        if (_contacts == null) {
+          if (others.isEmpty) add((_) => _Heading(_canText ? 'Contacts · invited by text' : 'Contacts'));
+          add((_) => BonedList(
+                label: 'Reading your contacts…',
+                count: 8,
+                row: (context, i) => _PersonRow(candidate: InviteCandidate(key: 'bone-$i', name: boneWords(13, i), number: '+1 555 010 00${10 + i}'), chosen: false, onPress: () {}),
+              ));
+        }
         final top = <Widget>[
           _Top(target: target),
           _Ways(target: target, qr: _qr, onQr: () => setState(() => _qr = !_qr), share: widget.share, compose: widget.compose),
@@ -488,11 +500,13 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
               key: _list,
               constraints: BoxConstraints(minHeight: menu && _query.isNotEmpty ? _listHeight : 0),
               child: _FadedFoot(
-                child: ListView(
+                child: ListView.builder(
                   key: const ValueKey('invite-list'),
-                  shrinkWrap: rows.length < 14,
+                  shrinkWrap: items.length < 14,
                   padding: EdgeInsets.only(bottom: _FadedFoot.height(t)),
-                  children: rows,
+                  itemCount: items.length,
+                  findChildIndexCallback: (key) => indexByKey[key],
+                  itemBuilder: (context, i) => items[i](context),
                 ),
               ),
             ),

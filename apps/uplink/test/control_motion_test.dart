@@ -79,6 +79,10 @@ void main() {
       expect(current.value, 'one');
       expect(tester.getCenter(thumb).dx, closeTo(finish.dx, .01));
       expect(tester.getRect(glyph), original);
+      final press = await tester.startGesture(tester.getCenter(tab('Two')));
+      await tester.pump(const Duration(milliseconds: 50));
+      await press.cancel();
+      await tester.pump();
     });
   }
 

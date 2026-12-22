@@ -92,6 +92,22 @@ class VideoScreen extends StatefulWidget implements UsagePage {
   State<VideoScreen> createState() => _VideoScreenState();
 }
 
+/// A video route's directional curve without attaching a status listener to the
+/// route animation on each transition rebuild.
+class _VideoSlideCurve extends Animation<double> with AnimationWithParentMixin<double> {
+  _VideoSlideCurve(this.parent);
+
+  @override
+  final Animation<double> parent;
+
+  @override
+  double get value {
+    final t = parent.value;
+    if (t == 0.0 || t == 1.0) return t;
+    return (parent.status == AnimationStatus.reverse ? Curves.easeInCubic : Curves.easeOutCubic).transform(t);
+  }
+}
+
 /// The route a video opens in: up from the foot, quickly. Slid, not faded: a whole page faded is drawn apart and laid
 /// over what is under it on every frame of the fade.
 Route<void> videoRoute(Widget screen) => PageRouteBuilder<void>(
@@ -100,7 +116,7 @@ Route<void> videoRoute(Widget screen) => PageRouteBuilder<void>(
       reverseTransitionDuration: const Duration(milliseconds: 180),
       pageBuilder: (context, _, _) => screen,
       transitionsBuilder: (context, a, _, child) => SlideTransition(
-        position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)),
+        position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(_VideoSlideCurve(a)),
         child: child,
       ),
     );

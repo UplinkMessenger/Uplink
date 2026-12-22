@@ -10,6 +10,34 @@ class WeekBatch {
   String? summary;
   bool attempted = false, desktop = false;
 
+  static const _mediaLabels = {
+    'Picture',
+    'Sticker',
+    'Video',
+    'Audio',
+    'File',
+    'Voice message',
+    'Picture message',
+    'Attachment',
+    '🎤 Voice message',
+  };
+
+  static bool _isMediaPlaceholder(String text) {
+    if (_mediaLabels.contains(text)) return true;
+    for (final label in _mediaLabels) {
+      if (label.t == text) return true;
+    }
+    return false;
+  }
+
+  /// Whether at least one line carries real words beyond reactions, emoji or
+  /// attachment-only placeholders so summarizing does not waste an AI turn.
+  bool get worthSummarizing => lines.any((l) {
+    final text = l.text.trim();
+    if (text.isEmpty || _isMediaPlaceholder(text)) return false;
+    return SummaryKind.hasContent(SummaryKind.line(mine: l.mine, who: l.who, text: text));
+  });
+
   static const maxBytes = 1400; // Room for the prompt and response in 2048 tokens.
   static List<WeekBatch> split(List<TldrLine> source) {
     final result = <WeekBatch>[];
@@ -122,6 +150,7 @@ class TldrWeek extends ChangeNotifier {
     running = collecting = false;
     stopped = true;
     current = '';
+    Qwen.instance.cancelUnwanted();
     notifyListeners();
   }
 
@@ -174,7 +203,9 @@ class TldrWeek extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _generation++;
     _watch(false);
+    Qwen.instance.cancelUnwanted();
     super.dispose();
   }
 
@@ -184,6 +215,7 @@ class TldrWeek extends ChangeNotifier {
     stopped = true;
     running = collecting = false;
     current = '';
+    Qwen.instance.cancelUnwanted();
     notifyListeners();
   }
 
@@ -250,6 +282,11 @@ class TldrWeek extends ChangeNotifier {
       for (final chat in chats.toList()) {
         for (final batch in chat.batches) {
           if (!active()) return;
+          if (!batch.worthSummarizing) {
+            chat._summarized = null;
+            batch.attempted = true;
+            continue;
+          }
           current = [
             chat.source,
             chat.location,

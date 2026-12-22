@@ -62,7 +62,7 @@ Future<void> openProfileEditor(BuildContext context) async {
         reverseTransitionDuration: still ? Duration.zero : const Duration(milliseconds: 150),
         pageBuilder: (context, _, _) => const ProfileModal(),
         transitionsBuilder: (context, a, _, child) {
-          final eased = CurvedAnimation(parent: a, curve: Curves.easeOutCubic);
+          final eased = a.drive(CurveTween(curve: Curves.easeOutCubic));
           return FadeTransition(opacity: eased, child: ScaleTransition(scale: Tween(begin: 0.97, end: 1.0).animate(eased), child: child));
         },
       ));

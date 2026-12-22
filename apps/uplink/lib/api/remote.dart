@@ -32,6 +32,12 @@ class ApiRemote {
   int _tries = 0;
   String? _wantKey;
   bool _wanted = false;
+  int _gen = 0;
+  Completer<void>? _abortDial;
+
+  /// How long a dial may take before it is given up on; a test makes it shorter.
+  @visibleForTesting
+  static Duration connectTimeout = const Duration(seconds: 15);
 
   /// off, connecting, waiting (for a client), connected (a client is there), or a problem in words.
   final ValueNotifier<String> state = ValueNotifier('off');
@@ -84,6 +90,10 @@ class ApiRemote {
   }
 
   Future<void> _close() async {
+    _gen++;
+    final abort = _abortDial;
+    _abortDial = null;
+    if (abort != null && !abort.isCompleted) abort.complete();
     _retry?.cancel();
     _retry = null;
     final ws = _ws;
@@ -96,10 +106,18 @@ class ApiRemote {
     if (!_wanted) return;
     state.value = 'connecting';
     final mine = _wantKey;
+    final gen = _gen;
+    final abort = _abortDial = Completer<void>();
     try {
-      final ws = await WebSocket.connect('${relayBase()}/${seal.channel}', compression: CompressionOptions.compressionOff).timeout(const Duration(seconds: 15));
-      if (!_wanted || mine != _wantKey) {
-        await ws.close();
+      final ws = await _dialWithTimeout(
+        WebSocket.connect('${relayBase()}/${seal.channel}', compression: CompressionOptions.compressionOff),
+        connectTimeout,
+        abort,
+        () => !_wanted || mine != _wantKey || gen != _gen,
+      );
+      if (identical(_abortDial, abort)) _abortDial = null;
+      if (ws == null || !_wanted || mine != _wantKey || gen != _gen) {
+        if (ws != null) _closeWs(ws);
         return;
       }
       ws.pingInterval = const Duration(seconds: 25);
@@ -111,8 +129,55 @@ class ApiRemote {
         onError: (Object e) => _lost(seal, ws, '$e'),
       );
     } catch (e) {
+      if (identical(_abortDial, abort)) _abortDial = null;
+      if (gen == _gen) {
+        final ws = _ws;
+        _ws = null;
+        if (ws != null) _closeWs(ws);
+      }
+      if (!_wanted || mine != _wantKey || gen != _gen) return;
       _lost(seal, null, '$e');
     }
+  }
+
+  /// Waits up to [timeout] for [connecting] while [stale] stays false and [abort] has not fired; if given up on, any
+  /// late-completing WebSocket is closed and any late error is swallowed.
+  Future<WebSocket?> _dialWithTimeout(
+    Future<WebSocket> connecting,
+    Duration timeout,
+    Completer<void> abort,
+    bool Function() stale,
+  ) async {
+    final done = Completer<WebSocket?>();
+    final timer = Timer(timeout, () {
+      if (!done.isCompleted) done.completeError(TimeoutException('ApiRemote dial timed out', timeout));
+    });
+    unawaited(abort.future.then((_) {
+      if (!done.isCompleted) done.complete(null);
+    }));
+    unawaited(connecting.then<void>(
+      (ws) {
+        if (!done.isCompleted && !stale()) {
+          done.complete(ws);
+        } else {
+          _closeWs(ws);
+        }
+      },
+      onError: (Object e, StackTrace st) {
+        if (!done.isCompleted) done.completeError(e, st);
+      },
+    ));
+    try {
+      return await done.future;
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  static void _closeWs(WebSocket ws) {
+    try {
+      unawaited(ws.close().catchError((Object _) {}));
+    } catch (_) {}
   }
 
   /// What comes down the link. Text is the relay's own word (refused, or whether a client is there); bytes are a

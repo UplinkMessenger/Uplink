@@ -6,10 +6,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../aside.dart';
 import '../platform_info.dart';
 import '../claude/local_models.dart' show Ollama;
+import 'qwen.dart' show Qwen;
 
 /// Whether files can be kept here: yes, on a phone or a computer.
 const bool filesHere = true;
@@ -109,12 +111,34 @@ Future<void> deleteModel(String path) async {
   }
 }
 
+Ollama? _summaryOllama;
+
+@visibleForTesting
+Ollama Function()? debugOllamaFactory;
+
+Ollama _ollama() {
+  final existing = _summaryOllama;
+  if (existing != null) return existing;
+  final created = debugOllamaFactory?.call() ?? Ollama(metadataTtl: Ollama.defaultMetadataTtl);
+  _summaryOllama = created;
+  Qwen.registerOllamaHooks(cancel: () => _summaryOllama?.cancel(), reset: resetOllama);
+  return created;
+}
+
+@visibleForTesting
+void resetOllama() {
+  final existing = _summaryOllama;
+  _summaryOllama = null;
+  existing?.close(force: true);
+}
+
 Future<bool> hasOllamaModel() async {
   try {
-    return (await Ollama().installed()).contains(Ollama.summaryTag);
+    return (await _ollama().installed()).contains(Ollama.summaryTag);
   } catch (_) {
     return false;
   }
 }
 
-Future<String> ollamaSummary(String system, String user, {int? threads}) => Ollama().summarize(system, user, threads: threads);
+Future<String> ollamaSummary(String system, String user, {int? threads}) =>
+    _ollama().summarize(system, user, threads: threads, wanted: Qwen.isActiveWanted);

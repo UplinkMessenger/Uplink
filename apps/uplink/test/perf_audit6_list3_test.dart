@@ -1257,7 +1257,8 @@ void main() {
       expect(find.text('Kevin says 199'), findsOneWidget);
       expect(find.text('kevo says 199'), findsOneWidget);
       final other = await costs(tester, () => telegram.hear('t-jo', 'Something else'));
-      expect(other.pages, 1, reason: 'the page hears of it, as it did');
+      expect(other.pages, 0, reason: 'the outer chrome stays untouched for another chat');
+      expect(other.widgets, greaterThan(0), reason: 'the open chat body hears of it and checks its list');
       _perf('list35', 'messages put together again for a message in another chat of a linked network, 400 held', other.copies, 'messages');
       _perf('list35', 'walks of every linked person to draw the open chat for that message', other.walks, 'walks');
       _perf('list35', 'widgets built in the open chat for that message', other.widgets, 'widgets');

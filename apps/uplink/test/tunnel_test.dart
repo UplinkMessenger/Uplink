@@ -586,6 +586,24 @@ void main() {
         await until(() => server.closed.length == 2);
         expect((server.came.length, server.closed.length), (2, 2));
       });
+
+      test('directClient() where the server $name: at the time given, and where the client is closed', () async {
+        final server = await silent(says);
+        final url = Uri.parse('https://127.0.0.1:${server.port}/');
+        final timed = directClient()..connectionTimeout = const Duration(milliseconds: 300);
+        await expectLater(timed.getUrl(url), throwsA(isA<SocketException>()));
+        await until(() => server.closed.length == 1);
+        expect((server.came.length, server.closed.length), (1, 1));
+
+        final shut = directClient();
+        final asked = expectLater(shut.getUrl(url), throwsA(anything));
+        await until(() => server.came.length == 2);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        shut.close(force: true);
+        await asked;
+        await until(() => server.closed.length == 2);
+        expect((server.came.length, server.closed.length), (2, 2));
+      });
     }
 
     test('through a proxy: where it never answers, and where the server behind it never does', () async {

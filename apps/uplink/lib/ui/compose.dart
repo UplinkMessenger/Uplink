@@ -261,48 +261,65 @@ class _ComposeScreenState extends State<ComposeScreen> {
         ),
         if (_to.isEmpty) PeopleLookup(query: _field.text, open: _openOn),
         Expanded(
-          child: _results(dialup, _typedNumber || _matches.isNotEmpty || (_to.isEmpty && _onNetworks.isNotEmpty), gutter, ListView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: EdgeInsets.only(bottom: t.space(4)),
-            children: [
-              if (_typedNumber)
-                _ContactRow(
-                  person: Person(address: _field.text.trim()),
-                  line: 'Send to ${_field.text.trim()}',
-                  onPress: () => _add(Person(address: _field.text.trim())),
+          child: Builder(builder: (context) {
+            final items = <WidgetBuilder>[];
+            final indexByKey = <Key, int>{};
+            void add(WidgetBuilder build, {Key? key}) {
+              if (key != null) indexByKey[key] = items.length;
+              items.add(build);
+            }
+            if (_typedNumber) {
+              final address = _field.text.trim();
+              add((_) => _ContactRow(
+                person: Person(address: address),
+                line: 'Send to $address',
+                onPress: () => _add(Person(address: address)),
+              ));
+            }
+            for (final c in _matches) {
+              add((_) => _ContactRow(
+                person: Person(address: c['address'] ?? '', name: c['name'], photo: c['photo']),
+                line: [c['label'], c['address']].where((s) => s != null && s.isNotEmpty).join(' · '),
+                onPress: () => _add(Person(address: c['address'] ?? '', name: c['name'], photo: c['photo'])),
+              ));
+            }
+            // People on the networks signed in (GMFB-61), while nobody is chosen yet.
+            if (_to.isEmpty) {
+              for (final c in _onNetworks) {
+                if (Inbox.instance.named(c.network) case final n?) {
+                  final key = ValueKey(c.key);
+                  add((_) => _ContactRow(
+                    key: key,
+                    // Named by their id there, so their presence is found (Avatar), as Contacts does.
+                    person: Person(address: '${c.network}:${c.id}', name: c.name, photo: c.avatar),
+                    line: [n.name, c.workspaceName, c.handle ?? c.number].where((s) => s != null && s.isNotEmpty).join(' · '),
+                    mark: inboxMark(n, size: 18),
+                    onPress: () => _openOn(c),
+                  ), key: key);
+                }
+              }
+            }
+            // What is still being looked for: the phone's contacts at first, then a row for each network not yet heard.
+            if (!_read || (_to.isEmpty && _waiting > 0)) {
+              add((_) => BonedList(
+                label: 'Loading',
+                count: _read ? _waiting : 12,
+                row: (context, i) => _ContactRow(
+                  person: Person(address: '', name: boneWords(13, i)),
+                  line: boneWords(20, i + 2),
+                  mark: _read ? const AppIcon(Lucide.messageSquare, size: 18) : null,
+                  onPress: null,
                 ),
-              for (final c in _matches)
-                _ContactRow(
-                  person: Person(address: c['address'] ?? '', name: c['name'], photo: c['photo']),
-                  line: [c['label'], c['address']].where((s) => s != null && s.isNotEmpty).join(' · '),
-                  onPress: () => _add(Person(address: c['address'] ?? '', name: c['name'], photo: c['photo'])),
-                ),
-              // People on the networks signed in (GMFB-61), while nobody is chosen yet.
-              if (_to.isEmpty)
-                for (final c in _onNetworks)
-                  if (Inbox.instance.named(c.network) case final n?)
-                    _ContactRow(
-                      key: ValueKey(c.key),
-                      // Named by their id there, so their presence is found (Avatar), as Contacts does.
-                      person: Person(address: '${c.network}:${c.id}', name: c.name, photo: c.avatar),
-                      line: [n.name, c.workspaceName, c.handle ?? c.number].where((s) => s != null && s.isNotEmpty).join(' · '),
-                      mark: inboxMark(n, size: 18),
-                      onPress: () => _openOn(c),
-                    ),
-              // What is still being looked for: the phone's contacts at first, then a row for each network not yet heard.
-              if (!_read || (_to.isEmpty && _waiting > 0))
-                BonedList(
-                  label: 'Loading',
-                  count: _read ? _waiting : 12,
-                  row: (context, i) => _ContactRow(
-                    person: Person(address: '', name: boneWords(13, i)),
-                    line: boneWords(20, i + 2),
-                    mark: _read ? const AppIcon(Lucide.messageSquare, size: 18) : null,
-                    onPress: null,
-                  ),
-                ),
-            ],
-          )),
+              ));
+            }
+            return _results(dialup, _typedNumber || _matches.isNotEmpty || (_to.isEmpty && _onNetworks.isNotEmpty), gutter, ListView.builder(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.only(bottom: t.space(4)),
+              itemCount: items.length,
+              findChildIndexCallback: (key) => indexByKey[key],
+              itemBuilder: (context, i) => items[i](context),
+            ));
+          }),
         ),
       ])),
     );

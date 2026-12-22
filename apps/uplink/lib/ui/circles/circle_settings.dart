@@ -159,7 +159,7 @@ void openCircleSettingsFull(BuildContext context, String seed, {CircleSettingsSe
     pageBuilder: (context, _, _) => CircleSettingsPage(seed: seed, section: section, qr: qr),
     transitionsBuilder: (context, a, _, child) => FadeTransition(
       opacity: a,
-      child: SlideTransition(position: Tween(begin: const Offset(0, 0.03), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)), child: child),
+      child: SlideTransition(position: Tween(begin: const Offset(0, 0.03), end: Offset.zero).chain(CurveTween(curve: Curves.easeOutCubic)).animate(a), child: child),
     ),
   ));
 }

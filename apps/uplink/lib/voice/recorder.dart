@@ -400,10 +400,10 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     _follow(s);
     meter.clear();
     mix.clear();
-    // Twenty times a second: the meters move as the voices do.
+    // Twenty times a second: the meters move as the voices do without blocking the UI isolate.
     _metering = Timer.periodic(const Duration(milliseconds: 50), (_) {
       final now = _now;
-      if (now != null) meter.read(_files(now));
+      if (now != null) unawaited(meter.readAsync(_files(now)));
     });
     return null;
   }
@@ -542,7 +542,7 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     savedTo = null;
     _metering?.cancel();
     _metering = null;
-    meter.clear();
+    await meter.clearAsync();
     await _watch?.cancel();
     _watch = null;
     final s = Voice.instance.session;

@@ -5,6 +5,7 @@
 /// kept one (its RecordingPlayback) are the app's.
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -103,6 +104,14 @@ class RecordingMeter extends ChangeNotifier {
   /// what a look costs. Let go of by [clear], which is called before the files are mixed or deleted (Windows deletes
   /// none that is open).
   final Map<String, ({String path, RandomAccessFile file})> _open = {};
+  final List<RandomAccessFile> _deferredClose = [];
+  bool _reading = false;
+  int _epoch = 0;
+  bool _disposed = false;
+  Future<void>? _inFlight;
+
+  /// Whether an asynchronous [readAsync] pass is currently in flight.
+  bool get reading => _reading;
 
   /// [key]'s file at [path], opened the first time it is there; null until then.
   RandomAccessFile? _fileOf(String key, String path) {
@@ -115,28 +124,87 @@ class RecordingMeter extends ChangeNotifier {
     return (_open[key] = (path: path, file: f.openSync())).file;
   }
 
-  void _close() {
+  Future<RandomAccessFile?> _fileOfAsync(String key, String path, int epoch) async {
+    final had = _open[key];
+    if (had != null && had.path == path) return had.file;
+    if (had != null) {
+      _open.remove(key);
+      try {
+        await had.file.close();
+      } on FileSystemException {
+        // Already closed or removed.
+      }
+      if (_epoch != epoch || _disposed) return null;
+    }
+    final f = File(path);
+    if (!await f.exists() || _epoch != epoch || _disposed) return null;
+    final opened = await f.open();
+    if (_epoch != epoch || _disposed) {
+      try {
+        await opened.close();
+      } on FileSystemException {
+        // Already closed.
+      }
+      return null;
+    }
+    _open[key] = (path: path, file: opened);
+    return opened;
+  }
+
+  void _close({bool defer = false}) {
+    if (_reading || defer) {
+      for (final had in _open.values) {
+        _deferredClose.add(had.file);
+      }
+      _open.clear();
+      return;
+    }
     for (final had in _open.values) {
       had.file.closeSync();
     }
     _open.clear();
   }
 
+  Future<void> _drainDeferredClose() async {
+    while (_deferredClose.isNotEmpty) {
+      final file = _deferredClose.removeLast();
+      try {
+        await file.close();
+      } on FileSystemException {
+        // Already closed.
+      }
+    }
+  }
+
   @override
   void dispose() {
+    _disposed = true;
+    _epoch++;
     _close();
     super.dispose();
   }
 
-  /// Forgets everything read, for a new recording or after one stops.
-  void clear() {
-    _close();
+  void _resetState({required bool deferClose}) {
+    _epoch++;
+    _close(defer: deferClose);
     levels.clear();
     _read.clear();
     now.clear();
     _length.clear();
     clipped.clear();
-    notifyListeners();
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Forgets everything read, for a new recording or after one stops.
+  void clear() => _resetState(deferClose: false);
+
+  /// Clears state immediately and waits for any in-flight [readAsync] to
+  /// finish and release all open file handles asynchronously before mixing or deleting files.
+  Future<void> clearAsync() async {
+    _resetState(deferClose: true);
+    final pending = _inFlight;
+    if (pending != null) await pending;
+    await _drainDeferredClose();
   }
 
   /// Puts a voice's clip lamp out (all of them where [key] is null).
@@ -146,9 +214,39 @@ class RecordingMeter extends ChangeNotifier {
     notifyListeners();
   }
 
+  static ({double peak, double rms}) _windowLevel(Uint8List bytes) {
+    final d = ByteData.sublistView(bytes);
+    var peak = 0;
+    var sum = 0.0;
+    final n = d.lengthInBytes ~/ 2;
+    for (var i = 0; i < n; i++) {
+      final v = d.getInt16(i * 2, Endian.little);
+      final a = v.abs();
+      if (a > peak) peak = a;
+      sum += v * v;
+    }
+    return (peak: peak / 32768, rms: n == 0 ? 0.0 : math.sqrt(sum / n) / 32768);
+  }
+
+  static void _appendSteps(Uint8List bytes, ByteData d, int n, List<double> out) {
+    for (var at = 0; at + step * 2 <= n; at += step * 2) {
+      var peak = 0;
+      // The time someone missed is silence, half an hour of it when they are first heard, and that is known eight
+      // bytes at a time.
+      if (Int64List.sublistView(bytes, at, at + step * 2).any((v) => v != 0)) {
+        for (var i = at; i < at + step * 2; i += 2) {
+          final v = d.getInt16(i, Endian.little).abs();
+          if (v > peak) peak = v;
+        }
+      }
+      out.add(peak / 32768);
+    }
+  }
+
   /// Reads what has been written to each of [files] (a voice's key and its file) since the last look: whole steps
   /// for the waveform, and the newest [window] for the meters.
   void read(Map<String, String> files) {
+    if (_reading || _disposed) return;
     var any = false;
     for (final e in files.entries) {
       final raf = _fileOf(e.key, e.value);
@@ -163,17 +261,7 @@ class RecordingMeter extends ChangeNotifier {
         // Two bytes a sample; `& ~1` keeps the read on a whole sample where the file ends mid-write.
         final take = (length < window * 2 ? length : window * 2) & ~1;
         raf.setPositionSync((length - take) & ~1);
-        final d = ByteData.sublistView(raf.readSync(take));
-        var peak = 0;
-        var sum = 0.0;
-        final n = d.lengthInBytes ~/ 2;
-        for (var i = 0; i < n; i++) {
-          final v = d.getInt16(i * 2, Endian.little);
-          final a = v.abs();
-          if (a > peak) peak = a;
-          sum += v * v;
-        }
-        final level = (peak: peak / 32768, rms: n == 0 ? 0.0 : math.sqrt(sum / n) / 32768);
+        final level = _windowLevel(raf.readSync(take));
         now[e.key] = level;
         if (level.peak >= clipAt && clipped.add(e.key)) any = true;
         if (was != level) any = true;
@@ -191,24 +279,91 @@ class RecordingMeter extends ChangeNotifier {
       final bytes = Uint8List(math.min(piece, whole)), d = ByteData.sublistView(bytes);
       var got = 0, n = 0;
       while (got < whole && (n = raf.readIntoSync(bytes, 0, math.min(piece, whole - got))) > 0) {
-        for (var at = 0; at + step * 2 <= n; at += step * 2) {
-          var peak = 0;
-          // The time someone missed is silence, half an hour of it when they are first heard, and that is known eight
-          // bytes at a time.
-          if (Int64List.sublistView(bytes, at, at + step * 2).any((v) => v != 0)) {
-            for (var i = at; i < at + step * 2; i += 2) {
-              final v = d.getInt16(i, Endian.little).abs();
-              if (v > peak) peak = v;
-            }
-          }
-          out.add(peak / 32768);
-        }
+        _appendSteps(bytes, d, n, out);
         got += n;
       }
       _read[e.key] = from + got;
       any = true;
     }
     if (any) notifyListeners();
+  }
+
+  /// Non-blocking version of [read] using asynchronous file operations so 20 Hz
+  /// timer ticks never run synchronous disk I/O on the UI isolate. Overlapping
+  /// ticks while a pass is in flight are dropped without losing waveform steps.
+  Future<void> readAsync(Map<String, String> files) async {
+    if (_reading || _disposed) return;
+    _reading = true;
+    final epoch = _epoch;
+    final done = Completer<void>();
+    _inFlight = done.future;
+    final entries = files.entries.toList(growable: false);
+    var any = false;
+    try {
+      for (final e in entries) {
+        if (_epoch != epoch || _disposed) return;
+        try {
+          final raf = await _fileOfAsync(e.key, e.value, epoch);
+          if (raf == null || _epoch != epoch || _disposed) continue;
+          final length = await raf.length();
+          if (_epoch != epoch || _disposed) return;
+          final from = _read[e.key] ?? 0;
+          final grew = length != (_length[e.key] ?? -1);
+          _length[e.key] = length;
+          // Now: the newest window, or silence where nothing has been written since the last look.
+          final was = now[e.key];
+          if (grew && length >= 2) {
+            // Two bytes a sample; `& ~1` keeps the read on a whole sample where the file ends mid-write.
+            final take = (length < window * 2 ? length : window * 2) & ~1;
+            await raf.setPosition((length - take) & ~1);
+            if (_epoch != epoch || _disposed) return;
+            final bytes = await raf.read(take);
+            if (_epoch != epoch || _disposed) return;
+            final level = _windowLevel(bytes);
+            now[e.key] = level;
+            if (level.peak >= clipAt && clipped.add(e.key)) any = true;
+            if (was != level) any = true;
+          } else if (was != null && (was.peak != 0 || was.rms != 0)) {
+            now[e.key] = (peak: 0, rms: 0);
+            any = true;
+          }
+          // Whole steps only: what is past the last whole one is read next time.
+          final whole = ((length - from) ~/ (step * 2)) * step * 2;
+          if (whole <= 0) continue;
+          await raf.setPosition(from);
+          if (_epoch != epoch || _disposed) return;
+          final out = levels.putIfAbsent(e.key, () => <double>[]);
+          // In pieces, all read into the same bytes, but all of it now: the timeline works a step of the mix out once, as
+          // soon as anyone has it.
+          final bytes = Uint8List(math.min(piece, whole)), d = ByteData.sublistView(bytes);
+          var got = 0, n = 0;
+          while (got < whole) {
+            n = await raf.readInto(bytes, 0, math.min(piece, whole - got));
+            if (_epoch != epoch || _disposed) return;
+            if (n <= 0) break;
+            _appendSteps(bytes, d, n, out);
+            got += n;
+          }
+          _read[e.key] = from + got;
+          any = true;
+        } on FileSystemException {
+          final broken = _open.remove(e.key);
+          if (broken != null) {
+            try {
+              await broken.file.close();
+            } on FileSystemException {
+              // Already closed.
+            }
+          }
+        }
+      }
+      if (any && _epoch == epoch && !_disposed) notifyListeners();
+    } finally {
+      await _drainDeferredClose();
+      _reading = false;
+      _inFlight = null;
+      done.complete();
+    }
   }
 
   /// A recording opened again (lib/voice/recording_playback.dart): every voice's whole waveform at once.

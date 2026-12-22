@@ -57,8 +57,20 @@ class TunnelHttpOverrides extends HttpOverrides {
   }
 }
 
-/// HttpClient as dart:io makes it, with nothing in between: what reaches the hop itself.
-class _Plain extends HttpOverrides {}
+/// HttpClient as dart:io makes it, straight out (never through the tunnel), whose cancelled dials still close
+/// their sockets ([givingUpCloses]).
+class _Plain extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    final client = super.createHttpClient(context);
+    client.connectionFactory = (uri, proxyHost, proxyPort) {
+      final secure = uri.scheme == 'https' || uri.scheme == 'wss';
+      final host = uri.host, port = Tunnel.portOf(uri);
+      return givingUpCloses(() => secure ? SecureSocket.startConnect(host, port, context: context) : Socket.startConnect(host, port));
+    };
+    return client;
+  }
+}
 
 /// An HttpClient that goes straight out, never through the tunnel: for the app's own updates alone. What it shows
 /// the box is that this address fetched an update; nothing it brings is believed
@@ -425,8 +437,17 @@ class Tunnel extends ChangeNotifier {
   }
 
   /// A WebSocket to the hop itself, straight: never through the tunnel it is part of.
-  static Future<WebSocket> directDial(Uri hop) =>
-      WebSocket.connect(hop.toString(), customClient: HttpOverrides.runWithHttpOverrides(() => HttpClient(), _Plain()), compression: CompressionOptions.compressionOff);
+  static Future<WebSocket> directDial(Uri hop) async {
+    final client = directClient()..connectionTimeout = const Duration(seconds: 15);
+    var ok = false;
+    try {
+      final ws = await WebSocket.connect(hop.toString(), customClient: client, compression: CompressionOptions.compressionOff);
+      ok = true;
+      return ws;
+    } finally {
+      client.close(force: !ok);
+    }
+  }
 
   static Map<String, String> _readOnions(String kept) {
     try {

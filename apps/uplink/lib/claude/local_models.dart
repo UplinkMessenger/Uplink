@@ -112,31 +112,84 @@ List<LocalModel> get localModels => [
 class Ollama {
   // An isolated test service can run alongside the user's local server.
   // Release builds always use the standard loopback endpoint.
-  Ollama({this.port = kDebugMode ? const int.fromEnvironment('UPLINK_TEST_OLLAMA_PORT', defaultValue: 11434) : 11434});
+  Ollama({
+    this.port = kDebugMode ? const int.fromEnvironment('UPLINK_TEST_OLLAMA_PORT', defaultValue: 11434) : 11434,
+    this.metadataTtl = Duration.zero,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
+
+  static const defaultMetadataTtl = Duration(seconds: 60);
   final int port;
+  final Duration metadataTtl;
+  final DateTime Function() _clock;
   HttpClient? _client;
-  void cancel() => _client?.close(force: true);
+  int _generation = 0;
+  Set<String>? _installedTags;
+  DateTime? _installedAt;
+  String? _verifiedTag;
+  DateTime? _verifiedAt;
+
+  HttpClient _http() => _client ??= HttpClient()
+    ..connectionTimeout = const Duration(seconds: 4)
+    ..idleTimeout = const Duration(seconds: 30)
+    ..findProxy = (_) => 'DIRECT';
+
+  void _invalidateMetadataCache() {
+    _installedTags = null;
+    _installedAt = null;
+    _verifiedTag = null;
+    _verifiedAt = null;
+  }
+
+  void cancel() {
+    _generation++;
+    _invalidateMetadataCache();
+    final client = _client;
+    _client = null;
+    client?.close(force: true);
+  }
+
+  void close({bool force = false}) {
+    _generation++;
+    _invalidateMetadataCache();
+    final client = _client;
+    _client = null;
+    client?.close(force: force);
+  }
 
   Stream<Map> _request(String path, [Map? body]) async* {
-    final client = _client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 4)
-      ..findProxy = (_) => 'DIRECT';
+    final gen = _generation;
+    final client = _http();
+    var completed = false;
     try {
       final req = await client.openUrl(
         body == null ? 'GET' : 'POST',
         Uri.http('127.0.0.1:$port', '/api/$path'),
       );
+      if (_generation != gen) {
+        req.abort();
+        throw StateError('Cancelled');
+      }
       req.followRedirects = false;
       if (body != null) {
         req.headers.contentType = ContentType.json;
         req.write(jsonEncode(body));
       }
       final res = await req.close().timeout(const Duration(seconds: 30));
+      if (_generation != gen) {
+        throw StateError('Cancelled');
+      }
+      var sawLine = false;
       await for (final line
           in res
               .transform(utf8.decoder)
               .transform(const LineSplitter())
               .timeout(const Duration(minutes: 5))) {
+        if (_generation != gen) {
+          throw StateError('Cancelled');
+        }
+        if (line.trim().isEmpty) continue;
+        sawLine = true;
         final data = jsonDecode(line) as Map;
         if (data['error'] != null || res.statusCode != 200) {
           throw StateError(
@@ -145,32 +198,59 @@ class Ollama {
         }
         yield data;
       }
+      if (_generation != gen) {
+        throw StateError('Cancelled');
+      }
+      if (!sawLine && res.statusCode != 200) {
+        throw StateError('HTTP ${res.statusCode}');
+      }
+      completed = true;
+    } catch (e) {
+      _invalidateMetadataCache();
+      if (e is! StateError && identical(_client, client)) {
+        _client = null;
+        client.close(force: true);
+      }
+      rethrow;
     } finally {
-      client.close(force: true);
+      if (!completed && _generation != gen && identical(_client, client)) {
+        _client = null;
+        client.close(force: true);
+      }
     }
   }
 
   Future<Set<String>> installed() async {
     final data = await _request('tags').single;
-    return {
+    final tags = {
       for (final m in data['models'] as List)
         if (m['remote_host'] == null && m['remote_model'] == null)
           m['name'] as String,
     };
+    if (metadataTtl > Duration.zero) {
+      _installedTags = tags;
+      _installedAt = _clock();
+    }
+    return tags;
   }
 
   Future<void> pull(String tag, ValueChanged<String> progress) async {
     if (!localModels.any((m) => m.tag == tag)) throw ArgumentError.value(tag);
-    await for (final data in _request('pull', {'model': tag, 'stream': true})) {
-      if (data['status'] == 'success') return;
-      final total = data['total'], done = data['completed'];
-      progress(
-        total is num && total > 0 && done is num
-            ? '${(100 * done / total).floor()}%'
-            : 'Downloading…'.t,
-      );
+    _invalidateMetadataCache();
+    try {
+      await for (final data in _request('pull', {'model': tag, 'stream': true})) {
+        if (data['status'] == 'success') return;
+        final total = data['total'], done = data['completed'];
+        progress(
+          total is num && total > 0 && done is num
+              ? '${(100 * done / total).floor()}%'
+              : 'Downloading…'.t,
+        );
+      }
+      throw StateError('Download interrupted'.t);
+    } finally {
+      _invalidateMetadataCache();
     }
-    throw StateError('Download interrupted'.t);
   }
 
   Future<String> chat(String tag, List<Map<String, String>> messages, {int? context}) =>
@@ -179,32 +259,73 @@ class Ollama {
   // Use the same loopback-only, local-model checks as an interactive chat.
   // Summaries get no agent tools, project files or assistant chat history.
   static const summaryTag = 'qwen3.5:27b';
-  Future<String> summarize(String system, String user, {int? threads}) => _chat(summaryTag, [
+  Future<String> summarize(String system, String user, {int? threads, bool Function()? wanted}) => _chat(summaryTag, [
     {'role': 'system', 'content': system},
     {'role': 'user', 'content': user},
-  ], context: 2048, summary: true, threads: threads);
+  ], context: 2048, summary: true, threads: threads, wanted: wanted);
 
-  Future<String> _chat(String tag, List<Map<String, String>> messages, {int? context, bool summary = false, int? threads}) async {
-    if (!localModels.any((m) => m.tag == tag) ||
-        !(await installed()).contains(tag)) {
+  Future<void> _verifyLocal(String tag, {bool Function()? wanted}) async {
+    if (!localModels.any((m) => m.tag == tag)) {
       throw StateError('Choose an installed model first.'.t);
     }
+    final now = _clock();
+    if (metadataTtl > Duration.zero &&
+        _verifiedTag == tag &&
+        _verifiedAt != null &&
+        now.difference(_verifiedAt!) < metadataTtl) {
+      return;
+    }
+    if (wanted?.call() == false) throw StateError('Cancelled');
+    final cachedTags = metadataTtl > Duration.zero &&
+            _installedTags != null &&
+            _installedAt != null &&
+            now.difference(_installedAt!) < metadataTtl
+        ? _installedTags
+        : null;
+    final tags = cachedTags ?? await installed();
+    if (!tags.contains(tag)) {
+      _invalidateMetadataCache();
+      throw StateError('Choose an installed model first.'.t);
+    }
+    if (wanted?.call() == false) throw StateError('Cancelled');
     final show = await _request('show', {'model': tag}).single;
     if (show['remote_host'] != null || show['remote_model'] != null) {
+      _invalidateMetadataCache();
       throw StateError('Cloud models are not supported.'.t);
     }
+    if (metadataTtl > Duration.zero) {
+      _verifiedTag = tag;
+      _verifiedAt = _clock();
+    }
+  }
+
+  Future<String> _chat(
+    String tag,
+    List<Map<String, String>> messages, {
+    int? context,
+    bool summary = false,
+    int? threads,
+    bool Function()? wanted,
+  }) async {
+    if (wanted?.call() == false) throw StateError('Cancelled');
+    await _verifyLocal(tag, wanted: wanted);
+    if (wanted?.call() == false) throw StateError('Cancelled');
     final answer = StringBuffer();
     await for (final data in _request('chat', {
       'model': tag,
       'messages': messages,
       'stream': true,
-      if (summary) ...{'think': false, 'keep_alive': '1m'},
+      if (summary) ...{'think': false, 'keep_alive': '3m'},
       if (context != null) 'options': {
         'num_ctx': context,
         if (summary) ...{'num_predict': 160, 'temperature': 0},
         if (summary && threads != null) ...{'num_thread': threads, 'num_batch': 256},
       },
     })) {
+      if (wanted?.call() == false) {
+        cancel();
+        throw StateError('Cancelled');
+      }
       answer.write(data['message']?['content'] ?? '');
       if (data['done'] == true && answer.toString().trim().isNotEmpty) {
         return answer.toString().trim();

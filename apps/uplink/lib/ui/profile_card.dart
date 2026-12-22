@@ -373,6 +373,8 @@ class _ProfileCard extends StatefulWidget {
 class _ProfileCardState extends State<_ProfileCard> {
   InboxProfile? _network;
   String? _picture;
+  String? _avatarPath;
+  bool? _avatarExists;
 
   /// This account's did:key, on its own card (asked of the routes as the card opens; GMFB-33).
   String? _myDid;
@@ -401,13 +403,30 @@ class _ProfileCardState extends State<_ProfileCard> {
     super.dispose();
   }
 
+  Future<void> _probeAvatar(String? path) async {
+    final target = path != null && path.isNotEmpty ? path : null;
+    if (target == _avatarPath) return;
+    _avatarPath = target;
+    _avatarExists = null;
+    if (target == null) return;
+    var exists = false;
+    try {
+      exists = await File(target).exists();
+    } catch (_) {}
+    if (!mounted || _avatarPath != target) return;
+    if (_avatarExists != exists) setState(() => _avatarExists = exists);
+  }
+
   /// Fetches what the card shows beyond what was handed in: a network's profile (ten seconds at most), or the
   /// picture of someone on Uplink.
   Future<void> _look() async {
     final who = widget.who, g = widget.ghost;
     try {
       if (who.network != null) {
-        _network = await who.network!.profileOf(user: who.id, username: who.username).timeout(const Duration(seconds: 10));
+        final found = await who.network!.profileOf(user: who.id, username: who.username).timeout(const Duration(seconds: 10));
+        if (!mounted) return;
+        _network = found;
+        unawaited(_probeAvatar(found?.avatar));
       } else if (g != null) {
         if (g.me) {
           _picture = Me.instance.pictureOwn;
@@ -457,7 +476,8 @@ class _ProfileCardState extends State<_ProfileCard> {
   Widget _toLarge(String? file, String name, String username, Widget face) {
     final own = _picture ?? '';
     final kept = own.isEmpty ? null : pictureBytes(own);
-    if (!_mayEnlarge || (kept == null && (file == null || file.isEmpty || !File(file).existsSync()))) return face;
+    final hasFile = file != null && file.isNotEmpty && (_avatarPath != file || _avatarExists != false);
+    if (!_mayEnlarge || (kept == null && !hasFile)) return face;
     void open() {
       // Let the overlay open on this tap and decode from the file directly.
       final ending = kept != null ? pictureEnding(kept) : pictureFileEnding(file);

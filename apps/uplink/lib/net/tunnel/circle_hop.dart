@@ -76,12 +76,15 @@ typedef CircleHopDial = Future<WebSocket> Function(Uri hop);
 
 /// A port on loopback whose connections are carried to one circle relay's hub through [hop] ([CircleHop.pick]).
 class CircleHopBridge {
-  CircleHopBridge._(this.hop, this._server, this._dial);
+  CircleHopBridge._(this.hop, this._server, this._dial, this._dialTimeout);
 
   final Uri hop;
   final ServerSocket _server;
   final CircleHopDial _dial;
+  final Duration _dialTimeout;
   final Set<Socket> _open = {};
+  final Completer<void> _closing = Completer<void>();
+  bool _closed = false;
 
   /// The circle relay's hub, as the routes dial it.
   Uri get hub => Uri.parse('ws://127.0.0.1:${_server.port}/hub');
@@ -91,9 +94,9 @@ class CircleHopBridge {
 
   /// Opens it. [dial] is a test's; without it the hop is dialled through Tor where Tor is on (so Tor carries it, as
   /// every connection the app makes), else straight ([Tunnel.directDial]), never through a hop of the tunnel's.
-  static Future<CircleHopBridge> open(Uri hop, {CircleHopDial? dial}) async {
+  static Future<CircleHopBridge> open(Uri hop, {CircleHopDial? dial, Duration dialTimeout = const Duration(seconds: 15)}) async {
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-    final bridge = CircleHopBridge._(hop, server, dial ?? _dialFor);
+    final bridge = CircleHopBridge._(hop, server, dial ?? _dialFor, dialTimeout);
     server.listen(bridge._took, onError: (_) {});
     return bridge;
   }
@@ -103,39 +106,87 @@ class CircleHopBridge {
       : Tunnel.directDial(hop);
 
   Future<void> _took(Socket app) async {
-    if (_open.length >= 64) return app.destroy();
+    if (_closed || _open.length >= 64) return app.destroy();
     _open.add(app);
     WebSocket ws;
     try {
-      ws = await _dial(hop).timeout(const Duration(seconds: 15));
+      ws = await _dialWithTimeout(hop);
     } catch (_) {
       _open.remove(app);
       app.destroy();
       return;
     }
-    final done = Completer<void>();
-    final toHop = StreamController<List<int>>();
-    void finish() {
-      if (!done.isCompleted) done.complete();
-      if (!toHop.isClosed) unawaited(toHop.close());
-    }
+    try {
+      final done = Completer<void>();
+      final toHop = StreamController<List<int>>();
+      void finish() {
+        if (!done.isCompleted) done.complete();
+        if (!toHop.isClosed) unawaited(toHop.close());
+      }
 
-    app.listen((b) {
-      if (!toHop.isClosed) toHop.add(b);
-    }, onDone: finish, onError: (_) => finish(), cancelOnError: true);
-    final sending = ws.addStream(toHop.stream).catchError((_) {});
-    ws.listen((m) {
-      if (m is List<int>) app.add(m);
-    }, onDone: finish, onError: (_) => finish(), cancelOnError: true);
-    await done.future;
-    await sending.timeout(const Duration(seconds: 5), onTimeout: () {});
-    _open.remove(app);
-    app.destroy();
-    await ws.close().catchError((_) {});
+      app.listen((b) {
+        if (!toHop.isClosed) toHop.add(b);
+      }, onDone: finish, onError: (_) => finish(), cancelOnError: true);
+      final sending = ws.addStream(toHop.stream).catchError((_) {});
+      ws.listen((m) {
+        if (m is List<int>) app.add(m);
+      }, onDone: finish, onError: (_) => finish(), cancelOnError: true);
+      await done.future;
+      await sending.timeout(const Duration(seconds: 5), onTimeout: () {});
+    } catch (_) {
+      // Fall through to finally cleanup.
+    } finally {
+      _open.remove(app);
+      app.destroy();
+      await ws.close().catchError((Object _) {});
+    }
+  }
+
+  /// Dials [uri] within [_dialTimeout]; if it times out or this bridge closes first, any late-completing WebSocket is
+  /// closed and any late error is swallowed.
+  Future<WebSocket> _dialWithTimeout(Uri uri) async {
+    final connecting = _dial(uri);
+    final done = Completer<WebSocket?>();
+    final timer = Timer(_dialTimeout, () {
+      if (!done.isCompleted) done.completeError(TimeoutException('circle hop dial timed out', _dialTimeout));
+    });
+    unawaited(_closing.future.then((_) {
+      if (!done.isCompleted) done.complete(null);
+    }));
+    unawaited(connecting.then<void>(
+      (ws) {
+        if (!done.isCompleted && !_closed) {
+          done.complete(ws);
+        } else {
+          _closeWs(ws);
+        }
+      },
+      onError: (Object e, StackTrace st) {
+        if (!done.isCompleted) done.completeError(e, st);
+      },
+    ));
+    try {
+      final ws = await done.future;
+      if (ws == null || _closed) {
+        if (ws != null) _closeWs(ws);
+        throw const SocketException('circle hop bridge closed');
+      }
+      return ws;
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  static void _closeWs(WebSocket ws) {
+    try {
+      unawaited(ws.close().catchError((Object _) {}));
+    } catch (_) {}
   }
 
   /// Stops it and every connection through it.
   Future<void> close() async {
+    _closed = true;
+    if (!_closing.isCompleted) _closing.complete();
     await _server.close();
     for (final s in _open.toList()) {
       s.destroy();

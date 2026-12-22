@@ -167,6 +167,10 @@ void main() {
       final menu = find.byWidgetPredicate((w) => w is IconTap && w.label == 'More for Work');
       expect(find.descendant(of: folder, matching: menu), findsOneWidget);
       await mouse.removePointer();
+      final hold = await t.startGesture(t.getCenter(folder));
+      await t.pump(const Duration(milliseconds: 120));
+      await hold.cancel();
+      await t.pump();
       await t.longPress(folder);
       await settle(t);
       expect(find.text('New folder in it'), findsOneWidget);
