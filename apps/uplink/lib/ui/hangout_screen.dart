@@ -265,7 +265,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
     // Who shares it, in a strip under the header that is always there (the header's line gives way to the description
     // and to who is in voice), and the way to the blend's drawer.
     final under = withBlendStrip(room?.channel ?? c, body);
-    final showToggle = graphite && shell != null && shell.canToggleSide;
+    final showToggle = graphite && shell != null && AppShell.canToggleSideOf(context);
     final name = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
       Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
@@ -892,7 +892,7 @@ class _HangoutChatState extends State<HangoutChat> {
   }
 
   void _revealRequested() {
-    if (ModalRoute.of(context)?.isCurrent == false) return;
+    if (ModalRoute.isCurrentOf(context) == false) return;
     final id = Snoozed.instance.takeShow(_snoozeKey);
     if (id != null) _showMessage(id);
   }
@@ -1405,10 +1405,12 @@ class _HangoutChatState extends State<HangoutChat> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final room = widget.room;
+    // Listened to, not asked of the frame (AppShell.asideOf): that is a change round every message ([_around]).
+    final asideShown = AppShell.maybeOf(context)?.asideShown;
     return ListenableBuilder(
       // The circle's roles colour names. The beveled transcript also lists
       // callers, whose arrival and departure need not change the chat.
-      listenable: Listenable.merge([room, Circles.instance, if (isDialup(context)) Voice.instance.shape]),
+      listenable: Listenable.merge([room, Circles.instance, ?asideShown, if (isDialup(context)) Voice.instance.shape]),
       builder: (context, _) {
         final circles = widget.circles ?? Circles.instance;
         final circle = circles.circleOf(room.channel);
@@ -1431,7 +1433,7 @@ class _HangoutChatState extends State<HangoutChat> {
         final threads = loading ? null : room.threads;
         // The thread open beside the chat, by the message it hangs from: in the shell's aside, or in this chat's own
         // panel where there is no shell.
-        final inAside = AppShell.asideOf(this.context);
+        final inAside = asideShown?.value;
         final openThreadId = inAside != null && inAside.startsWith(_asideId('')) ? inAside.substring(_asideId('').length) : _threadRoot?.id;
         // A blend's chat is told of its circles coming and going the same way (lib/circles/blends.dart notesIn).
         final blendNotes = room.channel.blend ? circles.blends.notesIn(room.channel.seed) : const <CircleSystemNote>[];
@@ -2338,11 +2340,12 @@ Widget _membersButton(BuildContext context, HangoutRoom room) {
   final compact = t.spaceTree && room.channel.circle != null;
   final button = IconTap(key: const ValueKey('space-members'), icon: Lucide.users, label: 'Members', box: compact && !t.touchLayout ? 36 : null, onPressed: () => showSpaceMembers(context, room));
   if (!compact) return button;
-  final narrow = MediaQuery.sizeOf(context).width < 500;
-  final stride = narrow ? 13.0 : 16.0;
   return ListenableBuilder(
     listenable: Listenable.merge([Circles.instance, Voice.instance.people]),
     builder: (context, _) {
+      // Asked in here, where a new width makes the button again and not the page it is on, every message with it.
+      final narrow = MediaQuery.sizeOf(context).width < 500;
+      final stride = narrow ? 13.0 : 16.0;
       final circle = Circles.instance.circleOf(room.channel);
       if (circle == null) return button;
       if (Circles.instance.loadingPeople(circle)) {
