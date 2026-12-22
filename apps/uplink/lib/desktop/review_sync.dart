@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../standalone/bookkeeping.dart';
 import '../standalone/store_files.dart';
 
 /// A one-shot cold start. Run before opening the stores, so no running helper
@@ -111,6 +112,13 @@ class ReviewSync {
     final state = jsonDecode(raw) as Map<String, dynamic>;
     final prefs = state['prefs'] as Map<String, dynamic>;
     if ((prefs['acct_address'] as String? ?? '').isEmpty) throw StateError('No account to restore');
+    // What is kept beside the record goes into it first, or what is cleared below would be put back from there. The
+    // clean one says no revision, so nothing beside it is its own.
+    final revision = state.remove('rev');
+    for (final MapEntry(key: name, value: of) in Bookkeeping.files.entries) {
+      final text = revision is String ? await store.readBeside(name) : null;
+      if (text != null) prefs.addAll(Bookkeeping.read(text, revision, of) ?? const {});
+    }
     final split = !roomsOnly && state['history'] == 1 && !state.containsKey('threads');
     if (split) {
       final history = jsonDecode((await store.readHistory())!) as Map;
@@ -160,6 +168,7 @@ class ReviewSync {
       }
       rethrow;
     }
+    await store.removeBeside().catchError((_) {});
   }
 
   // Keep identity, device keys, leave/block markers, pending copies, drafts

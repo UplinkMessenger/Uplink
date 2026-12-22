@@ -922,11 +922,13 @@ class UsernameChats {
 
   String? draft(int thread) => threads[thread]?.draft;
 
-  /// Keeps what is half written in a thread (nothing, where it is empty). Saved, but the screens are not told.
+  /// Keeps what is half written in a thread (nothing, where it is empty). Saved, but the screens are not told. The same
+  /// words again change nothing: a conversation's page says its draft as it is left and as the cursor moves in it, and
+  /// each time every conversation was written again.
   void setDraft(int thread, String text) {
-    final t = threads[thread];
-    if (t == null) return;
-    t.draft = text.isEmpty ? null : text;
+    final t = threads[thread], next = text.isEmpty ? null : text;
+    if (t == null || t.draft == next) return;
+    t.draft = next;
     save();
   }
 

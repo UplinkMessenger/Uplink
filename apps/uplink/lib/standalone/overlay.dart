@@ -273,8 +273,9 @@ abstract class UsernameOverlay implements SmsCalls {
       case 'threadFor':
         final addresses = ((a['addresses'] as List?) ?? const []).map((x) => '$x').toList();
         if (addresses.length == 1 && _isName(addresses.first)) {
-          final t = chats.threadWith(addresses.first);
-          _save();
+          final had = chats.threads.length, t = chats.threadWith(addresses.first);
+          // One that was there is only looked up.
+          if (chats.threads.length > had) _save();
           return t.id;
         }
         // A number, with texts off: said why, not Android's refusal.
