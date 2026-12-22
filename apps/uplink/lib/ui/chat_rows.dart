@@ -167,8 +167,8 @@ class RowHeights {
       final room = math.max(n, math.max(64, _tall.length * 2));
       _tall = Float64List(room)..setRange(0, _tall.length, _tall);
       _known = Uint8List(room)..setRange(0, _known.length, _known);
-      _sums = Float64List(room + 1)..setRange(0, _n + 1, _sums);
-    } else if (_sums.length < _tall.length + 1) {
+    }
+    if (_sums.length < _tall.length + 1) {
       _sums = Float64List(_tall.length + 1)..setRange(0, _n + 1, _sums);
     }
     final g = guess;
@@ -358,12 +358,9 @@ class ChatListView extends ListView {
     // The padding after the last row (over the oldest message, in a list drawn bottom up): how far past its rows the
     // list scrolls.
     final insets = padding?.resolve(Directionality.maybeOf(context) ?? TextDirection.ltr) ?? EdgeInsets.zero;
-    final after = switch (getAxisDirectionFromAxisReverseAndDirectionality(context, scrollDirection, reverse)) {
-      AxisDirection.up => insets.top,
-      AxisDirection.down => insets.bottom,
-      AxisDirection.left => insets.left,
-      AxisDirection.right => insets.right,
-    };
+    // This builder always scrolls vertically. Reversing the chat puts the
+    // trailing padding above the last message instead of below it.
+    final after = reverse ? insets.top : insets.bottom;
     final chat = this.chat;
     return SliverChatRows(delegate: childrenDelegate, heights: chat == null ? null : RowHeights.named(chat), after: after, idOf: idOf);
   }
@@ -627,6 +624,21 @@ class RenderChatRows extends RenderSliverList {
   /// at most; past [_mostPasses] the rest waits for the next frame.
   int _passes = 0;
   static const _mostPasses = 6;
+  bool _layoutPending = false;
+
+  /// Both remeasuring rows and correcting the viewport have a per-frame
+  /// budget. Several layout attempts can exhaust it in the same frame.
+  bool _deferAtLimit(int passes) {
+    if (passes < _mostPasses) return false;
+    if (!_layoutPending) {
+      _layoutPending = true;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _layoutPending = false;
+        if (attached) markNeedsLayout();
+      });
+    }
+    return true;
+  }
 
   /// Which rows are on the screen: from how far up the list (2.5 is half way up the third row) to how far. Pulled past
   /// an end, as a phone's list can be, the list is still at that end here. Null until it has been laid out with a row
@@ -814,13 +826,7 @@ class RenderChatRows extends RenderSliverList {
     // The list's own layout, and again where what was put right after it (rows moved to where the heights say, the
     // rows never measured given another height) is to be laid out for, with nothing to correct the offset by.
     for (var again = 0;; again++) {
-      if (again == _mostPasses) {
-        // Too often for one frame: the rest in the next.
-        SchedulerBinding.instance.addPostFrameCallback((_) {
-          if (attached) markNeedsLayout();
-        });
-        break;
-      }
+      if (_deferAtLimit(again)) break;
       _laying = true;
       try {
         super.performLayout();
@@ -1113,18 +1119,15 @@ class RenderChatRows extends RenderSliverList {
       final more = want - (at + by);
       if (more.abs() > _slack) by += more;
     }
-    if (by != 0 && room) {
-      if (tidy != 0) _move(tidy);
-      _passes++;
-      _heldAt = at + by;
-      return by;
-    }
     if (by != 0) {
-      // Too many in one frame: as it is for now (rows stand where the list laid them, which is right on the screen),
-      // and the rest in the next.
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (attached) markNeedsLayout();
-      });
+      // Once out of passes, keep the rows where the list laid them for
+      // this frame and finish the correction on the next one.
+      if (!_deferAtLimit(_passes)) {
+        if (tidy != 0) _move(tidy);
+        _passes++;
+        _heldAt = at + by;
+        return by;
+      }
     } else if (tidy != 0) {
       _move(tidy);
       // Moved far with nothing to correct the offset by (the held row's correction and the rows' own came to nothing

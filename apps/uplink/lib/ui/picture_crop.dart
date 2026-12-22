@@ -69,6 +69,17 @@ class PictureCrop extends StatefulWidget implements UsagePage {
 class _PictureCropState extends State<PictureCrop> {
   final _move = TransformationController();
   double? _side;
+  ImageProvider? _failed;
+
+  // A valid header can give us dimensions even when pixel decoding fails.
+  // Don't leave a blank preview with an enabled Use picture button.
+  Widget _unreadable(BuildContext context, Object error, StackTrace? trace) {
+    final source = widget.image;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.image == source) setState(() => _failed = source);
+    });
+    return const SizedBox.shrink();
+  }
 
   static const _most = 6.0;
 
@@ -112,6 +123,7 @@ class _PictureCropState extends State<PictureCrop> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final screen = MediaQuery.sizeOf(context);
+    final ready = widget.image != _failed;
     final side = math.max(160.0, math.min(340.0, math.min(screen.width - t.space(4) * 4, screen.height - 300))).floorToDouble();
     _centre(side);
     final drawn = _drawn(side);
@@ -130,9 +142,10 @@ class _PictureCropState extends State<PictureCrop> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(round ? 'Position your picture' : 'Position your banner', style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
           SizedBox(height: t.space(1)),
-          Text('Drag it, and pinch or scroll to make it larger.', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+          Text(ready ? 'Drag it, and pinch or scroll to make it larger.' : "This picture couldn't be displayed. Try another one.",
+              style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
           SizedBox(height: t.space(3)),
-          ClipRRect(
+          if (ready) ClipRRect(
             borderRadius: BorderRadius.circular(t.radius('lg')),
             child: SizedBox(
               width: side,
@@ -144,7 +157,10 @@ class _PictureCropState extends State<PictureCrop> {
                   constrained: false,
                   minScale: 1,
                   maxScale: _most,
-                  child: SizedBox(width: drawn.width, height: drawn.height, child: Image(image: widget.image, fit: BoxFit.fill, filterQuality: FilterQuality.medium, gaplessPlayback: true)),
+                  child: SizedBox(width: drawn.width, height: drawn.height, child: Image(
+                    image: widget.image, fit: BoxFit.fill, filterQuality: FilterQuality.medium,
+                    gaplessPlayback: true, errorBuilder: _unreadable,
+                  )),
                 ),
                 // What is outside the round picture, dimmed; never in the way of a touch.
                 if (round) Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _Window(t.color('app-paper').withValues(alpha: 0.62), t.color('app-ink').withValues(alpha: 0.5))))),
@@ -152,15 +168,17 @@ class _PictureCropState extends State<PictureCrop> {
             ),
           ),
           SizedBox(height: t.space(3)),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          if (ready) Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             IconTap(key: const ValueKey('picture-crop-smaller'), icon: Lucide.zoomOut, label: 'Smaller', size: 18, box: t.lenOf('2.25rem'), onPressed: () => _zoom(1 / 1.25)),
             IconTap(key: const ValueKey('picture-crop-larger'), icon: Lucide.zoomIn, label: 'Larger', size: 18, box: t.lenOf('2.25rem'), onPressed: () => _zoom(1.25)),
           ]),
           SizedBox(height: t.space(2)),
           Row(children: [
             Expanded(child: _Button(key: const ValueKey('picture-crop-cancel'), label: 'Cancel', onPressed: () => Navigator.of(context).pop())),
-            SizedBox(width: t.space(2)),
-            Expanded(child: _Button(key: const ValueKey('picture-crop-use'), label: 'Use picture', filled: true, onPressed: () => Navigator.of(context).pop(cropShares(_move.value, side, drawn, height: high)))),
+            if (ready) ...[
+              SizedBox(width: t.space(2)),
+              Expanded(child: _Button(key: const ValueKey('picture-crop-use'), label: 'Use picture', filled: true, onPressed: () => Navigator.of(context).pop(cropShares(_move.value, side, drawn, height: high)))),
+            ],
           ]),
         ]),
       ),

@@ -1,6 +1,27 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/painting.dart';
+
+/// One program for each plate or cosmetic asset. Loading a decoration only
+/// wakes the widgets waiting for that decoration. Each paint owns its shader.
+class FxProgram extends ChangeNotifier {
+  FxProgram._(String asset) {
+    ui.FragmentProgram.fromAsset(asset).then((program) {
+      _program = program;
+      notifyListeners();
+    }, onError: (Object _) {
+      // Leave the static fallback in place without subscribing to the clock.
+    });
+  }
+
+  static final _loaded = <String, FxProgram>{};
+  static FxProgram of(String asset) => _loaded.putIfAbsent(asset, () => FxProgram._(asset));
+
+  ui.FragmentProgram? _program;
+  ui.FragmentProgram? get program => _program;
+  ui.FragmentShader? shader() => _program?.fragmentShader();
+}
 
 /// The worn pieces drawn once a moment and stamped wherever they are shown.
 ///

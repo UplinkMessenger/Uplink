@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -9,6 +10,7 @@ import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/ui/vpn_page.dart';
+import 'package:ghost_messaging/ui/wallet/wallet_screen.dart' show WalletScreen;
 import 'package:ghost_messaging/vpn/tunnel.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
@@ -166,6 +168,74 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('an empty VPN directory finishes loading without offering an exit', (tester) async {
+    authority.nodes.clear();
+    final v = await vpn(tester);
+    await show(tester, v);
+    expect(find.byKey(const ValueKey('vpn-no-nodes')), findsOneWidget);
+    expect(find.text('No relays offer the VPN yet'), findsOneWidget);
+    expect(v.node, isNull);
+    expect(authority.joined, isEmpty);
+    await unmount(tester);
+  });
+
+  testWidgets('choosing another available exit does not start VPN or authorize a wallet', (tester) async {
+    authority.nodes.last['full'] = false;
+    final v = await vpn(tester);
+    await show(tester, v);
+    final london = find.byKey(const ValueKey('vpn-node-lhr'));
+    await tester.ensureVisible(london);
+    await tester.tap(find.descendant(of: london, matching: find.byType(Pick)));
+    await settle(tester);
+    expect(v.node?.code, 'lhr');
+    expect(find.text('Turn on to leave through London'), findsOneWidget);
+    expect(authority.joined, isEmpty);
+    expect(v.wallet.session, isNull);
+    await unmount(tester);
+  });
+
+  testWidgets('a wallet connected before signing was available offers a path to reconnect', (tester) async {
+    theirs.methods = ['eth_sendTransaction'];
+    final v = await vpn(tester, connect: true);
+    await show(tester, v);
+    await press(tester, 'vpn-switch');
+    expect(v.problem?.reconnect, isTrue);
+    expect(find.text('Connect it again so it can sign.'), findsOneWidget);
+    expect(authority.joined, isEmpty);
+    await press(tester, 'vpn-wallet');
+    expect(tester.widget<WalletScreen>(find.byType(WalletScreen)).wallet, same(v.wallet));
+    await unmount(tester);
+    await tester.pump(const Duration(seconds: 46));
+  });
+
+  testWidgets('rejecting the wallet pairing clears its link and explains why it failed', (tester) async {
+    final v = await vpn(tester);
+    await show(tester, v);
+    await press(tester, 'vpn-connect');
+    final uri = v.wallet.connectUri!;
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied.add(call.arguments['text'] as String);
+      return null;
+    });
+    await press(tester, 'vpn-connect-copy');
+    expect(copied, [uri]);
+    expect(find.text('Link copied.'), findsOneWidget);
+    theirs.approve = false;
+    theirs.pair(uri);
+    for (var i = 0; i < 50 && v.wallet.connectProblem == null; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await settle(tester);
+    expect(find.byKey(const ValueKey('vpn-wallet-problem')), findsOneWidget);
+    expect(find.byKey(const ValueKey('vpn-connect-qr')), findsNothing);
+    expect(v.wallet.connectUri, isNull);
+    expect(authority.joined, isEmpty);
+    await unmount(tester);
+    await tester.pump(const Duration(seconds: 46));
+  });
+
   testWidgets('no wallet on this device: the WalletConnect code here once asked for, given up on Cancel and as the page goes', (tester) async {
     final v = await vpn(tester);
     await show(tester, v);
@@ -234,6 +304,28 @@ void main() {
     expect(find.byType(GlacierSwitch), findsNothing);
     expect(find.byKey(const ValueKey('vpn-node-ewr')), findsNothing);
     expect(vpnSummary(vpn: v), 'Coming soon');
+    await unmount(tester);
+  });
+
+  testWidgets('a rejected VPN purchase keeps the allowance and shows the relay refusal', (tester) async {
+    Me.instance.soulsNow(1000);
+    addTearDown(() => Me.instance.soulsNow(0));
+    final v = await vpn(tester, connect: true);
+    await show(tester, v);
+    await press(tester, 'vpn-switch');
+    authority.stardust = 0;
+    await press(tester, 'vpn-buy-5');
+    await tester.tap(find.text('Used after your free data, and kept from month to month.'));
+    for (var i = 0; i < 50 && v.buyProblem == null; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await settle(tester);
+    expect(v.buyProblem?.code, 'not_enough');
+    expect(find.byKey(const ValueKey('vpn-buy-problem')), findsOneWidget);
+    expect(find.text('of 5 GB'), findsOneWidget);
+    expect(authority.buys, isEmpty);
+    await press(tester, 'vpn-switch');
     await unmount(tester);
   });
 

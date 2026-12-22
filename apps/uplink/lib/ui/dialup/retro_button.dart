@@ -87,9 +87,12 @@ class RetroButton extends StatelessWidget {
                 // Its emoji in square pixels where the look draws them so (a reply that is one: lib/art/pixel_emoji.dart).
                 if (label != null)
                   Flexible(
-                    child: pixelEmojiOn(t)
-                        ? Text.rich(TextSpan(children: pixelEmojiSpans([TextSpan(text: label)], style)), maxLines: 1, overflow: TextOverflow.ellipsis, style: style)
-                        : Text(label!, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+                    // GlacierPressable already announces the complete label, including any emoji.
+                    child: ExcludeSemantics(
+                      child: pixelEmojiOn(t)
+                          ? Text.rich(TextSpan(children: pixelEmojiSpans([TextSpan(text: label)], style)), maxLines: 1, overflow: TextOverflow.ellipsis, style: style)
+                          : Text(label!, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+                    ),
                   ),
               ],
             );

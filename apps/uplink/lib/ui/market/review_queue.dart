@@ -10,7 +10,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -128,8 +128,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
   }
 
   Future<void> _copyKey(NetSigner signer) async {
-    await Clipboard.setData(ClipboardData(text: base64Encode(signer.publicKey)));
-    if (mounted) toast(context, 'Key copied');
+    await copyWithFeedback(context, base64Encode(signer.publicKey), 'Key copied');
   }
 
   /// A retirement of this device's review key, signed by it and copied: kept offline, and sent only if the key is ever
@@ -146,8 +145,8 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     ]);
     if (!go || !mounted) return;
     final retirement = await signRetirement(signer);
-    await Clipboard.setData(ClipboardData(text: jsonEncode(retirement.toJson())));
-    if (mounted) toast(context, 'Retirement copied: keep it somewhere safe');
+    if (!mounted) return;
+    await copyWithFeedback(context, jsonEncode(retirement.toJson()), 'Retirement copied: keep it somewhere safe');
   }
 
   // An item and reports live on separate routes above the queue. Remove

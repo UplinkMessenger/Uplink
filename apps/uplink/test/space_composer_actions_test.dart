@@ -98,6 +98,31 @@ void main() {
     }
   }
 
+  testWidgets('a stale file menu cannot open the picker after posting access is revoked', (tester) async {
+    var calls = 0;
+    final room = await show(
+      tester,
+      uploads: _Uploads(),
+      picker: ({int most = 50}) async {
+        calls++;
+        return [];
+      },
+    );
+    await tester.tap(_button('plus'));
+    await settle(tester);
+    expect(find.text('Photos and files'), findsOneWidget);
+    room.mayPost = (_) => false;
+    expect(spaceMayAttach(room), isFalse);
+    await tester.tap(find.text('Photos and files'));
+    await settle(tester);
+    expect(calls, 0);
+    expect(find.textContaining("Your role here can't send files"), findsOneWidget);
+    expect(find.byType(SpacePickedStrip), findsNothing);
+    room.mayPost = (_) => true;
+    await add(tester);
+    expect(calls, 1);
+  });
+
   testWidgets('accepted attachments count once, overflow is explained, and only the previewed files are sent', (tester) async {
     final uploads = _Uploads();
     final asked = <int>[];
@@ -565,5 +590,65 @@ void main() {
     expect(room.messages.where((m) => m.voice), isEmpty);
     expect(uploads.sent, isEmpty);
     expect(audio.existsSync(), isFalse);
+  });
+
+  testWidgets('removing files and leaving a draft release only the copies made by the picker', (tester) async {
+    final first = sample('first.pdf'), second = sample('second.pdf'), original = sample('source.pdf');
+    await show(
+      tester,
+      picker: ({int most = 50}) async => [
+        (path: first.path, owned: true),
+        (path: '${tmp.path}/already-gone.pdf', owned: true),
+        (path: second.path, owned: true),
+        (path: original.path, owned: false),
+      ],
+    );
+    await add(tester);
+    await tester.tap(find.bySemanticsLabel('Take off first.pdf'));
+    await settle(tester);
+    expect(first.existsSync(), isFalse);
+    expect(second.existsSync(), isTrue);
+    await tester.pumpWidget(const SizedBox());
+    expect(second.existsSync(), isFalse);
+    expect(original.readAsStringSync(), 'test file');
+  });
+
+  testWidgets('closing a composer while choosing files releases late private copies', (tester) async {
+    final copy = sample('copy.pdf'), original = sample('source.pdf');
+    final result = Completer<List<PickedFile>>();
+    final uploads = _Uploads();
+    await show(tester, uploads: uploads, picker: ({int most = 50}) => result.future);
+    await add(tester);
+    await tester.pumpWidget(const SizedBox());
+    result.complete([(path: copy.path, owned: true), (path: original.path, owned: false)]);
+    await settle(tester);
+    expect(copy.existsSync(), isFalse);
+    expect(original.readAsStringSync(), 'test file');
+    expect(uploads.sent, isEmpty);
+  });
+
+  testWidgets('overflow releases only unused copies and submitted files belong to the uploader', (tester) async {
+    final uploads = _Uploads();
+    final chosen = [for (var i = 0; i < HangoutMessage.mostFiles; i++) sample('copy-$i.pdf')];
+    final overflow = sample('overflow.pdf'), original = sample('source.pdf');
+    await show(
+      tester,
+      uploads: uploads,
+      picker: ({int most = 50}) async => [
+        for (final file in chosen) (path: file.path, owned: true),
+        (path: overflow.path, owned: true),
+        (path: chosen.first.path, owned: true),
+        (path: original.path, owned: false),
+      ],
+    );
+    await add(tester);
+    expect(overflow.existsSync(), isFalse);
+    expect(original.existsSync(), isTrue);
+    expect(chosen.every((file) => file.existsSync()), isTrue);
+    await tester.tap(_button('send'));
+    await settle(tester);
+    expect(uploads.sent, hasLength(HangoutMessage.mostFiles));
+    await tester.pumpWidget(const SizedBox());
+    expect(chosen.every((file) => file.existsSync()), isTrue);
   });
 }

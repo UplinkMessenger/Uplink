@@ -240,7 +240,7 @@ class TldrCard {
 ///   device), one at a time and the missed first, unless the person turned summaries off (Settings › Messages ›
 ///   Summaries, [Summaries.chosen]). Without one, a card shows its newest lines.
 class TldrDay extends ChangeNotifier {
-  TldrDay({required this.app, this.scope, DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  TldrDay({required this.app, this.scope, this.cacheOnly = false, DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
 
   /// Null for Home, which combines sources and rolls each circle into one card.
   final TldrScope? scope;
@@ -267,6 +267,9 @@ class TldrDay extends ChangeNotifier {
 
   /// A run of changes is waited out this long before the cards are counted again.
   static const settle = Duration(milliseconds: 600);
+
+  /// A busy room must still advance the visible queue while messages keep arriving.
+  static const _burstLimit = Duration(seconds: 2);
 
   /// How often the day moves on by itself, so what grows older than it goes.
   static const every = Duration(minutes: 1);
@@ -442,7 +445,7 @@ class TldrDay extends ChangeNotifier {
   Listenable? _inbox;
   Buddies? _buddies;
   String _blocked = '';
-  Timer? _soonTimer, _textTimer, _tick;
+  Timer? _soonTimer, _burstDeadline, _textTimer, _tick;
   Future<void> _textWork = Future.value();
   String? _sign;
   bool? _model;
@@ -464,6 +467,12 @@ class TldrDay extends ChangeNotifier {
   String? _making;
   bool _started = false;
   bool _gone = false;
+
+  /// A launcher refresh can reuse existing summaries without starting an AI job.
+  final bool cacheOnly;
+  String? cachedSummary(TldrCard card) => Summaries.chosen(app)
+      ? summaryOf(card) ?? TldrCache(app, card.key, _input(card)).read()
+      : null;
 
   /// Reads the day, and keeps it up to date until [dispose].
   void start() {
@@ -509,7 +518,7 @@ class TldrDay extends ChangeNotifier {
     }
     _inbox?.removeListener(_soon);
     _buddies?.removeListener(_friendsChanged);
-    _soonTimer?.cancel();
+    _cancelRecount();
     _textTimer?.cancel();
     _tick?.cancel();
     super.dispose();
@@ -558,10 +567,19 @@ class TldrDay extends ChangeNotifier {
     }).catchError((Object _) {});
   }
 
-  /// The cards are counted again a moment after a run of changes begins: a space's chat, a circle, another network.
+  /// A burst of messages should produce a single recap of the latest state.
+  /// Reset the quiet period on each arrival, keeping the first deadline.
   void _soon() {
-    if (_gone || (_soonTimer?.isActive ?? false)) return;
+    if (_gone) return;
+    _soonTimer?.cancel();
     _soonTimer = Timer(settle, _count);
+    _burstDeadline ??= Timer(_burstLimit, _count);
+  }
+
+  void _cancelRecount() {
+    _soonTimer?.cancel();
+    _burstDeadline?.cancel();
+    _soonTimer = _burstDeadline = null;
   }
 
   String _blockedNow() => [for (final b in _buddies?.blocked ?? const []) b.id].join(',');
@@ -1012,6 +1030,8 @@ class TldrDay extends ChangeNotifier {
   /// The cards counted again from what is held; the dashboard is told only where something it shows changed.
   void _count({bool force = false}) {
     if (_gone) return;
+    // A read, source change or periodic refresh also consumes queued updates.
+    _cancelRecount();
     _destinations = null;
     final refresh = ProfileSession.begin(ProfileTask.dashboardRefresh);
     final from = _clock().subtract(span);
@@ -1087,7 +1107,10 @@ class TldrDay extends ChangeNotifier {
   /// Summarize cards in order, missed first. Only visible reply controls
   /// get suggestions after the summary queue drains.
   Future<void> _sum() async {
-    if (_summing || _gone || !Summaries.chosen(app)) return;
+    if (cacheOnly || _summing || _gone || !Summaries.chosen(app)) return;
+    // Focusing a new message schedules reply work after the frame. When
+    // neither model is available, there is no progress change to publish.
+    if (_model == false && !Qwen.instance.ready) return;
     _summing = true;
     try {
       while (!_gone && Summaries.chosen(app)) {

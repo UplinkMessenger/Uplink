@@ -615,12 +615,8 @@ class _AppLockScreenState extends State<AppLockScreen> {
           words('Delete everything on this device now? This can\'t be undone.'),
           PairButton(key: const ValueKey('lock-forgot-sure'), label: _deleting ? 'Deleting…' : 'Yes, delete everything here', icon: Lucide.trash2, onPressed: _deleting ? null : _deleteAll),
         ],
-      ] else if (!kIsWeb && PlatformInfo.isAndroid)
-        words('The way back in is to delete what the app keeps on this phone: open Android\'s Settings, then Apps, Uplink, Storage, and clear its storage. That signs this phone out and deletes its conversations with friends and other networks, its spaces and its choices. Your texts are kept by Android and stay. Your friends and circles stay with your account, and come back when you sign in again.')
-      else if (!kIsWeb && PlatformInfo.isIOS)
-        words('The way back in is to delete Uplink from this iPhone and install it again, then pair it with your phone again. Your phone keeps everything of its own.')
-      else
-        words('The way back in is to close Uplink and delete its folder on this computer${folder == null ? '' : ' ($folder)'}, then open it and pair it with your phone again. That deletes everything the app keeps here. Your phone keeps everything of its own.'),
+      ] else
+        words(lockRecoveryText(PlatformInfo.operatingSystem, folder: folder)),
       SizedBox(height: t.space(2)),
       PairButton(
         key: const ValueKey('lock-forgot-back'),
@@ -1095,6 +1091,15 @@ class _PinSetScreenState extends State<PinSetScreen> {
     );
   }
 }
+
+/// Recovery guidance for a phone or a paired computer. Standalone accounts
+/// use the separate sign-out confirmation on the lock screen.
+String lockRecoveryText(String system, {String? folder}) => switch (system) {
+  'android' => 'The way back in is to delete what the app keeps on this phone: open Android\'s Settings, then Apps, Uplink, Storage, and clear its storage. That signs this phone out and deletes its conversations with friends and other networks, its spaces and its choices. Your texts are kept by Android and stay. Your friends and circles stay with your account, and come back when you sign in again.',
+  'ios' => 'The way back in is to delete Uplink from this iPhone and install it again, then pair it with your phone again. Your phone keeps everything of its own.',
+  _ => 'The way back in is to close Uplink and delete its folder on this computer${folder == null ? '' : ' ($folder)'}, then open it and pair it with your phone again. That deletes everything the app keeps here. Your phone keeps everything of its own.',
+};
+
 
 /// The name an authenticator app shows for the code: the person's username where they have one, else this device.
 String _codeWho() {

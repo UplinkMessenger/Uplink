@@ -7,7 +7,6 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -67,7 +66,7 @@ class TextAttachmentPill extends StatefulWidget {
 /// The file on this device, read from the phone the first time; null where it could not be had.
 Future<String?> textAttachmentFile(Attachment attachment, {Directory? folder, Future<Uint8List?> Function(int id)? read}) async {
   try {
-    if (kIsWeb) {
+    if (Sms.browser) {
       final bytes = await (read ?? Sms.instance.part)(attachment.id);
       if (bytes == null || bytes.isEmpty) return null;
       return Uri.dataFromBytes(bytes, mimeType: 'application/octet-stream').toString();
@@ -125,7 +124,7 @@ class _TextAttachmentPillState extends State<TextAttachmentPill> {
     final t = context.tokens;
     final kind = textFileKind(_a.type);
     final name = textFileName(_a);
-    final text = kIsWeb ? null : ChatTextKind.of(name, _a.type);
+    final text = Sms.browser ? null : ChatTextKind.of(name, _a.type);
     if (text != null) {
       return MenuTarget(
         open: _press,

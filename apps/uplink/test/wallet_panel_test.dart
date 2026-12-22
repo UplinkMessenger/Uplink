@@ -61,6 +61,21 @@ void main() {
     });
   });
 
+  test('built-in wallet requests, payments and chat totals agree on the full network name', () {
+    for (final asset in WalletAsset.builtIn) {
+      final amount = BigInt.from(5) * BigInt.from(10).pow(asset.places);
+      final request = WalletRequest(asset: asset, value: amount, to: mayaAddress, id: 'a1b2c3d4e5f60718');
+      final payment = WalletPayment(chain: asset.chain, asset: asset, value: amount, to: mayaAddress, request: request.id, tx: txHash(2));
+      expect(WalletRequest.of(request.words)?.asset, asset);
+      expect(WalletPayment.of(payment.words)?.asset, asset);
+      expect(WalletPayment.of(payment.words)?.request, request.id);
+      expect(totalsWords({asset: amount}), asset.amount(amount));
+      expect(WalletAddress.on(asset.chain, mayaAddress).receiveWords, contains(asset.symbol));
+      expect(WalletPayment.of(payment.words.replaceFirst(asset.chain.name, 'Wrong network')), isNull);
+      expect(WalletRequest.of(request.words.replaceFirst(asset.chain.name, 'Wrong network')), isNull);
+    }
+  });
+
   test('what has gone each way counts confirmed transfers once each, and says how many are on their way', () {
     final a = WalletPayment(chain: WalletChain.monad, value: BigInt.from(25000000), to: mayaAddress, tx: txHash(1), asset: WalletAsset.usdcMonad);
     final b = WalletPayment(chain: WalletChain.monad, value: parseCoins('0.05')!, to: mayaAddress, tx: txHash(2));
@@ -278,6 +293,7 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 1));
       await settle(tester);
+      expect(tester.widget<WalletPanelScreen>(find.byType(WalletPanelScreen)).usagePage, 'wallet/friend');
       expect(find.text('Monad'), findsOneWidget, reason: 'a heading for the network, with its icon');
       expect(find.text('Ethereum'), findsNothing);
       expect(find.byType(CoinIcon), findsAtLeastNWidgets(2));
@@ -295,9 +311,65 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('wallet-panel-pay-0011223344556677')));
       await settle(tester);
       final pay = tester.widget<SendCoinsScreen>(find.byType(SendCoinsScreen));
+      expect(pay.usagePage, 'wallet/send');
       expect(pay.paying!.id, '0011223344556677');
       expect(find.text('Pay Maya'), findsOneWidget);
       await done(tester);
+    });
+
+    testWidgets('asking offline preserves the amount, note, and destination for retry', (t) async {
+      final w = await connected(t);
+      final tries = <WalletRequest>[];
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        RequestCoinsScreen(
+          name: 'Maya',
+          wallet: w,
+          write: (words) async {
+            tries.add(WalletRequest.of(words)!);
+            if (tries.length == 1) throw StateError('Offline');
+            return true;
+          },
+        ),
+        AppState(),
+        size: const Size(440, 1600),
+      );
+      await settle(t);
+      await t.enterText(find.byKey(const ValueKey('request-coins-amount')), '3');
+      await t.enterText(find.byKey(const ValueKey('request-coins-note')), 'Coffee');
+      await settle(t);
+      final send = find.byKey(const ValueKey('request-coins-send'));
+      await t.tap(send);
+      await settle(t);
+      expect(find.textContaining("Couldn't send the request"), findsOneWidget);
+      expect(t.widget<RequestCoinsScreen>(find.byType(RequestCoinsScreen)).usagePage, 'wallet/request');
+      expect(tries.single.to, myAddress);
+      await t.tap(send);
+      await settle(t);
+      expect(tries, hasLength(2));
+      expect(tries.last.note, 'Coffee');
+      expect(tries.last.value, tries.first.value);
+      expect(tries.last.to, tries.first.to);
+      expect(find.byType(RequestCoinsScreen), findsNothing);
+      await done(t);
+    });
+
+    testWidgets('a disconnected wallet can be connected from a request before any card is written', (t) async {
+      final w = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, rpc: (_) => chain.rpc);
+      wallets.add(w);
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        RequestCoinsScreen(name: 'Maya', wallet: w, write: maya().write),
+        AppState(),
+      );
+      await settle(t);
+      await t.tap(find.byKey(const ValueKey('request-coins-connect')));
+      await settle(t);
+      expect(t.widget<WalletScreen>(find.byType(WalletScreen)).wallet, same(w));
+      expect(written, isEmpty);
+      await done(t);
     });
 
     testWidgets('a request: chosen by network, sent as a card naming this wallet\'s address there', (tester) async {

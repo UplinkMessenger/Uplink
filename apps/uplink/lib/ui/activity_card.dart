@@ -41,11 +41,16 @@ class _ActivityCardState extends State<ActivityCard> {
   }
 
   void _follow() {
-    if (!_moving) {
+    bool finished() => widget.activity.at((widget.clock ?? DateTime.now)()) >= widget.activity.length;
+    if (!_moving || finished()) {
       _tick?.cancel();
       _tick = null;
     } else {
-      _tick ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      _tick ??= Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (finished()) {
+          timer.cancel();
+          _tick = null;
+        }
         if (mounted) setState(() {});
       });
     }

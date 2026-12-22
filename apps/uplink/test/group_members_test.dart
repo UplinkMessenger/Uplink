@@ -64,6 +64,19 @@ class _Net extends InboxNetwork {
   }
 }
 
+class _Profiles extends _Net {
+  _Profiles(super.details);
+
+  final requested = <String>[];
+  @override
+  bool get hasProfiles => true;
+  @override
+  Future<InboxProfile?> profileOf({String user = '', String username = ''}) async {
+    requested.add(user);
+    return InboxProfile(network: id, id: user, name: 'Jo Park', bio: 'Weekend organizer');
+  }
+}
+
 /// The crew as Telegram gives it: an owner, an admin, this account and two more, of [total] in all.
 GroupDetails _crew({int? total}) => telegramGroupDetails(
       chat: {'title': 'Weekend crew', 'permissions': {'can_invite_users': true}},
@@ -134,6 +147,38 @@ void main() {
     expect(find.byType(GroupDrawer), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
   });
+
+  testWidgets('A group with no available directory explains why its members cannot be shown', (tester) async {
+    final net = _Net(null);
+    await pumpScreen(tester, await loadSheet(tester), InboxChatScreen(network: net, chatId: 'g1'), AppState());
+    await tester.tap(find.byKey(const ValueKey('group-members')));
+    await settle(tester);
+    expect(find.textContaining("Couldn't read who is in this group."), findsOneWidget);
+    expect(find.byType(GroupMemberRow), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final action in ['View profile', 'Copy name', 'Group details']) {
+    testWidgets('Holding a member opens $action for the selected user', (tester) async {
+      final phone = ListPhone([])..install();
+      final net = _Profiles(_crew());
+      await pumpScreen(tester, await loadSheet(tester), InboxChatScreen(network: net, chatId: 'g1'), AppState());
+      await tester.tap(find.byKey(const ValueKey('group-members')));
+      await settle(tester);
+      await tester.longPress(find.byKey(const ValueKey('group-member-1')));
+      await settle(tester);
+      expect(net.requested, isEmpty);
+      expect(phone.copied, isEmpty);
+      await tester.tap(find.text(action).last);
+      await settle(tester);
+      expect(net.requested, action == 'View profile' ? ['1'] : isEmpty);
+      expect(phone.copied, action == 'Copy name' ? ['Jo Park'] : isEmpty);
+      if (action == 'View profile') expect(find.textContaining('Weekend organizer'), findsOneWidget);
+      if (action == 'Group details') expect(find.byType(GroupDrawer), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
+    });
+  }
 
   testWidgets('a supergroup listed in part says how many of how many', (tester) async {
     final sheet = await loadSheet(tester);

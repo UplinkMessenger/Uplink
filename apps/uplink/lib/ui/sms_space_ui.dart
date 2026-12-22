@@ -47,13 +47,17 @@ class _TextedPeopleScreenState extends State<TextedPeopleScreen> {
 
   /// Adds the name and number typed to those the space texts, and clears the fields once they are in.
   Future<void> _add() async {
-    final ok = await SmsSpaces.instance.add(widget.space, _name.text, _number.text);
-    if (!mounted) return;
+    final space = widget.space;
+    final name = _name.text, number = _number.text;
+    final ok = await SmsSpaces.instance.add(space, name, number);
+    if (!mounted || widget.space.seed != space.seed) return;
     if (!ok) {
       toast(context, 'They couldn\'t be added: a number is needed, and once is enough.');
       return;
     }
-    toast(context, '${_name.text.trim().isEmpty ? _number.text.trim() : _name.text.trim()} is texted now');
+    toast(context, '${name.trim().isEmpty ? number.trim() : name.trim()} is texted now');
+    // Sending the invitation can outlast typing the next recipient.
+    if (_name.text != name || _number.text != number) return;
     _name.clear();
     _number.clear();
   }

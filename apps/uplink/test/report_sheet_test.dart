@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -12,9 +12,11 @@ import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/plugins/pack/pack.dart' show InstalledPlugins;
 import 'package:ghost_messaging/safety/abuse_report.dart';
 import 'package:ghost_messaging/ui/market/people_reports_page.dart';
 import 'package:ghost_messaging/ui/report_sheet.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
 
 import 'support/space_call_harness.dart';
 
@@ -154,13 +156,27 @@ void main() {
     Net.homeHub = 'wss://relay.example.com/hub';
     final h = await SpaceHarness.load(tester);
     final sent = <AbuseReport>[], blocked = <String>[];
-    await h.shoot(tester, ReportForm(target: _target, send: (r) async => (sent..add(r)).isEmpty ? '' : 'x', block: (t) async => blocked.add(t.id)), 'report-not-here');
+    var first = true;
+    await h.shoot(tester, ReportForm(target: _target, send: (r) async => (sent..add(r)).isEmpty ? '' : 'x', block: (t) async {
+      if (first) {
+        first = false;
+        throw StateError('Temporarily offline');
+      }
+      await blockLive(t);
+      blocked.add(t.id);
+    }), 'report-not-here');
     expect(find.byKey(const ValueKey('report-not-here')), findsOneWidget);
     expect(find.textContaining('which this page can\'t reach: it was made for relay.example.com. Report @pest from uplinkmessenger.com/app, or from Uplink on your phone or computer.'), findsOneWidget);
     expect(find.byKey(const ValueKey('report-send')), findsNothing);
     await _press(tester, 'report-block-only');
     await tester.pump();
+    expect(blocked, isEmpty);
+    expect(find.text("Couldn't block them just now."), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await _press(tester, 'report-block-only');
+    await tester.pump();
     expect(blocked, [_target.id]);
+    expect(Buddies.instance.byId(_target.id)?.state, 'blocked');
     expect(sent, isEmpty);
     await tester.pump(const Duration(seconds: 6));
 
@@ -169,6 +185,48 @@ void main() {
     await h.shoot(tester, ReportForm(key: const ValueKey('own'), target: _target, send: (r) async => 'x'), 'report-from-app-gogho-st');
     expect(find.byKey(const ValueKey('report-not-here')), findsNothing);
     expect(find.byKey(const ValueKey('report-reason-spam')), findsOneWidget);
+  });
+
+  testWidgets('a chat report reaches the review page through an in-memory Marketplace', (t) async {
+    final h = await SpaceHarness.load(t);
+    final previous = InstalledPlugins.instance;
+    final reviewer = NetKeys.generate(), sender = NetKeys.generate();
+    InstalledPlugins.instance = InstalledPlugins(reviewKeys: [base64Encode(reviewer.public)]);
+    addTearDown(() => InstalledPlugins.instance = previous);
+    const rid = '0123456789abcdef';
+    late String submitted;
+    final api = MarketApi(
+      hubUrl: 'https://relay.test',
+      signer: KeysSigner(sender),
+      transport: (method, url, headers, body, {required most}) async {
+        expect(method, 'POST');
+        expect(url.path, '/market/abuse');
+        submitted = jsonDecode(utf8.decode(body))['sealed'] as String;
+        return (
+          status: 200,
+          headers: const <String, String>{},
+          body: Uint8List.fromList(utf8.encode(jsonEncode({'ok': true, 'id': rid}))),
+        );
+      },
+    );
+    final report = AbuseReport(
+      kind: 'message',
+      reason: ReportReason.harassment,
+      subjectId: _target.id,
+      subjectUsername: 'pest',
+      place: 'chat',
+      placeName: 'Book club',
+      messages: _target.messages,
+      at: 1,
+    );
+    final result = await t.runAsync(() => sendReportLive(report, market: api));
+    expect(result, rid);
+    final row = SealedReportRow(rid: rid, sealed: submitted, at: 1);
+    final received = openAll([row], reviewer).single;
+    await h.shoot(t, PeopleReportScreen(report: received), 'chat-report-review');
+    expect(find.text('chat Book club'), findsOneWidget);
+    expect(find.text('something nasty'), findsOneWidget);
+    expect(find.text('@pest'), findsOneWidget);
   });
 
   testWidgets('a refusal is said and the form stays', (tester) async {
@@ -267,6 +325,29 @@ void main() {
     expect(find.text('something nasty'), findsOneWidget);
     expect(find.textContaining('their signature checks out'), findsOneWidget);
     expect(find.textContaining('Uplink id ${reporter.id}'), findsOneWidget);
+    final attempts = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        attempts.add(call.arguments['text'] as String);
+        if (attempts.length == 1) throw PlatformException(code: 'denied');
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    for (final label in ['@pest', 'something nasty', '@ada']) {
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final denied = attempts.length == 1;
+      expect(find.text("Couldn't copy to the clipboard"), denied ? findsOneWidget : findsNothing);
+      expect(find.text('Copied'), denied ? findsNothing : findsOneWidget);
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    expect(attempts, [report.subjectId, 'something nasty', reporter.id]);
     Navigator.of(tester.element(find.text('something nasty'))).pop();
     await tester.pump(const Duration(milliseconds: 400));
 
@@ -289,5 +370,36 @@ void main() {
     ], reviewer);
     expect(rows.first.opened!.report.subjectUsername, 'x');
     expect(rows.last.opened, isNull);
+  });
+
+  testWidgets('the reviewer adapter surfaces a denied local storage request', (t) async {
+    final requests = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      requests.add(call.method);
+      throw PlatformException(code: 'locked');
+    });
+    await expectLater(reviewerKeysLive(), throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'locked')));
+    expect(requests, ['identityExport']);
+  });
+
+  testWidgets('a space report without an identity explains how to sign in before trying any transport', (tester) async {
+    final voice = Voice.instance;
+    final original = voice.route;
+    voice.testRoute = null;
+    addTearDown(() => voice.testRoute = original);
+    expect(Net.instance.hub, isNull);
+    expect(voice.signer, isNull);
+    final report = AbuseReport(
+      kind: 'message',
+      reason: ReportReason.harassment,
+      subjectId: _target.id,
+      place: 'space',
+      placeName: 'Garden club',
+      messages: _target.messages,
+      at: 1,
+    );
+    await expectLater(sendReportLive(report), throwsA(isA<MarketError>()
+        .having((e) => e.code, 'code', 'no_identity')
+        .having((e) => e.message, 'advice', contains('Settings › Me'))));
   });
 }

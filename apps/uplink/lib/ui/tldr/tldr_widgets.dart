@@ -198,7 +198,6 @@ class _ConversationList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
     final list = cards.where((c) => switch (id) {
       TldrWidget.dms => c.kind == TldrKind.dm,
       TldrWidget.circles => c.kind == TldrKind.circle,
@@ -207,6 +206,13 @@ class _ConversationList extends StatelessWidget {
       _ => true,
     }).toList();
     if (id != TldrWidget.missed) list.sort((a, b) => b.last.compareTo(a.last));
+    // A room update doesn't change the direct messages beside it. Retain
+    // their rows and focus while the visible immutable cards are unchanged.
+    return DrawnFor(of: [id, onPick, Words.instance.language, ...list], builder: (context) => _panel(context, list));
+  }
+
+  Widget _panel(BuildContext context, List<TldrCard> list) {
+    final t = context.tokens;
     final accent = _accent(t, TldrKind.circle);
     final muted = t.color('app-ink-3');
     return _Panel(id: id, child: list.isEmpty
@@ -262,9 +268,16 @@ class _Upcoming extends StatelessWidget {
       final messages = Scheduled.instance.all.where(day.includes).where((m) =>
         (options.sources.isEmpty || options.sources.contains(_scheduleSource(m))) &&
         (options.hours == 0 || !m.when.isAfter(day.now.add(Duration(hours:options.hours))))).toList();
-      return _Panel(id: TldrWidget.upcoming, child: messages.isEmpty
-        ? _Quiet(icon: Lucide.calendarDays, words: 'No scheduled messages'.t)
-        : ListView.builder(
+      if (messages.isEmpty) {
+        final words = 'No scheduled messages'.t;
+        return DrawnFor(
+          of: [words],
+          builder: (_) => _Panel(id: TldrWidget.upcoming, child: _Quiet(icon: Lucide.calendarDays, words: words)),
+        );
+      }
+      return _Panel(
+        id: TldrWidget.upcoming,
+        child: ListView.builder(
             primary: false, padding: const EdgeInsets.symmetric(horizontal: 10), itemCount: messages.length,
             itemBuilder: (context, i) {
               final message = messages[i];

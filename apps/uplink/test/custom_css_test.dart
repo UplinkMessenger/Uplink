@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/appearance/accent.dart';
@@ -140,6 +141,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(CustomCss.on(app), isFalse);
     same(accent(), before);
+
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        if (copied.isNotEmpty) throw PlatformException(code: 'clipboard-denied');
+        copied.add(call.arguments['text'] as String);
+      }
+      return null;
+    });
+    final copy = find.byKey(const ValueKey('custom-css-variables'));
+    await tester.ensureVisible(copy);
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    expect(copied.single, startsWith(':root {\n'));
+    expect(copied.single, contains('  --app-accent: '));
+    expect(copied.single, endsWith('}\n'));
+    final declarations = copied.single.split('\n').where((s) => s.startsWith('  --'));
+    expect(find.text('Copied ${declarations.length} variables with their values on this page'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    expect(find.text("Couldn't copy to the clipboard"), findsOneWidget);
+    expect(find.textContaining('variables with their values on this page'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('custom-css-clear')));
+    await tester.pumpAndSettle();
+    expect(CustomCss.text(app), isEmpty);
+    expect(CustomCss.on(app), isFalse);
+    expect(find.byKey(const ValueKey('custom-css-example')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
   });
 
   test('every variable the stylesheets name is listed for the page to copy', () async {

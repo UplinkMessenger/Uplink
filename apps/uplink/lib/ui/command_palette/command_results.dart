@@ -16,7 +16,7 @@ enum _Kind {
 /// Explicit search scopes also work for archived chats absent from the palette.
 class ChatSearch {
   ChatSearch._(this._source);
-  factory ChatSearch.digest() => ChatSearch._(_Hit.destination(PaletteRow(CommandDescriptor(id: 'quick:digest', label: 'TL;DR'.t), () {})));
+  factory ChatSearch.digest() => ChatSearch._(_Hit.destination(PaletteRow._label(CommandDescriptor(id: 'quick:digest', label: 'TL;DR'.t))));
   final _Hit _source;
 
   static Choice? _choice(BuildContext context, _Hit hit, ValueChanged<String>? jump) {
@@ -34,11 +34,11 @@ class ChatSearch {
       _choice(context, _Hit.inbox(n, chat, context), jump);
 
   static Choice? space(BuildContext context, VoiceChannel channel, ValueChanged<String> jump) =>
-      _choice(context, _Hit.destination(PaletteRow(CommandDescriptor(id: 'space:${channel.seed}', label: channel.name),
-          () {}, channel: channel)), jump);
+      _choice(context, _Hit.destination(PaletteRow._label(CommandDescriptor(id: 'space:${channel.seed}', label: channel.name),
+          channel: channel)), jump);
 
   static ChatSearch members(BuildContext context, Circle circle) {
-    final row = PaletteRow(CommandDescriptor(id: 'circle:${circle.seed}', label: circle.name), () {}, circle: circle);
+    final row = PaletteRow._label(CommandDescriptor(id: 'circle:${circle.seed}', label: circle.name), circle: circle);
     return ChatSearch._(_Hit(row, _Kind.people, '', path: [circle.name], results: (parent) sync* {
       for (final person in circlePeople(circle, includeVoice: true)) {
         final roles = circle.manifest.rolesOf(person.id).map((role) => role.name);
@@ -57,7 +57,7 @@ class ChatSearch {
 
   /// A circle-wide file search uses only its locally available file listings.
   static ChatSearch _circleFiles(BuildContext context, Circle circle) {
-    final row = PaletteRow(CommandDescriptor(id: 'circle:${circle.seed}', label: circle.name), () {}, circle: circle);
+    final row = PaletteRow._label(CommandDescriptor(id: 'circle:${circle.seed}', label: circle.name), circle: circle);
     return ChatSearch._(_Hit(row, _Kind.files, '', path: [circle.name], results: (parent) sync* {
       for (final channel in circle.channels.where((c) => c.kind == SpaceKind.files)) {
         for (final f in FilesStore.instance.of(channel).files.values) {
@@ -74,8 +74,8 @@ class ChatSearch {
     required ValueChanged<String> openFolder,
   }) {
     final circle = Circles.instance.circleOf(channel);
-    final row = PaletteRow(CommandDescriptor(id: 'space:${channel.seed}', label: channel.name),
-        () {}, channel: channel, circle: circle);
+    final row = PaletteRow._label(CommandDescriptor(id: 'space:${channel.seed}', label: channel.name),
+        channel: channel, circle: circle);
     return ChatSearch._(_Hit(row, _Kind.files, '', path: [
       if (circle != null) circle.name,
       if (circle == null || channel.name != 'Files'.t || folder != null) channel.name,
@@ -170,7 +170,7 @@ class _Hit {
 
   String get id => row.id;
   String get title => row.command.label;
-  bool get enabled => !row.command.disabled;
+  bool get enabled => row._action != null && !row.command.disabled;
   bool get searchable => row.conversation != null || row.channel != null || row.circle != null || chat != null;
   String get label => switch (kind) {
     _Kind.people => member == null ? 'Person'.t : 'Member'.t,
@@ -339,7 +339,7 @@ class _PaletteIndex {
   void _drain() {
     final rows = _backlog;
     if (rows == null) return;
-    final watch = Stopwatch()..start();
+    final watch = owner.scanStopwatch()..start();
     while (_cursor < rows.length) {
       _record(rows[_cursor++]);
       if (watch.elapsedMicroseconds >= 2600) return;
@@ -649,7 +649,7 @@ class _PaletteIndex {
       return;
     }
     if (_scanned) return;
-    final watch = Stopwatch()..start();
+    final watch = owner.scanStopwatch()..start();
     do {
       if (_at >= destinations.length) {
         _scanned = true;

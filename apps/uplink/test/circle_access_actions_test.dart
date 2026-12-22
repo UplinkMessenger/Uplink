@@ -9,6 +9,7 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/invites/invite_relay.dart' show InviteRelayError;
 import 'package:ghost_messaging/invites/invite_seal.dart' show inviteWorker;
+import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/plugins/record_call.dart';
@@ -384,6 +385,25 @@ void main() {
       expect(circleSettingsShown(circle), isNot(contains(CircleSettingsSection.spaces)));
       expect(key('circle-settings-space-${general.seed}'), findsNothing);
       expect(key('circle-settings-new-space'), findsNothing);
+    });
+
+    testWidgets('a retained spaces pane rechecks permissions before exposing edit controls', (tester) async {
+      await show(tester, section: CircleSettingsSection.spaces);
+      final pane = tester.widget<Visibility>(key('circle-view-body-spaces'));
+      final row = key('circle-settings-space-${general.seed}');
+      expect(tester.widget<SettingRow>(row).onPress, isNotNull);
+      expect(key('circle-settings-new-space'), findsOneWidget);
+
+      // A pane already selected by the parent can outlive the original signer.
+      // Rebuild that pane independently from the settings navigation filter.
+      cs.signerOverride = KeysSigner(NetKeys.generate());
+      final h = await SpaceHarness.load(tester);
+      await pumpScreen(tester, h.sheet, pane, AppState(), size: const Size(720, 1200));
+      expect(find.textContaining("Your roles in ${circle.name} don't let you change its spaces"), findsOneWidget);
+      expect(tester.widget<SettingRow>(row).onPress, isNull);
+      expect(key('circle-settings-new-space'), findsNothing);
+      expect(key('circle-arrange'), findsNothing);
+      expect(getCircle().manifest.version, circle.manifest.version);
     });
 
     testWidgets('a web link remains private when authority changes during confirmation', (tester) async {

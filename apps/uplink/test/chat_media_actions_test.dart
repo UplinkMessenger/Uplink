@@ -8,9 +8,12 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/files/file_platform.dart';
 import 'package:ghost_messaging/files/received_file.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/chat_text_file.dart';
 import 'package:ghost_messaging/ui/media_menu.dart';
 import 'package:ghost_messaging/ui/picture_overlay.dart';
+import 'package:ghost_messaging/ui/received_file_ui.dart';
 import 'package:ghost_messaging/ui/text_attachment.dart';
+import 'package:uplink_notes/uplink_notes.dart' show MarkdownView;
 
 import 'support/chat_saves.dart';
 import 'support/list_harness.dart';
@@ -89,8 +92,8 @@ void main() {
     expect(saves.files.single.readAsBytesSync(), bytes);
     await close(t);
   });
-  testWidgets('A refused text attachment save reports the problem without losing the cached copy', (t) async {
-    const attachment = Attachment(id: 122, type: 'text/plain', name: 'Minutes.txt');
+  testWidgets('A refused PDF attachment save reports the problem without losing the cached copy', (t) async {
+    const attachment = Attachment(id: 122, type: 'application/pdf', name: 'Minutes.pdf');
     await open(
       t,
       (_) => TextAttachmentPill(
@@ -101,12 +104,79 @@ void main() {
         read: (_) async => Uint8List.fromList('meeting'.codeUnits),
       ),
     );
+    expect(find.byType(ChatTextFile), findsNothing);
+    expect(marked, isEmpty);
     saves.reject = true;
-    await select(t, 'Minutes.txt');
+    await select(t, 'Minutes.pdf');
     await select(t, 'Save');
     await waitForSave(t, find.text("Couldn't save the file"));
     expect(marked, hasLength(1));
     expect(File(marked.single).readAsStringSync(), 'meeting');
+    expect(saves.files, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('A plain text attachment previews from the phone and its file menu saves the same copy', (t) async {
+    const part = Attachment(id: 123, type: 'text/plain; charset=utf-8', name: '../../Minutes');
+    const words = 'Meet at the north gate\nBring a map';
+    final reads = <int>[];
+    await open(
+      t,
+      (_) => TextAttachmentPill(
+        attachment: part,
+        ground: const Color(0xffeeeeee),
+        ink: const Color(0xff222222),
+        folder: saves.root,
+        read: (id) async {
+          reads.add(id);
+          return Uint8List.fromList(words.codeUnits);
+        },
+      ),
+    );
+    await waitForSave(t, find.text(words));
+    final card = t.widget<ChatTextFile>(find.byKey(const ValueKey('text-file-123')));
+    expect(card.kind, ChatTextKind.text);
+    expect(card.onDevice, isTrue);
+    expect(card.name, 'Minutes.txt');
+    expect(find.textContaining('../'), findsNothing);
+    expect(reads, [part.id]);
+    expect(saves.files, isEmpty);
+    await secondary(t, find.text('Minutes.txt'));
+    await select(t, 'Save');
+    await waitForSave(t, find.textContaining('Saved to'));
+    expect(saves.files.single.uri.pathSegments.last, 'Minutes.txt');
+    expect(saves.files.single.readAsStringSync(), words);
+    expect(marked, hasLength(1));
+    expect(reads, [part.id]);
+    await close(t);
+  });
+
+  testWidgets('An unnamed Markdown part opens all of the original text from its shortened preview', (t) async {
+    final source = '# Schedule\n\n${'Session\n' * 20}Closing remarks';
+    var reads = 0;
+    await open(
+      t,
+      (_) => TextAttachmentPill(
+        attachment: const Attachment(id: 124, type: 'text/x-markdown; charset=utf-8'),
+        ground: const Color(0xffeeeeee),
+        ink: const Color(0xff222222),
+        folder: saves.root,
+        read: (id) async {
+          reads++;
+          return Uint8List.fromList(source.codeUnits);
+        },
+      ),
+    );
+    final view = find.byType(MarkdownView);
+    await waitForSave(t, view);
+    final preview = t.widget<MarkdownView>(view);
+    expect(preview.peek, isTrue);
+    expect(preview.markdown, isNot(contains('Closing remarks')));
+    await select(t, 'Markdown.md');
+    final full = find.byWidgetPredicate((w) => w is MarkdownView && !w.peek);
+    await waitForSave(t, full);
+    expect(t.widget<MarkdownView>(full).markdown, source);
+    expect(reads, 1);
     expect(saves.files, isEmpty);
     await close(t);
   });
@@ -314,5 +384,126 @@ void main() {
     expect(cached, marked.single);
     expect(reads, 2);
     await close(t);
+  });
+
+  testWidgets('Reveal uses the selected local path without launching the file or resolving a download', (t) async {
+    final local = File('${saves.root.path}/clip #2, summer.mp4')..writeAsBytesSync([1, 2, 3]);
+    final previous = FilePlatform.run;
+    final programs = <(String, List<String>)>[];
+    FilePlatform.run = (program, args) async {
+      programs.add((program, args));
+      return 0;
+    };
+    addTearDown(() => FilePlatform.run = previous);
+    var reads = 0;
+    await open(
+      t,
+      (context) => GestureDetector(
+        onTap: () => mediaMenu(
+          context,
+          name: 'clip.mp4',
+          local: local.path,
+          resolve: () async {
+            reads++;
+            return null;
+          },
+        ),
+        child: const Text('Actions'),
+      ),
+    );
+    await select(t, 'Actions');
+    await select(t, 'Reveal in folder');
+    expect(reads, 0);
+    final (program, args) = FilePlatform.revealing(
+      local.path,
+      windows: Platform.isWindows,
+      linux: Platform.isLinux,
+    ).first;
+    expect(programs.single.$1, program);
+    expect(programs.single.$2, args);
+    expect(local.readAsBytesSync(), [1, 2, 3]);
+    await close(t);
+  });
+
+  testWidgets('An evicted attachment reports unavailable and never reaches the save dialog', (t) async {
+    var requests = 0;
+    await open(
+      t,
+      (context) => GestureDetector(
+        onTap: () => mediaMenu(
+          context,
+          name: 'notes.txt',
+          received: true,
+          resolve: () async {
+            requests++;
+            return null;
+          },
+        ),
+        child: const Text('Actions'),
+      ),
+    );
+    await select(t, 'Actions');
+    expect(requests, 0);
+    await select(t, 'Save file');
+    expect(requests, 1);
+    expect(find.text('File unavailable'), findsOneWidget);
+    expect(marked, isEmpty);
+    expect(saves.files, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('Downloading from the program warning keeps the received file closed', (t) async {
+    final source = File('${saves.root.path}/attachment.exe')..writeAsStringSync('Offline sample');
+    final original = FilePlatform.run;
+    final launches = <String>[];
+    FilePlatform.run = (program, args) async {
+      launches.add(program);
+      return 0;
+    };
+    addTearDown(() => FilePlatform.run = original);
+    await open(
+      t,
+      (context) => GestureDetector(
+        onTap: () => openReceivedFile(context, source.path, '../sample.exe'),
+        child: const Text('Received'),
+      ),
+    );
+    await select(t, 'Received');
+    await waitForSave(t, find.textContaining('can run a program'));
+    await settle(t);
+    expect(marked, [source.path]);
+    await select(t, FilePlatform.canShare ? 'Save' : 'Download');
+    await waitForSave(t, find.textContaining('Saved to'));
+    expect(saves.files.single.path, endsWith('sample.exe'));
+    expect(saves.files.single.readAsStringSync(), 'Offline sample');
+    expect(launches, isEmpty);
+    await close(t);
+  });
+
+  test('A browser exports picture and attachment bytes in memory and rejects remote picture sources', () async {
+    final previous = Sms.browser;
+    Sms.browser = true;
+    addTearDown(() => Sms.browser = previous);
+    final address = await pictureFile(bytes);
+    final image = Uri.parse(address).data!;
+    expect(image.mimeType, 'application/octet-stream');
+    expect(image.contentAsBytes(), bytes);
+    expect((localPictureSource(address)! as NetworkImage).url, address);
+    const blob = 'blob:https://app.example.test/in-memory';
+    expect((localPictureSource(blob)! as NetworkImage).url, blob);
+    expect(localPictureSource('https://app.example.test/external.png'), isNull);
+    expect(localPictureSource('/tmp/external.png'), isNull);
+
+    const attachment = Attachment(id: 97, type: 'application/pdf', name: 'Agenda.pdf');
+    final agenda = Uint8List.fromList([0, 1, 254, 255]);
+    final file = await textAttachmentFile(attachment, read: (id) async {
+      expect(id, 97);
+      return agenda;
+    });
+    expect(Uri.parse(file!).data!.contentAsBytes(), agenda);
+    expect(await textAttachmentFile(attachment, read: (_) async => Uint8List(0)), isNull);
+    expect(await textAttachmentFile(attachment, read: (_) async => null), isNull);
+    expect(saves.root.listSync(recursive: true).whereType<File>(), isEmpty);
+    expect(marked, isEmpty);
   });
 }

@@ -78,6 +78,21 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('opening release notes manually displays just the latest release', (tester) async {
+    await open(tester, seen: changelog.first.version, current: changelog.first.version);
+    final context = tester.element(find.byType(_Opener));
+    final drawer = showWhatsNew(context);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Uplink ${changelog.first.version}'), findsOneWidget);
+    expect(tester.widget<WhatsNewList>(find.byType(WhatsNewList)).notes, [changelog.first]);
+    Navigator.of(context, rootNavigator: true).pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await drawer;
+    expect(find.byType(WhatsNewList), findsNothing);
+  });
+
   testWidgets('the same version again shows nothing', (tester) async {
     await open(tester, seen: changelog.first.version, current: changelog.first.version);
     expect(find.text('What\'s new'), findsNothing);

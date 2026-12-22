@@ -1,20 +1,27 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/market/market_api.dart';
 import 'package:ghost_messaging/market/market_state.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
+import 'package:ghost_messaging/ui/market/market_flows.dart';
 import 'package:ghost_messaging/ui/market/marketplace_screen.dart';
 import 'package:ghost_messaging/ui/market/my_submissions.dart';
 import 'package:ghost_messaging/ui/market/people_reports_page.dart';
+import 'package:ghost_messaging/ui/market/reports_page.dart';
 import 'package:ghost_messaging/ui/market/review_item.dart';
 import 'package:ghost_messaging/ui/market/review_queue.dart';
 import 'package:ghost_messaging/ui/market/submit_screen.dart';
+import 'package:ghost_messaging/ui/settings.dart' show SettingsSectionScreen;
+import 'package:ghost_messaging/ui/shell.dart';
+import 'package:glacier/glacier.dart' show GlacierSwitch;
 
 import 'support/list_harness.dart';
 import 'support/market_fakes.dart';
@@ -92,6 +99,116 @@ void main() {
     relay.store.admin = ok;
     return {'ok': ok};
   }
+
+  testWidgets('an unauthenticated submission opens the identity section outside the shell', (t) async {
+    final anonymous = MarketApi(hubUrl: 'https://relay.test', transport: relay.call);
+    await show(t, SubmitPluginScreen(api: anonymous, market: market));
+    await tap(t, key('market-submit-me'));
+    final page = t.widget<SettingsSectionScreen>(find.byType(SettingsSectionScreen));
+    expect(page.id, 'me');
+    expect(page.seek, 'Become the same you as your phone');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a submission without a username opens the identity pane in the desktop shell', (t) async {
+    await show(t, const SizedBox());
+    await t.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
+    final shell = GlobalKey<AppShellState>();
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      AppShell(key: shell),
+      app,
+      size: const Size(1320, 940),
+      platform: 'desktop',
+    );
+    shell.currentState!.show(
+      SubmitPluginScreen(api: api, market: market),
+      showing: 'market',
+    );
+    await settle(t);
+    await tap(t, key('market-submit-me'));
+    expect(key('market-submit-me'), findsNothing);
+    expect(find.byType(AppShell), findsOneWidget);
+    expect(shell.currentState!.paneShowing, 'settings');
+    expect(t.widget<SettingsSectionScreen>(key('settings-me-')).id, 'me');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a failed report can be submitted once with an explicitly selected username', (t) async {
+    await show(t, const SizedBox(key: ValueKey('plugin-detail')));
+    final pack = billsPack();
+    await addStore(InstalledPlugins.instance, pack);
+    unawaited(
+      reportPlugin(
+        t.element(key('plugin-detail')),
+        InstalledPlugins.instance.storeOf(pack.id)!.plugin!,
+        market: market,
+      ),
+    );
+    await settle(t);
+    await tap(t, find.text("It's spam"));
+    final toggle = find.descendant(of: key('market-report-name'), matching: find.byType(GlacierSwitch));
+    expect(t.widget<GlacierSwitch>(toggle).checked, isFalse);
+    await tap(t, toggle);
+    relay.down = true;
+    await tap(t, key('market-report-send'));
+    expect(key('market-report-send'), findsOneWidget);
+    expect(t.widget<GlacierSwitch>(toggle).checked, isTrue);
+    await expire(t);
+    relay.down = false;
+    // Dispatch twice before the disabled state can be drawn.
+    final send = t.widget<SettingRow>(key('market-report-send')).onPress!;
+    send();
+    send();
+    await settle(t);
+    final sent = relay.asked.where((r) => r.url.path == '/market/report').toList();
+    expect(sent, hasLength(2));
+    expect(String.fromCharCodes(sent.last.body), contains('"username":"maya"'));
+    expect(key('market-report-send'), findsNothing);
+    await expire(t);
+  });
+
+  testWidgets('submission picture chooser preserves originals and releases content-provider copies', (t) async {
+    var accepted = 0;
+    final image = File('${folder.path}/icon.png')..writeAsBytesSync(billsIcon);
+    final copy = File('${folder.path}/copied.png')..writeAsBytesSync(billsIcon);
+    await show(
+      t,
+      SubmitPluginScreen(
+        api: api,
+        market: market,
+        start: parsed(billsJson()),
+        iconOf: (bytes) async {
+          expect(bytes, billsIcon);
+          accepted++;
+          return null;
+        },
+      ),
+    );
+    List<String> paths = [];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method == 'pickImages') return paths;
+      if (call.method == 'cacheCopy') return copy.path;
+      return null;
+    });
+    final button = key('market-submit-icon');
+    await tap(t, button);
+    expect(accepted, 0);
+    for (final path in [image.path, 'content://fixture/picture']) {
+      paths = [path];
+      final before = accepted;
+      await tap(t, button);
+      for (var i = 0; i < 200 && accepted == before; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await t.pump();
+      }
+      expect(accepted, before + 1);
+      expect(image.existsSync(), isTrue);
+      await expire(t);
+    }
+    expect(copy.existsSync(), isFalse);
+  });
 
   testWidgets('Cancelled, inaccessible and malformed files can be replaced without abandoning submission', (t) async {
     var step = 0;
@@ -243,6 +360,102 @@ void main() {
     await signIn(t);
     expect(relay.store.blocked, isFalse);
     expect(relay.store.decided, hasLength(1));
+  });
+
+  for (final people in [false, true]) {
+    testWidgets('Mark done stays busy through sign-in and a delayed acknowledgement (people $people)', (t) async {
+      const rid = '1234567890abcdef';
+      final section = people ? 'abuse' : 'reports';
+      final prefix = people ? 'people' : 'market';
+      final path = 'POST /market/$section/$rid';
+      relay.answers['GET /market/$section'] = (
+        status: 200,
+        body: {
+          'ok': true,
+          'reports': [
+            if (people)
+              {'rid': rid, 'sealed': 'unavailable', 'at': 1}
+            else
+              {
+                'rid': rid,
+                'plugin': 'mybills',
+                'version': '1.0.0',
+                'reason': 'spam',
+                'text': '',
+                'username': null,
+                'verified': false,
+                'at': 1,
+                'done': false,
+                'doneAt': null,
+              },
+          ],
+        },
+      );
+      relay.answers[path] = (status: 422, body: {'ok': false, 'error': 'stale', 'message': 'Refresh this report'});
+      final pending = Completer<void>();
+      final delayed = MarketApi(
+        hubUrl: 'https://relay.test',
+        signer: devSigner,
+        transport: (method, url, headers, body, {required most}) async {
+          if (method == 'POST' && relay.answers[path]?.status == 200) await pending.future;
+          return relay.call(method, url, headers, body, most: most);
+        },
+      );
+      await show(
+        t,
+        people
+            ? PeopleReportsScreen(api: delayed, ask: ask, keys: () async => reviewKeys)
+            : ReportsScreen(api: delayed, ask: ask),
+      );
+      final done = key('$prefix-report-done-$rid');
+      await tap(t, done);
+      expect(find.text('Refresh this report'), findsOneWidget);
+      await expire(t);
+      relay.answers[path] = (status: 403, body: {'ok': false, 'error': 'not_admin', 'message': 'Session expired'});
+      await tap(t, done);
+      expect(key('$prefix-reports-signin-sheet'), findsOneWidget);
+      await t.enterText(field('admin-user'), 'admin');
+      await t.enterText(field('admin-pass'), 'wrong');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await settle(t);
+      expect(find.text("That isn't right."), findsOneWidget);
+      relay.answers[path] = (status: 200, body: {'ok': true});
+      await signIn(t);
+      expect(find.text('Marking…'), findsOneWidget);
+      expect(find.text('Mark done'), findsNothing);
+      pending.complete();
+      await settle(t);
+      expect(done, findsNothing);
+      expect(find.text('Done'), findsWidgets);
+      expect(relay.asked.where((req) => req.method == 'POST'), hasLength(3));
+      await expire(t);
+    });
+  }
+
+  testWidgets('Reports and the queue distinguish an outage from a refused refresh', (t) async {
+    relay.down = true;
+    await show(t, ReportsScreen(api: api, ask: ask));
+    relay.down = false;
+    relay.answers['GET /market/reports'] = (
+      status: 422,
+      body: {'ok': false, 'error': 'invalid', 'message': 'Invalid report list'},
+    );
+    await tap(t, find.text('Try again'));
+    expect(find.text('Invalid report list'), findsOneWidget);
+    relay.answers.remove('GET /market/reports');
+    await tap(t, find.bySemanticsLabel('Refresh').first);
+    expect(key('market-reports-none'), findsOneWidget);
+    const path = 'GET /market/review';
+    relay.answers[path] = (status: 422, body: {'ok': false, 'error': 'invalid', 'message': 'Invalid queue'});
+    await show(t, ReviewQueueScreen(api: api, ask: ask));
+    expect(find.text('Invalid queue'), findsOneWidget);
+    relay.answers.remove(path);
+    await tap(t, key('market-review-refresh'));
+    expect(key('market-review-empty'), findsOneWidget);
+    relay.down = true;
+    await tap(t, key('market-review-refresh'));
+    expect(key('market-review-empty'), findsOneWidget);
+    expect(find.textContaining("Couldn't reach the Marketplace"), findsOneWidget);
   });
 
   testWidgets('A missing review key is distinguished from a relay outage and a sign-in request', (t) async {

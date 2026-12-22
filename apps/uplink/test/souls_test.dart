@@ -5,13 +5,16 @@ import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/ui/feedback_screen.dart' show FeedbackScreen;
 import 'package:ghost_messaging/ui/market/admin_sign_in.dart';
+import 'package:ghost_messaging/ui/referral_page.dart' show ReferralPage;
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/settings_panes.dart' show sealedWords;
 import 'package:ghost_messaging/ui/souls.dart';
 import 'package:ghost_messaging/ui/special_badges.dart';
 import 'package:glacier/glacier.dart';
 
+import 'support/list_harness.dart' show loadSheet, pumpScreen, settle;
 import 'support/space_call_harness.dart';
 
 /// Souls and special badges.
@@ -62,6 +65,77 @@ void main() {
     expect(b.of('bb'), isEmpty);
     expect(b.of('cc', username: 'Maya').map((x) => x.id), ['helper']);
   });
+
+  test('the gift summary and line distinguish adjustments from badges', () {
+    const adjustment = SoulsGift(-25, 'Correction');
+    const award = SoulsGift(0, '', badge: 'bughunter');
+    expect(giftWords(adjustment), '25 stardust was taken back: Correction');
+    expect(giftLine(adjustment), '−25 stardust taken back · Correction');
+    expect(giftLine(award), 'The Bug hunter badge');
+    expect(giftWords(award), 'You were given the Bug hunter badge');
+  });
+
+  for (final action in ['invite', 'feedback', 'send', 'relay', 'chain']) {
+    testWidgets('the Stardust drawer shows the correct $action action for this account', (t) async {
+      final previous = Net.homeHub;
+      final originalAsk = Me.instance.asking;
+      addTearDown(() {
+        Net.homeHub = previous;
+        Me.instance.asking = originalAsk;
+        Me.instance.hear({'dir': 'souls', 'n': 0});
+      });
+      Me.instance.asking = (_) async => {'dir': 'referral', 'code': 'FORTESTS', 'friends': const []};
+      if (action == 'relay') Net.homeHub = 'wss://chosen.example/hub';
+      Me.instance.hear({
+        'dir': 'souls',
+        'n': 42,
+        if (action == 'chain')
+          'chain': {
+            'chain': 10143,
+            'token': '0x1111111111111111111111111111111111111111',
+            'wallet': '0x2222222222222222222222222222222222222222',
+            'balance': 42,
+            'coming': 2,
+            'spending': 0,
+            'locked': 0,
+            'held': const [],
+          },
+      });
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        GhostPage(title: 'Messages', actions: const [SoulsChip()], body: const SizedBox.expand()),
+        AppState(),
+        size: const Size(540, 1150),
+      );
+      await t.tap(find.byKey(const ValueKey('souls')));
+      await settle(t);
+      final sheet = find.byType(SoulsSheet);
+      expect(t.widget<SoulsSheet>(sheet).usagePage, 'drawer/souls');
+      final target = find.byKey(ValueKey('souls-$action'));
+      await t.ensureVisible(target);
+      await settle(t);
+      switch (action) {
+        case 'relay':
+          expect(find.descendant(of: target, matching: find.textContaining('chosen.example')), findsOneWidget);
+        case 'chain':
+          expect(find.byKey(const ValueKey('souls-chain-coming')), findsOneWidget);
+          expect(find.byKey(const ValueKey('souls-chain-balance')), findsOneWidget);
+        default:
+          await t.tap(target);
+          await settle(t);
+          if (action == 'send') {
+            expect(find.text('Press + in a chat to send a friend Stardust'), findsWidgets);
+            expect(sheet, findsOneWidget);
+          } else {
+            expect(sheet, findsNothing);
+            expect(find.byType(action == 'invite' ? ReferralPage : FeedbackScreen), findsOneWidget);
+          }
+      }
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 6));
+    });
+  }
 
   testWidgets('the flame and the count in the top bar; a press shows the count and its small icon buttons, no badges', (tester) async {
     final h = await SpaceHarness.load(tester);

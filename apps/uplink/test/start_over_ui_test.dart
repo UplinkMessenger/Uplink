@@ -10,6 +10,7 @@ import 'package:ghost_messaging/app_lock/app_lock.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/l10n/words.dart';
+import 'package:ghost_messaging/ui/account_screens.dart' show RecoveryWordsGrid, RestartScreen;
 import 'package:ghost_messaging/ui/common.dart' show push;
 import 'package:ghost_messaging/ui/computers.dart' show PairButton;
 import 'package:ghost_messaging/ui/start_over_screens.dart';
@@ -19,6 +20,30 @@ import 'package:ghost_relay/handles.dart';
 import '../tool/l10n.dart' as l10n;
 import 'account_flow_test.dart' show Device, FakeTexts;
 import 'support/list_harness.dart';
+
+class _PreviewKeys extends Fake implements AccountKeys {}
+
+class _PromptAccount extends Fake implements Account {
+  final answer = Completer<AccountKeys>();
+  int requests = 0;
+  @override
+  Future<AccountKeys> keysWith(String password) {
+    requests++;
+    return answer.future;
+  }
+}
+
+class _RecoveryResult extends Recovery {
+  _RecoveryResult(super.account, this.failure);
+  final Object? failure;
+  int starts = 0;
+  @override
+  Future<bool> begin(AccountDraft draft, String password) async {
+    starts++;
+    if (failure != null) throw failure!;
+    return false;
+  }
+}
 
 class _DevicePrompt extends AppLock {
   _DevicePrompt({this.usePin = false}) : super(timers: false);
@@ -123,6 +148,102 @@ void main() {
     });
   }
 
+  for (final available in [true, false]) {
+    testWidgets(
+      'the current password prompt waits for a single result before displaying the draft (ready: $available)',
+      (t) async {
+        final account = _PromptAccount();
+        Recovery.instance = r = Recovery(phone.account);
+        Account.instance = account;
+        addTearDown(() => Account.instance = null);
+        await pumpScreen(
+          t,
+          await loadSheet(t),
+          StartOverScreen(step: StartOverStep.lock, draft: phone.account.draft()),
+          AppState(),
+          size: const Size(520, 1250),
+        );
+        const screen = StartOverScreen();
+        expect(screen.usagePage, 'settings/start-over');
+        await t.enterText(find.byType(EditableText), 'example input');
+        final next = find.text('Next');
+        await t.tap(next);
+        await t.tap(next);
+        await settle(t);
+        expect(account.requests, 1);
+        expect(find.byKey(const ValueKey('start-over-written')), findsNothing);
+        if (available) {
+          account.answer.complete(_PreviewKeys());
+        } else {
+          account.answer.completeError(AccountError('Account unavailable'));
+        }
+        await settle(t);
+        expect(find.byKey(const ValueKey('start-over-written')), available ? findsOneWidget : findsNothing);
+        expect(find.text('Account unavailable'), available ? findsNothing : findsOneWidget);
+        expect(r.underway, isFalse);
+      },
+    );
+  }
+
+  for (final outcome in ['restart', 'account message', 'unavailable']) {
+    testWidgets('starting over shows the outcome returned by the local controller ($outcome)', (t) async {
+      final result = _RecoveryResult(phone.account, switch (outcome) {
+        'restart' => null,
+        'account message' => AccountError('Unable to prepare this device'),
+        _ => StateError('unavailable'),
+      });
+      Recovery.instance = r = result;
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        StartOverScreen(step: StartOverStep.password, draft: phone.account.draft()),
+        AppState(),
+        size: const Size(480, 1380),
+      );
+      for (final field in [find.byType(EditableText).first, find.byType(EditableText).last]) {
+        await t.enterText(field, 'example only for this screen');
+      }
+      await use(t, 'start-over-make');
+      expect(result.starts, 1);
+      expect(find.byType(RestartScreen), outcome == 'restart' ? findsOneWidget : findsNothing);
+      if (outcome != 'restart') {
+        expect(
+          find.textContaining(outcome == 'account message' ? 'Unable to prepare this device' : 'Nothing has changed'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('start-over-make')), findsOneWidget);
+      }
+    });
+  }
+
+  for (final waiting in [true, false]) {
+    testWidgets('Settings reports recovery progress before and after the relay responds (waiting: $waiting)', (
+      t,
+    ) async {
+      await kept(t, {
+        'step': 'switched',
+        if (!waiting) 'relay': 'contested',
+        'friends': ['a'],
+        'friendsOf': 3,
+        'drive': {'done': false},
+      });
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        Builder(builder: startOverSection),
+        AppState(),
+        size: const Size(500, 1250),
+      );
+      expect(find.text(waiting ? 'Waiting for the relay server' : 'Friends told: 1 of 3'), findsOneWidget);
+      await use(t, 'start-over-progress');
+      expect(find.byType(StartOverProgressScreen), findsOneWidget);
+      expect(find.textContaining('should check with you in person'), waiting ? findsNothing : findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      r.dispose();
+      Recovery.instance = r = Recovery(phone.account);
+    });
+  }
+
   testWidgets('after the PIN, the current password is still required before a new draft', (t) async {
     final prompt = _DevicePrompt(usePin: true);
     await lockPage(t, prompt);
@@ -192,13 +313,34 @@ void main() {
     expect(find.text('Sign in to your account first.'), findsOneWidget);
   });
 
+  void expectNumberedWords(WidgetTester tester, List<String> words) {
+    final grid = find.byType(RecoveryWordsGrid);
+    expect(grid, findsOneWidget);
+    final labels = tester.widgetList<Text>(find.descendant(of: grid, matching: find.byType(Text))).toList();
+    expect(labels, hasLength(words.length * 2));
+    for (var i = 0; i < words.length; i++) {
+      expect(labels[2 * i].data, '${i + 1}');
+      // Keep generated words out of CI diagnostics if a position is wrong.
+      expect(labels[2 * i + 1].data == words[i], isTrue, reason: 'Wrong word at position ${i + 1}');
+    }
+  }
+
+  testWidgets('Start over retains both numbered positions when the first word repeats', (tester) async {
+    Recovery.instance = r = Recovery(phone.account);
+    final words = List.generate(12, (i) => i == 7 ? 'sample0' : 'sample$i');
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, StartOverScreen(step: StartOverStep.words, draft: AccountDraft(words, 'preview')), AppState());
+    await settle(tester);
+    expectNumberedWords(tester, words);
+  });
+
   testWidgets('the new words shown, three of them checked, and a new password required, typed the same twice', (tester) async {
     Recovery.instance = r = Recovery(phone.account);
     final draft = phone.account.draft();
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, StartOverScreen(step: StartOverStep.words, draft: draft), AppState());
     await settle(tester);
-    expect(find.text(draft.words.first), findsOneWidget);
+    expectNumberedWords(tester, draft.words);
     await tester.scrollUntilVisible(find.byKey(const ValueKey('start-over-written')), 200, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.byKey(const ValueKey('start-over-written')));
     await settle(tester);

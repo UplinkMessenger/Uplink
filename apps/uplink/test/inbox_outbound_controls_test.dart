@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -7,6 +8,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
+import 'package:ghost_messaging/sms.dart' show Conversation;
 import 'package:ghost_messaging/stickers.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/inbox_ui.dart';
@@ -38,10 +40,36 @@ class _Network extends FakeNetwork {
     return (words: 'Working ${++checks}', live: true);
   }
 
+  final stopped = <(String, String?)>[];
+  @override
+  bool canStopIn(String chatId, {String? thread}) => busy;
+
+  @override
+  void stopIn(String chatId, {String? thread}) {
+    stopped.add((chatId, thread));
+    busy = false;
+    notifyChat(chatId);
+  }
+
+  late final pending = Completer<void>();
+  @override
+  Future<void> send(String chatId, String text) async {
+    sent.add((chatId, text));
+    await pending.future;
+    throw StateError('Refused');
+  }
+
   final responses = <(String, String, String)>[];
   @override
   Future<void> replyInThread(String chatId, String rootId, String text) async {
     responses.add((chatId, rootId, text));
+  }
+
+  final threadUploads = <(String, String, String, String)>[];
+  @override
+  Future<void> sendFilesInThread(String chatId, String rootId, List<String> paths, {String caption = ''}) async {
+    threadUploads.add((chatId, rootId, paths.single, caption));
+    if (threadUploads.length == 1) throw StateError('Thread upload refused');
   }
 
   final uploads = <(String, String)>[];
@@ -60,24 +88,31 @@ class _Network extends FakeNetwork {
 
 void main() {
   late _Network network;
+  late ListPhone phone;
   final field = find.byType(EditableText);
   Finder key(String key) => find.byKey(ValueKey('composer-$key'));
   setUp(() {
     network = _Network();
     Inbox.instance = Inbox.of([network]);
-    ListPhone([]).install();
+    phone = ListPhone([])..install();
     addTearDown(() {
       Inbox.instance = null;
       network.dispose();
     });
   });
-  Future<void> show(WidgetTester t, {AppState? app, String? thread}) async {
+  Future<void> show(WidgetTester t, {AppState? app, String? thread, Future<bool> Function()? validate}) async {
     await pumpScreen(
       t,
       await loadSheet(t),
       Align(
         alignment: Alignment.bottomCenter,
-        child: InboxComposer(network: network, chatId: 'chat', title: 'Workshop', thread: thread),
+        child: InboxComposer(
+          network: network,
+          chatId: 'chat',
+          title: 'Workshop',
+          thread: thread,
+          validateDraft: validate,
+        ),
       ),
       app ?? AppState(),
       size: const Size(600, 960),
@@ -94,6 +129,36 @@ void main() {
   Future<void> close(WidgetTester t) async {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 5));
+  }
+
+  for (final accessible in [false, true]) {
+    testWidgets('Stop cancels work in the current channel once (screen reader $accessible)', (t) async {
+      final semantics = t.ensureSemantics();
+      network.busy = true;
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        Center(child: InboxBusyLine(network: network, chatId: 'chat')),
+        AppState(),
+      );
+      final stop = find.byKey(const ValueKey('busy-stop'));
+      expect(stop, findsOneWidget);
+      if (accessible) {
+        final button = find.bySemanticsLabel('Stop');
+        expect(button, findsOneWidget);
+        final node = t.getSemantics(button);
+        expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+        node.owner!.performAction(node.id, SemanticsAction.tap);
+      } else {
+        await t.tap(stop);
+      }
+      await settle(t);
+      semantics.dispose();
+      expect(network.stopped, [('chat', null)]);
+      expect(stop, findsNothing);
+      expect(find.textContaining('Working'), findsNothing);
+      await close(t);
+    });
   }
 
   testWidgets('The busy indicator refreshes while work is active and stops after the last update', (t) async {
@@ -121,6 +186,83 @@ void main() {
     expect(network.checks, stopped);
     await close(t);
   });
+  testWidgets('The send action posts a thread reply once and keeps the keyboard focused', (t) async {
+    await show(t, app: AppState()..setFlag('enter_sends', true), thread: 'root');
+    await t.enterText(field, 'Updated agenda');
+    await settle(t);
+    await t.testTextInput.receiveAction(TextInputAction.send);
+    await settle(t);
+    expect(network.responses, [('chat', 'root', 'Updated agenda')]);
+    expect(network.sent, isEmpty);
+    expect(t.widget<EditableText>(field).controller.text, isEmpty);
+    expect(t.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+    await close(t);
+  });
+
+  testWidgets('A topic draft approved after an account switch stays unsent', (t) async {
+    final ready = Completer<bool>();
+    await show(t, validate: () => ready.future);
+    await t.enterText(field, 'Original account only');
+    await tap(t, key('send'));
+    expect(network.sent, isEmpty);
+    network.identity = 'replacement';
+    ready.complete(true);
+    await settle(t);
+    expect(network.sent, isEmpty);
+    expect(find.textContaining('The destination changed'), findsOneWidget);
+    expect(t.widget<EditableText>(field).controller.text, 'Original account only');
+    await close(t);
+  });
+
+  for (final destination in ['account', 'network', 'original']) {
+    testWidgets('A refused plain message respects the current $destination destination', (t) async {
+      final app = AppState();
+      MergedChats? merged;
+      String? linkedId;
+      if (destination == 'network') {
+        ChatLinks.reset(app);
+        MergedChats.reset();
+        final other = FakeNetwork('discord', 'Discord', [
+          InboxChat(network: 'discord', id: 'office', title: 'Workshop', date: DateTime(2026, 12, 1)),
+        ], {});
+        addTearDown(() {
+          other.dispose();
+          ChatLinks.reset();
+          MergedChats.reset();
+        });
+        network.listStore = other.listStore = app;
+        Inbox.instance = Inbox.of([network, other]);
+        linkedId = ChatLinks.instance.link('telegram:chat', 'discord:office');
+        merged = MergedChats.instance;
+        await pumpScreen(t, await loadSheet(t), InboxChatScreen(network: merged, chatId: linkedId), app);
+        expect(merged.target(linkedId), 'telegram:chat');
+      } else {
+        await show(t, app: app);
+      }
+      await t.enterText(field, 'Personal draft');
+      await tap(t, key('send'));
+      expect(network.sent, [('chat', 'Personal draft')]);
+      expect(t.widget<EditableText>(field).controller.text, isEmpty);
+      if (destination == 'account') network.identity = 'replaced';
+      if (merged != null) {
+        merged.choose(linkedId!, 'discord:office');
+        await settle(t);
+        expect(merged.target(linkedId), 'discord:office');
+      }
+      network.pending.complete();
+      await settle(t);
+      if (destination == 'original') {
+        expect(t.widget<EditableText>(field).controller.text, 'Personal draft');
+        expect(find.text('Copy unsent text'), findsNothing);
+      } else {
+        expect(t.widget<EditableText>(field).controller.text, isEmpty);
+        await tap(t, find.text('Copy unsent text'));
+        expect(phone.copied, ['Personal draft']);
+      }
+      await close(t);
+    });
+  }
+
   testWidgets('Thread replies do not offer a vault handoff to the parent chat', (t) async {
     await show(t, app: chatWithVault(), thread: 'parent');
     await t.enterText(field, 'Still writing');
@@ -288,6 +430,127 @@ void main() {
       await close(t);
     });
   }
+  for (final outcome in ['caption rejected', 'file rejected', 'friendship ended', 'route changed']) {
+    testWidgets('Linked username delivery retries only pending content when $outcome', (t) async {
+      final app = AppState();
+      ChatLinks.reset(app);
+      MergedChats.reset();
+      final words = MergedChats.sendWords;
+      final files = MergedChats.sendFriendFiles;
+      final friend = MergedChats.isFriend;
+      addTearDown(() {
+        MergedChats.sendWords = words;
+        MergedChats.sendFriendFiles = files;
+        MergedChats.isFriend = friend;
+        ChatLinks.reset();
+        MergedChats.reset();
+      });
+      network.listStore = app;
+      const recipient = '@luna';
+      final chat = ChatLinks.instance.link('text:$recipient', 'telegram:chat');
+      final merged = MergedChats.instance;
+      final calls = <String>[];
+      var retry = false;
+      var connected = true;
+      MergedChats.isFriend = (address) => connected && address == recipient;
+      MergedChats.sendFriendFiles = (address, paths) async {
+        calls.add('file $address ${paths.single}');
+        if (!retry && outcome == 'file rejected') throw StateError('Card refused');
+        if (outcome == 'friendship ended') connected = false;
+      };
+      Future<void> sendWords(String address, String text) async {
+        calls.add('words $address $text');
+        if (outcome == 'route changed') merged.choose(chat, 'telegram:chat');
+        if (!retry) throw StateError('Caption refused');
+      }
+
+      if (outcome != 'friendship ended') MergedChats.sendWords = sendWords;
+      merged.noteTexts([Conversation.from(ListPhone.conversation(7, recipient, 'Hi', name: 'Luna', minutes: 1))]);
+      merged.watching = chat;
+      merged.choose(chat, 'text:$recipient');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('ghost_messaging/sms'),
+        (call) async {
+          if (call.method == 'send') {
+            calls.add('SMS');
+            return 9;
+          }
+          if (call.method == 'pickFiles') return ['content:sample'];
+          if (call.method == 'cacheCopy') return 'agenda.txt';
+          return null;
+        },
+      );
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: InboxComposer(network: merged, chatId: chat, title: 'Luna'),
+        ),
+        app,
+      );
+      expect(merged.target(chat), 'text:$recipient');
+      await tap(t, key('plus'));
+      await t.enterText(field, 'Plan');
+      await tap(t, key('send'));
+      const card = 'file @luna agenda.txt';
+      const caption = 'words @luna Plan';
+      expect(calls, [card, if (outcome == 'caption rejected' || outcome == 'route changed') caption]);
+      if (outcome == 'route changed') {
+        expect(merged.target(chat), 'telegram:chat');
+        expect(t.widget<EditableText>(field).controller.text, isEmpty);
+        expect(find.textContaining('agenda.txt'), findsNothing);
+        await tap(t, find.text('Copy unsent text'));
+        expect(phone.copied, ['Plan']);
+        expect(network.uploads, isEmpty);
+        await close(t);
+        return;
+      }
+      expect(MergedChats.viaOf('text:$recipient'), 'uplink');
+      expect(t.widget<EditableText>(field).controller.text, 'Plan');
+      expect(find.textContaining('agenda.txt'), outcome == 'file rejected' ? findsWidgets : findsNothing);
+      if (outcome != 'file rejected') expect(find.textContaining('Files sent'), findsOneWidget);
+      retry = true;
+      connected = true;
+      MergedChats.sendWords = sendWords;
+      await tap(t, key('send'));
+      expect(calls, [card, if (outcome == 'caption rejected') caption, if (outcome == 'file rejected') card, caption]);
+      expect(t.widget<EditableText>(field).controller.text, isEmpty);
+      expect(network.uploads, isEmpty);
+      await close(t);
+    });
+  }
+
+  testWidgets('Retrying an attachment on a thread-capable adapter stays under its original parent', (t) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('ghost_messaging/sms'),
+      (call) async => switch (call.method) {
+        'pickFiles' => ['content:agenda'],
+        'cacheCopy' => 'agenda.txt',
+        _ => null,
+      },
+    );
+    await show(t, thread: 'parent');
+    await tap(t, key('plus'));
+    await t.enterText(field, 'Meeting agenda');
+    await tap(t, key('send'));
+    const upload = ('chat', 'parent', 'agenda.txt', 'Meeting agenda');
+    expect(network.threadUploads, [upload]);
+    expect(find.textContaining('Thread upload refused'), findsOneWidget);
+    expect(find.textContaining('agenda.txt'), findsWidgets);
+    expect(t.widget<EditableText>(field).controller.text, 'Meeting agenda');
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    await tap(t, key('send'));
+    expect(network.threadUploads, [upload, upload]);
+    expect(network.uploads, isEmpty);
+    expect(network.sent, isEmpty);
+    expect(network.responses, isEmpty);
+    expect(t.widget<EditableText>(field).controller.text, isEmpty);
+    expect(find.textContaining('agenda.txt'), findsNothing);
+    await close(t);
+  });
+
   testWidgets('An unsupported file reply keeps the unsent attachment and caption', (t) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('ghost_messaging/sms'),

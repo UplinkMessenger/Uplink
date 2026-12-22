@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -14,12 +13,13 @@ import '../files/file_platform.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../platform_info.dart';
+import '../sms.dart' show Sms;
 import 'common.dart';
 
 /// Materialize the full picture only after a Copy or Save command.
 Future<String> pictureFile(Uint8List bytes) async {
   // A browser has no files: the picture as an address of its own, which Save downloads (FilePlatform.save).
-  if (kIsWeb) return Uri.dataFromBytes(bytes, mimeType: 'application/octet-stream').toString();
+  if (Sms.browser) return Uri.dataFromBytes(bytes, mimeType: 'application/octet-stream').toString();
   final file = File('${Directory.systemTemp.path}${PlatformInfo.pathSeparator}uplink-picture-${bytes.length}-${bytes.hashCode}.${pictureEnding(bytes)}');
   if (!file.existsSync()) await file.writeAsBytes(bytes, flush: true);
   return file.path;
@@ -29,7 +29,7 @@ Future<String> pictureFile(Uint8List bytes) async {
 /// cache must never turn into a request to a remote server.
 ImageProvider? localPictureSource(String? path) {
   if (path == null) return null;
-  if (!kIsWeb) return FileImage(File(path));
+  if (!Sms.browser) return FileImage(File(path));
   if (path.startsWith('blob:') || path.startsWith('data:')) return NetworkImage(path);
   return null;
 }

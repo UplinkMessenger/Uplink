@@ -132,11 +132,13 @@ class _SpotifyScreenState extends State<SpotifyScreen> {
     });
     final why = await SpotifyMusic.instance.add(pasted);
     if (!mounted) return;
+    // A song lookup can finish after the next link was pasted.
+    final current = _link.text.trim() == pasted;
     setState(() {
       _adding = false;
-      _problem = why;
+      _problem = current ? why : null;
     });
-    if (why == null) _link.clear();
+    if (current && why == null) _link.clear();
   }
 
   @override

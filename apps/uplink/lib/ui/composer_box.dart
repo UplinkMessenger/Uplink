@@ -23,7 +23,7 @@ import 'shell.dart' show pillScrolledScale;
 import 'feedback_tab.dart' show FeedbackTab;
 import 'github_suggestion.dart';
 import '../sms.dart' show Sms;
-import '../platform_info.dart';
+import '../native_client.dart';
 import 'text_select_gestures.dart';
 
 /// The box a message is written in, everywhere one is: a conversation of texts (lib/ui/thread.dart) and a chat on
@@ -184,8 +184,8 @@ class _ComposerBoxState extends State<ComposerBox> {
   // in the page to match, and moving it took the keyboard from it, a letter or two in. So there the composer is a part
   // of the tree of its own whose three parts are read in one order wherever they stand: the words, the +, the buttons.
   // Elsewhere nothing is added.
-  static Widget _whole(Widget box) => PlatformInfo.isWeb ? Semantics(container: true, child: box) : box;
-  static Widget _inOrder(double order, Widget part) => PlatformInfo.isWeb ? Semantics(container: true, sortKey: OrdinalSortKey(order), child: part) : part;
+  static Widget _whole(Widget box) => NativeClient.current == NativeClient.browser ? Semantics(container: true, child: box) : box;
+  static Widget _inOrder(double order, Widget part) => NativeClient.current == NativeClient.browser ? Semantics(container: true, sortKey: OrdinalSortKey(order), child: part) : part;
 }
 
 extension on _ComposerBoxState {
@@ -265,11 +265,13 @@ const composerLeading = TextHeightBehavior(leadingDistribution: TextLeadingDistr
 /// element of a field not said to be enabled a disabled one: with the page's tree for screen readers on, the field could
 /// be read and never written in, and had no name. Elsewhere the tree is left as it has been.
 Widget composerSemantics({required String hint, required VoidCallback onPress, required Widget child}) =>
-    PlatformInfo.isWeb ? Semantics(container: true, enabled: true, label: hint, onTap: onPress, onFocus: onPress, child: child) : child;
+    NativeClient.current == NativeClient.browser
+        ? MergeSemantics(child: Semantics(enabled: true, label: hint, onTap: onPress, onFocus: onPress, child: child))
+        : child;
 
 /// The words drawn in an empty composer ([hint]): left out of a browser's tree, where [composerSemantics] names the field
 /// by them; as they were elsewhere.
-Widget composerHint(Widget hint) => PlatformInfo.isWeb ? ExcludeSemantics(child: hint) : hint;
+Widget composerHint(Widget hint) => NativeClient.current == NativeClient.browser ? ExcludeSemantics(child: hint) : hint;
 
 /// The words' line of a [ComposerBox] where nothing more is wanted of it (a Telegram chat, a space's chat): the words,
 /// [hint] while there are none, and Enter as Settings › Messages › Enter sends says. A conversation of texts has its

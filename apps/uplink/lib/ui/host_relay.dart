@@ -885,7 +885,7 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
     final t = context.tokens;
     final shared = _shared!;
     final runs = shared.otherSideRuns;
-    Future<void> open() => (widget.openUplinkRelay ?? UplinkRelaySection.openApp)();
+    final open = UplinkRelaySection.launcher(context, widget.openUplinkRelay);
     Future<void> back() async {
       if (_moving) return;
       setState(() => _moving = true);

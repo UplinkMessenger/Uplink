@@ -71,9 +71,9 @@ class ReportTarget {
 typedef ReportSend = Future<String> Function(AbuseReport report);
 
 /// Seals [report] to the review keys this build trusts and sends it to Uplink's own relay.
-Future<String> sendReportLive(AbuseReport report) async {
+Future<String> sendReportLive(AbuseReport report, {MarketApi? market}) async {
   Analytics.instance.capture(UsageEvent.reportSent, {'what': 'person'});
-  final api = MarketApi.live();
+  final api = market ?? MarketApi.live();
   final signer = api.signer ?? Voice.instance.signer;
   if (signer == null) throw const MarketError('no_identity', 'Reporting needs your Uplink identity on this device. Become the same you as your phone in Settings › Me.');
   final here = InstalledPlugins.instance;

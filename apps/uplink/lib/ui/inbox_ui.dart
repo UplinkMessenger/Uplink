@@ -6,19 +6,17 @@ import 'dart:async';
 import 'command_palette/command_palette.dart' show ChatSearch;
 import 'media_menu.dart';
 import '../files/file_platform.dart' show FilePlatform;
+import '../friends/friend_files.dart' show friendDestination;
 import 'blocking.dart';
 import '../chat/composer_handoff.dart';
 import '../analytics/analytics.dart';
 import '../app_seen.dart';
 import '../effects.dart' show emojiOnly;
 import 'dart:io';
-import '../platform_info.dart';
 
-
-
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback, TextCapitalization, TextInputAction, TextInputType, rootBundle;
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/services.dart' show HapticFeedback, TextCapitalization, TextInputAction, TextInputType, rootBundle;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'interaction_motion.dart';
@@ -64,6 +62,7 @@ import 'watched.dart' show DrawnFor;
 import 'boned.dart';
 import 'chat_text_file.dart';
 import 'common.dart';
+import 'inbox_link_code.dart';
 import 'followed_topics.dart';
 import 'skeleton.dart';
 import 'window_title.dart';
@@ -264,6 +263,38 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   InboxNetwork get _n => widget.network;
   late final _updates = _n.changesFor(widget.chatId);
 
+  // A pane replacement builds the next chat before disposing the previous
+  // one. A pushed chat can also uncover its predecessor when popped.
+  static final _openChats = <_InboxChatScreenState>[];
+  late final _opened = (network: _n, chat: widget.chatId, account: _n.account);
+  bool get _active => mounted && _openChats.lastOrNull == this && _opened.network == _n &&
+      _opened.chat == widget.chatId && _opened.account == _n.account && ModalRoute.isCurrentOf(context) != false;
+
+  // An access interruption invalidates pending lookups. New arrivals in a
+  // reconnected account can still be read in the same conversation.
+  int? get _epoch => _n is AccountHelper ? (_n as AccountHelper).accessEpoch : null;
+
+  void _watch() {
+    _opened.network.watching = _opened.chat;
+    InboxAlerts.showing = '${_opened.network.id}:${_opened.chat}';
+  }
+
+  void _stopWatching() {
+    final current = _openChats.lastOrNull == this;
+    _openChats.remove(this);
+    if (!current) return;
+    _opened.network.watching = null;
+    InboxAlerts.showing = null;
+    final previous = _openChats.lastOrNull;
+    if (previous != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!previous._active) return;
+        previous._watch();
+        previous._changed();
+      });
+    }
+  }
+
   /// Unread as the chat was opened, and the message the New messages divider stands above (a group's): found once,
   /// the first time its messages are there, and kept while the chat is open.
   int _unreadAtOpen = 0;
@@ -285,28 +316,31 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   @override
   void initState() {
     super.initState();
-    _n.watching = widget.chatId;
-    InboxAlerts.showing = '${_n.id}:${widget.chatId}';
+    final previous = _openChats.lastOrNull;
+    if (previous != null && previous._opened.network != _n) previous._opened.network.watching = null;
+    _openChats.add(this);
+    _watch();
     // How many were unread as it was opened, before they are marked read: where the New messages divider goes.
     _unreadAtOpen = (_n.chatById(widget.chatId) ?? widget.fallback)?.unread ?? 0;
     // Read as it opens where the app is in front of the person; opened behind another window (the app brought back
     // to a chat by the system, not by a press), it is read on coming back ([didChangeAppLifecycleState]).
+    final epoch = _epoch;
     _n.load(widget.chatId).then((_) {
-      if (mounted && AppSeen.inFront) _markRead(_n.messagesOf(widget.chatId));
+      if (_active && epoch == _epoch && AppSeen.inFront) _markRead(_n.messagesOf(widget.chatId));
     }).catchError((Object e) {
-      if (mounted) toast(context, 'Couldn\'t load messages: $e', tone: GlacierToastTone.danger);
+      if (mounted && _active && epoch == _epoch) toast(context, 'Couldn\'t load messages: $e', tone: GlacierToastTone.danger);
     }).whenComplete(() {
       if (!mounted) return;
       setState(() => _asked = true);
       if (widget.showMessage != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _jump(widget.showMessage!, root: widget.showRoot, response: widget.response);
+          if (_active && epoch == _epoch) _jump(widget.showMessage!, root: widget.showRoot, response: widget.response);
         });
       }
       final source = widget.source;
       if (source != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || source.chat != widget.chatId) return;
+          if (!_active || epoch != _epoch || source.chat != widget.chatId) return;
           if (source.check(_n, WorkspaceEffect.openSource) != WorkspaceResult.completed) {
             toast(context, 'This saved source is unavailable.');
             return;
@@ -401,7 +435,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   }
   void _changed() {
     // Read as it arrives, while the chat is open.
-    if (!_asked || !AppSeen.inFront) return;
+    if (!_asked || !_active || !AppSeen.inFront) return;
     final messages = _n.messagesOf(widget.chatId);
     final n = _n;
     if (_seen != (messages.length, messages.lastOrNull?.id) || (n is AccountHelper && n.slackTimelineNeedsRead(widget.chatId))) {
@@ -429,8 +463,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _updates.removeListener(_changed);
-    _n.watching = null;
-    if (InboxAlerts.showing == '${_n.id}:${widget.chatId}') InboxAlerts.showing = null;
+    _stopWatching();
     _scroll.dispose();
     super.dispose();
   }
@@ -492,14 +525,14 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     if (!mounted) return;
     final n = _n;
     final chat = widget.chatId;
-    final epoch = n is AccountHelper ? n.accessEpoch : null;
+    final epoch = _epoch;
     InboxMessage? find() => n.shownMessages(chat).where((m) => m.id == id).firstOrNull;
     if (find() == null && n is AccountHelper && n.workspaceMessaging && n.conversationV2) {
       try {
         await n.loadThread(chat, root?.isNotEmpty == true ? root! : id, around: id);
         await WidgetsBinding.instance.endOfFrame;
       } catch (_) {}
-      if (!mounted || n.accessEpoch != epoch || chat != widget.chatId) return;
+      if (!_active || epoch != _epoch) return;
     }
     final m = find();
     if (m == null) {
@@ -948,10 +981,7 @@ void showInboxOriginal(BuildContext context, InboxNetwork network, InboxMessage 
     showChoices(context, title: 'Edited before Uplink saw it. ${network.name} doesn\'t keep what it said first.', choices: const []);
     return;
   }
-  void copy(String text) {
-    Clipboard.setData(ClipboardData(text: text));
-    toast(context, 'Copied');
-  }
+  void copy(String text) => unawaited(copyWithFeedback(context, text, 'Copied'));
 
   showChoices(context, title: 'First sent as:\n${m.original}', choices: [
     Choice('Copy original', Lucide.copy, () => copy(m.original!)),
@@ -1487,8 +1517,9 @@ class _BlueskySignInScreenState extends State<BlueskySignInScreen> {
 /// computer it is drawn here; on the phone, which cannot scan its own screen, it is drawn on another screen too, by
 /// the link to Uplink's pairing page (the same sealed room the Google Messages QR code uses), or the address copied.
 class SignalLinkScreen extends StatefulWidget implements UsagePage {
-  const SignalLinkScreen({super.key, required this.network});
+  const SignalLinkScreen({super.key, required this.network, this.pairing});
   final Signal network;
+  final PairRoom? pairing;
 
   /// What usage events call this page (lib/analytics).
   @override
@@ -1500,7 +1531,7 @@ class SignalLinkScreen extends StatefulWidget implements UsagePage {
 
 class _SignalLinkScreenState extends State<SignalLinkScreen> {
   /// The code on another screen, on the phone (lib/net/pair_room.dart).
-  final _room = PairRoom();
+  late final _code = InboxLinkCode(widget.pairing, () => widget.network.qr);
 
   @override
   void initState() {
@@ -1510,25 +1541,16 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
   }
 
   Future<void> _elsewhere() async {
-    if (!_room.open && !await _room.openRoom(onCame: () => _showCode())) {
-      // Nothing would reach the page (GMFB-15): say so rather than share a link that draws nothing.
-      if (mounted) toast(context, 'Uplink\'s relay can\'t be reached right now, so the code can\'t go to another screen. Check Settings › Network.', tone: GlacierToastTone.danger);
-      return;
-    }
-    _showCode();
-    final link = _room.link;
-    if (link != null && mounted) await Sms.instance.shareText('Link Signal to Uplink', link);
+    await _code.share(context, 'Signal');
     if (mounted) setState(() {});
   }
 
-  void _showCode() {
-    final qr = widget.network.qr;
-    if (qr != null && _room.open) _room.showCode(qr);
-  }
-
   void _changed() {
-    _showCode();
-    if (widget.network.state == InboxState.ready && _room.open) _room.done();
+    if (widget.network.state == InboxState.ready) {
+      _code.close(linked: true);
+    } else {
+      _code.refresh();
+    }
     if (widget.network.state == InboxState.ready && mounted) {
       toast(context, 'Signal linked${widget.network.account == null ? '' : ' as ${widget.network.account}'}');
       Navigator.of(context).maybePop();
@@ -1538,7 +1560,7 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
   @override
   void dispose() {
     widget.network.removeListener(_changed);
-    _room.close();
+    _code.close();
     super.dispose();
   }
 
@@ -1572,12 +1594,12 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
                         ),
                       ),
                     ),
-                    if (qr != null && PlatformInfo.isAndroid)
+                    if (qr != null && _code.available)
                       SettingRow(
                         icon: _icon(Lucide.share2),
                         label: 'Show it on another screen',
-                        hint: Text(_room.open
-                            ? 'Open ${_room.link} on a computer or tablet: the code is drawn there, and changes there as it does here. Scan it with Signal on this phone.'
+                        hint: Text(_code.link != null
+                            ? 'Open ${_code.link} on a computer or tablet: the code is drawn there, and changes there as it does here. Scan it with Signal on this phone.'
                             : 'This phone can\'t scan its own screen: a link opens the code on any other screen, sealed so only that page can read it.'),
                         onPress: _elsewhere,
                       ),
@@ -2621,6 +2643,15 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   Offset? _fieldDown;
 
   @override
+  void didUpdateWidget(InboxComposer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((oldWidget.network, oldWidget.chatId, oldWidget.thread) != (_n, widget.chatId, widget.thread)) {
+      // A reused composer must never show the previous conversation’s files.
+      _files.clear();
+    }
+  }
+
+  @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
@@ -2711,7 +2742,9 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final address = merged?.target(chat);
     final member = merged?.membersOf(chat).where((m) => m.address == address).firstOrNull;
     final source = target != null ? _source(target) : (member?.network ?? network, member?.chatId ?? chat, address ?? '');
-    return (network, chat, target, source, _accountOf(source));
+    final friend = member != null && member.network == null && member.chatId.startsWith('@')
+        ? friendDestination(member.chatId) : null;
+    return (network, chat, target, source, _accountOf(source), friend);
   }
 
   bool _sameMediaDestination(Object destination) {
@@ -2902,9 +2935,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
 
   /// Send separately so a secret never becomes a draft or joins a queued attachment.
   Future<void> _shareVault() async {
+    // A vault handoff is offered only for the chat itself. A stale action
+    // must never retarget it to a thread after the composer changes.
+    if (widget.thread != null) return;
     final network = _n;
     final chat = widget.chatId;
-    final thread = widget.thread;
     // Linked chats may switch destinations automatically on an incoming message.
     final merged = network is MergedChats ? network : null;
     final target = merged?.target(chat);
@@ -2916,15 +2951,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       unencrypted: false,
       send: (value) async {
         if (!mounted || !identical(_n, network) || widget.chatId != chat ||
-            widget.thread != thread || _replying != null || _sendingFiles || merged?.target(chat) != target ||
+            widget.thread != null || _replying != null || _sendingFiles || merged?.target(chat) != target ||
             (member?.network ?? network).account != account) {
           throw StateError('Chat changed');
         }
-        if (thread == null) {
-          await network.send(chat, value);
-        } else {
-          await network.replyInThread(chat, thread, value);
-        }
+        await network.send(chat, value);
       },
     ));
   }
@@ -2936,6 +2967,9 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     _shortcodes.finishFaces();
     final text = _text.text;
     if (widget.validateDraft case final check?) {
+      final destination = _mediaDestination;
+      final files = List.of(_files);
+      final editing = _editing;
       _checkingDraft = true;
       final bool valid;
       try {
@@ -2946,7 +2980,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       } finally {
         _checkingDraft = false;
       }
-      if (!mounted || text != _text.text) return;
+      if (!mounted || text != _text.text || !listEquals(files, _files) || editing != _editing) return;
+      if (!_sameMediaDestination(destination)) return;
       if (!valid) {
         toast(context, 'This update is out of date. Review the topic again.');
         return;
@@ -3056,7 +3091,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final tags = _text.mentions;
     final notify = _notify, broadcast = _broadcast;
     final revision = _draftRevision;
-    final composer = (_n, widget.chatId, widget.thread, _currentScope, _n.account);
+    final composer = (_n, widget.chatId, widget.thread);
+    final sentTo = _mediaDestination;
     final trackFiles = network is AccountHelper || target != null;
     var done = 0;
     _text.clear();
@@ -3105,16 +3141,20 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       done = files.length;
       if (mounted && files.isNotEmpty && replying != null && _replying == replying) _endReply();
     } catch (e) {
-      if (!mounted || composer != (_n, widget.chatId, widget.thread, _currentScope, _n.account)) return;
-      if (files.isNotEmpty && !trackFiles && _files.isEmpty) _files.addAll(files);
+      if (!mounted || composer != (_n, widget.chatId, widget.thread)) return;
+      // A linked file can arrive before the separate caption fails. Retrying
+      // that caption must not send a second copy of the attachment.
+      final delivered = e is LinkedCaptionFailed;
       // Restore only into the untouched composer for this destination. Never
       // overwrite a later draft, edit, reply or explicit choice to clear it.
       final restore = _draftRevision == revision && _text.text.isEmpty && _editing == null &&
-          _replying == (files.isEmpty ? null : replying) && listEquals(_files, files) &&
+          _replying == (files.isEmpty ? null : replying) &&
+          (trackFiles ? listEquals(_files, files) : _files.isEmpty) &&
           _recording == null && !_broadcast && !_notify &&
-          (target == null || (_source(target) == bound && _accountOf(bound) == identity));
+          (target == null ? sentTo == _mediaDestination : _source(target) == bound && _accountOf(bound) == identity);
       if (restore) {
         setState(() {
+          if (!trackFiles && !delivered) _files.addAll(files);
           _replying = replying;
           _notify = notify;
           _broadcast = broadcast;
@@ -3124,18 +3164,21 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       }
       final reason = '$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '');
       final generic = files.isEmpty && target == null && _helper == null;
-      toast(context, generic ? "Couldn't send the message." : "Couldn't send: $reason",
+      toast(context, delivered ? 'Files sent. The caption could not be sent.' : generic ? "Couldn't send the message." : "Couldn't send: $reason",
         tone: GlacierToastTone.danger,
         action: restore || text.isEmpty ? null : GlacierToastAction(
           label: 'Copy unsent text',
-          onPress: () => Clipboard.setData(ClipboardData(text: text)),
+          onPress: () => copyWithFeedback(context, text, null),
         ),
       );
     } finally {
       if (mounted && files.isNotEmpty) {
         setState(() {
           if (trackFiles) {
-            for (final path in files.take(done)) {
+            // The account or linked route can change on the same widget.
+            // Keep failed files for retry only at their original destination.
+            final remove = sentTo == _mediaDestination ? done : files.length;
+            for (final path in files.take(remove)) {
               _files.remove(path);
             }
           }

@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/computers.dart';
 import 'package:ghost_messaging/ui/gm_guide_screen.dart';
 import 'package:ghost_messaging/ui/gm_web_screen.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
@@ -22,6 +23,8 @@ void main() {
   late ListPhone device;
   late List<MethodCall> calls;
   late bool defaultApp;
+  late List<Map<String, Object?>> computerList;
+  String? refusal;
   final original = Sms.calls;
   const permissionless = SmsStatus(
     isDefault: false,
@@ -38,10 +41,13 @@ void main() {
     device = ListPhone([])..install();
     calls = [];
     defaultApp = false;
+    computerList = [];
+    refusal = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (
       call,
     ) async {
       calls.add(call);
+      if (call.method == refusal) throw PlatformException(code: 'unavailable');
       switch (call.method) {
         case 'status':
         case 'requestPermissions':
@@ -65,7 +71,7 @@ void main() {
         case 'arriving':
           return <String, Object?>{};
         case 'deskList':
-          return [];
+          return computerList;
         case 'update':
           return {'phase': 'idle', 'auto': false};
         default:
@@ -94,6 +100,74 @@ void main() {
 
   Future<void> toggle(WidgetTester tester, String label) =>
       press(tester, find.byWidgetPredicate((w) => w is GlacierSwitch && w.ariaLabel == label));
+
+  const laptop = Computer(id: 'one', name: 'Test laptop', relay: 'https://relay.example', via: 'local');
+
+  for (final denied in [true, false]) {
+    testWidgets('changing how a computer connects refreshes the saved choice (denied: $denied)', (t) async {
+      model.computers = [laptop];
+      computerList = [
+        {'id': 'one', 'name': 'Test laptop', 'mode': denied ? 'both' : 'relay', 'relay': laptop.relay},
+      ];
+      if (denied) refusal = 'deskSetMode';
+      await show(t, 'computers');
+      await selectText(t, 'Test laptop');
+      expect(find.text('Local network only'), findsOneWidget);
+      await selectText(t, 'Relay only');
+      expect(called('deskSetMode').single.arguments, {'id': 'one', 'mode': 'relay'});
+      expect(called('deskList'), isNotEmpty);
+      expect(model.computers.single.mode, denied ? 'both' : 'relay');
+      expect(find.textContaining("Couldn't change it"), denied ? findsOneWidget : findsNothing);
+    });
+
+    testWidgets('removing a paired computer needs confirmation and reports the actual result (denied: $denied)', (
+      t,
+    ) async {
+      model.computers = [laptop];
+      if (denied) {
+        refusal = 'deskUnpair';
+        computerList = [
+          {'id': 'one', 'name': 'Test laptop'},
+        ];
+      }
+      await show(t, 'computers');
+      await selectText(t, 'Test laptop');
+      await selectText(t, 'Unpair');
+      expect(find.textContaining('Unpair Test laptop?'), findsOneWidget);
+      expect(called('deskUnpair'), isEmpty);
+      await selectText(t, 'Unpair');
+      expect(called('deskUnpair').single.arguments, {'id': 'one'});
+      expect(model.computers, hasLength(denied ? 1 : 0));
+      expect(find.text('Test laptop is unpaired'), denied ? findsNothing : findsOneWidget);
+      expect(find.textContaining("Couldn't unpair"), denied ? findsOneWidget : findsNothing);
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('a local-only computer offers local connection and links to both Android settings', (t) async {
+    model.computers = [const Computer(id: 'local', name: 'Offline laptop', mode: 'local')];
+    await show(t, 'computers');
+    await selectText(t, 'The "Paired with…" notification');
+    await selectText(t, 'Battery use');
+    expect(called('deskNotificationSettings'), hasLength(1));
+    expect(called('openAppInfo'), hasLength(1));
+    await selectText(t, 'Offline laptop');
+    expect(find.textContaining('Local network only'), findsOneWidget);
+    expect(find.text('Relay only'), findsNothing);
+    expect(find.text('Local network, then relay'), findsNothing);
+  });
+
+  testWidgets('returning from pairing checks the current list again', (t) async {
+    await show(t, 'computers');
+    await selectText(t, 'Pair a computer');
+    expect(find.byType(PairComputerScreen), findsOneWidget);
+    computerList = [
+      {'id': 'new', 'name': 'New laptop'},
+    ];
+    await popPage(t);
+    expect(find.text('New laptop'), findsOneWidget);
+    expect(called('deskList'), isNotEmpty);
+  });
 
   testWidgets('the default app, contacts and number permission controls refresh what Android granted', (tester) async {
     await show(tester, 'android');

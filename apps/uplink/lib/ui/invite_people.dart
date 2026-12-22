@@ -445,7 +445,7 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
             ),
           if (others.isNotEmpty) _Heading(_canText ? 'Contacts · invited by text' : 'Contacts'),
           for (final c in others) _PersonRow(key: ValueKey('invite-${c.key}'), candidate: c, chosen: _chosen.contains(c.key), onPress: () => _toggle(c)),
-          if (all.isEmpty && _contacts != null && !friendless) _Empty(query: _query, noContacts: _contactsFailed),
+          if (all.isEmpty && _contacts != null && (!friendless || _contactsFailed)) _Empty(query: _query, noContacts: _contactsFailed),
           if (_contacts == null) ...[
             if (others.isEmpty) _Heading(_canText ? 'Contacts · invited by text' : 'Contacts'),
             BonedList(

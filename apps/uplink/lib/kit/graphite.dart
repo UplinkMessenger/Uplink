@@ -8,6 +8,17 @@ import '../art/app_icon.dart';
 import '../voice/voice.dart' show SpaceKind;
 import 'semantic_colors.dart';
 
+/// A browser can adopt a single-column layout without changing its input
+/// devices. A narrow desktop browser keeps desktop menus.
+bool useDesktopMenus({required bool touchLayout, required bool browser, required TargetPlatform platform}) {
+  if (!touchLayout) return true;
+  if (!browser) return false;
+  return switch (platform) {
+    TargetPlatform.macOS || TargetPlatform.windows || TargetPlatform.linux => true,
+    _ => false,
+  };
+}
+
 /// Uplink and its colour themes share the same widgets on phones and computers.
 /// Platform affects tap targets and navigation, independent of the palette.
 extension GraphiteTokens on Tokens {
@@ -19,12 +30,7 @@ extension GraphiteTokens on Tokens {
 
   bool get touchLayout => attrs['platform'] == 'mobile';
 
-  // The browser switches to a single column in a narrow window. A desktop
-  // browser still needs the same menus as a wide window.
-  bool get desktopMenus => !touchLayout || (kIsWeb && switch (defaultTargetPlatform) {
-    TargetPlatform.macOS || TargetPlatform.windows || TargetPlatform.linux => true,
-    _ => false,
-  });
+  bool get desktopMenus => useDesktopMenus(touchLayout: touchLayout, browser: kIsWeb, platform: defaultTargetPlatform);
 
   double get treeRowHeight => touchLayout ? 44 : 32;
 

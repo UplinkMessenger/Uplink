@@ -18,9 +18,11 @@ import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/stickers.dart';
+import 'package:ghost_messaging/ui/chat_text_file.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/emoji_picker.dart' show EmojiSheet;
 import 'package:ghost_messaging/ui/inbox_ui.dart';
+import 'package:ghost_messaging/ui/photo_stack.dart' show PhotoStack;
 import 'package:ghost_messaging/ui/picture_overlay.dart' show PictureOverlay;
 import 'package:ghost_messaging/ui/sticker_picker.dart' show StickerSheet;
 import 'package:ghost_messaging/ui/video_screen.dart' show VideoScreen;
@@ -133,17 +135,25 @@ class _History extends Bluesky {
 }
 
 class _Connected extends FakeNetwork {
-  _Connected(String id)
+  _Connected(String id, {List<InboxMedia> media = const []})
     : super(
         id,
         id,
         [InboxChat(network: id, id: 'row', title: 'Robin', date: DateTime.now(), snippet: 'Plan')],
         {
-          'row': [InboxMessage(id: 'note', text: 'Plan', date: DateTime.now(), mine: false)],
+          'row': [InboxMessage(id: 'note', text: 'Plan', date: DateTime.now(), mine: false, media: media)],
         },
       );
   InboxState current = InboxState.ready;
   final removed = <String>[];
+  final files = <int, String>{};
+  final opened = <int>[];
+  @override
+  Future<String?> fileOf(int fileId) async {
+    opened.add(fileId);
+    return files[fileId];
+  }
+
   @override
   bool get canBlock => true;
   @override
@@ -302,6 +312,47 @@ void main() {
     await tap(t, find.byKey(const ValueKey('edited-item')));
     expect(seen, isTrue);
     expect(net.wanted, contains(99));
+    await close(t);
+  });
+
+  testWidgets('Photos share a stack while an unnamed Markdown file keeps its own attachment actions', (t) async {
+    final item = InboxMessage(
+      id: 'album',
+      localId: 'outgoing-album',
+      text: 'Location options',
+      date: DateTime.now(),
+      mine: true,
+      media: const [
+        InboxMedia(kind: 'photo', fileId: 201, name: 'west.png', width: 480, height: 240),
+        InboxMedia(kind: 'file', fileId: 202, mime: 'text/markdown'),
+        InboxMedia(kind: 'photo', fileId: 203, name: 'east.png', width: 480, height: 240),
+      ],
+    );
+    net = _Messages([item]);
+    await show(t);
+    final stack = t.widget<PhotoStack>(find.byType(PhotoStack));
+    expect(stack.key, const ValueKey('outgoing-album'));
+    expect(stack.photos.map((photo) => photo.name), ['west.png', 'east.png']);
+    expect(net.wanted, contains(201));
+    expect(net.wanted, isNot(contains(203)));
+    await tap(t, find.byWidgetPredicate((w) => w is IconTap && w.label == 'Next image'));
+    expect(net.wanted, contains(203));
+    expect(net.wanted, isNot(contains(202)));
+    final text = t.widget<ChatTextFile>(find.byType(ChatTextFile));
+    expect(text.kind, ChatTextKind.markdown);
+    expect(text.name, 'File');
+    expect(text.received, isFalse);
+    expect(net.opened, isEmpty);
+
+    await t.tap(press('Open File'), buttons: kSecondaryButton);
+    await settle(t);
+    expect(net.opened, isEmpty);
+    await tap(t, find.text('Save file'));
+    expect(net.opened, [202]);
+    net.awaiting.complete(null);
+    await settle(t);
+    expect(find.text('File unavailable'), findsOneWidget);
+    expect(find.text('east.png'), findsOneWidget);
     await close(t);
   });
 
@@ -469,15 +520,19 @@ void main() {
     await close(t);
   });
 
-  Future<({MergedChats merged, String id, _Connected left, _Connected right})> link(WidgetTester t) async {
+  Future<({MergedChats merged, String id, _Connected left, _Connected right})> link(
+    WidgetTester t, {
+    List<InboxMedia> leftMedia = const [],
+    List<InboxMedia> rightMedia = const [],
+  }) async {
     ChatLinks.reset(app);
     MergedChats.reset();
     addTearDown(() {
       ChatLinks.reset();
       MergedChats.reset();
     });
-    final left = _Connected('telegram')..listStore = app;
-    final right = _Connected('discord')..listStore = app;
+    final left = _Connected('telegram', media: leftMedia)..listStore = app;
+    final right = _Connected('discord', media: rightMedia)..listStore = app;
     Inbox.instance = Inbox.of([left, right]);
     ChatLinks.instance.link('telegram:row', 'discord:row');
     final merged = MergedChats.instance;
@@ -485,6 +540,52 @@ void main() {
     await pumpScreen(t, await loadSheet(t), InboxChatScreen(network: merged, chatId: chat.id), app);
     return (merged: merged, id: chat.id, left: left, right: right);
   }
+
+  testWidgets('Linked chats resolve matching document IDs on their original networks after changing the reply destination', (t) async {
+    final dir = Directory.systemTemp.createTempSync('linked-documents-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    const west = 'Meet at the west plaza', east = 'Meet at the east gate';
+    final first = File('${dir.path}/west.txt')..writeAsStringSync(west);
+    final second = File('${dir.path}/east.txt')..writeAsStringSync(east);
+    // Unknown lengths must wait for an explicit press, even on a linked timeline.
+    final chats = await link(
+      t,
+      leftMedia: const [InboxMedia(kind: 'file', fileId: 7, name: 'west.txt', mime: 'text/plain')],
+      rightMedia: const [InboxMedia(kind: 'file', fileId: 7, name: 'east.txt', mime: 'text/plain')],
+    );
+    chats.left.files[7] = first.path;
+    chats.right.files[7] = second.path;
+    final cards = t.widgetList<ChatTextFile>(find.byType(ChatTextFile));
+    expect(cards.map((c) => c.name), unorderedEquals(['west.txt', 'east.txt']));
+    expect(cards.every((c) => c.received && c.kind == ChatTextKind.text), isTrue);
+    expect(chats.left.opened, isEmpty);
+    expect(chats.right.opened, isEmpty);
+
+    Future<void> read(String destination, String name, String words, String other) async {
+      chats.merged.choose(chats.id, destination);
+      await settle(t);
+      expect(chats.merged.target(chats.id), destination);
+      await tap(t, find.text(name));
+      final content = find.text(words);
+      for (var i = 0; i < 100 && content.evaluate().isEmpty; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await t.pump(const Duration(milliseconds: 20));
+      }
+      expect(content, findsOneWidget);
+      expect(find.text(other), findsNothing);
+      Navigator.of(t.element(content)).pop();
+      await settle(t);
+    }
+
+    await read('discord:row', 'west.txt', west, east);
+    expect(chats.left.opened, [7]);
+    expect(chats.right.opened, isEmpty);
+    await read('telegram:row', 'east.txt', east, west);
+    expect(chats.left.opened, [7]);
+    expect(chats.right.opened, [7]);
+    expect([...chats.left.sent, ...chats.right.sent], isEmpty);
+    await close(t);
+  });
 
   for (final secondary in [false, true]) {
     testWidgets('Linked chat controls on the title expose only the selected person’s accounts ($secondary)', (t) async {

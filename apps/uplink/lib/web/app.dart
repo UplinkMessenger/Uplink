@@ -60,7 +60,7 @@ import '../ui/settings_panes.dart' show appVersion;
 ///
 /// [startServices] lets an offline browser test exercise the real profile and
 /// first frame without starting network routes, file transfers or polling.
-Future<void> webMain({Browser? browser, void Function(AppState, Browser) startServices = _startServices}) async {
+Future<void> webMain({Browser? browser, void Function(AppState, Browser) startServices = startBrowserServices}) async {
   Analytics.launchedAt = DateTime.now();
   WidgetsFlutterBinding.ensureInitialized();
   RightClick.watch();
@@ -90,6 +90,7 @@ Future<void> webMain({Browser? browser, void Function(AppState, Browser) startSe
 /// kept is written, and nothing is written after, so this tab's last write can't cross the other's first.
 @visibleForTesting
 Future<void> letGo() async {
+  _stopChecking();
   try {
     await Net.instance.shutdown();
   } catch (_) {}
@@ -104,6 +105,7 @@ Future<void> letGo() async {
 /// The lock was taken from this tab without waiting for it (it said nothing in time): nothing more is written here,
 /// as the page starts again.
 void _taken() {
+  _stopChecking();
   final calls = Sms.calls;
   if (calls is StandaloneCalls) calls.close();
 }
@@ -248,12 +250,31 @@ Future<void> _start(Browser b, void Function(AppState, Browser) startServices) a
   Analytics.instance.measureFirstFrame();
 }
 
-void _startServices(AppState state, Browser b) {
-  startPeople(state);
-  // Files spaces, where the build has them: the store follows the relay as it comes, as a computer's does.
-  if (webFiles) unawaited(FilesStore.instance.start());
+VoidCallback? _stopRemovalWatch;
+
+void _stopChecking() {
+  _stopRemovalWatch?.call();
+  _stopRemovalWatch = null;
+}
+
+/// Start account checks even if one of the local adapters fails to open.
+void startBrowserServices(
+  AppState state,
+  Browser b, {
+  Future<void> Function(AppState) connectPeople = startPeople,
+  Future<void> Function()? startFiles,
+}) {
+  _stopChecking();
+  unawaited(Future<void>.sync(() => connectPeople(state)).catchError((Object error) {
+    debugPrint('Browser conversation startup failed: ${error.runtimeType}');
+  }));
+  if (webFiles) {
+    unawaited(Future<void>.sync(startFiles ?? FilesStore.instance.start).catchError((Object error) {
+      debugPrint('Browser files startup failed: ${error.runtimeType}');
+    }));
+  }
   SpaceGroups.instance.start(state);
-  watchForRemoval(b);
+  _stopRemovalWatch = watchForRemoval(b);
 }
 
 /// How often a page left open asks whether its browser is still on the account's list.
@@ -265,7 +286,8 @@ Duration removalCheckEvery = const Duration(minutes: 3);
 /// next loaded: Account.check, which deletes only on the account's own signed removal. Asked no more than every half
 /// minute however often the tab is brought back.
 @visibleForTesting
-void Function() watchForRemoval(Browser b, {DateTime Function()? now}) {
+void Function() watchForRemoval(Browser b, {DateTime Function()? now, Net? routes}) {
+  final network = routes ?? Net.instance;
   final clock = now ?? DateTime.now;
   DateTime? last;
   void ask() {
@@ -276,7 +298,7 @@ void Function() watchForRemoval(Browser b, {DateTime Function()? now}) {
   }
 
   final every = Timer.periodic(removalCheckEvery, (_) => ask());
-  b.onVisible(ask);
+  final stopVisible = b.onVisible(ask);
   // The hub's connection back up after it went down (not its first: the page asked as it started).
   HubCarrier? hub;
   var wasUp = false, everUp = false;
@@ -289,7 +311,7 @@ void Function() watchForRemoval(Browser b, {DateTime Function()? now}) {
 
   // The routes were set up anew: the hub's route listened to is the one there is now.
   void netChanged() {
-    final now = Net.instance.hub;
+    final now = network.hub;
     if (identical(now, hub)) return;
     hub?.state.removeListener(stateChanged);
     hub = now;
@@ -298,12 +320,12 @@ void Function() watchForRemoval(Browser b, {DateTime Function()? now}) {
     stateChanged();
   }
 
-  Net.instance.addListener(netChanged);
+  network.addListener(netChanged);
   netChanged();
-  // For a test: stopped.
   return () {
     every.cancel();
-    Net.instance.removeListener(netChanged);
+    stopVisible();
+    network.removeListener(netChanged);
     hub?.state.removeListener(stateChanged);
   };
 }

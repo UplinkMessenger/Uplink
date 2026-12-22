@@ -7,6 +7,7 @@
 library;
 
 import 'dart:async';
+import '../native_client.dart';
 import '../platform_info.dart';
 
 import 'package:flutter/services.dart';
@@ -27,7 +28,7 @@ Future<Uint8List?> _videoFrame(String path) async {
   try {
     // Made without being asked for, so looked into before any reader is given it (lib/files/media_inside.dart).
     await playableAt(path);
-    if (PlatformInfo.isAndroid) return await const MethodChannel('ghost_messaging/sms').invokeMethod<Uint8List>('videoFrame', {'path': path});
+    if (NativeClient.current == NativeClient.android) return await const MethodChannel('ghost_messaging/sms').invokeMethod<Uint8List>('videoFrame', {'path': path});
     if (PlatformInfo.isMacOS || PlatformInfo.isIOS) {
       final native = await const MethodChannel('ghost_desktop/system').invokeMethod<Uint8List>('videoFrame', {'path': path});
       // AVFoundation reads no MKV: on a Mac, libmpv does (as the app's player plays them there).

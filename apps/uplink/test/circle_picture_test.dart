@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_model.dart';
+import 'package:ghost_messaging/files/file_source.dart' show BytesSource;
 import 'package:ghost_messaging/files/files_store.dart' show FileSource, FilesStore, HeldFiles;
 import 'package:ghost_messaging/me/picture_make.dart';
 import 'package:ghost_messaging/net/crypto.dart';
@@ -25,6 +26,16 @@ import 'package:glacier/glacier.dart' show TokenSheet;
 import 'package:image/image.dart' as img;
 
 import 'support/list_harness.dart';
+
+// Keep a shared view of the picked bytes, so the image cache and the
+// encoder refer to the same in-memory file.
+class _SharedPhoto extends BytesSource {
+  _SharedPhoto(super.name, super.bytes);
+
+  @override
+  Future<Uint8List> read(int from, int length) async =>
+      from == 0 && length == bytes.length ? bytes : super.read(from, length);
+}
 
 class _PictureUploads with ChangeNotifier implements FilesStore {
   bool offline = false;
@@ -164,6 +175,38 @@ Finder _key(String k) => find.byKey(ValueKey(k));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final whole in [false, true]) {
+    test('photo encoders release all drawings after success and retries, opensWhole=$whole', () async {
+      final previous = opensWhole;
+      final created = ui.Picture.onCreate, disposed = ui.Picture.onDispose;
+      final living = <ui.Picture>{};
+      var count = 0;
+      addTearDown(() {
+        opensWhole = previous;
+        ui.Picture.onCreate = created;
+        ui.Picture.onDispose = disposed;
+      });
+      ui.Picture.onCreate = (picture) {
+        created?.call(picture);
+        count++;
+        living.add(picture);
+      };
+      ui.Picture.onDispose = (picture) {
+        disposed?.call(picture);
+        living.remove(picture);
+      };
+      opensWhole = whole;
+      final bytes = halves(600, 540);
+      expect(await pictureSizeOf(Uint8List.fromList([0, 1, 2])), isNull);
+      expect(await profilePictureOf(bytes), isNotNull);
+      expect(await bannerPictureOf(bytes, most: 1), isNull);
+      expect(await circlePictureOf(bytes), isNotEmpty);
+      expect(await cutPictureOf(bytes, shape: 1, mostAcross: 64), isNotNull);
+      expect(count, greaterThan(4));
+      expect(living, isEmpty);
+    });
+  }
 
   group('the stand-in the circle carries', () {
     test('a picture full of detail is still sharp: a face 256 across and a banner 300 or more, where a PNG gave 96 and 192', () async {
@@ -575,6 +618,26 @@ void main() {
           if (image.image case ResizeImage(:final imageProvider)) imageProvider else image.image,
       ];
 
+      testWidgets('a corrupted full banner falls back to the embedded preview without downloading again', (tester) async {
+        final folder = Directory.systemTemp.createTempSync('circle-broken-banner-');
+        addTearDown(() => folder.deleteSync(recursive: true));
+        final full = File('${folder.path}/broken.png')..writeAsBytesSync([1, 2, 3]);
+        uploads.path = full.path;
+        await banner(tester, richBanner());
+        final pictures = find.descendant(of: find.byType(CircleBanner), matching: find.byType(Image));
+        final provider = tester.widget<Image>(pictures.first).image;
+        final stream = provider.resolve(ImageConfiguration.empty);
+        Object? failure;
+        final listener = ImageStreamListener((_, _) => fail('a corrupt image must fail decoding'), onError: (e, _) => failure = e);
+        stream.addListener(listener);
+        addTearDown(() => stream.removeListener(listener));
+        await until(tester, () => failure != null, 'broken full banner');
+        await settle(tester);
+        expect(providers(tester).whereType<MemoryImage>().map((image) => image.bytes), contains(orderedEquals(halves(54, 18))));
+        expect(uploads.requests, isEmpty);
+        expect(tester.takeException(), isNull);
+      });
+
       testWidgets('browser banners use tab bytes and recover when an expired URL gets replaced', (tester) async {
         final c = richBanner(name: 'cover.apng');
         uploads.browser = true;
@@ -640,6 +703,70 @@ void main() {
         expect('$failure', contains('no longer in the tab'));
       });
 
+      testWidgets('a browser circle crop reads the chosen picture once without using native paths', (tester) async {
+        Sms.browser = true;
+        final photo = BytesSource('logo.png', logo(64), mime: 'image/png');
+        final extra = BytesSource('other.png', logo(40), mime: 'image/png');
+        final native = <String>[];
+        messenger.setMockMethodCallHandler(sms, (call) async {
+          if (call.method == 'pickImages' || call.method == 'cacheCopy') native.add(call.method);
+          return null;
+        });
+        CirclePick? pick;
+        await ask(tester, (context) async {
+          pick = await pickCirclePicture(context, pickSources: () async => [photo, extra]);
+        });
+        await until(tester, () => _key('picture-crop').evaluate().isNotEmpty, 'browser crop');
+        await tester.tap(_key('picture-crop-use'));
+        await until(tester, () => pick != null, 'browser circle icon');
+        expect(pick!.cut!.width, 64);
+        expect(pick!.small, isNotEmpty);
+        expect(photo.reads, 1);
+        expect(extra.reads, 0);
+        expect(native, isEmpty);
+        expect(uploads.sent, isEmpty);
+      });
+
+      for (final target in ['profile', 'banner', 'circle']) {
+        testWidgets('accepting a $target crop while damaged pixels are still loading reports the failure', (tester) async {
+          final bytes = halves(96, 96);
+          final data = latin1.decode(bytes).indexOf('IDAT');
+          expect(data, greaterThan(0));
+          bytes[data + 4] = 0;
+          // The header is valid. Hold the preview frame to reproduce accepting
+          // the crop before Flutter finishes decoding the damaged pixels.
+          final image = MemoryImage(bytes);
+          final cache = PaintingBinding.instance.imageCache;
+          final pending = Completer<ImageInfo>();
+          cache.putIfAbsent(image, () => OneFrameImageStreamCompleter(pending.future));
+          addTearDown(() => cache.evict(image));
+          Future<ChosenPicture> choose() async => (name: 'damaged.png', bytes: bytes);
+          bool? saved;
+          await ask(tester, (context) async {
+            if (target == 'circle') {
+              Sms.browser = true;
+              final source = _SharedPhoto('damaged.png', bytes);
+              saved = await pickCirclePicture(context, pickSources: () async => [source]) != null;
+            } else if (target == 'profile') {
+              saved = await pickProfilePicture(context, choose: choose) != null;
+            } else {
+              saved = await pickBannerPicture(context, choose: choose) != null;
+            }
+          });
+          await until(tester, () => _key('picture-crop-use').evaluate().isNotEmpty, 'cropper');
+          await settle(tester);
+          expect(cache.statusForKey(image).pending, isTrue);
+          await tester.tap(_key('picture-crop-use'));
+          await until(tester, () => saved != null, 'failed image encoding');
+          await settle(tester);
+          expect(saved, isFalse);
+          expect(find.textContaining(target == 'circle' ? "couldn't be made ready" : "Couldn't use that picture."), findsWidgets);
+          expect(uploads.sent, isEmpty);
+          expect(tester.takeException(), isNull);
+          await tester.pump(const Duration(seconds: 7));
+        });
+      }
+
       testWidgets('a cancelled browser chooser and an empty native chooser leave the picture untouched', (tester) async {
         Sms.browser = true;
         bool? done;
@@ -673,6 +800,37 @@ void main() {
           await tester.pump(const Duration(seconds: 7));
           await settle(tester);
         }
+      });
+
+      testWidgets('an evicted temporary photo reports the read failure and can be selected again', (tester) async {
+        final folder = Directory.systemTemp.createTempSync('circle-evicted-');
+        addTearDown(() => folder.deleteSync(recursive: true));
+        final cached = File('${folder.path}/photo.png');
+        messenger.setMockMethodCallHandler(
+          sms,
+          (call) async => switch (call.method) {
+            'pickImages' => ['content://camera/photo.png'],
+            'cacheCopy' => cached.path,
+            _ => null,
+          },
+        );
+        var failed = false;
+        await ask(tester, (context) async {
+          failed = await pickProfilePicture(context) == null;
+        });
+        await until(tester, () => failed, 'evicted photo');
+        await settle(tester);
+        expect(find.textContaining("Couldn't use that picture"), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 7));
+        cached.writeAsBytesSync(halves(100, 100));
+        await ask(tester, (context) async {
+          await pickProfilePicture(context);
+        });
+        await until(tester, () => _key('picture-crop').evaluate().isNotEmpty, 'retry after eviction');
+        expect(cached.existsSync(), isFalse);
+        Navigator.of(tester.element(_key('picture-crop'))).pop();
+        await settle(tester);
       });
 
       testWidgets('a native content URI releases its temporary cache copy when the image cannot be read', (tester) async {
@@ -712,6 +870,65 @@ void main() {
         expect(out.width, 3 * out.height);
         expect(own.readAsBytesSync(), orderedEquals(bytes));
       });
+    });
+
+    testWidgets('a picture with a valid header and damaged pixels never saves a blank profile image', (tester) async {
+      final bytes = halves(96, 96);
+      final data = latin1.decode(bytes).indexOf('IDAT');
+      expect(data, greaterThan(0));
+      // Preserve the dimensions, corrupt the compressed image payload.
+      bytes[data + 4] = 0;
+      bool? saved;
+      await ask(tester, (context) async {
+        final made = await pickProfilePicture(context, choose: () async => (name: 'damaged.png', bytes: bytes));
+        saved = made != null;
+      });
+      await until(tester, () => saved != null || _key('picture-crop').evaluate().isNotEmpty, 'read the header');
+      if (saved == null) {
+        await until(tester, () => find.textContaining("couldn't be displayed").evaluate().isNotEmpty, 'decode error');
+        expect(_key('picture-crop-use'), findsNothing);
+        await tester.tap(_key('picture-crop-cancel'));
+        await until(tester, () => saved != null, 'closing the cropper');
+      }
+      expect(saved, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a 601-frame picture explains the animation limit and leaves the original intact', (tester) async {
+      final folder = Directory.systemTemp.createTempSync('circle-animation-limit-');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final frames = img.Image(width: 8, height: 8, numChannels: 4)..frameDuration = 100;
+      frames.clear(img.ColorRgba8(255, 8, 10, 255));
+      for (var i = 1; i <= 600; i++) {
+        final next = frames.addFrame()..frameDuration = 100;
+        next.clear(img.ColorRgba8(i % 255, 30, 255, 255));
+      }
+      final bytes = img.encodePng(frames);
+      final source = File('${folder.path}/animation.apng')..writeAsBytesSync(bytes);
+      bool? saved;
+      var requests = 0;
+      await ask(tester, (context) async {
+        saved = await chooseCirclePicture(
+          context, circle,
+          choose: () async => [source.path],
+          up: (_, _, _) async {
+            requests++;
+            return {};
+          },
+          change: (c, {picture, pictureFile, banner, bannerFile}) async {
+            requests++;
+            return true;
+          },
+        );
+      });
+      await until(tester, () => _key('picture-crop').evaluate().isNotEmpty, 'animation crop');
+      await tester.tap(_key('picture-crop-use'));
+      await until(tester, () => saved != null, 'animation warning');
+      expect(saved, isFalse);
+      expect(requests, 0);
+      expect(find.textContaining('a smaller image or a shorter animation'), findsOneWidget);
+      expect(source.readAsBytesSync(), orderedEquals(bytes));
+      await tester.pump(const Duration(seconds: 8));
     });
 
     testWidgets('a small Circle APNG uploads intact, stays still at rest and plays on interaction unless motion is off', (tester) async {

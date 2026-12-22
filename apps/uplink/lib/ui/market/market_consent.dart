@@ -94,7 +94,14 @@ class MarketConsent extends StatefulWidget {
 }
 
 class _MarketConsentState extends State<MarketConsent> {
-  late final Future<Color?>? hue = widget.pack.icon == null ? null : pluginIconHue(widget.pack.icon!);
+  Future<Color?>? _iconHue() => widget.pack.icon == null ? null : pluginIconHue(widget.pack.icon!);
+  late Future<Color?>? hue = _iconHue();
+
+  @override
+  void didUpdateWidget(MarketConsent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pack.icon != widget.pack.icon) hue = _iconHue();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -127,7 +134,9 @@ class _MarketConsentState extends State<MarketConsent> {
     return FutureBuilder<Color?>(
       future: hue,
       builder: (context, snapshot) {
-        final source = snapshot.data ?? PluginHues.of(t, widget.plugin.hue).accent;
+        // A pending FutureBuilder can retain an earlier plugin's resolved icon.
+        final iconColor = snapshot.connectionState == ConnectionState.done ? snapshot.data : null;
+        final source = iconColor ?? PluginHues.of(t, widget.plugin.hue).accent;
         final hsl = HSLColor.fromColor(source);
         final accent = hsl.withLightness(t.isDark ? .81 : .35).toColor();
         final onAccent = onColour(const Color(0xffffffff), const Color(0xff101014), [accent], least: 4.5);

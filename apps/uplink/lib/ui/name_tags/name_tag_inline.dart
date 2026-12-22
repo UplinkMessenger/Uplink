@@ -195,23 +195,9 @@ Path _dashed(Path source, double on, double off) {
   return (h: h, left: left, right: right, capW: capW, start: start, end: end);
 }
 
-/// The plate shader, loaded the first time a plate with a moving panel is shown and kept for the app's life.
-class _PlateProgram {
-  static ui.FragmentProgram? _loaded;
-  static bool _asked = false;
-  static final changed = ValueNotifier<int>(0);
-
-  static ui.FragmentProgram? get program {
-    if (_loaded != null || _asked) return _loaded;
-    _asked = true;
-    ui.FragmentProgram.fromAsset('shaders/plates/plate.frag').then((p) {
-      _loaded = p;
-      changed.value++;
-    }, onError: (Object _) {
-      // No shader here: the panel's own colours, still.
-    });
-    return null;
-  }
+abstract final class _PlateProgram {
+  static final changed = FxProgram.of('shaders/plates/plate.frag');
+  static ui.FragmentProgram? get program => changed.program;
 }
 
 /// [name] on the inline plate [s], in [style].
@@ -227,6 +213,7 @@ class _InlineTag extends StatefulWidget {
 }
 
 class _InlineTagState extends State<_InlineTag> {
+  FxProgram? _program;
   ui.FragmentShader? _shader;
   bool _moving = false, _attached = false;
 
@@ -237,30 +224,27 @@ class _InlineTagState extends State<_InlineTag> {
   }
 
   void _watchShader() {
-    if (widget.s.shader != null) {
-      _PlateProgram.changed.addListener(_loaded);
-      _loaded();
-    }
+    _program = widget.s.shader == null ? null : _PlateProgram.changed;
+    _program?.addListener(_loaded);
+    _shader = _program?.shader();
   }
 
   @override
   void didUpdateWidget(_InlineTag old) {
     super.didUpdateWidget(old);
     if ((old.s.shader == null) != (widget.s.shader == null)) {
-      _PlateProgram.changed.removeListener(_loaded);
+      _program?.removeListener(_loaded);
       _shader?.dispose();
-      _shader = null;
       _watchShader();
     }
     _syncMotion();
   }
 
   void _loaded() {
-    if (_shader != null) return;
-    final p = _PlateProgram.program;
-    if (p == null) return;
-    _shader = p.fragmentShader();
-    if (mounted) setState(() {});
+    setState(() {
+      _shader = _program?.shader();
+      _syncMotion();
+    });
   }
 
   @override
@@ -271,7 +255,7 @@ class _InlineTagState extends State<_InlineTag> {
 
   void _syncMotion() {
     // Moving only where motion is welcome; still otherwise, and while a picture is made of it (NameTag.debugTime).
-    _moving = widget.s.moves && NameTag.debugTime == null && IonClock.canMove(context);
+    _moving = (_shader != null || widget.s._movesWithoutShader) && NameTag.debugTime == null && IonClock.canMove(context);
     if (_moving && !_attached) {
       IonClock.instance.attach();
       _attached = true;
@@ -283,7 +267,7 @@ class _InlineTagState extends State<_InlineTag> {
 
   @override
   void dispose() {
-    _PlateProgram.changed.removeListener(_loaded);
+    _program?.removeListener(_loaded);
     if (_attached) IonClock.instance.detach();
     _shader?.dispose();
     super.dispose();

@@ -27,6 +27,16 @@ Listenable _sources() => Listenable.merge([
   Circles.instance,
 ]);
 
+/// The first local weekday alarm strictly after [now]. Constructing each
+/// morning by calendar date keeps it at 9 a.m. across daylight saving changes.
+DateTime nextWeekdaySearch(DateTime now) {
+  var day = DateTime(now.year, now.month, now.day, 9);
+  while (!day.isAfter(now) || day.weekday > DateTime.friday) {
+    day = DateTime(day.year, day.month, day.day + 1, 9);
+  }
+  return day;
+}
+
 /// No polling for an empty library. Arrival rules follow local data changes
 /// even with the palette shut. Weekday runs and reminders catch up on resume.
 class _PaletteTasks with WidgetsBindingObserver {
@@ -110,10 +120,7 @@ class _PaletteTasks with WidgetsBindingObserver {
       if (next == null || at.isBefore(next)) next = at;
     }
     if (library.searches.any((s) => s.enabled && s.trigger == SearchTrigger.weekday)) {
-      var day = DateTime(now.year, now.month, now.day, 9);
-      while (!day.isAfter(now) || day.weekday > 5) {
-        day = DateTime(day.year, day.month, day.day + 1, 9);
-      }
+      final day = nextWeekdaySearch(now);
       if (next == null || day.isBefore(next)) next = day;
     }
     if (next != null) _alarm = Timer(next.difference(now), () => unawaited(_check()));

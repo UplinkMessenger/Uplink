@@ -1,7 +1,7 @@
 name: ghost_messaging
 description: Uplink messenger for Android, iOS, desktop and the web.
 publish_to: 'none'
-version: 0.15.15+332
+version: 0.15.17+334
 
 environment:
   sdk: ^3.11.0

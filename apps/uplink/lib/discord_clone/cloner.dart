@@ -72,8 +72,11 @@ class CloneRange {
 
   /// From the start of [first]'s day to the end of [last]'s, on this device's clock.
   static CloneRange between(DateTime first, DateTime last) {
-    final a = DateTime(first.year, first.month, first.day), b = DateTime(last.year, last.month, last.day).add(const Duration(days: 1));
-    return a.isBefore(b) ? CloneRange(a.millisecondsSinceEpoch, b.millisecondsSinceEpoch) : CloneRange(b.millisecondsSinceEpoch - const Duration(days: 1).inMilliseconds, a.millisecondsSinceEpoch + const Duration(days: 1).inMilliseconds);
+    final a = DateTime(first.year, first.month, first.day), b = DateTime(last.year, last.month, last.day);
+    final (start, end) = a.isAfter(b) ? (b, a) : (a, b);
+    // Midnight to midnight can be 23 or 25 hours when the clocks change.
+    final until = DateTime(end.year, end.month, end.day + 1);
+    return CloneRange(start.millisecondsSinceEpoch, until.millisecondsSinceEpoch);
   }
 
   bool holds(int at) => (from == null || at >= from!) && (to == null || at < to!);

@@ -430,9 +430,9 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
     label: 'Loading members…',
     count: more ? 3 : 16,
     fill: !more,
-    row: (context, i) => WorkspacePersonRow(
-      member: WorkspaceMember(id: 'bone-$i', name: boneWords(13, i), handle: boneWords(9, i), title: boneWords(10, i + 2)),
-      onPress: () {},
+    row: (context, i) => WorkspacePersonRow._row(
+      context,
+      WorkspaceMember(id: 'bone-$i', name: boneWords(13, i), handle: boneWords(9, i), title: boneWords(10, i + 2)),
     ),
   );
 
@@ -519,9 +519,11 @@ class WorkspacePersonRow extends StatelessWidget {
   final VoidCallback onPress;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _row(context, member, network: network, presence: presence, onPress: onPress, onMenu: onMenu);
+
+  // The loading list uses the same layout without creating actionable rows.
+  static Widget _row(BuildContext context, WorkspaceMember p, {InboxNetwork? network, String presence = '', VoidCallback? onPress, VoidCallback? onMenu}) {
     final t = context.tokens;
-    final p = member;
     final on = (presence.isNotEmpty ? presence : p.presence) == 'active';
     final status = [if (p.statusEmoji.isNotEmpty) slackEmoji(p.statusEmoji), if (p.statusText.isNotEmpty) p.statusText].join(' ');
     final under = [if (p.handle.isNotEmpty) '@${p.handle}', if (p.title.isNotEmpty) p.title, if (status.isNotEmpty) status].join(' · ');
@@ -933,7 +935,8 @@ class _WorkspaceActivityState extends State<WorkspaceActivity> {
 
 /// A message found or pinned: who wrote it, where, when, and what it says; a press opens its chat.
 class _FoundRow extends StatelessWidget {
-  const _FoundRow({super.key, required this.network, required this.chatId, required this.message, this.onMenu});
+  const _FoundRow({super.key, required this.network, required this.chatId, required this.message, this.onMenu, this.pinned = false});
+  final bool pinned;
   final InboxNetwork network;
   final String chatId;
   final InboxMessage message;
@@ -947,12 +950,12 @@ class _FoundRow extends StatelessWidget {
     final ch = w?.channelOf(chatId);
     final where = chatId.isEmpty ? '' : ch != null ? '#${ch.name}' : (network.chatById(chatId)?.title ?? '');
     final when = m.date.millisecondsSinceEpoch > 0 ? shortWhen(m.date) : '';
-    final pin = t.graphite && onMenu != null;
+    final pin = t.graphite && pinned;
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onSecondaryTap: onMenu,
       child: GlacierPressable(
-        onPressed: () => openWorkspaceChat(context, network, chatId, title: where,message:m.id,root:m.thread),
+        onPressed: chatId.isEmpty ? null : () => openWorkspaceChat(context, network, chatId, title: where, message: m.id, root: m.thread),
         onLongPress: onMenu,
         semanticLabel: '${m.sender}, $where, ${m.text}',
         builder: (context, state) => Container(
@@ -982,7 +985,7 @@ Widget _foundBones(InboxNetwork network, {bool pinned = false}) => BonedList(
       row: (context, i) => _FoundRow(
         network: network,
         chatId: '',
-        onMenu: pinned ? () {} : null,
+        pinned: pinned,
         message: InboxMessage(id: 'bone-$i', mine: false, sender: boneWords(11, i), text: boneWords(90, i + 2), date: DateTime.now().subtract(Duration(days: i + 1))),
       ),
     );
@@ -1139,7 +1142,7 @@ class _WorkspacePinsPageState extends State<WorkspacePinsPage> {
                   : ListView.builder(
                       padding: EdgeInsets.only(bottom: t.space(6) + MediaQuery.paddingOf(context).bottom),
                       itemCount: pins.length,
-                      itemBuilder: (context, i) => _FoundRow(key: ValueKey('pin-${pins[i].id}'), network: widget.network, chatId: widget.chatId, message: pins[i], onMenu: () => _menu(pins[i])).controlMotion(context, ControlEffect.pins, order: i, value: pins[i].id, onInsert: i < 3),
+                      itemBuilder: (context, i) => _FoundRow(key: ValueKey('pin-${pins[i].id}'), network: widget.network, chatId: widget.chatId, message: pins[i], pinned: true, onMenu: () => _menu(pins[i])).controlMotion(context, ControlEffect.pins, order: i, value: pins[i].id, onInsert: i < 3),
                     ),
     );
   }

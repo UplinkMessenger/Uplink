@@ -5,6 +5,8 @@
 // (test/read_sync_test.dart), it would have been read everywhere. Here: a conversation of texts, a network's chat and a
 // space's chat, each with the app in front, behind, and back; and a space's read mark as another device moves it.
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +32,7 @@ import 'support/list_harness.dart';
 /// The phone, answering for one conversation of texts, with what the conversation's page asked of it in [asked]:
 /// `open n` (the conversation in front, -1 for none) and `read n`.
 class _Phone {
+  Completer<void>? delayed;
   final asked = <String>[];
   final texts = <Map<String, Object?>>[
     {'id': 1, 'kind': 'sms', 'address': '+15551230004', 'body': 'See you at 7', 'date': DateTime(2026, 12, 2, 9).millisecondsSinceEpoch, 'outgoing': false, 'state': 'received', 'read': true},
@@ -46,6 +49,7 @@ class _Phone {
         case 'status':
           return const {'isDefault': true, 'contacts': true, 'notifications': true, 'phone': true};
         case 'messages':
+          if (delayed case final wait?) await wait.future;
           return texts;
         case 'markRead':
           asked.add('read ${args['thread']}');
@@ -169,6 +173,68 @@ void _away(WidgetTester tester) => _go(tester, const [AppLifecycleState.inactive
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('A phone returning messages after focus was lost leaves them unread until resume', (tester) async {
+    final phone = _Phone()
+      ..delayed = Completer<void>()
+      ..install();
+    _front(tester);
+    addTearDown(() => _front(tester));
+    const page = ThreadScreen(thread: 4, people: [Person(address: '+15551230004', name: 'Maya')]);
+    await pumpScreen(tester, await loadSheet(tester), page, AppState());
+    expect(phone.asked, ['open 4']);
+    _behind(tester);
+    phone.delayed!.complete();
+    await settle(tester);
+    expect(find.text('See you at 7'), findsOneWidget);
+    expect(phone.asked, ['open 4', 'open -1']);
+    _front(tester);
+    await settle(tester);
+    expect(phone.asked.last, 'read 4');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final replace in [true, false]) {
+    testWidgets('The phone follows the top thread across navigation (replacement $replace)', (tester) async {
+      final phone = _Phone()..install();
+      _front(tester);
+      addTearDown(() => _front(tester));
+      const page = ThreadScreen(thread: 4, people: [Person(address: '+15551230004', name: 'Maya')]);
+      await pumpScreen(tester, await loadSheet(tester), page, AppState());
+      final nav = Navigator.of(tester.element(find.byType(ThreadScreen)));
+      final next = PageRouteBuilder<void>(
+        pageBuilder: (_, _, _) => const ThreadScreen(thread: 5, people: [Person(address: '+15551230005', name: 'Jo')]),
+      );
+      if (replace) {
+        unawaited(nav.pushReplacement(next));
+      } else {
+        unawaited(nav.push(next));
+      }
+      await settle(tester);
+      Iterable<String> opened() => phone.asked.where((value) => value.startsWith('open'));
+      expect(opened(), ['open 4', 'open 5']);
+      phone.asked.clear();
+      phone.arrive('New message for another chat');
+      Sms.instance.changes.add(4);
+      await settle(tester);
+      expect(phone.asked, isNot(contains('read 4')));
+      if (!replace) {
+        _behind(tester);
+        _front(tester);
+        await settle(tester);
+        expect(opened(), ['open -1', 'open 5']);
+        expect(phone.asked, isNot(contains('read 4')));
+        phone.asked.clear();
+        nav.pop();
+        await settle(tester);
+        expect(opened(), ['open 4']);
+        expect(phone.asked, contains('read 4'));
+      }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(opened().last, 'open -1');
+    });
+  }
 
   testWidgets('a conversation of texts is read while the app is in front, not behind another window, and on coming back', (tester) async {
     final sheet = await loadSheet(tester);

@@ -417,9 +417,14 @@ void main() {
     await _settle(tester);
     expect(find.text('Design lead'), findsOneWidget);
     expect(find.text('Message on Slack'), findsNWidgets(2), reason: 'the card\'s, and the box\'s hint');
-    // Where the network says nothing of its people, a press is nothing.
+    // The same navigator survives a change of home. Close the card first
+    // so the next press reaches the message instead of its modal barrier.
+    Navigator.of(tester.element(find.text('Design lead'))).pop();
+    await _settle(tester);
+    expect(find.text('Design lead'), findsNothing);
     net.profiles = false;
     await _show(tester, InboxChatScreen(network: net, chatId: 'c'));
+    expect(name.hitTestable(), findsOneWidget);
     await tester.tap(name);
     await _settle(tester);
     expect(find.text('Design lead'), findsNothing);

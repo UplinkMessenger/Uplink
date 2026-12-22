@@ -871,6 +871,8 @@ Future<void> shootLook(WidgetTester tester, TokenSheet sheet, Look look, String 
   });
 }
 
+final _partySticker = File('assets/stickers/party/03.webp').readAsBytesSync();
+
 Future<Widget> _lookPage(WidgetTester tester, TokenSheet sheet, Look look, String brightness, ThemeScreen screen) async {
   tester.view.physicalSize = screen.size * 2.0;
   tester.view.devicePixelRatio = 2.0;
@@ -880,7 +882,7 @@ Future<Widget> _lookPage(WidgetTester tester, TokenSheet sheet, Look look, Strin
   // Sms keeps a part's future, made in the test that first asked for it: in a later test its callbacks wait on that
   // test's fake zone, which has gone, so the group's sticker was blank in every look but the first. Each screen is
   // handed one made here, and the picture is decoded afresh.
-  Sms.instance.holdPart(902, Future.value(File('assets/stickers/party/03.webp').readAsBytesSync()));
+  Sms.instance.holdPart(902, Future.value(Uint8List.fromList(_partySticker)));
   PaintingBinding.instance.imageCache.clear();
   final state = AppState()
     ..setTheme(brightness)
@@ -914,7 +916,14 @@ Future<Widget> _lookPage(WidgetTester tester, TokenSheet sheet, Look look, Strin
 /// by release_ui_test.dart, on a single worker without coverage or goldens.
 void benchmarkThemeScreens(Map<String, List<int>> samples) {
   group('screen fixtures', () {
-    setUpAll(_fonts);
+    // Parse the same styles once, as in the theme tests above. Re-reading
+    // the CSS for every visit creates garbage just before the timed mounts.
+    // Give each visit its own rule list so it cannot change the next one.
+    late TokenSheet styles;
+    setUpAll(() async {
+      await _fonts();
+      styles = await _loadSheet();
+    });
     tearDown(() {
       Inbox.instance = null;
       Voice.instance.own = [];
@@ -937,7 +946,7 @@ void benchmarkThemeScreens(Map<String, List<int>> samples) {
           Inbox.instance = Inbox.of([_telegram()]);
           Voice.instance.own = [_space().channel];
           Voice.instance.putHangout(_space());
-          final sheet = (await tester.runAsync(_loadSheet))!;
+          final sheet = TokenSheet.kept(styles.rules);
           final name = 'ghost-light/${screen.name}';
           final times = samples.putIfAbsent(name, () => <int>[]);
           expect(times, hasLength(block), reason: 'Incomplete benchmark $name');
@@ -947,6 +956,10 @@ void benchmarkThemeScreens(Map<String, List<int>> samples) {
           for (var i = -warmups; i <= 0; i++) {
             try {
               final page = await _lookPage(tester, sheet, Look.ghost, 'light', screen);
+              // Finish fixture preference writes and queued setup work before
+              // the first frame. The screen itself is still unmounted.
+              await Sms.instance.prefsWritten();
+              await tester.idle();
               final watch = Stopwatch()..start();
               await tester.pumpWidget(page);
               await tester.pump(const Duration(milliseconds: 16));
@@ -954,6 +967,16 @@ void benchmarkThemeScreens(Map<String, List<int>> samples) {
               watch.stop();
               if (i == 0) times.add(watch.elapsedMicroseconds);
               expect(find.byKey(ValueKey('ghost-light-${screen.name}'), skipOffstage: false), findsOneWidget);
+              // Confirm the expensive controls were present, not just the page key.
+              switch (screen.name) {
+                case 'account-signin-code':
+                  expect(find.byKey(const ValueKey('sign-in-number')), findsOneWidget);
+                case 'account-confirm-typed':
+                  expect(find.byType(EditableText), findsNWidgets(3));
+                case 'circle-arrange':
+                  expect(find.byKey(const ValueKey('arrange-new-space')), findsOneWidget);
+                  expect(find.byType(ReorderableList), findsOneWidget);
+              }
               expect(tester.takeException(), isNull, reason: name);
             } finally {
               await tester.pumpWidget(const SizedBox());

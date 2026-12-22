@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -320,6 +322,34 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
       await tester.runAsync(m.stop);
     }
+
+    testWidgets('a slow headset check catches up once with the latest call mode', (tester) async {
+      final app = AppState();
+      final media = RtcMedia(light: true);
+      await tester.runAsync(media.start);
+      inCall(media, app);
+      final first = Completer<MusicWay>();
+      HeadsetNote.wayForTest = (speaker) {
+        askedOf.add(speaker);
+        return askedOf.length == 1 ? first.future : Future.value(_inCall);
+      };
+      await pumpScreen(tester, await loadSheet(tester), const Column(children: [HeadsetLine()]), app, size: const Size(420, 400));
+      final note = find.byKey(const ValueKey('headset-note'));
+      // Several polls expire during the same pending device query.
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(HeadsetNote.lookEvery);
+      }
+      expect(askedOf, hasLength(1));
+      expect(note, findsNothing);
+
+      first.complete(_asMusic);
+      await settle(tester);
+      expect(askedOf, hasLength(2), reason: 'Only one follow-up is needed before the next poll.');
+      expect(note, findsOneWidget);
+      expect(used, isEmpty);
+      await done(tester, media);
+      expect(askedOf, hasLength(2), reason: 'Closing the call view stops its device checks.');
+    });
 
     testWidgets('the line shows while the call\'s headset is in call mode, and goes when it plays as it should', (tester) async {
       final app = AppState();

@@ -1,5 +1,4 @@
 import 'boned.dart';
-import '../platform_info.dart';
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
@@ -12,8 +11,8 @@ import '../inbox/whatsapp.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../net/pair_room.dart';
-import '../sms.dart';
 import 'common.dart';
+import 'inbox_link_code.dart';
 import '../l10n/words.dart';
 
 export '../inbox/whatsapp.dart' show whatsAppWarning;
@@ -25,8 +24,9 @@ Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
 /// asked of WhatsApp; then the QR code WhatsApp on the person's phone scans (Settings › Linked devices › Link a device),
 /// or an eight-letter code to type there instead ("Link with phone number instead"). Looks as SignalLinkScreen does.
 class WhatsAppLinkScreen extends StatefulWidget {
-  const WhatsAppLinkScreen({super.key, required this.network});
+  const WhatsAppLinkScreen({super.key, required this.network, this.pairing});
   final WhatsApp network;
+  final PairRoom? pairing;
 
   @override
   State<WhatsAppLinkScreen> createState() => _WhatsAppLinkScreenState();
@@ -34,7 +34,7 @@ class WhatsAppLinkScreen extends StatefulWidget {
 
 class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
   /// The code on another screen, on the phone (lib/net/pair_room.dart).
-  final _room = PairRoom();
+  late final _code = InboxLinkCode(widget.pairing, () => widget.network.qr);
   final _phone = TextEditingController();
 
   /// The warning agreed to: only then is WhatsApp asked for a code.
@@ -57,16 +57,8 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
 
   /// Shows the QR code on another screen: opens the pair room once, puts the code in it and shares the room's link.
   Future<void> _elsewhere() async {
-    if (!_room.open) await _room.openRoom(onCame: () => _showCode());
-    _showCode();
-    final link = _room.link;
-    if (link != null && mounted) await Sms.instance.shareText('Link WhatsApp to Uplink', link);
+    await _code.share(context, 'WhatsApp');
     if (mounted) setState(() {});
-  }
-
-  void _showCode() {
-    final qr = widget.network.qr;
-    if (qr != null && _room.open) _room.showCode(qr);
   }
 
   Future<void> _pair() async {
@@ -78,8 +70,11 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
 
   /// The network changed: a new code goes to the pair room too, and once linked the room is told and the screen leaves.
   void _changed() {
-    _showCode();
-    if (widget.network.state == InboxState.ready && _room.open) _room.done();
+    if (widget.network.state == InboxState.ready) {
+      _code.close(linked: true);
+    } else {
+      _code.refresh();
+    }
     if (widget.network.state == InboxState.ready && mounted) {
       toast(context, 'WhatsApp linked${widget.network.account == null ? '' : ' as ${widget.network.account}'}');
       Navigator.of(context).maybePop();
@@ -89,7 +84,7 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
   @override
   void dispose() {
     widget.network.removeListener(_changed);
-    _room.close();
+    _code.close();
     _phone.dispose();
     super.dispose();
   }
@@ -146,12 +141,12 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
                     ),
                   ),
                 ),
-                if (n.qr != null && PlatformInfo.isAndroid)
+                if (n.qr != null && _code.available)
                   SettingRow(
                     icon: _icon(Lucide.share2),
                     label: 'Show it on another screen',
-                    hint: Text(_room.open
-                        ? 'Open ${_room.link} on a computer or tablet: the code is drawn there, and changes there as it does here.'
+                    hint: Text(_code.link != null
+                        ? 'Open ${_code.link} on a computer or tablet: the code is drawn there, and changes there as it does here.'
                         : 'This phone can\'t scan its own screen: a link opens the code on any other screen, sealed so only that page can read it. Or link with your phone number.'),
                     onPress: _elsewhere,
                   ),

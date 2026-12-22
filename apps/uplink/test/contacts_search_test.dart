@@ -10,7 +10,7 @@ import 'package:ghost_messaging/ui/boned.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/compose.dart';
 import 'package:ghost_messaging/ui/contacts.dart';
-import 'package:glacier/glacier.dart' show GlacierPressable;
+import 'package:glacier/glacier.dart' show GlacierPressable, TokenSheet;
 
 import 'inbox_screens_test.dart' show ContactsNetwork, FakeNetwork;
 import 'support/list_harness.dart';
@@ -99,6 +99,50 @@ void main() {
     expect(slack.chatsWith, ['U1']);
     expect(telegram.chatsWith, isEmpty);
     expect(phone.threads, isEmpty);
+  });
+
+  testWidgets('The Dial-Up contacts switch filters by service and keeps the typed search', (t) async {
+    final sheet = await loadSheet(t);
+    final bevel = TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]);
+    final app = AppState();
+    await pumpScreen(t, bevel, const ContactsScreen(), app, size: const Size(1024, 740));
+    await t.enterText(find.byType(EditableText), '@jo');
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('contacts-view-networks')));
+    await settle(t);
+    expect(app.choice('contacts_view', ''), 'networks');
+    final heading = find.byWidgetPredicate((w) => w is GlacierPressable && w.semanticLabel == 'Search only Slack');
+    await t.tap(heading);
+    await settle(t);
+    expect(find.text('@jo.work'), findsOneWidget);
+    expect(find.text('@jojotg'), findsNothing);
+    await t.tap(find.text('Telegram').first);
+    await settle(t);
+    expect(find.text('@jojotg'), findsOneWidget);
+    expect(find.text('@jo.work'), findsNothing);
+    expect(t.widget<EditableText>(find.byType(EditableText)).controller.text, '@jo');
+  });
+
+  testWidgets('Retry a failed source without hiding results returned by another service', (t) async {
+    var offline = true;
+    slack.lookup = (q) async {
+      if (offline) throw StateError('Disconnected');
+      return [jo];
+    };
+    await pumpScreen(t, await loadSheet(t), const ContactsScreen(), AppState(), size: const Size(960, 760));
+    await t.enterText(find.byType(EditableText), '@jo');
+    await settle(t);
+    expect(find.textContaining('Couldn’t search Slack'), findsOneWidget);
+    expect(find.text('Jo Lane'), findsOneWidget);
+    offline = false;
+    await t.tap(find.text('Try again'));
+    await settle(t);
+    expect(find.textContaining('Couldn’t search'), findsNothing);
+    expect(slack.queries, ['@jo', '@jo']);
+    await t.tap(find.byKey(const ValueKey('contacts-source-slack')));
+    await settle(t);
+    expect(find.text('@jo.work'), findsOneWidget);
+    expect(slack.chatsWith, isEmpty);
   });
 
   testWidgets('a card button opens just that service even when the person has several routes', (tester) async {

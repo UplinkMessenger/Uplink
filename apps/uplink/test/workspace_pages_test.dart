@@ -1,17 +1,38 @@
 import 'dart:io';
+import 'dart:ui' as ui_engine;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:glacier/glacier.dart' show GlacierPressable;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
+import 'package:ghost_messaging/ui/boned.dart' show BonedList;
 import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatScreen;
 import 'package:ghost_messaging/ui/shell.dart' show AppShell, AppShellState;
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart';
+import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen;
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
 import 'support/list_harness.dart' as ui;
 import 'support/space_call_harness.dart';
+
+class _Waiting extends FakeHelper {
+  _Waiting(this.operation);
+  final String operation;
+  Map<String, Object?>? request;
+
+  @override
+  void say(Map<String, Object?> line) {
+    if (line['op'] == operation) {
+      request = line;
+    } else {
+      super.say(line);
+    }
+  }
+
+  void release() => super.say(request!);
+}
 
 /// A Slack workspace's own pages (lib/ui/workspace/workspace_pages.dart): searching its messages, a channel's pins
 /// (and taking one off), its people (found as a
@@ -34,7 +55,7 @@ void main() {
   });
 
   /// The app's screens with Slack signed in to Acme, its helper answering [answer] beside what every start asks.
-  Future<SpaceHarness> started(WidgetTester tester, {bool archived = false, String topic = ''}) async {
+  Future<SpaceHarness> started(WidgetTester tester, {bool archived = false, String topic = '', FakeHelper? link}) async {
     final h = await SpaceHarness.load(tester);
     copied = [];
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -43,7 +64,7 @@ void main() {
       if (call.method == 'Clipboard.setData') copied.add('${(call.arguments as Map)['text']}');
       return null;
     });
-    helper = FakeHelper()..linked = true;
+    helper = (link ?? FakeHelper())..linked = true;
     helper.answer = (r) => switch (r['op']) {
           'workspaces' => [acme],
           'chats' => [
@@ -389,6 +410,87 @@ void main() {
     expect(find.text('Nothing found'), findsOneWidget);
   });
 
+  testWidgets('a Slack direct message opens its own conversation from the workspace sidebar', (tester) async {
+    answer = (r) => r['op'] == 'history' ? {'messages': []} : [];
+    await started(tester);
+    helper.event({'ev': 'chat', 'id': 'T1-D1', 'title': 'Maya', 'group': false, 'team': 'T1', 'kind': 'dm', 'unread': 1});
+    await heard(tester);
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), WorkspaceScreen(network: n, workspace: 'T1'), AppState());
+    await heard(tester);
+    await tester.tap(find.byKey(const ValueKey('workspace-chat-T1-D1')));
+    await heard(tester);
+    final chat = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
+    expect(chat.chatId, 'T1-D1');
+    expect(chat.fallback?.group, isFalse);
+    n.flush();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a remote custom emoji uses its cached image at the display pixel width and copies its shortcode', (tester) async {
+    const url = 'https://emoji.invalid/planet.png';
+    answer = (r) => r['op'] == 'emoji' ? [{'name': 'planet', 'url': url}] : null;
+    await started(tester);
+    // The display in pumpScreen uses two physical pixels per point.
+    const image = ResizeImage(NetworkImage(url), width: 72);
+    final key = await image.obtainKey(ImageConfiguration.empty);
+    final recorder = ui_engine.PictureRecorder();
+    Canvas(recorder).drawColor(const Color(0xFF445566), BlendMode.src);
+    final picture = recorder.endRecording();
+    final frame = picture.toImageSync(72, 72);
+    picture.dispose();
+    final cache = PaintingBinding.instance.imageCache;
+    cache.putIfAbsent(key, () => OneFrameImageStreamCompleter(Future.value(ImageInfo(image: frame))));
+    addTearDown(() => cache.evict(key));
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), WorkspaceEmojiPage(network: n, workspace: 'T1'), AppState());
+    await heard(tester);
+    expect(tester.widget<WorkspaceEmojiPage>(find.byType(WorkspaceEmojiPage)).usagePage, 'workspace/emoji');
+    final emoji = find.byKey(const ValueKey('emoji-planet'));
+    final rendered = tester.widget<RawImage>(find.descendant(of: emoji, matching: find.byType(RawImage)));
+    expect(rendered.image?.width, 72);
+    await tester.tap(emoji);
+    await heard(tester);
+    expect(copied, [':planet:']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final fromPin in [false, true]) {
+    testWidgets('opening a Slack ${fromPin ? "pin" : "channel"} goes to its source without posting', (tester) async {
+      answer = (r) => switch (r['op']) {
+        'channels' => [
+          {'id': 'T1-C1', 'name': 'general', 'member': true, 'can_send': true},
+        ],
+        'pins' => {
+          'messages': [
+            {'id': '1.0', 'from': 'U2', 'name': 'Jo', 'text': 'Keep this', 'ts': 1763200000000},
+          ],
+        },
+        'history' => {'messages': []},
+        _ => null,
+      };
+      await started(tester);
+      await ui.pumpScreen(
+        tester, await ui.loadSheet(tester),
+        fromPin ? WorkspacePinsPage(network: n, chatId: 'T1-C1') : WorkspaceChannelsPage(network: n, workspace: 'T1'),
+        AppState(),
+      );
+      await heard(tester);
+      // Usage events should identify the page without including any team or conversation IDs.
+      if (fromPin) {
+        expect(tester.widget<WorkspacePinsPage>(find.byType(WorkspacePinsPage)).usagePage, 'workspace/pins');
+      } else {
+        expect(tester.widget<WorkspaceChannelsPage>(find.byType(WorkspaceChannelsPage)).usagePage, 'workspace/channels');
+      }
+      await tester.tap(find.byKey(ValueKey(fromPin ? 'pin-1.0' : 'channels-row-T1-C1')));
+      await heard(tester);
+      final chat = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
+      expect(chat.chatId, 'T1-C1');
+      expect(chat.showMessage, fromPin ? '1.0' : isNull);
+      expect(helper.ops, isNot(contains('send')));
+      n.flush();
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('search opened with words asks at once; what Slack refuses is said plainly', (tester) async {
     answer = (r) => r['op'] == 'search' ? throw StateError('not_allowed_token_type') : null;
     final h = await started(tester);
@@ -428,6 +530,50 @@ void main() {
     expect([unpin['to'], unpin['target'], unpin['remove']], ['T1-C1', '1.0', true]);
     expect(find.text('Nothing is pinned here. Pin a message from its menu.'), findsOneWidget);
   });
+
+  testWidgets('a refused presence lookup leaves workspace members visible and searchable', (tester) async {
+    answer = (r) => switch (r['op']) {
+          'people' => [
+              {'id': 'U2', 'name': 'Jo Bloggs', 'handle': 'jo'},
+            ],
+          'presence' => throw StateError('Presence unavailable'),
+          _ => null,
+        };
+    await started(tester);
+    await ui.pumpScreen(tester, await ui.loadSheet(tester), WorkspaceMembersPage(network: n, workspace: 'T1'), AppState());
+    await heard(tester);
+    expect(helper.ops, contains('presence'));
+    expect(find.byKey(const ValueKey('people-row-U2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('people-search')), findsWidgets);
+    expect(n.memberPresence('U2'), isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final op in ['pins', 'people']) {
+    testWidgets('workspace $op placeholders have no press or long-press targets', (tester) async {
+      final waiting = _Waiting(op);
+      await started(tester, link: waiting);
+      answer = (r) => op == 'pins' ? {'messages': []} : [];
+      final page = op == 'pins'
+          ? WorkspacePinsPage(network: n, chatId: 'T1-C1')
+          : WorkspaceMembersPage(network: n, workspace: 'T1');
+      await ui.pumpScreen(tester, await ui.loadSheet(tester), page, AppState());
+      await heard(tester);
+      expect(waiting.request, isNotNull);
+      final placeholders = find.byType(BonedList);
+      expect(placeholders, findsOneWidget);
+      final rows = tester.widgetList<GlacierPressable>(find.descendant(of: placeholders, matching: find.byType(GlacierPressable)));
+      expect(rows.length, greaterThan(1));
+      for (final row in rows) {
+        expect(row.onPressed, isNull);
+        expect(row.onLongPress, isNull);
+      }
+      waiting.release();
+      await heard(tester);
+      expect(placeholders, findsNothing);
+      expect(find.textContaining(op == 'pins' ? 'Nothing is pinned here' : 'Nobody found'), findsOneWidget);
+    });
+  }
 
   testWidgets('a refused unpin leaves the pin available and explains the refusal', (tester) async {
     answer = (r) => switch (r['op']) {

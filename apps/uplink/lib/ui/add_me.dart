@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -40,10 +39,7 @@ class AddMeSection extends StatelessWidget {
           icon: AppIcon(Lucide.link, size: 18),
           label: link.replaceFirst('https://', ''),
           hint: const Tr('Copy'),
-          onPress: () {
-            unawaited(Clipboard.setData(ClipboardData(text: link)));
-            toast(context, 'Copied your add-me link');
-          },
+          onPress: () => copyWithFeedback(context, link, 'Copied your add-me link'),
         ),
         SettingRow(icon: AppIcon(Lucide.share2, size: 18), label: 'Share it', onPress: () => Sms.instance.shareText('Add me on Uplink', link)),
         SettingRow(key: const ValueKey('add-me-qr'), icon: AppIcon(LucideMore.qrCode, size: 18), label: 'Show the QR code', onPress: () => showAddMeCode(context, username)),

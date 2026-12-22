@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,7 +37,7 @@ void main() {
         return;
       }
       request.response.statusCode = from > 0 ? HttpStatus.partialContent : HttpStatus.ok;
-      request.response.add(served.sublist(from));
+      request.response.add(from == 0 ? served : served.sublist(from));
       await request.response.close();
     });
   });
@@ -222,7 +223,7 @@ void main() {
   });
 
   test('a server that sends more than the file is stopped', () async {
-    served = List.filled(30 << 20, 7);
+    served = Uint8List(30 << 20)..fillRange(0, 30 << 20, 7);
     final s = store();
     var most = 0;
     final part = File('${root.path}/signal/${s.pin('signal')!.sha256}/signal-sidecar.part');

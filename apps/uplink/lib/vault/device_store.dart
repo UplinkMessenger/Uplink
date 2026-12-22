@@ -20,7 +20,7 @@ class DeviceStore implements VaultStore {
   final Future<void> Function(String, String) writeKey;
   static Future<String?> _read(String name) => PlatformInfo.isAndroid
       ? Sms.instance.secretRead(name)
-      : MacPlatform.keyRead(name);
+      : MacPlatform.keyRead(name, strict: true);
   static Future<void> _write(String name, String value) async {
     if (PlatformInfo.isAndroid) {
       await Sms.instance.secretKeep(name, value);
@@ -34,6 +34,7 @@ class DeviceStore implements VaultStore {
   RandomAccessFile? _lock;
   late String _name;
   int _slot = 1;
+  bool _fresh = false;
   File _file(int n) => File('${root.path}/$_name.$n');
 
   @override
@@ -53,8 +54,10 @@ class DeviceStore implements VaultStore {
     _lock = lock;
     await lock.lock(FileLock.exclusive);
     final record = await readKey(_name);
+    _fresh = record == null;
     if (record == null) {
       if (await _file(0).exists() || await _file(1).exists()) denied();
+      _slot = 1;
       return Vault.empty();
     }
     final pair = record.split('.');
@@ -86,8 +89,22 @@ class DeviceStore implements VaultStore {
       final temp = File('${_file(next).path}.${newVaultId()}');
       await temp.writeAsBytes(box, flush: true);
       await temp.rename(_file(next).path);
-      await writeKey(_name, record);
+      try {
+        await writeKey(_name, record);
+      } catch (_) {
+        // A rejected first save must not turn an empty vault into a vault
+        // with a missing record. Under the exclusive lock, remove only the
+        // file created by this attempt, and only after confirming absence.
+        // Keep both slots on subsequent saves or an ambiguous read.
+        if (_fresh && await readKey(_name) == null) {
+          await _file(next).delete();
+        }
+        rethrow;
+      }
+      // A successful write followed by an unreadable receipt is ambiguous.
+      // Do not remove the data, even for the first save.
       if (await readKey(_name) != record) denied();
+      _fresh = false;
       _slot = next;
     } finally {
       key.fillRange(0, key.length, 0);

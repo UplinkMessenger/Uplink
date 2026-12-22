@@ -13,8 +13,7 @@ void main() {
   String body(String source, String declaration) {
     final start = source.indexOf(declaration);
     expect(start, isNonNegative, reason: declaration);
-    final indent = declaration.startsWith('  ') ? '  ' : '';
-    final end = source.indexOf('\n$indent}\n', start);
+    final end = source.indexOf('\n}\n', start);
     expect(end, greaterThan(start), reason: declaration);
     return source.substring(start, end);
   }
@@ -31,14 +30,14 @@ void main() {
   });
 
   test('phone starts the Human check through alerts after launching the inbox', () {
-    final start = body(phone, '  void _startServices(AppState app)');
+    final start = body(phone, 'void startPhoneServices(');
     expectAfterInbox(start, 'startAppInbox(app,', 'watchPhoneAlerts(app,');
     final alerts = body(phone, 'StreamSubscription<CircleJoin> watchPhoneAlerts(');
     expect(alerts, contains('startHumanCheck(app);'));
   });
 
   test('desktop starts the Human check after launching the inbox', () {
-    final start = body(desktop, 'Future<VoidCallback> _startServices(DesktopLaunch launch)');
+    final start = body(desktop, 'Future<VoidCallback> startDesktopServices(');
     expectAfterInbox(start, 'startAppInbox(state,', 'startHumanCheck(state);');
   });
 }

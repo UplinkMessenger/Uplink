@@ -39,12 +39,22 @@ class _VerificationCodeState extends State<VerificationCode> {
     if (widget.busy) return;
     final length = widget.controller.text.length;
     // Tap a filled cell to replace it, or any empty one to keep typing.
-    widget.controller.selection = TextSelection(
+    final selection = TextSelection(
       baseOffset: menu ? 0 : math.min(slot, length),
       extentOffset: menu ? length : math.min(slot + 1, length),
     );
-    _editable.currentState!.requestKeyboard();
-    if (menu) _editable.currentState!.showToolbar();
+    final field = _editable.currentState!;
+    if (menu && length > 0) {
+      // A filled selection needs EditableText to refresh the selection
+      // overlay before it can present the clipboard menu.
+      field.userUpdateTextEditingValue(
+        widget.controller.value.copyWith(selection: selection), SelectionChangedCause.longPress,
+      );
+    } else {
+      widget.controller.selection = selection;
+    }
+    field.requestKeyboard();
+    if (menu) field.showToolbar();
   }
 
   @override

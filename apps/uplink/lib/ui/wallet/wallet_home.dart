@@ -272,12 +272,11 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       );
 
   /// [amount] large, its decimals quieter, and [symbol] after it, always left to right: the page's numbers.
-  Widget _figure(Tokens t, String amount, String symbol, {double? size, Key? key, Color? ink}) {
-    final px = size ?? t.fontSize('2xl');
+  Widget _figure(Tokens t, String amount, String symbol, {required double size, Key? key, Color? ink}) {
     final dot = amount.indexOf('.');
     final whole = dot < 0 ? amount : amount.substring(0, dot);
     final part = dot < 0 ? '' : amount.substring(dot);
-    final strong = pageText(t, px, weight: 'bold', color: ink ?? t.color('app-ink'), height: 1.15).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+    final strong = pageText(t, size, weight: 'bold', color: ink ?? t.color('app-ink'), height: 1.15).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Text.rich(
@@ -285,7 +284,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         TextSpan(children: [
           TextSpan(text: whole, style: strong),
           if (part.isNotEmpty) TextSpan(text: part, style: strong.copyWith(color: t.color('app-ink-3'))),
-          if (symbol.isNotEmpty) TextSpan(text: ' $symbol', style: pageText(t, px * 0.55, weight: 'semibold', color: t.color('app-ink-2'))),
+          if (symbol.isNotEmpty) TextSpan(text: ' $symbol', style: pageText(t, size * 0.55, weight: 'semibold', color: t.color('app-ink-2'))),
         ]),
         maxLines: 1,
         softWrap: false,
@@ -295,7 +294,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   }
 
   /// What [a] holds, as [_figure] draws it: "…" while it is read, "Couldn't read" where it can't be.
-  Widget _holding(Tokens t, WalletAsset a, {double? size, bool symbol = true}) {
+  Widget _holding(Tokens t, WalletAsset a, {required double size, bool symbol = true}) {
     final h = balanceFor(a);
     final key = ValueKey('wallet-home-held-${a.id}');
     if (!h.read) return Boned(key: key, child: _figure(t, '0.2500', symbol ? a.symbol : '', size: size));
@@ -319,7 +318,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       });
 
   /// A tile to press: its disc, its name, and a line under it; the chat drawer's actions, taller.
-  Widget _tile(Tokens t, {required Key key, required LucideIcon icon, required Color hue, required String label, String? hint, required VoidCallback onPressed, bool center = true}) => GlacierPressable(
+  Widget _tile(Tokens t, {required Key key, required LucideIcon icon, required Color hue, required String label, required VoidCallback onPressed}) => GlacierPressable(
         key: key,
         onPressed: onPressed,
         semanticLabel: label,
@@ -335,15 +334,11 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: center ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 _disc(icon, hue, size: settingsDesktop(t) ? 34 : 44),
                 SizedBox(height: t.space(2)),
-                Text(label, textAlign: center ? TextAlign.center : TextAlign.start, style: pageText(t, t.fontSize('sm'), weight: 'semibold')),
-                if (hint != null) ...[
-                  SizedBox(height: t.space(1)),
-                  Text(hint, textAlign: center ? TextAlign.center : TextAlign.start, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.35)),
-                ],
+                Text(label, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), weight: 'semibold')),
               ],
             ),
           ),
@@ -1066,9 +1061,8 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   }
 
   /// Why Review and send can't be pressed yet; null where it can.
-  String? get _outWhy {
-    final a = _outAsset, v = _outValue;
-    if (a == null) return 'Choose what to send.'.t;
+  String? _outWhy(WalletAsset a) {
+    final v = _outValue;
     if (_outTo.text.trim().isEmpty) return 'Paste the address to send to.'.t;
     final bad = _outAddressWhy;
     if (bad != null) return bad;
@@ -1108,7 +1102,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   /// the fee, once the transfer is worked out), then sent.
   void _outAsk() {
     final a = _outAsset, v = _outValue, to = _outTarget;
-    if (_outWhy != null || a == null || v == null || to == null || _outSending) return;
+    if (a == null || _outWhy(a) != null || v == null || to == null || _outSending) return;
     _pasteRevision++;
     if (wallet.usingOwn) {
       unawaited(_outSend(a, v, to));
@@ -1120,7 +1114,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       Choice('Send {amount}'.tf({'amount': a.amount(v)}), Lucide.send, () {
         if (!mounted || _outSending) return;
         if (wallet.usingOwn || !wallet.ready || wallet.session != session || wallet.addressOn(a.chain) != from ||
-            _outAsset != a || _outTarget != to || _outValue != v || _outWhy != null) {
+            _outAsset != a || _outTarget != to || _outValue != v || _outWhy(a) != null) {
           toast(context, 'The wallet or transfer changed. Review it again.'.t);
           return;
         }
@@ -1207,7 +1201,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     final held = balanceFor(a);
     final target = _outTarget;
     final addressWhy = _outAddressWhy;
-    final why = _outWhy;
+    final why = _outWhy(a);
     final v = _outValue;
     final sent = _outSent;
     final own = wallet.usingOwn;

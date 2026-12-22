@@ -14,7 +14,8 @@ import 'support/list_harness.dart';
 /// picture scrolled away and come back to was a grey square, then nothing while it was decoded, then its own shape:
 /// three heights in a list held from its foot, so what was above it jumped. It keeps the room it was last drawn in.
 class _Phone implements SmsCalls {
-  _Phone(this.bytes);
+  _Phone(this.bytes, {this.share = false});
+  final bool share;
   final Uint8List bytes;
   var asked = 0;
 
@@ -27,12 +28,55 @@ class _Phone implements SmsCalls {
     asked++;
     await hold?.future;
     // Read anew each time, as the phone's are: not the picture Flutter already has made of the same bytes.
-    return Uint8List.fromList(bytes) as T?;
+    return (share ? bytes : Uint8List.fromList(bytes)) as T?;
   }
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('a long picture history retains recent shapes and evicts the oldest', (tester) async {
+    // Reuse the same pixels so decoding 400 thumbnails can share one image.
+    final png = Uint8List.fromList(img.encodePng(img.Image(width: 40, height: 20)));
+    final old = Sms.calls;
+    final phone = _Phone(png, share: true);
+    Sms.calls = phone;
+    addTearDown(() => Sms.calls = old);
+    final sheet = await loadSheet(tester);
+    const first = 830000, latest = first + 400;
+    Future<void> show(List<int> ids) => pumpScreen(tester, sheet, Center(child: Wrap(children: [
+      for (final id in ids)
+        KeyedSubtree(key: ValueKey(id), child: threadPictureForTest(id: id, maxWidth: 20)),
+    ])), AppState(), size: const Size(800, 680));
+    Size room(int id) => tester.getSize(find.descendant(of: find.byKey(ValueKey(id)), matching: find.byType(FutureBuilder<Uint8List?>)));
+    Future<void> drawn() async {
+      final waiting = find.byKey(const ValueKey('picture-waiting'));
+      for (var i = 0; i < 40 && waiting.evaluate().isNotEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      expect(waiting, findsNothing);
+    }
+
+    await show([first]);
+    await drawn();
+    expect(room(first), const Size(20, 10));
+    await show([for (var id = first + 1; id <= latest; id++) id]);
+    await drawn();
+    expect(room(latest), const Size(20, 10));
+    await tester.pumpWidget(const SizedBox());
+    for (var i = 0; i < 50; i++) {
+      await Sms.instance.part(latest + 1 + i);
+    }
+    phone.hold = Completer<void>();
+    await show([first, latest]);
+    expect(find.byKey(const ValueKey('picture-waiting')), findsNWidgets(2));
+    expect(room(first), const Size(14, 14));
+    expect(room(latest), const Size(20, 10));
+    phone.hold!.complete();
+    await drawn();
+    expect(room(first), room(latest));
+  });
 
   testWidgets('a picture read again keeps the room it was drawn in, from its first frame until it is drawn', (tester) async {
     // Twice as wide as tall: nothing like the square that stands for one not seen before.

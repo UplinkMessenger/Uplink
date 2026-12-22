@@ -3535,6 +3535,7 @@ class SpaceComposerState extends State<SpaceComposer> {
   @override
   void dispose() {
     if (_recording != null) Sms.instance.cancelVoice().catchError((_) {});
+    _releaseCopies(_picked);
     _commandScroll.dispose();
     _typingOut.dispose();
     _slowTimer?.cancel();
@@ -3570,8 +3571,30 @@ class SpaceComposerState extends State<SpaceComposer> {
   }
 
   /// Files chosen to go with the next message, and a voice message being recorded: its most seconds.
-  final List<({String path, bool owned})> _picked = [];
+  final List<PickedFile> _picked = [];
   int? _recording;
+
+  // Native pickers can leave private copies in the outbox. The uploader
+  // takes ownership only when a message is queued. Never delete an original.
+  void _releaseCopies(Iterable<PickedFile> discarded, {Iterable<PickedFile> kept = const []}) {
+    final paths = {for (final file in discarded) if (file.owned) file.path};
+    for (final file in kept) {
+      paths.remove(file.path);
+    }
+    for (final path in paths) {
+      try {
+        File(path).deleteSync();
+      } on FileSystemException {
+        // The picker may already have removed its temporary copy.
+      }
+    }
+  }
+
+  void _unpick(PickedFile file) {
+    if (!mounted || !_picked.contains(file)) return;
+    setState(() => _picked.remove(file));
+    _releaseCopies([file], kept: _picked);
+  }
 
   ChatUploads get _uploads => widget.uploads ?? FilesStore.instance;
   bool get _mayAttach => spaceMayAttach(widget.room, circles: widget.circles, thread: widget.thread);
@@ -3844,16 +3867,26 @@ class SpaceComposerState extends State<SpaceComposer> {
   /// copied into the app's folder first, as a Files space's are). They wait over the box to go with the next message,
   /// up to the most one takes ([HangoutMessage.mostFiles]).
   Future<void> _attach() async {
-    if (!FilePlatform.canPickPictures) {
-      toast(context, 'Files can\'t be chosen on this device yet.');
+    // The choices sheet may still be open after the room or the member's role changes.
+    if (!mounted) return;
+    final available = FilePlatform.canPickPictures;
+    if (!available || !_mayAttach) {
+      toast(context, available ? 'Your role here can\'t send files.' : 'Files can\'t be chosen on this device yet.', tone: GlacierToastTone.danger);
       return;
     }
     try {
       final picked = await widget.pickFiles(most: HangoutMessage.mostFiles - _picked.length);
-      if (!mounted || picked.isEmpty) return;
+      if (!mounted) {
+        _releaseCopies(picked);
+        return;
+      }
+      if (picked.isEmpty) return;
       final remaining = HangoutMessage.mostFiles - _picked.length;
       setState(() => _picked.addAll(picked.take(remaining)));
-      if (picked.length > remaining) toast(context, 'Up to ${HangoutMessage.mostFiles} files go with one message.');
+      if (picked.length > remaining) {
+        _releaseCopies(picked.skip(remaining), kept: _picked);
+        toast(context, 'Up to ${HangoutMessage.mostFiles} files go with one message.');
+      }
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t add that: $e', tone: GlacierToastTone.danger);
     }
@@ -4063,7 +4096,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       if (_editing == null) TypingLine(chat: room.typingChat, nameOf: _nameOf, me: room.me, trailing: room.channel.blend ? BlendWritingAs(room: room, circles: widget.circles) : null),
       if (slow > 0 && _editing == null) _SlowModeLine(seconds: slow, left: left),
       if (readOnly && _editing == null) const ReadOnlyAdminLine(),
-      if (_editing == null && _picked.isNotEmpty) SpacePickedStrip(files: _picked, onRemove: (p) => setState(() => _picked.remove(p))),
+      if (_editing == null && _picked.isNotEmpty) SpacePickedStrip(files: _picked, onRemove: _unpick),
       if (_editing == null && widget.thread == null) ScheduledStrip(to: schedule),
       ComposerBox(
         draft: (_text, _focus),

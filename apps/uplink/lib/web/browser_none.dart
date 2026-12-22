@@ -32,5 +32,5 @@ class _NoBrowser implements Browser {
   @override
   bool openTab(String url) => _none();
   @override
-  void onVisible(void Function() then) => _none();
+  void Function() onVisible(void Function() then) => _none();
 }

@@ -247,8 +247,12 @@ class Vault {
     _doc = next;
   }
 
-  Future<void> close() async {
-    if (closed) return;
+  // A failed write can initiate close before its caller learns of the error.
+  // Every caller must wait for the same store cleanup and file lock release.
+  Future<void>? _closing;
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
     closed = true;
     _doc = empty();
     await _tail;

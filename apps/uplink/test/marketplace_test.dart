@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/l10n/words.dart' show Tr, Words;
@@ -57,7 +57,10 @@ class _ReviewerWallet extends Wallet {
   final key = OwnWallet.fromSeed(List.filled(64, 4));
   bool connected = true;
   @override
-  Future<void> load() async {}
+  Future<void> load() async {
+    if (unavailable) throw const WalletError('Wallet is unavailable');
+  }
+  bool unavailable = false;
   @override
   List<WalletChain> get chains => connected ? [OwnChain.chain] : [];
   @override
@@ -567,6 +570,34 @@ void main() {
     expect(tester.getRect(hub).left, greaterThanOrEqualTo(tester.getRect(find.byType(SettingsScreen)).right - 1));
   });
 
+  testWidgets('author docs and developer settings stay available when the wallet cannot load', (t) async {
+    final wallet = connectTeamWallet();
+    await frame(t, size: _wide);
+    state.setFlag('dev_mode', true);
+    wallet.unavailable = true;
+    shell().settings('plugins');
+    await settle(t);
+    await t.tap(_key('market-tools'));
+    await settle(t);
+    final links = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method == 'openLink') {
+        links.add(call.arguments['url'] as String);
+        return true;
+      }
+      return null;
+    });
+    await t.tap(_key('market-docs'));
+    await settle(t);
+    expect(links.single, endsWith('/docs/build-a-plugin/'));
+    await t.tap(_key('market-row-dev'));
+    await settle(t);
+    await t.tap(_key('market-dev-manage'));
+    await settle(t);
+    expect(shell().settingsSection.value, 'developer');
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('In development only in developer mode; the Review queue only for the admin with an identity', (tester) async {
     await frame(tester, size: _wide);
     shell().settings('plugins');
@@ -896,6 +927,32 @@ void main() {
     expect(shell().settingsOpen, isFalse);
     expect(tester.widget<NavRing>(_key('rail-more')).shown, isTrue);
     expect(find.byType(MarketplaceScreen), findsOneWidget);
+  });
+
+  testWidgets('a successful submission in the desktop shell highlights only its new entry', (t) async {
+    await t.runAsync(
+      () => Me.instance.start(MemoryMeStore()..set('me_username', 'maya'), ValueNotifier(0), () => null),
+    );
+    addTearDown(() => t.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+    state.setFlag('dev_mode', true);
+    await addDev(await ready(), billsPack(id: 'mybills'));
+    await frame(t, size: const Size(1200, 5200));
+    shell().plugins(section: 'submit', arg: 'mybills');
+    await settle(t);
+    await t.tap(
+      find.descendant(
+        of: _key('market-submit-agree'),
+        matching: find.text('I made this plugin, and it follows the Marketplace guidelines'),
+      ),
+    );
+    await settle(t);
+    await t.tap(_key('market-submit-send'));
+    await settle(t);
+    expect(shell().settingsSection.value, 'plugins');
+    final sid = relay.store.submissions.keys.single;
+    expect(_key('market-submit'), findsNothing);
+    expect(find.descendant(of: _key('market-mine-marked'), matching: _key('market-mine-$sid')), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
   });
 
   testWidgets('Submit with a dev pack opens the form with it loaded, and My submissions at a submission marks it', (tester) async {

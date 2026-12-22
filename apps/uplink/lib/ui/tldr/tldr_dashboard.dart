@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:convert' show jsonEncode, utf8;
+import 'package:crypto/crypto.dart' show sha256;
+import '../../app_lock/app_lock.dart' show AppLock;
+import '../../tldr/chat_plan.dart';
+import '../conversations.dart' show ConversationsScreen;
 import 'dart:io' show File;
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
@@ -51,7 +56,7 @@ import '../circles/members_drawer.dart' show showMembersDrawer;
 import '../command_palette/command_palette.dart' show SearchDigestStrip;
 import '../common.dart' show push, MenuTarget, showChoices, Choice, Avatar, IconTap, UnreadBadge, listWhen, messageWhen, shortDateRange, toast;
 import '../followed_topics.dart';
-import '../inbox_ui.dart' show inboxMark, openInboxChat, InboxChatScreen;
+import '../inbox_ui.dart' show inboxTab, inboxMark, openInboxChat, InboxChatScreen;
 import '../interaction_motion.dart';
 import '../schedule_ui.dart' show scheduleWhen, showScheduledMessage;
 import '../shell.dart' show AppShell;
@@ -59,6 +64,7 @@ import '../skeleton.dart' show Bone, Skeleton;
 import '../watched.dart' show DrawnFor;
 import '../workspace/discord_voice_rows.dart' show joinDiscordVoice;
 
+part 'home_widgets.dart';
 part 'tldr_week_view.dart';
 part 'tldr_editor.dart';
 part 'tldr_sources.dart';
@@ -112,13 +118,17 @@ class TldrSwitch extends StatelessWidget {
 
 /// The dashboard itself: the day read ([TldrDay]) while it is shown, and let go with it.
 class TldrDashboard extends StatefulWidget {
-  const TldrDashboard({super.key, this.clock}) : scope = null;
+  const TldrDashboard({super.key, this.clock, this.standalone = false}) : scope = null;
 
   /// A new community gets a fresh reader, drafts, filters and undo stack.
   TldrDashboard.forScope(TldrScope community, {this.clock})
-      : scope = community, super(key: ValueKey('tldr-dashboard-${community.key}'));
+      : scope = community, standalone = false, super(key: ValueKey('tldr-dashboard-${community.key}'));
 
   final TldrScope? scope;
+
+  /// Opened explicitly from the phone's message list. The idle-pane switch
+  /// belongs only on the wide layout and must not disable this route.
+  final bool standalone;
 
   /// Now, for a test; the device's clock where null.
   final DateTime Function()? clock;
@@ -377,7 +387,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
                       final layout = _editing ?? _layout;
                       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         if (!editing) ...[
-                          _Head(day: day, loading: loading, edit: _edit, week: _week, showWeek: _progress),
+                          _Head(day: day, loading: loading, edit: _edit, week: _week, showWeek: _progress, standalone: widget.standalone),
                           if (widget.scope == null) ...[const FollowedTopicStrip(), const SearchDigestStrip()],
                           const SizedBox(height: 16),
                         ],
@@ -419,7 +429,15 @@ class _TldrDashboardState extends State<TldrDashboard> {
         const SingleActivator(LogicalKeyboardKey.keyZ, control: true): _undoChange,
         const SingleActivator(LogicalKeyboardKey.keyZ, meta: true): _undoChange,
       } : const {},
-      child: Focus(focusNode: _editorFocus, canRequestFocus: editing, skipTraversal: true, child: view),
+      child: Focus(focusNode: _editorFocus, canRequestFocus: editing, skipTraversal: true, child: widget.standalone
+          ? PopScope(
+              canPop: !editing,
+              onPopInvokedWithResult: (popped, _) {
+                if (!popped && editing) _finish();
+              },
+              child: view,
+            )
+          : view),
     );
   }
 
@@ -428,6 +446,14 @@ class _TldrDashboardState extends State<TldrDashboard> {
     _picked = null;
     _browseMentions = true;
   });
+
+  void _pickConversation(TldrCard card) {
+    setState(() {
+      if (_source != card.kind) _source = null;
+      if (!card.missed) _unreadOnly = false;
+    });
+    _pick(card, reveal: true);
+  }
 
   Widget _panels(BuildContext context, List<TldrCard> cards, TldrLayout layout) {
     final t = context.tokens;
@@ -560,6 +586,11 @@ class _TldrDashboardState extends State<TldrDashboard> {
 
     Widget content(TldrSlot slot) {
       final id = slot.id;
+      final options = slot.options;
+      final editing = _editing != null;
+      late final filter = DashboardFilter(options, day.now);
+      late final items = filter.timeline(day.cards);
+      // Keep the renderer exhaustive so a newly saved widget always has a view.
       return switch (id) {
         TldrWidget.brief => brief(slot),
         TldrWidget.mentions => inbox(),
@@ -573,22 +604,40 @@ class _TldrDashboardState extends State<TldrDashboard> {
         TldrWidget.dms || TldrWidget.circles || TldrWidget.chats || TldrWidget.missed || TldrWidget.recent => _ConversationList(
           id: id,
           cards: filtered(id),
-          onPick: (card) {
-            setState(() {
-              if (_source != card.kind) _source = null;
-              if (!card.missed) _unreadOnly = false;
-            });
-            _pick(card, reveal: true);
-          },
+          onPick: _pickConversation,
         ),
-        _ => _ExtraWidget(
-          slot: slot,
-          day: day,
-          editing: _editing != null,
-          drafts: _drafts,
-          configure: () => _configure(slot),
-          discard: (key) => setState(() => _drafts.remove(key)),
+        TldrWidget.live || TldrWidget.seatingChart => _Live(day, editing),
+        TldrWidget.planChanges => _PlanChanges(day, items),
+        TldrWidget.callRewind => _CallRewind(day, items),
+        TldrWidget.handoffs => ListenableBuilder(listenable: ChatLinks.instance, builder: (context, _) => _handoffs(context, items)),
+        TldrWidget.buriedMentions => Builder(builder: (context) => _buriedMentions(context, items)),
+        TldrWidget.contextZoom => Builder(builder: (context) => _contextZoom(context, items)),
+        TldrWidget.linkEchoes => Builder(builder: (context) => _linkEchoes(context, items)),
+        TldrWidget.replyBranches => Builder(builder: (context) => _replyBranches(context, items)),
+        TldrWidget.topicTides => Builder(builder: (context) => _topicTides(context, items, day.now)),
+        TldrWidget.favorites => _favoritesPanel(day, filter, options, () => _configure(slot)),
+        TldrWidget.drafts => _Drafts(
+          day.conversations.where(filter.accepts).toList(),
+          _drafts,
+          (key) => setState(() => _drafts.remove(key)),
+          options,
         ),
+        TldrWidget.needsReply => _Panel(
+          id: id,
+          child: _Messages(needsReply(items), options, empty: 'All caught up'.t, icon: id.icon, day: editing ? null : day, compactTitle: slot.title),
+        ),
+        TldrWidget.feed => _Panel(
+          id: id,
+          child: _Messages(items, options, empty: 'No matching messages'.t, icon: id.icon, reminders: true),
+        ),
+        TldrWidget.trending => _Panel(id: id, child: _Topics(_topicCache[items] ??= dashboardTopics(items), options)),
+        TldrWidget.followUps => _FollowUps(items.where((m) => m.event.id != null).toList(), options, day),
+        TldrWidget.activity => _Panel(id: id, child: _Pulse(items, day.now, options)),
+        TldrWidget.decisions => _Panel(
+          id: id,
+          child: Builder(builder: (context) => _Decisions(day.app, items, options, !editing && Summaries.chosen(day.app) && TickerMode.valuesOf(context).enabled)),
+        ),
+        TldrWidget.media => _Media(items, options),
       };
     }
 
@@ -658,11 +707,11 @@ class _ScrollBody extends StatelessWidget {
 }
 
 class _Head extends StatelessWidget {
-  const _Head({required this.day, required this.loading, required this.edit, required this.week, required this.showWeek});
+  const _Head({required this.day, required this.loading, required this.edit, required this.week, required this.showWeek, required this.standalone});
   final TldrDay day;
   final TldrWeek? week;
   final VoidCallback edit, showWeek;
-  final bool loading;
+  final bool loading, standalone;
 
   @override
   Widget build(BuildContext context) {
@@ -693,7 +742,7 @@ class _Head extends StatelessWidget {
       );
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          if (scope != null && !AppShell.wideOf(context))
+          if (standalone || scope != null && !AppShell.wideOf(context))
             IconTap(key: const ValueKey('tldr-back'), icon: Lucide.arrowLeft, label: 'Back', size: 22,
               onPressed: () => Navigator.of(context).maybePop()),
           title,
@@ -716,12 +765,12 @@ class _Head extends StatelessWidget {
             Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: editAction))
           else
             editAction,
-          if (scope == null) SizedBox(width: t.space(3)),
-          if (scope == null && box.maxWidth >= 475) ...[
+          if (scope == null && !standalone) SizedBox(width: t.space(3)),
+          if (scope == null && !standalone && box.maxWidth >= 475) ...[
             ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * .28), child: Tr('Dashboard', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-2')))),
             SizedBox(width: t.space(2)),
           ],
-          if (scope == null) const TldrSwitch(compact: true),
+          if (scope == null && !standalone) const TldrSwitch(compact: true),
           if (wide) ...[
             SizedBox(width: t.space(3)),
             actions,

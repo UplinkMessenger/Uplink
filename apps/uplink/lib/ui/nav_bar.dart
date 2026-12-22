@@ -428,16 +428,12 @@ extension on _RingState {
       return HoverTip(
         message: item.label,
         beside: true,
-        child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onSecondaryTapUp: onMenu == null ? null : (_) => onMenu(),
-          child: item.count <= 0
-              ? tab
-              : Stack(clipBehavior: Clip.none, children: [
-                  tab,
-                  PositionedDirectional(end: -2, top: -2, child: IgnorePointer(child: ExcludeSemantics(child: DialupCount(count: item.count)))),
-                ]),
-        ),
+        child: item.count <= 0
+            ? tab
+            : Stack(clipBehavior: Clip.none, children: [
+                tab,
+                PositionedDirectional(end: -2, top: -2, child: IgnorePointer(child: ExcludeSemantics(child: DialupCount(count: item.count)))),
+              ]),
       );
     }
     final button = RetroButton(
@@ -458,16 +454,12 @@ extension on _RingState {
     );
     return HoverTip(
       message: item.label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onSecondaryTapUp: onMenu == null ? null : (_) => onMenu(),
-        child: item.count <= 0
-            ? button
-            : Stack(clipBehavior: Clip.none, children: [
-                Positioned.fill(child: button),
-                PositionedDirectional(end: 3, top: 3, child: IgnorePointer(child: ExcludeSemantics(child: DialupCount(count: item.count)))),
-              ]),
-      ),
+      child: item.count <= 0
+          ? button
+          : Stack(clipBehavior: Clip.none, children: [
+              Positioned.fill(child: button),
+              PositionedDirectional(end: 3, top: 3, child: IgnorePointer(child: ExcludeSemantics(child: DialupCount(count: item.count)))),
+            ]),
     );
   }
 }

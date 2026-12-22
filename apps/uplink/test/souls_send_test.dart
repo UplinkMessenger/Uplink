@@ -96,12 +96,33 @@ class _NoBuddies implements BuddiesPort {
   Stream<({String from, Envelope envelope})> get greetings => const Stream.empty();
 }
 
+class _LostReply extends SoulsApi {
+  _LostReply({required super.hubUrl, required super.signer, required super.transport});
+  bool lose = true;
+
+  @override
+  Future<({SoulsReceipt receipt, int n})> send({required String to, required int souls, required String id}) async {
+    final sent = await super.send(to: to, souls: souls, id: id);
+    if (lose) {
+      lose = false;
+      throw StateError('Reply could not be read');
+    }
+    return sent;
+  }
+}
+
+class _ReceiptStore extends SoulsReceipts {
+  _ReceiptStore() : super(app: AppState());
+  @override
+  void keep(SoulsReceipt r) => throw StateError('Local storage unavailable');
+}
+
 class _Chain extends Fake implements StardustV2 {
   final calls = <({String to, int n, String id, String? wallet})>[];
   Object? failure;
   Completer<StardustSpent>? pending;
   @override
-  bool get on => true;
+  bool on = true;
   @override
   Future<StardustSpent> send(String to, int n, String id, {String? wallet}) async {
     calls.add((to: to, n: n, id: id, wallet: wallet));
@@ -385,6 +406,185 @@ void main() {
       await t.tap(find.text('Send 20 stardust'));
       await settle(t);
     }
+
+    for (final mode in ['classic', 'chain', 'refused']) {
+      testWidgets('changing recipients while a $mode send finishes cannot overwrite the new form', (t) async {
+        final relay = _Relay({me.id: 100});
+        final link = _Chain()..on = mode != 'classic';
+        final pending = Completer<StardustSpent>();
+        if (link.on) link.pending = pending;
+        final saved = Completer<bool>();
+        final cards = <String>[];
+        final to = ValueNotifier(maya.id);
+        addTearDown(to.dispose);
+        Me.instance.seedSouls(100);
+        addTearDown(() => Me.instance.seedSouls(0));
+        final api = SoulsApi(hubUrl: hub, signer: me, transport: relay.call);
+        final receipts = SoulsReceipts(app: AppState());
+        await pumpScreen(
+          t,
+          await loadSheet(t),
+          ValueListenableBuilder(
+            valueListenable: to,
+            builder: (_, id, _) => SendSoulsScreen(
+              to: id,
+              name: id == maya.id ? 'Maya' : 'Theo',
+              wallet: () => 'fixture',
+              stardust: link,
+              api: api,
+              receipts: receipts,
+              write: (words) async {
+                cards.add(id);
+                return saved.future;
+              },
+            ),
+          ),
+          AppState(),
+        );
+        final amount = find.byKey(const ValueKey('send-souls-amount'));
+        await t.enterText(amount, '20');
+        await t.enterText(find.byKey(const ValueKey('send-souls-note')), 'Just Maya');
+        await settle(t);
+        await ask(t);
+        await confirm(t);
+        if (link.on) expect(link.calls.single.to, maya.id);
+        to.value = other.id;
+        await settle(t);
+        if (mode == 'refused') {
+          pending.completeError(const StardustSpendError('declined', 'Declined for Maya'));
+        } else if (link.on) {
+          pending.complete(const StardustSpent(state: 'done'));
+        }
+        saved.complete(true);
+        await settle(t);
+        expect(cards, mode == 'refused' ? isEmpty : equals([maya.id]));
+        expect(find.byType(SendSoulsScreen), findsOneWidget);
+        expect(find.textContaining('Declined for Maya'), findsNothing);
+        expect(find.textContaining('Just Maya'), findsNothing);
+        expect(find.text('20'), findsNothing);
+        await t.enterText(amount, '4');
+        await settle(t);
+        await t.tap(find.byKey(const ValueKey('send-souls-send')));
+        await settle(t);
+        expect(find.textContaining('Send 4 stardust to Theo?'), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+        await t.pump(const Duration(seconds: 6));
+      });
+    }
+
+    testWidgets('a lost transfer result followed by failed receipt storage never causes a second debit', (t) async {
+      final relay = _Relay({me.id: 100});
+      final cache = _ReceiptStore();
+      final written = <String>[];
+      Me.instance.seedSouls(100);
+      addTearDown(() => Me.instance.seedSouls(0));
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        SendSoulsScreen(
+          to: maya.id,
+          name: 'Maya',
+          stardust: _Chain()..on = false,
+          api: _LostReply(hubUrl: hub, signer: me, transport: relay.call),
+          receipts: cache,
+          write: (words) async {
+            written.add(words);
+            return true;
+          },
+        ),
+        AppState(),
+      );
+      await t.enterText(find.byKey(const ValueKey('send-souls-amount')), '20');
+      await settle(t);
+      await ask(t);
+      await confirm(t);
+      expect(relay.souls[me.id], 80);
+      expect(find.textContaining('Nothing was sent'), findsNothing);
+      expect(find.textContaining("Couldn't confirm the transfer"), findsOneWidget);
+      expect(written, isEmpty);
+      await ask(t);
+      await confirm(t);
+      expect(relay.souls[me.id], 80);
+      expect(relay.souls[maya.id], 20);
+      expect(relay.receipts, hasLength(1));
+      expect(SoulsCard.of(written.single)!.id, relay.receipts.keys.single);
+      await t.pump(const Duration(seconds: 8));
+    });
+
+    testWidgets('a repeat becoming the only card checks its receipt and updates for a replacement store', (t) async {
+      final relay = _Relay({maya.id: 100});
+      final receipt = SoulsApi(hubUrl: hub, signer: me, transport: relay.call);
+      await SoulsApi(hubUrl: hub, signer: maya, transport: relay.call).send(to: me.id, souls: 20, id: id);
+      final cache = SoulsReceipts(app: AppState());
+      final stage = ValueNotifier(0);
+      addTearDown(stage.dispose);
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        ValueListenableBuilder(
+          valueListenable: stage,
+          builder: (_, i, _) => SoulsSentCard(
+            card: const SoulsCard(souls: 20, id: id),
+            mine: false,
+            name: 'Maya',
+            from: maya.id,
+            to: me.id,
+            repeat: i == 0,
+            api: receipt,
+            receipts: i == 2 ? SoulsReceipts(app: AppState()) : cache,
+          ),
+        ),
+        AppState(),
+      );
+      await settle(t);
+      expect(find.text('Stardust card, repeated'), findsOneWidget);
+      for (final i in [1, 2]) {
+        stage.value = i;
+        await settle(t);
+        expect(find.text('Maya sent you 20 stardust'), findsOneWidget);
+        expect(relay.asked.where((path) => path.endsWith('/receipt')), hasLength(i));
+      }
+    });
+
+    testWidgets('a provider switching to on-chain before delivery uses the confirmed destination once', (t) async {
+      final v2 = _Chain()..on = false;
+      final api = SoulsApi(
+        hubUrl: hub,
+        signer: me,
+        transport: (method, url, headers, body, {required most}) async => (
+          status: 409,
+          headers: const <String, String>{},
+          body: Uint8List.fromList(utf8.encode('{"ok":false,"error":"chain","message":"Changed"}')),
+        ),
+      );
+      Me.instance.seedSouls(50);
+      addTearDown(() => Me.instance.seedSouls(0));
+      final cards = <String>[];
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        SendSoulsScreen(
+          to: maya.id,
+          name: 'Maya',
+          api: api,
+          stardust: v2,
+          wallet: () => 'fixture',
+          write: (words) async {
+            cards.add(words);
+            return true;
+          },
+        ),
+        AppState(),
+      );
+      await t.enterText(find.byKey(const ValueKey('send-souls-amount')), '20');
+      await settle(t);
+      await ask(t);
+      await confirm(t);
+      expect(v2.calls.single.to, maya.id);
+      expect(v2.calls.single.wallet, 'fixture');
+      expect(SoulsCard.of(cards.single)!.id, v2.calls.single.id);
+      await t.pump(const Duration(seconds: 8));
+    });
 
     testWidgets('changes to the destination after confirmation opened need a new decision', (t) async {
       await open(t);

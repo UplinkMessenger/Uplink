@@ -217,6 +217,21 @@ class _VaultScreenState extends State<VaultScreen> with WidgetsBindingObserver {
   }
 
   @override
+  void didUpdateWidget(VaultScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // An open editor and any pending authentication belong to the
+    // original recipient and send callback.
+    if (oldWidget.chat != widget.chat ||
+        oldWidget.friend?.id != widget.friend?.id ||
+        oldWidget.friend?.key != widget.friend?.key ||
+        oldWidget.card != widget.card ||
+        !widget.grant()) {
+      _seal();
+    }
+  }
+
+  @override
+
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);

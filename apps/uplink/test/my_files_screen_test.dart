@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
@@ -23,12 +24,14 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
 import 'package:ghost_messaging/ui/files_space/my_files.dart';
 import 'package:ghost_messaging/ui/files_space/send_to_chat.dart';
 import 'package:ghost_messaging/ui/nav_bar.dart' show NavRing;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -121,6 +124,53 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('the desktop sidebar opens shared links, returns to the drive and manages folders', (t) async {
+      store.put(drive, [file(1, 'travel.zip', 300)]);
+      final app = AppState()..set(NavStyle.pref, NavStyle.rail.name);
+      final shell = GlobalKey<AppShellState>();
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        AppShell(key: shell),
+        app,
+        size: const Size(1290, 880),
+        platform: 'desktop',
+      );
+      shell.currentState!.show(
+        MyFilesScreen(drive: () async => drive, store: store),
+        showing: 'files:mine',
+      );
+      await settle(t);
+      final sidebar = _key('drive-sidebar');
+      Finder button(String id) => find.descendant(of: sidebar, matching: _key(id));
+      expect(find.descendant(of: sidebar, matching: find.text('No folders yet')), findsOneWidget);
+      await t.tap(button('files-deal-links'));
+      await settle(t);
+      expect(_key('deal-links'), findsOneWidget);
+      expect(find.text('Not connected to the relay yet.'), findsOneWidget);
+      await t.tap(button('drive-new-folder'));
+      await settle(t);
+      expect(_key('deal-links'), findsNothing);
+      expect(find.text('At the top of the space.'), findsOneWidget);
+      Navigator.of(t.element(_key('file-words-save'))).pop();
+      await settle(t);
+      store.put(drive, [file(2, 'budget.pdf', 40, folder: 'Work')]);
+      await settle(t);
+      final folder = button('drive-folder-Work');
+      final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(t.getCenter(folder));
+      await settle(t);
+      final menu = find.byWidgetPredicate((w) => w is IconTap && w.label == 'More for Work');
+      expect(find.descendant(of: folder, matching: menu), findsOneWidget);
+      await mouse.removePointer();
+      await t.longPress(folder);
+      await settle(t);
+      expect(find.text('New folder in it'), findsOneWidget);
+      expect(find.text('Rename'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
     testWidgets('the shell sidebar navigates the drive, filters every view and gives way on a phone', (tester) async {
       store.put(drive, [
         file(1, 'receipt.pdf', 900, folder: 'Work/Bills'),
@@ -199,6 +249,18 @@ void main() {
       expect(find.textContaining('every device signed in to your account'), findsOneWidget);
       expect(find.textContaining('Everyone in the space'), findsNothing);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('My files opens as a page outside a shell and returns to the caller', (t) async {
+      await pumpScreen(t, await loadSheet(t), const SizedBox(key: ValueKey('entry')), AppState());
+      openMyFiles(t.element(_key('entry')));
+      await settle(t);
+      expect(_key('my-files'), findsOneWidget);
+      expect(find.byType(MyFilesScreen), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await settle(t);
+      expect(_key('entry'), findsOneWidget);
+      expect(find.byType(MyFilesScreen), findsNothing);
     });
 
     testWidgets('a device with no account to make it from says so, and shows no files page', (tester) async {
@@ -370,6 +432,40 @@ void main() {
       }
     }
 
+    testWidgets('the file chooser hands the selected file to an open room and releases the room after sending', (
+      t,
+    ) async {
+      final room = _room();
+      Voice.instance.putHangout(room);
+      addTearDown(Voice.instance.clearHangouts);
+      final dir = Directory.systemTemp.createTempSync('uplink-drive-room-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final notes = File('${dir.path}/notes.txt')..writeAsStringSync('Test notes');
+      final store = await choose(t, spaces: [room.channel]);
+      await t.tap(find.text(room.channel.name));
+      await settle(t);
+      store.result.complete(notes.path);
+      await settle(t);
+      expect(store.uploads.into, room.channel.seed);
+      expect(room.messages.single.files.single.name, 'notes.txt');
+      expect(find.text('notes.txt sent to Lounge'), findsOneWidget);
+      expect(room.opened, isFalse);
+      expect(notes.readAsStringSync(), 'Test notes');
+      await finish(t);
+    });
+
+    testWidgets('a file forwarded to a friend without a signed-in account stays unsent', (t) async {
+      final store = await choose(t, friends: [maya]);
+      await t.tap(find.text('Maya'));
+      await settle(t);
+      store.result.complete('local-file.txt');
+      await settle(t);
+      expect(find.textContaining('Files to a friend need an Uplink account'), findsOneWidget);
+      expect(find.textContaining('sent to Maya'), findsNothing);
+      expect(store.uploads.asked, 0);
+      await finish(t);
+    });
+
     testWidgets('an offline room gives a connection error instead of reporting delivery', (t) async {
       final store = await choose(t, spaces: [chat]);
       await t.tap(find.text('Books'));
@@ -464,6 +560,8 @@ void main() {
       bool elsewhere(Buddy b) => b.username == 'away';
       expect([for (final b in friendsForFiles(from: all, elsewhere: elsewhere, ownNetwork: true)) b.shown], ['Maya', 'zed']);
       expect(friendsForFiles(from: all, elsewhere: elsewhere, ownNetwork: false), isEmpty);
+      expect(friendsForFiles(from: const [], ownNetwork: true), isEmpty);
+      expect(friendsForFiles(from: const []), isEmpty);
     });
 
     for (final removedDuringUpload in [false, true]) {
@@ -521,6 +619,9 @@ void main() {
       expect(await go(), contains('No connection'));
       up.failing = true;
       expect(await go(), 'Can\'t reach the files server.');
+      up.crash = true;
+      expect(await go(), contains("It didn't go up"));
+      expect(up.dropped, 2);
       expect(await sendPathToFriend(friend('maya'), f.path, up, mineKey: () async => null, send: (_, _) async => true, byName: 'matt'), contains('need an Uplink account'));
       expect(sent, hasLength(1));
     });
@@ -539,6 +640,12 @@ HangoutRoom _room() {
 class _Reader extends Fake implements FilesStore {
   final result = Completer<String>();
   int fetches = 0;
+  final uploads = _Uploads();
+
+  @override
+  Future<SpaceFile> uploadForChat(VoiceChannel c, OutgoingFile f, {required String byName, required int thumbMost, required void Function() moved, FileSource? source}) =>
+      uploads.uploadForChat(c, f, byName: byName, thumbMost: thumbMost, moved: moved);
+
   @override
   String? cached(SpaceFile f) => null;
   @override
@@ -551,6 +658,7 @@ class _Reader extends Fake implements FilesStore {
 class _Uploads implements ChatUploads {
   int dropped = 0;
   bool failing = false;
+  bool crash = false;
   int asked = 0;
   String? into;
 
@@ -558,6 +666,7 @@ class _Uploads implements ChatUploads {
   Future<SpaceFile> uploadForChat(VoiceChannel c, OutgoingFile f, {required String byName, required int thumbMost, required void Function() moved}) async {
     asked++;
     into = c.seed;
+    if (crash) throw StateError('Provider unavailable');
     if (failing) throw FilesError(0, 'Can\'t reach the files server.');
     return SpaceFile(id: NetCrypto.hex(NetCrypto.randomBytes(16)), name: f.name, size: f.size, mime: f.mime, sha: '', key: NetCrypto.randomBytes(32), prefix: NetCrypto.randomBytes(8), by: 'me', byName: byName, at: 0);
   }

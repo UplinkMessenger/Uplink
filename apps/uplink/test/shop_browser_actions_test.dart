@@ -65,6 +65,27 @@ void main() {
 
   Future<void> press(WidgetTester t, String id) => tap(t, _key('shop-$id'));
 
+  testWidgets('an empty catalog or category offers no checkout and recovers when items arrive', (t) async {
+    final original = CosmeticCatalog.testCatalog;
+    addTearDown(() => CosmeticCatalog.testCatalog = original);
+    final piece = CosmeticCatalog.find(CosmeticKind.name, 'prism')!;
+    CosmeticCatalog.testCatalog = const [];
+    await open(t);
+    const soon = 'New pieces are on their way. Check back soon.';
+    expect(find.text(soon), findsOneWidget);
+    expect(_key('shop-featured'), findsNothing);
+    expect(_key('shop-item-prism'), findsNothing);
+    await press(t, 'shuffle');
+    expect(find.text(soon), findsOneWidget);
+    CosmeticCatalog.testCatalog = [piece];
+    await press(t, 'filter-frames');
+    expect(find.text(soon), findsOneWidget);
+    await press(t, 'filter-names');
+    expect(find.text(soon), findsNothing);
+    expect(_key('shop-item-prism'), findsOneWidget);
+    expect(ledger.attempts, isEmpty);
+  });
+
   testWidgets('Saved and Owned have different empty states and the balance opens its own sheet', (t) async {
     balances(3400);
     await open(t);

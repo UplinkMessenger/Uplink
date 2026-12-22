@@ -17,6 +17,12 @@ import '../sms.dart';
 import 'chat_links.dart';
 import 'inbox.dart';
 
+/// A linked chat sent a file card, but the separate caption was refused.
+/// Retrying the file card as well would deliver duplicate attachments.
+class LinkedCaptionFailed implements Exception {
+  const LinkedCaptionFailed();
+}
+
 /// One person's chats on several networks as one chat.
 ///
 /// It is a network of its own to the screens ([id] 'linked', a chat for each person, by the person's id from
@@ -48,6 +54,9 @@ class MergedChats extends InboxNetwork {
   /// Replaced in a test.
   static Future<void> Function(String address, String words) sendWords = (address, words) async {
     if (isFriend(address) && await Friends.instance.sendText(address, words)) return;
+    // Usernames have no carrier destination. Never hand unsealed words
+    // to the phone when the Uplink route fails or the friendship ends.
+    if (UsernameChats.isUsername(address)) throw StateError('This Uplink friend cannot be reached');
     await Sms.instance.send([address], words);
   };
 
@@ -147,7 +156,8 @@ class MergedChats extends InboxNetwork {
   /// Where a member is: the network's id, 'uplink' for a friend's conversation, 'sms' for texts.
   static String viaOf(String address) {
     if (!address.startsWith('text:')) return address.substring(0, address.indexOf(':'));
-    return isFriend(address.substring(5)) ? 'uplink' : 'sms';
+    final recipient = address.substring(5);
+    return UsernameChats.isUsername(recipient) || isFriend(recipient) ? 'uplink' : 'sms';
   }
 
   /// What a member's place is called: its network's name, "Uplink", or "Text message".
@@ -559,8 +569,16 @@ class MergedChats extends InboxNetwork {
     // A conversation kept with the phone's messages: to a friend by username as a card of files, then the words; to a
     // number as a picture message with the words.
     if (UsernameChats.isUsername(m.chatId)) {
+      final destination = friendDestination(m.chatId);
       await sendFriendFiles(m.chatId, paths);
-      if (caption.trim().isNotEmpty) await sendWords(m.chatId, caption);
+      if (caption.trim().isNotEmpty) {
+        if (friendDestination(m.chatId) != destination) throw const LinkedCaptionFailed();
+        try {
+          await sendWords(m.chatId, caption);
+        } catch (_) {
+          throw const LinkedCaptionFailed();
+        }
+      }
       return;
     }
     await sendTextFiles(m.chatId, caption, paths);

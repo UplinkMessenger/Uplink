@@ -153,11 +153,18 @@ class NewAgentScreen extends StatefulWidget {
 }
 
 class _NewAgentScreenState extends State<NewAgentScreen> {
+  static const _expirations = <({String label, Duration? ttl})>[
+    (label: 'Never (until revoked)', ttl: null),
+    (label: '24 hours', ttl: Duration(hours: 24)),
+    (label: '7 days', ttl: Duration(days: 7)),
+    (label: '30 days', ttl: Duration(days: 30)),
+  ];
+
   final _name = TextEditingController();
   String _kind = 'claude';
   String _hue = 'purple';
   String? _circleSeed; // null = all circles
-  Duration? _ttl;
+  var _expiration = _expirations.first;
   bool _creating = false;
 
   @override
@@ -175,22 +182,26 @@ class _NewAgentScreenState extends State<NewAgentScreen> {
     }
     setState(() => _creating = true);
     try {
-      final rec = await AgentsManager.instance.create(
+      final app = widget.app;
+      final manager = AgentsManager.instance;
+      bool sameAccount() => widget.app == app && AgentsManager.instance == manager;
+      final rec = await manager.create(
         name: name,
         kind: _kind,
         hue: _hue,
         allCircles: _circleSeed == null,
         circlesScope: _circleSeed == null ? const [] : [AgentDelegation.circleHandle(_circleSeed!)],
-        ttl: _ttl,
+        ttl: _expiration.ttl,
       );
-      if (!ApiServer.agentsOn(widget.app)) {
-        widget.app.setFlag('agents_gateway', true);
-        await ApiServer.instance.apply(widget.app);
+      if (!mounted || !sameAccount()) return;
+      if (!ApiServer.agentsOn(app)) {
+        app.setFlag('agents_gateway', true);
+        await ApiServer.instance.apply(app);
       }
-      if (!mounted) return;
+      if (!mounted || !sameAccount()) return;
       toast(context, '${rec.name} created');
       Navigator.of(context).pop();
-      push<void>(context, (_) => AgentDetailScreen(agentId: rec.id, app: widget.app));
+      push<void>(context, (_) => AgentDetailScreen(agentId: rec.id, app: app));
     } catch (e) {
       if (mounted) toast(context, '$e', tone: GlacierToastTone.danger);
     } finally {
@@ -203,13 +214,6 @@ class _NewAgentScreenState extends State<NewAgentScreen> {
     final t = context.tokens;
     final circles = Circles.instance.all;
     final chosenCircle = _circleSeed == null ? null : circles.where((c) => c.seed == _circleSeed).firstOrNull;
-    final ttlLabel = switch (_ttl?.inHours) {
-      null => 'Never (until revoked)',
-      24 => '24 hours',
-      168 => '7 days',
-      720 => '30 days',
-      _ => '${_ttl!.inHours}h',
-    };
     return GhostPage(
       title: 'New delegated agent',
       body: SettingsPaneScope(
@@ -273,12 +277,10 @@ class _NewAgentScreenState extends State<NewAgentScreen> {
                   key: const ValueKey('new-agent-ttl'),
                   icon: _icon(Lucide.clock),
                   label: 'Expiration',
-                  value: Text(ttlLabel),
+                  value: Text(_expiration.label),
                   onPress: () => showChoices(context, title: 'Delegation expiration', choices: [
-                    Choice('Never (until revoked)', _ttl == null ? Lucide.check : Lucide.clock, () => setState(() => _ttl = null)),
-                    Choice('24 hours', _ttl == const Duration(hours: 24) ? Lucide.check : Lucide.clock, () => setState(() => _ttl = const Duration(hours: 24))),
-                    Choice('7 days', _ttl == const Duration(days: 7) ? Lucide.check : Lucide.clock, () => setState(() => _ttl = const Duration(days: 7))),
-                    Choice('30 days', _ttl == const Duration(days: 30) ? Lucide.check : Lucide.clock, () => setState(() => _ttl = const Duration(days: 30))),
+                    for (final option in _expirations)
+                      Choice(option.label, _expiration == option ? Lucide.check : Lucide.clock, () => setState(() => _expiration = option)),
                   ]),
                 ),
               ],

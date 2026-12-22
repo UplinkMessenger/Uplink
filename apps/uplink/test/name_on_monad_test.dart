@@ -157,6 +157,59 @@ void main() {
       });
     }
 
+    testWidgets('a profile with no valid username cannot inherit another profile’s verification', (t) async {
+      final user = ValueNotifier('matt');
+      addTearDown(user.dispose);
+      await show(
+        t,
+        ValueListenableBuilder(
+          valueListenable: user,
+          builder: (_, name, _) => NameOnMonadPill(username: name),
+        ),
+      );
+      expect(find.text('Verified on Monad'), findsOneWidget);
+      user.value = '';
+      await t.pump();
+      expect(find.text('Verified on Monad'), findsNothing);
+      NameChain.straight = (_, _) async => throw StateError('test offline');
+      user.value = 'maya';
+      await settle(t);
+      expect(find.text('Verified on Monad'), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('a cached proof without an explorer link announces no unavailable action', (t) async {
+      failed = true;
+      final opened = <String>[];
+      final pill = NameOnMonadPill(username: 'matt', id: id, open: (url) async => opened.add(url));
+      await show(t, pill);
+      expect(find.text('Verified on Monad'), findsOneWidget);
+      final previous = OwnChain.names;
+      addTearDown(() => OwnChain.names = previous);
+      OwnChain.names = null;
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        Center(child: pill),
+        AppState(),
+        size: const Size(500, 400),
+        theme: 'dark',
+      );
+      expect(find.bySemanticsLabel(RegExp('^@matt is held by this account on Monad[.]')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Open it on')), findsNothing);
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('a profile with a known owner but no confirmed claim opens the contract page', (t) async {
+      failed = true;
+      final opened = <String>[];
+      await show(t, NameOnMonadPill(username: 'matt', id: id, open: (url) async => opened.add(url)));
+      final pill = find.byKey(const ValueKey('profile-monad-pill'));
+      await t.tap(pill);
+      await settle(t);
+      expect(opened, [NameChain.explorerPage()]);
+    });
+
     testWidgets('no pill where Monad gives the name to another account, nor where nobody holds it there', (tester) async {
       await show(tester, NameOnMonadPill(username: 'matt', id: 'ab' * 16));
       expect(find.byKey(const ValueKey('profile-monad-pill')), findsNothing);

@@ -118,7 +118,12 @@ List<Widget> computersPane(BuildContext context, SettingsModel m) {
       Choice('Unpair', Lucide.unlink, () {
         showChoices(context, title: 'Unpair ${c.name}? It stops showing this phone\'s texts, and its key is deleted from this phone.', choices: [
           Choice('Unpair', Lucide.unlink, () async {
-            await Sms.instance.unpairComputer(c.id);
+            try {
+              await Sms.instance.unpairComputer(c.id);
+            } catch (_) {
+              if (context.mounted) toast(context, "Couldn't unpair {computer}. Try again.".tf({'computer': c.name}), tone: GlacierToastTone.danger);
+              return;
+            }
             await m.refresh();
             if (context.mounted) toast(context, '${c.name} is unpaired');
           }, danger: true),
@@ -278,8 +283,8 @@ class _PairComputerScreenState extends State<PairComputerScreen> {
       }
     } on PlatformException catch (e) {
       if (mounted) setState(() => _problem = e.message ?? 'That code could not be used.');
-    } catch (e) {
-      if (mounted) setState(() => _problem = '$e');
+    } catch (_) {
+      if (mounted) setState(() => _problem = 'That code could not be used.');
     }
   }
 

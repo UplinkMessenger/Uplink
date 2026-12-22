@@ -309,7 +309,7 @@ class _ClaudeDeskKeyScreenState extends State<ClaudeDeskKeyScreen> {
   @override
   void initState() {
     super.initState();
-    unawaited(ClaudeNetwork.readKey(assistant).then((k) {
+    unawaited(ClaudeNetwork.readStoredKey(assistant).then((k) {
       if (mounted) {
         setState(() {
           _kept = k == null ? null : ClaudeHost.endOf(k);
@@ -317,7 +317,12 @@ class _ClaudeDeskKeyScreenState extends State<ClaudeDeskKeyScreen> {
         });
       }
     }, onError: (_) {
-      if (mounted) setState(() => _readingKey = false);
+      if (mounted) {
+        setState(() {
+          _readingKey = false;
+          _problem ??= 'Couldn’t read the saved key. Check your keychain and try again.'.t;
+        });
+      }
     }));
   }
 

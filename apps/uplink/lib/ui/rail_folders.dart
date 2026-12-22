@@ -57,19 +57,19 @@ class _RailEntry extends StatefulWidget {
     required this.child,
     required this.feedback,
     required this.onDrop,
-    required this.onMove,
-    required this.onMenu,
+    this.onMove,
+    this.onMenu,
     this.inFolder,
     this.isFolder = false,
     this.onTakeOut,
     this.end = false,
-  });
+  }) : assert(end ? onMove == null && onMenu == null : onMove != null && onMenu != null);
   final String id;
   final Widget child;
   final Widget feedback;
   final void Function(RailDrag d, _Zone z) onDrop;
-  final ValueChanged<int> onMove;
-  final VoidCallback onMenu;
+  final ValueChanged<int>? onMove;
+  final VoidCallback? onMenu;
 
   /// The folder it is in, or null.
   final String? inFolder;
@@ -115,7 +115,7 @@ class _RailEntryState extends State<_RailEntry> {
     onDragStarted: () => _moved = 0,
     onDragUpdate: (d) => _moved += d.delta.distance,
     onDraggableCanceled: (_, _) {
-      if (!mouse && _moved < 8) widget.onMenu();
+      if (!mouse && _moved < 8) widget.onMenu?.call();
     },
     child: child,
   );
@@ -185,6 +185,7 @@ class _RailEntryState extends State<_RailEntry> {
       },
     );
     if (widget.end) return target;
+    final move = widget.onMove!;
     // The face under the pointer's middle, as it was taken, a soft shadow under it.
     final feedback = Transform.translate(
       offset: Offset(-ring / 2, -ring / 2),
@@ -201,16 +202,16 @@ class _RailEntryState extends State<_RailEntry> {
     );
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): () => widget.onMove(-1),
-        const SingleActivator(LogicalKeyboardKey.arrowDown, alt: true): () => widget.onMove(1),
+        const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): () => move(-1),
+        const SingleActivator(LogicalKeyboardKey.arrowDown, alt: true): () => move(1),
       },
       // One node with the thing's own name and press, so a screen reader offers its moves where it reads it.
       child: MergeSemantics(
         child: Semantics(
           onLongPress: widget.onMenu,
           customSemanticsActions: {
-            CustomSemanticsAction(label: 'Move up'.t): () => widget.onMove(-1),
-            CustomSemanticsAction(label: 'Move down'.t): () => widget.onMove(1),
+            CustomSemanticsAction(label: 'Move up'.t): () => move(-1),
+            CustomSemanticsAction(label: 'Move down'.t): () => move(1),
             if (widget.onTakeOut != null) CustomSemanticsAction(label: 'Move out of folder'.t): widget.onTakeOut!,
           },
           child: _draggable(

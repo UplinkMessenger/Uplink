@@ -331,6 +331,27 @@ void main() {
       expect(tester.getSize(find.byType(ConnectingBanner)).height, 0, reason: 'and no room kept for it');
     });
 
+    testWidgets('ending a call dismisses the Connected banner without waiting for the success timeout', (tester) async {
+      coming(seen: const ['a', 'b', 'c']);
+      addTearDown(() => v.putLook(lounge.room, []));
+      expect(CallWaitBuilder.coming(), 3);
+      expect(CallWaitBuilder.coming(v, 2), 2);
+      await draw(tester, const Align(alignment: Alignment.topCenter, child: SizedBox(width: 380, child: ConnectingBanner())));
+      await tester.runAsync(joined);
+      media.micLive.value = true;
+      await settle(tester);
+      expect(CallWaitBuilder.coming(), 0);
+      expect(find.byKey(const ValueKey('call-connected')), findsOneWidget);
+      v
+        ..session = null
+        ..media = null
+        ..notifyListeners();
+      // Allow the switcher to finish fading, still before the flash would end.
+      await settle(tester);
+      expect(find.byKey(const ValueKey('call-connected')), findsNothing);
+      expect(find.byKey(const ValueKey('call-connecting')), findsNothing);
+    });
+
     testWidgets('the microphone is given a while, and then the line goes by itself', (tester) async {
       coming();
       await draw(tester, Align(alignment: Alignment.topCenter, child: SizedBox(width: 380, child: ConnectingBanner(voice: Voice.instance))));
@@ -466,13 +487,21 @@ void main() {
     }
 
     testWidgets('a list of conversations: read aloud as loading, moving, and cut off at the foot without a scroll', (tester) async {
-      await draw(tester, const SkeletonCards(label: 'Loading your conversations…'));
+      var touches = 0;
+      await draw(tester, Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (_) => touches++,
+        child: const SkeletonCards(label: 'Loading your conversations…'),
+      ));
       expect(find.bySemanticsLabel('Loading your conversations…'), findsOneWidget);
       expect(find.byType(Boned), findsOneWidget);
       expect(tester.hasRunningAnimations, isTrue, reason: 'the light passes: the app is seen to be alive');
       expect(tester.takeException(), isNull, reason: 'more rows than fit, and nothing overflows');
-      await tester.drag(find.byKey(const ValueKey('skeleton-cards')), const Offset(0, -300));
+      final cards = find.byKey(const ValueKey('skeleton-cards'));
+      expect(cards.hitTestable(), findsNothing, reason: 'placeholder rows must ignore touches');
+      await tester.dragFrom(tester.getCenter(cards), const Offset(0, -300));
       await tester.pump();
+      expect(touches, 1, reason: 'the containing page received the drag');
       expect(tester.getTopLeft(find.byType(ConversationRow).first).dy, 0, reason: 'bones are not a list to scroll');
       await _shot('cards-phone');
     });

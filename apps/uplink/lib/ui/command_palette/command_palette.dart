@@ -94,9 +94,13 @@ part 'command_tasks.dart';
 /// One row of the palette: what the kit lists ([command]), the icon at its start, and what choosing it does.
 @immutable
 class PaletteRow {
-  const PaletteRow(this.command, this.run, {this.icon, this.conversation, this.person, this.channel, this.circle});
+  const PaletteRow(this.command, VoidCallback run, {this.icon, this.conversation, this.person, this.channel, this.circle}) : _action = run;
+
+  /// A search scope or loading placeholder has a label, but no command to run.
+  const PaletteRow._label(this.command, {this.icon, this.channel, this.circle}) : _action = null, conversation = null, person = null;
   final CommandDescriptor command;
-  final VoidCallback run;
+  final VoidCallback? _action;
+  void run() => _action?.call();
   final LucideIcon? icon;
   final Conversation? conversation;
   final Person? person;
@@ -161,6 +165,12 @@ class CommandPaletteState extends State<CommandPalette> {
   /// What is typed, trimmed.
   String _query = '';
   late final _tasks = _PaletteTasks(this);
+
+  // A slow local source can span many frames. Tests advance a per-palette
+  // clock without sleeping or changing the production scan budget.
+  @visibleForTesting
+  Stopwatch Function() scanStopwatch = Stopwatch.new;
+
   bool _expanded = false;
 
   @override

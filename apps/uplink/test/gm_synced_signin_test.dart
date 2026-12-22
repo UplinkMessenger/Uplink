@@ -101,6 +101,47 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('a rejected synced entry keeps the manual option available and handles keyboard submission', (t) async {
+    var calls = 0, windows = 0;
+    await showFlow(
+      t,
+      GoogleSignInFlow(
+        synced: () async => (cookies: _google, at: 1),
+        onOpenPrivate: () async {
+          windows++;
+          return true;
+        },
+        onPair: (data) async {
+          calls++;
+          expect(data, _google);
+          return calls == 1 ? 'Expired' : null;
+        },
+      ),
+    );
+    await t.tap(find.text('Use the Google sign-in from your browser'));
+    await settle(t);
+    expect(find.textContaining('sign-in may have ended'), findsOneWidget);
+    await t.tap(find.text('Open in a private window'));
+    await settle(t);
+    expect(windows, 1);
+    final field = find.byType(EditableText);
+    Future<void> submit(Map<String, String> fixture) async {
+      final text = fixture.entries.map((item) => '${item.key}=${item.value}').join('; ');
+      await t.enterText(field, text);
+      await t.pump();
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await settle(t);
+    }
+
+    await submit({..._google}..remove('HSID'));
+    expect(find.textContaining('missing HSID'), findsOneWidget);
+    expect(calls, 1);
+    await submit(_google);
+    expect(calls, 2);
+    expect(find.textContaining('missing HSID'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('an invalid entry explains the problem without handing anything to the helper', (t) async {
     var requests = 0;
     await showFlow(

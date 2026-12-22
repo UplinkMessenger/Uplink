@@ -606,6 +606,62 @@ void main() {
     expect(sender.seal(receiver.id, WhisperKind.request, 2, 0, null), isNull);
   });
 
+  testWidgets('Recycled whisper targets and a second finger both require an explicit return to room audio', (tester) async {
+    final (a, b, c) = await _room(tester);
+    final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
+    final audience = ValueNotifier<_Device?>(b);
+    addTearDown(audience.dispose);
+    final old = Voice.instance.session;
+    Voice.instance.session = a.call;
+    addTearDown(() => Voice.instance.session = old);
+    await tester.pumpWidget(WidgetsApp(
+      color: const Color(0xff000000),
+      pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder w) => PageRouteBuilder<T>(settings: s, pageBuilder: (c, _, _) => w(c)),
+      builder: (_, child) => GlacierTheme(sheet: sheet, attrs: const {'platform': 'mobile'}, child: WhisperLayer(child: child!)),
+      home: Center(
+        child: ValueListenableBuilder(
+          valueListenable: audience,
+          builder: (_, peer, _) => peer == null
+              ? const SizedBox.shrink()
+              : WhisperTarget(whispers: a.w, id: peer.me, name: peer.name, child: const SizedBox.square(dimension: 112)),
+        ),
+      ),
+    ));
+    final target = find.byType(WhisperTarget);
+    for (final action in ['second finger', 'replace', 'dispose']) {
+      final down = await tester.startGesture(tester.getCenter(target));
+      await tester.pump(const Duration(milliseconds: 550));
+      await _live(tester, a);
+      final active = audience.value!;
+      expect(a.w.target, active.me);
+      if (action == 'second finger') {
+        final next = await tester.startGesture(tester.getCenter(target) + const Offset(20, 0));
+        await next.up();
+      } else {
+        audience.value = action == 'replace' ? c : null;
+      }
+      await tester.pump();
+      await down.up();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(a.w.interrupted, isTrue, reason: action);
+      expect(a.w.talking, isFalse);
+      expect(a.media.muted, isTrue);
+      expect(find.text('Whisper stopped · Room mic off'), findsOneWidget);
+      await tester.tap(find.text('Return'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(a.media.muted, isFalse);
+    }
+    final token = b.hold(a);
+    await _live(tester, b);
+    b.speak(905);
+    await tester.pump(tick);
+    expect(find.text('Ben is whispering · Room mic off'), findsOneWidget);
+    expect(a.media.muted, isTrue);
+    b.w.release(token);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(() => _end(a, b, c));
+  });
+
   testWidgets('live grid holds, releases and cancels, with a hands-free equivalent and audience cues', (tester) async {
     final (a, b, c) = await _room(tester);
     final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;

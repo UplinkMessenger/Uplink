@@ -110,4 +110,31 @@ void main() {
     expect(sent['pl'], {'o': ['Beach', 'Mountains', 'Lake']});
     await tester.pump(const Duration(seconds: 1));
   });
+
+  testWidgets('a poll keeps its answers if posting rights disappear before Ask and retries after access returns', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (:room, :route) = _room();
+    await room.open();
+    addTearDown(room.close);
+    await h.shoot(tester, NewPollScreen(room: room), 'poll-lost-permission');
+    Finder field(String key) => find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(EditableText));
+    await tester.enterText(field('poll-question'), 'When?');
+    await tester.enterText(field('poll-answer-0'), 'Today');
+    await tester.enterText(field('poll-answer-1'), 'Tomorrow');
+    await tester.pump();
+    room.mayPost = (_) => false;
+    final ask = find.byKey(const ValueKey('poll-ask'));
+    await tester.tap(ask);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text("Couldn't ask the poll here."), findsOneWidget);
+    expect(tester.widget<EditableText>(field('poll-answer-1')).controller.text, 'Tomorrow');
+    expect(route.said.where((m) => m['pl'] != null), isEmpty);
+    room.mayPost = (_) => true;
+    await tester.tap(ask);
+    await tester.pump();
+    final sent = route.said.where((m) => m['pl'] != null).single;
+    expect(sent['w'], 'When?');
+    expect(sent['pl'], {'o': ['Today', 'Tomorrow']});
+    await tester.pump(const Duration(seconds: 7));
+  });
 }

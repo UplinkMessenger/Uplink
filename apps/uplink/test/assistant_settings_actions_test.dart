@@ -34,6 +34,14 @@ class _Local extends Ollama {
 
 class _Store extends MemoryFsStore {
   bool locked = false;
+  bool readLocked = false;
+
+  @override
+  Future<String?> read(String name) async {
+    if (readLocked) throw StateError('confidential keychain detail');
+    return super.read(name);
+  }
+
   @override
   Future<void> write(String name, String value) async {
     if (locked) throw StateError('keychain locked');
@@ -276,6 +284,24 @@ void main() {
     await close(t);
   });
 
+  testWidgets('A locked keychain is distinguishable from an empty one and never reveals raw errors', (t) async {
+    ClaudeNetwork.forTest = null;
+    store.kept['claude_key_desk'] = key;
+    store.readLocked = true;
+    await screen(t, const ClaudeDeskKeyScreen());
+    expect(find.textContaining('Couldn’t read the saved key'), findsOneWidget);
+    expect(find.textContaining('confidential keychain'), findsNothing);
+    expect(by('claude-desk-key-forget'), findsNothing);
+    expect(store.kept['claude_key_desk'], key);
+    expect(requests, 0);
+    await close(t);
+    store.readLocked = false;
+    await screen(t, const ClaudeDeskKeyScreen());
+    expect(by('claude-desk-key-forget'), findsOneWidget);
+    expect(by('claude-desk-key-problem'), findsNothing);
+    await close(t);
+  });
+
   testWidgets('Forgetting the current desk key clears only that entry and does not call the API', (t) async {
     store.kept['claude_key_desk'] = key;
     store.kept['claude_key_$seed'] = key;
@@ -365,6 +391,74 @@ void main() {
     await settle(t);
     expect(find.text('Ends in WXYZ'), findsNothing);
     expect(find.text('Elsewhere'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('An empty Claude inbox explains where to set up a computer without submitting a task', (t) async {
+    final network = ClaudeNetwork.instance;
+    await screen(
+      t,
+      AssistantTasks(
+        network: network,
+        threads: InboxThreads.of([]),
+        open: (_) => fail('no tasks'),
+        menu: (_) => fail('no tasks'),
+        start: (_) => fail('no request'),
+      ),
+    );
+    expect(find.text('Give Claude a task'), findsOneWidget);
+    expect(find.textContaining('an Anthropic API key'), findsOneWidget);
+    expect(find.textContaining('OpenAI API key'), findsNothing);
+    expect(requests, 0);
+    await close(t);
+  });
+
+  testWidgets('Revoking the identity behind an open model menu leaves the current choice unchanged', (t) async {
+    await circles(t);
+    final before = assistant.modelOf(getCircle()).id;
+    await tap(t, by('circle-claude-model'));
+    Circles.instance.signerOverride = KeysSigner(NetKeys.generate());
+    await tap(t, find.text(ClaudeCircle.models.last.name).last);
+    expect(find.text("Couldn't change the model"), findsOneWidget);
+    expect(assistant.modelOf(getCircle()).id, before);
+    expect(requests, 0);
+    await close(t);
+  });
+
+  testWidgets('Losing the role before saving assistant access reports the failure and keeps the people unchanged', (
+    t,
+  ) async {
+    await circles(t);
+    final before = getCircle().manifest.everyone;
+    Circles.instance.signerOverride = KeysSigner(NetKeys.generate());
+    await t.tap(toggle('circle-claude-everyone'));
+    await settle(t);
+    expect(find.text("Couldn't change who can ask Claude"), findsOneWidget);
+    expect(getCircle().manifest.everyone, before);
+    expect(requests, 0);
+    await close(t);
+  });
+
+  testWidgets('Codex fixes stay off on a new circle and show their separate channel without changing Claude', (
+    t,
+  ) async {
+    await join(t);
+    final original = ClaudeHost.codex;
+    ClaudeHost.codex = ClaudeHost.forTest(
+      assistant: Assistant.codex,
+      secrets: store,
+      send: (_, _, _, _) async => fail('No requests expected'),
+    );
+    addTearDown(() => ClaudeHost.codex = original);
+    await screen(t, ClaudeFixScreen(seed: seed, assistant: Assistant.codex));
+    expect(find.textContaining('Use @Codex fix in Night Owls'), findsOneWidget);
+    expect(t.widget<GlacierSwitch>(toggle('codex-fix-on')).checked, isFalse);
+    await tap(t, by('codex-fix-space'));
+    await tap(t, find.text('#general').last);
+    expect(find.textContaining('Use @Codex fix in #general'), findsOneWidget);
+    expect((await ClaudeFixer.codex.setupFor(seed)).space, space.seed);
+    expect((await ClaudeFixer.instance.setupFor(seed)).space, isEmpty);
+    expect(requests, 0);
     await close(t);
   });
 

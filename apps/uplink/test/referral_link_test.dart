@@ -9,7 +9,10 @@ import 'package:ghost_messaging/desktop/links.dart';
 import 'package:ghost_messaging/friends/add_link.dart';
 import 'package:ghost_messaging/friends/pending_add_link.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/net/net.dart';
+import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/standalone/welcome.dart';
+import 'package:ghost_messaging/ui/account_screens.dart' show minPassword;
 import 'package:ghost_messaging/ui/add_me.dart';
 import 'package:ghost_messaging/ui/common.dart';
 import 'package:ghost_messaging/ui/referral_page.dart';
@@ -23,6 +26,23 @@ import 'package:ghost_relay/stardust_locks.dart';
 import 'account_flow_test.dart' show Device;
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
+
+class _PendingSignup extends Fake implements Account {
+  final created = Completer<bool>();
+  var attempts = 0;
+
+  @override
+  bool get signedIn => false;
+
+  @override
+  AccountDraft draft() => const AccountDraft([], 'new-device');
+
+  @override
+  Future<bool> createWithoutPassword(AccountDraft draft) {
+    attempts++;
+    return created.future;
+  }
+}
 
 void main() {
   const key = '0123456789abcdef0123456789abcdef';
@@ -145,6 +165,84 @@ void main() {
     expect(tester.widget<EditableText>(codeField).controller.text, 'ABCD2345');
     expect(tester.takeException(), isNull);
   });
+
+  Finder input(String part) => find.descendant(of: find.byKey(ValueKey('welcome-$part')), matching: find.byType(EditableText));
+
+  testWidgets('browser signup validates the username and password when submitting from the keyboard', (tester) async {
+    final before = Sms.browser;
+    Sms.browser = true;
+    addTearDown(() => Sms.browser = before);
+    var attempts = 0;
+    Me.instance.asking = (what) async {
+      attempts++;
+      return {};
+    };
+    await pumpScreen(tester, await loadSheet(tester), StandaloneWelcome(onDone: () => fail('An invalid account cannot continue')), AppState());
+    await tester.enterText(input('username'), 'ab');
+    await tester.enterText(input('password'), 'short');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(find.text('A username is 3 to 20 letters, numbers, dots or underscores.'), findsOneWidget);
+    await tester.enterText(input('username'), 'robin');
+    await tester.enterText(input('password'), 'short');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settle(tester);
+    expect(find.text('A password is at least $minPassword characters.'), findsOneWidget);
+    expect(attempts, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('signup on a custom relay displays the local invite without promising a reward amount', (tester) async {
+    final app = AppState();
+    final previous = Net.homeHub;
+    Net.homeHub = 'wss://relay.example.com:8443/hub';
+    addTearDown(() => Net.homeHub = previous);
+    clip = '$link@relay.example.com:8443';
+    await pumpScreen(tester, await loadSheet(tester), StandaloneWelcome(onDone: () {}), app);
+    expect(find.byKey(const ValueKey('welcome-pass')), findsOneWidget);
+    expect(find.text('Using this invite rewards your friend with Stardust.'), findsOneWidget);
+    expect(find.textContaining('1,000 locked Stardust'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final leave in [false, true]) {
+    testWidgets('signup handles an account refusal after the username is claimed (left screen $leave)', (tester) async {
+      final account = _PendingSignup();
+      Account.instance = account;
+      addTearDown(() => Account.instance = null);
+      final asked = <String>[];
+      final me = Me.instance;
+      await tester.runAsync(() => me.start(MemoryMeStore(), ValueNotifier(0), () => null));
+      final ready = me.ready;
+      me.ready = true;
+      addTearDown(() => me.ready = ready);
+      me.asking = (what) async {
+        asked.add(what['dir'] as String);
+        return {'ok': true};
+      };
+      var finished = 0;
+      await pumpScreen(tester, await loadSheet(tester), StandaloneWelcome(onDone: () => finished++), AppState());
+      await tester.enterText(input('username'), 'robin');
+      final referral = find.byKey(const ValueKey('welcome-add-referral'));
+      await tester.ensureVisible(referral);
+      await tester.tap(referral);
+      await settle(tester);
+      await tester.showKeyboard(input('referral'));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+      expect(asked, ['claim']);
+      expect(me.username, 'robin');
+      expect(account.attempts, 1);
+      expect(finished, 0);
+      if (leave) await tester.pumpWidget(const SizedBox());
+      account.created.completeError(AccountError('Account service unavailable'));
+      await settle(tester);
+      expect(finished, leave ? 0 : 1);
+      expect(find.text('Account service unavailable'), leave ? findsNothing : findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 6));
+    });
+  }
 
   testWidgets('the downloaded code is claimed only after a successful username and never twice', (tester) async {
     final handles = Handles(welcome: Handles.welcomeSouls)..load();

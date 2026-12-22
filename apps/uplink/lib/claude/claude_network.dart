@@ -441,16 +441,23 @@ class ClaudeNetwork extends InboxNetwork {
   /// The name the Anthropic API key is kept under in this computer's keychain (with the circles' Claude keys).
   static const keyName = 'claude_key_desk';
 
+  /// Settings can forget a key saved in this computer's keychain. It cannot
+  /// remove a key supplied by the environment. Surface read errors so a
+  /// locked keychain is distinguishable from a computer without a saved key.
+  static Future<String?> readStoredKey(Assistant assistant) async {
+    final t = assistant.isCodex ? codexForTest : forTest;
+    if (t != null) return t.key;
+    final k = await ClaudeHost.of(assistant).secrets.read('${assistant.name}_key_desk');
+    return k == null || k.trim().isEmpty ? null : k.trim();
+  }
+
   /// The Anthropic API key kept on this computer; the environment's ANTHROPIC_API_KEY where none is; null where
   /// neither is.
   static Future<String?> readKey([Assistant assistant = Assistant.claude]) async {
-    final t = assistant.isCodex ? codexForTest : forTest;
-    if (t != null) return t.key;
-    String? k;
     try {
-      k = await ClaudeHost.of(assistant).secrets.read('${assistant.name}_key_desk');
+      final stored = await readStoredKey(assistant);
+      if (stored != null || (assistant.isCodex ? codexForTest : forTest) != null) return stored;
     } catch (_) {}
-    if (k != null && k.trim().isNotEmpty) return k.trim();
     final env = PlatformInfo.environment[assistant.environmentKey];
     return env == null || env.trim().isEmpty ? null : env.trim();
   }

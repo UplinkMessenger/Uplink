@@ -31,7 +31,7 @@ class SyncedDraft extends StatefulWidget {
 }
 
 class _SyncedDraftState extends State<SyncedDraft> {
-  PortableSync get sync => widget.sync ?? PortableSync.instance;
+  late PortableSync sync;
   String _account = '', _last = '';
   DraftCopy? _loaded;
   Timer? _timer;
@@ -40,10 +40,11 @@ class _SyncedDraftState extends State<SyncedDraft> {
   void initState() {
     super.initState();
     _bind();
-    sync.addListener(_updated);
   }
 
   void _bind() {
+    sync = widget.sync ?? PortableSync.instance;
+    sync.addListener(_updated);
     _last = widget.controller.text;
     _account = sync.account;
     _loaded = sync
@@ -57,8 +58,12 @@ class _SyncedDraftState extends State<SyncedDraft> {
   void didUpdateWidget(SyncedDraft oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller ||
-        oldWidget.chat != widget.chat) {
+        oldWidget.chat != widget.chat ||
+        !identical(sync, widget.sync ?? PortableSync.instance)) {
       oldWidget.controller.removeListener(_changed);
+      // A pending timer and the choice it replaces belong to the old store,
+      // even when a replacement store happens to use the same account.
+      sync.removeListener(_updated);
       _flush(oldWidget.chat);
       _bind();
     }
@@ -112,6 +117,7 @@ class _SyncedDraftState extends State<SyncedDraft> {
       return const SizedBox.shrink();
     }
     final chat = widget.chat;
+    final owner = sync;
     final drafts = sync.draftsFor(chat);
     if (drafts.isEmpty) return const SizedBox.shrink();
     void open() {
@@ -122,6 +128,7 @@ class _SyncedDraftState extends State<SyncedDraft> {
           for (final d in drafts) ...[
             Choice(d.text, Lucide.pencil, () {
               if (!mounted ||
+                  !identical(sync, owner) ||
                   widget.editing() ||
                   _last.isNotEmpty ||
                   chat != widget.chat ||
@@ -135,6 +142,7 @@ class _SyncedDraftState extends State<SyncedDraft> {
             }),
             Choice('Discard draft', Lucide.trash2, () {
               if (mounted &&
+                  identical(sync, owner) &&
                   chat == widget.chat &&
                   sync.draftsFor(chat).contains(d)) {
                 sync.saveDraft(chat, '', previous: d);

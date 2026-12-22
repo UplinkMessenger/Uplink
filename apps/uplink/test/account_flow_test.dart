@@ -1055,20 +1055,24 @@ void main() {
       expect((await mac.account.devices()).single.here, isTrue);
     });
 
-    test('a removal the account didn\'t sign, or of another device, or from before it was added deletes nothing; where the relay holds the account, the words and keys are forgotten as before', () async {
-      final (phone, draft) = await made();
-      final otherWords = phone.account.draft().words;
+    // A single timeout used to cover eight sign-ins. Give each case its own
+    // account and the normal test deadline.
+    group('checking a device removal', () {
+      late AccountDraft draft;
+      late List<String> otherWords;
+      setUp(() async {
+        final (phone, created) = await made();
+        draft = created;
+        otherWords = phone.account.draft().words;
+      });
+
       Future<_Told> signedIn() async {
         final iphone = _Told(accounts, handles);
         await iphone.account.finish(await iphone.account.signInWithPassword('maya', 'correct horse battery'));
         return iphone;
       }
 
-      // A relay that doesn't hold the account at all (another relay, one that lost it): nothing forgotten either. One
-      // device for every case (signing in is limited a few an hour an account), since it stays signed in.
-      final other = await signedIn();
-      other.held = false;
-      for (final (why, made) in <(String, Map<String, Object?> Function(String address, String device, int joined))>[
+      for (final (why, notice) in <(String, Map<String, Object?> Function(String address, String device, int joined))>[
         ('signed by another key', (a, d, _) => removalBy(otherWords, a, d)),
         ('of another device', (a, d, _) => removalBy(draft.words, a, 'f' * 32)),
         ('for another account', (a, d, _) => removalBy(draft.words, '0x${'1' * 40}', d)),
@@ -1076,29 +1080,35 @@ void main() {
         ('not signed at all', (a, d, _) => {'body': removalBy(draft.words, a, d)['body'], 'sig': '00' * 65}),
         ('not words at all', (a, d, _) => {'what': 'removed'}),
       ]) {
-        // The relay holds the account and doesn't list this device: not believed as a removal, so nothing deleted; but
-        // the words and keys forgotten, as every device did before removals were kept.
-        final iphone = await signedIn();
-        iphone.store.set('conversations', 'kept');
-        iphone.said = made(iphone.account.address!, iphone.account.device, iphone.account.joinedAt);
-        await iphone.account.check();
-        expect(iphone.wipes, isEmpty, reason: why);
-        expect(iphone.account.signedIn, isFalse, reason: why);
-        expect(iphone.secrets.containsKey('account_words'), isFalse, reason: why);
-        expect(iphone.store.choice('conversations', ''), 'kept', reason: '$why: what it keeps stays');
-        other.said = made(other.account.address!, other.account.device, other.account.joinedAt);
-        await other.account.check();
-        expect(other.wipes, isEmpty, reason: why);
-        expect(other.account.signedIn, isTrue, reason: why);
-        expect(other.account.unknownHere, isTrue, reason: why);
+        test('keeps conversations when the notice is $why', () async {
+          // Also check a relay that no longer has this account.
+          final other = (await signedIn())..held = false;
+          // The relay holds the account and doesn't list this device: not believed as a removal, so nothing deleted; but
+          // the words and keys forgotten, as every device did before removals were kept.
+          final iphone = await signedIn();
+          iphone.store.set('conversations', 'kept');
+          iphone.said = notice(iphone.account.address!, iphone.account.device, iphone.account.joinedAt);
+          await iphone.account.check();
+          expect(iphone.wipes, isEmpty, reason: why);
+          expect(iphone.account.signedIn, isFalse, reason: why);
+          expect(iphone.secrets.containsKey('account_words'), isFalse, reason: why);
+          expect(iphone.store.choice('conversations', ''), 'kept', reason: '$why: what it keeps stays');
+          other.said = notice(other.account.address!, other.account.device, other.account.joinedAt);
+          await other.account.check();
+          expect(other.wipes, isEmpty, reason: why);
+          expect(other.account.signedIn, isTrue, reason: why);
+          expect(other.account.unknownHere, isTrue, reason: why);
+        });
       }
-      // The account's own, for this device, now: it is believed.
-      final iphone = await signedIn();
-      final address = iphone.account.address!, device = iphone.account.device;
-      iphone.said = removalBy(draft.words, address, device);
-      await iphone.account.check();
-      expect(iphone.wipes, ['removed']);
-      expect(Account.removalProven(removalBy(draft.words, address, device), address: address.toLowerCase(), device: device), isTrue, reason: 'the address as the relay writes it');
+
+      test('the device clears local data after its removal is confirmed', () async {
+        final iphone = await signedIn();
+        final address = iphone.account.address!, device = iphone.account.device;
+        iphone.said = removalBy(draft.words, address, device);
+        await iphone.account.check();
+        expect(iphone.wipes, ['removed']);
+        expect(Account.removalProven(removalBy(draft.words, address, device), address: address.toLowerCase(), device: device), isTrue, reason: 'the address as the relay writes it');
+      });
     });
 
     // Third review, M1: every signed-in phone or computer brings the backup up to date once a day (acct-put), which

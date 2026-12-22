@@ -161,6 +161,18 @@ void main() {
   // fullscreend but the whole app is fullscreened and I still see the sidebar". The player opens in the pane beside
   // the list; full screen draws it over the whole window, and Esc or the button puts it back in its pane, the same
   // player still playing.
+  testWidgets('leaving a full screen desktop video restores the title strip and exits native full screen', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await open(tester, const VideoScreen(path: '/tmp/clip.mp4', title: 'Holiday', desk: true));
+    await tester.tap(find.bySemanticsLabel('Full screen'));
+    await tester.pump();
+    expect(MacChrome.covered.value, isTrue);
+    await close(tester);
+    expect(MacChrome.covered.value, isFalse);
+    expect(fullscreen, ['Utils.EnterNativeFullscreen', 'Utils.ExitNativeFullscreen']);
+    semantics.dispose();
+  });
+
   testWidgets('full screen on a computer covers the whole window, the list beside the player too', (tester) async {
     final semantics = tester.ensureSemantics();
     await open(

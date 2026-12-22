@@ -55,6 +55,7 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
   String? _server;
   DiscordLayout? _layout;
   bool _reading = false;
+  bool _starting = false;
   int _request = 0;
   String? _error;
   CloneSpan _span = CloneSpan.month;
@@ -76,7 +77,7 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
 
   Future<void> _choose(String server) async {
     final h = _helper;
-    if (h == null) return;
+    if (h == null || _starting || _run != null) return;
     final request = ++_request;
     setState(() {
       _server = server;
@@ -106,13 +107,44 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
         CloneSpan.between => _first != null && _last != null ? CloneRange.between(_first!, _last!) : CloneRange.everything,
       };
 
+  bool get _canStart => !_starting && _run == null && _layout != null && _picked.isNotEmpty &&
+      (_span != CloneSpan.between || (_first != null && _last != null));
+
   Future<void> _start() async {
     final h = _helper, server = _server;
-    if (h == null || server == null || _picked.isEmpty) return;
-    final temp = widget.temp ?? await Directory.systemTemp.createTemp('uplink-discord-clone');
-    final run = ClonerRun(helper: h, circles: widget.circles ?? const AppCloneCircles(), files: widget.files ?? const AppArchiveFiles(), temp: temp)..addListener(_changed);
-    setState(() => _run = run);
-    await run.run(CloneChoices(server: server, range: _range, picked: {..._picked}, files: _files, fileMost: _fileMost, threads: _threads));
+    if (h == null || server == null || !_canStart) return;
+    // Lock the selection before allocating scratch space. A second tap or a
+    // server change must never launch a second clone or mix the two choices.
+    final choices = CloneChoices(server: server, range: _range, picked: {..._picked}, files: _files, fileMost: _fileMost, threads: _threads);
+    setState(() {
+      _starting = true;
+      _error = null;
+    });
+    Directory? scratch;
+    try {
+      final temp = widget.temp ?? (scratch = await Directory.systemTemp.createTemp('uplink-discord-clone'));
+      if (!mounted) return;
+      final run = ClonerRun(helper: h, circles: widget.circles ?? const AppCloneCircles(), files: widget.files ?? const AppArchiveFiles(), temp: temp)..addListener(_changed);
+      setState(() {
+        _starting = false;
+        _run = run;
+      });
+      await run.run(choices);
+    } on FileSystemException {
+      if (!mounted) return;
+      setState(() {
+        _starting = false;
+        _error = '${'Storage'.t} · ${'Couldn\'t clone it'.t}';
+      });
+    } finally {
+      if (scratch != null) {
+        try {
+          await scratch.delete();
+        } on FileSystemException {
+          // Never remove a directory while it still contains files.
+        }
+      }
+    }
   }
 
   void _askDay(bool first) => askCircleWords(
@@ -120,8 +152,11 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
         title: first ? 'First day'.t : 'Last day'.t,
         initial: _dayWords(first ? _first : _last) ?? '',
         then: (w) {
-          final d = DateTime.tryParse(w.trim());
-          if (d == null) {
+          if (!mounted) return;
+          final day = w.trim();
+          final d = DateTime.tryParse(day);
+          // DateTime.tryParse normalizes impossible dates into another month.
+          if (d == null || _dayWords(d) != day) {
             toast(context, 'Write the day as 2024-03-31.'.t, tone: GlacierToastTone.danger);
             return;
           }
@@ -141,7 +176,9 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
         finder: SettingsFinder(),
         child: ListView(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
-          children: run != null ? _running(context, run) : _choosing(context),
+          children: run != null ? _running(context, run) : _starting
+              ? [const SettingsCallout(child: Tr('Loading…'))]
+              : _choosing(context),
         ),
       ),
     );
@@ -257,7 +294,7 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
           icon: AppIcon(Lucide.copy, size: 18),
           label: 'Clone {server}'.tf({'server': servers.where((s) => s.id == _server).firstOrNull?.name ?? l.name}),
           hint: Text('{n} spaces, {r} roles'.tf({'n': _picked.length, 'r': mapLayout(l, picked: _picked).roles.length})),
-          disabled: _picked.isEmpty || (_span == CloneSpan.between && (_first == null || _last == null)),
+          disabled: !_canStart,
           onPress: () => unawaited(_start()),
         ),
       ],

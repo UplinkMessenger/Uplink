@@ -12,7 +12,7 @@ import 'package:flutter/widgets.dart';
 /// strip was, the three buttons sit centred in the header of the page at the window's left, that page's header starts
 /// after them ([TopBarLights]), and every header moves the window when dragged and zooms it on a double click
 /// ([WindowDragArea]).
-class MacChrome {
+abstract final class MacChrome {
   /// Something is drawn over the whole window (a video at full screen, lib/ui/video_screen.dart): the title strip,
   /// which stands above the app's pages and so above anything they draw over themselves, is not drawn meanwhile.
   static final ValueNotifier<bool> covered = ValueNotifier<bool>(false);
@@ -37,8 +37,6 @@ class MacChrome {
     onboarding.addListener(check);
     return done.future;
   }
-
-  MacChrome._();
 
   static const _channel = MethodChannel('ghost_desktop/window');
 

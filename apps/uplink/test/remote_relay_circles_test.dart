@@ -1,9 +1,45 @@
 // The first circle chosen for a relay on another device: kept, where adding it to the empty choice used to throw.
 
+import 'dart:convert';
+
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/relay_host/remote_relay.dart';
+import 'package:ghost_messaging/ui/remote_relay_ui.dart';
+
+import 'support/list_harness.dart';
 
 void main() {
+  testWidgets('stopping management of an unreachable relay forgets only that relay and its chosen circles', (tester) async {
+    ListPhone(const []).install();
+    final home = PairedRelay(relay: 'a' * 32, label: 'Home server');
+    final studio = PairedRelay(relay: 'b' * 32, label: 'Studio server');
+    final kept = {
+      RemoteRelays.key: jsonEncode([home.toJson(), studio.toJson()]),
+      '${RemoteRelay.circlesKey}_${home.relay}': '["alpha"]',
+      '${RemoteRelay.circlesKey}_${studio.relay}': '["beta"]',
+    };
+    final relays = RemoteRelays(read: (key) => kept[key] ?? '', write: (key, value) => kept[key] = value)..link = null;
+    addTearDown(relays.dispose);
+    await pumpScreen(tester, await loadSheet(tester), RemoteRelaysSection(relays: relays, circles: () => []), AppState());
+    await tester.tap(find.text('Home server'));
+    await settle(tester);
+    expect(find.byType(RemoteRelayPage), findsOneWidget);
+    expect(find.text('It keeps running as it is.'), findsOneWidget);
+    final stop = find.byKey(const ValueKey('host-remote-forget'));
+    await tester.ensureVisible(stop);
+    await tester.tap(stop);
+    await settle(tester);
+    expect(find.byType(RemoteRelayPage), findsNothing);
+    expect(find.text('Home server'), findsNothing);
+    expect(find.text('Studio server'), findsOneWidget);
+    expect(relays.all.single.relay, studio.relay);
+    expect(kept['${RemoteRelay.circlesKey}_${home.relay}'], isEmpty);
+    expect(kept['${RemoteRelay.circlesKey}_${studio.relay}'], '["beta"]');
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('circles chosen for a relay on another device are kept, the first one too, and let go', () {
     final kept = <String, String>{};
     final relay = RemoteRelay(const PairedRelay(relay: '969fa76a9b0401793a7cae03452d3408', label: 'Relay 969fa7'), link: null, read: (k) => kept[k] ?? '', write: (k, v) => kept[k] = v);

@@ -208,13 +208,12 @@ class _PageBrowser implements Browser {
   }
 
   @override
-  void onVisible(void Function() then) {
-    web.document.addEventListener(
-      'visibilitychange',
-      ((web.Event _) {
-        if (web.document.visibilityState == 'visible') then();
-      }).toJS,
-    );
+  void Function() onVisible(void Function() then) {
+    final listener = ((web.Event _) {
+      if (web.document.visibilityState == 'visible') then();
+    }).toJS;
+    web.document.addEventListener('visibilitychange', listener);
+    return () => web.document.removeEventListener('visibilitychange', listener);
   }
 
   @override

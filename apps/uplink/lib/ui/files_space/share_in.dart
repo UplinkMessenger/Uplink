@@ -215,8 +215,7 @@ class IncomingFilesList extends StatelessWidget {
 
 /// Takes files as they are brought in from outside and asks which Files space they go to. All static: one for the
 /// app.
-class FilesShareIn {
-  FilesShareIn._();
+abstract final class FilesShareIn {
   static StreamSubscription<List<String>>? _sub;
   static StreamSubscription<List<String>>? _drops;
   static GlobalKey<NavigatorState>? _navigator;
@@ -416,8 +415,13 @@ class FilesShareIn {
 
     if (stopped()) return;
     for (final f in files) {
-      final p = keep == null ? f.source : await keep(f.source);
-      if (p != null) paths.add(p);
+      try {
+        final p = keep == null ? f.source : await keep(f.source);
+        if (p != null) paths.add(p);
+      } catch (_) {
+        // A provider may revoke one item while a multi-file share is open.
+        // Keep processing the remaining files and include it in the failure count.
+      }
       if (keep != null && stopped()) return;
     }
     final send = upload ?? (c, paths, owned) => FilesStore.instance.upload(c, paths, owned: owned);

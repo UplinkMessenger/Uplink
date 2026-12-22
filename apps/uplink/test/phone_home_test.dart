@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -24,6 +25,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'inbox_screens_test.dart' show FakeNetwork;
 
 import 'support/list_harness.dart';
+import 'support/profile_actions.dart';
 
 class _TestAccount extends Account {
   _TestAccount(Account original) : super(relay: original.relay, port: original.port, store: original.store, profiles: original.profiles);
@@ -35,6 +37,8 @@ class _TestAccount extends Account {
 }
 
 class _Phone {
+  List<String> widgets = const [];
+  final snapshots = <Map<String, dynamic>?>[];
   bool isDefault = true;
   bool permitted = true;
   int permissionRequests = 0;
@@ -50,6 +54,11 @@ class _Phone {
     final defaultAtCall = isDefault;
     final hold = waiting[call.method];
     if (hold != null) await hold.future;
+    if (call.method == 'homeWidgetKinds') return widgets;
+    if (call.method == 'homeWidgetData') {
+      snapshots.add(call.arguments == null ? null : jsonDecode(call.arguments as String) as Map<String, dynamic>);
+      return null;
+    }
     final args = (call.arguments as Map?) ?? const {};
     switch (call.method) {
       case 'status':
@@ -124,6 +133,44 @@ void main() {
   tearDown(() {
     Sms.noScreen = false;
     Sms.textsOff = false;
+  });
+
+  testWidgets('a home widget opens TL;DR on a cold start and clears on a privacy change', (tester) async {
+    phone.widgets = ['brief'];
+    phone.initial = {'homeWidget': 'dashboard'};
+    await phone.mount(tester, state);
+    await settle(tester);
+    expect(find.byKey(const ValueKey('tldr-dashboard')), findsOneWidget);
+    expect(phone.snapshots.last, contains('brief'));
+    expect(phone.snapshots.last, isNot(contains('chats')));
+    state.setFlag('notif_preview', false);
+    await settle(tester);
+    expect(phone.snapshots.last, isNull);
+    state.setFlag('notif_preview', true);
+    await _resume(tester);
+    expect(phone.snapshots.last, contains('brief'));
+    phone.widgets = ['chats'];
+    Sms.instance.widgetsChanged.add(null);
+    await settle(tester);
+    expect(phone.snapshots.last, contains('chats'));
+    phone.isDefault = false;
+    state.setFlag('rcs_setup', true);
+    await _resume(tester);
+    expect(find.text('Set up RCS'), findsWidgets);
+    Sms.instance.widgetsChanged.add(null);
+    await settle(tester);
+    expect(phone.snapshots.last, isNull);
+    phone.isDefault = true;
+    await _resume(tester);
+    expect(phone.snapshots.last, contains('chats'));
+    expect(phone.services, [state]);
+    await _open(tester, const OpenRequest(homeWidget: 'compose'));
+    expect(find.byType(ComposeScreen), findsOneWidget);
+    phone.widgets = [];
+    Sms.instance.widgetsChanged.add(null);
+    await settle(tester);
+    expect(phone.snapshots.last, isNull);
+    await _close(tester);
   });
 
   testWidgets('restoring default texting in Android during RCS setup starts services once and reads the pending notification', (
@@ -323,6 +370,22 @@ void main() {
       expect(AppShellState.live!.thread, isNull);
       expect(AppShellState.live!.paneShowing, isNull);
     }
+    await _close(tester);
+  });
+
+  testWidgets('an existing standalone profile opens the app shell without the welcome or phone permission requests', (tester) async {
+    final profile = await startProfile(ProfileFriends());
+    final previous = Sms.standalone;
+    Sms.standalone = true;
+    addTearDown(() {
+      Sms.standalone = previous;
+      profile.set('me_username', '');
+    });
+    await phone.mount(tester, state);
+    expect(find.byType(AppShell), findsOneWidget);
+    expect(find.byType(StandaloneWelcome), findsNothing);
+    expect(phone.permissionRequests, 0);
+    expect(phone.services, [state]);
     await _close(tester);
   });
 

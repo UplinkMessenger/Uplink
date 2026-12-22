@@ -141,6 +141,25 @@ class _Telegram extends InboxNetwork {
   Future<void> signOut() async {}
 }
 
+/// New messages delivered individually over an already open inbox.
+class _BusyChat extends _Telegram {
+  final messages = <InboxMessage>[];
+
+  void receive() {
+    final n = messages.length + 1;
+    messages.add(InboxMessage(id: '$n', text: 'Dispatch $n', mine: false, date: _now.subtract(Duration(seconds: 90 - n))));
+    notifyListeners();
+  }
+
+  @override
+  List<InboxChat> get chats => [
+    InboxChat(network: id, id: 'ana', title: 'Dispatches', date: messages.last.date, snippet: messages.last.text, unread: messages.length, group: true),
+  ];
+
+  @override
+  List<InboxMessage> messagesOf(String chatId) => messages;
+}
+
 /// A Discord with the server Book Club (its #general, and #mods in a category) and a direct message with Ann. What is
 /// muted there is set by the test, which then has it said ([said]).
 class _Discord extends _Telegram implements InboxWorkspaces {
@@ -831,6 +850,78 @@ void main() {
     await tester.tap(inside('needsReply', 'Open threads'));
     await settle(tester);
     expect(find.textContaining('Still on for 7?'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a phone opens TL;DR from the search strip and backs out without changing desktop preferences', (tester) async {
+    final state = await open(tester, choices: {tldrChoice: 'off'}, size: const Size(390, 840));
+    final button = find.byKey(const ValueKey('messages-dashboard'));
+    final header = find.byKey(const ValueKey('messages-dashboard-swipe'));
+    expect(button, findsOneWidget);
+    expect(_dashboard, findsNothing);
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/phone-entry.png');
+    final start = tester.getCenter(header);
+    for (final delta in [const Offset(-32, 0), const Offset(96, 0), const Offset(-70, 96)]) {
+      await tester.dragFrom(start, delta);
+      await settle(tester);
+      expect(_dashboard, findsNothing);
+    }
+    final cancelled = await tester.startGesture(start);
+    await cancelled.moveBy(const Offset(-120, 0));
+    await cancelled.cancel();
+    await settle(tester);
+    expect(_dashboard, findsNothing);
+
+    await tester.dragFrom(start, const Offset(-130, 4));
+    await settle(tester);
+    expect(_dashboard, findsOneWidget);
+    expect(_switch, findsNothing);
+    expect(find.byKey(const ValueKey('tldr-back')), findsOneWidget);
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/phone-dashboard.png');
+    await tester.timedDrag(find.text('TL;DR'), const Offset(275, 0), const Duration(milliseconds: 440));
+    await settle(tester);
+    expect(_dashboard, findsNothing);
+    await tester.tap(button);
+    await settle(tester);
+    expect(_dashboard, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tldr-back')));
+    await settle(tester);
+    expect(_dashboard, findsNothing);
+    expect(state.choice(tldrChoice, ''), 'off');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a drag within an active search leaves the phone in search', (tester) async {
+    await open(tester, size: const Size(390, 840));
+    final header = find.byKey(const ValueKey('messages-dashboard-swipe'));
+    final search = find.descendant(of: header, matching: find.byType(EditableText));
+    await tester.enterText(search, 'Maya');
+    await settle(tester);
+    await tester.dragFrom(tester.getCenter(header), const Offset(-115, 0));
+    await settle(tester);
+    expect(_dashboard, findsNothing);
+    expect(tester.widget<EditableText>(search).controller.text, 'Maya');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('unfolding a phone with the dashboard open keeps one dashboard and preserves the layout', (tester) async {
+    await open(tester, size: const Size(320, 780), direction: TextDirection.rtl);
+    final button = find.byKey(const ValueKey('messages-dashboard'));
+    await tester.tap(button);
+    await settle(tester);
+    expect(_dashboard, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tldr-edit')));
+    await settle(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.byKey(const ValueKey('tldr-edit')), findsOneWidget);
+    tester.view.physicalSize = const Size(1000, 800) * tester.view.devicePixelRatio;
+    await settle(tester);
+    expect(button, findsNothing);
+    expect(find.byType(TldrDashboard, skipOffstage: false), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tldr-back')));
+    await settle(tester);
+    expect(_switch, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1812,6 +1903,98 @@ void main() {
     await tester.pump(TldrSummingCard.sweep);
     expect(tester.hasRunningAnimations, isFalse, reason: 'the dashboard rests between summary results');
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a busy Home chat refreshes at the deadline and once after the final message', (tester) async {
+    final chat = _BusyChat()..receive();
+    Inbox.instance = Inbox.of([chat]);
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      const TldrDashboard(),
+      AppState()..set('summaries', 'off'),
+      size: const Size(1280, 860),
+      platform: 'desktop',
+    );
+    const id = 'net:telegram:ana';
+    TldrCardView view() => tester.widget<TldrCardView>(find.byKey(const ValueKey(id)));
+    final first = view();
+    expect(first.card.unread, 1);
+    final unrelated = tester.widget(_tile('circle'));
+    final direct = find.byKey(const ValueKey('tldr-dms-text:1'));
+    final originalDirect = tester.widget(direct);
+    // Ten messages 200 ms apart, with no quiet period long enough to settle.
+    for (var n = 2; n <= 11; n++) {
+      chat.receive();
+      await tester.pump(const Duration(milliseconds: 200));
+      if (n < 11) expect(view(), same(first));
+    }
+    expect(view().card.unread, 11);
+    expect(find.descendant(of: _card(id), matching: find.textContaining('Dispatch 11')), findsOneWidget);
+    final atDeadline = view();
+    chat.receive();
+    await tester.pump(const Duration(milliseconds: 400));
+    chat.receive();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(view(), same(atDeadline));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(view().card.unread, 13);
+    expect(view().card.count, 13);
+    expect(find.descendant(of: _card(id), matching: find.textContaining('Dispatch 13')), findsOneWidget);
+    expect(tester.widget(_tile('circle')), same(unrelated));
+    expect(tester.widget(direct), same(originalDirect));
+    final settled = view();
+    await tester.pump(const Duration(seconds: 2));
+    expect(view(), same(settled));
+    chat.receive();
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('launcher snapshots reuse dashboard visibility and keep actions opaque', (tester) async {
+    final day = TldrDay(app: AppState(), cacheOnly: true)..start();
+    try {
+      await tester.pump();
+      final data = await HomeWidgets.snapshot(day, {'brief', 'chats', 'map', 'unread'});
+      final chats = (data['chats'] as List).cast<Map>();
+      expect(chats.map((row) => row['name']), contains('Maya Chen'));
+      expect(chats.map((row) => row['name']), isNot(contains('Band')));
+      expect(data['map'], isNotEmpty);
+      expect(data.containsKey('drafts'), isFalse);
+      final maya = chats.firstWhere((row) => row['name'] == 'Maya Chen');
+      expect(maya['tap'], matches(RegExp(r'^[0-9a-f]{64}$')));
+      final justChats = await HomeWidgets.snapshot(day, {'chats'});
+      expect(justChats.keys, ['chats']);
+      expect((justChats['chats'] as List).firstWhere((r) => r['name'] == 'Maya Chen')['tap'], maya['tap']);
+      final kinds = {'brief','unread','people','replies','mentions','drafts','space','lounge','rewind','changes','next','followups','networks','chats','map'};
+      final full = await HomeWidgets.snapshot(day,kinds);
+      for (final kind in kinds) {
+        expect(full[kind], isA<List>(), reason: kind);
+      }
+    } finally {
+      day.dispose();
+    }
+  });
+
+  testWidgets('focusing a reply when no model can run does not republish the same dashboard', (tester) async {
+    final q = Qwen.instance;
+    q.debugReset(state: QwenState.absent);
+    addTearDown(q.debugReset);
+    LocalAi.debugCalls = (method, args) async => method == 'status' ? 'unavailable' : null;
+    final day = TldrDay(app: AppState())..start();
+    try {
+      await tester.pump();
+      final card = day.cards.firstWhere((c) => c.key == 'text:1');
+      var updates = 0;
+      day.addListener(() => updates++);
+      day.focusReplies(card);
+      await tester.pump();
+      expect(day.thinking, isNull);
+      expect(day.repliesOf(card), isNull);
+      expect(updates, 0);
+    } finally {
+      day.dispose();
+    }
   });
 
   testWidgets('a new text comes into a conversation: its card says so', (tester) async {

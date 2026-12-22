@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
@@ -47,6 +49,33 @@ class FakeAccount extends Account {
 
   /// What the password opens where nothing is kept.
   static final words = AccountCrypto.newWords();
+}
+
+class _DelayedPrompt extends FakeDevice {
+  _DelayedPrompt() : super(can: true);
+  final answer = Completer<bool>();
+
+  @override
+  Future<bool> askBiometric(String reason) {
+    asked++;
+    return answer.future;
+  }
+}
+
+class _UnavailableStorage extends FakeAccount {
+  var available = false;
+  _UnavailableStorage() : super(kept: FakeAccount.words);
+
+  @override
+  Future<List<String>?> wordsForNewDevice() async {
+    if (!available) throw StateError('private storage error');
+    return super.wordsForNewDevice();
+  }
+}
+
+class _PasswordOnly extends FakeAccount {
+  @override
+  bool get signedIn => true;
 }
 
 void main() {
@@ -162,6 +191,44 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('opening a profile hides its QR and a failed open offers a fresh code', (tester) async {
+    var busy = true, retried = false;
+    String? problem;
+    late StateSetter update;
+    await show(tester, StatefulBuilder(builder: (context, setState) {
+      update = setState;
+      return SingleChildScrollView(
+        child: HandoverCodePanel(
+          onWords: got.add,
+          room: () => End(rooms),
+          relay: relay,
+          now: now,
+          busy: busy,
+          problem: problem,
+          onFresh: () => setState(() {
+            retried = true;
+            problem = null;
+          }),
+        ),
+      );
+    }));
+    expect(find.text('Opening your account'), findsOneWidget);
+    expect(find.byKey(const ValueKey('handover-qr')), findsNothing);
+    update(() {
+      busy = false;
+      problem = 'Could not load this profile';
+    });
+    await settle(tester);
+    expect(find.text('Not signed in'), findsOneWidget);
+    expect(find.text(problem!), findsOneWidget);
+    await tester.tap(find.text('Show a new code'));
+    await settle(tester);
+    expect(retried, isTrue);
+    expect(HandoverCode.parse(shownCode(tester)), isNotNull);
+    expect(got, isEmpty);
+    await close(tester);
+  });
+
   // --- the phone ------------------------------------------------------------------------------------------------------
 
   Future<HandoverNewDevice> newDevice() async {
@@ -173,6 +240,188 @@ void main() {
 
   Future<void> showPhone(WidgetTester tester, HandoverNewDevice device, {required AppLock lock, required FakeAccount account, String? code}) =>
       show(tester, HandoverApproveScreen(code: code ?? device.codeText, room: () => End(rooms), lock: lock, account: account, relay: relay, now: now));
+
+  testWidgets('a camera error can be retried, and a scan with no stored words asks for the password', (tester) async {
+    final device = await newDevice();
+    final lock = lockOn(MemoryStore(), FakeDevice(can: true, gives: true));
+    await lock.load();
+    final account = _PasswordOnly();
+    var scans = 0;
+    final phone = HandoverApproveScreen(
+      room: () => End(rooms),
+      lock: lock,
+      account: account,
+      relay: relay,
+      now: now,
+      scan: () async {
+        if (++scans == 1) throw StateError('camera unavailable');
+        return (text: device.codeText, denied: false);
+      },
+    );
+    await show(tester, phone);
+    expect(phone.usagePage, 'account/handover-approve');
+    expect(find.text('The camera could not be opened.'), findsOneWidget);
+    await tester.tap(find.text('Scan again'));
+    await settle(tester);
+    expect(scans, 2);
+    expect(tester.widget<PairingCode>(find.byType(PairingCode)).code, device.digits);
+    await tester.tap(find.byKey(const ValueKey('handover-yes')));
+    await settle(tester);
+    expect(account.keptAsked, 1);
+    expect(find.text('Your password first'), findsOneWidget);
+    expect(got, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('dismissing the scanner returns to the page that opened it', (tester) async {
+    var scans = 0;
+    await show(tester, Builder(builder: (context) => GestureDetector(
+      onTap: () => Navigator.of(context).push(PageRouteBuilder<void>(
+        pageBuilder: (_, _, _) => HandoverApproveScreen(scan: () async {
+          scans++;
+          return (text: null, denied: false);
+        }),
+      )),
+      child: const Text('Scan a device'),
+    )));
+    await tester.tap(find.text('Scan a device'));
+    await settle(tester);
+    expect(scans, 1);
+    expect(find.byType(HandoverApproveScreen), findsNothing);
+    expect(find.text('Scan a device'), findsOneWidget);
+    await close(tester);
+  });
+
+  for (final leave in [true, false]) {
+    testWidgets('handover rejects late approval after ${leave ? "leaving the screen" : "the code expires"}', (tester) async {
+      final device = await newDevice();
+      final prompt = _DelayedPrompt();
+      final lock = lockOn(MemoryStore(), prompt);
+      await lock.load();
+      final account = FakeAccount(kept: FakeAccount.words);
+      await showPhone(tester, device, lock: lock, account: account);
+      await tester.tap(find.byKey(const ValueKey('handover-yes')));
+      await settle(tester);
+      expect(prompt.asked, 1);
+      if (leave) {
+        await close(tester);
+      } else {
+        clock = clock.add(Handover.lifetime);
+      }
+      prompt.answer.complete(true);
+      await settle(tester);
+      expect(got, isEmpty);
+      if (leave) {
+        expect(device.phase, HandoverPhase.refused);
+        expect(account.keptAsked, 0);
+      } else {
+        expect(find.text('That code ran out'), findsOneWidget);
+        await close(tester);
+        device.close();
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('a late confirmation belongs only to the scan that opened the prompt', (tester) async {
+    final first = await newDevice();
+    final prompt = _DelayedPrompt();
+    final lock = lockOn(MemoryStore(), prompt);
+    await lock.load();
+    final account = FakeAccount(kept: FakeAccount.words);
+    late HandoverNewDevice second;
+    await show(tester, HandoverApproveScreen(
+      code: first.codeText,
+      room: () => End(rooms),
+      lock: lock,
+      account: account,
+      relay: relay,
+      now: now,
+      scan: () async => (text: second.codeText, denied: false),
+    ));
+    await tester.tap(find.byKey(const ValueKey('handover-yes')));
+    await settle(tester);
+    expect(prompt.asked, 1);
+    await tester.tap(find.byKey(const ValueKey('handover-no')));
+    await settle(tester);
+    expect(first.phase, HandoverPhase.refused);
+    second = await newDevice();
+    await tester.tap(find.text('Scan again'));
+    await settle(tester);
+    expect(tester.widget<PairingCode>(find.byType(PairingCode)).code, second.digits);
+    prompt.answer.complete(true);
+    await settle(tester);
+    expect(account.keptAsked, 0);
+    expect(got, isEmpty);
+    expect(second.phase, HandoverPhase.compare);
+    await close(tester);
+    await settle(tester);
+    expect(second.phase, HandoverPhase.refused);
+  });
+
+  for (final cancel in [true, false]) {
+    testWidgets('a new scan clears the password after the previous code ${cancel ? "was cancelled" : "expired"}', (tester) async {
+      final first = await newDevice();
+      final lock = lockOn(MemoryStore(), FakeDevice(can: false));
+      await lock.load();
+      final account = FakeAccount(kept: FakeAccount.words);
+      late HandoverNewDevice second;
+      await show(tester, HandoverApproveScreen(
+        code: first.codeText,
+        room: () => End(rooms),
+        lock: lock,
+        account: account,
+        relay: relay,
+        now: now,
+        scan: () async => (text: second.codeText, denied: false),
+      ));
+      final approve = find.byKey(const ValueKey('handover-yes'));
+      await tester.tap(approve);
+      await settle(tester);
+      final field = find.byType(EditableText);
+      await tester.enterText(field, 'discard this draft');
+      if (cancel) {
+        await tester.tap(find.text('Cancel'));
+      } else {
+        clock = clock.add(Handover.lifetime);
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await settle(tester);
+      expect(first.phase, cancel ? HandoverPhase.refused : HandoverPhase.expired);
+      second = await newDevice();
+      await tester.tap(find.text('Scan again'));
+      await settle(tester);
+      await tester.tap(approve);
+      await settle(tester);
+      expect(tester.widget<EditableText>(field).controller.text, isEmpty);
+      expect(account.passwordAsked, 0);
+      expect(got, isEmpty);
+      await close(tester);
+      await settle(tester);
+    });
+  }
+
+  testWidgets('handover keeps the approval open and allows a retry if local storage failed', (tester) async {
+    final device = await newDevice();
+    final prompt = FakeDevice(can: true, gives: true);
+    final lock = lockOn(MemoryStore(), prompt);
+    await lock.load();
+    final account = _UnavailableStorage();
+    await showPhone(tester, device, lock: lock, account: account);
+    final approve = find.byKey(const ValueKey('handover-yes'));
+    await tester.tap(approve);
+    await settle(tester);
+    expect(got, isEmpty);
+    expect(find.text('That did not work.'), findsOneWidget);
+    expect(find.textContaining('private storage error'), findsNothing);
+    account.available = true;
+    await tester.tap(approve);
+    await settle(tester);
+    expect(prompt.asked, 2);
+    expect(got, [FakeAccount.words]);
+    expect(find.text('Handed over'), findsOneWidget);
+    await close(tester);
+  });
 
   testWidgets('the phone shows the digits and the warning, asks its fingerprint on yes, and only then hands the words over', (tester) async {
     final words = AccountCrypto.newWords();

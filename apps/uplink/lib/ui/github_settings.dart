@@ -92,6 +92,16 @@ class _GitHubAccountsPageState extends State<GitHubAccountsPage> {
     if (mounted) toast(context, 'Open $url in your browser.');
   }
 
+  Future<bool> _copyCode(String code) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: code));
+      return true;
+    } on PlatformException {
+      if (mounted && _code == code) toast(context, 'Couldn’t copy the code. Enter it manually.');
+      return false;
+    }
+  }
+
   void _signIn({required bool browser}) => _run((current) async {
     if (!browser && !_token.text.trim().startsWith('github_pat_')) throw GitHubProblem.refused;
     final login = browser
@@ -99,13 +109,7 @@ class _GitHubAccountsPageState extends State<GitHubAccountsPage> {
             current: current,
             showCode: (code) async {
               setState(() => _code = code);
-              try {
-                await Clipboard.setData(ClipboardData(text: code));
-              } on PlatformException {
-                // The code remains visible for manual entry.
-                return;
-              }
-              if (current()) await _open(_deviceUrl);
+              if (await _copyCode(code) && current()) await _open(_deviceUrl);
             },
           )
         : await github.connect(_token.text, current: current);
@@ -172,7 +176,7 @@ class _GitHubAccountsPageState extends State<GitHubAccountsPage> {
                           icon: AppIcon(Lucide.copy, size: 18),
                           label: 'Copy code',
                           value: Text(code),
-                          onPress: () => Clipboard.setData(ClipboardData(text: code)),
+                          onPress: () => _copyCode(code),
                         ),
                         SettingRow(
                           icon: AppIcon(Lucide.externalLink, size: 18),
@@ -223,7 +227,7 @@ class _GitHubAccountsPageState extends State<GitHubAccountsPage> {
                       SettingRow(
                         icon: AppIcon(Lucide.externalLink, size: 18),
                         label: 'Create a token on GitHub',
-                        onPress: () => Sms.instance.openLink(
+                        onPress: () => _open(
                           'https://github.com/settings/personal-access-tokens/new?name=Uplink+previews&issues=read&pull_requests=read&contents=read',
                         ),
                       ),

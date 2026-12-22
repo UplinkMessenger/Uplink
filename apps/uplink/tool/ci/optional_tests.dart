@@ -19,16 +19,26 @@ const optionalSuites = [
 ];
 
 const macSuites = [
+  'test/chat_media_actions_test.dart',
   'test/custom_theme_actions_test.dart',
   'test/drop_interactions_test.dart',
   'test/file_platform_test.dart',
   'test/files_space_actions_test.dart',
   'test/files_space_share_in_test.dart',
   'test/desk_voice_test.dart',
+  'test/desktop_services_test.dart',
+  'test/host_relay_screens_test.dart',
+  'test/recording_actions_test.dart',
+  'test/recording_timeline_actions_test.dart',
+  // Rewind playback executes on Mac. Linux covers the unsupported layout.
+  'test/tldr_visuals_test.dart',
   'test/inbox_telegram_test.dart',
   'test/td_shutdown_test.dart',
   'test/web_no_ffi_test.dart',
   'test/media_player_test.dart',
+  'test/messaging_tool_actions_test.dart',
+  'test/paste_images_test.dart',
+  'test/settings_summary_actions_test.dart',
 ];
 
 List<String> checkOptional(List<String> lines, {required String root, List<String> expected = optionalSuites}) {
@@ -55,28 +65,47 @@ List<String> checkOptional(List<String> lines, {required String root, List<Strin
   ];
 }
 
+const launchSuites = [
+  'test/phone_launch_test.dart',
+  'test/desktop_launch_test.dart',
+  'test/discord_profile_check_test.dart',
+];
+
+// Keep the ordinary Mac build as well as both opt-in launch paths in the
+// combined coverage report. A failure or skip in either run fails this job.
+Future<void> _runMac(String name, List<String> suites, {List<String> flags = const []}) async {
+  final folder = Directory('build/qa/reports')..createSync(recursive: true);
+  final log = File('${folder.path}/$name.jsonl');
+  final proc = await Process.start(
+    'flutter',
+    ['test', '--no-pub', '--machine', '--coverage', ...flags, '--coverage-path=${folder.path}/$name.info', ...suites],
+    environment: {'UPLINK_LIVE': '0'},
+  );
+  final errors = stderr.addStream(proc.stderr);
+  await proc.stdout.pipe(log.openWrite());
+  await errors;
+  final lines = log.readAsLinesSync();
+  final problems = checkOptional(lines, root: Directory.current.path, expected: suites);
+  for (final problem in problems) {
+    stderr.writeln(problem);
+  }
+  stdout.writeln('${readLog(lines, root: Directory.current.path).length} $name cases, ${problems.length} issues');
+  if (await proc.exitCode != 0 || problems.isNotEmpty) exitCode = 1;
+}
+
 Future<void> main(List<String> args) async {
   if (args.length == 1 && args.first == '--mac-ci') {
     if (!Platform.isMacOS || !File('build/tdlib/mac/libtdjson.dylib').existsSync()) {
       throw StateError('Run tool/ci/prepare_tdlib_test.dart on macOS first.');
     }
-    final folder = Directory('build/qa/reports')..createSync(recursive: true);
-    final log = File('${folder.path}/mac.jsonl');
-    final proc = await Process.start(
-      'flutter',
-      ['test', '--no-pub', '--machine', '--coverage', '--coverage-path=${folder.path}/mac.info', ...macSuites],
-      environment: {'UPLINK_LIVE': '0'},
-    );
-    final errors = stderr.addStream(proc.stderr);
-    await proc.stdout.pipe(log.openWrite());
-    await errors;
-    final lines = log.readAsLinesSync();
-    final problems = checkOptional(lines, root: Directory.current.path, expected: macSuites);
-    for (final problem in problems) {
-      stderr.writeln(problem);
-    }
-    stdout.writeln('${readLog(lines, root: Directory.current.path).length} Mac cases, ${problems.length} issues');
-    if (await proc.exitCode != 0 || problems.isNotEmpty) exitCode = 1;
+    await _runMac('mac', macSuites);
+    await _runMac('mac-launch', launchSuites, flags: const [
+      '--dart-define=GHOST_FRAME_LOG=true',
+      '--dart-define=UPLINK_REVIEW=true',
+      // Only the build-time availability check uses this dummy ID. The
+      // profile test supplies its own approval UI and platform channel.
+      '--dart-define=UPLINK_DISCORD_CLIENT_ID=mock-profile',
+    ]);
     return;
   }
   if (args.length != 1 || args.first != '--with-published-helpers') {

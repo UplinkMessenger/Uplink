@@ -28,6 +28,21 @@ void main() {
   });
   tearDown(() => Moves.instance = Moves());
 
+  Future<void> startUntilRefused(HubCarrier hub) async {
+    addTearDown(hub.stop);
+    final down = Completer<void>();
+    void changed() {
+      if (hub.state.value == CarrierState.down && !down.isCompleted) down.complete();
+    }
+    hub.state.addListener(changed);
+    try {
+      await hub.start();
+      await down.future;
+    } finally {
+      hub.state.removeListener(changed);
+    }
+  }
+
   test('a relay that refuses this identity as moved: the move is taken, and the hub isn\'t dialled again', () async {
     final move = (await MoveStatement.make(me, next)).toJson();
     var dialled = 0;
@@ -43,14 +58,14 @@ void main() {
         ]);
       },
     );
-    await hub.start();
+    await startUntilRefused(hub);
+    // Observe several retry intervals after the refusal, however long sign-in took.
     await Future<void>.delayed(const Duration(milliseconds: 200));
     expect(Moves.instance.retired(me.id), isTrue);
     expect(Moves.instance.current(me.id), next.id);
     expect(hub.state.value, CarrierState.down);
     expect(hub.problem, contains('started over with new keys'));
     expect(dialled, 1, reason: 'every try would be refused the same');
-    await hub.stop();
   });
 
   test('a refusal that says moved with someone else\'s move is an ordinary refusal: nothing is taken', () async {
@@ -64,11 +79,9 @@ void main() {
         {'ok': false, 'err': 'moved', 'move': theirs},
       ]),
     );
-    await hub.start();
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await startUntilRefused(hub);
     expect(Moves.instance.retired(friend.id), isFalse);
     expect(hub.problem, contains('refused'));
-    await hub.stop();
   });
 
   test('a friend\'s move said by the relay as this device writes to them is taken, and why it didn\'t go is said', () async {
@@ -82,11 +95,20 @@ void main() {
         {'moved': friend.id, 'move': move},
       ]),
     );
-    await hub.start();
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    addTearDown(hub.stop);
+    final changed = Completer<void>();
+    void moved() {
+      if (!changed.isCompleted) changed.complete();
+    }
+    Moves.instance.addListener(moved);
+    try {
+      await hub.start();
+      await changed.future;
+    } finally {
+      Moves.instance.removeListener(moved);
+    }
     expect(Moves.instance.current(friend.id), friendNext.id);
     expect(hub.refusedWhy[friend.id], 'they started over with new keys');
-    await hub.stop();
   });
 
   test('a device of an account that moved to new keys keeps everything: the relay says moved, and the move is taken', () async {

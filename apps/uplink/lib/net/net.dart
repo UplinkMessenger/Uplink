@@ -1363,6 +1363,8 @@ class Net extends ChangeNotifier implements PeerBook {
 
   /// Stops the routes and forgets them: the app is closing, or a test is over.
   Future<void> shutdown() async {
+    // A later session may already have installed its own route listener.
+    if (Tunnel.onChanged == tunnelChanged) Tunnel.onChanged = null;
     for (final s in _subs) {
       await s.cancel();
     }

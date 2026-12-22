@@ -306,7 +306,7 @@ class Buddies extends ChangeNotifier {
 
   /// Everyone a request has passed between, whatever its state.
   List<Buddy> all = [];
-  bool _started = false;
+  bool _started = false, _disposed = false;
 
   /// Whether the list has been read in ([start]).
   bool get started => _started;
@@ -582,7 +582,7 @@ class Buddies extends ChangeNotifier {
   Timer? _poll;
 
   /// Asks again, now and then, for a friend request not yet answered ([askAgain]).
-  Timer? _again;
+  Timer? _startup, _again;
 
   /// How long an unanswered request is asked again for.
   static const askFor = Duration(days: 14);
@@ -609,6 +609,7 @@ class Buddies extends ChangeNotifier {
       final m = RegExp(r'^PlatformException\([^,]*, (.*?), .*\)$', dotAll: true).firstMatch('$e');
       throw MeError(m?.group(1) ?? '$e');
     }
+    if (_disposed) return r;
     final list = r['list'];
     if (list is List) {
       // Asked of the phone every twenty seconds: the listeners (the rail, people's faces) are told only when the
@@ -697,10 +698,11 @@ class Buddies extends ChangeNotifier {
   /// On a phone: reads the kept list, listens to the routes, and begins asking unanswered requests again. On a
   /// paired computer: reads the phone's list, now and every twenty seconds.
   Future<void> start() async {
-    if (_started) return;
+    if (_started || _disposed) return;
     _started = true;
     if (_remote) {
       await refresh();
+      if (_disposed) return;
       _poll = Timer.periodic(const Duration(seconds: 20), (_) => refresh());
       return;
     }
@@ -709,18 +711,24 @@ class Buddies extends ChangeNotifier {
     // an iPhone of its own.
     if (identical(this, _instance) && _port is _AppBuddiesPort) PendingInvites.instance.start();
     try {
-      all = [for (final j in jsonDecode(await _port.kept()) as List) ?Buddy.fromJson(j)];
+      final kept = await _port.kept();
+      if (_disposed) return;
+      all = [for (final j in jsonDecode(kept) as List) ?Buddy.fromJson(j)];
     } catch (_) {
+      if (_disposed) return;
       all = [];
     }
     // This account's vouches (lib/friends/vouches.dart), kept under its own name.
     try {
-      final me = _me = await _port.me();
+      final me = await _port.me();
+      if (_disposed) return;
+      _me = me;
       introductions._load();
       vouches.load(me.id, key: me.key);
       _readWallet(me);
       _carryIfOwed();
     } catch (_) {}
+    if (_disposed) return;
     _subs.add(_port.greetings.listen((g) => unawaited(_greeting(g.from, g.envelope))));
     _subs.add(_port.received.listen((r) => _sealed(r.from, r.envelope)));
     // Friends who started over with new keys (lib/net/moves.dart): folded now, and whenever another move is heard.
@@ -739,7 +747,7 @@ class Buddies extends ChangeNotifier {
     // asked again (the relay restarted five times that evening, one deploy each). Each unanswered request is
     // asked again: a little after starting, once the hub is reached, and every few minutes, for two weeks. The other
     // side takes a request it holds already as the same one, and answers one it has said yes to again.
-    Timer(startWait, () {
+    _startup = Timer(startWait, () {
       introductions.retry();
       unawaited(askAgain().then((_) => checkRequests()));
       // The account's other devices are asked what they vouched for, and told what this one did (GMFB-33); and what
@@ -2239,7 +2247,16 @@ class Buddies extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    _started = false;
     introductions._dispose();
+    _movesHeard?.removeListener(_movesChanged);
+    _movesHeard = null;
+    _startup?.cancel();
+    for (final timer in _profileTimers.values) {
+      timer.cancel();
+    }
+    _profileTimers.clear();
     _poll?.cancel();
     _again?.cancel();
     _teller?.cancel();

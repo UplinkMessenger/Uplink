@@ -43,6 +43,53 @@ void main() {
     expect(f.image.width, lessThanOrEqualTo(160));
   });
 
+  testWidgets('list and tile resolve the same saved thumbnail without fetching the original', (t) async {
+    final root = Directory.systemTemp.createTempSync('uplink-badge-');
+    final original = FilesStore.instance;
+    final store = FilesStore.instance = FilesStore.forTest(
+      base: null,
+      signer: KeysSigner(NetKeys.generate()),
+      data: root,
+    );
+    final thumbs = LocalThumbs.instance..reset();
+    addTearDown(() {
+      thumbs.reset();
+      FilesStore.instance = original;
+      store.dispose();
+      root.deleteSync(recursive: true);
+    });
+    final photo = file('beach.jpg');
+    final folder = File(store.cachedPath(photo)).parent.parent..createSync(recursive: true);
+    final path = File('${folder.path}/${photo.id}.thumb.png');
+    final bytes = File('assets/art/ghost-mark.png').readAsBytesSync();
+    path.writeAsBytesSync(bytes);
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      Column(
+        children: [
+          FileFace(key: const ValueKey('photo'), file: photo),
+          SizedBox.square(
+            dimension: 150,
+            child: FileTilePicture(key: const ValueKey('tile'), file: photo),
+          ),
+        ],
+      ),
+      AppState(),
+    );
+    for (var i = 0; i < 100 && thumbs.of(photo) is Future<Uint8List?>; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump();
+    }
+    await settle(t);
+    expect(thumbs.of(photo), bytes);
+    for (final target in ['photo', 'tile']) {
+      final face = find.byKey(ValueKey(target));
+      expect(find.descendant(of: face, matching: find.byType(Image)), findsOneWidget);
+    }
+    expect(store.cached(photo), isNull);
+  });
+
   test('list and grid share a thumbnail job, then reuse its bytes and disk copy', () async {
     final dir = await Directory.systemTemp.createTemp('uplink-thumbs-');
     final original = FilesStore.instance;

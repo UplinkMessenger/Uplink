@@ -106,6 +106,8 @@ class _PreviewStream extends Fake implements FileStream {
 
 class _AudioStore extends _PictureStore {
   final audio = _PreviewStream();
+  @override
+  Transfer? downloading(SpaceFile f) => null;
   final _updates = ChangeNotifier();
   @override
   void addListener(VoidCallback listener) => _updates.addListener(listener);
@@ -484,6 +486,18 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('a standalone Files pane keeps local view choices without an app preference store', (t) async {
+      await pumpScreen(t, await loadSheet(t), FilesSpaceScreen(channel: space, store: store), AppState());
+      final app = t.widget<WidgetsApp>(find.byType(WidgetsApp));
+      await t.pumpWidget(app);
+      await settle(t);
+      expect(find.byType(FileRow), findsWidgets);
+      await t.tap(find.bySemanticsLabel('Grid'));
+      await settle(t);
+      expect(find.byType(FileTile), findsWidgets);
+      expect(find.byType(FileRow), findsNothing);
+    });
+
     testWidgets('hovering reveals file actions without moving or resizing any row', (tester) async {
       await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), AppState(), size: const Size(1230, 810), platform: 'desktop');
       final first = find.byType(FileRow).first, second = find.byType(FileRow).last;
@@ -502,11 +516,62 @@ void main() {
         await settle(tester);
         expect(tester.getRect(action), slot);
         expect(action.hitTestable(), findsOneWidget);
+        final mark = find.descendant(of: action, matching: find.byType(GlacierFocusRing));
+        final focus = Focus.of(tester.element(mark));
+        focus.requestFocus();
+        await settle(tester);
+        await mouse.moveTo(Offset.zero);
+        await settle(tester);
+        expect(focus.hasFocus, isTrue);
+        expect(action.hitTestable(), findsOneWidget, reason: 'focus keeps the menu button visible after hover ends');
+        focus.unfocus();
+        await settle(tester);
         expect(rows.map(tester.getRect).toList(), bounds);
       }
       await mouse.moveTo(Offset.zero);
       await settle(tester);
       expect(rows.map(tester.getRect).toList(), bounds);
+    });
+
+    testWidgets('changing the file in a browser preview discards the earlier download', (t) async {
+      final files = _AudioStore()..browser = true;
+      final old = file(14, 'earlier.png', 500, 1);
+      final latest = file(15, 'current.png', 600, 2);
+      final current = ValueNotifier(old);
+      addTearDown(current.dispose);
+      final held = <String>[];
+      String hold(String path) {
+        final sink = HeldFiles.sink()..add(File(path).readAsBytesSync());
+        final url = sink.finish('image/png');
+        held.add(url);
+        return url;
+      }
+
+      addTearDown(() => held.forEach(HeldFiles.release));
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        ValueListenableBuilder(
+          valueListenable: current,
+          builder: (_, f, _) => FilePreviewScreen(channel: space, file: f, chat: true, store: files),
+        ),
+        AppState(),
+      );
+      expect(files.requests.keys, [old.id]);
+      current.value = latest;
+      await settle(t);
+      files.requests[old.id]!.complete(hold('assets/art/profile-panorama.webp'));
+      await settle(t);
+      expect(find.text('Getting it…'), findsOneWidget);
+      expect(files.requests.keys, [old.id, latest.id]);
+      final path = hold('assets/art/ghost-mark.png');
+      files.requests[latest.id]!.complete(path);
+      await settle(t);
+      expect(find.text('current.png'), findsWidgets);
+      expect(find.text('earlier.png'), findsNothing);
+      final image = t.widget<Image>(find.descendant(of: find.byType(InteractiveViewer), matching: find.byType(Image)));
+      final provider = (image.image as ResizeImage).imageProvider;
+      expect((provider as MemoryImage).bytes, await HeldFiles.bytes(path));
     });
 
     testWidgets('the inspector uses the original cached picture and fits it inside a short pane', (tester) async {
@@ -560,6 +625,84 @@ void main() {
           ]);
       Finder original(SpaceFile f) => find.byKey(ValueKey('tile-original-${f.id}'));
       final preview = find.byWidgetPredicate((w) => w is Image && w.image is ResizeImage && (w.image as ResizeImage).imageProvider is MemoryImage);
+
+      for (final inspector in [true, false]) {
+        testWidgets(
+          'a reused ${inspector ? "inspector" : "grid tile"} drops the old store’s pending image, even for the same ID',
+          (t) async {
+            final current = ValueNotifier(images);
+            addTearDown(current.dispose);
+            final f = photo();
+            final second = _TileStore()..browser = true;
+            final sink = HeldFiles.sink()..add(small);
+            final path = sink.finish('image/png');
+            addTearDown(() => HeldFiles.release(path));
+            await pumpScreen(
+              t,
+              await loadSheet(t),
+              Center(
+                child: SizedBox(
+                  width: 160,
+                  height: 140,
+                  child: ValueListenableBuilder(
+                    valueListenable: current,
+                    builder: (_, s, _) => inspector
+                        ? InspectorPicture(store: s, file: f, channel: space)
+                        : TilePicture(store: s, file: f, channel: space),
+                  ),
+                ),
+              ),
+              AppState(),
+            );
+            await t.pump(const Duration(milliseconds: 250));
+            expect(images.asked, [f.id]);
+            current.value = second;
+            await t.pump();
+            await t.pump(const Duration(milliseconds: 250));
+            images.requests[f.id]!.complete(picture);
+            await settle(t);
+            final image = inspector ? find.byKey(ValueKey('original-${f.id}')) : original(f);
+            expect(image, findsNothing);
+            expect(second.asked, [f.id]);
+            second.requests[f.id]!.complete(path);
+            await settle(t);
+            final provider = (t.widget<Image>(image).image as ResizeImage).imageProvider;
+            expect(provider, isA<MemoryImage>());
+            expect((provider as MemoryImage).bytes, small);
+          },
+        );
+      }
+
+      testWidgets('when a tile changes file the earlier response cannot overwrite the new original', (t) async {
+        final f = photo(), g = photo();
+        final current = ValueNotifier(f);
+        addTearDown(current.dispose);
+        await pumpScreen(
+          t,
+          await loadSheet(t),
+          Center(
+            child: SizedBox(
+              width: 160,
+              height: 140,
+              child: ValueListenableBuilder(
+                valueListenable: current,
+                builder: (_, file, _) => TilePicture(store: images, file: file, channel: space),
+              ),
+            ),
+          ),
+          AppState(),
+        );
+        current.value = g;
+        await settle(t);
+        expect(images.asked, [f.id, g.id]);
+        images.requests[g.id]!.complete(picture);
+        await settle(t);
+        images.requests[f.id]!.complete('assets/art/profile-panorama.webp');
+        await settle(t);
+        expect(original(f), findsNothing);
+        final provider = (t.widget<Image>(original(g)).image as ResizeImage).imageProvider;
+        expect((provider as FileImage).file.path, picture);
+      });
 
       testWidgets('shows its small picture, then the original decoded at the tile\'s size in the same place, asked for once', (tester) async {
         final sheet = await loadSheet(tester);
@@ -889,6 +1032,113 @@ void main() {
       expect(store.unfinished(space), hasLength(2));
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('a folder-only activity feed opens the right nested folder from the rail', (t) async {
+      store.put(space, [], folders: {'Work', 'Work/Research', 'Work/Research/Notes', 'Work/Travel'});
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        FilesSpaceScreen(channel: space, store: store),
+        AppState()..set('files_view', 'activity'),
+        size: const Size(1240, 810),
+      );
+      expect(find.text('No uploads yet'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('folder-Work')));
+      await settle(t);
+      await t.tap(find.byKey(const ValueKey('folder-tile-Work/Research')));
+      await settle(t);
+      expect(find.byKey(const ValueKey('crumb-Work/Research')), findsOneWidget);
+      expect(find.byKey(const ValueKey('folder-Work/Travel')), findsOneWidget);
+      await t.longPress(find.byKey(const ValueKey('folder-tile-Work/Research/Notes')));
+      await settle(t);
+      expect(find.text('New folder in it'), findsOneWidget);
+    });
+
+    testWidgets('a matching nested folder in a column search exposes its menu', (t) async {
+      store.put(space, [], folders: {'Work', 'Work/Research'});
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        FilesSpaceScreen(channel: space, store: store),
+        AppState(),
+        size: const Size(1240, 810),
+      );
+      await t.enterText(find.byType(EditableText), 'Research');
+      await settle(t);
+      expect(find.text('Research'), findsWidgets);
+      await t.longPress(find.byKey(const ValueKey('folder-Work/Research')));
+      await settle(t);
+      expect(find.text('New folder in it'), findsOneWidget);
+    });
+
+    for (final action in ['menu', 'open', 'share', 'location']) {
+      testWidgets('the inspector applies $action to the selected search result', (t) async {
+        final doc = file(8, 'report.pdf', 20, 3, folder: 'Work');
+        store.put(space, [doc, file(9, 'unrelated.pdf', 40, 1)], folders: {'Work'});
+        await pumpScreen(
+          t,
+          await loadSheet(t),
+          FilesSpaceScreen(channel: space, store: store),
+          AppState()..set('files_view', 'columns'),
+          size: const Size(1240, 810),
+        );
+        await t.enterText(find.byType(EditableText), 'report');
+        await settle(t);
+        final inspector = find.byKey(const ValueKey('files-inspector'));
+        final preview = find.byKey(ValueKey('preview-${doc.id}'));
+        expect(find.descendant(of: inspector, matching: find.text('report.pdf')), findsOneWidget);
+        switch (action) {
+          case 'menu':
+            await t.longPress(preview);
+            await settle(t);
+            expect(find.text('Share as a link'), findsOneWidget);
+          case 'open':
+            await t.tap(preview);
+            await settle(t);
+            expect(find.byType(FilePreviewScreen), findsOneWidget);
+          case 'share':
+            await t.tap(find.descendant(of: inspector, matching: find.text('Share')));
+            await settle(t);
+            expect(find.byKey(const ValueKey('deal-share')), findsOneWidget);
+            expect(find.textContaining('report.pdf · '), findsOneWidget);
+          case 'location':
+            await t.tap(find.descendant(of: inspector, matching: find.text('Work')));
+            await settle(t);
+            expect(find.byKey(const ValueKey('crumb-Work')), findsOneWidget);
+            expect(rows(), ['report.pdf']);
+        }
+      });
+    }
+
+    for (final action in ['menu', 'open', 'location']) {
+      testWidgets('a file in the activity feed supports $action on its original folder', (t) async {
+        final doc = file(8, 'report.pdf', 20, 3, folder: 'Work');
+        store.put(space, [doc], folders: {'Work'});
+        await pumpScreen(
+          t,
+          await loadSheet(t),
+          FilesSpaceScreen(channel: space, store: store),
+          AppState()..set('files_view', 'activity'),
+          size: const Size(1240, 810),
+        );
+        final row = find.byKey(ValueKey('file-${doc.id}'));
+        switch (action) {
+          case 'menu':
+            await t.longPress(row);
+            await settle(t);
+            expect(find.text('Share as a link'), findsOneWidget);
+          case 'open':
+            await t.tap(row);
+            await settle(t);
+            expect(find.byType(FilePreviewScreen), findsOneWidget);
+          case 'location':
+            await t.tap(find.text('Maya added 1 file to Work', findRichText: true));
+            await settle(t);
+            expect(find.byKey(const ValueKey('crumb-Work')), findsOneWidget);
+            expect(rows(), ['report.pdf']);
+        }
+      });
+    }
 
     testWidgets('columns select a document without downloading it, search and selection survive view changes', (tester) async {
       final state = AppState()..set('files_view', 'list');

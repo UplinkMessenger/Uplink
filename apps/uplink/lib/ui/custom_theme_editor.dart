@@ -137,6 +137,22 @@ Future<String?> readLookText(String path) async {
   return utf8.decode(bytes, allowMalformed: true);
 }
 
+/// The picker can return more than one copy even when asked for one. Read
+/// just the first and release all of the app's copies, including on error.
+Future<String?> readPickedLook(List<PickedFile> picked) async {
+  try {
+    return await readLookText(picked.first.path);
+  } finally {
+    for (final copy in picked.where((p) => p.owned)) {
+      try {
+        await File(copy.path).delete();
+      } on FileSystemException {
+        // Already evicted or inaccessible. Still release the other copies.
+      }
+    }
+  }
+}
+
 /// Takes in a look from a .uplinklook chosen with the device's picker: shown in the editor first, to keep or leave, as
 /// a pasted code's is. Where it came with CSS, asked first whether that is taken too (it takes the place of the
 /// person's own). Said plainly where the file is not a look.
@@ -147,20 +163,9 @@ Future<void> importLook(BuildContext context, AppState app) async {
   }
   String? text;
   try {
-    final picked = await FilePlatform.pick();
+    final picked = await FilePlatform.pick(most: 1);
     if (picked.isEmpty) return;
-    try {
-      text = await readLookText(picked.first.path);
-    } finally {
-      // A phone's picked copy is the app's own, and goes once read.
-      for (final p in picked) {
-        if (p.owned) {
-          try {
-            await File(p.path).delete();
-          } catch (_) {}
-        }
-      }
-    }
+    text = await readPickedLook(picked);
   } catch (e) {
     if (context.mounted) toast(context, 'Couldn\'t open the file: $e', tone: GlacierToastTone.danger);
     return;

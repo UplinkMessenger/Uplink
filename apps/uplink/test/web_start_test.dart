@@ -13,7 +13,9 @@ import 'package:ghost_messaging/files/files_model.dart' show SpaceFile;
 import 'package:ghost_messaging/keys.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
+import 'package:ghost_messaging/net/carrier.dart' show CarrierState;
 import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show HubCarrier;
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/sms.dart';
@@ -267,6 +269,53 @@ void main() {
     } finally {
       Sms.calls = before;
     }
+  });
+
+  test('account checks follow the active connection and stop when the tab releases its profile', () async {
+    final before = Account.instance;
+    final relay = _HelloCount();
+    final store = MemoryMeStore()..set('acct_address', '0x${'b' * 40}');
+    Account.instance = Account(relay: relay, port: _NoPort(), store: store, profiles: _NoProfiles());
+    addTearDown(() => Account.instance = before);
+    final a = _Hub(), b = _Hub();
+    final routes = _Routes();
+    final browser = MemoryBrowser();
+    var now = DateTime(2026, 11, 23, 12);
+    final stop = watchForRemoval(browser, now: () => now, routes: routes);
+    addTearDown(() {
+      stop();
+      routes.current.dispose();
+      a.state.dispose();
+      b.state.dispose();
+    });
+
+    routes.current.value = a;
+    a.state.value = CarrierState.up;
+    await Future<void>.delayed(Duration.zero);
+    expect(relay.hellos, 0, reason: 'the page already checked on first connection');
+    a.state.value = CarrierState.off;
+    a.state.value = CarrierState.up;
+    await Future<void>.delayed(Duration.zero);
+    expect(relay.hellos, 1);
+    now = now.add(const Duration(seconds: 31));
+    routes.current.value = b;
+    a.state.value = CarrierState.off;
+    a.state.value = CarrierState.up;
+    await Future<void>.delayed(Duration.zero);
+    expect(relay.hellos, 1, reason: 'the old connection is no longer observed');
+    b.state.value = CarrierState.up;
+    browser.becomeVisible();
+    await Future<void>.delayed(Duration.zero);
+    expect(relay.hellos, 2, reason: 'a visible tab does not repeat a recent reconnect check');
+
+    stop();
+    now = now.add(const Duration(minutes: 1));
+    browser.becomeVisible();
+    b.state.value = CarrierState.off;
+    b.state.value = CarrierState.up;
+    routes.current.value = a;
+    await Future<void>.delayed(Duration.zero);
+    expect(relay.hellos, 2, reason: 'a released tab cannot keep requesting account checks');
   });
 
   // The second review: a browser removed while its tab stayed open went on reading and writing until it was loaded
@@ -731,6 +780,21 @@ class _Themed extends StatelessWidget {
       ),
     );
   }
+}
+
+class _Hub extends Fake implements HubCarrier {
+  @override
+  final state = ValueNotifier(CarrierState.off);
+}
+
+class _Routes extends Fake implements Net {
+  final current = ValueNotifier<HubCarrier?>(null);
+  @override
+  HubCarrier? get hub => current.value;
+  @override
+  void addListener(VoidCallback listener) => current.addListener(listener);
+  @override
+  void removeListener(VoidCallback listener) => current.removeListener(listener);
 }
 
 /// A relay that counts how often a device asks whether it is still listed, and says it is.

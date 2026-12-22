@@ -147,6 +147,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     Analytics.instance.capture(UsageEvent.signupSubmitted, {'attempt': ++_attempts});
     final want = tidyHandle(_username.text);
     final password = _password.text;
+    final code = _referral.text.trim();
     if (!Me.goodUsername(want)) {
       Analytics.instance.capture(UsageEvent.signupStopped, {'at': 'username', 'reason': 'not_a_username'});
       return setState(() => _problem = 'A username is 3 to 20 letters, numbers, dots or underscores.');
@@ -172,7 +173,6 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
       return;
     }
     // The friend's code, now there is a username for it to belong to.
-    final code = _referral.text.trim();
     if (!StoreBuild.on && code.isNotEmpty) {
       if (mounted) setState(() => _busy = 'Adding your friend\'s code…'.t);
       final said = await sendSignupReferral(code, Me.instance.claimReferral);
@@ -196,7 +196,8 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     }
     _completed = true;
     Analytics.instance.capture(UsageEvent.signupDone, {'account': made, 'attempts': _attempts});
-    widget.onDone();
+    // The claim may already have moved the app past the welcome page.
+    if (mounted) widget.onDone();
   }
 
   @override

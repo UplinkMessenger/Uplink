@@ -3,12 +3,39 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 
+import 'live/live_kit.dart' show networkStep;
 import 'support/relay_app.dart';
 import 'support/relay_net.dart';
 import 'support/relay_pairs.dart';
 import 'support/request_journey.dart';
 
 void main() {
+  testWidgets('a failed network step preserves the original error without repeating the action', (t) async {
+    final failure = StateError('transfer failed');
+    var attempts = 0;
+    await expectLater(networkStep<void>(t, () async {
+      attempts++;
+      throw failure;
+    }), throwsA(same(failure)));
+    expect(attempts, 1);
+    expect(await networkStep<String?>(t, () async => null), isNull);
+  });
+
+  testWidgets('one transfer can wait for both a pending widget refresh and a network callback', (tester) async {
+    var refresh = false;
+    var arrived = false;
+    final pending = Future<void>.delayed(const Duration(milliseconds: 80), () => refresh = true);
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      arrived = true;
+    });
+    expect(refresh, isFalse);
+    await waitForUi(tester, 'file notification', () => arrived && refresh, within: const Duration(seconds: 3));
+    await pending;
+    expect(refresh, isTrue);
+    expect(arrived, isTrue);
+  });
+
   test('closing an account while its friends list is being saved does not notify a disposed list', () async {
     final net = RelayNet();
     final port = RelayApp(net, 'alex', net.relay('a.test'));

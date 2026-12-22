@@ -61,16 +61,18 @@ class _CustomCssEditorState extends State<CustomCssEditor> {
   }
 
   /// Every property the stylesheets name with its value on this page, as a rule to paste and cut down.
-  void _copyVariables() {
+  Future<void> _copyVariables() async {
     final t = context.tokens;
     final b = StringBuffer(':root {\n');
+    var count = 0;
     for (final name in CustomCss.known) {
       final value = t.raw(name);
-      if (value != null && value.isNotEmpty) b.writeln('  $name: $value;');
+      if (value == null || value.isEmpty) continue;
+      b.writeln('  $name: $value;');
+      count++;
     }
     b.writeln('}');
-    Clipboard.setData(ClipboardData(text: b.toString()));
-    toast(context, 'Copied ${CustomCss.known.length} variables with their values on this page');
+    await copyWithFeedback(context, b.toString(), 'Copied $count variables with their values on this page');
   }
 
   @override

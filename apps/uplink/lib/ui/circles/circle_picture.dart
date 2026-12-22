@@ -100,12 +100,13 @@ Future<CirclePick?> _pick(
   required int most,
   required int mostAcross,
   Future<List<String>> Function()? choose,
+  Future<List<FileSource>> Function()? pickSources,
 }) async {
   final List<String> picked;
   ChosenPicture? web;
   try {
     if (Sms.browser && choose == null) {
-      web = await _ownPicture();
+      web = await _ownPicture(pickSources: pickSources);
       if (web == null) return null;
       picked = [web.name];
     } else {
@@ -163,8 +164,11 @@ Future<CirclePick?> _pick(
 
 /// Asks for a picture for a circle's face, and which part of it (a round window): its stand-in and its full cut. For
 /// a circle being made (lib/ui/circles/new_circle.dart), which sends the cut up once it exists ([sendCirclePicture]).
-Future<CirclePick?> pickCirclePicture(BuildContext context, {Future<List<String>> Function()? choose}) =>
-    _pick(context, shape: 1, small: (bytes, crop, most) => circlePictureOf(bytes, crop: crop, most: most), most: circlePictureMax, mostAcross: circleFaceMost, choose: choose);
+Future<CirclePick?> pickCirclePicture(BuildContext context, {
+  Future<List<String>> Function()? choose,
+  Future<List<FileSource>> Function()? pickSources,
+}) => _pick(context, shape: 1, small: (bytes, crop, most) => circlePictureOf(bytes, crop: crop, most: most),
+    most: circlePictureMax, mostAcross: circleFaceMost, choose: choose, pickSources: pickSources);
 
 /// What sends a circle's own file up and what changes the circle: FilesStore's and Circles' own, unless a test says.
 typedef CircleFileUp = Future<Map<String, Object?>> Function(Circle c, File file, String name);
@@ -292,9 +296,9 @@ typedef ChosenPicture = ({String name, Uint8List bytes});
 
 /// The device's own picker for one picture, and what was chosen read; null where none was. A page in a browser asks
 /// the browser's picker, whose file is no path (GMFB-169).
-Future<ChosenPicture?> _ownPicture() async {
+Future<ChosenPicture?> _ownPicture({Future<List<FileSource>> Function()? pickSources}) async {
   if (Sms.browser) {
-    final file = (await BrowserFiles.pick(picture: true)).firstOrNull;
+    final file = (await (pickSources?.call() ?? BrowserFiles.pick(picture: true))).firstOrNull;
     return file == null ? null : (name: file.name, bytes: await file.read(0, file.size));
   }
   final picked = await Sms.instance.pickImages();

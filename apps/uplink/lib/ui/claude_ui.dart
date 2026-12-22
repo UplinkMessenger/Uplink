@@ -413,7 +413,6 @@ class ClaudeFixScreen extends StatefulWidget implements UsagePage {
 
 class _ClaudeFixScreenState extends State<ClaudeFixScreen> {
   Assistant get assistant => widget.assistant;
-  String get name => assistant.label;
   final _repo = TextEditingController();
   ClaudeFixSetup? _s;
   String? _problem;

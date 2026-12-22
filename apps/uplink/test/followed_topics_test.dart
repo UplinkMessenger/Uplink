@@ -12,17 +12,25 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/sms.dart' show Sms;
+import 'package:ghost_messaging/tldr/tldr.dart';
+import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
+
+import 'package:ghost_messaging/ui/chat_rail.dart' show ChatRail;
 import 'package:ghost_messaging/ui/common/buttons.dart' show IconTap;
 import 'package:ghost_messaging/ui/followed_topics.dart';
+import 'package:ghost_messaging/ui/hangout_screen.dart' show HangoutScreen;
 import 'package:ghost_messaging/ui/inbox_ui.dart';
+import 'package:ghost_messaging/ui/recording_float.dart' show RecordingPlaybackDrawer;
 import 'package:ghost_messaging/ui/thread.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:ghost_messaging/voice/scribe.dart';
 import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 
 import 'support/drawn_ink.dart';
 import 'support/list_harness.dart';
+import 'support/open_space_fakes.dart' show FakeHub, FakeRoute;
 
 const _name = 'Friday’s show';
 const _before = 'East gate at 7 PM';
@@ -35,7 +43,7 @@ class _Net extends InboxNetwork {
   final String id, name;
   final String title;
   final bool mine;
-  bool muted = false, blocked = false, disappearing = false, gone = false;
+  bool muted = false, blocked = false, disappearing = false, gone = false, group = false;
   int reads = 0, loads = 0, sends = 0;
   String? edit;
   @override
@@ -50,7 +58,7 @@ class _Net extends InboxNetwork {
   @override
   bool isBlocked(String chatId) => blocked;
   @override
-  List<InboxChat> get chats => [InboxChat(network: id, id: 'chat', title: title, date: _now, muted: muted)];
+  List<InboxChat> get chats => [InboxChat(network: id, id: 'chat', title: title, date: _now, muted: muted, group: group)];
   @override
   List<InboxMessage> messagesOf(String chatId) => [
     if (!gone)
@@ -476,6 +484,55 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
+  testWidgets('a topic review closes if the same conversation becomes a group', (tester) async {
+    await confirm(signal.source!.ref, telegram.source!.ref);
+    await openList(tester);
+    await press(tester, find.text('Draft update'));
+    await tester.enterText(find.byType(EditableText), 'Private change');
+    await settle(tester);
+    final direct = signal.source!.ref;
+    signal.group = true;
+    signal.change();
+    await settle(tester);
+    expect(signal.source!.ref.version, direct.version);
+    expect(signal.source!.canDraft, isFalse);
+    expect(find.text('Private change'), findsNothing);
+    expect(find.text('Open draft for Jo · Signal'), findsNothing);
+    expect(find.byType(InboxChatScreen), findsNothing);
+    expect(signal.sends, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('a followed space message opens its exact channel and message', (tester) async {
+    final channel = VoiceChannel.make('Band practice');
+    final previous = Voice.instance.own;
+    final message = HangoutMessage(
+      id: 'booking', from: 'actor', name: 'Jo', text: 'Private rehearsal time', at: _now.millisecondsSinceEpoch,
+    );
+    final room = HangoutRoom(
+      channel: channel, route: FakeRoute(FakeHub(), 'this-device'), store: MemoryHangoutStore(), name: 'You',
+    )..messages = [message];
+    Voice.instance
+      ..own = [channel]
+      ..putHangout(room);
+    addTearDown(() {
+      Voice.instance
+        ..own = previous
+        ..clearHangouts();
+    });
+    final source = TopicSource.inSpace(channel, message)!;
+    expect(await topics.attach(_name, source.ref), isTrue);
+    await openList(tester);
+    await press(tester, find.text('Open original'));
+    final original = tester.widget<HangoutScreen>(find.byType(HangoutScreen));
+    expect(original.channel.room, channel.room);
+    expect(original.showMessage, message.id);
+    expect(room.messages, [message]);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
+  });
+
   testWidgets('a draft is blocked when its source changes during review', (tester) async {
     await confirm(signal.source!.ref, telegram.source!.ref);
     await openList(tester);
@@ -495,6 +552,261 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 4));
   });
+
+  testWidgets('returning from an unchanged draft keeps the confirmed change and never sends automatically', (tester) async {
+    final change = await confirm(signal.source!.ref, telegram.source!.ref);
+    await openList(tester);
+    await press(tester, find.text('Draft update'));
+    await tester.enterText(find.byType(EditableText), 'Please use the north entrance');
+    await settle(tester);
+    await press(tester, find.text('Open draft for Jo · Signal'));
+    final chat = tester.widget<InboxChatScreen>(find.byType(InboxChatScreen));
+    expect(chat.draft, 'Please use the north entrance');
+    expect(await chat.validateDraft!(), isTrue);
+    Navigator.of(tester.element(find.byType(InboxChatScreen))).pop();
+    await settle(tester);
+    await settle(tester);
+    expect(find.text('Undo confirmation'), findsOneWidget);
+    expect(find.text('Please use the north entrance'), findsNothing);
+    expect(topics.all.single.change, change);
+    expect(signal.sends + telegram.sends, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+  });
+
+  testWidgets('a confirmed update can have no recipients or several outgoing messages to choose from', (tester) async {
+    phone.messages[1]!.single['outgoing'] = false;
+    final received = (await FollowedTopics.readText(1, 'sms:1'))!;
+    await confirm(received.ref, telegram.source!.ref);
+    await openList(tester);
+    expect(find.textContaining('Add an earlier direct message'), findsOneWidget);
+    expect(find.text('Draft update'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+    topics.remove(_name);
+    phone.messages[1]!.single['outgoing'] = true;
+    final sent = (await FollowedTopics.readText(1, 'sms:1'))!;
+    await confirm(sent.ref, telegram.source!.ref);
+    expect(await topics.attach(_name, signal.source!.ref), isTrue);
+    await openList(tester);
+    expect(find.textContaining('Choose who to update.'), findsOneWidget);
+    expect(find.text('Draft update'), findsNWidgets(2));
+    expect(find.text('To Jo on Signal'), findsOneWidget);
+    expect(find.text('To Jo on Uplink'), findsOneWidget);
+    expect(signal.sends + telegram.sends, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+  });
+
+  testWidgets('a newer suggestion can be inspected without replacing the confirmed change', (tester) async {
+    signal.edit = 'Friday show at 8:15 PM, room 1';
+    telegram.edit = 'Show on Saturday at 8:15 PM, room 1';
+    final change = await confirm(signal.source!.ref, telegram.source!.ref);
+    phone.messages[1]!.single.addAll({
+      'body': 'Show on Saturday at 8:15 PM, room 2',
+      'date': _now.add(const Duration(minutes: 12)).millisecondsSinceEpoch,
+    });
+    await openList(tester);
+    await press(tester, find.text('Possible change · Place'));
+    expect(find.text('Back to confirmed change'), findsOneWidget);
+    expect(find.textContaining('room 2'), findsWidgets);
+    await press(tester, find.text('Back to confirmed change'));
+    expect(find.text('Draft update'), findsOneWidget);
+    expect(find.text('Back to confirmed change'), findsNothing);
+    expect(topics.all.single.change, change);
+    expect(topics.all.single.refs, hasLength(2));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester);
+  });
+
+  testWidgets('an edited suggestion cannot be added unseen to the timeline', (tester) async {
+    await topics.attach(_name, signal.source!.ref);
+    await openList(tester);
+    expect(find.text(_after), findsWidgets);
+    telegram.edit = 'Later edit that has not been reviewed';
+    await press(tester, find.text('Add to timeline'));
+    expect(find.text('The source changed or is unavailable.'), findsWidgets);
+    expect(topics.all.single.refs.single.provider, 'signal');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('launcher plan changes require both original messages and open the confirmed topic', (tester) async {
+    await confirm(signal.source!.ref, telegram.source!.ref);
+    final room = VoiceChannel.make('The band');
+    Voice.instance.own = [room];
+    final store = MemoryHangoutStore()
+      ..keepMessages(room.chatRoom, [
+        HangoutMessage(id: 'space-message', from: 'ava', name: 'Ava', text: 'See you there', at: _now.millisecondsSinceEpoch),
+      ]);
+    Voice.instance.putHangout(HangoutRoom(channel: room, route: FakeRoute(FakeHub(), 'me'), name: 'Me', store: store));
+    final day = TldrDay(app: app, cacheOnly: true, clock: () => _now.add(const Duration(hours: 1)))..start();
+    try {
+      await pumpScreen(tester, await loadSheet(tester), const Center(child: Text('Open change')), app);
+      await settle(tester);
+      final actions = <String, ValueChanged<BuildContext>>{};
+      final data = await HomeWidgets.snapshot(day, {'changes'}, actions: actions);
+      final change = (data['changes'] as List).single as Map;
+      expect(change['name'], _name);
+      expect(change['before'], _before);
+      expect(change['text'], _after);
+      actions[change['tap']]!(tester.element(find.text('Open change')));
+      await settle(tester);
+      expect(find.text(_name), findsWidgets);
+      telegram.blocked = true;
+      expect((await HomeWidgets.snapshot(day, {'changes'}))['changes'], isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 4));
+    } finally {
+      day.dispose();
+      Voice.instance.own = [];
+      Voice.instance.clearHangouts();
+    }
+  });
+
+  testWidgets('launcher rewind uses a saved marker and opens playback at the matching line', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('widget-call-');
+    CallRecorder.folderForTest = dir;
+    final room = VoiceChannel.make('The band');
+    Voice.instance.own = [room];
+    final day = TldrDay(app: app, cacheOnly: true);
+    final recordings = [
+      for (final i in [0, 1, 2])
+        Recording(
+          id: 'rewind-$i',
+          path: '${dir.path}/clip$i.mp4',
+          space: room.name,
+          seed: room.seed,
+          at: _now.add(Duration(minutes: i)),
+          seconds: 120,
+          people: ['Maya'],
+          markers: i == 2
+              ? [48]
+              : i == 1
+              ? [10]
+              : [],
+        ),
+    ];
+    const line = SaidLine(who: 'Maya', start: Duration(seconds: 47), end: Duration(seconds: 50), text: 'Bring the speakers');
+    const last = SaidLine(who: 'Maya', start: Duration(seconds: 80), end: Duration(seconds: 83), text: 'Bye!');
+    final actions = <String, ValueChanged<BuildContext>>{};
+    Future<List> read() async {
+      final data = await tester.runAsync(() => HomeWidgets.snapshot(day, {'rewind'}, actions: actions));
+      return data!['rewind'] as List;
+    }
+
+    try {
+      await pumpScreen(tester, await loadSheet(tester), const Center(child: Text('Rewind')), app);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('ghost/scribe'),
+        (_) async => throw PlatformException(code: 'No decoder'),
+      );
+      expect(await read(), isEmpty);
+      for (final (i, r) in recordings.indexed) {
+        File(r.path).createSync();
+        File('${dir.path}/clip$i.transcript.json').writeAsStringSync(jsonEncode(const Transcript(lines: [line, last])));
+        CallRecorder.instance.keep(r);
+        final row = (await read()).single as Map;
+        expect(row['offset'], i == 2 ? 47 : 80);
+        expect(row['levels'], hasLength(40));
+        if (i == 2) {
+          actions[row['tap']]!(tester.element(find.text('Rewind')));
+        }
+      }
+      await settle(tester);
+      expect(tester.widget<RecordingPlaybackDrawer>(find.byType(RecordingPlaybackDrawer)).start, line.start);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 4));
+    } finally {
+      day.dispose();
+      Voice.instance.own = [];
+      for (final recording in recordings) {
+        CallRecorder.instance.delete(recording);
+      }
+      CallRecorder.folderForTest = null;
+      dir.deleteSync(recursive: true);
+    }
+  });
+
+  testWidgets('a followed call opens at the selected transcript line and expires when its file disappears', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('topic-call-');
+    CallRecorder.folderForTest = dir;
+    final room = VoiceChannel.make('The band');
+    Voice.instance.own = [room];
+    final recording = Recording(
+      id: 'rec-moment',
+      path: '${dir.path}/show.mp4',
+      space: room.name,
+      seed: room.seed,
+      at: _now,
+      seconds: 200,
+      people: ['Maya'],
+    );
+    const line = SaidLine(
+      who: 'Maya',
+      start: Duration(seconds: 47),
+      end: Duration(seconds: 50),
+      text: 'Loading the speakers',
+    );
+    addTearDown(() {
+      Voice.instance.own = [];
+      CallRecorder.instance.delete(recording);
+      CallRecorder.folderForTest = null;
+      dir.deleteSync(recursive: true);
+    });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('ghost/scribe'),
+      (_) async => throw PlatformException(code: 'No media decoder in this test'),
+    );
+    File('${dir.path}/show.transcript.json').writeAsStringSync(jsonEncode(const Transcript(lines: [line])));
+    await pumpScreen(tester, await loadSheet(tester), const Center(child: Text('Transcript')), app);
+    final context = tester.element(find.text('Transcript'));
+    followMoment(context, recording, line);
+    await settle(tester);
+    expect(find.text('This recording is unavailable for topics.'), findsWidgets);
+    expect(find.text('Save topic'), findsNothing);
+    File(recording.path).createSync();
+    CallRecorder.instance.keep(recording);
+    followMoment(context, recording, line);
+    await settle(tester);
+    await tester.enterText(find.byType(EditableText), _name);
+    await press(tester, find.text('Save topic'));
+    expect(topics.all.single.refs.single.provider, 'call');
+    openFollowedTopics(context, name: _name);
+    await settle(tester);
+    await press(tester, find.text('Open original'));
+    final drawer = tester.widget<RecordingPlaybackDrawer>(find.byType(RecordingPlaybackDrawer));
+    expect(drawer.recording.id, recording.id);
+    expect(drawer.start, line.start);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 4));
+    File(recording.path).deleteSync();
+    expect(await topics.resolve(topics.all.single.refs.single), isNull);
+  });
+
+
+  for (final provider in ['text', 'signal']) {
+    testWidgets('a chat map follows only the selected $provider message and ignores missing rows', (tester) async {
+      final Widget page = provider == 'text'
+          ? ThreadScreen(thread: 1, people: (await FollowedTopics.readText(1, 'sms:1'))!.conversation!.people)
+          : InboxChatScreen(network: signal, chatId: 'chat');
+      await pumpScreen(tester, await loadSheet(tester), page, app);
+      final map = tester.widget<ChatRail>(find.byType(ChatRail));
+      expect(map.follow!('removed'), isNull);
+      final action = map.follow!(map.marks.single.id)!;
+      expect(action.label, 'Follow this topic');
+      action.onPress();
+      await settle(tester);
+      await tester.enterText(find.byType(EditableText).last, _name);
+      await press(tester, find.text('Save topic'));
+      expect(topics.all.single.refs.single.provider, provider);
+      expect(topics.all.single.refs.single.message, provider == 'text' ? 'sms:1' : 'one');
+      expect(signal.sends, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 4));
+    });
+  }
+
 
   testWidgets('the dashboard flags a change across chats, lets you dismiss it and accepts a newer revision', (tester) async {
     await topics.attach(_name, signal.source!.ref);

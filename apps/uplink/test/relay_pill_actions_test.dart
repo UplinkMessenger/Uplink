@@ -19,6 +19,14 @@ import 'support/settings_actions.dart';
 
 const _ice = 'wss://ice.example.com/hub';
 
+class _RelaySession extends RelayChoices {
+  @override
+  Future<void> setMasked(bool on) async {
+    masked = on;
+    notifyListeners();
+  }
+}
+
 class _Tunnel extends Fake with ChangeNotifier implements Tunnel {
   @override
   TunnelWay way = TunnelWay.off;
@@ -60,7 +68,7 @@ void main() {
   late AddedRelays added;
   setUp(() {
     ListPhone([]).install();
-    net = RelayChoices();
+    net = _RelaySession();
     tunnel = _Tunnel();
     app = AppState();
     official = OfficialRelays(ask: (r) async => (ms: 30, mesh: null));
@@ -140,6 +148,18 @@ void main() {
     expect(net.requested, [_ice]);
     expect(keyed('relay-card'), findsOneWidget);
   });
+  testWidgets('the IP switch changes the same network shown in the relay card', (tester) async {
+    final original = Net.instance.masked;
+    await draw(tester);
+    expect(find.text('Not masked'), findsOneWidget);
+    await press(tester, keyed('privacy-mask-switch'));
+    expect(net.masked, isTrue);
+    expect(find.text('Masked'), findsOneWidget);
+    expect(Net.instance.masked, original);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('a routing failure dismisses the card and displays a warning shield until Tor is switched back off', (tester) async {
     await draw(tester);
     await press(tester, keyed('privacy-tor-switch'));

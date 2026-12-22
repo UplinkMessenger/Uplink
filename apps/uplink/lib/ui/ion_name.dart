@@ -12,6 +12,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'fx_cache.dart' show FxProgram;
 import 'name_raster_cache.dart';
 
 /// The one clock every Ion name on screen runs by: started as the first is shown, stopped as the last goes, and
@@ -167,23 +168,9 @@ class MovesOnlyWhen extends StatelessWidget {
   }
 }
 
-/// The shader, loaded once for the whole app.
-class _IonProgram {
-  static ui.FragmentProgram? program;
-  static bool _asked = false;
-  static final ready = ValueNotifier<bool>(false);
-
-  static void load() {
-    if (_asked) return;
-    _asked = true;
-    ui.FragmentProgram.fromAsset('shaders/ion_name.frag').then((p) {
-      program = p;
-      ready.value = true;
-    }, onError: (Object _) {
-      // No shader here: the plain plume stands in.
-    });
-  }
-}
+/// Share the cosmetic shader cache. On a failed load the animated plain
+/// plume continues to use the same clock and rasterized name.
+final _ionProgram = FxProgram.of('shaders/ion_name.frag');
 
 final _nameRasters = NameRasterCache();
 
@@ -220,13 +207,12 @@ class _IonNameTextState extends State<IonNameText> {
   @override
   void initState() {
     super.initState();
-    _IonProgram.load();
-    _IonProgram.ready.addListener(_programReady);
+    _ionProgram.addListener(_programReady);
     _programReady();
   }
 
   void _programReady() {
-    final p = _IonProgram.program;
+    final p = _ionProgram.program;
     if (p != null && _shader == null) {
       _shader = p.fragmentShader();
       if (mounted) setState(() {});
@@ -248,7 +234,7 @@ class _IonNameTextState extends State<IonNameText> {
 
   @override
   void dispose() {
-    _IonProgram.ready.removeListener(_programReady);
+    _ionProgram.removeListener(_programReady);
     if (_attached) IonClock.instance.detach();
     _shader?.dispose();
     super.dispose();

@@ -63,12 +63,12 @@ String securitySummary() {
 }
 
 /// What everything on the page listens to.
-Listenable get _everything => Listenable.merge([Net.instance, Tunnel.instance, if (!Sms.browser) AppLock.instance]);
+Listenable _everything(Net? net) => Listenable.merge([net ?? Net.instance, Tunnel.instance, if (!Sms.browser) AppLock.instance]);
 
 /// The page: the shield, the switches. [open] opens a part's own page by its id, at a setting on it where given.
-List<Widget> securityPage(BuildContext context, {required void Function(String id, {String? seek}) open}) => [
-      const SecurityShield(),
-      PaneLive(listenable: _everything, cards: () => _switches(context, open)),
+List<Widget> securityPage(BuildContext context, {required void Function(String id, {String? seek}) open, Net? net}) => [
+      SecurityShield(net: net),
+      PaneLive(listenable: _everything(net), cards: () => _switches(context, open, net ?? Net.instance)),
       // Starting over with new keys (docs/COMPROMISE_RECOVERY.md, section 10): while Recovery.on, or once one is made.
       startOverSection(context),
     ];
@@ -76,8 +76,7 @@ List<Widget> securityPage(BuildContext context, {required void Function(String i
 Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
 
 /// The card of switches, as things stand now.
-PaneSection _switches(BuildContext context, void Function(String id, {String? seek}) open) {
-  final net = Net.instance;
+PaneSection _switches(BuildContext context, void Function(String id, {String? seek}) open, Net net) {
   final tunnel = Tunnel.instance;
   final way = tunnel.way;
   final torOffered = tunnel.torOffered;
@@ -115,7 +114,7 @@ PaneSection _switches(BuildContext context, void Function(String id, {String? se
             : net.postQuantumElsewhere
                 ? 'On, from another of your devices'.t
                 : 'Off: P-256 alone, the smallest messages'.t),
-        control: GlacierSwitch(checked: net.postQuantum, onCheckedChange: (v) => chooseEncryptionMethod(context, v), ariaLabel: 'Post-quantum encryption'),
+        control: GlacierSwitch(checked: net.postQuantum, onCheckedChange: (v) => chooseEncryptionMethod(context, v, net: net), ariaLabel: 'Post-quantum encryption'),
         onPress: () => open('encryption-method'),
       ),
       SettingRow(
@@ -127,7 +126,7 @@ PaneSection _switches(BuildContext context, void Function(String id, {String? se
             : through
                 ? 'Masked while you go through another relay or Tor'.t
                 : 'Calls and links with friends can show your address'.t),
-        control: GlacierSwitch(checked: net.masked, onCheckedChange: (v) => setIpMask(context, v), ariaLabel: ipMaskLabel),
+        control: GlacierSwitch(checked: net.masked, onCheckedChange: (v) => setIpMask(context, v, net: net), ariaLabel: ipMaskLabel),
         onPress: () => open('ip-mask'),
       ),
       if (hideFromRelayOffered()) ...[
@@ -171,15 +170,16 @@ PaneSection _switches(BuildContext context, void Function(String id, {String? se
 
 /// The shield over the switches: how many protections are on, and a mark for each, lit while it is on.
 class SecurityShield extends StatelessWidget {
-  const SecurityShield({super.key});
+  const SecurityShield({super.key, this.net});
+  final Net? net;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ListenableBuilder(
-      listenable: _everything,
+      listenable: _everything(net),
       builder: (context, _) {
-        final all = protections();
+        final all = protections(net: net);
         final on = all.where((p) => p.state == ProtectionState.on).length;
         final whole = on == all.length;
         final hue = settingsHue(t);

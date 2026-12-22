@@ -47,7 +47,8 @@ class NotesScreen extends StatefulWidget implements UsagePage {
 }
 
 class _NotesScreenState extends State<NotesScreen> with WidgetsBindingObserver {
-  late final NotesDoc _doc = widget.doc ?? NotesDoc.instance;
+  late NotesDoc _doc = widget.doc ?? NotesDoc.instance;
+  int _generation = 0;
 
   /// Whether the conversation the note began as has anything in it: Earlier notes is offered only then.
   bool _earlier = false;
@@ -57,7 +58,7 @@ class _NotesScreenState extends State<NotesScreen> with WidgetsBindingObserver {
   /// begin the note without it.
   bool _folding = true;
 
-  final _page = GlobalKey<NotePageState>();
+  var _page = GlobalKey<NotePageState>();
 
   @override
   void initState() {
@@ -69,14 +70,15 @@ class _NotesScreenState extends State<NotesScreen> with WidgetsBindingObserver {
 
   /// What was written in the conversation, folded into the note where it has nothing yet.
   Future<void> _foldEarlier() async {
+    final generation = ++_generation;
     List<Message> messages;
     try {
       messages = await Sms.instance.messages(widget.thread, limit: 5000);
     } catch (_) {
-      if (mounted) setState(() => _folding = false);
+      if (mounted && generation == _generation) setState(() => _folding = false);
       return;
     }
-    if (!mounted) return;
+    if (!mounted || generation != _generation) return;
     final written = [
       for (final m in messages.reversed)
         if (m.notice == null) (body: m.body, at: m.date.millisecondsSinceEpoch),
@@ -109,6 +111,29 @@ class _NotesScreenState extends State<NotesScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(NotesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.doc ?? NotesDoc.instance;
+    if (widget.thread == oldWidget.thread && identical(_doc, next)) return;
+    _doc.removeListener(_changed);
+    _doc.flush();
+    _doc = next;
+    _doc.addListener(_changed);
+    _page = GlobalKey<NotePageState>();
+    _earlier = false;
+    _folding = true;
+    unawaited(_foldEarlier());
+  }
+
+  Future<void> _openLink(String url) async {
+    final generation = _generation;
+    final opened = await Sms.instance.openLink(url).catchError((_) => false);
+    if (!opened && mounted && generation == _generation) {
+      toast(context, "Couldn't open the link".t, tone: GlacierToastTone.danger);
+    }
+  }
+
   void _openEarlier() {
     setState(() => _historyOpens++);
     push<void>(context, (_) => ThreadScreen(thread: widget.thread, people: widget.people, earlier: true));
@@ -137,7 +162,7 @@ class _NotesScreenState extends State<NotesScreen> with WidgetsBindingObserver {
                 text: _doc.text,
                 readOnly: _folding,
                 onChange: _doc.edited,
-                onOpenLink: (url) => unawaited(Sms.instance.openLink(url)),
+                onOpenLink: (url) => unawaited(_openLink(url)),
                 placeholder: 'Write anything. It is kept on all your devices.'.t,
                 words: editorWords,
               ),

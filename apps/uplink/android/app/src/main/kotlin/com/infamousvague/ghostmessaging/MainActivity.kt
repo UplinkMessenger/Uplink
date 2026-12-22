@@ -36,6 +36,12 @@ open class MainActivity : FlutterActivity() {
          */
         @Volatile private var sharedEvents: EventChannel.EventSink? = null
 
+        // A new launcher instance can be placed while the cached engine is
+        // already running. Do not start an engine just to service a receiver.
+        internal fun widgetsChanged() {
+            sharedEvents?.success(mapOf("type" to "widgets"))
+        }
+
         /**
          * The app started with no screen, or one already running told to connect again (Matt, 2026-12-07: "I don't see
          * stuff like "new message from tintin" with a message preview"): what the look for something held while the
@@ -324,6 +330,8 @@ open class MainActivity : FlutterActivity() {
             fun bg(work: () -> Any?) = on(io, work)
             if (screenless && call.method in NEEDS_SCREEN) { result.error("no-screen", "Open Uplink first.", null); return@setMethodCallHandler }
             when (call.method) {
+                "homeWidgetKinds" -> bg { GhostWidgets.installed(applicationContext) }
+                "homeWidgetData" -> bg { GhostWidgets.publish(applicationContext, call.arguments as? String); null }
                 "status" -> result.success(status())
                 // Whether this start has a screen: none where the app was started to take what was held ([startScreenless]).
                 "screen" -> result.success(!screenless)
@@ -931,6 +939,10 @@ open class MainActivity : FlutterActivity() {
 
     private fun openRequest(intent: Intent?, fresh: Boolean = false): Map<String, Any?>? {
         intent ?: return null
+        GhostWidgets.target(this, intent)?.let {
+            setIntent(Intent(intent).removeWidgetAction())
+            return mapOf("homeWidget" to it)
+        }
         val thread = intent.getLongExtra(Notifier.EXTRA_THREAD, -1)
         if (thread >= 0) return mapOf("thread" to thread)
         // A Signal or Telegram message's notification (Notifier.inbox): its chat.

@@ -5,23 +5,27 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
 import '../kit/settings_kit.dart';
+import '../net/hub_carrier.dart' show NetSigner;
 import '../net/net.dart';
 import '../net/relay_rewards.dart';
 import 'common.dart';
 import '../l10n/words.dart';
 
 class CommunityRelaysScreen extends StatefulWidget {
-  const CommunityRelaysScreen({super.key, this.rewards});
+  const CommunityRelaysScreen({super.key, this.rewards, this.signer});
 
   /// Where the list and the claim go: Uplink's relay where null (a test gives its own).
   final RelayRewards? rewards;
+
+  /// The account whose setup lines and claim are shown. By default this
+  /// follows the current hub session.
+  final NetSigner? signer;
 
   @override
   State<CommunityRelaysScreen> createState() => _CommunityRelaysScreenState();
@@ -61,16 +65,21 @@ class _CommunityRelaysScreenState extends State<CommunityRelaysScreen> {
     }
   }
 
+  NetSigner? get _signer => widget.signer ?? Net.instance.hub?.signer;
+
   Future<void> _claim() async {
-    final signer = Net.instance.hub?.signer;
+    // Return in the address field can submit even while the button is disabled.
+    if (_claiming) return;
+    final signer = _signer;
     if (signer == null) return toast(context, 'Sign in first.'.t);
     if (_hub.text.trim().isEmpty) return toast(context, 'Your relay\'s address first, like wss://relay.example.com/hub.'.t);
+    final address = _hub.text;
     setState(() => _claiming = true);
     try {
-      final got = await _rewards.claim(hub: _hub.text, signer: signer);
+      final got = await _rewards.claim(hub: address, signer: signer);
       if (!mounted) return;
       toast(context, '{host} is yours. It earns from today.'.tf({'host': got.host}), tone: GlacierToastTone.success);
-      _hub.clear();
+      if (_hub.text == address) _hub.clear();
       await _read();
     } catch (e) {
       if (mounted) toast(context, '$e', tone: GlacierToastTone.danger);
@@ -85,7 +94,7 @@ class _CommunityRelaysScreenState extends State<CommunityRelaysScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     Widget icon(LucideIcon i) => AppIcon(i, size: 18);
-    final id = Net.instance.hub?.signer.id ?? '';
+    final id = _signer?.id ?? '';
     final mono = pageText(t, t.fontSize('sm'), mono: true);
     final lines = 'GHOST_FED=open\nGHOST_PUBLIC_HUB=wss://your.relay.example/hub\nGHOST_REWARD_TO=${id.isEmpty ? '<your Uplink id>' : id}';
     final r = _rules;
@@ -120,10 +129,7 @@ class _CommunityRelaysScreenState extends State<CommunityRelaysScreen> {
                 SettingRow(
                   icon: icon(Lucide.copy),
                   label: 'Copy these lines',
-                  onPress: () async {
-                    await Clipboard.setData(ClipboardData(text: lines));
-                    if (context.mounted) toast(context, 'Copied.'.t, tone: GlacierToastTone.success);
-                  },
+                  onPress: () => copyWithFeedback(context, lines, 'Copied.'.t),
                 ),
                 SettingRowBox(child: GlacierInput(key: const ValueKey('reward-hub'), controller: _hub, ariaLabel: 'Your relay\'s address'.t, placeholder: 'wss://relay.example.com/hub', size: GlacierFieldSize.md, onSubmitted: (_) => _claim())),
                 SettingRow(key: const ValueKey('reward-claim'), icon: icon(Lucide.circleCheck), label: 'Claim my relay', disabled: _claiming || id.isEmpty, onPress: _claim),

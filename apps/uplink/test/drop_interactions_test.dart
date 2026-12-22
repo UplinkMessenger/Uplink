@@ -18,13 +18,17 @@ import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/file_card.dart';
 import 'package:ghost_messaging/friends/safety_number.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart' show PaneSection;
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
+import 'package:ghost_messaging/ui/market/marketplace_screen.dart';
 import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 import 'package:ghost_messaging/voice/hangout.dart' show OutgoingFile;
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'drop_map_test.dart' show TestLocation;
 import 'support/list_harness.dart';
@@ -97,6 +101,20 @@ class _Host extends Fake with ChangeNotifier implements Transfers {
     items.remove(item);
     notifyListeners();
   }
+}
+
+class _LargeFile extends Fake implements File {
+  @override
+  Future<int> length() async => 512 * 1024 * 1024 + 1;
+}
+
+final class _Oversized extends IOOverrides {
+  _Oversized(this.path);
+  final String path;
+
+  @override
+  File createFile(String path) =>
+      this.path == path ? _LargeFile() : super.createFile(path);
 }
 
 class _Store extends Fake implements FilesStore {
@@ -280,6 +298,11 @@ void main() {
       expect(find.byType(StreetMap), findsNothing);
       await tap(tester, 'Load map');
       expect(find.byType(StreetMap), findsOneWidget);
+      final map = tester.widget<StreetMap>(find.byType(StreetMap));
+      expect(map.current(), isTrue);
+      host.enabled = false;
+      expect(map.current(), isFalse);
+      host.enabled = true;
       await tap(tester, 'Hide map');
       await tap(tester, 'Load map');
       host.forget(item);
@@ -387,13 +410,30 @@ void main() {
       host.items.add(
         Parcel(friends.maya.id, {'files': card.toJson()}, false, () => true),
       );
-      await mount(tester);
-      await tap(tester, 'Save');
-      await finishIO(tester);
-      expect(
-        find.text('File expired or could not be verified.'),
-        findsOneWidget,
+      final exports = <String>[];
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('ghost_desktop/system'),
+        (call) async {
+          if (['saveFile', 'shareFile', 'copyImage'].contains(call.method)) {
+            exports.add(call.method);
+          }
+          return null;
+        },
       );
+      await mount(tester);
+      for (final action in [
+        'Save',
+        if (FilePlatform.canShare) 'Share',
+        if (FilePlatform.canCopyPicture) 'Copy picture',
+      ]) {
+        await tap(tester, action);
+        await finishIO(tester);
+        expect(
+          find.text('File expired or could not be verified.'),
+          findsOneWidget,
+        );
+        expect(exports, isEmpty);
+      }
       expect(host.items, hasLength(1));
       await tester.pumpWidget(const SizedBox());
     },
@@ -453,6 +493,32 @@ void main() {
         Navigator.of(context).pop();
         await tester.pumpAndSettle();
         await drop;
+        SafetyNumber.setVerified(
+          app,
+          id: friends.maya.id,
+          key: friends.maya.key,
+          on: false,
+        );
+        final unverified = openTransfer(
+          context,
+          pin: true,
+          friend: friends.maya,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('friend-safety-digits')),
+          findsOneWidget,
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await unverified;
+        expect(find.byType(TransferPanel), findsNothing);
+        SafetyNumber.setVerified(
+          app,
+          id: friends.maya.id,
+          key: friends.maya.key,
+          on: true,
+        );
         final dialog = openTransfer(context, pin: true, friend: friends.maya);
         await tester.pumpAndSettle();
         expect(find.text('To @maya'), findsOneWidget);
@@ -461,6 +527,39 @@ void main() {
         await tester.pumpAndSettle();
         await dialog;
         expect(find.byType(TransferPanel), findsNothing);
+
+        await pumpScreen(
+          tester,
+          await loadSheet(tester),
+          const MarketplaceScreen(),
+          app,
+          size: const Size(1060, 1200),
+        );
+        await tester.tap(find.byKey(const ValueKey('market-tools')));
+        await settle(tester);
+        final section = find.byWidgetPredicate(
+          (w) => w is PaneSection && w.title == 'Your plugins',
+        );
+        expect(section, findsOneWidget);
+        for (final location in [false, true]) {
+          await tap(tester, location ? 'Share Location' : 'Drop');
+          await settle(tester);
+          final panel = tester.widget<TransferPanel>(
+            find.byType(TransferPanel),
+          );
+          expect(panel.host, same(transfers));
+          expect(panel.pin, location);
+          expect(panel.friend, isNull);
+          expect(panel.permit(), isTrue);
+          expect(
+            find.text(location ? 'Load street map' : 'Send to My devices'),
+            findsOneWidget,
+          );
+          await tester.binding.handlePopRoute();
+          await settle(tester);
+          expect(find.byType(TransferPanel), findsNothing);
+          expect(section, findsOneWidget);
+        }
       } finally {
         await tester.pumpWidget(const SizedBox());
         transfers.dispose();
@@ -527,7 +626,7 @@ void main() {
   });
 
   if (Platform.isMacOS) {
-    testWidgets('verified image bytes reach Save and Copy picture', (
+    testWidgets('verified image bytes reach Save, Share and Copy picture', (
       tester,
     ) async {
       final store = withFile();
@@ -542,11 +641,14 @@ void main() {
         Parcel(friends.maya.id, {'files': card.toJson()}, false, () => true),
       );
       final target = File('${store.path}.copy');
-      String? copied;
+      String? copied, shared;
       messenger.setMockMethodCallHandler(
         const MethodChannel('ghost_desktop/system'),
         (c) async {
           if (c.method == 'saveFile') return target.path;
+          if (c.method == 'shareFile') {
+            shared = (c.arguments as Map)['path'] as String;
+          }
           if (c.method == 'copyImage') {
             copied = (c.arguments as Map)['path'] as String;
             return true;
@@ -558,6 +660,11 @@ void main() {
       await tap(tester, 'Save');
       await finishIO(tester);
       expect(target.readAsBytesSync(), [1, 2, 3]);
+      expect(shared, isNull);
+      await tap(tester, 'Share');
+      await finishIO(tester);
+      expect(shared, store.path);
+      expect(copied, isNull);
       await tap(tester, 'Copy picture');
       await finishIO(tester);
       expect(copied, store.path);
@@ -644,6 +751,167 @@ void main() {
       expect(await host.armed!(), 'private fixture');
       await tester.pump();
       expect(host.armed, isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'A fixed recipient pin closes after confirmation, with the exact location shown in the review',
+    (tester) async {
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        Builder(
+          builder: (ctx) => GestureDetector(
+            onTap: () {
+              Navigator.of(ctx).push(
+                PageRouteBuilder<void>(
+                  pageBuilder: (_, _, _) => TransferPanel(
+                    host: host,
+                    permit: host.grant(true),
+                    pin: true,
+                    friend: friends.maya,
+                  ),
+                ),
+              );
+            },
+            child: const Text('Pin to friend'),
+          ),
+        ),
+        host.app,
+        size: const Size(610, 1450),
+      );
+      await tap(tester, 'Pin to friend');
+      await settle(tester);
+      await tester.enterText(find.byType(EditableText).first, '89, 15');
+      await tap(tester, 'Set');
+      await http.runWithClient(
+        () => tap(tester, 'Load street map'),
+        () => MockClient((_) async => http.Response('Offline', 503)),
+      );
+      final map = tester.widget<StreetMap>(find.byType(StreetMap));
+      expect(map.current(), isTrue);
+      await tap(tester, 'Hide map');
+      expect(map.current(), isFalse);
+      host.pending = Completer<bool>();
+      await tap(tester, 'Send pin to @maya');
+      expect(host.sent.single.$1, friends.maya.id);
+      expect(host.sent.single.$2, const Pin(89, 15).json);
+      expect(find.byType(TransferPanel), findsOneWidget);
+      host.pending!.complete(true);
+      await tester.pump();
+      await settle(tester);
+      expect(find.byType(TransferPanel), findsNothing);
+      expect(find.text('Pin delivered to @maya'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+    },
+  );
+
+  testWidgets(
+    'A local file received via Drop opens the review flow without reading the clipboard',
+    (tester) async {
+      final card = FileCard(seed: 'ef' * 32, files: [attachment('sample.png')]);
+      host.items.add(
+        Parcel(host.me, {'files': card.toJson()}, false, () => true),
+      );
+      await mount(tester);
+      await tap(tester, 'Receive Drop');
+      await settle(tester);
+      expect(host.sent, isEmpty);
+      expect(host.items, hasLength(1));
+      expect(find.textContaining('sample.png'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'An oversized second attachment blocks the entire Drop before any upload',
+    (tester) async {
+      final store = withFile();
+      final other = File('${store.path}.large')..writeAsBytesSync([4, 5, 6]);
+      final paths = [store.path, other.path];
+      final old = FilePlatform.runPicker;
+      FilePlatform.runPicker = (_, _) async =>
+          ProcessResult(1, 0, paths.join('\n'), '');
+      addTearDown(() => FilePlatform.runPicker = old);
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('ghost_desktop/system'),
+        (c) async => c.method == 'pickFiles' ? paths : null,
+      );
+      await mount(tester);
+      await tap(tester, 'Files');
+      expect(find.text('hello.png'), findsOneWidget);
+      expect(find.text('hello.png.large'), findsOneWidget);
+      final previous = IOOverrides.current;
+      IOOverrides.global = _Oversized(other.path);
+      try {
+        await tap(tester, 'Send to My devices');
+        await finishIO(tester);
+      } finally {
+        IOOverrides.global = previous;
+      }
+      expect(find.text('Choose files up to 512 MB each.'), findsOneWidget);
+      expect(host.sent, isEmpty);
+      expect(store.uploaded, isEmpty);
+      expect(find.text('Clear files'), findsOneWidget);
+      expect(other.readAsBytesSync(), [4, 5, 6]);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Android Drop rejects an oversized photo selection before copying and only discards owned copies',
+    (tester) async {
+      final store = withFile();
+      final original = File(store.path);
+      final copies = <File>[];
+      var count = 6;
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('ghost_messaging/sms'),
+        (call) async {
+          if (call.method == 'pickImages') {
+            return [for (var i = 0; i < count; i++) 'content://photo/$i'];
+          }
+          if (call.method != 'keepFile') return null;
+          final uri = call.arguments['uri'] as String;
+          final name = 'copied-${uri.split('/').last}.png';
+          final file = original.copySync('${original.parent.path}/$name');
+          copies.add(file);
+          return {'path': file.path, 'name': name, 'size': file.lengthSync()};
+        },
+      );
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        TransferPanel(
+          host: host,
+          permit: host.grant(false),
+          pin: false,
+          photoPlatform: 'android',
+        ),
+        host.app,
+        size: const Size(610, 1450),
+      );
+      await tap(tester, 'Photos');
+      expect(find.text('Choose up to five files.'), findsOneWidget);
+      expect(copies, isEmpty);
+      count = 2;
+      await tap(tester, 'Photos');
+      await finishIO(tester);
+      expect(find.text('copied-0.png'), findsOneWidget);
+      expect(find.text('copied-1.png'), findsOneWidget);
+      expect(copies.every((file) => file.existsSync()), isTrue);
+      await tap(tester, 'Clear files');
+      for (var i = 0; i < 100 && copies.any((file) => file.existsSync()); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(copies.where((file) => file.existsSync()), isEmpty);
+      expect(original.readAsBytesSync(), [1, 2, 3]);
+      expect(host.sent, isEmpty);
+      expect(store.uploaded, isEmpty);
       await tester.pumpWidget(const SizedBox());
     },
   );

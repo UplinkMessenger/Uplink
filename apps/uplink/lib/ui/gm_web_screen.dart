@@ -35,6 +35,7 @@ class _GmWebScreenState extends State<GmWebScreen> {
 
   late final _room = widget.pairing ?? PairRoom();
   bool _opening = false;
+  bool _signingIn = false;
   bool _unpairing = false;
   int _revision = 0;
 
@@ -70,7 +71,7 @@ class _GmWebScreenState extends State<GmWebScreen> {
   }
 
   Future<void> _look() async {
-    if (_opening || _unpairing || !mounted) return;
+    if (_opening || _signingIn || _unpairing || !mounted) return;
     final revision = _revision;
     try {
       final state = await Sms.instance.gmWebState();
@@ -95,7 +96,7 @@ class _GmWebScreenState extends State<GmWebScreen> {
   }
 
   Future<void> _pair() async {
-    if (_opening || _paired) return;
+    if (_opening || _signingIn || _paired) return;
     _revision++;
     setState(() => _opening = true);
     try {
@@ -166,16 +167,23 @@ class _GmWebScreenState extends State<GmWebScreen> {
               emoji: s['emoji'] as String?,
               problem: problem,
               onPair: (cookies) async {
-                final r = await Sms.instance.gmWebPairGoogle(cookies);
-                if (mounted) _accept(r);
-                return r['error'] as String?;
+                if (_opening || _signingIn || _paired) return null;
+                _revision++;
+                setState(() => _signingIn = true);
+                try {
+                  final r = await Sms.instance.gmWebPairGoogle(cookies);
+                  if (mounted) _accept(r);
+                  return r['error'] as String?;
+                } finally {
+                  if (mounted) setState(() => _signingIn = false);
+                }
               },
             ),
           )),
         ],
       ));
       children.add(PaneSection(children: [
-        SettingRow(icon: icon(LucideMore.qrCode), label: 'Pair with a QR code instead', hint: const Tr('For Google Messages not signed in to a Google account, where Device pairing still has a QR code scanner: shows the code on another screen.'), onPress: _pair),
+        SettingRow(icon: icon(LucideMore.qrCode), label: 'Pair with a QR code instead', hint: const Tr('For Google Messages not signed in to a Google account, where Device pairing still has a QR code scanner: shows the code on another screen.'), onPress: _signingIn ? null : _pair),
       ]));
     } else {
       final link = _room.link!;

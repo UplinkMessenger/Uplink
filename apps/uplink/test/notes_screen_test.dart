@@ -56,6 +56,69 @@ Map<String, Object?> _message(int id, String body, int minutes) => {
 EditorView _view(WidgetTester tester) => tester.state<NotePageState>(find.byType(NotePage)).view!;
 
 void main() {
+  testWidgets('old history cannot replace a newly selected note in the same pane', (t) async {
+    final phone = ListPhone(const [])
+      ..held.add('messages')
+      ..install();
+    phone.messages[7] = [_message(1, 'Old writing', 1)];
+    phone.messages[8] = [_message(2, 'Current writing', 2)];
+    final first = NotesDoc(_Port()), second = NotesDoc(_Port());
+    final sheet = await loadSheet(t);
+    final model = ValueNotifier(NotesScreen(thread: 7, people: _notes, doc: first));
+    addTearDown(model.dispose);
+    await pumpScreen(
+      t,
+      sheet,
+      ValueListenableBuilder(valueListenable: model, builder: (_, value, _) => value),
+      AppState(),
+    );
+    model.value = NotesScreen(thread: 8, people: _notes, doc: second);
+    await t.pump();
+    phone.release();
+    await settle(t);
+    expect(first.text, isEmpty);
+    expect(second.text, 'Current writing');
+    expect(_view(t).state.doc.toString(), 'Current writing');
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('notes remain editable without history and backgrounding saves the draft immediately', (t) async {
+    final opened = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('ghost_messaging/sms'),
+      (call) async {
+        if (call.method == 'messages') throw PlatformException(code: 'unavailable');
+        if (call.method == 'openLink') {
+          opened.add((call.arguments as Map)['url'] as String);
+          throw PlatformException(code: 'no_browser');
+        }
+        return null;
+      },
+    );
+    final port = _Port();
+    final page = NotesScreen(thread: 7, people: _notes, doc: NotesDoc(port));
+    expect(page.usagePage, 'notes');
+    await pumpScreen(t, await loadSheet(t), page, AppState());
+    final editor = t.widget<NotePage>(find.byType(NotePage));
+    expect(editor.readOnly, isFalse);
+    editor.onChange('Unfinished');
+    await t.pump();
+    expect(port.sent, isEmpty);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pump();
+    expect(port.sent, hasLength(1));
+    expect(NotesDoc(port).text, 'Unfinished');
+    editor.onOpenLink!('https://example.test/notes');
+    await settle(t);
+    expect(opened, ['https://example.test/notes']);
+    expect(find.text("Couldn't open the link"), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 3));
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('only an empty note waits in bones, without ever saving the stand-in', (tester) async {
     if (autoUpdateGoldenFiles) await tester.runAsync(_fonts);
     final phone = ListPhone(const [])..held.add('messages')..install();

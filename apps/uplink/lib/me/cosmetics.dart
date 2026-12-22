@@ -446,8 +446,11 @@ class CosmeticCatalog {
     // nothing.
   ];
 
+  // Don't copy the whole bundled catalog every time a profile looks up a piece.
+  static List<Cosmetic> get _pieces => testCatalog ?? (testPieces.isEmpty ? all : [...all, ...testPieces]);
+
   /// The pieces of [kind], in the catalog's order.
-  static List<Cosmetic> of(CosmeticKind kind) => [for (final c in [...all, ...testPieces]) if (c.kind == kind) c];
+  static List<Cosmetic> of(CosmeticKind kind) => [for (final c in _pieces) if (c.kind == kind) c];
 
   /// Every piece of [kind] as the picker lists it for someone holding [held]: what they may put on first, then the pieces
   /// of packs they don't have and those in the shop they haven't bought, to be seen and not worn.
@@ -465,7 +468,11 @@ class CosmeticCatalog {
   }
 
   /// Every piece sold in the shop, in the catalog's order.
-  static List<Cosmetic> get forSale => [for (final c in [...all, ...testPieces]) if (c.price != null && !c.retired) c];
+  static List<Cosmetic> get forSale => [for (final c in _pieces) if (c.price != null && !c.retired) c];
+
+  /// A complete fixture for builds with different stock, including an empty shop.
+  @visibleForTesting
+  static List<Cosmetic>? testCatalog;
 
   /// Pieces a test adds to the catalog (one for sale, before any is).
   @visibleForTesting
@@ -475,7 +482,7 @@ class CosmeticCatalog {
   /// does not know (a newer build's).
   static Cosmetic? find(CosmeticKind kind, String id) {
     if (id.isEmpty) return null;
-    final pieces = [...all, ...testPieces];
+    final pieces = _pieces;
     for (final c in pieces) {
       if (c.kind == kind && c.id == id) return c;
     }

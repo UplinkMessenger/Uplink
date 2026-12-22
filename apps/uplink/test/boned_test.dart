@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/ui/boned.dart';
 import 'package:ghost_messaging/ui/conversations.dart' show ConversationRow, ConversationsScreen, HistoryPartNotice;
 import 'package:ghost_messaging/sms.dart' show Person;
@@ -81,6 +82,11 @@ void main() {
         state,
       );
       await shot('conversations-${look.name}');
+      final placeholders = tester.widgetList<ConversationRow>(
+        find.descendant(of: find.byType(SkeletonCards), matching: find.byType(ConversationRow)),
+      );
+      expect(placeholders, hasLength(4));
+      expect(placeholders.every((row) => row.onPress == null && row.onLongPress == null), isTrue);
       final real = [for (var i = 0; i < 4; i++) tester.getSize(find.byKey(ValueKey(i)))];
       expect(tester.getSize(find.byType(SkeletonCards)).height, real.fold<double>(0, (a, b) => a + b.height));
       expect(tester.getTopLeft(find.byKey(const ValueKey(0))).dy, tester.getSize(find.byType(SkeletonCards)).height);
@@ -170,5 +176,24 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('stand-in')), findsNothing);
     handle.dispose();
     expect(tester.renderObject<RenderBox>(find.byType(Boned)).size, isNotNull);
+  });
+
+  testWidgets('settings placeholders keep the chevron and the real row size without a tap handler', (tester) async {
+    ListPhone(const []).install();
+    final words = boneWords(18);
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const BonedRow(press: true),
+        SettingRow(label: words, onPress: () {}),
+      ]),
+      AppState(),
+    );
+    final rows = find.byType(SettingRow);
+    expect(tester.widget<SettingRow>(rows.first).onPress, isNull);
+    expect(tester.widget<SettingRow>(rows.first).reserveChevron, isTrue);
+    expect(tester.getSize(rows.first), tester.getSize(rows.last));
+    expect(tester.getSize(find.text(words).first), tester.getSize(find.text(words).last));
   });
 }

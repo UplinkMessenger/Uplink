@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/analytics/analytics.dart';
@@ -100,6 +101,30 @@ void main() {
     expect(sent.map((e) => e['event']), everyElement(UsageEvent.relayConnection));
     expect(sent.map((e) => e['properties']['state']), ['lost', 'recovered']);
     expect(sent.last['properties']['after_s'], 5);
+  });
+
+  test('browser batches use bounded UTF-8 requests and require confirmation from the relay', () async {
+    final target = Uri.parse('https://local.invalid/usage');
+    final records = <(String, Uri, String?, String, int)>[];
+    final markers = <String, String>{};
+    var status = 200;
+    Future<void> send() => Analytics.sendBatch(
+      target,
+      '{"language":"Español"}',
+      browser: (method, url, headers, bytes, {required most}) async {
+        records.add((method, url, headers['content-type'], utf8.decode(bytes), most));
+        return (status: status, headers: markers, body: Uint8List(0));
+      },
+    );
+
+    await expectLater(send(), throwsA(isA<HttpException>()));
+    markers[relayPassHeader] = 'usage';
+    status = 429;
+    await expectLater(send(), throwsA(isA<HttpException>()));
+    status = 202;
+    await send();
+    expect(records, hasLength(3));
+    expect(records, everyElement(('POST', target, 'application/json', '{"language":"Español"}', 64 * 1024)));
   });
 
   test('a native batch goes only to the configured relay and stays queued until the relay confirms forwarding', () async {

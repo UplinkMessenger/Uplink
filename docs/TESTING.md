@@ -33,7 +33,8 @@ dart tool/ci/browser_tests.dart build/qa/browser.jsonl
 ```
 
 The VM silently omits browser-only files. The [offline browser runner](../apps/uplink/tool/ci/browser_tests.dart) discovers those
-files and launches muted Chrome. It tests Web Audio under both autoplay policies. A skipped case needs a real pass
+files and launches muted Chrome. It runs the composer accessibility checks on both the VM and Chrome, checks the
+browser map geometry, and tests Web Audio under both autoplay policies. A skipped case needs a real pass
 under the other policy. Both raw logs sit beside the merged file. Browser tests contribute to the test results
 separately from VM line coverage. Set `CHROME_EXECUTABLE` to use a specific Chrome or Chromium binary.
 
@@ -58,8 +59,8 @@ its line separately. Exports and static constants with no executable lines are m
 Inline callbacks share line numbers with surrounding code. Native
 views, external packages, mixins, browser-only code and hand-written draw helpers need separate review.
 
-Use `--require-methods` to require every inventoried render method on the first run and all later runs, as the
-unit workflow does. Strict mode also fails for missing UI file data or any missed measured UI line.
+Uplink CI uses `--strict` to require all inventoried render methods, executable UI file data and 100% of measured UI lines.
+For a local check of render methods alone, use `--require-methods`.
 For incremental checks, omit `--strict` and replace `-` with the previous full UI JSON. Previously reached methods
 and newly added methods must be executed. An unresolved gap stays required on the following run.
 A fresh baseline only records which methods were reached. Compare the same scope and platform each time.
@@ -71,6 +72,22 @@ ffmpeg -loglevel error -f lavfi -i testsrc2=duration=20:size=640x360:rate=24 \
   -c:v libx264 -threads 2 -preset veryfast -g 24 -b:v 1200k -pix_fmt yuv420p build/qa/stream-check.mkv
 STREAM_FFMPEG="$PWD/build/qa/stream-check.mkv" flutter test --no-pub test/files_stream_ffmpeg_test.dart
 ```
+
+## Reproduce the Mac CI coverage
+
+Run these commands from `apps/uplink` on macOS with submodules initialized. The preparation steps check the pinned
+TDLib library and build the player frameworks. The second Flutter run enables launch diagnostics, the review build
+and a dummy Discord client ID. The profile test uses a simulated approval and platform channel.
+
+```sh
+flutter pub get --enforce-lockfile
+flutter test --no-pub tool/ci/prepare_tdlib_test.dart
+bash ../../tool/ci/prepare_mpv.sh
+UPLINK_MPV_FRAMEWORKS="$PWD/build/qa/player/Frameworks" dart tool/ci/optional_tests.dart --mac-ci
+```
+
+CI requires both `build/qa/reports/mac.info` and `build/qa/reports/mac-launch.info` alongside the four VM reports.
+Each run must finish with every expected suite present and no failed or skipped cases.
 
 ## Run the native and helper checks without skips
 
@@ -102,7 +119,7 @@ for service in teams googlechat; do
   dart compile exe "tool/adapters/$service.dart" -o "build/adapters/$service-sidecar"
 done
 export CARGO_TARGET_DIR="$PWD/build/p2p-target"
-cargo build --locked --manifest-path native/p2p/Cargo.toml
+cargo build --locked --manifest-path ../../native/p2p/Cargo.toml
 export GHOST_P2P_LIB="$CARGO_TARGET_DIR/debug/libghost_p2p.dylib"
 export STREAM_FFMPEG="$PWD/build/qa/stream-check.mkv"
 export QWEN_GGUF
@@ -113,7 +130,7 @@ The final command reaches the public helper host and requests a synthetic, unpai
 Leave the QR code unscanned. The test creates isolated data directories and does not need personal sign-in
 credentials. The raw test results and coverage are in `build/qa/optional-native.jsonl` and
 `build/qa/optional-native.info`. Override their directory with `UPLINK_QA_OUT`.
-For a full run with the same dependencies, export `GHOST_GMSIDECAR_LIVE="$PWD/build/gmsidecar/mac/gmsidecar"`
+For a full run with the same dependencies, export `GHOST_GMSIDECAR_LIVE="$PWD/../../build/gmsidecar/mac/gmsidecar"`
 along with `UPLINK_HELPERS_LIVE=1` and `GHOST_MLKEM_BENCH=1`. Pass `--dart-define=CHECK_ADAPTER_BINARIES=true` to Flutter.
 
 ## Release performance
@@ -185,8 +202,10 @@ all possible pairings. A and B have distinct keys and connections inside the sam
 
 * The UI sends and accepts a friend request. Real stores exchange direct messages in both directions and confirm delivery.
   Calling uses the app's signalling and the recipient's decline button. This path skips media capture.
-* Each direction uploads 8,193 random bytes. The receiver searches Files, checks permissions and exact downloaded bytes,
-  and observes deletion. Transfers use FilesStore. The app shares the blob service across the fleet.
+* Each direction uploads 8,193 random bytes once. The sender and receiver must both see the file in FilesStore
+  within 30 seconds. The receiver searches Files, checks permissions and exact downloaded bytes, and observes
+  deletion. The app shares the blob service across the fleet. If this fails, check the last step in the live report
+  for the affected relay pair before repeating a network test.
 * Chrome separately joins a private voice channel through two hubs. It uses synthetic devices and relay-only ICE.
   The test requires increasing inbound audio energy and decoded video frames on both connections, then remote mute,
   unmute and departure. Native microphone and speaker testing still requires the [device tests](../integration_test).

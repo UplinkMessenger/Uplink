@@ -8,19 +8,30 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/boned.dart' show BonedText;
+import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/compose.dart';
 import 'package:ghost_messaging/ui/conversations.dart';
 import 'package:ghost_messaging/ui/list_order.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/thread.dart';
+import 'package:ghost_messaging/ui/voice_screen.dart';
+import 'package:ghost_messaging/ui/space_designs/space_design.dart' show SpaceCallPage;
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:glacier/glacier.dart' show TokenSheet;
 
 import 'inbox_screens_test.dart' show FakeNetwork;
+import 'support/chat_group.dart';
 import 'support/list_harness.dart';
-import 'support/open_space_fakes.dart' show FakeHub, FakeRoute;
+import 'support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 import 'support/test_plugins.dart' show TicketsPlugin;
+
+class _DevTickets extends TicketsPlugin {
+  @override
+  PluginSource get source => PluginSource.dev;
+}
 
 class _Jump extends TicketsPlugin {
   @override
@@ -41,6 +52,22 @@ class _Paired implements SmsCalls, CapableCalls {
   Set<String> get caps => {};
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) => phone.invokeMethod<T>(method, arguments);
+}
+
+class _NewText extends _Paired implements PhoneSide {
+  _NewText(super.phone);
+
+  final sent = <String>[];
+
+  @override
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
+    if (method == 'send') {
+      sent.add(arguments['body'] as String);
+      return 1 as T;
+    }
+    if (method == 'markRead' && arguments['thread'] == -42) return null;
+    return super.invokeMethod<T>(method, arguments);
+  }
 }
 
 class _Rejected extends _Paired implements PhoneSide {
@@ -100,9 +127,9 @@ void main() {
     await settle(t);
   }
 
-  VoiceChannel space() {
+  VoiceChannel space({SpaceKind kind = SpaceKind.text}) {
     final before = Voice.instance.own;
-    final channel = VoiceChannel(seed: '62' * 32, name: 'Painting club', kind: SpaceKind.text);
+    final channel = VoiceChannel(seed: '62' * 32, name: 'Painting club', kind: kind);
     final room = HangoutRoom(
       channel: channel,
       route: FakeRoute(FakeHub(), 'me'),
@@ -121,6 +148,122 @@ void main() {
         ..clearHangouts();
     });
     return channel;
+  }
+
+  VoiceSession connected(VoiceChannel channel) {
+    final voice = Voice.instance;
+    final session = VoiceSession(channel: channel, route: FakeRoute(FakeHub(), 'me'), media: FakeMedia(), name: 'Me')
+      ..joined = true;
+    voice.session = session;
+    addTearDown(() async {
+      voice.session = null;
+      await session.leave();
+    });
+    return session;
+  }
+
+  testWidgets('Selecting a connected voice space on a phone opens the active call', (t) async {
+    final room = space(kind: SpaceKind.voice);
+    await open(t);
+    final running = connected(room);
+    await t.tap(find.text('Painting club').first);
+    await settle(t);
+    expect(find.byType(SpaceCallPage), findsOneWidget);
+    expect(Voice.instance.session, same(running));
+    await close(t);
+  });
+
+  testWidgets('An open space on a phone returns to its own floor instead of a second call', (t) async {
+    final room = space(kind: SpaceKind.open);
+    await open(t);
+    final running = connected(room);
+    await t.tap(find.text('Painting club').first);
+    await settle(t);
+    expect(find.byType(VoiceScreen), findsOneWidget);
+    expect(find.byType(SpaceCallPage), findsNothing);
+    expect(Voice.instance.session, same(running));
+    await close(t);
+  });
+
+  for (final elapsed in const [Duration(seconds: 25), Duration(seconds: 61), Duration(hours: -1)]) {
+    testWidgets('Resuming checks the list age after the clock moves by $elapsed', (t) async {
+      var now = DateTime.now();
+      ListHold.clock = () => now;
+      addTearDown(() => ListHold.clock = DateTime.now);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await open(t);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      phone.conversations.add(ListPhone.conversation(7, '+15550000007', 'Missed this', name: 'Nadia'));
+      now = now.add(elapsed);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(t);
+      expect(find.text('Nadia'), elapsed == const Duration(seconds: 25) ? findsNothing : findsOneWidget);
+      await close(t);
+    });
+  }
+
+  testWidgets('The desktop composer opens the chosen contact with the original draft', (t) async {
+    phone.contacts.add({'address': '+15550000003', 'name': 'Nadia'});
+    phone.conversations.add(ListPhone.conversation(901, '+15550000003', 'Last time', name: 'Nadia'));
+    await open(t, shell: true);
+    final shell = t.state<AppShellState>(find.byType(AppShell));
+    shell.compose(body: 'Sunday plans');
+    await settle(t);
+    await select(t, 'Nadia');
+    await select(t, 'Next');
+    expect(phone.threads, ['+15550000003']);
+    expect(shell.thread, 901);
+    final conversation = t.widget<ThreadScreen>(find.byType(ThreadScreen));
+    expect(conversation.people.single.name, 'Nadia');
+    expect(conversation.draft, 'Sunday plans');
+    await close(t);
+  });
+
+  testWidgets('Selecting a space that just connected opens the existing desktop call', (t) async {
+    final room = space(kind: SpaceKind.voice);
+    await open(t, shell: true);
+    final shell = t.state<AppShellState>(find.byType(AppShell));
+    final running = connected(room);
+    await t.tap(find.text('Painting club').first);
+    await settle(t);
+    expect(shell.paneShowing, 'voice');
+    expect(Voice.instance.session, same(running));
+    await close(t);
+  });
+
+  for (final desktop in [true, false]) {
+    testWidgets('Joining an already connected group brings its current call forward (desktop $desktop)', (t) async {
+      final club = ChatGroup(1).group;
+      final channel = VoiceChannel.ofGroup(club.id, club.name);
+      const people = [Person(address: '+15550000001', name: 'Riley')];
+      AppShellState? shell;
+      if (desktop) {
+        await open(t, shell: true);
+        shell = t.state<AppShellState>(find.byType(AppShell));
+        shell.openThread(1, people);
+      } else {
+        await pumpScreen(
+          t,
+          await loadSheet(t),
+          const ThreadScreen(thread: 1, people: people),
+          app,
+          size: const Size(680, 980),
+        );
+      }
+      await settle(t);
+      final join = find.byWidgetPredicate((w) => w is IconTap && w.label == 'Join voice');
+      expect(join, findsOneWidget);
+      final running = connected(channel);
+      await t.tap(join);
+      await settle(t);
+      expect(Voice.instance.session, same(running));
+      if (shell != null) {
+        expect(shell.paneShowing, 'voice');
+      } else {
+        expect(find.byType(VoiceScreen), findsOneWidget);
+      }
+      await close(t);
+    });
   }
 
   test('The conversation list rejects an unknown row instead of assigning it a text key', () {
@@ -166,6 +309,82 @@ void main() {
     expect(y('Riley'), lessThan(y('Jo')));
     await close(t);
   });
+  testWidgets('An active list drag defers sorting through the timeout until the pointer lifts', (t) async {
+    ListHold.clock = t.binding.clock.now;
+    addTearDown(() => ListHold.clock = DateTime.now);
+    await open(t);
+    await t.tap(find.byKey(const ValueKey('quick-mark-read')));
+    await settle(t);
+    double y(String name) => t.getCenter(find.text(name)).dy;
+    final hand = await t.startGesture(t.getCenter(find.text('Jo')));
+    await hand.moveBy(const Offset(0, -35));
+    await t.pump(const Duration(seconds: 125));
+    expect(y('Jo'), lessThan(y('Riley')));
+    await hand.cancel();
+    await settle(t);
+    expect(y('Jo'), lessThan(y('Riley')));
+    await t.pump(const Duration(seconds: 125));
+    await settle(t);
+    expect(y('Jo'), greaterThan(y('Riley')));
+    await close(t);
+  });
+
+  testWidgets('The empty list opens text settings in the shell without enabling texts', (t) async {
+    final previous = Sms.textsOff;
+    Sms.textsOff = true;
+    addTearDown(() => Sms.textsOff = previous);
+    phone.conversations.clear();
+    await open(t, shell: true);
+    await select(t, 'Turn on texts');
+    expect(t.state<AppShellState>(find.byType(AppShell)).settingsSection.value, 'texts');
+    expect(Sms.textsOff, isTrue);
+    await close(t);
+  });
+
+  testWidgets('The Graphite development warning links directly to the plugins section in Developer', (t) async {
+    app.set('dev_mode', 'on');
+    final plugin = _DevTickets();
+    final registry = PluginRegistry.instance = PluginRegistry([plugin]);
+    registry.setOn(plugin, AppStore(app), true);
+    app.setTheme('dark');
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      const AppShell(),
+      app,
+      size: const Size(1280, 970),
+      platform: 'desktop',
+      theme: 'dark',
+    );
+    final warning = find.byKey(const ValueKey('dev-plugins-on'));
+    expect(warning, findsOneWidget);
+    await t.tap(warning);
+    await settle(t);
+    expect(t.state<AppShellState>(find.byType(AppShell)).settingsSection.value, 'developer');
+    expect(find.byKey(const ValueKey('settings-developer-Plugins in development')), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('A Dial-Up conversation hides its old preview until loading finishes', (t) async {
+    final sheet = await loadSheet(t);
+    final theme = TokenSheet.kept([...sheet.rules, ...TokenSheet.parse(':root { --app-chrome-style: bevel; }').rules]);
+    Widget row(bool loading) => Center(
+      child: ConversationRow(
+        conversation: Conversation.from(phone.conversations.first),
+        loadingPreview: loading,
+        onPress: () {},
+        onLongPress: () {},
+      ),
+    );
+    await pumpScreen(t, theme, row(true), app);
+    expect(find.text('Riley'), findsOneWidget);
+    expect(find.byType(BonedText), findsWidgets);
+    expect(find.text('New plans', findRichText: true), findsNothing);
+    await pumpScreen(t, theme, row(false), app);
+    expect(find.text('New plans', findRichText: true), findsOneWidget);
+    await close(t);
+  });
+
   testWidgets('A phone too old to support deletion gets an update prompt on a full swipe', (t) async {
     Sms.calls = _Paired(Sms.calls);
     await open(t);
@@ -214,6 +433,39 @@ void main() {
     expect(find.text('Jo'), findsOneWidget);
     await close(t);
   });
+  testWidgets('The shell replaces a temporary chat with the thread returned for the first text', (t) async {
+    final adapter = _NewText(Sms.calls);
+    Sms.calls = adapter;
+    await open(t, shell: true);
+    final shell = t.state<AppShellState>(find.byType(AppShell));
+    shell.openThread(-42, const [Person(address: '+15550000001', name: 'Riley')]);
+    await settle(t);
+    expect(shell.thread, -42);
+    final field = find.descendant(of: find.byType(ThreadScreen), matching: find.byType(EditableText));
+    await t.enterText(field, 'First text');
+    await settle(t);
+    await t.tap(find.byKey(const ValueKey('composer-send')));
+    await settle(t);
+    expect(adapter.sent, ['First text']);
+    expect(shell.thread, 1);
+    expect(t.widget<ThreadScreen>(find.byType(ThreadScreen)).thread, 1);
+    await close(t);
+  });
+
+  testWidgets('The conversation background menu mutes only the thread open beside the list', (t) async {
+    await open(t, shell: true);
+    await select(t, 'Riley');
+    final area = t.getRect(find.byType(ThreadScreen));
+    await t.tapAt(area.center, buttons: kSecondaryButton);
+    await settle(t);
+    await select(t, 'Mute notifications');
+    expect(phone.asked, contains('muted 1 true'));
+    expect(phone.conversations.first['muted'], isTrue);
+    expect(phone.conversations.last['muted'], isFalse);
+    expect(find.textContaining('Messages still arrive'), findsWidgets);
+    await close(t);
+  });
+
   testWidgets('The list background menu opens a new conversation in the desktop pane', (t) async {
     await open(t, shell: true);
     final area = t.getRect(find.byType(ConversationsScreen).first);

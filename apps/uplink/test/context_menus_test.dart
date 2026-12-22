@@ -18,9 +18,15 @@ void main() {
     await pumpScreen(tester, sheet, Center(child: child), AppState());
   }
 
+  const target = ColoredBox(
+    key: ValueKey('it'),
+    color: Color(0xFF276CAA),
+    child: SizedBox(width: 120, height: 48),
+  );
+
   testWidgets('what a control brings up held, it brings up on the other button', (tester) async {
     var pressed = 0, menus = 0;
-    await show(tester, GlacierPressable(onPressed: () => pressed++, onLongPress: () => menus++, builder: (context, _) => const SizedBox(key: ValueKey('it'), width: 120, height: 48)));
+    await show(tester, GlacierPressable(onPressed: () => pressed++, onLongPress: () => menus++, builder: (context, _) => target));
     final it = find.byKey(const ValueKey('it'));
     await tester.tap(it, buttons: kSecondaryButton);
     expect((pressed, menus), (0, 1));
@@ -33,9 +39,12 @@ void main() {
 
   testWidgets('a control with nothing to bring up does nothing on the other button', (tester) async {
     var pressed = 0;
-    await show(tester, GlacierPressable(onPressed: () => pressed++, builder: (context, _) => const SizedBox(key: ValueKey('it'), width: 120, height: 48)));
-    await tester.tap(find.byKey(const ValueKey('it')), buttons: kSecondaryButton, warnIfMissed: false);
+    await show(tester, GlacierPressable(onPressed: () => pressed++, builder: (context, _) => target));
+    final it = find.byKey(const ValueKey('it')).hitTestable();
+    await tester.tap(it, buttons: kSecondaryButton);
     expect(pressed, 0);
+    await tester.tap(it);
+    expect(pressed, 1);
   });
 
   testWidgets('a settings row has its menu, with a press or without, or its press is its menu', (tester) async {

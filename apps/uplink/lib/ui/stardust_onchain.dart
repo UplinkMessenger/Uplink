@@ -31,7 +31,7 @@ class ChainStardustCard extends StatefulWidget {
 }
 
 class _ChainStardustCardState extends State<ChainStardustCard> {
-  StardustV2 get _v2 => widget.v2 ?? StardustV2.instance;
+  late StardustV2 _v2 = widget.v2 ?? StardustV2.instance;
   bool _busy = false;
   String? _said;
 
@@ -39,6 +39,18 @@ class _ChainStardustCardState extends State<ChainStardustCard> {
   void initState() {
     super.initState();
     _v2.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(ChainStardustCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.v2 ?? StardustV2.instance;
+    if (identical(next, _v2)) return;
+    _v2.removeListener(_changed);
+    _v2 = next;
+    _v2.addListener(_changed);
+    _said = null;
+    _busy = false;
   }
 
   @override
@@ -57,12 +69,13 @@ class _ChainStardustCardState extends State<ChainStardustCard> {
       _busy = true;
       _said = null;
     });
+    final provider = _v2;
     try {
-      await _v2.link();
+      await provider.link();
     } on StardustSpendError catch (e) {
-      if (mounted) setState(() => _said = e.message);
+      if (mounted && identical(provider, _v2)) setState(() => _said = e.message);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && identical(provider, _v2)) setState(() => _busy = false);
     }
   }
 

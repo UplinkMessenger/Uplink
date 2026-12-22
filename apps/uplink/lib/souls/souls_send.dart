@@ -254,7 +254,11 @@ Future<({SoulsCard card, SoulsReceipt receipt, int n, bool written})> sendSoulsC
     if (e.code != 'unreachable') rethrow;
     sent = await api.send(to: to, souls: souls, id: id);
   }
-  (receipts ?? SoulsReceipts.instance).keep(sent.receipt);
+  // The relay already confirmed the transfer. A local cache write must
+  // not turn it into a failed payment. The card can fetch its receipt.
+  try {
+    (receipts ?? SoulsReceipts.instance).keep(sent.receipt);
+  } catch (_) {}
   final card = SoulsCard(souls: souls, id: id, note: SoulsCard.tidyNote(note));
   var written = false;
   try {

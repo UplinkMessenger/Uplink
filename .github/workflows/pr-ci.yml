@@ -24,10 +24,6 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      strict_ui:
-        description: Require 100% measured UI lines as well as all render methods
-        type: boolean
-        default: false
       run_all:
         description: Run every check regardless of changed files
         type: boolean
@@ -458,20 +454,16 @@ jobs:
           merge-multiple: true
       - name: Include files no test imports and check all shards
         run: |
-          for shard in vm0 vm1 vm2 vm3 mac; do test -s "build/qa/reports/$shard.info"; done
+          for shard in vm0 vm1 vm2 vm3 mac mac-launch; do test -s "build/qa/reports/$shard.info"; done
           dart tool/coverage.dart every build/every_test.dart
           flutter test --no-pub --coverage --coverage-path=build/qa/reports/every.info build/every_test.dart
           dart tool/coverage.dart report build/qa/reports/*.info --out build/qa/coverage.json --summary build/qa/coverage.md
           cat build/qa/coverage.md >> "$GITHUB_STEP_SUMMARY"
-      - name: Require all UI methods and report missed lines
-        env:
-          STRICT: ${{ inputs.strict_ui }}
+      - name: Require every UI render method and every measured UI line
         run: |
           (cd tool/ci/quality && dart pub get --enforce-lockfile && dart ui_coverage_test.dart)
-          gate=--require-methods
-          if [[ "$STRICT" == true ]]; then gate=--strict; fi
           set -o pipefail
-          dart tool/ci/quality/ui_coverage.dart "$gate" build/qa/ui.json - build/qa/reports/*.info \
+          dart tool/ci/quality/ui_coverage.dart --strict build/qa/ui.json - build/qa/reports/*.info \
             | tee build/qa/ui.md >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

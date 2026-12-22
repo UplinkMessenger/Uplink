@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:convert' show base64Decode;
 import 'dart:io';
 
+import 'package:clock/clock.dart' as time;
 import 'package:flutter/gestures.dart' show kSecondaryButton, PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart' hide group;
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/chat/notes_to_self.dart';
 import 'package:ghost_messaging/chat/scheduled.dart';
 import 'package:ghost_messaging/chat/snooze.dart';
@@ -16,12 +19,15 @@ import 'package:ghost_messaging/friends/file_card.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/friends/groups.dart' show Group;
 import 'package:ghost_messaging/net/moves.dart';
+import 'package:ghost_messaging/native_client.dart';
 import 'package:ghost_messaging/platform_info.dart';
-import 'package:ghost_messaging/sms.dart' show Person, Sms, SmsCalls, VoicePlayback;
+import 'package:ghost_messaging/sms.dart' show Person, Sms, SmsCalls, VideoPreview, VoicePlayback, gmGroupUnavailable;
 import 'package:ghost_messaging/stickers.dart';
 import 'package:ghost_messaging/ui/chat_settings.dart';
-import 'package:ghost_messaging/ui/common.dart' show IconTap, RightClick;
+import 'package:ghost_messaging/ui/chat_rail.dart';
+import 'package:ghost_messaging/ui/common.dart' show Avatar, IconTap, RightClick;
 import 'package:ghost_messaging/ui/emoji_picker.dart' show EmojiSheet;
+import 'package:ghost_messaging/ui/jump_to_latest.dart' show JumpToLatest, ScrollMemory;
 import 'package:ghost_messaging/ui/message_line.dart';
 import 'package:ghost_messaging/ui/picture_overlay.dart' show PictureOverlay;
 import 'package:ghost_messaging/ui/report_sheet.dart' show ReportForm;
@@ -81,8 +87,10 @@ class _Friends extends Friends {
   bool connected = false;
   final routed = <(String, String)>[];
   bool deliver = true;
+  Completer<bool>? checkingRoute;
   @override
   Future<bool> sendText(String address, String words) async {
+    if (checkingRoute case final pending?) return pending.future;
     if (!address.startsWith('@')) return false;
     routed.add((address, words));
     return deliver;
@@ -142,6 +150,8 @@ class _Phone {
   final errors = <String>{};
   final messages = <Map<String, Object?>>[];
   final picks = <String>[];
+  final pickedCopies = <String, File>{};
+  Uint8List? videoFrame;
   String? kept;
   Completer<bool>? microphone;
   Completer<void>? sending;
@@ -158,7 +168,7 @@ class _Phone {
     messenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
       final a = (call.arguments as Map?) ?? const {};
       calls.add(call);
-      if (call.method == 'send') await sending?.future;
+      if (call.method == 'send' || call.method == 'sendGmGroup') await sending?.future;
       if (errors.contains(call.method)) throw PlatformException(code: 'failed', message: '${call.method} refused');
       switch (call.method) {
         case 'status':
@@ -180,6 +190,7 @@ class _Phone {
         case 'draft':
           return kept;
         case 'send':
+        case 'sendGmGroup':
         case 'sendSticker':
         case 'sendPictures':
           return 9;
@@ -219,6 +230,13 @@ class _Phone {
           return {'thread': 9};
         case 'pickImages':
           return picks;
+        case 'videoFrame':
+          return videoFrame;
+        case 'pickFiles':
+          return pickedCopies.keys.toList();
+        case 'keepFile':
+          final file = pickedCopies[a['uri']]!;
+          return {'path': file.path, 'name': file.uri.pathSegments.last, 'size': file.lengthSync()};
       }
       return null;
     });
@@ -294,6 +312,66 @@ void main() {
   }
 
   String words(WidgetTester t) => t.widget<EditableText>(find.byType(EditableText)).controller.text;
+  const groupWriter = Person(address: _mayaAddress, name: 'Maya', gmGroup: 'gm:shortcut:chosen');
+  for (final accepted in [true, false]) {
+    testWidgets('a delayed Google group reply leaves the next draft intact (accepted $accepted)', (t) async {
+      await open(t, person: groupWriter, draft: 'First reply');
+      final pending = phone.sending = Completer<void>();
+      if (!accepted) phone.errors.add('sendGmGroup');
+      await tap(t, _key('send'));
+      expect(words(t), 'First reply');
+      expect(phone.args('sendGmGroup').single, {
+        'thread': 9,
+        'conv': groupWriter.gmGroup,
+        'body': 'First reply',
+        'attachments': [],
+      });
+      await t.enterText(find.byType(EditableText), 'New draft');
+      pending.complete();
+      await settle(t);
+      await t.pump(const Duration(seconds: 1));
+      expect(words(t), 'New draft');
+      expect(phone.args('setDraft').last['text'], 'New draft');
+      expect(phone.args('sendGmGroup'), hasLength(1));
+      expect(phone.args('send'), isEmpty);
+      if (!accepted) expect(find.textContaining('sendGmGroup refused'), findsOneWidget);
+      await close(t);
+    });
+  }
+
+  testWidgets('a Google group text retry removes the failed copy only after acceptance', (t) async {
+    await open(t, person: groupWriter, lines: [_line('Keep this group', state: 'failed')]);
+    final pending = phone.sending = Completer<void>();
+    await choose(t, 'Keep this group', 'Send again');
+    expect(phone.args('sendGmGroup').single['conv'], groupWriter.gmGroup);
+    expect(phone.args('sendGmGroup').single['body'], 'Keep this group');
+    expect(phone.args('deleteMessage'), isEmpty);
+    pending.complete();
+    await settle(t);
+    expect(phone.args('deleteMessage').single, {'kind': 'sms', 'id': 6});
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('a Google group retry never sends a caption without its attachment', (t) async {
+    await open(t, person: groupWriter, lines: [
+      {
+        ..._line('Trip notes', kind: 'mms', state: 'failed'),
+        'parts': [
+          {'id': 20, 'type': 'application/pdf', 'name': 'notes.pdf'},
+        ],
+      },
+    ]);
+    await choose(t, 'Trip notes', 'Send again');
+    expect(find.textContaining(gmGroupUnavailable), findsOneWidget);
+    expect(phone.args('sendGmGroup'), isEmpty);
+    expect(phone.args('resendMms'), isEmpty);
+    expect(phone.args('send'), isEmpty);
+    expect(phone.args('deleteMessage'), isEmpty);
+    expect(phone.messages.single['parts'], isNotEmpty);
+    await close(t);
+  });
+
   testWidgets('a group attributes typing by member, restores a refused message, and never falls back to SMS', (
     t,
   ) async {
@@ -534,6 +612,49 @@ void main() {
     await tap(t, _key('send'));
     expect(phone.args('send').single['attachments'], phone.picks.take(5));
     await close(t);
+  });
+
+  testWidgets('a direct send already in progress cannot be routed by a replacement thread ID', (t) async {
+    phone = _Phone()..install();
+    final active = ValueNotifier(9);
+    addTearDown(active.dispose);
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      ValueListenableBuilder<int>(
+        valueListenable: active,
+        builder: (_, thread, _) => ThreadScreen(thread: thread, people: const [_maya], draft: 'Earlier reply'),
+      ),
+      AppState(),
+    );
+    final route = friends.checkingRoute = Completer<bool>();
+    await tap(t, _key('send'));
+    expect(phone.args('send'), isEmpty);
+    active.value = 12;
+    await settle(t);
+    expect(t.widget<ThreadScreen>(find.byType(ThreadScreen)).thread, 12);
+    route.complete(false);
+    await settle(t);
+    expect(phone.args('send').single['thread'], 9);
+    expect(phone.args('send').single['body'], 'Earlier reply');
+    await close(t);
+  });
+
+  testWidgets('a direct send already in progress keeps its original thread after the page closes', (t) async {
+    await open(t, draft: 'Meet shortly');
+    final route = friends.checkingRoute = Completer<bool>();
+    await tap(t, _key('send'));
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+    route.complete(false);
+    await settle(t);
+    expect(phone.args('send').single, {
+      'addresses': [_maya.address],
+      'body': 'Meet shortly',
+      'attachments': [],
+      'thread': 9,
+    });
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('a delayed refusal preserves a newer draft and offers the unsent text to copy', (t) async {
@@ -1248,6 +1369,15 @@ void main() {
       await settle(t);
       await tap(t, find.text('Copy text'));
       expect(phone.copied, [card.line]);
+      if (!transcript) {
+        // The PDF chip has its own file menu. A secondary press on the
+        // enclosing message should offer only the card's public summary.
+        final cardArea = find.byKey(const ValueKey('file-card-sms:6'));
+        t.widget<GestureDetector>(cardArea).onSecondaryTap!();
+        await settle(t);
+        await tap(t, find.text('Copy text'));
+        expect(phone.copied, [card.line, card.line]);
+      }
       await close(t);
     });
   }
@@ -1286,6 +1416,159 @@ void main() {
     expect(drawsLines(t.element(find.byType(MessageLine).first)), isTrue);
     expect(find.textContaining('Maya Chen:', findRichText: true), findsOneWidget);
     expect(find.textContaining('Recent note', findRichText: true), findsOneWidget);
+    await close(t);
+  });
+
+  for (final transcript in [true, false]) {
+    testWidgets('A call notice supports copying without offering a reply or edit (transcript $transcript)', (t) async {
+      await open(
+        t,
+        transcript: transcript,
+        lines: [
+          {..._line('Missed audio call', mine: false), 'notice': 'call'},
+        ],
+      );
+      await t.longPress(find.textContaining('Missed audio call', findRichText: true).first);
+      await settle(t);
+      expect(find.text('Reply'), findsNothing);
+      expect(find.text('Edit'), findsNothing);
+      await tap(t, find.text('Copy text'));
+      expect(phone.copied, ['Missed audio call']);
+      expect(phone.args('send'), isEmpty);
+      await close(t);
+    });
+  }
+
+  testWidgets('The sent copy of a text replaces its pending row only once', (t) async {
+    const body = 'New time after lunch';
+    await open(t, draft: body);
+    final sending = phone.sending = Completer<void>();
+    await tap(t, _key('send'));
+    expect(find.text(body), findsOneWidget);
+    phone.messages.add({..._line(body), 'date': time.clock.now().millisecondsSinceEpoch});
+    sending.complete();
+    await settle(t);
+    expect(find.text(body), findsOneWidget);
+    await t.longPress(find.text(body));
+    await settle(t);
+    expect(find.text('Delete message'), findsOneWidget, reason: 'the confirmed row has a stable message ID');
+    expect(phone.args('deleteMessage'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('A Dial-Up transcript requests older rows once at its top and reveals the start when complete', (
+    t,
+  ) async {
+    ScrollMemory.forget('sms:9');
+    addTearDown(() => ScrollMemory.forget('sms:9'));
+    await open(t, transcript: true, lines: [for (var i = 120; i > 0; i--) _line('Post $i', id: i)]);
+    final shorter = phone.reading = Completer<void>();
+    Sms.instance.changes.add(9);
+    await settle(t);
+    final history = phone.reading = Completer<void>();
+    final scroll = t.widget<JumpToLatest>(find.byType(JumpToLatest)).controller;
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await settle(t);
+    expect(phone.args('messages').last['limit'], 120);
+    shorter.complete();
+    await settle(t);
+    expect(phone.args('messages').last['limit'], 420);
+    final count = phone.args('messages').length;
+    scroll.jumpTo(scroll.position.maxScrollExtent - 1);
+    await settle(t);
+    expect(phone.args('messages').length, count);
+    phone.messages.add(_line('The first post', id: 0));
+    history.complete();
+    await settle(t);
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await settle(t);
+    expect(find.textContaining('The first post', findRichText: true), findsOneWidget);
+    expect(phone.args('messages').length, count);
+    await close(t);
+  });
+
+  const framePng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+  testWidgets('Changing the caption reuses the video preview and removing it keeps the caption', (t) async {
+    await open(t);
+    var frames = 0;
+    final bytes = base64Decode(framePng);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('ghost_desktop/system'),
+      (call) async {
+        if (call.method != 'videoFrame') return null;
+        frames++;
+        return bytes;
+      },
+    );
+    // The native reader on macOS uses a channel. Elsewhere, a missing file
+    // exercises the same draft UI without launching a platform player.
+    final path = PlatformInfo.isMacOS ? 'test/fixtures/media/true.mp4' : 'missing-video.mp4';
+    phone.picks.add(path);
+    await tap(t, _key('plus'));
+    final play = find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.play);
+    if (PlatformInfo.isMacOS) {
+      for (var i = 0; i < 100 && play.evaluate().isEmpty; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump(const Duration(milliseconds: 10));
+      }
+      expect(frames, 1);
+      expect(play, findsOneWidget);
+    } else {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await settle(t);
+      expect(find.text('missing-video.mp4'), findsOneWidget);
+      expect(play, findsNothing);
+    }
+    await t.enterText(find.byType(EditableText), 'Still writing the caption');
+    await settle(t);
+    expect(frames, PlatformInfo.isMacOS ? 1 : 0);
+    await tap(t, _press('Remove video'));
+    expect(_press('Remove video'), findsNothing);
+    expect(words(t), 'Still writing the caption');
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('a phone video reuses its thumbnail when the draft becomes a pending message', (t) async {
+    final previous = NativeClient.overrideForTest;
+    NativeClient.overrideForTest = NativeClient.android;
+    addTearDown(() => NativeClient.overrideForTest = previous);
+    await open(t);
+    const path = 'test/fixtures/media/true.mp4';
+    phone.videoFrame = base64Decode(framePng);
+    phone.picks.add(path);
+    await tap(t, _key('plus'));
+    expect(phone.args('videoFrame').single['path'], path);
+    final tile = find.byType(FutureBuilder<VideoPreview>);
+    final draft = t.widget<FutureBuilder<VideoPreview>>(tile).future!;
+    // The codec completes on the engine thread. Drain its callbacks and the
+    // test microtasks until the same future the preview uses has resolved.
+    VideoPreview? frame;
+    unawaited(draft.then<void>((value) {
+      frame = value;
+    }));
+    final watch = Stopwatch()..start();
+    while (frame == null && watch.elapsed < const Duration(seconds: 10)) {
+      await t.runAsync(() => Future<void>.delayed(Duration.zero));
+      await t.pump();
+    }
+    expect(frame?.picture, isNotNull);
+    await t.pump();
+    final play = find.descendant(
+      of: tile,
+      matching: find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.play),
+    );
+    expect(play, findsOneWidget);
+    expect(find.descendant(of: tile, matching: find.byType(Image)), findsOneWidget);
+    await t.enterText(find.byType(EditableText), 'A short clip');
+    await settle(t);
+    await tap(t, _key('send'));
+    expect(phone.args('send').single['attachments'], [path]);
+    expect(_press('Remove video'), findsNothing);
+    expect(phone.args('videoFrame'), hasLength(1));
+    expect(phone.args('videoPreview'), isEmpty);
+    expect(phone.args('photo'), isEmpty);
     await close(t);
   });
 
@@ -1678,6 +1961,86 @@ void main() {
     expect(find.text('Keep its parts'), findsOneWidget);
     expect(phone.args('deleteMessage'), isEmpty);
     await close(t);
+  });
+
+  testWidgets('A group uses the known sender avatar and keeps an unknown number separate', (t) async {
+    const other = '+15550100198';
+    phone = _Phone()
+      ..messages.addAll([
+        _line('Unknown sender', mine: false, id: 7, address: other),
+        _line('Maya here', mine: false, id: 6),
+      ])
+      ..install();
+    await pumpScreen(t, await loadSheet(t), const ThreadScreen(thread: 9, people: [
+      _maya, Person(address: '+15550100197', name: 'Chris'),
+    ]), AppState());
+    await settle(t);
+    final face = t.widget<ChatRail>(find.byType(ChatRail)).face!;
+    expect((face(_mayaAddress, '', false, 24) as Avatar).people.single.name, 'Maya Chen');
+    expect((face(other, '', false, 24) as Avatar).people.single.address, other);
+    expect((face('', '', true, 24) as Avatar).people.single.name, 'You');
+    final faces = t.widgetList<Avatar>(find.byType(Avatar)).where((a) => a.people.length == 1);
+    final people = faces.map((face) => face.people.single).toList();
+    expect(people.where((p) => p.address == _mayaAddress).first.name, 'Maya Chen');
+    expect(people.where((p) => p.address == other).first.label, other);
+    await close(t);
+  });
+
+  testWidgets('A failed Android file picker leaves Notes open with the same draft and no phantom attachment', (t) async {
+    final previous = NativeClient.overrideForTest;
+    NativeClient.overrideForTest = NativeClient.android;
+    addTearDown(() => NativeClient.overrideForTest = previous);
+    const self = Person(address: notesAddress, name: 'Notes');
+    await open(t, person: self, draft: 'Keep this note');
+    phone.errors.add('pickFiles');
+    await tap(t, _key('plus'));
+    await tap(t, find.text('Files'));
+    expect(phone.args('pickFiles'), hasLength(1));
+    expect(find.textContaining("Couldn't add that:"), findsOneWidget);
+    expect(find.textContaining('pickFiles refused'), findsOneWidget);
+    expect(t.widget<EditableText>(find.byType(EditableText).first).controller.text, 'Keep this note');
+    expect(_press('Remove picture'), findsNothing);
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+  });
+
+  testWidgets('the Android picker keeps five Notes copies and discards only the overflow and removed drafts', (t) async {
+    final previous = NativeClient.overrideForTest;
+    NativeClient.overrideForTest = NativeClient.android;
+    addTearDown(() => NativeClient.overrideForTest = previous);
+    final dir = Directory.systemTemp.createTempSync('thread-picks-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    const self = Person(address: notesAddress, name: 'Notes');
+    await open(t, person: self, draft: 'Keep the draft');
+    final copies = [
+      for (var i = 0; i < FileCard.mostFiles + 2; i++)
+        File('${dir.path}/note-$i.txt')..writeAsStringSync('Local copy $i'),
+    ];
+    for (final (i, file) in copies.indexed) {
+      phone.pickedCopies['content://picked/$i'] = file;
+    }
+    Future<void> waitForDeletion(Iterable<File> files) async {
+      for (var i = 0; i < 100 && files.any((f) => f.existsSync()); i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await t.pump();
+      }
+      expect(files.where((f) => f.existsSync()), isEmpty);
+    }
+    await tap(t, _key('plus'));
+    await tap(t, find.text('Files'));
+    expect(phone.args('keepFile'), hasLength(copies.length));
+    expect(find.textContaining('Up to 5 files'), findsOneWidget);
+    expect(_press('Remove picture'), findsNWidgets(FileCard.mostFiles));
+    await waitForDeletion(copies.skip(FileCard.mostFiles));
+    final kept = copies.take(FileCard.mostFiles);
+    expect(kept.every((file) => file.existsSync()), isTrue);
+    await tap(t, _press('Remove picture').first);
+    await waitForDeletion([copies.first]);
+    expect(kept.skip(1).every((file) => file.existsSync()), isTrue);
+    expect(words(t), 'Keep the draft');
+    expect(phone.args('send'), isEmpty);
+    await close(t);
+    await waitForDeletion(kept);
   });
 
   testWidgets('the file chooser caps Notes attachments even when a desktop picker returns more than five', (t) async {

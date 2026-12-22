@@ -3,6 +3,7 @@ import 'dart:ui' show FrameTiming;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:glacier/glacier.dart' show GlacierPressable;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/circles/circles.dart';
@@ -90,6 +91,13 @@ void main() {
       await settle(tester);
       expect(bones('Loading spaces…'), findsOneWidget);
       expect(bones('Loading members…'), findsOneWidget);
+      for (final label in ['Loading spaces…', 'Loading members…']) {
+        final buttons = tester.widgetList<GlacierPressable>(
+          find.descendant(of: bones(label), matching: find.byType(GlacierPressable)),
+        );
+        expect(buttons, isNotEmpty);
+        expect(buttons.every((button) => button.onPressed == null && button.onLongPress == null), isTrue);
+      }
       expect(find.byType(SkeletonChat), findsOneWidget);
       expect(find.textContaining('0 spaces'), findsNothing);
       expect(find.textContaining('No spaces yet'), findsNothing);

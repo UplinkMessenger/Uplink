@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -80,6 +81,7 @@ import 'skeleton.dart';
 import 'souls.dart' show SoulsChip;
 import 'space_designs/space_design.dart';
 import 'swipe_actions.dart';
+import 'tldr/tldr_dashboard.dart' show TldrDashboard;
 import 'update_banner.dart';
 import 'username_friends.dart' show PaidRequests;
 import 'voice_screen.dart';
@@ -346,6 +348,51 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// list is shown alone.
   AppShellState? _shell;
 
+  PointerDownEvent? _dashboardStart;
+
+  // A chat row owns its horizontal drags (pin, archive and delete). The
+  // fixed search strip is a safe place to swipe left to the dashboard.
+  Widget _dashboardAccess(Widget search) {
+    final shell = _shell;
+    if (shell == null || widget.archived || _selecting || AppShell.wideOf(context)) return search;
+
+    void open() {
+      if (!mounted || shell.pageOpen || _selecting || AppShell.wideOf(context)) return;
+      Keys.searchFocus.unfocus();
+      shell.show(const TldrDashboard(key: ValueKey('tldr-dashboard'), standalone: true), showing: 'tldr');
+    }
+
+    // Observe the drag without competing with text selection or search taps.
+    // The pane's existing swipe-back recognizer dismisses it to the right.
+    return Listener(
+      key: const ValueKey('messages-dashboard-swipe'),
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (event) {
+        final touch = event.kind == PointerDeviceKind.touch || event.kind == PointerDeviceKind.stylus;
+        _dashboardStart = touch && _dashboardStart == null && _query.isEmpty && !Keys.searchFocus.hasFocus ? event : null;
+      },
+      onPointerCancel: (_) => _dashboardStart = null,
+      onPointerMove: (event) {
+        final start = _dashboardStart;
+        if (start == null || start.pointer != event.pointer) return;
+        final delta = event.position - start.position;
+        if (delta.dy.abs() > 32 || delta.dx > 16) _dashboardStart = null;
+      },
+      onPointerUp: (event) {
+        final start = _dashboardStart;
+        _dashboardStart = null;
+        if (start == null || start.pointer != event.pointer || _query.isNotEmpty) return;
+        final delta = event.position - start.position;
+        if (delta.dx <= -64 && delta.dy.abs() <= 32) open();
+      },
+      child: Row(children: [
+        Expanded(child: search),
+        const SizedBox(width: 4),
+        IconTap(key: const ValueKey('messages-dashboard'), icon: Lucide.layoutGrid, label: 'Dashboard', box: 44, onPressed: open),
+      ]),
+    );
+  }
+
   // --- plugins (lib/plugins) -----------------------------------------------------------------------------------------
   // What the plugins that are switched on add to this list: sections with chips under the search field, how a
   // section's rows look, and what fills the list's slots. All of it is asked of [_plugins]; none of it is decided here.
@@ -419,8 +466,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     _hold.watching = watching;
     if (!watching) {
       if (_hold.settle() && mounted) setState(() {});
-    } else if (DateTime.now().difference(_loadedAt) > const Duration(minutes: 1)) {
-      _load();
+    } else {
+      // If the device clock was corrected while away, the previous read
+      // can appear to be in the future. Don't wait for it to catch up.
+      final age = ListHold.clock().difference(_loadedAt);
+      if (age.isNegative || age > const Duration(minutes: 1)) _load();
     }
   }
 
@@ -640,7 +690,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// Reads the conversations again, all of them (lib/chat/conversation_feed.dart: the first lot at once, the rest behind
   /// it), and how many are archived.
   Future<void> _load() {
-    _loadedAt = DateTime.now();
+    _loadedAt = ListHold.clock();
     _countArchived();
     return _feed.load();
   }
@@ -2191,7 +2241,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               // As wide as the cards under it, edge to edge with them.
               Padding(
                 padding: graphite ? const EdgeInsets.fromLTRB(12, 0, 12, 10) : EdgeInsetsDirectional.fromSTEB(t.space(2), dialup ? t.space(2) : 0, t.space(2), t.space(2)),
-                child: Builder(builder: (context) {
+                child: _dashboardAccess(Builder(builder: (context) {
                   if (graphite && !widget.archived && _shell != null) {
                     final shortcut = t.touchLayout ? null : Keys.instance.of(KeyCommand.quickSwitch)?.label;
                     return GlacierPressable(
@@ -2242,7 +2292,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                     // Souls, with their flame, beside Share feedback (lib/ui/souls.dart).
                     Padding(padding: EdgeInsetsDirectional.only(start: t.space(2)), child: const SoulsChip()),
                   ]);
-                }),
+                })),
               ),
               // Mark all read and Share feedback, as a list of rows with their marks under the search, as Discord lists
               // its places.
@@ -2666,8 +2716,8 @@ class ConversationRow extends StatelessWidget {
   /// What its unread texts come to, in a line, by the phone's own model (lib/summaries.dart): shown in place of the
   /// last words, marked as a summary.
   final String? summary;
-  final VoidCallback onPress;
-  final VoidCallback onLongPress;
+  final VoidCallback? onPress;
+  final VoidCallback? onLongPress;
 
   /// A mouse's other button, where it is not the long press: a network's chat, which a finger slides and does not
   /// hold, has a menu for a mouse alone (2026-11-29).

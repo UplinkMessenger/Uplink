@@ -114,8 +114,11 @@ class _PasteImagesState extends State<PasteImages> {
 
   /// The paste keys: a picture on the clipboard goes to [PasteImages.onImage]; anything else is pasted as words.
   Future<void> _paste([EditableTextState? editor]) async {
+    // A different conversation can reuse this widget while the native
+    // clipboard is preparing an image. Only the requesting editor may take it.
+    final focus = widget.focusNode;
     final picture = widget.enabled ? await MacPlatform.pasteImage() : null;
-    if (!mounted || !widget.focusNode.hasFocus || (editor != null && !editor.mounted)) return;
+    if (!mounted || widget.focusNode != focus || !focus.hasFocus || (editor != null && !editor.mounted)) return;
     if (picture != null) {
       if (!widget.enabled) return;
       widget.onImage(picture);

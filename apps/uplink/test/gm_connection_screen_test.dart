@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/gm/google_signin_flow.dart';
 import 'package:ghost_messaging/net/pair_room.dart';
+import 'package:ghost_messaging/ui/gm_guide_screen.dart';
 import 'package:ghost_messaging/ui/gm_web_screen.dart';
 
 import 'support/list_harness.dart';
@@ -12,6 +14,7 @@ import 'support/list_harness.dart';
 class _Room extends Fake implements PairRoom {
   @override
   bool open = false;
+  bool unavailable = false;
   @override
   String? get link => open ? 'https://example.invalid/demo' : null;
   final codes = <String>[];
@@ -20,6 +23,7 @@ class _Room extends Fake implements PairRoom {
   @override
   Future<bool> openRoom({void Function()? onCame}) async {
     joins++;
+    if (unavailable) throw StateError('Offline');
     return open = true;
   }
 
@@ -40,9 +44,11 @@ void main() {
   late List<String> actions;
   Completer<Map<String, Object?>>? delayed;
   bool failUnpair = false;
+  Completer<Map<String, Object?>>? signingIn;
 
   setUp(() {
     actions = [];
+    signingIn = null;
     delayed = null;
     failUnpair = false;
     status = available;
@@ -58,6 +64,8 @@ void main() {
           case 'gmWebUnpair':
             if (failUnpair) throw PlatformException(code: 'unavailable');
             return status = available;
+          case 'gmWebPairGoogle':
+            return status = await signingIn!.future;
           case 'gmWebPair':
             return status;
           default:
@@ -84,6 +92,50 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 6));
   }
+
+  testWidgets('an account connection cannot overlap a QR request or background poll', (t) async {
+    final room = _Room();
+    signingIn = Completer();
+    await open(t, room: room);
+    final pending = t.widget<GoogleSignInFlow>(find.byType(GoogleSignInFlow)).onPair(const {});
+    await t.pump();
+    final before = actions.length;
+    await tap(t, pair);
+    await t.pump(const Duration(seconds: 2));
+    expect(room.joins, 0);
+    expect(actions, hasLength(before));
+    expect(actions.where((action) => action == 'gmWebPairGoogle'), hasLength(1));
+    signingIn!.complete(paired);
+    expect(await pending, isNull);
+    await settle(t);
+    expect(find.text('Connected'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('a failed pairing room can be reopened and helper errors can be retried', (t) async {
+    final room = _Room()..unavailable = true;
+    await open(t, room: room);
+    await tap(t, pair);
+    expect(room.open, isFalse);
+    expect(find.textContaining("Couldn't start pairing"), findsOneWidget);
+    room.unavailable = false;
+    status = {...available, 'problem': 'Stopped early'};
+    await tap(t, pair);
+    expect(find.text('Stopped early'), findsOneWidget);
+    status = paired;
+    await tap(t, 'It stopped');
+    expect(room.completed, isTrue);
+    expect(find.text('Connected'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('the desktop helper guide labels its page independently of the phone connection', (t) async {
+    const page = GmGuideScreen();
+    expect(page.usagePage, 'guide/gm');
+    await pumpScreen(t, await loadSheet(t), page, AppState());
+    expect(find.textContaining('Google Messages'), findsWidgets);
+    await close(t);
+  });
 
   testWidgets('the open display receives the updated code and closes when the phone connects', (t) async {
     final room = _Room();

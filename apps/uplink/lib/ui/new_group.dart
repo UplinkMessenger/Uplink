@@ -27,7 +27,9 @@ class NewGroupScreen extends StatefulWidget implements UsagePage {
 
 class _NewGroupState extends State<NewGroupScreen> {
   final _name = TextEditingController();
-  final _chosen = <String>{};
+  // Keep the identity selected with each address. A contact can disappear
+  // or the same address can refer to a different friend while this is open.
+  final _chosen = <String, String?>{};
   bool _making = false;
 
   @override
@@ -44,7 +46,9 @@ class _NewGroupState extends State<NewGroupScreen> {
   }
 
   void _changed() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final current = {for (final f in Friends.instance.friends) f.address: f.id};
+    setState(() => _chosen.removeWhere((address, id) => !current.containsKey(address) || current[address] != id));
   }
 
   /// Makes the group of the friends chosen and opens its conversation.
@@ -52,7 +56,7 @@ class _NewGroupState extends State<NewGroupScreen> {
     if (_chosen.isEmpty || _making) return;
     setState(() => _making = true);
     try {
-      final group = await Groups.instance.create(_name.text, _chosen.toList());
+      final group = await Groups.instance.create(_name.text, _chosen.keys.toList());
       if (!mounted) return;
       // Its conversation takes this page's place.
       final shell = AppShell.maybeOf(context);
@@ -111,8 +115,14 @@ class _NewGroupState extends State<NewGroupScreen> {
               for (final f in friends)
                 _FriendRow(
                   person: f.person ?? Person(address: f.address),
-                  chosen: _chosen.contains(f.address),
-                  onPressed: () => setState(() => _chosen.contains(f.address) ? _chosen.remove(f.address) : _chosen.add(f.address)),
+                  chosen: _chosen.containsKey(f.address),
+                  onPressed: () => setState(() {
+                    if (_chosen.containsKey(f.address)) {
+                      _chosen.remove(f.address);
+                    } else {
+                      _chosen[f.address] = f.id;
+                    }
+                  }),
                 ),
             ],
           ),

@@ -121,9 +121,7 @@ class _SplitHandleState extends State<SplitHandle> {
 }
 
 /// A pane's width as the person dragged it, kept with the device's choices under `pane_width_<id>`; null until they do.
-class PaneWidth {
-  PaneWidth._();
-
+abstract final class PaneWidth {
   static double? of(AppState app, String id) => double.tryParse(app.choice('pane_width_$id', ''));
 
   static void keep(AppState app, String id, double? width) => app.set('pane_width_$id', width == null ? '' : width.toStringAsFixed(0));

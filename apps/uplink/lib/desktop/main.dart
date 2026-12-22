@@ -129,7 +129,7 @@ Future<void> desktopMain({
   String? folder,
   bool? bonjour,
   bool updates = true,
-  Future<VoidCallback> Function(DesktopLaunch) startServices = _startServices,
+  Future<VoidCallback> Function(DesktopLaunch) startServices = startDesktopServices,
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
@@ -290,14 +290,27 @@ Future<void> _startDesktop({
   WidgetsBinding.instance.addPostFrameCallback((_) => afterLaunch());
 }
 
-Future<VoidCallback> _startServices(DesktopLaunch launch) async {
+/// Bring up the desktop session after storage, keeping optional integrations
+/// independent of the inbox. Hosts can supply their own service adapters.
+Future<VoidCallback> startDesktopServices(
+  DesktopLaunch launch, {
+  Future<void> Function(Directory)? startMessages,
+  Future<void> Function(AppState)? connectPeople,
+  Future<void> Function(AppState)? connectPairedSpaces,
+  void Function(AppState)? syncPlugins,
+  Future<void> Function()? pullSignIns,
+  VoidCallback? syncFolders,
+}) async {
   final (:desktop, :alone, :own, :ownDir, :step, :inset) = launch;
   final store = desktop.store, calls = desktop.calls, state = desktop.state, link = desktop.link;
   final macUpdates = desktop.updates;
   // Google Messages on this computer (gm_web.dart): its helper started where this copy carries it, and what changes
   // there told to the screens as the phone's changes are.
   GmWeb.instance.changed.stream.listen(Sms.instance.changes.add);
-  unawaited(GmWeb.instance.start(store.dir));
+  // A failed sidecar read should leave the phone link and other inboxes usable.
+  unawaited(Future<void>.sync(() => (startMessages ?? GmWeb.instance.start)(store.dir)).catchError((Object error) {
+    debugPrint('Google Messages startup failed: ${error.runtimeType}');
+  }));
   await link.start();
   // Voice channels (lib/voice): the computer's own connection to the hub, made once it has a channel.
   // The interface sounds (lib/sounds.dart) read the person's choices from here.
@@ -326,19 +339,20 @@ Future<VoidCallback> _startServices(DesktopLaunch launch) async {
   if (firstSync) step.value = (words: 'Syncing your account…', progress: null);
   final local = <Future<void>>[];
   if (alone) {
-    local.add(startPeople(state));
+    local.add(Future<void>.sync(() => (connectPeople ?? startPeople)(state)));
     // A phone linked for its texts: which account it is on, for Settings › Your phone to set beside this computer's.
     if (Sms.phoneTexts) DeskPhoneAccount.watch(link, calls);
   } else {
-    local.add(Voice.instance.start(state).then((_) => Circles.instance.start(state)));
+    local.add(Future<void>.sync(() => connectPairedSpaces?.call(state) ??
+        Voice.instance.start(state).then((_) => Circles.instance.start(state))));
     if (own != null) {
       // Friends by username here, on this computer's own connection, phone or no phone.
-      local.add(startOwnFriends(state));
+      local.add(Future<void>.sync(() => (connectPeople ?? startOwnFriends)(state)));
     } else {
       // Until the phone hands over its identity: the phone's friends, listed and added through it (buddies.dart).
       local.add(Buddies.instance.start());
     }
-    watchDeskHandover(link, calls, own, ownDir, store.keychain, state);
+    calls.attachHandover(watchDeskHandover(link, calls, own, ownDir, store.keychain, state));
   }
   // Woken from sleep, with routes of its own: the relay's connection is looked at at once, or as the window is shown.
   if (alone || own != null) {
@@ -378,22 +392,22 @@ Future<VoidCallback> _startServices(DesktopLaunch launch) async {
   unawaited(DeskLinks.start());
   // Which plugins are on, synced across the Uplink account's devices (GMFB-9: lib/plugins/plugin_sync.dart): the
   // person's switches heard from here on; the account's list is met once the relay is reached.
-  PluginSync.instance.start(state);
-  // Delegated agents & local HTTP agent gateway (H4: same bootstrap as mobile).
+  (syncPlugins ?? PluginSync.instance.start)(state);
+  // Keep the desktop and mobile startup sequences in sync.
   await startAgentsGateway(state);
   // Sign-ins synced across the account (the browser extension's, and those made on another device): never set up on a
   // computer before, so none reached one.
   CurlSync.instance.app = state;
   // And at once, as the computer starts (the relay's hello may have come before, or never, on a computer paired but
   // without the account), once its networks are up; and whenever the link to its phone comes up.
-  final inboxUp = syncDesktopInbox(link, networksUp, CurlSync.instance.pull);
+  final inboxUp = syncDesktopInbox(link, networksUp, pullSignIns ?? CurlSync.instance.pull);
   if (firstSync) {
     await waitForDesktopSync(state, step, local: Future.wait<void>([peopleUp, inboxUp]), account: Me.instance.firstSync);
   }
   // Keep optional disk scans and process enumeration out of the first frame.
   return () {
     Timer(Duration(seconds: pace ? 6 : 1), () => GamePresence.instance.start(state));
-    Timer(const Duration(seconds: 3), () => FolderSync.instance.start());
+    Timer(const Duration(seconds: 3), syncFolders ?? FolderSync.instance.start);
     Timer(const Duration(seconds: 5), () => unawaited(ResourcePacks.instance.start(state)));
   };
 }

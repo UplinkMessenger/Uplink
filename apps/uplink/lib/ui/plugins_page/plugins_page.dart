@@ -18,7 +18,6 @@ import 'dart:async';
 import '../../platform_info.dart';
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -992,11 +991,18 @@ Future<void> _reload(BuildContext context, String packId) async {
 /// A pack's help: an https address opened in the browser, an email address copied (the app opens no mail of its own).
 Future<void> _help(BuildContext context, String support) async {
   if (support.contains('@') && !support.contains('://')) {
-    await Clipboard.setData(ClipboardData(text: support));
-    if (context.mounted) toast(context, 'Address copied');
-    return;
+    return copyWithFeedback(context, support, 'Address copied');
   }
-  if (packAddressIssue(support) == null) await Sms.instance.openLink(support);
+  if (packAddressIssue(support) != null) return;
+  try {
+    if (await Sms.instance.openLink(support)) return;
+  } catch (_) {
+    // A platform without a browser can reject the call or return false.
+  }
+  if (!context.mounted) return;
+  showChoices(context, title: support, choices: [
+    Choice('Copy its address', Lucide.copy, () => unawaited(copyWithFeedback(context, support, 'Address copied'))),
+  ]);
 }
 
 /// Plugins' band at the head of its page, the way to Discover: the band, short, with a few of the plugins' tiles on it

@@ -5,8 +5,13 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/ui/wallet/stardust_links.dart';
+import 'package:ghost_messaging/ui/wallet/stardust_move.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_panel.dart';
+import 'package:ghost_messaging/ui/wallet/wallet_send.dart';
+import 'package:ghost_messaging/wallet/pay_card.dart';
+import 'package:ghost_messaging/wallet/payments.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/own_wallet.dart' show OwnSendQuote;
 import 'package:ghost_messaging/wallet/wallet.dart';
@@ -21,6 +26,9 @@ const _recipient = '0x3333333333333333333333333333333333333333';
 class _Wallet extends Wallet {
   _Wallet() : super(vault: MemoryVault());
   bool offline = false;
+  bool local = false;
+  @override
+  bool get usingOwn => local;
   final delayed = <Completer<BigInt?>>[];
 
   void switchAccount() {
@@ -137,6 +145,43 @@ void main() {
     await t.pump(const Duration(minutes: 1));
   }
 
+  testWidgets('a replacement wallet with the same address re-reads balances and owns the listener', (t) async {
+    final replacement = _Wallet()..offline = true;
+    final selected = ValueNotifier(wallet);
+    addTearDown(() {
+      selected.dispose();
+      replacement.dispose();
+    });
+    final stale = Completer<BigInt?>();
+    wallet.delayed.add(stale);
+    await pumpScreen(
+      t,
+      await loadSheet(t),
+      ValueListenableBuilder(
+        valueListenable: selected,
+        builder: (_, current, _) => WalletPanelScreen(
+          friend: (id: 'maya', name: 'Maya', address: '@maya', write: (String _) async => false),
+          wallet: current,
+        ),
+      ),
+      AppState(),
+      size: const Size(520, 1060),
+    );
+    await settle(t);
+    expect(wallet.delayed, isEmpty);
+    selected.value = replacement;
+    await settle(t);
+    stale.complete(parseCoins('42'));
+    await settle(t);
+    final held = find.byKey(const ValueKey('wallet-panel-held-143'));
+    expect(t.widget<Text>(held).data, "Couldn't read");
+    replacement.offline = false;
+    replacement.switchAccount();
+    await settle(t);
+    expect(t.widget<Text>(held).data, '7');
+    await close(t);
+  });
+
   for (final switchAccounts in [false, true]) {
     testWidgets('the latest wallet balance wins after ${switchAccounts ? 'switching accounts' : 'refreshing'}', (
       t,
@@ -247,13 +292,92 @@ void main() {
     expect(groupedCoins(BigInt.from(-1234567), places: 2), '-12,345.67');
   });
 
-  testWidgets('overview shows locked Stardust and opens the account breakdown', (t) async {
+  for (final switched in [true, false]) {
+    testWidgets('a payment result stays in its original chat (switched $switched)', (t) async {
+      wallet.local = true;
+      final pending = wallet.pending = Completer<String>();
+      final book = WalletBook(app: AppState());
+      book.learn('maya', WalletAddress.on(OwnChain.chain, _recipient), 1);
+      final recipient = ValueNotifier('maya');
+      addTearDown(recipient.dispose);
+      final writes = <(String, String)>[];
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        ValueListenableBuilder(
+          valueListenable: recipient,
+          builder: (_, name, _) => SendCoinsScreen(
+            name: name,
+            friend: name,
+            address: '@$name',
+            wallet: wallet,
+            book: book,
+            write: (words) async {
+              writes.add((name, words));
+              return true;
+            },
+          ),
+        ),
+        AppState(),
+        size: const Size(520, 1550),
+      );
+      await settle(t);
+      await t.enterText(find.byKey(const ValueKey('send-coins-amount')), '1');
+      await settle(t);
+      await t.tap(find.byKey(const ValueKey('send-coins-send')));
+      await settle(t);
+      expect(wallet.requests.single.$1, _recipient);
+      for (final asset in WalletAsset.builtIn) {
+        expect(find.byKey(ValueKey('send-coins-asset-${asset.id}')), findsOneWidget);
+      }
+      if (switched) {
+        recipient.value = 'ben';
+        await settle(t);
+        pending.complete(txHash(4));
+        await settle(t);
+        expect(writes.single.$1, 'maya');
+        expect(WalletPayment.of(writes.single.$2)!.to, _recipient);
+        expect(find.byType(SendCoinsScreen), findsOneWidget);
+        expect(find.textContaining('ben'), findsWidgets);
+      } else {
+        pending.completeError(StateError('Provider unavailable'));
+        await settle(t);
+        expect(find.textContaining('Look in your wallet before sending again'), findsOneWidget);
+        expect(writes, isEmpty);
+      }
+      await close(t);
+    });
+  }
+
+  testWidgets('a local wallet opens the deposit page and returns to its balances without a transfer', (t) async {
+    wallet.local = true;
+    await show(t, WalletPlace.deposit);
+    await use(t, 'deposit-stardust');
+    expect(t.widget<StardustMoveScreen>(find.byType(StardustMoveScreen)).deposit, isTrue);
+    Navigator.of(t.element(find.byType(StardustMoveScreen))).pop();
+    await settle(t);
+    expect(control('deposit-stardust'), findsOneWidget);
+    expect(wallet.requests, isEmpty);
+    await close(t);
+  });
+
+  testWidgets('a wallet with on-chain Stardust does not offer a second deposit', (t) async {
     Me.instance.seedChain({'chain': 10143, 'token': _first, 'balance': 50, 'locked': 7});
+    addTearDown(() => Me.instance.seedChain(null));
+    await show(t, WalletPlace.deposit);
+    expect(control('stardust-here'), findsOneWidget);
+    expect(control('deposit-stardust'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('overview shows locked Stardust and opens the account breakdown', (t) async {
+    Me.instance.seedChain({'chain': 10143, 'token': _first, 'wallet': _recipient, 'balance': 50, 'locked': 7});
     addTearDown(() => Me.instance.seedChain(null));
     await show(t, WalletPlace.overview);
     expect(find.text('7 stardust locked'), findsOneWidget);
     await use(t, 'stardust');
     expect(control('stardust-card'), findsOneWidget);
+    expect(t.widget<StardustChainLinks>(find.byType(StardustChainLinks)).address, _recipient);
     expect(control('stardust-withdraw'), findsNothing);
     await close(t);
   });

@@ -113,10 +113,13 @@ class _CallWaitBuilderState extends State<CallWaitBuilder> {
 
   void _changed() {
     if (!mounted) return;
+    final switched = !identical(_session, _voice.session);
     _follow();
     final next = CallWaitBuilder.now(_voice);
-    final through = _wait != null && next == null && (_voice.session?.joined ?? false);
-    if (next == _wait && !through) return;
+    // A success flash belongs to the call that finished connecting. Ending
+    // or replacing that call can leave the computed wait unchanged at null.
+    if (!switched && next == _wait) return;
+    final through = !switched && _wait != null && next == null && (_voice.session?.joined ?? false);
     setState(() {
       _wait = next;
       if (through) {
@@ -125,7 +128,7 @@ class _CallWaitBuilderState extends State<CallWaitBuilder> {
         _flash = Timer(CallWaitBuilder.said, () {
           if (mounted) setState(() => _connected = false);
         });
-      } else if (next != null || _voice.session == null) {
+      } else {
         _connected = false;
         _flash?.cancel();
       }

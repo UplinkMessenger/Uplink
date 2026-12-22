@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -23,6 +24,7 @@ import 'package:ghost_messaging/ui/market/market_flows.dart';
 import 'package:ghost_messaging/ui/market/marketplace_screen.dart' show marketSummary;
 import 'package:ghost_messaging/ui/plugins_page/plugin_art.dart';
 import 'package:ghost_messaging/ui/plugins_page/plugin_cards.dart';
+import 'package:ghost_messaging/ui/plugins_page/plugins_page.dart' show pluginDetailOf;
 
 import 'support/list_harness.dart';
 import 'support/market_fakes.dart';
@@ -33,6 +35,15 @@ import 'support/market_fakes.dart';
 /// Updates, a new developer, a computer with no texts, an iPhone, the catalog's lines, pictures and screenshots. Every
 /// pack is read, checked, installed, withdrawn and retired by the runtime itself; only the relay is made up.
 Finder _key(String k) => find.byKey(ValueKey(k));
+
+// Simulate a restored copy that can no longer be registered on this device.
+// Loading these through the normal add flow would reject them before storage.
+class _StoppedPlugins extends InstalledPlugins {
+  _StoppedPlugins(Directory root, this.dev) : super(root: root, devAllowed: true, storeAllowed: true);
+
+  @override
+  final List<DevPack> dev;
+}
 
 void main() {
   late Directory dir;
@@ -81,6 +92,67 @@ void main() {
   }
 
   bool running(String id) => PluginRegistry.instance.plugins.any((p) => p.id == id);
+
+  testWidgets('In development explains when restored plugins conflict with a store id or exceed the device limit', (tester) async {
+    state.setFlag('dev_mode', true);
+    DevPack stopped(String id, String problem) => DevPack(
+      id: id,
+      source: const DevSource('paste'),
+      loadedAt: DateTime(2026),
+      pack: billsPack(id: id, name: id.toUpperCase()),
+      problem: problem,
+    );
+    InstalledPlugins.instance = installed = _StoppedPlugins(Directory('${dir.path}/plugins'), [
+      stopped('duplicate', 'id_installed'),
+      stopped('excess', 'too_many_packs'),
+      stopped('paused', 'paused'),
+    ]);
+    await page(tester, marketPluginsScreen(title: 'In development', shelf: 'dev', head: false));
+    expect(find.text('Not loading'), findsOneWidget);
+    for (final row in {
+      'duplicate': "Its id is a plugin's from the Marketplace here",
+      'excess': 'As many plugins from other developers are here as may be',
+      'paused': "It isn't running",
+    }.entries) {
+      final tile = _key('plugins-dev-broken-${row.key}');
+      expect(find.descendant(of: tile, matching: find.text(row.value)), findsOneWidget);
+      expect(running('x${row.key}'), isFalse);
+    }
+  });
+
+  testWidgets('a standalone plugin detail switches off the development copy without erasing the installation or its consent', (tester) async {
+    await ready();
+    state.setFlag('dev_mode', true);
+    await addDev(installed, billsPack(), agree: true);
+    final registry = PluginRegistry.instance;
+    final plugin = registry.plugins.singleWhere((p) => p.id == 'xbills');
+    final key = PluginRegistry.switchKey(plugin);
+    state.set(key, 'on');
+    await page(tester, SingleChildScrollView(child: Builder(builder: (context) => pluginDetailOf(context, registry, plugin))));
+    await tester.ensureVisible(_key('plugins-remove-xbills'));
+    await tester.tap(_key('plugins-remove-xbills'));
+    await settle(tester);
+    expect(state.choice(key, ''), 'off');
+    expect(installed.devOf('bills')!.agreed, DevPack.consentLines(billsPack()));
+    expect(running('xbills'), isTrue);
+  });
+
+  testWidgets('Reload reads the updated development package without switching it on', (tester) async {
+    await ready();
+    state.setFlag('dev_mode', true);
+    final file = File('${dir.path}/bills.uplinkplugin')..writeAsBytesSync(packBytes(billsPack()));
+    await addDev(installed, billsPack(), source: DevSource('file', path: file.path, name: 'bills.uplinkplugin'));
+    await page(tester, marketPluginsScreen(open: 'xbills'), size: const Size(412, 1800));
+    file.writeAsBytesSync(packBytes(billsPack(version: '1.0.1')));
+    final reload = _key('plugins-reload-xbills');
+    await tester.ensureVisible(reload);
+    await tester.tap(reload);
+    await settle(tester);
+    expect(installed.devOf('bills')!.pack!.version, '1.0.1');
+    expect(installed.devOf('bills')!.source.path, file.path);
+    expect(find.textContaining('Bills reloaded'), findsOneWidget);
+    expect(installed.devOf('bills')!.agreed, isNull);
+  });
 
   testWidgets('Updates waits for the first catalog before reporting no updates', (tester) async {
     await ready();
@@ -165,6 +237,12 @@ void main() {
     await tester.tap(find.descendant(of: _key('plugins-detail-xbills'), matching: _key('plugins-add-xbills')), warnIfMissed: false);
     await settle(tester);
     expect(_key('market-consent'), findsNothing);
+    await addListing(tester.element(_key('plugins-detail-xbills')), market.listings.single);
+    await settle(tester);
+    expect(find.text('Needs a newer Uplink'), findsNWidgets(2));
+    expect(installed.store, isEmpty);
+    await tester.pump(const Duration(seconds: 6));
+
     // A computer of its own, with no phone's texts.
     Sms.standalone = true;
     await listed(tester, [billsPack(id: 'parcels', name: 'Parcels')]);
@@ -176,6 +254,41 @@ void main() {
     expect(_key('market-consent'), findsNothing);
     expect(installed.store, isEmpty);
   });
+
+  for (final local in [false, true]) {
+    testWidgets('user submissions wait for the first response before announcing an empty catalogue (local plugin $local)', (tester) async {
+      await ready();
+      if (local) PluginRegistry.instance = PluginRegistry(const [WatchTogetherPlugin()]);
+      late Completer<void> gate;
+      late Future<void> refreshing;
+      await tester.runAsync(() async {
+        gate = Completer<void>();
+        relay.hold = gate.future;
+        refreshing = market.refresh(force: true);
+      });
+      await page(tester, marketPluginsScreen());
+      final chip = _key('plugins-chip-store');
+      await tester.ensureVisible(chip);
+      await settle(tester);
+      await tester.tap(chip);
+      await settle(tester);
+      const empty = 'No user submissions are listed yet. Submit yours in Plugin settings.';
+      expect(find.text(empty), findsNothing);
+      expect(find.byType(Boned), findsWidgets);
+      if (local) {
+        expect(find.descendant(of: find.byType(Boned), matching: find.text('Watch together')), findsWidgets);
+      }
+      await tester.runAsync(() async {
+        gate.complete();
+        await refreshing;
+      });
+      await settle(tester);
+      expect(find.text(empty), findsOneWidget);
+      expect(find.byType(Boned), findsNothing);
+      expect(market.problem, isNull);
+      expect(installed.store, isEmpty);
+    });
+  }
 
   testWidgets('From developers and In development chips; Added and In development alone, and their empty words', (tester) async {
     await ready();
@@ -249,6 +362,70 @@ void main() {
     expect(_key('plugins-shelf-found'), findsOneWidget);
     expect(find.descendant(of: _key('plugins-shelf-found'), matching: _key('plugins-card-xbills')), findsOneWidget);
   });
+
+  testWidgets('a rejected plugin support email copy shows a failure without a success confirmation', (tester) async {
+    await ready();
+    await addStore(installed, billsPack(support: 'help@example.com'));
+    await page(tester, marketPluginsScreen(open: 'xbills'));
+    final attempts = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        attempts.add(call.arguments['text'] as String);
+        throw PlatformException(code: 'denied');
+      }
+      return null;
+    });
+    await tester.ensureVisible(_key('plugins-detail-support'));
+    await settle(tester);
+    await tester.tap(find.descendant(of: _key('plugins-detail-support'), matching: find.text('help@example.com')));
+    await settle(tester);
+    expect(attempts, ['help@example.com']);
+    expect(find.text("Couldn't copy to the clipboard"), findsOneWidget);
+    expect(find.text('Address copied'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 7));
+  });
+
+  for (final result in ['opened', 'declined', 'failed']) {
+    testWidgets('plugin support URLs are opened once and only offered for copying when unavailable ($result)', (tester) async {
+      const href = 'https://support.example.org/plugins/bills';
+      await ready();
+      await addStore(installed, billsPack(support: href));
+      await page(tester, marketPluginsScreen(open: 'xbills'));
+      final opened = <String>[];
+      final copied = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+        if (call.method != 'openLink') return null;
+        opened.add(call.arguments['url'] as String);
+        if (result == 'failed') throw PlatformException(code: 'no-handler');
+        return result == 'opened';
+      });
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied.add(call.arguments['text'] as String);
+        return null;
+      });
+      await tester.ensureVisible(_key('plugins-detail-support'));
+      await settle(tester);
+      await tester.tap(find.descendant(of: _key('plugins-detail-support'), matching: find.text(href)));
+      await settle(tester);
+      expect(opened, [href]);
+      expect(copied, isEmpty);
+      final fallback = find.text('Copy its address');
+      if (result == 'opened') {
+        expect(fallback, findsNothing);
+      } else {
+        await tester.tap(fallback);
+        await settle(tester);
+        expect(copied, [href]);
+        expect(find.text('Address copied'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 7));
+    });
+  }
 
   testWidgets('a store pack\'s page: Reviewed by Uplink; Remove asks, then removes', (tester) async {
     await ready();
@@ -366,6 +543,37 @@ void main() {
     expect(_key('market-update-parcels'), findsOneWidget, reason: 'still waiting, to be asked about');
     expect(_key('market-update-all'), findsNothing, reason: 'one left');
   });
+
+  for (final reason in ['storage', 'changed']) {
+    testWidgets('a failed replacement keeps the installed plugin and its choices ($reason)', (t) async {
+      await ready();
+      await addStore(installed, billsPack());
+      state.set('plugin_xbills_extra', 'Keep my settings');
+      await listed(t, [billsPack(version: '1.2.0', developer: 'someoneelse')]);
+      await page(t, const SizedBox(key: ValueKey('start-add')));
+      final add = addListing(t.element(_key('start-add')), market.listings.single);
+      await settle(t);
+      if (reason == 'storage') {
+        // A file occupies the intended version directory.
+        File('${installed.root.path}/store/bills/1.2.0').writeAsStringSync('busy');
+      } else {
+        await addStore(installed, billsPack(version: '1.1.0'));
+      }
+      final before = installed.storeOf('bills')!;
+      await t.ensureVisible(find.text('Add Bills'));
+      await settle(t);
+      await t.tap(find.text('Add Bills'));
+      await settle(t);
+      await add;
+      final now = installed.storeOf('bills')!;
+      expect(now.sha256, before.sha256);
+      expect(now.developer, 'maya');
+      expect(running('xbills'), isTrue);
+      expect(state.choice('plugin_xbills_extra', ''), 'Keep my settings');
+      expect(find.textContaining(reason == 'storage' ? "couldn't be saved" : 'plugins changed'), findsOneWidget);
+      await t.pump(const Duration(seconds: 6));
+    });
+  }
 
   testWidgets('a newer version by another developer is offered as a new plugin, never as an update', (tester) async {
     await ready();
@@ -498,6 +706,12 @@ void main() {
     await page(tester, marketPluginsScreen(open: 'xbills'));
     expect(_key('plugins-detail-xbills'), findsOneWidget);
     expect(_key('plugins-update-xbills'), findsNothing);
+    await updateStorePack(tester.element(_key('plugins-detail-xbills')), market.listings.single);
+    await settle(tester);
+    expect(find.text('Needs a newer Uplink'), findsWidgets);
+    expect(_key('market-consent'), findsNothing);
+    expect(installed.storeOf('bills')!.version, '1.0.0');
+    await tester.pump(const Duration(seconds: 6));
   });
 
   testWidgets('Update all says what was updated and what stopped the rest', (tester) async {

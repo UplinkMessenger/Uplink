@@ -325,7 +325,8 @@ class NameplateStyle {
 
   /// It moves, where motion is welcome: a moving panel, wings that beat ([PlateSig.holo], [PlateSig.fairy],
   /// [PlateSig.dragonfly]), or stars that twinkle round it.
-  bool get moves => shader != null || sig == PlateSig.holo || sig == PlateSig.fairy || sig == PlateSig.dragonfly || fx.contains(PlateFx.stars);
+  bool get moves => shader != null || _movesWithoutShader;
+  bool get _movesWithoutShader => sig == PlateSig.holo || sig == PlateSig.fairy || sig == PlateSig.dragonfly || fx.contains(PlateFx.stars);
 }
 
 /// How long a moving plate takes to come round again, in seconds: every motion on a plate turns a whole number of times

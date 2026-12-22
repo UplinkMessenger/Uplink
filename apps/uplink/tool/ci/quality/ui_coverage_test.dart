@@ -59,6 +59,15 @@ class Painter extends CustomPainter {
   });
   check(passes(both, requireMethods: true));
   check(!passes(both, strict: true));
+  final complete = audit({path: source, 'lib/ui/barrel.dart': "export 'example.dart';"}, {
+    path: {2: 1, 9: 3, 14: 1},
+  });
+  check(passes(complete, strict: true));
+  final absent = audit({path: source, 'lib/ui/actions.dart': 'void run() => print("run");'}, {
+    path: {2: 1, 9: 3, 14: 1},
+  });
+  check(passes(absent, requireMethods: true));
+  check(!passes(absent, strict: true));
   final lost = audit({path: source}, {}, previous: reached);
   check(lost['regressions'].single == id);
   final next = audit({path: source, 'lib/new.dart': source}, {}, previous: lost);

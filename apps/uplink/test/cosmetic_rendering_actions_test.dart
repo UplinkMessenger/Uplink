@@ -260,6 +260,10 @@ void main() {
     await t.pump();
     expect(t.takeException(), isNull);
     expect(t.getSize(find.byType(ShaderCosmetic)), Size.square(side));
+    choice.value = ('missing-piece', false);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    expect(clock.users, prior, reason: 'A missing shader cannot animate and must not keep the 30 fps clock awake');
     choice.value = ('fire-crown', false);
     await t.pump();
     expect(clock.users, prior + 1);

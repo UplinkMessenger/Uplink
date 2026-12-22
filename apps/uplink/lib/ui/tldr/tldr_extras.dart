@@ -181,6 +181,43 @@ class _LiveState extends State<_Live> {
   }
 }
 
+List<({DashboardMessage m, DateTime at})> _followUpMessages(TldrDay day, List<DashboardMessage> items, TldrOptions options) {
+  final z = Snoozed.instance;
+  final scheduled = [
+    for (final m in items.where((m) => m.event.id != null))
+      if (z.followUpAt(_chatOf(m), m.event.id!) case final at?) (m: m, at: at),
+  ];
+  // Older reminders keep working after the day rolls over. Resolve the
+  // destination against current access and never replay an old, possibly
+  // removed or blocked, message body from notification storage.
+  if (options.hours == 0) {
+    final seen = {for (final entry in scheduled) Snoozed.message(_chatOf(entry.m), entry.m.event.id!)};
+    final missing = z.followUps.where((r) => !seen.contains(Snoozed.message(r.chat, r.id))).toList();
+    if (missing.isNotEmpty) {
+      final filter = DashboardFilter(options, day.now);
+      for (final card in day.conversations.where(filter.accepts)) {
+        final spaces = card.circle?.channels ?? (card.opens is VoiceChannel ? [card.opens as VoiceChannel] : <VoiceChannel>[]);
+        for (final r in missing) {
+          final space = spaces.where((v) => Snoozed.space(v.room) == r.chat).firstOrNull;
+          if (space == null && card.sourceId != r.chat ||
+              space != null &&
+                  (Voice.instance.archived(space) ||
+                      Snoozed.instance.hides(r.chat) ||
+                      space.blend && Circles.instance.blends.outOf(space.seed))) {
+            continue;
+          }
+          if (!seen.add(Snoozed.message(r.chat, r.id))) continue;
+          final at = z.followUpAt(r.chat, r.id)!;
+          final event = TldrEvent((who: '', text: 'Open thread'.t, at: at, mine: false), id: r.id, space: space);
+          scheduled.add((m: (card: card, event: event), at: at));
+        }
+      }
+    }
+  }
+  scheduled.sort((a, b) => a.at.compareTo(b.at));
+  return scheduled;
+}
+
 class _FollowUps extends StatelessWidget {
   const _FollowUps(this.items, this.options, this.day);
   final TldrDay day;
@@ -193,38 +230,7 @@ class _FollowUps extends StatelessWidget {
     return ListenableBuilder(
       listenable: z,
       builder: (context, _) {
-        final scheduled = [
-          for (final m in items)
-            if (z.followUpAt(_chatOf(m), m.event.id!) case final at?) (m: m, at: at),
-        ];
-        // Older reminders keep working after the day rolls over. Resolve the
-        // destination against current access and never replay an old, possibly
-        // removed or blocked, message body from notification storage.
-        if (options.hours == 0) {
-          final seen = {for (final entry in scheduled) Snoozed.message(_chatOf(entry.m), entry.m.event.id!)};
-          final missing = z.followUps.where((r) => !seen.contains(Snoozed.message(r.chat, r.id))).toList();
-          if (missing.isNotEmpty) {
-            final filter = DashboardFilter(options, day.now);
-            for (final card in day.conversations.where(filter.accepts)) {
-              final spaces = card.circle?.channels ?? (card.opens is VoiceChannel ? [card.opens as VoiceChannel] : <VoiceChannel>[]);
-              for (final r in missing) {
-                final space = spaces.where((v) => Snoozed.space(v.room) == r.chat).firstOrNull;
-                if (space == null && card.sourceId != r.chat ||
-                    space != null &&
-                        (Voice.instance.archived(space) ||
-                            Snoozed.instance.hides(r.chat) ||
-                            space.blend && Circles.instance.blends.outOf(space.seed))) {
-                  continue;
-                }
-                if (!seen.add(Snoozed.message(r.chat, r.id))) continue;
-                final at = z.followUpAt(r.chat, r.id)!;
-                final event = TldrEvent((who: '', text: 'Open thread'.t, at: at, mine: false), id: r.id, space: space);
-                scheduled.add((m: (card: card, event: event), at: at));
-              }
-            }
-          }
-        }
-        scheduled.sort((a, b) => a.at.compareTo(b.at));
+        final scheduled = _followUpMessages(day, items, options);
         return _Panel(
           id: TldrWidget.followUps,
           count: scheduled.length,
@@ -579,101 +585,27 @@ void _remind(BuildContext context, DashboardMessage m) {
   );
 }
 
-class _ExtraWidget extends StatelessWidget {
-  const _ExtraWidget({
-    required this.slot,
-    required this.day,
-    required this.editing,
-    required this.drafts,
-    required this.configure,
-    required this.discard,
-  });
-  final TldrSlot slot;
-  final TldrDay day;
-  final bool editing;
-  final Map<String, String> drafts;
-  final VoidCallback configure;
-  final ValueChanged<String> discard;
+Iterable<TldrCard> _favoriteCards(Iterable<TldrCard> cards, DashboardFilter filter) => cards.where(filter.accepts).where(
+  (c) =>
+      filter.options.sources.isNotEmpty ||
+      switch (c.opens) {
+        final Conversation chat => chat.pinned,
+        final InboxChat chat => c.network?.isPinned(chat) ?? chat.pinned,
+        _ => false,
+      },
+);
 
-  @override
-  Widget build(BuildContext context) {
-    final o = slot.options;
-    final filter = DashboardFilter(o, day.now);
-    final id = slot.id;
-    switch (id) {
-      case TldrWidget.live:
-      case TldrWidget.seatingChart:
-        return _Live(day, editing);
-      case TldrWidget.favorites:
-        final cards = day.conversations
-            .where(filter.accepts)
-            .where(
-              (c) =>
-                  o.sources.isNotEmpty ||
-                  switch (c.opens) {
-                    final Conversation chat => chat.pinned,
-                    final InboxChat chat => c.network?.isPinned(chat) ?? chat.pinned,
-                    _ => false,
-                  },
-            )
-            .toList();
-        return _Panel(
-          id: id,
-          trailing: (_) => IconTap(icon: Lucide.settings, label: 'Choose favorites'.t, onPressed: configure, size: 16, box: 36),
-          child: cards.isEmpty
-              ? Center(
-                  child: _Action(icon: Lucide.pin, words: 'Choose favorites'.t, onPressed: configure),
-                )
-              : _Favorites(cards, o),
-        );
-      case TldrWidget.drafts:
-        return _Drafts(day.conversations.where(filter.accepts).toList(), drafts, discard, o);
-      default:
-        break;
-    }
-    final items = filter.timeline(day.cards);
-    switch (id) {
-      case TldrWidget.needsReply:
-        final pending = needsReply(items);
-        return _Panel(
-          id: id,
-          child: _Messages(pending, o, empty: 'All caught up'.t, icon: id.icon, day: editing ? null : day, compactTitle: slot.title),
-        );
-      case TldrWidget.feed:
-        return _Panel(
-          id: id,
-          child: _Messages(items, o, empty: 'No matching messages'.t, icon: id.icon, reminders: true),
-        );
-      case TldrWidget.trending:
-        return _Panel(id: id, child: _Topics(_topicCache[items] ??= dashboardTopics(items), o));
-      case TldrWidget.followUps:
-        return _FollowUps(items.where((m) => m.event.id != null).toList(), o, day);
-      case TldrWidget.activity:
-        return _Panel(id: id, child: _Pulse(items, day.now, o));
-      case TldrWidget.decisions:
-        return _Panel(id: id, child: _Decisions(day.app, items, o, !editing && Summaries.chosen(day.app) && TickerMode.valuesOf(context).enabled));
-      case TldrWidget.media:
-        return _Media(items, o);
-      case TldrWidget.planChanges:
-        return _PlanChanges(day, items);
-      case TldrWidget.callRewind:
-        return _CallRewind(day, items);
-      case TldrWidget.handoffs:
-        return ListenableBuilder(listenable: ChatLinks.instance, builder: (context, _) => _handoffs(context, items));
-      case TldrWidget.buriedMentions:
-        return _buriedMentions(context, items);
-      case TldrWidget.contextZoom:
-        return _contextZoom(context, items);
-      case TldrWidget.linkEchoes:
-        return _linkEchoes(context, items);
-      case TldrWidget.replyBranches:
-        return _replyBranches(context, items);
-      case TldrWidget.topicTides:
-        return _topicTides(context, items, day.now);
-      default:
-        throw StateError('Unknown widget $id');
-    }
-  }
+Widget _favoritesPanel(TldrDay day, DashboardFilter filter, TldrOptions o, VoidCallback configure) {
+  final cards = _favoriteCards(day.conversations, filter).toList();
+  return _Panel(
+    id: TldrWidget.favorites,
+    trailing: (_) => IconTap(icon: Lucide.settings, label: 'Choose favorites'.t, onPressed: configure, size: 16, box: 36),
+    child: cards.isEmpty
+        ? Center(
+            child: _Action(icon: Lucide.pin, words: 'Choose favorites'.t, onPressed: configure),
+          )
+        : _Favorites(cards, o),
+  );
 }
 
 bool _small(BoxConstraints box) => box.maxHeight < 148 || box.maxWidth < 240;

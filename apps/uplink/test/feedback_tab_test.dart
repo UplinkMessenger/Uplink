@@ -1,12 +1,37 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/analytics/analytics.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/feedback/feedback_api.dart';
+import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
+import 'package:ghost_messaging/net/hub_carrier.dart' show HubCarrier, KeysSigner;
+import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/ui/composer_box.dart';
+import 'package:ghost_messaging/ui/feedback_screen.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/voice.dart' show HubVoiceRoute;
 import 'package:ghost_messaging/ui/feedback_tab.dart';
 
 import 'support/space_call_harness.dart';
+
+class _Offline extends Fake implements HttpClient {
+  @override
+  Duration? connectionTimeout;
+  final requests = <Uri>[];
+  bool closed = false;
+
+  @override
+  Future<HttpClientRequest> postUrl(Uri url) async {
+    requests.add(url);
+    throw const SocketException('offline');
+  }
+
+  @override
+  void close({bool force = false}) => closed = true;
+}
 
 /// Share feedback over the compose box (lib/ui/feedback_tab.dart): nothing until a few
 /// messages have been sent, then Help us improve Uplink, Share feedback and a cross, and once put away never again.
@@ -73,6 +98,58 @@ void main() {
     await send(tester, 20);
     expect(tab, findsNothing, reason: 'put away, it stays away');
   });
+
+  testWidgets('Sharing from the nudge opens the feedback drawer and dismisses the prompt even after cancellation', (
+    tester,
+  ) async {
+    final h = await load(tester);
+    addTearDown(tester.view.reset);
+    await h.shoot(tester, page(), 'feedback-tab-open', size: SpaceHarness.phone);
+    await send(tester, FeedbackNudge.after);
+    await tester.tap(find.byKey(const ValueKey('feedback-tab-open')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byKey(const ValueKey('feedback-drawer')), findsOneWidget);
+    expect(find.byKey(const ValueKey('feedback-send')), findsOneWidget);
+    Navigator.of(tester.element(find.byType(FeedbackScreen))).pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await send(tester, FeedbackNudge.after);
+    expect(find.byType(FeedbackScreen), findsNothing);
+    expect(tab, findsNothing);
+    expect(AppState.of(tester.element(find.byType(ComposerBox))).choice('feedback_nudge_done', ''), 'on');
+  });
+
+  test(
+    'The live feedback handler uses the space signer if the account is disconnected and stops on transport failure',
+    () async {
+      final voice = Voice.instance;
+      final prior = voice.route;
+      final offline = _Offline();
+      voice.testRoute = HubVoiceRoute(
+        HubCarrier(
+          url: 'wss://offline.invalid/hub',
+          signer: KeysSigner(NetKeys.generate()),
+          dial: (_) => fail('Feedback must not open a socket'),
+        ),
+      );
+      addTearDown(() => voice.testRoute = prior);
+      const report = FeedbackReport(
+        type: FeedbackType.bug,
+        text: 'The editor lost its position.',
+        version: '0.14.7',
+        platform: 'android',
+      );
+      await HttpOverrides.runZoned(() async {
+        await expectLater(
+          sendFeedbackLive(report),
+          throwsA(isA<FeedbackError>().having((e) => e.message, 'message', contains('Check your connection'))),
+        );
+      }, createHttpClient: (_) => offline);
+      expect(offline.requests, [feedbackUrlFor(Net.defaultHub)]);
+      expect(offline.closed, isTrue);
+    },
+  );
 
   testWidgets('counted whether or not usage is shared', (tester) async {
     final h = await load(tester);

@@ -22,6 +22,11 @@ class _Cache extends PathProviderPlatform {
   Future<String> getApplicationCachePath() async => dir.path;
 }
 
+class _MissingCache extends PathProviderPlatform {
+  @override
+  Future<String?> getApplicationCachePath() async => null;
+}
+
 class TestLocation extends GeolocatorPlatform {
   bool enabled = true;
   bool blocked = false;
@@ -229,6 +234,38 @@ void main() {
         expect(requests, 3);
         allowed = false;
         await expectLater(client.get(tile), refused);
+      },
+    );
+
+    test(
+      'cache directives are case independent even among other directives',
+      () async {
+        respond = () async => png('private, No-Store');
+        expect((await client.get(tile)).bodyBytes, [1, 2, 3]);
+        expect((await client.get(tile)).bodyBytes, [1, 2, 3]);
+        expect(requests, 2);
+        expect(temp.listSync(recursive: true).whereType<File>(), isEmpty);
+      },
+    );
+
+    test(
+      'a platform without a cache directory can still display an authorized tile',
+      () async {
+        PathProviderPlatform.instance = _MissingCache();
+        expect((await client.get(tile)).bodyBytes, [1, 2, 3]);
+        expect(requests, 1);
+        expect(temp.listSync(), isEmpty);
+      },
+    );
+
+    test(
+      'a cache directory that cannot be created does not prevent viewing an authorized tile',
+      () async {
+        final blocked = File('${temp.path}/street-tiles')
+          ..writeAsStringSync('keep');
+        expect((await client.get(tile)).bodyBytes, [1, 2, 3]);
+        expect(requests, 1);
+        expect(blocked.readAsStringSync(), 'keep');
       },
     );
 

@@ -41,6 +41,38 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
+  for (final denied in [false, true]) {
+    test('Android file selection keeps all copies or removes the partial selection (denied $denied)', () async {
+      const channel = MethodChannel('ghost_messaging/sms');
+      final original = File('${dir.path}/original')..writeAsStringSync('selection');
+      final copies = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'keepFile');
+        final uri = call.arguments['uri'] as String;
+        if (denied && uri == 'third') {
+          File(copies.first).deleteSync();
+          throw PlatformException(code: 'denied');
+        }
+        final copy = original.copySync('${dir.path}/$uri');
+        copies.add(copy.path);
+        return {'name': uri, 'path': copy.path, 'size': copy.lengthSync()};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final picked = FilePlatform.keepPicked(['first', 'second', 'third']);
+      if (denied) {
+        await expectLater(picked, throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'denied')));
+        expect(copies, hasLength(2));
+        expect(copies.where((path) => File(path).existsSync()), isEmpty);
+      } else {
+        final files = await picked;
+        expect(files, hasLength(3));
+        expect(files, [for (final path in copies) (path: path, owned: true)]);
+        expect(files.every((file) => File(file.path).existsSync()), isTrue);
+      }
+      expect(original.readAsStringSync(), 'selection');
+    });
+  }
+
   test('the Open panel\'s paths, as many as asked for; a build without it uses the picture panel; put away, none', () async {
     answer = (c) => c.method == 'pickFiles' ? ['/Users/me/a.pdf', '/Users/me/b.zip'] : null;
     expect(await FilePlatform.pickPaths(most: 3), ['/Users/me/a.pdf', '/Users/me/b.zip']);

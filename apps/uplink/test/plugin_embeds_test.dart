@@ -1,5 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton, PointerDeviceKind;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -8,8 +12,51 @@ import 'package:ghost_messaging/plugins/registry.dart';
 
 import 'support/list_harness.dart';
 
+class _Relay extends Fake implements HttpClient {
+  _Relay(this.request);
+  final _Request request;
+  Uri? url;
+  bool closed = false;
+
+  @override
+  Duration? connectionTimeout;
+
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async {
+    this.url = url;
+    return request;
+  }
+
+  @override
+  void close({bool force = false}) => closed = true;
+}
+
+class _Request extends Fake implements HttpClientRequest {
+  _Request(this.chunks);
+  final Stream<List<int>> chunks;
+
+  @override
+  bool followRedirects = true;
+
+  @override
+  Future<HttpClientResponse> close() async => _Response(chunks);
+}
+
+class _Response extends Fake implements HttpClientResponse {
+  _Response(this.chunks);
+  final Stream<List<int>> chunks;
+
+  @override
+  int get statusCode => 200;
+
+  @override
+  Stream<List<int>> timeout(Duration timeLimit, {void Function(EventSink<List<int>> sink)? onTimeout}) => chunks.timeout(timeLimit, onTimeout: onTimeout);
+}
+
 /// Smart embeds (lib/plugins/embeds.dart).
 void main() {
+  final relayFetch = Embeds.fetch;
+  final oldHub = Embeds.relayHub;
   late List<Uri> asked;
   setUp(() {
     asked = [];
@@ -83,6 +130,37 @@ void main() {
     expect(find.text('Rick Astley'), findsOneWidget);
     expect(shippedPlugins.whereType<EmbedsPlugin>(), hasLength(1));
   });
+
+  for (final picture in [true, false]) {
+    testWidgets('the context menu copies the original ${picture ? "picture" : "page"} URL', (tester) async {
+      final url = picture ? 'https://klipy.com/gifs/baby-eats-lemon' : 'https://news.example/story';
+      final media = Embed(
+        url: url,
+        image: picture ? 'https://static.klipy.com/ii/a/md.webp' : null,
+        service: EmbedService.of(url),
+        picture: picture,
+        title: picture ? null : 'An article',
+      );
+      final sheet = await loadSheet(tester);
+      Embeds.relayHub = () => 'wss://relay.invalid/hub';
+      addTearDown(() => Embeds.relayHub = oldHub);
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = call.arguments['text'] as String;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await pumpScreen(tester, sheet, Center(child: EmbedView(embed: media)), AppState());
+      await tester.tap(find.text(picture ? 'Powered by KLIPY' : 'An article'), kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+      await settle(tester);
+      expect(find.text('Open link'), findsOneWidget);
+      expect(copied, isNull);
+      await tester.tap(find.text('Copy link address'));
+      await settle(tester);
+      expect(copied, url);
+    });
+  }
 
   group('GIFs and pictures', () {
     test('a link that is a picture is the picture, with nothing asked of any page', () async {
@@ -168,7 +246,31 @@ void main() {
   });
 
   group('through the relay, never from this device', () {
-    tearDown(() => Embeds.relayHub = () => 'wss://gogho.st/hub');
+    tearDown(() => Embeds.relayHub = oldHub);
+
+    for (final extra in [0, 64]) {
+      test('a response ending $extra bytes past the preview limit stops at exactly 512 KiB', () async {
+        const limit = 512 * 1024;
+        var readTail = false;
+        Stream<List<int>> chunks() async* {
+          yield utf8.encode('start');
+          yield List<int>.filled(limit - 5 + extra, 32);
+          readTail = true;
+          yield utf8.encode('not part of the preview');
+        }
+        Embeds.relayHub = () => 'wss://relay.invalid/app/hub';
+        final relay = _Relay(_Request(chunks()));
+        final page = Uri.parse('https://news.example/story');
+        final result = await HttpOverrides.runZoned(() => relayFetch(page), createHttpClient: (_) => relay);
+        expect(relay.url, Embeds.through(page.toString()));
+        expect(relay.request.followRedirects, isFalse);
+        expect(result.status, 200);
+        expect(result.body, startsWith('start'));
+        expect(result.body.length, limit);
+        expect(readTail, isFalse);
+        expect(relay.closed, isTrue);
+      });
+    }
 
     test('pages and pictures are asked of the relay in use, at /peek', () {
       Embeds.relayHub = () => 'wss://gogho.st/hub';
