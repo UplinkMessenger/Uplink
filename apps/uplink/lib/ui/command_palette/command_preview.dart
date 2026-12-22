@@ -19,8 +19,17 @@ class _CommandPreviewState extends State<_CommandPreview> {
   final _keys = <String, GlobalKey>{};
   final _history = <int, Future<List<Message>>>{};
   late _PaletteIndex _index;
+
+  /// The index made anew from the latest news, read beside the one on the screen, which stays until this has read
+  /// everything; that one's [_PaletteIndex.generation] as it was begun; and whether there has been more news since.
+  _PaletteIndex? _next;
+  int _nextAt = 0;
+  bool _again = false;
+
+  /// What is on the screen comes from messages and files, which take a while to read.
+  bool _reads = false;
   late final _library = widget.owner._tasks.library;
-  late final _updates = _sources();
+  late final _updates = _Sources();
   Timer? _batch, _reload;
   final _active = <FilterValue>{};
   final _examples = <String, List<_Hit>>{};
@@ -53,6 +62,18 @@ class _CommandPreviewState extends State<_CommandPreview> {
   (_PaletteIndex, int)? _driveFor;
   String? _problem;
   _Hit? get _selected => _cursor < 0 ? null : _hits[_cursor];
+
+  /// The row that was chosen and is not among those found while its place is still being read.
+  String? _wanted;
+
+  /// The row shown as chosen, while the rows have been made again by themselves and are not on the screen yet.
+  ({_Hit? hit})? _shown;
+
+  /// What Enter opens: the row shown as chosen, never one that has just come in its place.
+  _Hit? get _entered => switch (_shown) {
+    (:final hit) when hit?.id != _selected?.id || hit?.title != _selected?.title => null,
+    _ => _selected,
+  };
   String get _query => _choosing ? '' : _plain;
   String get _original {
     final text = _text.text.trim();
@@ -106,7 +127,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   @override
   void dispose() {
-    _updates.removeListener(_sourceChanged);
+    _updates.dispose();
     _library.removeListener(_libraryChanged);
     _batch?.cancel();
     _reload?.cancel();
@@ -129,8 +150,10 @@ class _CommandPreviewState extends State<_CommandPreview> {
         ..load(_searchIn)
         ..deep = _index.deep;
       if (scope == null) {
-        _index = next;
         _history.clear();
+        if (_reads) return _readBeside(next);
+        _index = next;
+        _next = null;
       } else {
         final source = next.destinations.where((h) => h.id == scope.id && h.placeId == scope.placeId).firstOrNull;
         if (source == null) {
@@ -144,9 +167,13 @@ class _CommandPreviewState extends State<_CommandPreview> {
           _index = next;
         } else if (!_waiting && (source.date != scope.date || source.row.conversation!.unread != scope.row.conversation!.unread)) {
           _scope = source..jump = scope.jump;
-          _index = next;
+          // The rows on the screen stay until the thread has been read again, and with them the one chosen.
+          _index = next
+            ..prepare(source)
+            ..total = _index.total;
           _history.remove(source.row.conversation!.id);
           unawaited(_loadThread(source, localOnly: true));
+          return;
         } else {
           _index.invalidate();
         }
@@ -155,16 +182,52 @@ class _CommandPreviewState extends State<_CommandPreview> {
     });
   }
 
+  /// Reads [next] beside the index on the screen, so that no row found, and not the one chosen, goes and comes back
+  /// for each piece of news. What is from a place that is gone does go, at once.
+  void _readBeside(_PaletteIndex next) {
+    final filtered = _choosing || _collection != null || _chosen.isNotEmpty;
+    final left = _index.leave(next, filtered: filtered);
+    if (_next == null && !_index.scanning) {
+      _next = next;
+      _nextAt = _index.generation;
+    } else {
+      // One is being read still. It is not begun again: this news is looked at once more after it.
+      _next?.leave(next, filtered: filtered);
+      _again = true;
+    }
+    if (left || filtered) _redraw(keep: true);
+    if (_next == next) _readNext();
+  }
+
+  /// Reads on in [_next], and puts it in the place of the one on the screen once it has all that is asked of that: the
+  /// messages and files, what the filters go by, the threads kept and My files.
+  void _readNext() {
+    final next = _next!..prepare(null);
+    if (!next.scanning && _index._facets != null) next.ensureFacets();
+    if (!next.scanning) _restoreKept(next);
+    if (next.resolving) return;
+    if (next.scanning) return _continueScan();
+    if (_driveFor == (_index, _index.generation) && !_driveLoading) {
+      if (_index.drive case final drive?) next.addDrive(drive);
+      _driveFor = (next, next.generation);
+    }
+    _index = next;
+    _next = null;
+    _redraw(keep: true);
+  }
+
   void _libraryChanged() {
-    _index.invalidate();
-    _index.resolved = false;
+    for (final index in [_index, ?_next]) {
+      index.invalidate();
+      index.resolved = false;
+    }
     if (mounted) _redraw(keep: true);
   }
 
   // Personal tags and collections can outlive the latest phone snippet.
   // Query only explicitly saved threads, and only from the on-device cache.
-  void _restoreKept() {
-    final index = _index;
+  void _restoreKept([_PaletteIndex? of]) {
+    final index = of ?? _index;
     if (_scope != null || index.scanning || index.resolving || index.resolved || _library.threads.isEmpty) return;
     if (_collection == null &&
         _parsed?.pending != Facet.tag &&
@@ -177,29 +240,36 @@ class _CommandPreviewState extends State<_CommandPreview> {
     if (missing.isEmpty) return;
     index.resolving = true;
     final version = index.generation;
-    bool current() => mounted && _index == index && version == index.generation && _library == widget.owner._tasks.library;
+    bool current() =>
+        mounted && (_index == index || _next == index) && version == index.generation && _library == widget.owner._tasks.library;
     unawaited(() async {
       for (final h in missing) {
         if (!current()) return;
         try {
           final messages = await Sms.instance.messages(h.row.conversation!.id, localOnly: true);
           if (!current()) return;
-          index.restoreKept(h, messages);
+          if (index.destinations.contains(h)) index.restoreKept(h, messages);
         } catch (_) {
           // A removed or unavailable thread contributes no visible content.
         }
       }
       if (current()) {
         index.resolving = false;
-        _redraw(keep: true);
+        _index == index ? _redraw(keep: true) : _continueScan();
       }
     }());
   }
 
   void _continueScan() {
-    if (!_index.scanning || (_batch?.isActive ?? false)) return;
+    if (_batch?.isActive ?? false) return;
+    if (!_index.scanning && _next == null) {
+      if (_again) _sourceChanged();
+      _again = false;
+      return;
+    }
     _batch = Timer(const Duration(milliseconds: 4), () {
-      if (!mounted || !_index.scanning) return;
+      if (!mounted) return;
+      if (!_index.scanning) return _next == null ? _continueScan() : _readNext();
       _index.prepare(_scope);
       if (_index.scanning) {
         _continueScan();
@@ -231,16 +301,34 @@ class _CommandPreviewState extends State<_CommandPreview> {
   }
 
   void _refresh({bool keep = false}) {
-    final before = keep ? _selected?.id : null;
+    // The person has gone on to something else with the one on the screen (one chat, older messages): the one made from
+    // the latest news is begun again for that.
+    if (_next case final next? when _scope != null || _index.generation != _nextAt) {
+      _index = next..resetContent(older: _index.deep);
+      _next = null;
+      if (_scope != null) _sourceChanged();
+    }
+    final was = _selected, wanted = keep ? _wanted ?? was?.id : null;
     _examples.clear();
+    _index.asked = false;
     _hits = _results();
+    _reads = _index.asked || _hits.any((h) => h.content);
     _restoreKept();
     _continueScan();
     final visible = _hits.map((hit) => hit.id).toSet();
     _keys.removeWhere((id, _) => !visible.contains(id));
     widget.owner._rows = {for (final hit in _hits) hit.id: hit.row};
-    _cursor = before == null ? -1 : _hits.indexWhere((h) => h.id == before && h.enabled);
+    int at(String? id) => _hits.indexWhere((h) => h.id == id && h.enabled);
+    _cursor = at(wanted);
+    _wanted = _cursor < 0 && (_index.scanning || _index.resolving || _waiting || _next != null) ? wanted : null;
+    if (_cursor < 0 && keep) _cursor = at(was?.id);
     if (_cursor < 0) _cursor = _hits.indexWhere((h) => h.enabled);
+    if (!keep) {
+      _shown = null;
+    } else if (_shown == null) {
+      _shown = (hit: was);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _shown = null);
+    }
     if (!keep && _scroll.hasClients) _scroll.jumpTo(0);
     final token = (_index, _index.generation);
     if (_driveFor != token) _driveLoading = false;
@@ -376,7 +464,16 @@ class _CommandPreviewState extends State<_CommandPreview> {
     }
     setState(() {
       _waiting = false;
-      _refresh();
+      _refresh(keep: localOnly);
+    });
+  }
+
+  /// The person chooses row [i]: one drawn before the rows were made again may be there no more.
+  void _choose(int i) {
+    if (i >= _hits.length) return;
+    setState(() {
+      _cursor = i;
+      _wanted = null;
     });
   }
 
@@ -386,7 +483,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
       next = (next + delta) % _hits.length;
       if (!_hits[next].enabled) continue;
       final wrapped = delta > 0 ? next < _cursor : next > _cursor;
-      setState(() => _cursor = next);
+      _choose(next);
       final target = _keys[_hits[next].id]?.currentContext;
       if (target != null) {
         if (edge || wrapped) {
@@ -424,7 +521,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
     } else if (k == LogicalKeyboardKey.home || k == LogicalKeyboardKey.end) {
       _move(k == LogicalKeyboardKey.home ? 1 : -1, edge: true);
     } else if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter) {
-      if (e is KeyDownEvent) _run(_selected);
+      if (e is KeyDownEvent) _run(_entered);
     } else if (k == LogicalKeyboardKey.backspace && _text.text.isEmpty && !_home) {
       _reset();
     } else {
@@ -645,7 +742,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                 autocorrect: false,
                 enableSuggestions: false,
                 onChanged: (_) => _change(),
-                onSubmitted: (_) => _run(_selected),
+                onSubmitted: (_) => _run(_entered),
                 onEditingComplete: () {},
               ),
             ),
@@ -881,7 +978,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
       child: MouseRegion(
         key: _keys.putIfAbsent(hit.id, GlobalKey.new),
         onHover: (_) {
-          if (i != _cursor && hit.enabled) setState(() => _cursor = i);
+          if (i != _cursor && hit.enabled) _choose(i);
         },
         child: GlacierPressable(
           key: ValueKey('command-hit-${hit.id}'),

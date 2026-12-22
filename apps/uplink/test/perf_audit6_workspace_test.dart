@@ -304,18 +304,19 @@ void main() {
       WorkspaceChatTile row(int i) => tester.widget<WorkspaceChatTile>(find.byKey(_row(i)));
       double top(int i) => tester.getTopLeft(find.byKey(_row(i))).dy;
 
-      // A word from elsewhere: the same page, its rows made anew (what they do and whether they are chosen is this
-      // build's).
-      final was = row(1);
+      // A word from elsewhere: nothing on the page is another, and it stays as it was drawn.
+      final was = row(1), beside = row(2);
       other.notifyListeners();
-      await tester.pump();
-      expect(identical(row(1), was), isFalse);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(identical(row(1), was), isTrue);
       expect((row(1).name, row(1).unread, row(1).muted), ('channel-1', 0, false));
 
-      // Something said in a channel, and read again.
+      // Something said in a channel, and read again. Every row is made anew with its own (what they do and whether they
+      // are chosen is this build's).
       link.event(_message(1, 'm1', 'Hello'));
       await heard();
       expect(row(1).unread, 1);
+      expect(identical(row(2), beside), isFalse);
       await tester.runAsync(() => n.markRead(_id(1)));
       await heard();
       expect(row(1).unread, 0);

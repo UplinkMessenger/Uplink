@@ -16,16 +16,44 @@ SearchLibrary _libraryFor(AppState app) {
   return value;
 }
 
-Listenable _sources() => Listenable.merge([
-  ConversationsScreen.searchChanges,
-  Inbox.instance.changes,
-  Inbox.instance.switches,
-  Voice.instance.messageChanges,
-  Voice.instance.shape,
-  // Not how far a file has got on its way: the list of files is all that is searched.
-  FilesStore.instance.changes,
-  Circles.instance,
-]);
+/// What the search is made from, telling as it changes. Of the networks that is who is signed in, what they say has
+/// changed ([InboxNetwork.changeCount]) and what Uplink keeps out of them, with the day, which the date filters go by:
+/// not someone typing, which they tell of as well and no row shows.
+class _Sources extends ChangeNotifier {
+  _Sources() {
+    _rest.addListener(notifyListeners);
+    _networks = Look(Inbox.instance.changes, _there, notifyListeners);
+  }
+
+  late final Look _networks;
+  final _rest = Listenable.merge([
+    ConversationsScreen.searchChanges,
+    Inbox.instance.switches,
+    Voice.instance.messageChanges,
+    Voice.instance.shape,
+    // Not how far a file has got on its way: the list of files is all that is searched.
+    FilesStore.instance.changes,
+    Circles.instance,
+  ]);
+
+  static List<Object?> _there() => [
+    for (final n in Inbox.instance.ready) ...[
+      n,
+      n.account,
+      n.changeCount,
+      n.heldIds,
+      for (final kept in const ['archived', 'deleted', 'blocked']) n.localList(kept),
+    ],
+    DateTime.now().day,
+  ];
+
+  @override
+  void dispose() {
+    _networks.dispose();
+    _rest.removeListener(notifyListeners);
+    super.dispose();
+  }
+}
 
 /// The first local weekday alarm strictly after [now]. Constructing each
 /// morning by calendar date keeps it at 9 a.m. across daylight saving changes.
@@ -46,7 +74,7 @@ class _PaletteTasks with WidgetsBindingObserver {
   AppState? _app;
   String? _bound;
   final _accounts = FollowedTopics.accounts;
-  Listenable? _sourcesHeld;
+  _Sources? _sourcesHeld;
   Timer? _later, _alarm;
   int _generation = 0;
   bool _running = false, _paused = false, _again = false;
@@ -85,7 +113,9 @@ class _PaletteTasks with WidgetsBindingObserver {
     _generation++;
     _accounts.removeListener(_identity);
     WidgetsBinding.instance.removeObserver(this);
-    _sourcesHeld?.removeListener(_changed);
+    // Let go of as well: rules being run at this moment plan once more as they end.
+    _sourcesHeld?.dispose();
+    _sourcesHeld = null;
     _later?.cancel();
     _alarm?.cancel();
     if (_app != null) library.removeListener(_plan);
@@ -105,13 +135,16 @@ class _PaletteTasks with WidgetsBindingObserver {
     _generation++;
     _alarm?.cancel();
     _later?.cancel();
-    _sourcesHeld?.removeListener(_changed);
-    _sourcesHeld = null;
-    if (_paused || !library.hasWork || _bound == '' || _app == null) return;
-    if (library.scheduled) {
-      _sourcesHeld = _sources()..addListener(_changed);
+    final work = !_paused && library.hasWork && _bound != '' && _app != null;
+    if (work && library.scheduled) {
+      // The same from one plan to the next: news it has heard and not yet told of is not lost between them.
+      _sourcesHeld ??= _Sources()..addListener(_changed);
       if (!_running) _changed();
+    } else {
+      _sourcesHeld?.dispose();
+      _sourcesHeld = null;
     }
+    if (!work) return;
     final now = DateTime.now();
     DateTime? next;
     for (final stamp in library.reminders.values) {

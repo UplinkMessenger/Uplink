@@ -377,7 +377,7 @@ void main() {
     await tap('effect');
     await tap('then:review');
     await tap('test');
-    expect(_one('quick:sample:0')!.command.label, contains('depot'));
+    expect(_palette.rows.singleWhere((r) => r.id.startsWith('quick:sample:')).command.label, contains('depot'));
     expect(_one('quick:apply')!.command.label, contains('1'));
     await tap('apply');
     expect(_one('quick:undo'), isNotNull);
