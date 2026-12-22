@@ -112,6 +112,22 @@ BelievedRoster? _roster(Object? j, BelievedRoster? previous) => j is Map && j['v
     ? (version: j['v'] as int, rules: _Rules(mods: {...(j['mods'] as List).cast<String>()}, banned: {...(j['banned'] as List).cast<String>()}), held: null)
     : null;
 
+/// A disk on which a tail is there to be asked for, and gone or shut as it is read.
+final class _TailGone extends IOOverrides {
+  @override
+  File createFile(String path) => path.endsWith('.tail') ? _Gone(path) : super.createFile(path);
+}
+
+class _Gone extends Fake implements File {
+  _Gone(this.path);
+  @override
+  final String path;
+  @override
+  bool existsSync() => true;
+  @override
+  Uint8List readAsBytesSync() => throw FileSystemException('Cannot open file', path);
+}
+
 void main() {
   late Directory dir;
   late _Relay relay;
@@ -338,6 +354,26 @@ void main() {
       Directory(tail().path).deleteSync();
       expect(entries(device().of(_space)), entries(s));
       expect(s.log.length, 5);
+    });
+
+    test('a tail that can\'t be read, or is gone as it is: what the whole says is shown, and all is written next', () async {
+      final s = await space(3), all = entries(s);
+      final again = IOOverrides.runWithIOOverrides(() => device().of(_space), _TailGone());
+      expect(entries(again), all.take(6));
+      await comes(again, FileOp.unfolder('Trips'));
+      expect((again.log.length, tail().existsSync()), (all.length + 1, false));
+      expect(entries(device().of(_space)), entries(again));
+    });
+
+    test('a whole that went from here while the app runs is written again with what comes next', () async {
+      final s = await space(2);
+      whole().deleteSync();
+      await comes(s, FileOp.unfolder('Trips'));
+      expect(s.keptWaiting, isTrue, reason: 'a line alone would say nothing');
+      s.flushKept();
+      expect((s.keptWaiting, tail().existsSync()), (false, false));
+      expect(entries(device().of(_space)), entries(s));
+      expect(s.log.length, 9);
     });
 
     test('a line under way as everything here is deleted is not written after', () async {
