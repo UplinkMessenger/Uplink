@@ -673,6 +673,7 @@ void main() {
       _perf('thread5', 'messages near the screen that can be reacted to', before.length, 'rows');
       _perf('thread5', 'builds of the conversation for one change with nothing new', builds, 'builds');
       _perf('thread5', 'times the 40 reactions given were read out of their string, one change with nothing new', ReactionUsage.debugParses, 'parses');
+      expect(ReactionUsage.debugParses, 0, reason: 'none given since');
       expect(quick(), before);
 
       // A reaction given three times over goes first on every message, as it did.
@@ -728,6 +729,7 @@ void main() {
         ReactionUsage.quick(app, reactionChoices);
       }
       _perf('lens-layout5', 'times the 40 reactions given were read out of their string for the quick rows of 30 messages (conversations, circle spaces and inbox chats share it)', ReactionUsage.debugParses, 'parses');
+      expect(ReactionUsage.debugParses, 1);
       // One more given: read again for the next row, and once.
       ReactionUsage.note(app, '🔥', now: at.add(const Duration(hours: 2)));
       ReactionUsage.debugParses = 0;
@@ -735,6 +737,7 @@ void main() {
         expect(ReactionUsage.quick(app, reactionChoices), _oldOrdered(app, reactionChoices).take(3).toList());
       }
       _perf('lens-layout5', 'the same after one more reaction is given', ReactionUsage.debugParses, 'parses');
+      expect(ReactionUsage.debugParses, 1);
     });
 
     test('timing (noisy): the quick row asked for over and over', () {

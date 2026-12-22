@@ -60,11 +60,26 @@ class ReactionUsage {
     return list;
   }
 
+  /// [_byUse] of what is kept, as last worked out, and the string it was worked out from: every message near the screen
+  /// asks for its quick row at each build. By the string and not the [AppState], which there can be more than one of; a
+  /// reaction given ([note]) changes the string.
+  static String? _givenFrom;
+  static List<String> _given = const [];
+
+  static List<String> _mostGiven(AppState app) {
+    final kept = app.choice(key, '');
+    if (kept != _givenFrom) {
+      _given = _byUse(_read(app));
+      _givenFrom = kept;
+    }
+    return _given;
+  }
+
   /// The row [base] (as many as it has), the reactions given most put first and the rest of [base] after them in its
   /// own order. [any]: any emoji can be put on a message there; where not, only those in [base] are offered.
   static List<String> ordered(AppState app, List<String> base, {bool any = true}) {
     final out = <String>[];
-    for (final e in _byUse(_read(app))) {
+    for (final e in _mostGiven(app)) {
       if (out.length >= base.length) break;
       if (any || base.contains(e)) out.add(e);
     }
