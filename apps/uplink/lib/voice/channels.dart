@@ -333,11 +333,7 @@ class Voice extends ChangeNotifier {
     if (Sms.paired) _phoneHub = hubFromPhone(app.choice(phoneHubName, ''));
     Net.instance.addListener(_follow);
     // A computer paired with a phone asks it for its spaces now and every 8 seconds.
-    if (Sms.paired) {
-      unawaited(Circles.instance.readInitialList(syncNow));
-      _sync?.cancel();
-      _sync = Timer.periodic(const Duration(seconds: 8), (_) => syncNow());
-    }
+    if (Sms.paired) askPhone();
     Groups.instance.addListener(_look);
     Net.instance.listen(_received);
     _follow();
@@ -425,6 +421,18 @@ class Voice extends ChangeNotifier {
   /// What [syncNow] reads the time from: the device's clock, or a test's.
   @visibleForTesting
   DateTime Function() deskClock = DateTime.now;
+
+  /// On a computer: asks the phone for its channels now, and every eight seconds from here on.
+  @visibleForTesting
+  void askPhone() {
+    unawaited(Circles.instance.readInitialList(syncNow));
+    _sync?.cancel();
+    _sync = Timer.periodic(const Duration(seconds: 8), (_) => syncNow());
+  }
+
+  /// For a test: ends what [askPhone] began.
+  @visibleForTesting
+  void stopAsking() => _sync?.cancel();
 
   /// On a computer: asks the phone for its channels now, and every few seconds while the app is open.
   Future<void> syncNow() async {

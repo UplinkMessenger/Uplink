@@ -287,13 +287,16 @@ class _Conversations extends Fake implements Friends {
 const _clubs = {'Book club', 'Night owls', 'Climbers', 'Choir'};
 
 /// A phone answering its computer's asking for its spaces and circles (Voice.answerDesk) every eight seconds.
-class _VoicePhone implements SmsCalls, OwnNetworkCalls {
+class VoicePhone implements SmsCalls, OwnNetworkCalls {
   List<Map<String, Object?>> channels = [], circles = [];
   List<String> gone = [];
 
   /// Whether it gives marks (lib/desk_stamp.dart), as one from before does not; and whether it is out of reach.
   bool marks = true, away = false;
-  int lists = 0, whole = 0, bytes = 0;
+
+  /// How often it was asked for its list, how often it gave the whole of it, and what it said in all; and how often it
+  /// was asked in vain, out of reach.
+  int lists = 0, whole = 0, bytes = 0, missed = 0;
 
   /// What the computer told it besides asking for the list, by what it was.
   final told = <Map>[];
@@ -302,8 +305,11 @@ class _VoicePhone implements SmsCalls, OwnNetworkCalls {
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
     if (method != 'voice') return null;
-    if (away) throw StateError('out of reach');
     final what = jsonDecode(jsonEncode((arguments as Map)['what'])) as Map;
+    if (away) {
+      if (what['op'] == 'list') missed++;
+      throw StateError('out of reach');
+    }
     if (what['op'] != 'list') {
       told.add(what);
       return {'ok': true} as T;
@@ -724,7 +730,7 @@ void main() {
   });
 
   group('background3: the phone\'s spaces and circles asked for by its computer', () {
-    late _VoicePhone phone;
+    late VoicePhone phone;
     late SmsCalls before;
     late DateTime clock;
     final voice = Voice.instance, circles = Circles.instance;
@@ -732,7 +738,7 @@ void main() {
 
     setUp(() async {
       before = Sms.calls;
-      Sms.calls = phone = _VoicePhone();
+      Sms.calls = phone = VoicePhone();
       // Hours after whatever the test before this one asked last, so each starts by asking for the whole list.
       clock = DateTime(2026, 12, 21).add(Duration(hours: 5 * ++hours));
       voice.deskClock = () => clock;
