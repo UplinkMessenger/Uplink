@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import '../me/me.dart' show Me;
 import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
 
+import '../aside.dart';
 import '../desktop/desk_voice.dart';
 import '../desktop/platform.dart';
 import '../friends/buddies.dart';
@@ -313,6 +315,18 @@ class StandaloneCalls implements SmsCalls {
     return '{"prefs":{${parts.join(',')}},$friends,$says$fields}';
   }
 
+  /// The same record in UTF-8, made by a worker: made here, a long one held the screen for tens of milliseconds at every
+  /// message. Nothing waits that did not before: the write is the same link of [_last], and is over sooner.
+  static Future<Uint8List> _composeAside(Map<String, String> prefs, String buddies, String? revision, String fields) => runAside(() {
+        final header = JsonUtf8Encoder().convert({'prefs': prefs, 'buddies': buddies, 'rev': ?revision});
+        // A comma for its closing brace, and the conversations.
+        header.last = 0x2c;
+        return (BytesBuilder(copy: false)..add(header)..add(utf8.encode(fields))..addByte(0x7d)).takeBytes();
+      });
+
+  /// From how many characters a folder's record is made by a worker. A shorter one is made here sooner than one starts.
+  static const _long = 256 * 1024;
+
   void _queueWrite() {
     _preferences?.cancel();
     _preferences = null;
@@ -332,9 +346,14 @@ class StandaloneCalls implements SmsCalls {
         }
         final revision = _revised ? NetCrypto.hex(NetCrypto.randomBytes(8)) : null;
         final fields = await (_historyFields ??= _encodeFields());
-        final text = _compose(prefs, buddies, revision, fields);
-        await store.writeState(text);
-        _record = _Record(revision, prefs, buddies, text.length);
+        final length = prefs.values.fold(buddies.length + fields.length, (n, value) => n + value.length);
+        final folder = _folder;
+        if (folder != null && length >= _long) {
+          await folder.writeStateBytes(await _composeAside(prefs, buddies, revision, fields));
+        } else {
+          await store.writeState(_compose(prefs, buddies, revision, fields));
+        }
+        _record = _Record(revision, prefs, buddies, length);
       } catch (_) {
         _historyFields = null;
         _whole = true;

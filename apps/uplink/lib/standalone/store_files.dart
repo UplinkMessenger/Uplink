@@ -118,6 +118,9 @@ class StandaloneFiles implements FolderStore, SplitHistory {
   Future<void> writeState(String text) => _put(_file, _utf8(text));
 
   @override
+  Future<void> writeStateBytes(Uint8List record) => _put(_file, record);
+
+  @override
   Future<String?> readBeside(String name) async {
     final file = _besideFile(name);
     try {

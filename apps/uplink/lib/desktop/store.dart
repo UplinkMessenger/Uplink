@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode, visibleForTesting;
 import '../platform_info.dart';
 
+import '../aside.dart';
 import '../standalone/bookkeeping.dart';
 import 'link/link.dart';
 import 'platform.dart';
@@ -107,44 +107,19 @@ class DeskStore implements LinkStore {
   int _size = 0;
   bool _marked = false, _torn = false;
 
-  // A small change to a relay cursor can require a full checkpoint. Reuse the
-  // UTF-8 for large unchanged values from the last successful checkpoint.
-  // Keep the same JSON and key order, with both keys and values escaped by
-  // the standard encoder. Never retain more than 4 MiB across writes.
-  Map<String, List<int>> _encoded = const {};
+  // A long snapshot is made into bytes by a worker: made here, it held the
+  // screen. A short one is made sooner than a worker starts. The JSON and its
+  // key order are the same, and so is its turn among the writes.
   static final _jsonBytes = JsonUtf8Encoder();
 
-  Uint8List _checkpoint(Map<String, String> values, Map<String, List<int>> keep) {
-    final out = BytesBuilder(copy: false);
-    final small = StringBuffer('{');
-    var budget = 4 * 1024 * 1024;
-    var first = true;
-    for (final entry in values.entries) {
-      if (!first) small.write(',');
-      first = false;
-      final key = entry.key, value = entry.value;
-      assert(() {
-        encoded += key.length + (value.length >= 4096 && _snapshot?[key] == value && _encoded[key] != null ? 0 : value.length);
-        return true;
-      }());
-      small..write(jsonEncode(key))..write(':');
-      if (value.length < 4096) {
-        small.write(jsonEncode(value));
-        continue;
-      }
-      out.add(utf8.encode(small.toString()));
-      small.clear();
-      final prior = _snapshot?[key] == value ? _encoded[key] : null;
-      final bytes = prior ?? _jsonBytes.convert(value);
-      if (bytes.length <= budget) {
-        budget -= bytes.length;
-        keep[key] = bytes;
-      }
-      out.add(bytes);
-    }
-    small.write('}');
-    out.add(utf8.encode(small.toString()));
-    return out.takeBytes();
+  static Future<List<int>> _checkpoint(Map<String, String> values) async {
+    final length = values.values.fold(0, (n, value) => n + value.length);
+    if (length >= 256 * 1024) return runAside(() => _jsonBytes.convert(values));
+    assert(() {
+      encoded += values.keys.fold(length, (n, key) => n + key.length);
+      return true;
+    }());
+    return _jsonBytes.convert(values);
   }
 
   /// For a test: the files put in place since this was last cleared, by name, how many times and with how many bytes.
@@ -205,10 +180,8 @@ class DeskStore implements LinkStore {
     final next = value.keys.any((key) => Bookkeeping.activity(key) || !fold && Bookkeeping.mark(key))
         ? '${DateTime.now().microsecondsSinceEpoch}-$pid-$_writes'
         : null;
-    final encoded = <String, List<int>>{};
-    final bytes = _checkpoint({...value, _revisionKey: ?next}, encoded);
+    final bytes = await _checkpoint({...value, _revisionKey: ?next});
     await _replace(_prefs, bytes);
-    _encoded = encoded;
     _revision = next;
     _snapshot = _committed = value;
     _size = bytes.length;

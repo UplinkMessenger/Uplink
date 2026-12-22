@@ -31,10 +31,10 @@ import 'support/list_harness.dart';
 ///
 /// Each measurement prints one line, `PERF|<finding>|<what>|<number>|<unit>`.
 
-void _perf(String id, String what, int n, String unit, {int? most}) {
+void _perf(String id, String what, int n, String unit, {required int most}) {
   // ignore: avoid_print
   print('PERF|$id|$what|$n|$unit');
-  if (most != null) expect(n, lessThanOrEqualTo(most), reason: what);
+  expect(n, lessThanOrEqualTo(most), reason: what);
 }
 
 /// As many characters of settings and lists as the record of someone who uses the app every day holds.
@@ -400,7 +400,7 @@ void main() {
       await store.savePrefs(choices);
       DeskStore.encoded = 0;
       await store.savePrefs({...choices, 'theme': 'light'});
-      _perf('store4', 'paired computer, one setting changed: characters made into JSON and UTF-8 on the drawing thread', DeskStore.encoded, 'characters');
+      _perf('store4', 'paired computer, one setting changed: characters made into JSON and UTF-8 on the drawing thread', DeskStore.encoded, 'characters', most: 0);
       expect(File('${root.path}/prefs.json').readAsStringSync(), jsonEncode({...choices, 'theme': 'light'}));
     });
 
@@ -410,8 +410,8 @@ void main() {
       await choose(calls, choices);
       StandaloneCalls.escaped = StandaloneFiles.encoded = 0;
       await choose(calls, {'theme': 'light'});
-      _perf('store4', 'computer of its own, one setting changed: characters made into JSON on the drawing thread', StandaloneCalls.escaped, 'characters');
-      _perf('store4', 'computer of its own, one setting changed: characters made into UTF-8 on the drawing thread', StandaloneFiles.encoded, 'characters');
+      _perf('store4', 'computer of its own, one setting changed: characters made into JSON on the drawing thread', StandaloneCalls.escaped, 'characters', most: 0);
+      _perf('store4', 'computer of its own, one setting changed: characters made into UTF-8 on the drawing thread', StandaloneFiles.encoded, 'characters', most: 0);
       expect(File('${root.path}/standalone.json').readAsStringSync(), jsonEncode({'prefs': {...choices, 'theme': 'light'}, 'buddies': '[]', ...calls.chats.toJson()}));
     });
   });

@@ -571,8 +571,8 @@ void main() {
       }
     });
 
-    // The long values' JSON is held from one record to the next (StandaloneCalls._compose); what is written stays what
-    // jsonEncode makes of it all.
+    // The long values' JSON is held from one record to the next (StandaloneCalls._compose), and a long record is made by
+    // a worker; what is written stays what jsonEncode makes of it all.
     final long = '"quoted" 漢字 \\ \n\t\u2028 \u{1F30D}' * 300;
     final steps = <Map<String, String>>[
       {'theme': 'dark', 'room a': long, 'b': 'short', 'room "c"\n': 'q' * 5000, 'last': ''},
@@ -620,17 +620,22 @@ void main() {
       expect(await prefs(again), now);
     });
 
-    test('and in a folder, which says its revision', () async {
-      final calls = await open(), now = <String, String>{};
-      for (final step in steps) {
-        now.addAll(step);
-        await choose(calls, step);
-        final rev = record()['rev'];
-        expect(file('standalone.json').readAsBytesSync(), utf8.encode(jsonEncode({'prefs': now, 'buddies': '[]', 'rev': ?rev, ...calls.chats.toJson()})));
-        expect(rev != null, step == steps.last, reason: 'said once there is a mark or a list to keep beside it');
-      }
-      expect(await prefs(await open()), now);
-    });
+    for (final (what, cold) in [('a short record, made here', 0), ('a long one, made by a worker', 300000)]) {
+      test('$what: the file is what jsonEncode makes of it', () async {
+        final calls = await open(), now = <String, String>{};
+        final all = [{'cold': 'c' * cold}, ...steps];
+        for (final step in all) {
+          StandaloneFiles.encoded = 0;
+          now.addAll(step);
+          await choose(calls, step);
+          final rev = record()['rev'];
+          expect(file('standalone.json').readAsBytesSync(), utf8.encode(jsonEncode({'prefs': now, 'buddies': '[]', 'rev': ?rev, ...calls.chats.toJson()})));
+          expect(rev != null, step == steps.last, reason: 'said once there is a mark or a list to keep beside it');
+          if (cold > 0) expect(StandaloneFiles.encoded, 0);
+        }
+        expect(await prefs(await open()), now);
+      });
+    }
   });
 
   test('Review\'s cold start takes in what is kept beside the record, and none of it comes back', () async {
