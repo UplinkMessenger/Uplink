@@ -330,17 +330,6 @@ class _Page {
             if (_isBubble(e.widget)) _of(e.widget).key,
       };
 
-  /// The message furthest up that has a row now.
-  String? get _oldest {
-    Message? oldest;
-    for (final row in _rows) {
-      for (final e in collectAllElementsFrom(row, skipOffstage: false)) {
-        if (_isBubble(e.widget) && (oldest == null || _of(e.widget).date.isBefore(oldest.date))) oldest = _of(e.widget);
-      }
-    }
-    return oldest?.key;
-  }
-
   /// The list of messages as it looks: its pixels.
   Future<Uint8List> look() async {
     final page = tester.renderObject<RenderRepaintBoundary>(find.byKey(seen)), list = tester.getRect(find.byType(ChatListView));
@@ -354,7 +343,8 @@ class _Page {
 
   /// What [act] and the frames after it build and paint of the page.
   Future<_Cost> cost(FutureOr<void> Function() act, {String? film, int frames = 12}) async {
-    final c = _Cost(), under = tester.renderObject(find.byType(ThreadScreen)), top = _oldest;
+    final c = _Cost(), under = tester.renderObject(find.byType(ThreadScreen)), had = bubbles;
+    var left = const <String>{};
     var frame = 0;
     debugOnRebuildDirtyWidget = (e, _) {
       var inside = e.widget is ThreadScreen, row = false;
@@ -383,6 +373,7 @@ class _Page {
       while (frame < frames) {
         frame++;
         await tester.pump(const Duration(milliseconds: 50));
+        if (frame == 1) left = had.difference(bubbles);
         // ignore: avoid_print
         if (_film && film != null) print('FILM|$chat|$film|$frame|${_mark(await look())}');
       }
@@ -390,9 +381,9 @@ class _Page {
       debugOnRebuildDirtyWidget = null;
       debugOnProfilePaint = null;
     }
-    // The answers offered over the box close up behind it once something is written: the row furthest up, let go as the
-    // message came in, is near the screen again a few frames later. Drawn with the message itself, it counts.
-    if (c.bubbles[top] case [final once] when once > 1) c.bubbles.remove(top);
+    // The answers offered over the box close up behind it once something is written: a row let go at the top as the message
+    // came in is near the screen again a few frames later, and made as any row scrolled to. One that stayed counts.
+    c.bubbles.removeWhere((key, _) => left.contains(key));
     return c;
   }
 

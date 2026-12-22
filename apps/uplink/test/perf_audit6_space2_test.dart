@@ -841,9 +841,11 @@ void main() {
         expect(bar(), 70);
         await _one(tester, () => steps.done!.completeError(FilesError(-1, 'No room there.')));
         expect(said('No room there.'), findsOneWidget);
+        // What went wrong opens, and closes up again.
+        await tester.pump(const Duration(milliseconds: 400));
         await tester.tap(find.byKey(const ValueKey('space-outgoing-retry')));
         await _one(tester, () {});
-        // What went wrong closes up.
+        await tester.pump(const Duration(milliseconds: 16));
         await tester.pump(const Duration(milliseconds: 400));
         expect(said('No room there.'), findsNothing);
         await _one(tester, () => steps.to(.9));
