@@ -413,6 +413,14 @@ class DriveSpace {
   @override
   String toString() => '$mount: $free of $total free';
 
+  /// How many processes were started to ask a drive its room: counted in a debug run alone, for the app's
+  /// test/perf_audit6_hosted_test.dart.
+  static int debugProcesses = 0;
+  static bool _started() {
+    debugProcesses++;
+    return true;
+  }
+
   /// The drive [path] is on; null where it can't be told.
   static Future<DriveSpace?> of(String path) async {
     try {
@@ -425,6 +433,7 @@ class DriveSpace {
       while (!at.existsSync() && at.parent.path != at.path) {
         at = at.parent;
       }
+      assert(_started());
       final r = await Process.run('df', ['-Pk', at.path]);
       if (r.exitCode != 0) return null;
       return _df('${r.stdout}').firstOrNull;
@@ -438,6 +447,7 @@ class DriveSpace {
   static Future<List<DriveSpace>> all() async {
     try {
       if (Platform.isWindows) return await _windows();
+      assert(_started());
       final r = await Process.run('df', ['-Pk']);
       if (r.exitCode != 0) return const [];
       return [
@@ -461,6 +471,7 @@ class DriveSpace {
   }
 
   static Future<List<DriveSpace>> _windows() async {
+    assert(_started());
     final r = await Process.run('powershell', ['-NoProfile', '-Command', r'Get-PSDrive -PSProvider FileSystem | ForEach-Object { "$($_.Root)|$($_.Used)|$($_.Free)" }']);
     if (r.exitCode != 0) return const [];
     return [
