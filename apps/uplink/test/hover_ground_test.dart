@@ -217,6 +217,8 @@ void main() {
       press('pill', DecoratedBox(decoration: const ShapeDecoration(shape: StadiumBorder(), color: white), child: box(80, 30))),
       press('square', DecoratedBox(decoration: ShapeDecoration(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6))), child: box(80, 40))),
       press('word', const Text('Try again', style: TextStyle(fontSize: 14, height: 1.2))),
+      press('line', const SizedBox(height: 40, child: Center(widthFactor: 1, child: Text('Add a code', style: TextStyle(fontSize: 14, height: 1.2))))),
+      press('padded', const SizedBox(height: 40, child: Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Center(widthFactor: 1, child: Text('Add a code', style: TextStyle(fontSize: 14, height: 1.2)))))),
       press('plain', box(90, 50)),
       press('told', HoverShape(radius: 9, inset: const EdgeInsets.all(5), child: box(90, 50))),
       press('mark', TravelMark(on: false, color: white, radius: 9, inset: const EdgeInsets.all(3), child: box(90, 50))),
@@ -232,10 +234,11 @@ void main() {
 
     Rect of(String k) => tester.getRect(key(k));
     expect(await ground('disc'), of('disc').deflate(6));
-    for (final k in ['clip', 'oval', 'pill', 'square', 'plain']) {
+    for (final k in ['clip', 'oval', 'pill', 'square', 'padded', 'plain']) {
       expect(await ground(k), of(k), reason: k);
     }
     expect(await ground('word'), const EdgeInsets.symmetric(horizontal: 6, vertical: 3).inflateRect(of('word')));
+    expect(await ground('line'), const EdgeInsets.symmetric(horizontal: 6).inflateRect(of('line')), reason: 'its words reach its sides');
     expect(await ground('told'), of('told').deflate(5));
     expect(await ground('mark'), of('mark').deflate(3));
     expect(await ground('none'), isNull);

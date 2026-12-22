@@ -411,8 +411,8 @@ class _RenderHover extends RenderProxyBox {
   (RRect, Color?)? look() => _found = _find();
 
   /// The first thing down the tree that has a shape and is most of it: a button's pill, the round inside an icon's
-  /// larger target. Null for something that asked for none. Without any, it is the box itself, and round a bare word a
-  /// little more.
+  /// larger target. Null for something that asked for none. Without any, it is the box itself, and round a bare word, or
+  /// beside a line whose words reach its sides, a little more.
   (RRect, Color?)? _find() {
     var least = size.width * size.height * .3, none = false;
     RRect? shape;
@@ -454,8 +454,25 @@ class _RenderHover extends RenderProxyBox {
 
     (state.context as Element).visitChildren(look);
     if (none) return null;
-    final word = size.height <= 28;
-    return (shape ?? RRect.fromRectAndRadius(word ? Rect.fromLTRB(-6, -3, size.width + 6, size.height + 3) : Offset.zero & size, Radius.circular(word ? 7 : 8)), ground);
+    if (shape != null) return (shape!, ground);
+    final word = size.height <= 28, wide = word || (size.height <= 56 && _full()) ? 6.0 : 0.0, high = word ? 3.0 : 0.0;
+    return (RRect.fromRectAndRadius(Rect.fromLTRB(-wide, -high, size.width + wide, size.height + high), Radius.circular(word ? 7 : 8)), ground);
+  }
+
+  /// Whether words in it reach one of its sides, with no room of its own there.
+  bool _full() {
+    var full = false;
+    void look(RenderObject at) {
+      if (full) return;
+      if (at is RenderParagraph && at.hasSize) {
+        final words = MatrixUtils.transformRect(at.getTransformTo(this), Offset.zero & at.size);
+        full = words.left < 3 || words.right > size.width - 3;
+      }
+      at.visitChildren(look);
+    }
+
+    visitChildren(look);
+    return full;
   }
 
   static RRect _corners(Rect box, double radius) => RRect.fromRectAndRadius(box, Radius.circular(math.min(radius, box.shortestSide / 2)));
