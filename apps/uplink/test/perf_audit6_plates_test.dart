@@ -369,6 +369,11 @@ void main() {
       _perf('plates2', 'paths made with $by for those nets at the next moment', made, 'paths');
       expect(net, isNotEmpty);
       expect(then.length, net.length);
+      expect(made, 0, reason: 'the net a wing had is the net it has');
+      if (impeller) {
+        expect(net.length, lessThanOrEqualTo(9 * one.wings.length), reason: 'was a path for every hexagon, some 170 a wing');
+        expect(one.paths, lessThanOrEqualTo(110));
+      }
     }
 
     test('a face in the Lotus frame, its wings behind it', () {
