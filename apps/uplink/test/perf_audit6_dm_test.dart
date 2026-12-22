@@ -10,6 +10,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/reaction_usage.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
+import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/kit/picture_decode.dart' show pictureBytes;
 import 'package:ghost_messaging/me/me.dart' show MemoryMeStore;
 import 'package:ghost_messaging/net/net.dart' show Net;
@@ -216,6 +217,43 @@ class _Loud extends UplinkPlugin implements OwnSwitch {
   String get description => 'Shows what others write in capitals.';
   @override
   List<TextRule> get text => [(facts, prefs, host) async => ShownText(text: facts.text.toUpperCase(), original: facts.text, note: 'Louder')];
+}
+
+/// A network beside, whose people are known by their numbers: who of them is on. What it says of itself goes to its own
+/// listeners, which a conversation's page is not one of.
+class _Beside extends InboxNetwork {
+  final on = <String>{};
+  @override
+  InboxState state = InboxState.ready;
+  @override
+  InboxPresence? presenceOfNumber(String digits) => on.contains(digits) ? const InboxPresence(network: 'Beside', online: true) : null;
+  @override
+  String get id => 'beside';
+  @override
+  String get name => 'Beside';
+  @override
+  String? get error => null;
+  @override
+  String? get account => null;
+  @override
+  List<InboxChat> get chats => const [];
+  @override
+  List<InboxMessage> messagesOf(String chatId) => const [];
+  @override
+  Future<void> load(String chatId, {bool older = false}) async {}
+  @override
+  Future<void> send(String chatId, String text) async {}
+  @override
+  Future<void> markRead(String chatId) async {}
+  @override
+  set watching(String? chatId) {}
+  @override
+  Future<void> start(AppState app) async {}
+  @override
+  Future<void> signOut() async {
+    state = InboxState.signedOut;
+    notifyListeners();
+  }
 }
 
 /// What was built inside the conversation's page while something happened to it.
@@ -778,8 +816,13 @@ void main() {
       final texts = phone(120, from: (n) => (n ~/ 6).isEven ? _ann.address : _ben.address);
       // The last of theirs: the first new one as the chat is opened.
       texts.rows[3]['read'] = false;
+      final beside = _Beside()..on.add('15551230001');
+      Inbox.instance = Inbox.of([beside]);
+      addTearDown(() => Inbox.instance = null);
       final page = await open(tester, 'group', const ThreadScreen(thread: _Phone.thread, people: [_ann, _ben]));
       page.holds('no line over the first new one', page.says('key: new-messages'));
+      const on = 'label: "Online on Beside"';
+      page.holds('Ann is not shown to be on', page.says(on));
       var clock = _at(119);
       DateTime later(int minutes) => clock = clock.add(Duration(minutes: minutes));
       await page.happens('Ann writes', () => texts.adds('Shall we?', later(8), from: _ann.address), shows: ['"Shall we?"', '"Ann Lee"'], most: 0);
@@ -787,6 +830,18 @@ void main() {
       await page.happens('Ben writes right after', () => texts.adds('I can', later(1), from: _ben.address), shows: ['"Ben Ito"'], most: 0);
       await page.happens('someone new writes', () => texts.adds('Who is this?', later(1), from: '+15559990000'), shows: ['"+15559990000"'], most: 0);
       await page.happens('Ben reacts to Ann', () => texts.adds('Loved “Tonight”', later(1), from: _ben.address), shows: ['"❤️"'], most: 1);
+      await page.happens('Ann is no longer on', () {
+        beside.on.clear();
+        beside.presenceChanges.changed();
+      }, hides: [on], most: 0);
+      await page.happens('and is again', () {
+        beside.on.add('15551230001');
+        beside.presenceChanges.changed();
+      }, shows: [on], most: 0);
+      await page.happens('the network she is on is signed out of', () {
+        beside.signOut();
+        Sms.instance.changes.add(_Phone.thread);
+      }, hides: [on]);
       page.holds('its pictures can\'t be sent already', find.textContaining('Mobile data is off').evaluate().isEmpty);
       texts.mms = const {'dataOn': false};
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
