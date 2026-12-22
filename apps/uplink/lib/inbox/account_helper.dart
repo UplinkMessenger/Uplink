@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import '../platform_info.dart';
 import '../files/received_file.dart';
 
@@ -718,6 +719,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// Drops everything held of the account in memory, on signing out.
   void _forget() {
     _accessEpoch++;
+    _saveGeneration++;
     sources.purge();
     _clearTyping();
     _chats.clear();
@@ -3317,18 +3319,91 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// What is kept: every chat, and the newest [_mostKept] messages of each (older ones are the service's to give
   /// again), so the file does not grow for ever (docs/performance-audit.md, finding 4).
   String _kept() => jsonEncode({
+        ..._beforeMessages(),
+        'messages': {for (final e in _messages.entries) e.key: _newest(e.value)},
+        ..._afterMessages(),
+      });
+
+  // All of it but the messages, as it stands around them in the file.
+  Map<String, Object?> _beforeMessages() => {
         'chats': _chats,
         if (!sources.isEmpty) 'localSources': sources.encode(),
         if (_workspaces.isNotEmpty) 'workspaces': [for (final w in _workspaces.values) _workspaceJson(w)],
-        'messages': {for (final e in _messages.entries) e.key: e.value.length > _mostKept ? e.value.sublist(e.value.length - _mostKept) : e.value},
+      };
+  Map<String, Object?> _afterMessages() => {
         'names': _names,
         'avatars': _avatars,
         if (_handles.isNotEmpty) 'handles': _handles,
-      });
+      };
+
+  static List<Map<String, Object?>> _newest(List<Map<String, Object?>> list) => list.length > _mostKept ? list.sublist(list.length - _mostKept) : list;
+
+  /// With fewer messages than this a timed write is made in one go.
+  static const _inOneGo = 1000;
+
+  /// About how much of the file is made in one turn of the event loop where there are more, in bytes: a millisecond's
+  /// work on a computer, a few on a phone.
+  static const _aTurn = 32 * 1024;
+
+  /// What [_kept] says, to the byte, made a few chats at a time: some megabytes in one go are several frames missed.
+  ///
+  /// Anything may change between two turns. In the last one, with the list of chats, a chat that has gone is left out,
+  /// and one that is new, or has other messages than when it was made, is made again: so none here is without its row,
+  /// and no row counts a message that is missing. Any other change asked to be saved, and is in the next write. Null
+  /// once [stopped].
+  Future<Uint8List?> _keptInTurns(bool Function() stopped) async {
+    final json = JsonUtf8Encoder();
+    final chats = <String, (int, Object?, List<int>)>{};
+    var made = 0;
+    List<int> chat(String id, List<Map<String, Object?>> list) {
+      final had = chats[id], last = list.lastOrNull;
+      if (had != null && had.$1 == list.length && identical(had.$2, last)) return had.$3;
+      final bytes = json.convert(_newest(list));
+      made += bytes.length;
+      chats[id] = (list.length, last, bytes);
+      return bytes;
+    }
+
+    // Twice: the second time only what came meanwhile is made, so that little of it is left for the last turn.
+    for (final id in [..._messages.keys, ..._messages.keys]) {
+      final list = _messages[id];
+      if (list == null) continue;
+      chat(id, list);
+      if (made < _aTurn) continue;
+      assert(_madeAtOnce(made));
+      made = 0;
+      await Future<void>.delayed(Duration.zero);
+      if (stopped()) return null;
+    }
+
+    final before = json.convert(_beforeMessages()), after = json.convert(_afterMessages());
+    final all = BytesBuilder(copy: false)
+      ..add(before.sublist(0, before.length - 1))
+      ..add(utf8.encode(',"messages":{'));
+    var between = '';
+    _messages.forEach((id, list) {
+      all
+        ..add(utf8.encode('$between${jsonEncode(id)}:'))
+        ..add(chat(id, list));
+      between = ',';
+    });
+    all
+      ..add(utf8.encode('},'))
+      ..add(after.sublist(1));
+    assert(_madeAtOnce(made + before.length + after.length));
+    return all.takeBytes();
+  }
 
   Timer? _saving;
   DateTime? _savingSince;
   Future<void> _writing = Future.value();
+
+  // Raised where what is kept is written at once ([flush]) or let go of ([_forget]): a timed write begun before that
+  // holds something older, and stops.
+  int _saveGeneration = 0;
+
+  // How many timed writes under way are made in turns: not all they are to say has been taken, so [flush] writes it.
+  int _savingInTurns = 0;
 
   /// How long after the last change the file is written, and the longest a first change waits while more keep coming
   /// (a test sets them shorter).
@@ -3337,10 +3412,14 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   @visibleForTesting
   static Duration saveWithin = const Duration(seconds: 10);
 
-  /// The most of the file that a timed save has made into JSON in one go, in characters, for a test
-  /// (test/perf_audit6_inbox4_test.dart).
+  /// The most of the file that a timed save has made into JSON in one go, in bytes (characters, where all of it was),
+  /// for a test (test/perf_audit6_inbox4_test.dart).
   @visibleForTesting
   static int debugMadeAtOnce = 0;
+  static bool _madeAtOnce(int made) {
+    if (made > debugMadeAtOnce) debugMadeAtOnce = made;
+    return true;
+  }
 
   /// Written two seconds after the last change, off the frame: the file is written without waiting on it. And no
   /// later than ten seconds after the first, as KeptWriter does: in a busy account something changes more often than
@@ -3356,32 +3435,44 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _saving?.cancel();
     _saving = Timer(left < saveAfter ? (left.isNegative ? Duration.zero : left) : saveAfter, () {
       _savingSince = null;
-      final text = _kept();
-      assert(() {
-        if (text.length > debugMadeAtOnce) debugMadeAtOnce = text.length;
-        return true;
-      }());
+      final generation = _saveGeneration;
+      bool stopped() => generation != _saveGeneration;
+      // Few messages are taken as they stand now; many are in turns, once the write before this one has ended.
+      final text = _messages.values.fold(0, (n, list) => n + list.length) < _inOneGo ? _kept() : null;
+      assert(text == null || _madeAtOnce(text.length));
+      if (text == null) _savingInTurns++;
       _writing = _writing.then((_) async {
-        await KeptWriter.holdForTest?.call();
         try {
+          final bytes = text != null ? utf8.encode(text) : stopped() ? null : await _keptInTurns(stopped);
+          await KeptWriter.holdForTest?.call();
+          if (bytes == null || stopped()) return;
           await _file.parent.create(recursive: true);
           final tmp = File('${_file.path}.tmp');
-          await tmp.writeAsString(text);
-          await tmp.rename(_file.path);
-        } catch (_) {}
+          await tmp.writeAsBytes(bytes);
+          // Asked in the turn that moves it into place, so it never lands on top of what was written at once meanwhile.
+          if (stopped()) {
+            tmp.deleteSync();
+          } else {
+            tmp.renameSync(_file.path);
+          }
+        } catch (_) {
+        } finally {
+          if (text == null) _savingInTurns--;
+        }
       });
     });
   }
 
   /// Writes what is kept now (a test's end, the app going).
   void flush() {
-    if (_saving?.isActive ?? false) {
-      _saving!.cancel();
+    if ((_saving?.isActive ?? false) || _savingInTurns > 0) {
+      _saving?.cancel();
       _saving = null;
       _savingSince = null;
       try {
         _file.parent.createSync(recursive: true);
         _file.writeAsStringSync(_kept());
+        _saveGeneration++;
       } catch (_) {}
     }
   }

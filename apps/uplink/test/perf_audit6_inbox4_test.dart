@@ -2,10 +2,12 @@
 @Timeout(Duration(minutes: 10))
 library;
 
+import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -927,6 +929,7 @@ void main() {
     tearDown(() {
       AccountHelper.saveAfter = after;
       AccountHelper.saveWithin = within;
+      KeptWriter.holdForTest = null;
     });
 
     test('a timed save of 200 chats of 200 messages', () async {
@@ -941,10 +944,237 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
       perf('inbox46', 'size of the file a timed save writes (200 chats of 200 messages, one byte a character)', file.lengthSync(), 'bytes');
-      perf('inbox46', 'the most of it made into JSON in one go on the isolate that draws', AccountHelper.debugMadeAtOnce, 'bytes');
+      perf('inbox46', 'the most of it made into JSON in one go on the isolate that draws', AccountHelper.debugMadeAtOnce, 'bytes', most: 128 * 1024);
       final kept = jsonDecode(file.readAsStringSync()) as Map;
       expect([for (final list in (kept['messages'] as Map).values) (list as List).length], List.filled(200, 200));
       expect((kept['names'] as Map)['U5'], 'Ana');
+    });
+
+    /// Something changes, and what is kept is written by a timer that has not to wait.
+    void timed(FakeHelper helper) {
+      AccountHelper.debugMadeAtOnce = 0;
+      AccountHelper.saveAfter = Duration.zero;
+      helper.event({'ev': 'name', 'id': 'U5', 'name': 'Ana'});
+    }
+
+    /// Slack with 24 chats of 200 messages, all on the disk, and a timed write of one more name standing between two of
+    /// its first turns. What comes after waits minutes for a timer of its own.
+    Future<(AccountHelper, FakeHelper, File)> between() async {
+      final (n, helper) = await _slack(dir, chats: 24, held: 200);
+      n.flush();
+      timed(helper);
+      while (AccountHelper.debugMadeAtOnce == 0) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      AccountHelper.saveAfter = const Duration(minutes: 5);
+      final file = File('${dir.path}/chats.json');
+      expect(file.readAsStringSync(), isNot(contains('Ana')));
+      return (n, helper, file);
+    }
+
+    /// Once [file] has the name the timed write is for.
+    Future<void> landed(File file) async {
+      for (var i = 0; i < 3000 && !(file.existsSync() && file.readAsStringSync().contains('Ana')); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    /// Completes once the write under way has made all it will, or been stopped. It goes no further before [let] does,
+    /// where that is given.
+    Future<void> made({Future<void>? let}) {
+      final begun = Completer<void>();
+      KeptWriter.holdForTest = () {
+        if (!begun.isCompleted) begun.complete();
+        return let ?? Future.value();
+      };
+      return begun.future;
+    }
+
+    Future<void> aMoment() => Future<void>.delayed(const Duration(milliseconds: 100));
+
+    test('made in turns it is the file made in one go, to the byte, and another network opened on it shows the same', () async {
+      final (n, helper) = await _slack(dir, chats: 8, held: 200, members: true);
+      addTearDown(n.dispose);
+      helper.event(_said('T1-D3', 'x1', '\u{1F44D} "so" \\ / \n\t\u0007\u2028 \u00e9 \u6f22', name: 'Zo\u00eb \u{1F44B}', ts: _t0 + 800000, media: _picture('p1')));
+      // Half an emoji, as a name or a text cut short leaves it.
+      helper.event(_said('T1-D3', 'x2', 'cut \ud83d', ts: _t0 + 800001, quote: {'id': 'x1', 'text': '\udc4d', 'name': ''}));
+      for (var m = 0; m < 450; m++) {
+        helper.event(_said('T1-D6', 'long-$m', 'Of many, $m', ts: _t0 + 810000 + m));
+      }
+      helper.event({'ev': 'name', 'id': 'U9', 'name': 'Nia', 'handle': 'nia'});
+      await settle();
+      timed(helper);
+      final file = File('${dir.path}/chats.json');
+      await landed(file);
+      final inTurns = file.readAsBytesSync();
+      expect(AccountHelper.debugMadeAtOnce, lessThan(inTurns.length ~/ 3));
+      // A chat said again as it is changes nothing, and has it written; now at once.
+      AccountHelper.saveAfter = const Duration(minutes: 5);
+      helper.event({'ev': 'chat', 'id': 'T1-D5', 'team': 'T1', 'kind': 'dm'});
+      await settle();
+      file.deleteSync();
+      n.flush();
+      expect(listEquals(file.readAsBytesSync(), inTurns), isTrue);
+      expect(((jsonDecode(utf8.decode(inTurns)) as Map)['messages'] as Map)['T1-D6'], hasLength(400));
+
+      final (again, _) = _opened('Slack', dir.path);
+      addTearDown(again.dispose);
+      await again.start(AppState());
+      List<Object> rows(InboxNetwork n) => [for (final c in n.chats) (c.id, c.title, c.snippet, c.unread, c.date)];
+      List<Object> messages(InboxNetwork n, String chat) => [for (final m in n.messagesOf(chat).reversed.take(400)) (m.id, m.text, m.sender, m.date, m.mine, m.replyText, m.media.length)];
+      expect(rows(again), rows(n));
+      for (final c in n.chats) {
+        expect(messages(again, c.id), messages(n, c.id));
+      }
+    });
+
+    test('what comes and goes between two turns: each chat in it has its row, and all that row counts', () async {
+      final (n, helper, file) = await between();
+      addTearDown(n.dispose);
+      for (var i = 0; i < 4; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      // In a chat already made, in one that then has as many as it had, in one nobody had written in; and one deleted.
+      helper.event(_said('T1-D0', 'new', 'Here now', ts: _t0 + 900000));
+      helper.event({'ev': 'deleted', 'chat': 'T1-D2', 'target': n.messagesOf('T1-D2').last.id});
+      helper.event(_said('T1-D2', 'instead', 'In its place', ts: _t0 + 900001));
+      helper.event(_said('T1-D77', 'first', 'Hello', ts: _t0 + 900002));
+      await n.deleteChat('T1-D1');
+      expect(file.readAsStringSync(), isNot(contains('Ana')), reason: 'still being made');
+      await landed(file);
+      final written = file.readAsBytesSync();
+      final all = jsonDecode(utf8.decode(written)) as Map, rows = all['chats'] as Map, lists = all['messages'] as Map;
+      expect(
+        [for (final chat in ['T1-D0', 'T1-D2', 'T1-D77']) ((rows[chat] as Map)['unread'], (lists[chat] as List).length, ((lists[chat] as List).last as Map)['text'])],
+        [(1, 201, 'Here now'), (1, 200, 'In its place'), (1, 1, 'Hello')],
+      );
+      expect(lists.keys, isNot(contains('T1-D1')));
+      expect(rows.keys, containsAll(lists.keys));
+      // Nothing was changed after: the next write is the same.
+      n.flush();
+      expect(listEquals(file.readAsBytesSync(), written), isTrue);
+    });
+
+    test('an edit between two turns is in the next write', () async {
+      final (n, helper, file) = await between();
+      addTearDown(n.dispose);
+      helper.event({'ev': 'edited', 'chat': 'T1-D0', 'target': n.messagesOf('T1-D0').first.id, 'text': 'Put right'});
+      await landed(file);
+      expect(n.messagesOf('T1-D0').first.text, 'Put right');
+      n.flush();
+      expect(file.readAsStringSync(), contains('Put right'));
+    });
+
+    test('the file is whole whenever Uplink ends: the one before, or the new one', () async {
+      final (n, _, file) = await between();
+      addTearDown(n.dispose);
+      final before = file.readAsStringSync(), seen = {before};
+      var turns = 0;
+      while (seen.length == 1 && turns < 100000) {
+        await Future<void>.delayed(Duration.zero);
+        seen.add(file.readAsStringSync());
+        turns++;
+      }
+      expect(turns, greaterThan(10));
+      final lists = [for (final text in seen) (jsonDecode(text) as Map)['messages'] as Map];
+      expect([for (final m in lists) [for (final list in m.values) (list as List).length]], List.filled(2, List.filled(24, 200)));
+      expect((jsonDecode(seen.last) as Map)['names'], containsPair('U5', 'Ana'));
+      expect(File('${file.path}.tmp').existsSync(), isFalse);
+    });
+
+    for (final more in [true, false]) {
+      test('Uplink goes between two turns, ${more ? 'a message come meanwhile' : 'nothing come meanwhile'}: all of it is on the disk, and stays', () async {
+        final (n, helper, file) = await between();
+        final done = made();
+        if (more) {
+          helper.event(_said('T1-D0', 'new', 'Here now', ts: _t0 + 900000));
+          await Future<void>.delayed(Duration.zero);
+          expect(n.messagesOf('T1-D0').last.text, 'Here now');
+        }
+        n.dispose();
+        final left = file.readAsBytesSync();
+        final kept = jsonDecode(utf8.decode(left)) as Map;
+        expect((kept['names'] as Map)['U5'], 'Ana');
+        expect(((kept['messages'] as Map)['T1-D0'] as List).length, more ? 201 : 200);
+        await done;
+        await aMoment();
+        expect(listEquals(file.readAsBytesSync(), left), isTrue);
+        expect(File('${file.path}.tmp').existsSync(), isFalse);
+      });
+    }
+
+    test('signed out of between two turns: nothing of the account is left, and nothing comes back', () async {
+      final (n, _, file) = await between();
+      addTearDown(n.dispose);
+      final done = made();
+      await n.signOut();
+      final left = file.readAsStringSync();
+      expect(left, isNot(anyOf(contains('Message'), contains('Person'), contains('Ana'), contains('Acme'))));
+      await done;
+      await aMoment();
+      expect(file.readAsStringSync(), left);
+      expect(File('${file.path}.tmp').existsSync(), isFalse);
+    });
+
+    test('signed out of, or gone, as a write made in turns waits to land: it does not', () async {
+      for (final out in [true, false]) {
+        final (n, helper, file) = await between();
+        final let = Completer<void>();
+        await made(let: let.future);
+        if (out) {
+          final leaving = n.signOut();
+          await settle();
+          let.complete();
+          await leaving;
+          expect(file.readAsStringSync(), isNot(contains('Message')));
+        } else {
+          helper.event(_said('T1-D0', 'new', 'Here now', ts: _t0 + 900000));
+          await settle();
+          n.dispose();
+          let.complete();
+        }
+        final left = file.readAsBytesSync();
+        await aMoment();
+        expect(listEquals(file.readAsBytesSync(), left), isTrue);
+        if (!out) expect(utf8.decode(left), contains('Here now'));
+        expect(File('${file.path}.tmp').existsSync(), isFalse);
+        if (out) n.dispose();
+        KeptWriter.holdForTest = null;
+        for (final f in dir.listSync()) {
+          f.deleteSync(recursive: true);
+        }
+      }
+    });
+
+    test('gone as the new file is being written beside the old one: it does not take the place of what was written last', () async {
+      final (n, helper, file) = await between();
+      // In a chat already made: the file on its way has the words before.
+      helper.event({'ev': 'edited', 'chat': 'T1-D0', 'target': n.messagesOf('T1-D0').first.id, 'text': 'Put right'});
+      final beside = File('${file.path}.tmp'), was = file.lengthSync();
+      while (!beside.existsSync() && file.lengthSync() == was) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      n.dispose();
+      final left = file.readAsBytesSync();
+      expect(utf8.decode(left), contains('Put right'));
+      await aMoment();
+      expect(listEquals(file.readAsBytesSync(), left), isTrue);
+      expect(beside.existsSync(), isFalse);
+    });
+
+    test('a small account, written in one go: what Uplink wrote as it went is not written over by a write begun before', () async {
+      final (n, helper) = await _slack(dir, chats: 1, held: 2);
+      final let = Completer<void>(), begun = made(let: let.future);
+      timed(helper);
+      await begun;
+      AccountHelper.saveAfter = const Duration(minutes: 5);
+      helper.event(_said('T1-D0', 'new', 'Here now', ts: _t0 + 900000));
+      await settle();
+      n.dispose();
+      let.complete();
+      await aMoment();
+      expect(File('${dir.path}/chats.json').readAsStringSync(), contains('Here now'));
+      expect(File('${dir.path}/chats.json.tmp').existsSync(), isFalse);
     });
   });
 }
