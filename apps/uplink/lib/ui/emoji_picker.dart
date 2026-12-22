@@ -73,6 +73,12 @@ class _EmojiSheetState extends State<EmojiSheet> {
   final _headings = <int, GlobalKey>{};
   bool _tones = false;
 
+  /// What the last search found, the list it was found in and the words it was for: the sheet is built again as the
+  /// cursor moves in the search and as each emoji is picked, with the same words to search for.
+  EmojiData? _foundIn;
+  String _foundFor = '';
+  List<EmojiEntry> _found = const [];
+
   @override
   void initState() {
     super.initState();
@@ -162,7 +168,12 @@ class _EmojiSheetState extends State<EmojiSheet> {
 
     final slivers = <Widget>[];
     if (data != null && query.isNotEmpty) {
-      final found = data.search(query);
+      if (!identical(data, _foundIn) || query != _foundFor) {
+        _found = data.search(query);
+        _foundIn = data;
+        _foundFor = query;
+      }
+      final found = _found;
       if (found.isEmpty) {
         slivers.add(SliverToBoxAdapter(
           child: Padding(

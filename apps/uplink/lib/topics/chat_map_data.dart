@@ -76,7 +76,8 @@ abstract final class ChatMapData {
 
   static bool isNotice(Message m) => const {'key', 'background', 'group', 'call', 'device', 'moved', 'contested'}.contains(m.notice);
 
-  static RailMark text(Message m, String sender) {
+  /// [blocked]: whether whoever sent it is blocked, where the caller has asked ([Buddies.isBlockedAddress]).
+  static RailMark text(Message m, String sender, {bool? blocked}) {
     final preview = FileCard.preview(m.body);
     final file = preview != m.body;
     return RailMark(
@@ -88,7 +89,7 @@ abstract final class ChatMapData {
       text: isNotice(m) || file ? '' : m.body,
       attachment: file ? preview : m.attachments.firstOrNull?.name ?? '',
       quiet: isNotice(m),
-      summarize: m.notice == null && (m.outgoing || !Buddies.instance.isBlockedAddress(m.address)),
+      summarize: m.notice == null && (m.outgoing || !(blocked ?? Buddies.instance.isBlockedAddress(m.address))),
     );
   }
 }

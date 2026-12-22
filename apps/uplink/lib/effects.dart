@@ -157,8 +157,15 @@ class SentWith {
   final BubbleEffect? bubble;
 }
 
+/// How many times [sentWith]'s pattern has been run over a message's words (a test counts them).
+@visibleForTesting
+int debugSentWithScans = 0;
+
 /// Takes an iPhone's "(sent with …)" off the end of [body]. A name that is no effect known here is left as written.
 SentWith sentWith(String body) {
+  // The pattern needs a bracket, which most messages have none of: it was tried from every letter of every one.
+  if (!body.contains('(')) return SentWith(body);
+  debugSentWithScans++;
   final m = _sentWith.firstMatch(body);
   if (m == null) return SentWith(body);
   final name = m.group(1)!.trim().toLowerCase();

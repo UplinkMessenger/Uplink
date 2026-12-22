@@ -8,7 +8,6 @@ import 'package:glacier/glacier.dart';
 import '../app_state.dart';
 import '../github/github.dart';
 import '../github/link.dart';
-import '../links.dart';
 import '../plugins/embeds.dart';
 import '../plugins/github.dart';
 import '../plugins/registry.dart';
@@ -39,8 +38,7 @@ List<Widget> linkCardsUnder(
   if (!useGitHub && others == null) return const [];
   final seen = <String>{};
   final cards = <Widget>[];
-  for (final link in MessageLink.find(text)) {
-    final url = link.address;
+  for (final url in linksForCards(text)) {
     if ((skip?.call(url) ?? false) || _blendLink.hasMatch(url)) continue;
     final gh = useGitHub ? GitHubLink.parse(url) : null;
     final Widget card;

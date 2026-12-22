@@ -385,7 +385,9 @@ void main() {
       expect(DateTime.now().isBefore(until), isTrue, reason: 'too slow a machine for this one');
       expect(unread('100'), findsNothing);
       await tester.runAsync(() => Future<void>.delayed(until.difference(DateTime.now()) + const Duration(milliseconds: 50)));
-      await says(tester, link, {'ev': 'presence', 'id': 'user-1', 'presence': 'online'});
+      // A word of the other server's. (Who is online is none any more: it is told apart, to whoever draws it, and the
+      // helper says itself when a timed mute ends: native/bridges/discord/PROTOCOL.md, `muted`.)
+      await says(tester, link, message('guild:200:50', 0));
       expect(countOn('100', '3'), findsOneWidget);
       await down(tester, n);
     });

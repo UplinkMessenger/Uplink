@@ -28,6 +28,7 @@ import '../ui/photo_stack.dart';
 import '../ui/skeleton.dart' show SkeletonPicture;
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
+import '../links.dart';
 import '../net/net.dart';
 import '../net/relay_web.dart' show relayHttpAt;
 import '../sms.dart';
@@ -341,6 +342,25 @@ abstract final class Embeds {
   }
 }
 
+/// The addresses linked in a message's words, each once and in the order written, by the words: every message near the
+/// screen asks at each build of its conversation for the cards under it. Kept here and not by [MessageLink.find], which
+/// the composer asks at every letter typed.
+final _linked = <String, List<String>>{};
+const _linkedKept = 500;
+
+List<String> linksForCards(String text) {
+  final had = _linked[text];
+  if (had != null) return had;
+  EmbedsPlugin.debugScans++;
+  final links = List<String>.unmodifiable(MessageLink.find(text).map((l) => l.address).toSet());
+  _linked[text] = links;
+  // The oldest go first.
+  while (_linked.length > _linkedKept) {
+    _linked.remove(_linked.keys.first);
+  }
+  return links;
+}
+
 class EmbedsPlugin extends UplinkPlugin {
   const EmbedsPlugin()
       : super(
@@ -350,6 +370,10 @@ class EmbedsPlugin extends UplinkPlugin {
           shelf: PluginShelf.messages,
           onByDefault: true,
         );
+
+  /// How many times a message's words have been searched for links for the cards under it (a test counts them).
+  @visibleForTesting
+  static int debugScans = 0;
 
   @override
   String get description => 'A link to YouTube, Spotify and the like, or any web page, is shown as a card with its picture and title.';
