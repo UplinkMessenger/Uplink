@@ -376,7 +376,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                     child: GestureDetector(
                       key: const ValueKey('feedback-text'),
                       onTap: _focus.requestFocus,
-                      child: Container(
+                      child: HoverTarget(writing: _focus, child: Container(
                         constraints: BoxConstraints(minHeight: t.lenOf('8rem')),
                         padding: EdgeInsets.all(t.space(3)),
                         decoration: BoxDecoration(color: _well(t), borderRadius: BorderRadius.circular(t.radius('md'))),
@@ -410,7 +410,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                             ),
                           ),
                         ]),
-                      ),
+                      )),
                     ),
                   ),
                 ],

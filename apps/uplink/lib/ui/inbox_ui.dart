@@ -1349,7 +1349,7 @@ class InboxLine extends StatelessWidget {
       if (m.replyTo != null && !(inThread && m.replyTo == m.thread))
         Padding(
           padding: EdgeInsets.only(bottom: t.space(1)),
-          child: GestureDetector(onTap:()=>_quoteJump(context,network,chatId,m.replyTo!),child:FlatQuote(key: ValueKey('inbox-quote-${m.id}'), who: m.replySender ?? '', text: quoted.isEmpty ? 'A message' : quoted, ink: ink)),
+          child: HoverTarget(child: GestureDetector(onTap:()=>_quoteJump(context,network,chatId,m.replyTo!),child:FlatQuote(key: ValueKey('inbox-quote-${m.id}'), who: m.replySender ?? '', text: quoted.isEmpty ? 'A message' : quoted, ink: ink))),
         ),
       for (final (i, item) in media.indexed)
         Padding(
@@ -1425,7 +1425,7 @@ class _InboxBubble extends StatelessWidget {
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 // The message it answers, quoted at its head.
-                if (m.replyTo != null) GestureDetector(onTap:()=>_quoteJump(context,network,chatId,m.replyTo!),child:InboxQuote(sender: m.replySender, text: m.replyText, ink: m.mine ? mineInk : t.color('app-ink'))),
+                if (m.replyTo != null) HoverTarget(child: GestureDetector(onTap:()=>_quoteJump(context,network,chatId,m.replyTo!),child:InboxQuote(sender: m.replySender, text: m.replyText, ink: m.mine ? mineInk : t.color('app-ink')))),
                 for (final item in media) Padding(padding: EdgeInsets.only(bottom: text.isEmpty ? 0 : t.space(2)), child: item),
                 // Links underlined and opened by a press, as in a conversation of texts.
                 if (text.isNotEmpty)

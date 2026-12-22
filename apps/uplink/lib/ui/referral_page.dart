@@ -428,7 +428,7 @@ class ReferralPass extends StatelessWidget {
           padding: EdgeInsets.symmetric(vertical: 9, horizontal: iconOnly ? 10 : 13),
           decoration: BoxDecoration(
             gradient: solid ? const LinearGradient(colors: [Color(0xffffc86f), Color(0xffffe9a6), Color(0xffffcf78)]) : null,
-            color: solid ? (passGold) : Color(0x11ffffff),
+            color: solid ? passGold : Color(0x11ffffff),
             border: Border.all(color: state.focused ? const Color(0xffffffff) : solid ? passGold : const Color(0x44ffffff), width: 1.5),
             borderRadius: BorderRadius.circular(12),
           ),

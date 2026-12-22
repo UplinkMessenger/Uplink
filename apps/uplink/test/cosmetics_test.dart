@@ -375,7 +375,9 @@ void main() {
       // Level 3: the wings to choose too.
       owned = ['np:galaxy', 'np:galaxy-2', 'np:galaxy-3'];
       await Me.instance.buy('np:galaxy-3');
-      await tester.pump(const Duration(milliseconds: 100));
+      // The wings' row opens first.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.byKey(const ValueKey('choice-galaxy-wings-moonfae')));
       await tester.pump(const Duration(milliseconds: 100));
       expect(Me.instance.cosmetics.nameplate, 'galaxy-3-moonfae-filigree');

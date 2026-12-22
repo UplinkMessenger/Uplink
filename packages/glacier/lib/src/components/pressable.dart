@@ -259,14 +259,16 @@ class _RenderPressRegion extends RenderMouseRegion {
 
 /// Something pressed that is no [GlacierPressable] (a face, a chip with gestures of its own), pointed at as one is: the
 /// pressing cursor and [HoverGround]. Inside a pressable row it owns the pointer while that is over it; [whole] is a row
-/// that keeps it while the pointer is over a button in it.
+/// that keeps it while the pointer is over a button in it. [writing] is what has the keyboard in a box that is written in:
+/// the cursor is that for words, and once they are being written there is no ground.
 class HoverTarget extends StatefulWidget {
-  const HoverTarget({super.key, this.enabled = true, this.cursor = SystemMouseCursors.click, this.whole = false, required this.child});
+  const HoverTarget({super.key, this.enabled = true, this.cursor = SystemMouseCursors.click, this.whole = false, this.writing, required this.child});
 
   /// Whether it can be pressed: where not, a pointer passes over it as over anything else.
   final bool enabled;
   final MouseCursor cursor;
   final bool whole;
+  final FocusNode? writing;
   final Widget child;
 
   @override
@@ -281,8 +283,11 @@ class _HoverTargetState extends State<HoverTarget> {
 
   @override
   Widget build(BuildContext context) {
-    final on = widget.enabled, child = HoverGround(on: _on && on, child: widget.child);
-    final cursor = on ? widget.cursor : MouseCursor.defer;
+    final on = widget.enabled, writing = widget.writing;
+    final child = writing == null
+        ? HoverGround(on: _on && on, child: widget.child)
+        : ListenableBuilder(listenable: writing, builder: (_, child) => HoverGround(on: _on && on && !writing.hasFocus, child: child!), child: widget.child);
+    final cursor = !on ? MouseCursor.defer : (writing == null ? widget.cursor : SystemMouseCursors.text);
     return widget.whole
         ? MouseRegion(cursor: cursor, onEnter: (_) => _set(true), onExit: (_) => _set(false), child: child)
         : _PressRegion(cursor: cursor, onEnter: on ? (_) => _set(true) : null, onExit: (_) => _set(false), child: child);

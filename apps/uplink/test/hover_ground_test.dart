@@ -267,6 +267,23 @@ void main() {
     }
   });
 
+  testWidgets('a box that is written in has it until it has the keyboard', (tester) async {
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    await stage(tester, () => HoverTarget(key: const ValueKey('box'), writing: focus, child: Focus(focusNode: focus, child: Container(width: 200, height: 80, decoration: BoxDecoration(color: const Color(0xFF222222), borderRadius: BorderRadius.circular(8))))));
+    final mouse = await hand(tester);
+    await to(tester, mouse, tester.getCenter(key('box')));
+    await settle(tester);
+    expect(hoverGround(key('box')), tester.getRect(key('box')));
+    focus.requestFocus();
+    await settle(tester);
+    expect(hoverGround(key('box')), isNull);
+    focus.unfocus();
+    await settle(tester);
+    expect(hoverGround(key('box')), isNotNull);
+    still();
+  });
+
   testWidgets('where nothing moves it is there, and gone, at once', (tester) async {
     await stage(tester, () => list(3), motion: 'off');
     final mouse = await hand(tester);
