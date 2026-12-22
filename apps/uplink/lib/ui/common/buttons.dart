@@ -9,6 +9,7 @@ import '../../kit/graphite.dart';
 import '../../l10n/words.dart';
 import '../dialup/dialup.dart';
 import '../interaction_motion.dart';
+import '../motion/motion.dart';
 
 Widget chatTitleSurface(Tokens t, PressState state, Widget child, {double focusOffset = -2}) => GlacierFocusRing(
   visible: state.focused, radius: 8, offset: focusOffset,
@@ -53,6 +54,46 @@ Widget insetRow(Tokens t, PressState state, {required double vertical, bool rais
       ),
     ),
   );
+}
+
+/// What an [IconTap] stands on. For the one main action it wakes: there being something to send, the accent wells up
+/// from the middle of the disc, and it goes back in when there is not.
+class _Ground extends StatelessWidget {
+  const _Ground({required this.side, required this.corner, required this.color, required this.wakes, required this.rest, required this.child});
+  final double side;
+  final double? corner;
+  final Color? color, rest;
+  final bool wakes;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget ground(Color? color, Widget? child) => Container(
+          width: side,
+          height: side,
+          decoration: BoxDecoration(
+            shape: corner == null ? BoxShape.circle : BoxShape.rectangle,
+            borderRadius: corner == null ? null : BorderRadius.circular(corner!),
+            color: color,
+          ),
+          alignment: Alignment.center,
+          child: child,
+        );
+    if (rest == null) return ground(color, child);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: wakes ? 1 : 0),
+      duration: Pace.time(context, wakes ? Pace.medium : Pace.touch),
+      curve: wakes ? Pace.arrive : Pace.leave,
+      child: child,
+      builder: (context, v, child) => v == 0 || v == 1
+          ? ground(color, child)
+          : Stack(alignment: Alignment.center, children: [
+              ground(rest, null),
+              Transform.scale(scale: .3 + .7 * v, child: Opacity(opacity: (v * 2).clamp(0, 1), child: ground(context.tokens.color('app-accent'), null))),
+              ground(null, child),
+            ]),
+    );
+  }
 }
 
 /// A round icon button with the kit's press and focus ring; [label] is what a screen reader says. Under Dial-Up it
@@ -118,15 +159,12 @@ class IconTap extends StatelessWidget implements UsageLabeled {
               scale: motion != UiMotion.off && state.pressed ? .92 : 1,
               duration: motion.time(state.pressed ? 90 : 155),
               curve: motion.curve,
-              child: Container(
-                width: side,
-                height: side,
-                decoration: BoxDecoration(
-                  shape: corner == null ? BoxShape.circle : BoxShape.rectangle,
-                  borderRadius: corner == null ? null : BorderRadius.circular(corner),
-                  color: ground,
-                ),
-                alignment: Alignment.center,
+              child: _Ground(
+                side: side,
+                corner: corner,
+                color: ground,
+                wakes: filled && !off,
+                rest: filled ? t.color('app-paper-3') : null,
                 child: Opacity(
                   opacity: off && !filled ? 0.4 : 1,
                   child: mark ?? (icon == Lucide.mic || icon == LucideMore.micOff
