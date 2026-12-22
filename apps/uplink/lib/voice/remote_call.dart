@@ -152,8 +152,9 @@ abstract class RemoteCallPort {
   String get device;
   String get deviceName;
 
-  /// Sends to this account's own other devices.
-  Future<void> sendMine(Envelope envelope);
+  /// Sends to this account's own other devices; with [live], to those that are there now and kept nowhere, where that
+  /// can be told (a call's beat).
+  Future<void> sendMine(Envelope envelope, {bool live = false});
 }
 
 class _NetPort implements RemoteCallPort {
@@ -165,9 +166,12 @@ class _NetPort implements RemoteCallPort {
   /// By the hub, and live in the account's own room (lib/net/own_room.dart), which reaches a device of the account on
   /// another relay: by the hub alone, a call on one could not be seen or worked from the other (found as the account's
   /// own room was made, 2026-12-07). Kept nowhere: how a call stands is nothing to a device that comes later, which
-  /// asks ([RemoteCall.watch]).
+  /// asks ([RemoteCall.watch]). But the hub keeps what it is handed for a device that is away: what is said again and
+  /// again ([live]) goes by the room alone, or every beat of a call waited there for the phone to open. Only where this
+  /// device is not in the room just now does it go by the hub, as the rest does.
   @override
-  Future<void> sendMine(Envelope envelope) async {
+  Future<void> sendMine(Envelope envelope, {bool live = false}) async {
+    if (live && (await Net.instance.sendMine(Envelope(kind: envelope.kind, body: envelope.body, ack: false), room: 'live', relay: false)).sent) return;
     await Net.instance.sendMine(envelope, hubOnly: true, room: 'live');
   }
 }
@@ -190,8 +194,15 @@ class RemoteCall extends ChangeNotifier {
   static const beat = Duration(seconds: 20);
   static const stale = Duration(seconds: 55);
 
+  /// The longest a beat comes behind what was said after it: the wait for the account's room (OwnRoom.joinWait), and
+  /// the way.
+  static const behind = Duration(seconds: 10);
+
   /// Calls on the account's other devices, by device.
   final Map<String, RemoteCallState> _elsewhere = {};
+
+  /// When the newest word heard of each device's call was said, by that device's own clock.
+  final Map<String, int> _newest = {};
 
   /// Calls put away from this device's screen ("Not now"), by device and call: shown again for the next call.
   final Set<String> _hidden = {};
@@ -259,8 +270,10 @@ class RemoteCall extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Says how the call here stands; nothing where it is as last said, unless [again] (the beat, an ask).
-  void _say({bool again = false}) {
+  /// Says how the call here stands; nothing where it is as last said, unless [again] (the beat, an ask). [still]: it is
+  /// the beat, which says only that the call is still on; where something has changed since it was last said, and that
+  /// is not said yet, it is that change's own word, and goes as one.
+  void _say({bool again = false, bool still = false}) {
     final s = _state();
     if (s == null) {
       _beat?.cancel();
@@ -270,11 +283,11 @@ class RemoteCall extends ChangeNotifier {
       unawaited(_port.sendMine(Envelope(kind: 'voice', body: {'t': 'rcs', 'd': _port.device, 'e': 1})).catchError((_) {}));
       return;
     }
-    final words = '$s';
-    if (words == _said && !again) return;
+    final words = '$s', news = words != _said;
+    if (!news && !again) return;
     _said = words;
-    _beat ??= Timer.periodic(beat, (_) => _say(again: true));
-    unawaited(_port.sendMine(Envelope(kind: 'voice', body: {'t': 'rcs', 'd': _port.device, 'n': _port.deviceName, ...s})).catchError((_) {}));
+    _beat ??= Timer.periodic(beat, (_) => _say(again: true, still: true));
+    unawaited(_port.sendMine(Envelope(kind: 'voice', body: {'t': 'rcs', 'd': _port.device, 'n': _port.deviceName, ...s}), live: still && !news).catchError((_) {}));
   }
 
   /// Puts away calls not heard from in [stale].
@@ -285,8 +298,9 @@ class RemoteCall extends ChangeNotifier {
     if (_elsewhere.length != before) notifyListeners();
   }
 
-  /// A `voice` envelope with `t` rcs, rcc or rcq, from one of this account's own devices ([mine]); true where it was one.
-  bool received(Map<String, Object?> b, {required bool mine}) {
+  /// A `voice` envelope with `t` rcs, rcc or rcq, from one of this account's own devices ([mine]), made [at] by that
+  /// device's clock; true where it was one.
+  bool received(Map<String, Object?> b, {required bool mine, int? at}) {
     final t = b['t'];
     if (t != 'rcs' && t != 'rcc' && t != 'rcq') return false;
     final from = b['d'];
@@ -296,6 +310,14 @@ class RemoteCall extends ChangeNotifier {
       case 'rcq':
         if (_state() != null) _say(again: true);
       case 'rcs':
+        // A beat comes by the account's room alone, and a change or the call's end by the hub as well, which can be
+        // quicker: a beat behind what was said after it says nothing now, or a call that is over would be shown until
+        // it went [stale]. (Further behind, that device's clock was set back.)
+        if (at != null) {
+          final newest = _newest[from] ?? 0;
+          if (at < newest && newest - at < behind.inMilliseconds) return true;
+          _newest[from] = at;
+        }
         _forget();
         if (b['e'] == 1) {
           if (_elsewhere.remove(from) != null) notifyListeners();

@@ -23,7 +23,7 @@ class _Port implements RemoteCallPort {
   final String device, deviceName;
   final sent = <Map<String, Object?>>[];
   @override
-  Future<void> sendMine(Envelope envelope) async {
+  Future<void> sendMine(Envelope envelope, {bool live = false}) async {
     sent.add(envelope.body);
     for (final d in hub.devices) {
       if (!identical(d, this)) d.call.received(envelope.body, mine: true);

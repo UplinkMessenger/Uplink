@@ -159,8 +159,9 @@ abstract class ClaudeDmPort {
   String read();
   void write(String json);
 
-  /// Sends [body] to the account's other devices, kept in the account's room for those away where [keep].
-  Future<bool> send(Map<String, Object?> body, {required bool keep});
+  /// Sends [body] to the account's other devices, kept in the account's room for those away where [keep]. With [live],
+  /// to those that are there now and kept nowhere, where that can be told: a line of what a task is doing now.
+  Future<bool> send(Map<String, Object?> body, {required bool keep, bool live = false});
   int now();
 }
 
@@ -334,7 +335,7 @@ class ClaudeDm extends ChangeNotifier {
     _states[s.task] = next;
     _seenAt[s.task] = _port.now();
     if (!live) _save();
-    _send({'s': next.toJson()}, owe: live ? null : 's:${s.task}');
+    _send({'s': next.toJson()}, owe: live ? null : 's:${s.task}', live: live);
     notifyListeners();
   }
 
@@ -352,11 +353,11 @@ class ClaudeDm extends ChangeNotifier {
 
   /// Sends [body]: kept for the devices away where it is what [owe] names, and kept here to send again where it could
   /// not be sent; something sent is a sign the connection is back, so what waits is sent then too.
-  void _send(Map<String, Object?> body, {String? owe}) {
+  void _send(Map<String, Object?> body, {String? owe, bool live = false}) {
     unawaited(() async {
       var ok = false;
       try {
-        ok = await _port.send(body, keep: owe != null);
+        ok = await _port.send(body, keep: owe != null, live: live);
       } catch (_) {}
       if (owe != null) {
         if (ok) {

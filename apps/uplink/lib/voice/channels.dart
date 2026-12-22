@@ -926,7 +926,7 @@ class Voice extends ChangeNotifier {
       case 'rcs' || 'rcc' || 'rcq':
         // A call on another of this account's devices, worked from here, or this one's worked from there (GMFB-67;
         // lib/voice/remote_call.dart).
-        RemoteCall.instance.received(b, mine: r.peer.id == Net.instance.id);
+        RemoteCall.instance.received(b, mine: r.peer.id == Net.instance.id, at: r.envelope.at);
       case 'call' || 'cancel' || 'decline' || 'answered':
         // Calling one friend (lib/voice/friend_calls.dart, GMFB-28). Not rung where a call can't be answered: a page
         // in a browser, which has no calls yet (Sms.callsHere); the account's other devices ring as they did.

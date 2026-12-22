@@ -142,6 +142,17 @@ class _Here extends ChangeNotifier implements RemoteCallHere {
   Future<void> join(VoiceChannel channel) async {}
 }
 
+/// What a call here has said to the account's other devices, and which of it as a beat, to those that are there alone.
+class _Saying implements RemoteCallPort {
+  final said = <({Map<String, Object?> body, bool live})>[];
+  @override
+  String get device => 'mac-1';
+  @override
+  String get deviceName => 'Mac';
+  @override
+  Future<void> sendMine(Envelope envelope, {bool live = false}) async => said.add((body: envelope.body, live: live));
+}
+
 /// A timer that never fires by itself.
 class _Held implements Timer {
   @override
@@ -156,11 +167,11 @@ class _Held implements Timer {
 /// (Its two asks of the other devices, 3 and 12 seconds after it starts, never come: how long a test takes is no
 /// matter.)
 class _Call {
-  _Call(_Here here) {
+  _Call(_Here here, {RemoteCallPort? port}) {
     var starting = true;
     call = runZoned(
       () {
-        final call = RemoteCall(here: here)..watch();
+        final call = RemoteCall(here: here, port: port)..watch();
         starting = false;
         return call;
       },
@@ -206,8 +217,12 @@ class _Kept implements ClaudeDmPort {
 
   @override
   int now() => _clock += 1;
+
+  /// What it was asked to send, and how.
+  final sent = <({Map<String, Object?> body, bool keep, bool live})>[];
   @override
   Future<bool> send(Map<String, Object?> body, {required bool keep, bool live = false}) async {
+    sent.add((body: body, keep: keep, live: live));
     other?.heard((jsonDecode(jsonEncode(body)) as Map).cast<String, Object?>());
     return true;
   }
@@ -405,6 +420,9 @@ void main() {
       perf('assistants1', 'packets the relay keeps for a device that is away, for 50 "doing" lines and 10 call beats', kept, 'packets');
       perf('assistants1', 'packets the computer seals and says to the relay for those 60, with no other device there', relay.packets(0, Hub.toRoom) - room + relay.packets(0, Hub.toPeer) - peer - 1, 'packets');
       perf('assistants1', 'bytes of those 60 left in the relay\'s mailbox, all handed to the phone as it opens', kept == 0 ? 0 : relay.bytes(0, Hub.toPeer) - bytes, 'bytes');
+      // Before: all 60 kept, and 120 packets said, by the relay and by the room.
+      expect(kept, 0);
+      expect(relay.packets(0, Hub.toRoom) - room + relay.packets(0, Hub.toPeer) - peer - 1, 60);
 
       // What does change something is kept for the device that is away, as ever.
       held = relay.hub.heldFor(keys.id);
@@ -457,6 +475,9 @@ void main() {
       final said = relay.packets(1, Hub.toRoom) + relay.packets(1, Hub.toPeer) - answered - 1;
       perf('assistants1', 'copies another open device is handed, and opens, of 50 "doing" lines and 10 call beats', copies - 1, 'packets');
       perf('assistants1', 'answers it seals and sends back for those 60', said, 'packets');
+      // Before: two copies of each, sealed apart, and an answer to every one of them.
+      expect(copies - 1, 60);
+      expect(said, 0);
       for (final s in subs) {
         await s.cancel();
       }
@@ -472,6 +493,86 @@ void main() {
       await gone(relay, live: 0);
       expect(relay.hub.heldFor(keys.id), held + 61, reason: 'each once, and the mark');
     });
+  });
+
+  group('assistants1: what is said to the devices that are there alone', () {
+    test('a task\'s line of what it is doing now, and nothing else of the chat', () async {
+      final (:dm, :port) = _chat(messages: 2);
+      List<(String, bool, bool)> said(void Function() during) {
+        port.sent.clear();
+        during();
+        return [for (final s in port.sent) (s.body.keys.single, s.keep, s.live)];
+      }
+
+      expect(said(() => dm.say(dm.stateOf('m0').copyWith(status: ClaudeTaskStatus.running, runner: 'Mac', doing: 'Starting'))), [('s', true, false)]);
+      expect(said(() => dm.say(dm.stateOf('m0').copyWith(doing: 'Running make'), live: true)), [('s', false, true)]);
+      expect(said(() => dm.write('Hurry', root: 'm0')), [('m', true, false)]);
+      expect(said(() => dm.archive('m0')), [('a', true, false)]);
+      expect(said(() => dm.here('Mac')), [('here', false, false)]);
+      // A device that asks may have only just signed in, and not be in the room yet: all it is told goes by the relay too.
+      port.sent.clear();
+      dm.heard({'ask': 1});
+      await Future<void>.delayed(Duration.zero);
+      expect([for (final s in port.sent) s.body.keys.single], ['here', 'm', 'm', 'm', 's', 'a']);
+      expect(port.sent.any((s) => s.keep || s.live), isFalse);
+      dm.dispose();
+    });
+
+    test('a call\'s beat, and nothing else of it: not its first word, a change, an answer or its end', () async {
+      final here = _Here()..channel = const VoiceChannel(seed: '7777777777777777777777777777777777777777777777777777777777777777', name: 'Friday hang');
+      final port = _Saying();
+      final call = _Call(here, port: port);
+      addTearDown(call.call.dispose);
+      await _until(() => call.said, 'the call here was never said');
+      expect([for (final s in port.said) (s.body['t'], s.body['m'], s.live)], [('rcs', 0, false)]);
+      port.said.clear();
+      call.beat();
+      call.beat();
+      // Another device has just started, and asks.
+      call.call.received({'t': 'rcq', 'd': 'phone-1'}, mine: true);
+      expect([for (final s in port.said) (s.body['t'], s.body['m'], s.live)], [('rcs', 0, true), ('rcs', 0, true), ('rcs', 0, false)]);
+      port.said.clear();
+      // Muted, and the beat comes before that has been said: it is what says so, to every device, and the change's own
+      // word a moment after has nothing to add.
+      here.setMuted(true);
+      call.beat();
+      expect([for (final s in port.said) (s.body['t'], s.body['m'], s.live)], [('rcs', 1, false)]);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      call.beat();
+      expect([for (final s in port.said) (s.body['t'], s.body['m'], s.live)], [('rcs', 1, false), ('rcs', 1, true)]);
+      port.said.clear();
+      await here.leave();
+      await _until(() => port.said.isNotEmpty, 'the call\'s end was never said');
+      expect([for (final s in port.said) (s.body['t'], s.body['e'], s.live)], [('rcs', 1, false)]);
+    });
+  });
+
+  test('assistants1: a beat that comes behind what was said after it, by a quicker way, says nothing', () {
+    final phone = RemoteCall(port: _Saying(), here: _Here());
+    addTearDown(phone.dispose);
+    void hears(int at, {bool muted = false, bool over = false}) => phone.received({
+          't': 'rcs',
+          'd': 'mac-2',
+          if (over) 'e': 1 else ...{'n': 'Mac', 'c': {'s': '7' * 64, 'n': 'Friday hang'}, 'm': muted ? 1 : 0, 'f': 0, 'o': 100},
+        }, mine: true, at: at);
+    hears(1764850000000);
+    hears(1764850020000);
+    expect(phone.shown?.muted, isFalse);
+    // Muted a moment after a beat, and heard first.
+    hears(1764850040100, muted: true);
+    hears(1764850040000);
+    expect(phone.shown?.muted, isTrue);
+    hears(1764850060000);
+    expect(phone.shown?.muted, isFalse, reason: 'the next one is heard as ever');
+    // Over a moment after a beat, and heard first.
+    hears(1764850080100, over: true);
+    hears(1764850080000);
+    expect(phone.shown, isNull, reason: 'a call that is over is not shown again');
+    hears(1764850081000);
+    expect(phone.shown, isNotNull, reason: 'joined again at once');
+    // That computer's clock set back an hour: believed all the same.
+    hears(1764850100000 - 3600000, muted: true);
+    expect(phone.shown?.muted, isTrue);
   });
 
   group('assistants2: another device\'s line of what a task is doing now, heard', () {
