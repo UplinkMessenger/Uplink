@@ -171,8 +171,14 @@ class Words extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// How many characters of ARB files this isolate has read so far, for the test that counts them
+  /// (test/perf_audit6_startup_test.dart).
+  @visibleForTesting
+  static int parsedChars = 0;
+
   /// An ARB file's messages, by key: the `@@locale` and every `@` entry (a message's description) left out.
   static Map<String, String> parseArb(String text) {
+    parsedChars += text.length;
     final out = <String, String>{};
     final m = (jsonDecode(text) as Map).cast<String, Object?>();
     for (final e in m.entries) {

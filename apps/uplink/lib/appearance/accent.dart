@@ -22,7 +22,7 @@ import '../packs/resource_pack.dart';
 /// Where the bubble colour would not be seen against the page it stands on (white or silver on the light page) the
 /// accent stays the page's ink on that theme: a white Send on white paper is no button.
 class AccentSheets {
-  AccentSheets(this._sources) : base = TokenSheet.parseAll(_sources) {
+  AccentSheets(this._sources) : base = _parse(_sources) {
     // The properties there are to set, for Settings › Appearance › Custom CSS's list (lib/appearance/custom_css.dart).
     CustomCss.known = ({for (final rule in base.rules) ...rule.declarations.keys}.toList()..sort());
   }
@@ -38,6 +38,18 @@ class AccentSheets {
 
   /// The stylesheets' own text, kept so a sheet can be made again with an accent's rule after them.
   final List<String> _sources;
+
+  /// How many characters of CSS have been read here so far, for the test that counts them
+  /// (test/perf_audit6_startup_test.dart).
+  @visibleForTesting
+  static int parsedChars = 0;
+
+  static TokenSheet _parse(List<String> sheets) {
+    for (final css in sheets) {
+      parsedChars += css.length;
+    }
+    return TokenSheet.parseAll(sheets);
+  }
 
   /// The sheet with no accent of a bubble's: the page's ink.
   final TokenSheet base;
@@ -108,7 +120,7 @@ class AccentSheets {
       _css = css;
       // With Settings' own rules added, as the app adds them to [base] as it starts (each section's colour, its
       // chip's wash): a sheet made without them drew every section grey.
-      _sheet = TokenSheet.parseAll([..._sources, css]);
+      _sheet = _parse([..._sources, css]);
       installSettingsStyles(_sheet!);
     }
     return _sheet!;
