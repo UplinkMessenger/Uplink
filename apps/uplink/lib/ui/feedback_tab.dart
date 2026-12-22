@@ -4,6 +4,7 @@ import '../analytics/analytics.dart' show Analytics, UsageEvent;
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../l10n/words.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/settings_type.dart';
 import 'common.dart' show IconTap;
 import 'feedback_screen.dart' show FeedbackButton;
@@ -118,7 +119,7 @@ class _FeedbackTabState extends State<FeedbackTab> {
                 height: strip + overlap,
                 child: DecoratedBox(
                   key: const ValueKey('feedback-tab'),
-                  decoration: BoxDecoration(
+                  decoration: GradientBox(
                     gradient: LinearGradient(begin: AlignmentDirectional.centerStart, end: AlignmentDirectional.centerEnd, colors: wash),
                     border: Border.all(color: accent.withValues(alpha: 0.35)),
                     borderRadius: radius,

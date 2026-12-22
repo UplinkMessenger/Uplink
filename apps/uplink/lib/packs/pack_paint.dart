@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../kit/gradient_fill.dart';
 import 'resource_pack.dart';
 
 /// Drawing with a resource pack's pictures (lib/packs/resource_pack.dart): each a small picture of the game's, drawn
@@ -52,7 +53,7 @@ void paintTiled(Canvas canvas, ui.Image image, Rect dst, {required double scale}
   final matrix = Matrix4.identity()
     ..translateByDouble(dst.left, dst.top, 0, 1)
     ..scaleByDouble(scale, scale, 1, 1);
-  canvas.drawRect(dst, Paint()..shader = ui.ImageShader(image, TileMode.repeated, TileMode.repeated, matrix.storage, filterQuality: FilterQuality.none));
+  canvas.pourRect(dst, Paint()..shader = ui.ImageShader(image, TileMode.repeated, TileMode.repeated, matrix.storage, filterQuality: FilterQuality.none));
 }
 
 /// [image] whole, fitted inside [dst] and centred there, its pixels kept square: at a whole number of logical pixels

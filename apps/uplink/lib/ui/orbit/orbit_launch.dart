@@ -142,15 +142,13 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
           sprite(5, .54 - .23 * grow, 1.05 - .07 * grow + .48 * phase(.75, .96), .47),
           // Fade the gradient stops directly as the canvas grows. A group
           // opacity here can allocate a new full-window surface every frame.
-          if (grow < 1) DecoratedBox(decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter, end: Alignment.bottomCenter,
-              colors: [
-                for (final c in const [Color(0x00060f38), Color(0x38060f38), Color(0xa0081034), Color(0xb80b1036)])
-                  c.withValues(alpha: c.a * (1 - grow)),
-              ],
-              stops: const [.61, .71, .82, 1],
-            ),
+          if (grow < 1) GradientFill(LinearGradient(
+            begin: Alignment.topCenter, end: Alignment.bottomCenter,
+            colors: [
+              for (final c in const [Color(0x00060f38), Color(0x38060f38), Color(0xa0081034), Color(0xb80b1036)])
+                c.withValues(alpha: c.a * (1 - grow)),
+            ],
+            stops: const [.61, .71, .82, 1],
           )),
         ]),
       )),
@@ -240,7 +238,7 @@ class _NightSky extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final rect = Offset.zero & size;
-    canvas.drawRect(rect, Paint()..shader = const LinearGradient(
+    canvas.pourRect(rect, Paint()..shader = const LinearGradient(
       begin: Alignment.topCenter, end: Alignment.bottomCenter,
       colors: [Color(0xff090e45), Color(0xff142a87), Color(0xff546ffa), Color(0xffd48af3)],
       stops: [0, .49, .72, 1],

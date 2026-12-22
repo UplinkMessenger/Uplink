@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 
+import '../kit/gradient_fill.dart';
 import '../kit/picture_decode.dart';
 import '../me/cosmetics.dart';
 import 'crystal_valley.dart';
@@ -93,7 +94,7 @@ class _RingStandIn extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = w
       ..shader = SweepGradient(colors: [piece.accent, piece.second ?? piece.accent.withValues(alpha: 0.55), piece.accent]).createShader(rect);
-    canvas.drawCircle(Offset(r, r), r - w / 2, paint);
+    canvas.pourCircle(Offset(r, r), r - w / 2, paint);
   }
 
   @override
@@ -192,7 +193,7 @@ class CosmeticBanner extends StatelessWidget {
               if (CosmeticArt.instance.has(piece)) return Image.asset(piece.asset, fit: BoxFit.cover, key: ValueKey('banner-${piece.id}'));
               return DecoratedBox(
                 key: ValueKey('banner-${piece.id}'),
-                decoration: BoxDecoration(gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [piece.accent, piece.second ?? piece.accent])),
+                decoration: GradientBox(gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [piece.accent, piece.second ?? piece.accent])),
               );
             },
           );

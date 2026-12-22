@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
+import '../kit/gradient_fill.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../sms.dart';
@@ -709,28 +710,28 @@ class _FloorPainter extends CustomPainter {
     // The far wall's colour on the floor at its foot, fading out.
     // Faint and short.
     final glow = box(0, 0, w, 44);
-    canvas.drawRect(glow, Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color.lerp(wallA, wallB, 0.5)!.withValues(alpha: 0.07), Color.lerp(wallA, wallB, 0.5)!.withValues(alpha: 0)]).createShader(glow));
+    canvas.pourRect(glow, Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color.lerp(wallA, wallB, 0.5)!.withValues(alpha: 0.07), Color.lerp(wallA, wallB, 0.5)!.withValues(alpha: 0)]).createShader(glow));
     // The faces, see-through: the far wall's, and the near wall's outer one, fainter.
     final far = box(0, -up, w, 0), near = box(-t, h + t, w + t, h + t + up);
-    canvas.drawRect(far, wash(0.26));
-    canvas.drawRect(near, wash(0.16));
+    canvas.pourRect(far, wash(0.26));
+    canvas.pourRect(near, wash(0.16));
     // Shaded as standing things are, so they don't read as flat bands ("so that it dosn't look too 2d"): the far
     // face darker under its top and lit towards the floor, the near face falling into shade towards its foot.
     Paint shade(Rect r, double top, double foot, Color c) => Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c.withValues(alpha: top), c.withValues(alpha: foot)]).createShader(r);
     const dark = Color(0xFF000000), light = Color(0xFFFFFFFF);
-    canvas.drawRect(far, shade(far, 0.30, 0, dark));
-    canvas.drawRect(far, shade(far, 0, 0.10, light));
-    canvas.drawRect(near, shade(near, 0, 0.34, dark));
+    canvas.pourRect(far, shade(far, 0.30, 0, dark));
+    canvas.pourRect(far, shade(far, 0, 0.10, light));
+    canvas.pourRect(near, shade(near, 0, 0.34, dark));
     // Their panels: a thin hard line every [wallPanel], and one along the far wall a little above the floor.
     for (var x = wallPanel; x < w; x += wallPanel) {
-      canvas.drawLine(_at(Offset(x, -up)), _at(Offset(x, 0)), line(1, 0.55));
-      canvas.drawLine(_at(Offset(x, h + t)), _at(Offset(x, h + t + up)), line(1, 0.4));
+      canvas.pourLine(_at(Offset(x, -up)), _at(Offset(x, 0)), line(1, 0.55));
+      canvas.pourLine(_at(Offset(x, h + t)), _at(Offset(x, h + t + up)), line(1, 0.4));
     }
-    canvas.drawLine(_at(const Offset(0, -14)), _at(const Offset(w, -14)), line(1, 0.55));
+    canvas.pourLine(_at(const Offset(0, -14)), _at(const Offset(w, -14)), line(1, 0.55));
     // The tops, a stronger wash: the far one from corner to corner, the sides down from it, the near one between.
     final tops = [box(-t, -up - t, w + t, -up), box(-t, -up, 0, h + t), box(w, -up, w + t, h + t), box(0, h, w, h + t)];
     for (final r in tops) {
-      canvas.drawRect(r, wash(0.42));
+      canvas.pourRect(r, wash(0.42));
     }
     // Light along the tops' inner edges, where it would catch them.
     final shine = Paint()
@@ -740,10 +741,10 @@ class _FloorPainter extends CustomPainter {
     canvas.drawLine(_at(const Offset(0, -up)), _at(const Offset(w, -up)), shine);
     canvas.drawLine(_at(const Offset(0, h)), _at(const Offset(w, h)), shine);
     // The hard lines: round the outside of the tops, round the floor and up the far wall's face, and round the near face.
-    canvas.drawRect(box(-t, -up - t, w + t, h + t), line(2));
-    canvas.drawRect(box(0, -up, w, h), line(2));
-    canvas.drawLine(_at(const Offset(0, 0)), _at(const Offset(w, 0)), line(2));
-    canvas.drawRect(near, line(1.5, 0.7));
+    canvas.pourRect(box(-t, -up - t, w + t, h + t), line(2));
+    canvas.pourRect(box(0, -up, w, h), line(2));
+    canvas.pourLine(_at(const Offset(0, 0)), _at(const Offset(w, 0)), line(2));
+    canvas.pourRect(near, line(1.5, 0.7));
   }
 
   @override

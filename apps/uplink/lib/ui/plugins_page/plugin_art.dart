@@ -7,6 +7,7 @@ library;
 
 import '../../claude/assistant.dart';
 import '../../circles/claude.dart' show ClaudeCircle;
+import '../../kit/gradient_fill.dart';
 import '../claude_ui.dart' show ClaudeMark;
 import 'dart:math' as math;
 
@@ -111,7 +112,7 @@ double pluginCorner(Tokens t, double px) => px * t.number('glacier-radius-scale'
 /// The light laid over a coloured surface: a glow from its top start corner, in the page's lighter colour.
 Widget hueGlow(PluginHues c, {required double radius}) => IgnorePointer(
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: GradientBox(
           borderRadius: BorderRadius.circular(radius),
           gradient: RadialGradient(center: const Alignment(-0.8, -0.9), radius: 1.1, colors: [c.light.withValues(alpha: 0.22), c.light.withValues(alpha: 0)]),
         ),
@@ -183,7 +184,7 @@ class PluginTile extends StatelessWidget {
     return SizedBox.square(
       dimension: size,
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: GradientBox(
           borderRadius: BorderRadius.circular(radius),
           gradient: c.gradient,
           boxShadow: shadow ? [BoxShadow(color: c.dark.withValues(alpha: 0.22), blurRadius: 14, offset: const Offset(0, 6))] : null,

@@ -15,6 +15,7 @@ import '../files/file_platform.dart';
 import '../files/received_file.dart' show markFromInternet;
 import '../files/file_stream.dart' show StreamedMedia;
 import '../files/media_inside.dart' show NotPlayable;
+import '../kit/gradient_fill.dart';
 import '../kit/settings_type.dart';
 import 'common.dart';
 import 'skeleton.dart' show SkeletonPicture;
@@ -665,8 +666,8 @@ class _VideoScreenState extends State<VideoScreen> {
                   child: Stack(children: [
                     // A shade at the top and the foot, so the controls stand off a bright picture.
                     if (!bevel) ...[
-                      const PositionedDirectional(top: 0, start: 0, end: 0, height: 140, child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x99000000), Color(0x00000000)]))))),
-                      const PositionedDirectional(bottom: 0, start: 0, end: 0, height: 200, child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Color(0xAA000000), Color(0x00000000)]))))),
+                      const PositionedDirectional(top: 0, start: 0, end: 0, height: 140, child: IgnorePointer(child: GradientFill(LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x99000000), Color(0x00000000)])))),
+                      const PositionedDirectional(bottom: 0, start: 0, end: 0, height: 200, child: IgnorePointer(child: GradientFill(LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Color(0xAA000000), Color(0x00000000)])))),
                     ],
                     PositionedDirectional(
                       top: bevel ? 0 : pad.top + t.space(3),

@@ -82,7 +82,7 @@ class _Landmarks extends CustomPainter {
     final glow = RadialGradient(colors: [
       const Color(0xffff7cda).withValues(alpha: .18 + .74 * pulse), const Color(0x00ff4190),
     ]);
-    canvas.drawCircle(center, r, Paint()..shader = glow.createShader(Rect.fromCircle(center: center, radius: r)));
+    canvas.pourCircle(center, r, Paint()..shader = glow.createShader(Rect.fromCircle(center: center, radius: r)));
     canvas.drawCircle(center, r * (.12 + .13 * pulse), Paint()..color = const Color(0xfffffaff));
   }
 
@@ -206,7 +206,7 @@ class _ShorePainter extends CustomPainter {
     final x = bounds.center.dx;
     final y = 720 + (right ? 77 : 0) - (166 + 68 * 68 / 166) * (phase / _turn * 5 % 1);
     final diagonal = right ? 68.0 : -68.0;
-    canvas.drawRect(bounds, Paint()
+    canvas.pourRect(bounds, Paint()
       ..shader = ui.Gradient.linear(Offset(x, y), Offset(x + diagonal, y + 166), const [
         Color(0x453005a1), Color(0x9635dfff), Color(0xc9ffffff), Color(0x99ff9dff), Color(0x453005a1),
       ], const [0, .32, .42, .49, 1], TileMode.repeated));
