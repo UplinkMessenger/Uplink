@@ -852,7 +852,7 @@ void main() {
         await tester.pump();
         final s = await aSecond(tester, hz);
         _perf('plates6', 'frames in one second on a $hz Hz screen, one person typing and nothing else moving', s.frames, 'frames');
-        expect(s.frames, greaterThanOrEqualTo(25), reason: 'it writes');
+        expect(s.frames, inInclusiveRange(25, 32), reason: 'was $hz: it writes thirty steps a second');
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 5));
         expect((await aSecond(tester)).frames, 0);
@@ -868,14 +868,32 @@ void main() {
       await aSecond(tester);
       final s = await aSecond(tester);
       _perf('plates6', 'frames in one second on a 60 Hz screen, two people typing, the second having begun a refresh after the first', s.frames, 'frames');
+      expect(s.frames, inInclusiveRange(25, 32), reason: 'the two step in the same frames');
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('covered, stilled and gone: no frame', (tester) async {
+    // An engine's sum for a screen's rate can come to no number, and some say none.
+    for (final rate in [0.0, double.infinity, double.nan]) {
+      testWidgets('where the screen does not say how fast it is ($rate), it writes on', (tester) async {
+        _countFrames(tester);
+        screenSays(tester, rate);
+        await tester.pumpWidget(await host(tester, quill));
+        await tester.pump();
+        expect((await aSecond(tester)).frames, inInclusiveRange(28, 32));
+        expect((await aSecond(tester, 120)).frames, inInclusiveRange(28, 32));
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+
+    testWidgets('covered, stilled and gone: no frame; behind another window it writes on', (tester) async {
       _countFrames(tester);
+      addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
       Future<void> put({bool on = true, bool still = false}) async => tester.pumpWidget(await host(tester, TickerMode(enabled: on, child: quill), still: still));
       await put();
       expect((await aSecond(tester)).frames, greaterThanOrEqualTo(25));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      expect((await aSecond(tester)).frames, greaterThanOrEqualTo(25), reason: 'in sight, if not in use');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await put(on: false);
       await tester.pump(const Duration(milliseconds: 5));
       expect((await aSecond(tester)).frames, 0, reason: 'covered');
