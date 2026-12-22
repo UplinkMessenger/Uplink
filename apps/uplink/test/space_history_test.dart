@@ -323,7 +323,7 @@ void main() {
       watch();
       await history.flush();
       stopped();
-      expect(file().readAsStringSync(), json(less));
+      expect(file().readAsStringSync(), '${json(less)} ', reason: 'a blank longer than that, so the tail says nothing of it');
       expect(found(), rows(less));
 
       // And taken back before it was ever in the file.
@@ -335,7 +335,7 @@ void main() {
       watch();
       await history.flush();
       stopped();
-      expect(file().readAsStringSync(), json(less));
+      expect(file().readAsStringSync(), '${json(less)} ');
       expect(found(), rows(less));
     });
 
@@ -502,5 +502,202 @@ void main() {
       expect(tail().existsSync(), isFalse);
       expect(file().readAsStringSync() == json(last), isTrue);
     });
+
+    test('whatever the disk refuses, and wherever it is stopped, a start has each message as it was kept or has been said since', () async {
+      /// Has [said] said of a space, one after another (each the messages new or other than they were, null for one taken
+      /// back, and what is done once they are), and looks at every state its files were in. Refused is the [no]th thing
+      /// asked of the disk, or all that is asked of the tail while the [locked]th is said, or else every deletion of a
+      /// file. How many things were asked of the disk.
+      Future<int> lived(List<(Map<String, String?>, String)> said, {int? no, int? locked}) async {
+        // The space after each thing said, and as of which of them it is kept: not where a write was refused.
+        final was = <Map<String, String>>[{}];
+        var kept = 0, asked = 0, unwritten = false;
+        final states = <(Map<String, List<int>>, int kept, int said)>[];
+        final disk = _Disk({});
+        disk
+          ..refuses = ((what) {
+            final refused = locked == null
+                ? (no == null ? what == 'delete' : asked++ == no)
+                : was.length - 2 == locked && (what == 'delete' || what == 'add' || what == 'read ${tail().path}');
+            if (refused && what != 'delete') unwritten = true;
+            return refused;
+          })
+          ..told = () => states.add((disk.files, kept, was.length - 1));
+        await IOOverrides.runWithIOOverrides(() async {
+          history.dirForTest = dir;
+          for (final (changed, then) in said) {
+            was.add({...was.last, for (final e in changed.entries) e.key: ?e.value}..removeWhere((id, _) => changed.containsKey(id) && changed[id] == null));
+            Map<String, Object> row(String id, String words) => {'id': id, 'at': int.parse(id), 'x': words};
+            final all = [for (final id in was.last.keys.toList()..sort()) row(id, was.last[id]!)];
+            history.writeChanges(room, {for (final e in changed.entries) e.key: e.value == null ? null : () => row(e.key, e.value!)}, () => jsonEncode(all), now: then.startsWith('now'));
+            unwritten = false;
+            await switch (then.split(' ').last) {
+              'told' => history.checkpoint(room).then<void>((_) => unwritten = false, onError: (Object _) => expect(unwritten, isTrue)),
+              'away' => history.putAway(),
+              _ => history.flush(),
+            };
+            if (!unwritten) kept = was.length - 1;
+          }
+          disk
+            ..refuses = ((_) => false)
+            ..told();
+          await history.checkpoint(room);
+        }, disk);
+        for (final (files, from, to) in states) {
+          final now = IOOverrides.runWithIOOverrides(() {
+            history.dirForTest = dir;
+            return {for (final x in history.rows(room) ?? const []) '${(x as Map)['id']}': x['x']};
+          }, _Disk(files));
+          for (final id in {...now.keys, ...was[from].keys}) {
+            if (!{for (var i = from; i <= to; i++) was[i][id]}.contains(now[id])) fail('with ${locked == null ? '${no ?? 'every deletion'} refused' : 'the tail locked at $locked'}, $to said and $from kept, $id is ${now[id]}, and was ${was[from][id]}');
+          }
+        }
+        return asked;
+      }
+
+      final held = {for (var i = 1000; i < 1201; i++) '$i': 'a'}, come = {for (var i = 5000; i < 5250; i++) '$i': 'b'};
+      for (final said in [
+        // More taken back in one go than go in a lot, all that came since the file was written: it is as it was before.
+        [
+          ({'1000': 'a', '1001': 'a'}, 'told'),
+          ({for (final id in come.keys.take(125)) id: 'b'}, ''),
+          ({for (final id in come.keys.skip(125)) id: 'b'}, ''),
+          ({for (final id in come.keys) id: null}, 'now'),
+          ({'9000': 'c'}, ''),
+          ({'9000': null}, 'now away'),
+          ({'9001': 'd'}, 'told'),
+        ],
+        // Messages other than they were and then as they were again, as long at each.
+        [
+          (held, 'told'),
+          ({'1000': 'b'}, ''),
+          (held, ''),
+          ({'1001': 'b'}, ''),
+          ({'1001': 'c'}, 'now'),
+          ({'1002': 'b'}, 'away'),
+          ({'1002': 'c'}, 'now told'),
+        ],
+      ]) {
+        await lived(said);
+        for (var i = 0; i < said.length; i++) {
+          await lived(said, locked: i);
+        }
+        for (var no = -1, asked = 0; no < asked; no++) {
+          asked = max(asked, await lived(said, no: no));
+        }
+      }
+    });
+
+    test('a tail that can\'t be deleted is deleted as the app is put away', () async {
+      final all = [m(1, 1000), m(2, 2000)], disk = _Disk({});
+      await IOOverrides.runWithIOOverrides(() async {
+        history.dirForTest = dir;
+        store.keepMessages(room, all);
+        await history.flush();
+        store.keepChanges(room, [...all, m(3, 3000)], changed: [m(3, 3000)]);
+        await history.flush();
+        // The app started anew, and that message taken back.
+        history.dirForTest = dir;
+        disk.refuses = (what) => what == 'delete' || what == 'add';
+        store.keepChanges(room, all, gone: ['id000003'], now: true);
+        await history.flush();
+        expect(rows(store.messages(room)), rows(all));
+        disk.refuses = (_) => false;
+        await history.putAway();
+      }, disk);
+      expect(disk.files.keys, [file().path], reason: 'the words with it');
+    });
+
+    test('a tail that can\'t be read takes nothing of the file\'s with it', () async {
+      final all = [m(1, 1000), m(2, 2000)], disk = _Disk({});
+      await IOOverrides.runWithIOOverrides(() async {
+        history.dirForTest = dir;
+        store.keepMessages(room, all);
+        await history.flush();
+        store.keepChanges(room, [...all, m(3, 3000)], changed: [m(3, 3000)]);
+        await history.flush();
+        disk.refuses = (what) => what == 'read ${tail().path}';
+        expect(found(), rows(all));
+        // The relay, told of nothing since the file was written, hands the third over again, and a fourth.
+        final more = [...all, m(3, 3000), m(4, 4000)];
+        store.keepChanges(room, more, changed: more.sublist(2));
+        await history.checkpoint(room);
+        expect(utf8.decode(disk.files[file().path]!), json(more));
+      }, disk);
+    });
   });
+}
+
+/// A disk in memory, as the space history uses one: [told] of every state the files are in, some of a write among them,
+/// and failing at what it [refuses].
+final class _Disk extends IOOverrides {
+  _Disk(this.files);
+  Map<String, List<int>> files;
+  bool Function(String what) refuses = (_) => false;
+  void Function() told = () {};
+
+  @override
+  File createFile(String path) => _DiskFile(this, path);
+
+  void _ask(String what, String path) => refuses(what) ? throw FileSystemException(what, path) : null;
+
+  void _put(String path, List<int>? bytes, {String? gone}) {
+    files = {for (final e in files.entries) if (e.key != path && e.key != gone) e.key: e.value, path: ?bytes};
+    told();
+  }
+}
+
+class _DiskFile implements File {
+  _DiskFile(this._disk, this.path);
+  final _Disk _disk;
+  @override
+  final String path;
+
+  List<int> get _bytes => _disk.files[path] ?? (throw PathNotFoundException(path, const OSError()));
+
+  @override
+  bool existsSync() => _disk.files.containsKey(path);
+
+  @override
+  Future<int> length() async => _bytes.length;
+
+  @override
+  Uint8List readAsBytesSync() {
+    _disk._ask('read $path', path);
+    return Uint8List.fromList(_bytes);
+  }
+
+  @override
+  String readAsStringSync({Encoding encoding = utf8}) => encoding.decode(readAsBytesSync());
+
+  @override
+  Future<File> writeAsBytes(List<int> bytes, {FileMode mode = FileMode.write, bool flush = false}) async {
+    final adds = mode == FileMode.append, had = adds && existsSync() ? _bytes : const <int>[];
+    _disk._put(path, [...had, ...bytes.take(bytes.length ~/ 2)]);
+    await Future<void>.delayed(Duration.zero);
+    _disk._ask(adds ? 'add' : 'write', path);
+    _disk._put(path, [...had, ...bytes]);
+    return this;
+  }
+
+  @override
+  Future<File> rename(String to) async {
+    await Future<void>.delayed(Duration.zero);
+    _disk
+      .._ask('rename', path)
+      .._put(to, _bytes, gone: path);
+    return _DiskFile(_disk, to);
+  }
+
+  @override
+  Future<File> delete({bool recursive = false}) async {
+    await Future<void>.delayed(Duration.zero);
+    _disk
+      .._ask('delete', path)
+      .._put(path, null);
+    return this;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
