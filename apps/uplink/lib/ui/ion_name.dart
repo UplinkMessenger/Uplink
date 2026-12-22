@@ -131,7 +131,8 @@ class IonClock extends ChangeNotifier {
   ///
   /// It wakes a quarter of a refresh after the refresh before that one, not just before the tick is due: a timer is
   /// some milliseconds late, more on a busy computer, and one that misses its refresh makes the tick late by another.
-  /// Where that happens all the same the clock goes a second without a rest, so the pieces move as evenly as they did.
+  /// Where one comes over 10 ms late all the same the clock goes a second without a rest, so the pieces move as evenly
+  /// as they did (at 120 refreshes a second or more a single one missed is less than that, and is let be).
   /// With several screens it goes by the slowest, soon enough for the others; where one does not say how fast it is
   /// there is no rest.
   void _rest(double left) {
@@ -139,6 +140,9 @@ class IonClock extends ChangeNotifier {
     if (ticker == null || !ticker.isActive) return;
     final rates = [for (final screen in SchedulerBinding.instance.platformDispatcher.displays) screen.refreshRate];
     final rate = rates.isEmpty ? 0.0 : rates.reduce(math.min);
+    // On a Mac the engine divides by the display link's period, which can be 0: a rate that is no number. Counted with
+    // below it would throw, and the ticker, thrown out of its tick, never ask for a frame again.
+    if (!rate.isFinite) return;
     // How many refreshes away the tick is; the fewer, where it falls between two.
     final away = ((left - _near) * rate - 0.1).ceil();
     if (away < 2) return;
