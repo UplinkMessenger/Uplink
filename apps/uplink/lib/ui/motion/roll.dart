@@ -197,12 +197,11 @@ class _FigureReel extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final to = [for (final p in parts) p.$1].join();
     TextStyle styleAt(int i) {
-      var n = 0;
-      for (final p in parts) {
-        n += p.$1.length;
-        if (i < n) return p.$2;
+      var part = 0;
+      while (part < parts.length - 1 && i >= parts[part].$1.length) {
+        i -= parts[part++].$1.length;
       }
-      return parts.last.$2;
+      return parts[part].$2;
     }
 
     TextPainter lay(String s, TextStyle style, [double alpha = 1]) => TextPainter(

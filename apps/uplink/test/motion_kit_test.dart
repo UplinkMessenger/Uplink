@@ -1,4 +1,4 @@
-import 'package:flutter/rendering.dart' show OpacityLayer;
+import 'package:flutter/rendering.dart' show BoxHitTestResult, OpacityLayer;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -173,7 +173,9 @@ void main() {
       final set = await stage(tester, () => GlacierTheme(
             sheet: sheet,
             attrs: {'theme': theme, 'platform': 'mobile'},
-            child: const ThemeWash(child: ColoredBox(color: Color(0xff101214), child: SizedBox(width: 200, height: 120))),
+            // Not const: it is built again with the app round it, as it is there.
+            // ignore: prefer_const_constructors
+            child: ThemeWash(child: const ColoredBox(color: Color(0xff101214), child: SizedBox(width: 200, height: 120))),
           ), motion: motion);
       // Two looks close together are somebody dragging a colour about, and are shown as they go: wait that out.
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 750)));
@@ -313,11 +315,11 @@ void main() {
     addTearDown(here.dispose);
     addTearDown(other.dispose);
     var clock = here;
-    var whole = true;
+    var whole = true, going = false, room = true;
     const words = Text('Hello', style: TextStyle(fontSize: 20));
     final set = await stage(tester, () => Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
           const Text('Hello', key: ValueKey('plain'), style: TextStyle(fontSize: 20)),
-          Fold(key: const ValueKey('fold'), clock: clock, room: true, child: whole ? words : null),
+          Fold(key: const ValueKey('fold'), clock: clock, going: going, room: room, child: whole ? words : null),
         ]));
     final fold = tester.renderObject<RenderFold>(find.byKey(const ValueKey('fold')));
     final plain = tester.renderObject<RenderBox>(find.byKey(const ValueKey('plain')));
@@ -331,7 +333,9 @@ void main() {
       expect(fold.getMaxIntrinsicHeight(200), moreOrLessEquals(plain.getMaxIntrinsicHeight(200) * part, epsilon: .01));
     }
 
+    bool pressed() => fold.hitTest(BoxHitTestResult(), position: Offset(fold.size.width / 2, fold.size.height / 2));
     same(1);
+    expect(pressed(), isTrue);
     expect(fold.getDryBaseline(loose, TextBaseline.alphabetic), plain.getDryBaseline(loose, TextBaseline.alphabetic));
     expect(tester.getTopLeft(find.byKey(const ValueKey('fold'))).dy, tester.getTopLeft(find.byKey(const ValueKey('plain'))).dy, reason: 'on the same line of writing');
     // It goes by the clock it is given now, and lets the old one be.
@@ -344,9 +348,22 @@ void main() {
     await tester.pump();
     expect(fold.shown, inExclusiveRange(0, 1));
     same(fold.shown);
+    // Told to keep its room, it has all of it wherever its clock stands.
+    set(() => room = false);
+    await tester.pump();
+    same(1);
+    set(() => room = true);
+    await tester.pump();
+    same(fold.shown);
+    // On its way out it can no longer be pressed.
+    expect(pressed(), isTrue);
+    set(() => going = true);
+    await tester.pump();
+    expect(pressed(), isFalse);
     set(() => whole = false);
     await tester.pump();
     expect(fold.size, Size.zero);
+    expect(fold.hitTestChildren(BoxHitTestResult(), position: Offset.zero), isFalse);
     expect(fold.getDryBaseline(loose, TextBaseline.alphabetic), isNull);
     expect(tester.takeException(), isNull);
   });
