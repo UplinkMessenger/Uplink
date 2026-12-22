@@ -243,7 +243,11 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 200));
       _perf('crypto3', 'signatures checked as a member hears 40 devices\' inboxes (and one bent one)', NetCrypto.verifications - from, 'signature checks');
       expect(NetCrypto.verifications - from, 0, reason: 'she can\'t change the key, so seals to none of them');
-      expect(heardBy.first.unchecked, hasLength(devices + 1));
+      // The owner's own may wait among them: it is said as the owner's room opens, which may be just before Maya comes in
+      // or just after.
+      final waiting = [for (final i in heardBy.first.unchecked.values) i.id], theirs = {for (final p in people) p.id};
+      expect(waiting.where(theirs.contains), hasLength(devices + 1));
+      expect(waiting.where((id) => !theirs.contains(id)), everyElement(owner.id));
       expect(heardBy.first.inboxes, isEmpty);
       await heardBy.last.open();
 
