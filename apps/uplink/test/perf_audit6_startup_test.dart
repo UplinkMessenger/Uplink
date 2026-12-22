@@ -140,12 +140,16 @@ class Assets {
 /// The repository's own files as an asset bundle, with what was read counted.
 class Files extends CachingAssetBundle {
   final loads = <String>[];
+
+  /// A file that cannot be read.
+  String? missing;
   var most = 0;
   var _now = 0;
 
   @override
   Future<ByteData> load(String key) async {
     loads.add(key);
+    if (key == missing) throw FlutterError('Unable to load asset: "$key".');
     most = math.max(most, ++_now);
     try {
       return ByteData.sublistView(await assetFile(key).readAsBytes());
@@ -358,6 +362,8 @@ void main() {
       perf('startup4', 'translation files read in a phone\'s whole start in German', reads, 'reads');
       perf('startup4', 'characters of JSON parsed on the thread that draws in a phone\'s whole start in German', parsed, 'characters');
       perf('startup4', 'bytes of translation files\' text still held after a phone\'s whole start in German', kept.bytes, 'bytes');
+      // Budgets: each file once, the usage events going by the English read with the German; none of it here, none kept.
+      expect((reads, parsed, kept.texts), (2, 0, 0));
       expect(Words.instance.language, 'de');
       expect('Appearance'.t, germanFor('Appearance'));
       // Usage events still name a control by the app's own English, whatever language it is drawn in, and nothing else.
@@ -541,6 +547,7 @@ void main() {
       perf('startup4', 'characters of JSON parsed on the thread that draws, a start in German', parsed, 'characters');
       perf('startup4', 'translation files\' texts the asset bundle still holds after a start in German', texts, 'texts');
       perf('startup4', 'bytes those texts take', bytes, 'bytes');
+      expect((most, parsed, texts), (2, 0, 0));
     });
 
     test('startup4: every language\'s words are its file\'s, by the English they stand for', () async {
@@ -569,6 +576,29 @@ void main() {
       await Words.instance.use('en');
     });
 
+    test('startup4: a language chosen again is read again and drawn, and one whose file cannot be read is English', () async {
+      final files = Files();
+      final app = AppState()..set(Words.key, 'de');
+      await Words.instance.follow(app, bundle: files);
+      final german = 'Appearance'.t, coverage = Words.instance.coverage;
+      expect(german, germanFor('Appearance'));
+      app.set(Words.key, 'en');
+      await Words.instance.settled;
+      expect('Appearance'.t, 'Appearance');
+      app.set(Words.key, 'de');
+      await Words.instance.settled;
+      expect(('Appearance'.t, Words.instance.coverage), (german, coverage));
+      expect(files.loads, [for (var i = 0; i < 2; i++) ...[arbKey('en'), arbKey('de')]]);
+      for (final missing in [arbKey('fr'), arbKey('en')]) {
+        files.missing = missing;
+        await Words.instance.use('fr');
+        expect((Words.instance.language, 'Appearance'.t), ('en', 'Appearance'), reason: 'without $missing');
+        files.missing = null;
+        await Words.instance.use('fr');
+        expect(Words.instance.language, 'fr');
+      }
+    });
+
     // Usage events name a control only where its name is one of the app's own words, so they read English's file at
     // every start, in English too.
     test('startup4: English, what is read for the usage events, parsed here and kept', () async {
@@ -590,7 +620,9 @@ void main() {
       await until(() => Analytics.instance.ownWord('Settings') != null, 'the app\'s own words');
       final parsed = Words.parsedChars;
       expect(files.loads, [arbKey('en')]);
+      expect(parsed, 0);
       final text = await files.loadString(arbKey('en'));
+      expect(files.loads, hasLength(2), reason: 'its text is not kept');
       perf('startup4', 'characters of JSON parsed on the thread that draws, a start in English', parsed, 'characters');
       perf('startup4', 'bytes of translation files\' text still held after a start in English', files.loads.length > 1 ? 0 : heldBytes(text), 'bytes');
       for (final english in arb('en').values.where((w) => w.length <= 60)) {
@@ -606,6 +638,7 @@ void main() {
       expect(assets.asked, [key]);
       final kept = await assets.heldOf([key]);
       perf('startup4', 'bytes of the emoji list\'s text still held once it has been read', kept.bytes, 'bytes');
+      expect(kept.texts, 0);
       expect(data.all.length, greaterThan(1500));
       expect(await EmojiData.load(), same(data));
     });
