@@ -94,7 +94,8 @@ void main() {
       final incoming = _between(_code('Notifier.kt'), 'fun incoming(context: Context, thread: Long)', 'manager(context).notify(');
       final limits = [for (final m in RegExp(r'store\.messages\(thread, (\d+)\)').allMatches(incoming)) int.parse(m[1]!)];
       expect(limits.first, 8, reason: 'the last few it shows');
-      _perf('android3', 'messages read whole and opened for one text\'s notification, at most', limits.fold(0, (a, b) => a + b), 'messages');
+      // One with any of Google Messages' own is still read whole for the number on the icon (Store.unread).
+      _perf('android3', 'messages read whole and opened for one text\'s notification, in a chat with none of Google Messages\' own', limits.fold(0, (a, b) => a + b), 'messages');
       expect(limits, hasLength(1));
       // How many are unread in all, for the app's icon, is counted from what stands beside the words (UnreadTest.kt).
       expect(incoming, contains('.setNumber(store.unread(thread, 300)'));
