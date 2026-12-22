@@ -45,6 +45,17 @@ class _Net extends FakeNetwork {
   }
 }
 
+/// A linked network with an address book of its own, as Telegram's and Signal's are.
+class _Book extends FakeNetwork {
+  _Book(this.people) : super('fake', 'Fake', const [], {});
+  final List<InboxContact> people;
+
+  @override
+  List<InboxContact> get contacts => people;
+
+  void tell() => notifyListeners();
+}
+
 InboxChat _chat(int i, {String? title, String? avatar}) =>
     InboxChat(network: 'fake', id: 'c$i', title: title ?? 'Person ${'$i'.padLeft(2, '0')}', date: DateTime(2026, 11, 20, 10, 59 - i), avatar: avatar);
 
@@ -96,6 +107,8 @@ void main() {
       expect(ContactSearch.gathered, 0, reason: 'nobody changed: the list as it was');
       expect(net.walks, 50, reason: 'the network is still asked who is there, once an event');
       expect([for (final s in search.people) s.name], before);
+      await tester.pump();
+      expect(told, 0, reason: 'nor at the frame that looks at what was said');
     });
 
     testWidgets('a change to someone is told once and shown', (tester) async {
@@ -107,46 +120,48 @@ void main() {
       await settle(tester);
       search.people;
 
-      /// One event after [change]: how many times listeners were told and the list was put together for one reading.
-      (int, int) after(void Function() change) {
+      /// One event after [change]: how many times listeners were told by the next frame and the list was put together
+      /// for one reading.
+      Future<(int, int)> after(void Function() change) async {
         told = 0;
         ContactSearch.gathered = 0;
         change();
         net.tell();
+        await tester.pump();
         search.people;
         return (told, ContactSearch.gathered);
       }
 
       // A new name.
-      expect(after(() => net.held[3] = _chat(3, title: 'Zed Renamed')), (1, 1));
+      expect(await after(() => net.held[3] = _chat(3, title: 'Zed Renamed')), (1, 1));
       expect(search.people.map((s) => s.name), contains('Zed Renamed'));
       expect(search.people.map((s) => s.name), isNot(contains('Person 03')));
       expect(search.people.last.name, 'Zed Renamed', reason: 'sorted again by the new name');
 
       // A picture that has just come down.
-      expect(after(() => net.held[4] = _chat(4, avatar: '/tmp/face-4.jpg')), (1, 1));
+      expect(await after(() => net.held[4] = _chat(4, avatar: '/tmp/face-4.jpg')), (1, 1));
       expect(search.people.firstWhere((s) => s.name == 'Person 04').photo, '/tmp/face-4.jpg');
 
       // Someone new.
-      expect(after(() => net.held.add(_chat(50, title: 'New Person'))), (1, 1));
+      expect(await after(() => net.held.add(_chat(50, title: 'New Person'))), (1, 1));
       expect(search.people, hasLength(251));
       expect(search.people.map((s) => s.name), contains('New Person'));
 
       // Someone gone.
-      expect(after(() => net.held.removeWhere((c) => c.id == 'c50')), (1, 1));
+      expect(await after(() => net.held.removeWhere((c) => c.id == 'c50')), (1, 1));
       expect(search.people, hasLength(250));
 
       // The same people in another order (a message in a chat lower down): two of one name could change places.
-      expect(after(() => net.held.insert(0, net.held.removeAt(7))), (1, 1));
+      expect(await after(() => net.held.insert(0, net.held.removeAt(7))), (1, 1));
       expect(search.people, hasLength(250));
 
       // A chat that became a group is no longer someone to write to.
-      expect(after(() => net.held[0] = InboxChat(network: 'fake', id: net.held[0].id, title: net.held[0].title, date: net.held[0].date, group: true)), (1, 1));
+      expect(await after(() => net.held[0] = InboxChat(network: 'fake', id: net.held[0].id, title: net.held[0].title, date: net.held[0].date, group: true)), (1, 1));
       expect(search.people, hasLength(249));
 
       // Nothing at all: as it was, however often it is read.
       final same = search.people;
-      expect(after(() {}), (0, 0));
+      expect(await after(() {}), (0, 0));
       expect(identical(search.people, same), isTrue);
 
       // A page drawn again for a reason of its own still sees a network gone that told nobody.
@@ -154,6 +169,63 @@ void main() {
       expect(search.people, hasLength(200));
       net.online = true;
       expect(search.people, hasLength(249));
+
+      // Read before the frame that looks, it is right already, and the page is told all the same.
+      told = 0;
+      net.held[5] = InboxChat(network: 'fake', id: net.held[5].id, title: 'Read Early', date: net.held[5].date);
+      net.tell();
+      expect(search.people.map((s) => s.name), contains('Read Early'));
+      await tester.pump();
+      expect(told, 1);
+
+      // Gone before that frame, it is told nothing.
+      net.held[5] = InboxChat(network: 'fake', id: net.held[5].id, title: 'Too Late', date: net.held[5].date);
+      final gone = ContactSearch()..people;
+      net.tell();
+      gone.dispose();
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('each thing a network says of someone is looked at', (tester) async {
+      world(contacts: 0);
+      const was = InboxContact(network: 'fake', id: '7', name: 'Jo Lane', number: '+15551112222', avatar: '/tmp/jo.jpg', handle: '@jo', workspace: 'T1', workspaceName: 'Acme');
+      InboxContact but({String network = 'fake', String id = '7', String name = 'Jo Lane', String? number = '+15551112222', String? avatar = '/tmp/jo.jpg', String? handle = '@jo', String? workspace = 'T1', String? workspaceName = 'Acme', bool fromLookup = false}) =>
+          InboxContact(network: network, id: id, name: name, number: number, avatar: avatar, handle: handle, workspace: workspace, workspaceName: workspaceName, fromLookup: fromLookup);
+      final book = _Book([was]);
+      Inbox.instance = Inbox.of([book]);
+      final search = ContactSearch();
+      addTearDown(search.dispose);
+      var told = 0;
+      search.addListener(() => told++);
+      await settle(tester);
+      for (final (what, now) in [
+        ('network', but(network: 'other')),
+        ('id', but(id: '8')),
+        ('name', but(name: 'Jo Moss')),
+        ('number', but(number: '+15553334444')),
+        ('no number', but(number: null)),
+        ('avatar', but(avatar: '/tmp/jo-2.jpg')),
+        ('handle', but(handle: '@jolane')),
+        ('workspace', but(workspace: 'T2')),
+        ('workspaceName', but(workspaceName: 'Acme Ltd')),
+        ('fromLookup', but(fromLookup: true)),
+      ]) {
+        book.people[0] = was;
+        book.tell();
+        await tester.pump();
+        search.people;
+        told = 0;
+        book.people[0] = but();
+        book.tell();
+        await tester.pump();
+        expect(told, 0, reason: 'the same person made anew');
+        book.people[0] = now;
+        book.tell();
+        await tester.pump();
+        expect(told, 1, reason: '$what is another');
+        expect(identical(search.people.single.reaches.last.contact, now), isTrue);
+      }
     });
 
     testWidgets('blocking someone, a friend made and signing out are told and shown', (tester) async {
@@ -255,6 +327,60 @@ void main() {
       await net.signOut();
       await settle(tester);
       expect(find.text('Person 01'), findsNothing);
+      expect(find.byKey(const ValueKey('contacts-source-fake')), findsNothing);
+      expect(find.text('Phone 000'), findsOneWidget);
+    });
+
+    testWidgets('what a network says between two frames is looked at once, and with the window hidden not at all', (tester) async {
+      world(contacts: 3);
+      await pumpScreen(tester, await loadSheet(tester), const ContactsScreen(), AppState());
+      expect(find.text('Person 00'), findsOneWidget);
+
+      // Back online, a network says a great many things before the next frame, each on its own.
+      net.walks = 0;
+      ContactSearch.gathered = 0;
+      for (var i = 0; i < 50; i++) {
+        net.tell();
+        await tester.idle();
+      }
+      await tester.pump();
+      final walks = net.walks, gathers = ContactSearch.gathered;
+      _perf('convlist6', 'times the network\'s people are walked with the Contacts page open, for 50 network events between two frames that change nobody', walks, 'walks');
+      _perf('convlist6', 'times the whole list is put together again, for the same 50 events', gathers, 'gathers');
+
+      // Out of sight, where nothing is drawn.
+      [AppLifecycleState.inactive, AppLifecycleState.hidden].forEach(tester.binding.handleAppLifecycleStateChanged);
+      net.walks = 0;
+      for (var i = 0; i < 50; i++) {
+        if (i == 49) net.held[0] = _chat(0, title: 'Aaron Renamed');
+        net.tell();
+        await tester.pump();
+      }
+      final hidden = net.walks;
+      _perf('convlist6', 'times the network\'s people are walked with the Contacts page open in a hidden window, for 50 network events', hidden, 'walks');
+      [AppLifecycleState.inactive, AppLifecycleState.resumed].forEach(tester.binding.handleAppLifecycleStateChanged);
+      await tester.pump();
+      expect(find.text('Aaron Renamed'), findsOneWidget, reason: 'drawn as it is now, once seen again');
+      expect(find.text('Person 00'), findsNothing);
+
+      expect(walks, 1, reason: 'once a frame, however much was said');
+      expect(gathers, 0, reason: 'nobody changed');
+      expect(hidden, 0, reason: 'nobody is looking');
+    });
+
+    testWidgets('a change a network speaks of before it is in place is on the page at the next frame', (tester) async {
+      world(contacts: 3);
+      await pumpScreen(tester, await loadSheet(tester), const ContactsScreen(), AppState());
+      net.tell();
+      net.held[0] = _chat(0, title: 'Aaron Renamed');
+      await tester.pump();
+      expect(find.text('Aaron Renamed'), findsOneWidget);
+      expect(find.text('Person 00'), findsNothing);
+      // Signed out so, too.
+      net.tell();
+      net.online = false;
+      await tester.pump();
+      expect(find.text('Aaron Renamed'), findsNothing);
       expect(find.byKey(const ValueKey('contacts-source-fake')), findsNothing);
       expect(find.text('Phone 000'), findsOneWidget);
     });
