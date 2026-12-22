@@ -376,17 +376,23 @@ class _Sig {
       ..style = PaintingStyle.stroke
       ..strokeWidth = math.max(0.5, h * 0.02)
       ..color = col;
+    _hexGrid(r, k, (hex, _) => c.drawPath(hex, p));
+  }
+
+  /// Gives [to] each hexagon of [hexes]'s grid, with which of nine sets it is of: no two of a set touch.
+  static void _hexGrid(Rect r, double k, void Function(Path hex, int set) to) {
     final w = k * math.sqrt(3);
     var row = 0;
     for (var y = r.top - k; y < r.bottom + k; y += k * 1.5, row++) {
-      for (var x = r.left - w + (row.isOdd ? w / 2 : 0); x < r.right + w; x += w) {
+      var n = 0;
+      for (var x = r.left - w + (row.isOdd ? w / 2 : 0); x < r.right + w; x += w, n++) {
         final hex = Path();
         for (var i = 0; i < 6; i++) {
           final t = math.pi / 6 + i * math.pi / 3;
           final pt = Offset(x + k * math.cos(t), y + k * math.sin(t));
           i == 0 ? hex.moveTo(pt.dx, pt.dy) : hex.lineTo(pt.dx, pt.dy);
         }
-        c.drawPath(hex..close(), p);
+        to(hex..close(), (n - row ~/ 2) % 3 + row % 3 * 3);
       }
     }
   }
@@ -1217,6 +1223,33 @@ class _Sig {
     }
   }
 
+  /// [hexes] for a wing of light, those of them that reach into [wing], its bounds. A wing beats by the canvas turning, so
+  /// its net is the same at every moment: it is made once for each box and size (a wing is the same where they are), and
+  /// the last few are kept.
+  ///
+  /// It is nine paths, not one for each of the 343 hexagons of a pair of wings. Nor is it one: two hexagons share an edge,
+  /// which is drawn twice and so is brighter, where one path would have it drawn once. No two of a path here touch.
+  ///
+  /// That is for Impeller, which draws the app, and draws the same from them. Skia (a browser, and the tests) lights the
+  /// points of the hexagons more where many are in one path, so there each is still drawn by itself.
+  static List<Path> _wingNet(Rect r, double k, Rect wing) {
+    final key = (r, k);
+    var net = _wingNets.remove(key);
+    if (net == null) {
+      final joined = ui.ImageFilter.isShaderFilterSupported;
+      final paths = net = [if (joined) for (var i = 0; i < 9; i++) Path()];
+      _hexGrid(r, k, (hex, set) {
+        if (!hex.getBounds().overlaps(wing)) return;
+        joined ? paths[set].addPath(hex, Offset.zero) : paths.add(hex);
+      });
+    }
+    _wingNets[key] = net;
+    if (_wingNets.length > 32) _wingNets.remove(_wingNets.keys.first);
+    return net;
+  }
+
+  static final _wingNets = <(Rect, double), List<Path>>{};
+
   /// A wing of light: a swept outline with a scalloped trailing edge, hex-patterned inside, bright at its edge.
   void _holoWing({required bool up}) {
     final d = up ? -1.0 : 1.0, k = up ? 1.0 : 0.82;
@@ -1249,7 +1282,14 @@ class _Sig {
     c.drawPath(wing, Paint()..shader = LinearGradient(begin: Alignment.centerRight, end: Alignment.centerLeft, colors: [a.withValues(alpha: 0.9), a.withValues(alpha: 0.55), a2.withValues(alpha: 0.2)]).createShader(r));
     c.save();
     c.clipPath(wing);
-    hexes(r.inflate(h * 0.1), h * 0.08, a2.withValues(alpha: 0.35));
+    final net = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.5, h * 0.02)
+      ..color = a2.withValues(alpha: 0.35);
+    // (A point more than the line's own half: a soft edge of the wing takes in a part of what is just past it.)
+    for (final path in _wingNet(r.inflate(h * 0.1), h * 0.08, wing.getBounds().inflate(net.strokeWidth / 2 + 1))) {
+      c.drawPath(path, net);
+    }
     // Feather lines from the root out to each scallop.
     for (final p in [tip, ...scallops.take(4)]) {
       c.drawLine(Offset(x0, y0), p, Paint()

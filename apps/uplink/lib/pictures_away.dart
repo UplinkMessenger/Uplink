@@ -4,6 +4,7 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/widgets.dart';
 
 import 'app_seen.dart';
+import 'ui/fx_cache.dart';
 
 /// Lets decoded pictures go while the app can't be seen.
 ///
@@ -13,7 +14,8 @@ import 'app_seen.dart';
 /// the next frame, and none is drawn of an app nobody can see, so all of it stayed until the app was opened again.
 ///
 /// So the older pictures go once the app has been away for [after], and where pictures are let go a frame is run for
-/// it. Those on the screen stay as they are; an older one is decoded again when it is scrolled back to.
+/// it. Those on the screen stay as they are; an older one is decoded again when it is scrolled back to. The pictures
+/// that worn plates and frames are kept as ([FxCache]) go with them, all of them: they are drawn, not decoded.
 class PicturesAway with WidgetsBindingObserver {
   PicturesAway._();
   static PicturesAway? _started;
@@ -58,7 +60,7 @@ class PicturesAway with WidgetsBindingObserver {
 
   void _trim() {
     final cache = PaintingBinding.instance.imageCache;
-    if (cache.currentSizeBytes <= most) return;
+    if (cache.currentSizeBytes <= most) return FxCache.clear();
     final limit = cache.maximumSizeBytes;
     cache
       ..maximumSizeBytes = most
@@ -71,6 +73,10 @@ class PicturesAway with WidgetsBindingObserver {
   @override
   void didHaveMemoryPressure() => _free();
 
-  /// Runs the frame after which the pictures let go are disposed of (none where one is being drawn as it is).
-  void _free() => SchedulerBinding.instance.scheduleWarmUpFrame();
+  /// Runs the frame after which the pictures let go are disposed of (none where one is being drawn as it is). [FxCache]
+  /// is emptied at its end, not before it: an iPhone's app put away can draw no picture, and a piece painted in that
+  /// frame would keep an empty one.
+  void _free() => SchedulerBinding.instance
+    ..addPostFrameCallback((_) => FxCache.clear())
+    ..scheduleWarmUpFrame();
 }
