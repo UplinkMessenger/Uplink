@@ -80,8 +80,9 @@ class SpaceHistory {
   Timer? _timer;
   Future<void> _writing = Future.value();
 
-  /// The spaces whose tail this app has added to, and not put into the file yet: [putAway]'s to do. Only its own: a
-  /// conversation's bubble has an engine beside the app's (lib/bubble.dart), and would write under it.
+  /// The spaces whose tail this app has added to and not put into the file yet, or couldn't delete then: [putAway]'s to
+  /// do. Only its own: a conversation's bubble has an engine beside the app's (lib/bubble.dart), and would write under
+  /// it.
   final _tails = <String>{};
 
   /// How long after a change it is written: one write for a burst of messages.
@@ -114,7 +115,13 @@ class SpaceHistory {
       final (base, tail) = _both(f);
       return base == null ? null : _laid(base, tail);
     } catch (_) {
-      return null;
+      // Its tail can't be read: the file alone, as a build from before has it, and the relay hands over again what the
+      // tail says. Nothing at all would be written over the file with the next whole write.
+      try {
+        return jsonDecode(f.readAsStringSync()) as List;
+      } catch (_) {
+        return null;
+      }
     }
   }
 
@@ -289,7 +296,7 @@ class SpaceHistory {
       }
     }
     bytes ??= await _whole(f, due.all);
-    if (!tail.existsSync()) _tails.remove(room);
+    tail.existsSync() ? _tails.add(room) : _tails.remove(room);
     assert(_counted(bytes, whole: true));
   }
 
@@ -300,7 +307,7 @@ class SpaceHistory {
       final bytes = await (await _lengthOf(f) + added < asideBytes ? _folded(f) : _foldedAside(f));
       assert(bytes == 0 || _counted(bytes, whole: true));
     }
-    if (!tail.existsSync()) _tails.remove(room);
+    tail.existsSync() ? _tails.add(room) : _tails.remove(room);
   }
 
   /// How long [f] is: nothing where it isn't there.
@@ -349,8 +356,17 @@ class SpaceHistory {
   }
 
   /// Has [json] for all of [f], and its tail, which is in it, gone. The bytes written.
+  ///
+  /// A tail that can't be deleted stays, and knows the file it was added to by how long that is ([_lot]), so [f] is
+  /// never made as long as that again, nor, where the tail can't be read either, as long as it is or shorter: blanks go
+  /// after it, which whoever reads JSON passes over. A message come and taken back left the file as it had been before
+  /// both, and that tail had it in the space again.
   static Future<int> _whole(File f, String json) async {
-    final bytes = utf8.encode(json), tmp = File('${f.path}.new'), tail = _tailOf(f);
+    final tmp = File('${f.path}.new'), tail = _tailOf(f), had = _linesOf(tail), least = had == null ? await _lengthOf(f) + 1 : 0;
+    var bytes = utf8.encode(json);
+    while (bytes.length < least || had != null && had.contains(_on(bytes.length))) {
+      bytes = utf8.encode(json += ' ' * math.max(1, least - bytes.length));
+    }
     await tmp.writeAsBytes(bytes, flush: true);
     await tmp.rename(f.path);
     try {
@@ -359,6 +375,15 @@ class SpaceHistory {
       // It says nothing of this file any more ([_lot]), and goes with the next.
     }
     return bytes.length;
+  }
+
+  /// All that is in [tail], nothing where there is none; null for one that can't be read.
+  static String? _linesOf(File tail) {
+    try {
+      return tail.existsSync() ? utf8.decode(tail.readAsBytesSync(), allowMalformed: true) : '';
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Has [f]'s tail in it. The bytes written: none where the system has cleared [f] away, and what is left of its
@@ -390,7 +415,7 @@ class SpaceHistory {
   /// length, and all before it, says nothing of this one: it has been written whole since, with that in it (stopped
   /// before the tail was deleted), or by a build from before, that knows no tail and may have had words taken back.
   static String _lot(int base, Map<String, Object Function()?> changes) {
-    final out = StringBuffer('\n${jsonEncode({'on': base})}\n'), gone = <String>[];
+    final out = StringBuffer('\n${_on(base)}\n'), gone = <String>[];
     for (final e in changes.entries) {
       final make = e.value;
       make == null ? gone.add(e.key) : out.writeln(jsonEncode(make()));
@@ -398,6 +423,9 @@ class SpaceHistory {
     if (gone.isNotEmpty) out.writeln(jsonEncode({'gone': gone}));
     return '$out';
   }
+
+  /// The line that says what follows was added to a file [base] bytes long.
+  static String _on(int base) => jsonEncode({'on': base});
 
   /// The messages in [base], a space's file, with its [tail]'s lots ([_lot]) laid over them: the last word about each,
   /// oldest first as a space has them (HangoutRoom). A file that can't be made out is nothing kept, whatever its tail
