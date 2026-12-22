@@ -413,7 +413,7 @@ class Telegram extends InboxNetwork {
     for (final id in _contactIds.toList()) {
       if (_people.containsKey(id)) continue;
       final u = await _ask({'@type': 'getUser', 'user_id': id});
-      if (u['@type'] == 'user') _people[id] = u;
+      if (u['@type'] == 'user') _people[id] = _person(u);
     }
     notifyListeners();
   }
@@ -576,11 +576,12 @@ class Telegram extends InboxNetwork {
     }
     if (changed) _rebuild();
     // And the contacts whose picture it is.
+    final face = _face(file);
     var people = false;
     for (final e in _people.entries.toList()) {
-      final photo = e.value['profile_photo'] as Map?;
-      if ((((photo?['small'] as Map?)?['id']) as num?)?.toInt() != fileId || _same(photo!['small'], file)) continue;
-      _people[e.key] = {...e.value, 'profile_photo': {...photo, 'small': file}};
+      final small = (e.value['profile_photo'] as Map?)?['small'] as Map?;
+      if ((small?['id'] as num?)?.toInt() != fileId || _same(small, face)) continue;
+      _people[e.key] = {...e.value, 'profile_photo': {'small': face}};
       people = true;
     }
     if (people && !changed) notifyListeners();
@@ -602,9 +603,11 @@ class Telegram extends InboxNetwork {
         final u = m['user'] as Map;
         final id = (u['id'] as num).toInt();
         final contact = u['is_contact'] == true;
-        // Said before word for word, but for when they were on, which the avatars hear of by themselves ([_setStatus]).
-        final known = _users.containsKey(id) && _contactIds.contains(id) == contact && _same(_people[id], u, but: 'status');
-        _people[id] = u;
+        // Nothing new in what is read of them, but for when they were on, which the avatars hear of by themselves
+        // ([_setStatus]).
+        final person = _person(u);
+        final known = _users.containsKey(id) && _contactIds.contains(id) == contact && _same(_people[id], person, but: 'status');
+        _people[id] = person;
         if ((u['type'] as Map?)?['@type'] == 'userTypeBot') _bots.add(id);
         final name = [u['first_name'], u['last_name']].whereType<String>().where((s) => s.isNotEmpty).join(' ');
         final called = name.isEmpty ? 'Someone' : name;
@@ -704,9 +707,9 @@ class Telegram extends InboxNetwork {
           notifyChat(chat);
         }
       case 'updateMessageContent':
-        _edited('${m['chat_id']}', '${m['message_id']}', (raw) => raw..['content'] = m['new_content']);
+        _edited('${m['chat_id']}', '${m['message_id']}', {'content': m['new_content']});
       case 'updateMessageEdited':
-        _edited('${m['chat_id']}', '${m['message_id']}', (raw) => raw..['edit_date'] = m['edit_date']);
+        _edited('${m['chat_id']}', '${m['message_id']}', {'edit_date': m['edit_date']});
       case 'updateDeleteMessages':
         if (m['is_permanent'] == true) {
           final chat = '${m['chat_id']}';
@@ -772,8 +775,32 @@ class Telegram extends InboxNetwork {
     return moved;
   }
 
-  /// What TDLib said of each user: whether a contact, and whether Telegram marks them a scam or a fake.
+  /// What TDLib said of each user, as far as it is read again ([_person]): whether a contact, whether Telegram marks them
+  /// a scam or a fake, and what the contacts and their card show.
   final Map<int, Map> _people = {};
+
+  /// What [_people] keeps of [u], a user as TDLib gives them. The whole is some eight times as much, most of it their
+  /// picture at its large size and as a tiny one, which are shown nowhere. A field read of a user from now on belongs
+  /// here too, or it is not there to read (test/perf_audit6_tele2_test.dart looks).
+  static Map<String, Object?> _person(Map u) {
+    final names = (u['usernames'] as Map?)?['active_usernames'];
+    final small = (u['profile_photo'] as Map?)?['small'] as Map?;
+    return {
+      for (final k in const ['@type', 'id', 'first_name', 'last_name', 'phone_number', 'status', 'emoji_status', 'is_contact', 'is_scam', 'is_fake', 'verification_status']) k: ?u[k],
+      if (names != null) 'usernames': {'active_usernames': names},
+      'type': {'@type': (u['type'] as Map?)?['@type']},
+      if (small != null) 'profile_photo': {'small': _face(small)},
+    };
+  }
+
+  /// What [_person] keeps of the [file] of a user's small picture: which it is, and where once it is on this device.
+  static Map<String, Object?> _face(Map file) {
+    final local = file['local'] as Map?;
+    return {
+      'id': file['id'],
+      'local': {'path': local?['path'], 'is_downloading_completed': local?['is_downloading_completed']},
+    };
+  }
 
   /// [_people], counted in a test (test/perf_audit6_tele2_test.dart).
   @visibleForTesting
@@ -1022,14 +1049,17 @@ class Telegram extends InboxNetwork {
   static bool _muted(Map? settings) => settings != null && settings['use_default_mute_for'] != true && ((settings['mute_for'] as num?) ?? 0) > 0;
 
   /// A message as TDLib gives it, as the screens show it. Notes on the way whether it can be deleted for everyone.
-  InboxMessage _message(Map<String, Object?> m) {
+  ///
+  /// With [held], [m] is that message as [_raw] keeps it, without its content: what it says and holds is [held]'s, and
+  /// the rest is made again.
+  InboxMessage _message(Map<String, Object?> m, {InboxMessage? held}) {
     if (m['can_be_deleted_for_all_users'] == true) _forAll.add('${m['chat_id']}/${m['id']}');
     final sender = m['sender_id'] as Map?;
     final user = (sender?['user_id'] as num?)?.toInt();
     // Posted as a chat, not a person (an admin as the group itself, a channel in its group): by that chat's name.
     final chat = user == null ? _chatsById[(sender?['chat_id'] as num?)?.toInt()] : null;
     final sending = (m['sending_state'] as Map?)?['@type'];
-    final media = _media(m['content'] as Map? ?? const {});
+    final media = held?.media ?? _media(m['content'] as Map? ?? const {});
     // The message it answers, where it is one: the words Telegram quoted, else that message's own where it is held.
     final replyTo = m['reply_to'] as Map?;
     final reply = replyTo?['@type'] == 'messageReplyToMessage' ? replyTo : null;
@@ -1038,19 +1068,19 @@ class Telegram extends InboxNetwork {
       _fileUsers.putIfAbsent(x.fileId, () => {}).add('${m['chat_id']}');
       if (x.thumbId != null) _fileUsers.putIfAbsent(x.thumbId!, () => {}).add('${m['chat_id']}');
     }
-    final event = _event(m);
+    final event = held == null ? _event(m) : (held.event ? held.text : null);
     final key = '${m['chat_id']}/${m['id']}';
-    _raw[key] = {for (final k in _readAgain) k: ?m[k]};
+    _raw[key] = _kept(m);
     final versions = _versions[key] ?? const <String>[];
     // A picture's or a file's words are its caption alone: the picture itself is drawn.
-    final text = event ?? (media.isEmpty ? _text(m) : ((((m['content'] as Map?)?['caption'] as Map?)?['text'] as String?) ?? '').trim());
+    final text = held?.text ?? event ?? (media.isEmpty ? _text(m) : ((((m['content'] as Map?)?['caption'] as Map?)?['text'] as String?) ?? '').trim());
     return InboxMessage(
       id: '${m['id']}',
       event: event != null,
       edited: event == null && (((m['edit_date'] as num?) ?? 0) > 0 || versions.isNotEmpty),
       versions: versions,
       text: text,
-      mentions: event == null ? telegramMentions(m, shown: text) : const [],
+      mentions: held?.mentions ?? (event == null ? telegramMentions(m, shown: text) : const []),
       senderId: user == null ? '' : '$user',
       media: media,
       date: DateTime.fromMillisecondsSinceEpoch(((m['date'] as num?) ?? 0).toInt() * 1000),
@@ -1089,16 +1119,35 @@ class Telegram extends InboxNetwork {
   // kept here as each edit comes, the first first, in a file of its own beside TDLib's, so the original is still there
   // after a restart. A message edited before this device saw it is marked edited, with no earlier words to show.
 
-  /// Each message held as Telegram last gave it, by "chat/id": what an edit's new content is put into.
+  /// Each message held as Telegram last gave it, by "chat/id", as far as it is read again ([_kept]): what an edit is put
+  /// into.
   final Map<String, Map<String, Object?>> _raw = {};
 
-  /// The fields of a message read again after it has come, for an edit ([_message]) and for [topicAccountFor]: all that
-  /// [_raw] keeps of the thirty or so TDLib sends of each. One read in either from now on belongs here too, or an edit
-  /// would lose it (test/perf_audit6_telegram_test.dart looks).
+  /// The fields of a message read again after it has come, for an edit ([_message]) and for [topicAccountFor]: with the
+  /// message it answers ([_kept]), all that [_raw] keeps of the thirty or so TDLib sends of each. One read in either
+  /// from now on belongs here too, or an edit would lose it (test/perf_audit6_telegram_test.dart looks). Its content (a
+  /// picture comes in three sizes) and its reactions are not here: an edit brings new content, and what it does not
+  /// speak of stays as it is shown ([_edited]).
   static const _readAgain = [
-    'id', 'chat_id', 'sender_id', 'is_outgoing', 'date', 'edit_date', 'content', 'reply_to', 'interaction_info', 'sending_state', 'can_be_deleted_for_all_users',
+    'id', 'chat_id', 'sender_id', 'is_outgoing', 'date', 'edit_date', 'sending_state', 'can_be_deleted_for_all_users',
     'self_destruct_type', 'self_destruct_in', 'auto_delete_in', 'ttl', 'has_protected_content',
   ];
+
+  /// What [_raw] keeps of [m]: the fields of [_readAgain], and of the message it answers which one that is and the words
+  /// quoted of it (one of another chat comes with all its content).
+  static Map<String, Object?> _kept(Map<String, Object?> m) {
+    final reply = m['reply_to'] as Map?;
+    final words = ((reply?['quote'] as Map?)?['text'] as Map?)?['text'];
+    return {
+      for (final k in _readAgain) k: ?m[k],
+      if (reply != null)
+        'reply_to': {
+          '@type': ?reply['@type'],
+          'message_id': ?reply['message_id'],
+          if (words != null) 'quote': {'text': {'text': words}},
+        },
+    };
+  }
 
   /// [_raw], counted in a test (test/perf_audit6_telegram_test.dart).
   @visibleForTesting
@@ -1137,19 +1186,22 @@ class Telegram extends InboxNetwork {
 
   KeptWriter? _versionsWriter;
 
-  /// A message edited: its words before kept, and it drawn again as it now is (its reactions as they stand here).
-  void _edited(String chat, String id, Map<String, Object?> Function(Map<String, Object?> raw) change) {
+  /// A message edited, with [change] what is new of it: its words before kept, and it drawn again as it now is (its
+  /// reactions as they stand here, and what it says too where that is not what changed).
+  void _edited(String chat, String id, Map<String, Object?> change) {
     final key = '$chat/$id';
     final raw = _raw[key];
     final held = messagesOf(chat).where((x) => x.id == id).firstOrNull;
     if (raw == null || held == null) return;
-    final next = change(Map<String, Object?>.of(raw));
-    final now = _message(next);
+    final next = {...raw, ...change};
+    // Its content is not in [_raw]: where that is not what is new, it is as it is shown.
+    final same = change.containsKey('content') ? null : held;
+    final now = _message(next, held: same);
     if (now.text != held.text && !held.event) {
       _versions[key] = [...?_versions[key], held.text];
       _keepVersions();
     }
-    final redone = _withReactions(_message(next), held.reactions);
+    final redone = _withReactions(_message(next, held: same), held.reactions);
     _messages[chat] = [for (final x in messagesOf(chat)) x.id == id ? redone : x];
     notifyChat(chat);
   }
@@ -1233,7 +1285,7 @@ class Telegram extends InboxNetwork {
     if (u == null) {
       final got = await _ask({'@type': 'getUser', 'user_id': id});
       if (got['@type'] != 'user') return null;
-      u = _people[id] = got;
+      u = _people[id] = _person(got);
     }
     final full = await _ask({'@type': 'getUserFullInfo', 'user_id': id});
     final bot = (u['type'] as Map?)?['@type'] == 'userTypeBot';
@@ -1721,7 +1773,7 @@ class Telegram extends InboxNetwork {
       var u = _people[user];
       if (u == null) {
         final got = await _ask({'@type': 'getUser', 'user_id': user});
-        if (got['@type'] == 'user') u = _people[user] = got;
+        if (got['@type'] == 'user') u = _people[user] = _person(got);
       }
       people.add({
         'id': '$user',

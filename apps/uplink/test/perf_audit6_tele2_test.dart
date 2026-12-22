@@ -325,8 +325,11 @@ void main() {
         await settle();
         final kept = [for (final MapEntry(key: id, value: m) in tg.debugRaw.entries) if (id.startsWith('$chat/')) m];
         expect((kept.length, tg.messagesOf('$chat').length), (100, 100));
-        perf('tele21', 'messages $what, of 100, whose whole content stays beside what is shown of it', kept.where((m) => m.containsKey('content')).length, 'messages');
-        perf('tele21', 'TDLib\'s JSON that stays of each message $what, beside what is shown of it', _bytes(kept) / 100, 'bytes');
+        final whole = kept.where((m) => m.containsKey('content')).length, bytes = _bytes(kept) / 100;
+        perf('tele21', 'messages $what, of 100, whose whole content stays beside what is shown of it', whole, 'messages');
+        perf('tele21', 'TDLib\'s JSON that stays of each message $what, beside what is shown of it', bytes, 'bytes');
+        expect(whole, 0);
+        expect(bytes, lessThan(250));
       }
     });
 
@@ -347,8 +350,11 @@ void main() {
       await settle();
       expect([for (var c = 0; c < 40; c++) tg.messagesOf('${_busy - c}').length], everyElement(125));
       expect(tg.debugRaw, hasLength(5000));
-      perf('tele21', 'TDLib\'s JSON that stays of a busy day\'s 5,000 messages, 1,500 of them pictures, beside what is shown of them', _bytes(tg.debugRaw.values), 'bytes');
-      perf('tele21', 'TDLib\'s JSON that stays of the 1,000 people who wrote them', _bytes([for (var i = 0; i < 1000; i++) tg.debugPeople[5001 + i]]), 'bytes');
+      final messages = _bytes(tg.debugRaw.values), people = _bytes([for (var i = 0; i < 1000; i++) tg.debugPeople[5001 + i]]);
+      perf('tele21', 'TDLib\'s JSON that stays of a busy day\'s 5,000 messages, 1,500 of them pictures, beside what is shown of them', messages, 'bytes');
+      perf('tele21', 'TDLib\'s JSON that stays of the 1,000 people who wrote them', people, 'bytes');
+      expect(messages, lessThan(1200000));
+      expect(people, lessThan(450000));
     });
 
     // Whatever is read of a message as it comes is read again when it is edited: each field must still be there, in full.
@@ -679,19 +685,28 @@ void main() {
     List<Object?> card(InboxProfile? p) => [p?.network, p?.id, p?.name, p?.username, p?.bio, p?.status, p?.avatar, p?.number, p?.bot, p?.seen];
     int asked(FakeTd td, String type) => td.types.where((t) => t == type).length;
 
+    /// However each person came, none is kept whole: neither what is read of them nowhere here nor the rest of their
+    /// picture.
+    void trimmed(Telegram tg) {
+      expect(tg.debugPeople.values.expand((u) => u.keys), isNot(contains('language_code')));
+      expect(tg.debugPeople.values.expand((u) => (u['profile_photo'] as Json? ?? const {}).keys), everyElement('small'));
+    }
+
     test('1,000 people with a picture', () async {
       final (tg, td) = await signedIn();
       for (var i = 0; i < 1000; i++) {
         td.say(_tells(_user(5001 + i, first: 'Person $i', last: 'Of the crowd', names: ['person_$i'], photo: 100000 + i * 10)));
       }
       await settle();
-      perf('tele21', 'TDLib\'s JSON that stays of each of 1,000 people with a picture', _bytes([for (var i = 0; i < 1000; i++) tg.debugPeople[5001 + i]]) / 1000, 'bytes');
-      // Each as their picture comes down, in full: as much as before it, and no more.
+      double each() => _bytes([for (var i = 0; i < 1000; i++) tg.debugPeople[5001 + i]]) / 1000;
+      perf('tele21', 'TDLib\'s JSON that stays of each of 1,000 people with a picture', each(), 'bytes');
+      expect(each(), lessThan(450));
       for (var i = 0; i < 1000; i++) {
         td.say(_down(100000 + i * 10, '/tg/profile_photos/$i.jpg'));
       }
       await settle();
-      perf('tele21', 'TDLib\'s JSON that stays of each of them once their picture has come down', _bytes([for (var i = 0; i < 1000; i++) tg.debugPeople[5001 + i]]) / 1000, 'bytes');
+      perf('tele21', 'TDLib\'s JSON that stays of each of them once their picture has come down', each(), 'bytes');
+      expect(each(), lessThan(450));
       expect([for (var i = 0; i < 1000; i++) tg.faceOf('${5001 + i}')], [for (var i = 0; i < 1000; i++) '/tg/profile_photos/$i.jpg']);
     });
 
@@ -715,6 +730,7 @@ void main() {
       }
       perf('tele21', 'tellings of the whole network for 100 updates of a person in what is read nowhere here (colours, premium, stars)', told, 'notifications');
       perf('tele21', 'chats\' rows made for them, the list read after each', Telegram.debugRows, 'rows');
+      expect((told, Telegram.debugRows), (0, 0));
       final now = tg.chatById('$_ann')!;
       expect((now.title, now.stranger, now.flag, now.service, now.avatar), (row.title, row.stranger, row.flag, row.service, row.avatar));
     });
@@ -775,6 +791,7 @@ void main() {
       td.say(_tells(_user(_bo, first: 'Bo', photo: 710, path: '/tg/profile_photos/710.jpg')));
       await settle();
       perf('tele21', 'tellings of the whole network for a person said again once their picture came down for their card', told, 'notifications');
+      expect(told, 0);
       expect((tg.faceOf('$_ann'), tg.faceOf('$_bo')), ('/tg/profile_photos/700.jpg', '/tg/profile_photos/710.jpg'));
     });
 
@@ -812,6 +829,7 @@ void main() {
       expect([for (final u in people) card(await tg.profileOf(user: '${u['id']}'))], cards);
       expect([for (final u in people) tg.faceOf('${u['id']}')], ['/tg/profile_photos/720.jpg', '/tg/profile_photos/kim.jpg', null, null]);
       expect(asked(td, 'getUser'), 4);
+      trimmed(tg);
     });
 
     test('a search finds someone known already, and asks for the rest', () async {
@@ -833,6 +851,7 @@ void main() {
       const there = [('telegram', '12', '@kim', null, null, '@kim'), ('telegram', '11', 'Jo Park', '+15551230001', '/tg/profile_photos/720.jpg', '@jopark')];
       expect(all(), there);
       expect(asked(td, 'getUser'), 2);
+      trimmed(tg);
       expect(td.sent.where((r) => r['@type'] == 'downloadFile').map((r) => r['file_id']), [730], reason: 'the picture not here yet, once');
       people.map(_tells).forEach(td.say);
       await settle();
