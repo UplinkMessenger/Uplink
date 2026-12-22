@@ -778,10 +778,13 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     if (signer == null) throw FilesError(0, 'Not connected to the relay yet.');
     final key = FileSeal.filesKey(c.seed), room = FileSeal.filesRoom(c.seed);
     final roster = _trusted(c);
-    Future<Uint8List> sealed(Map<String, Object?> o, int rv) async {
-      final last = s._log.lastOrNull;
-      final ph = last != null && last.seq == s.seq ? last.sh ?? '' : '';
-      return _sealEntry(c, key, await FileOp.sign(o, space: room, prev: s.seq, prevHash: ph, rv: rv, publicKey: signer.publicKey, sign: (words) => signSeal(signer, Uint8List.fromList(words))));
+    // Signed for one place and sent for that very one: the list may be read on while it is signed (Safari gives way
+    // meanwhile, as a phone's keystore does), and nobody believes an entry that is in another place than it says.
+    Future<int> add(Map<String, Object?> o, int rv) async {
+      final at = s.seq, last = s._log.lastOrNull;
+      final ph = last != null && last.seq == at ? last.sh ?? '' : '';
+      final signed = await FileOp.sign(o, space: room, prev: at, prevHash: ph, rv: rv, publicKey: signer.publicKey, sign: (words) => signSeal(signer, Uint8List.fromList(words)));
+      return api.append(_sealEntry(c, key, signed), after: at);
     }
 
     var wrote = 0;
@@ -791,7 +794,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
           final rj = roster.toJson();
           if (utf8.encode(jsonEncode(rj)).length <= _rosterMost) {
             try {
-              wrote = await api.append(await sealed(FileOp.roster(rj), roster.version), after: s.seq);
+              wrote = await add(FileOp.roster(rj), roster.version);
               await s._catchUp(wrote);
             } on FilesError catch (e) {
               // Only a log that moved on, or a relay out of reach, is tried again; a roster the relay won't take (too
@@ -806,7 +809,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         }
         if (op == null) return wrote;
         final rv = math.min(roster?.version ?? 0, s._list.rosterVersion);
-        return await api.append(await sealed(op, rv), after: s.seq);
+        return await add(op, rv);
       } on FilesError catch (e) {
         // The relay's list started again (swept after ninety days unused, or the box's data lost) while this device
         // kept its own: what it kept is let go, or every write would be sent after an entry the relay no longer has.
