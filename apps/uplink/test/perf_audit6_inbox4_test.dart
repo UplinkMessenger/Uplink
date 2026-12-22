@@ -18,7 +18,6 @@ import 'package:ghost_messaging/inbox/matrix.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/inbox/whatsapp.dart';
-import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
@@ -848,8 +847,6 @@ void main() {
 
   group('inbox44: Telegram\'s first pages', () {
     testWidgets('200 chats, 60 channels and 120 people come as the first pages are asked for, on a phone', (tester) async {
-      Telegram.debugTogether = false;
-      addTearDown(() => Telegram.debugTogether = PlatformInfo.isMacOS);
       final (tg, td) = await _telegram(dir, pages: false);
       addTearDown(tg.dispose);
       await tester.pump();
@@ -863,8 +860,8 @@ void main() {
         if (i % 4 == 3) await tester.pump(const Duration(milliseconds: 1));
       }
       await tester.pump(const Duration(milliseconds: 40));
-      perf('inbox44', 'tellings of the whole network as 200 chats, 60 channels and 120 people come at a phone\'s start, the first pages still coming', told, 'notifications');
-      perf('inbox44', 'times the list of chats was made and sorted for that start', Telegram.debugLists, 'lists');
+      perf('inbox44', 'tellings of the whole network as 200 chats, 60 channels and 120 people come at a phone\'s start, the first pages still coming', told, 'notifications', most: 20);
+      perf('inbox44', 'times the list of chats was made and sorted for that start', Telegram.debugLists, 'lists', most: 20);
       expect(tg.chats, hasLength(200));
       for (var page = 0; page < 2; page++) {
         td.say({'@type': 'error', 'code': 404, '@extra': td.sent.lastWhere((r) => r['@type'] == 'loadChats')['@extra']});

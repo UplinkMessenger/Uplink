@@ -389,7 +389,7 @@ class Telegram extends InboxNetwork {
       notifyListeners();
     });
     final client = _td;
-    _loadingList = debugTogether;
+    _loadingList = true;
     unawaited(_loadAll().whenComplete(() {
       if (client != _td || _disposed) return;
       _loadingList = false;
@@ -932,11 +932,6 @@ class Telegram extends InboxNetwork {
       notifyListeners();
     }
   }
-
-  /// Whether what comes with the first pages is told together here: on a Mac alone. A test gives another device's answer
-  /// (test/perf_audit6_inbox4_test.dart).
-  @visibleForTesting
-  static bool debugTogether = PlatformInfo.isMacOS;
 
   bool _loadingList = false;
   Timer? _listTick;
