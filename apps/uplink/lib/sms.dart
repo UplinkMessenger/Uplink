@@ -34,9 +34,6 @@ class Person {
   /// What they are called on the screen: their name in the contacts, else a business's name, else the number.
   String get label => (name != null && name!.isNotEmpty) ? name! : (business != null && business!.isNotEmpty) ? business! : address;
 
-  /// Whether [other] says everything this does.
-  bool same(Person other) => address == other.address && name == other.name && photo == other.photo && business == other.business && gmGroup == other.gmGroup;
-
   factory Person.from(Map m) =>
       Person(address: (m['address'] as String?) ?? '', name: m['name'] as String?, photo: m['photo'] as String?, business: m['business'] as String?, gmGroup: m['gmGroup'] as String?);
 }
