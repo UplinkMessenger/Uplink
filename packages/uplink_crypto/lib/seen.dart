@@ -241,11 +241,13 @@ class SeenEnvelopes {
   /// Forgets everything: for signing out.
   Future<void> wipe() async {
     _saves.cancel();
-    for (final d in _days.keys.toList()) {
-      await _store.write('${name}_$d', '');
-    }
+    // Out of memory first: a write under way would write a day's file again after it is emptied here.
+    final days = _days.keys.toList();
     _days.clear();
     _filed.clear();
+    for (final d in days) {
+      await _store.write('${name}_$d', '');
+    }
     await _store.write(name, '');
     await _store.write(tailName, '');
     _index = _tail = '';

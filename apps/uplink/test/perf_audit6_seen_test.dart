@@ -80,6 +80,17 @@ class _Kept extends MemoryFsStore {
   _Kept left() => _Kept()..kept.addAll(kept);
 }
 
+/// A store that takes its time: each write lands ten milliseconds after the one before it, as a secret store's do.
+class _Slow extends MemoryFsStore {
+  Future<void> _last = Future.value();
+
+  @override
+  Future<void> write(String name, String value) => _last = _last.then((_) => Future<void>.delayed(const Duration(milliseconds: 10))).then((_) => super.write(name, value));
+
+  /// What stands in it that says anything.
+  Map<String, String> get says => {for (final e in kept.entries) if (e.value.isNotEmpty) e.key: e.value};
+}
+
 /// One device as the app sets it up: forward secrecy and the list of envelopes seen over one store, and a switchboard
 /// that opens what comes and asks them both.
 class _Here {
@@ -441,6 +452,51 @@ void main() {
         for (final (e, _) in world.words.take(4)) {
           expect(next.seen.had('${world.friend.id}:${e.id}'), isFalse);
         }
+      });
+    });
+
+    test('signed out while the list of envelopes is being written, at whatever moment, nothing of it is left, and what comes after is kept', () {
+      for (var ms = 0; ms <= 60; ms++) {
+        fakeAsync((async) {
+          final clock = Clock()..t = _World.morning, kept = _Slow();
+          SeenEnvelopes open() {
+            final seen = SeenEnvelopes(store: kept, now: clock.now);
+            unawaited(seen.load());
+            async.flushMicrotasks();
+            return seen;
+          }
+
+          // One more than the short list has room for: the list of days, the day's file and the short list are written.
+          final seen = open(), names = _World.tags(SeenEnvelopes.mostTail + 1);
+          for (final name in names) {
+            expect(seen.take(name, clock.t.millisecondsSinceEpoch), Seen.fresh);
+          }
+          _pass(async, clock, Duration(seconds: 2, milliseconds: ms));
+          unawaited(seen.wipe());
+          _pass(async, clock, const Duration(seconds: 1));
+          expect(kept.says, isEmpty, reason: 'signed out $ms ms into the write');
+          expect(seen.take(names.first, clock.t.millisecondsSinceEpoch), Seen.fresh);
+          _pass(async, clock, const Duration(seconds: 3));
+          expect(open().had(names.first), isTrue, reason: 'signed out $ms ms into the write');
+        });
+      }
+    });
+
+    test('a prekey offered as signing out waits for the secret store is not kept for whoever is signed in next', () {
+      fakeAsync((async) {
+        final clock = Clock()..t = _World.morning, kept = _Kept(), secrets = _Slow()..kept.addAll(world.secrets.kept);
+        final fs = ForwardSecrecy(device: '5' * 32, secrets: secrets, plain: kept, now: clock.now);
+        unawaited(fs.load());
+        async.flushMicrotasks();
+        unawaited(fs.wipe());
+        _pass(async, clock, const Duration(milliseconds: 5));
+        final offer = FsBundle(device: 'd' * 32, prekey: '01020304', key: world.friend.keys.public, made: _World.morning.millisecondsSinceEpoch);
+        expect(fs.heard(world.friend.id, offer.toJson()), isTrue);
+        expect(secrets.says, isNotEmpty, reason: 'the prekeys are still being deleted');
+        _pass(async, clock, const Duration(minutes: 6));
+        unawaited(fs.close());
+        async.flushMicrotasks();
+        expect([secrets.says, kept.kept.values.where((v) => v.isNotEmpty)], [isEmpty, isEmpty]);
       });
     });
 
