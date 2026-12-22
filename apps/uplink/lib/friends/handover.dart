@@ -28,15 +28,13 @@ Future<Object?> answerHandover(Map<String, Object?> what) async {
   if (hd is String) (StrangerWatch.instance?.devices ?? StrangerDevices(Account.instance.store)).linked(hd);
   final theirs = what['buddies'];
   final b = Buddies.instance;
-  var list = jsonEncode([for (final x in b.all) x.toJson()]);
+  // Read as it is given, never from before a wait: what friends say goes on coming while the key below is read.
+  String list() => jsonEncode([for (final x in b.all) x.toJson()]);
   if (theirs is String && theirs.isNotEmpty) {
     // Kept only where theirs brought something: the same list was written again, the routes read again and everyone
     // here told, each time a computer asked.
-    final merged = DeskOwnCalls.mergeBuddies(list, theirs);
-    if (merged != list) {
-      await b.takeAll(merged);
-      list = jsonEncode([for (final x in b.all) x.toJson()]);
-    }
+    final had = list(), merged = DeskOwnCalls.mergeBuddies(had, theirs);
+    if (merged != had) await b.takeAll(merged);
   }
   // The Uplink account this phone is signed in to, by its address and username only (never its words or password):
   // the computer asks to be signed in to the same one, and warns before another, which would make the two different
@@ -56,13 +54,15 @@ Future<Object?> answerHandover(Map<String, Object?> what) async {
     // The mark leaves out when each was heard, which a request told again moves by itself, and the order they stand in:
     // neither is anything a computer takes in (DeskOwnCalls.mergeBuddies).
     final mark = deskStamp([for (final x in [...b.all]..sort((m, n) => m.id.compareTo(n.id))) x.toJsonUndated()]);
-    return {if (what['have'] == mark) 'same': 1 else 'buddies': list, 'stamp': mark, 'account': account, 'me': who};
+    // With the very list it is the mark of: one friend more in the mark than in the list, and the computer, told `same`
+    // from then on, would never hear of them.
+    return {if (what['have'] == mark) 'same': 1 else 'buddies': list(), 'stamp': mark, 'account': account, 'me': who};
   }
   final scalar = await Sms.instance.identityExport();
   final calls = Sms.calls;
   return {
     'scalar': NetCrypto.hex(scalar),
-    'buddies': list,
+    'buddies': list(),
     if (calls is OverlayCalls) 'chats': calls.chats.toJson(),
     'me': who,
     'account': account,

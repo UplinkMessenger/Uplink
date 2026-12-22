@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/desk_stamp.dart';
@@ -235,6 +236,12 @@ class _Link extends PhoneLink {
   }
 }
 
+/// The account a phone is signed in to, as far as its answer to a handover reads it.
+class _Account extends Fake implements Account {
+  @override
+  String? get address => 'local-fixture';
+}
+
 /// The phone at the other end of the link, answering a handover with the phone's own code (lib/friends/handover.dart)
 /// over the phone's own friends. What crosses is counted as the JSON it crosses as.
 class _PhoneEnd extends LinkCalls {
@@ -250,6 +257,10 @@ class _PhoneEnd extends LinkCalls {
   /// Done while the answer is on its way back.
   Future<void> Function()? onTheWay;
 
+  /// The account the phone's own code finds it in, whose key it reads as it answers; and what comes to it meanwhile.
+  Account? signedIn;
+  VoidCallback? meanwhile;
+
   @override
   Set<String> get caps => const {'handover'};
 
@@ -262,12 +273,15 @@ class _PhoneEnd extends LinkCalls {
     // Both ends are in this one process: the phone's friends stand as the app's while its answer begins.
     final computers = Buddies.instance;
     Buddies.instance = friends;
+    if (signedIn != null) Account.instance = signedIn;
     final Future<Object?> answering;
     try {
       answering = answerHandover(what);
     } finally {
       Buddies.instance = computers;
+      if (signedIn != null) Account.instance = null;
     }
+    meanwhile?.call();
     final answer = {...await answering as Map, 'account': account};
     if (!marks) answer.remove('stamp');
     final said = jsonEncode(answer);
@@ -633,6 +647,21 @@ void main() {
       expect([mac.byId(_friend(60).id)?.username, mac.byId(_friend(61).id)?.username], ['friend60', 'friend61']);
       await again();
       expect(phone.friends.byId(_friend(61).id)?.username, 'friend61');
+    });
+
+    test('a friend heard of while the phone reads its account\'s key as it answers reaches the computer', () async {
+      phone.signedIn = _Account();
+      phone.meanwhile = () {
+        phone.meanwhile = null;
+        phone.friends.all = [...phone.friends.all, _friend(62)];
+      };
+      await linked();
+      expect(phone.meanwhile, isNull);
+      await again();
+      expect(mac.byId(_friend(62).id)?.username, 'friend62');
+      // And nothing more is sent for it.
+      await again();
+      expect(phone.asks.last.containsKey('buddies'), isFalse);
     });
 
     test('the phone\'s account followed: another key kept, one taken back let go of', () async {
