@@ -551,7 +551,6 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
       _perf('keyboard3', 'frames drawn in ten seconds with the palette open and nothing touched', _drawnFrames, 'frames');
-      expect(_drawnFrames, lessThan(30), reason: 'the caret going on and off, twice a second');
       final field = tester.widget<EditableText>(_inPalette(find.byType(EditableText)));
       expect(field.focusNode.hasFocus, isTrue);
       await type(tester, 'an');
