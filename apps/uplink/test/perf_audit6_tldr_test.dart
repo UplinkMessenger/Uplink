@@ -353,7 +353,7 @@ void main() {
       perf('rail1', 'messages gone through for those five recounts', TldrDay.debugSpaces * 400, 'messages');
       perf('rail1', 'cards\' words hashed (SHA-256) for those five recounts, which change no card', SummarySync.debugKeys, 'hashes');
       expect(friends.byIds, 0, reason: 'the blocked are gathered once for a count');
-      expect(TldrDay.debugSpaces, 5, reason: 'the one space each reaction was in');
+      expect(TldrDay.debugSpaces, 0, reason: 'a reaction is none of the words a day is made of');
       expect(SummarySync.debugKeys, 0, reason: 'no card says anything new');
       expect(_cards(day), before);
       expect(told, 0, reason: 'a reaction changes no card');
@@ -840,7 +840,7 @@ void main() {
       perf('rail1', 'app window: spaces gone through for five reactions in one of 12', TldrDay.debugSpaces, 'spaces');
       perf('rail1', 'app window: network chats gone through for those five reactions', TldrDay.debugChats, 'chats');
       perf('rail1', 'app window: cards\' words hashed (SHA-256) for those five reactions', SummarySync.debugKeys, 'hashes');
-      expect((TldrDay.debugSpaces, TldrDay.debugChats, SummarySync.debugKeys), (5, 0, 0));
+      expect((TldrDay.debugSpaces, TldrDay.debugChats, SummarySync.debugKeys), (0, 0, 0));
       TldrDay.debugSpaces = TldrDay.debugChats = SummarySync.debugKeys = 0;
       for (var i = 0; i < 5; i++) {
         busy.come('c5', 'Word $i in the window');
