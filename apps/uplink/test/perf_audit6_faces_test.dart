@@ -1102,9 +1102,9 @@ void main() {
       await count('as a message comes', () {
         w.net.said = [...w.net.said, said(20)];
         w.net.notifyChat('42');
-      }, most: 1);
+      }, most: 0);
       expect(find.textContaining('Message 20', findRichText: true), findsWidgets);
-      await count('as its person comes on', () => w.net.says(() => w.net.online.add('42')), most: 1);
+      await count('as its person comes on', () => w.net.says(() => w.net.online.add('42')), most: 0);
       expect(find.text('Telegram · online'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

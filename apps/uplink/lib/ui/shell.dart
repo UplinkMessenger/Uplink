@@ -2097,10 +2097,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   static Widget _lightsIf(bool on, Widget child) => on ? TopBarLights(child: child) : child;
 
-  /// [child] told its own box is the screen's size, so the list and the pane each lay out for their share.
-  Widget _sized(Widget child) => LayoutBuilder(
-        // The screens measure themselves against the screen they are on: here that is their share of the window.
-        builder: (context, box) => MediaQuery(data: MediaQuery.of(context).copyWith(size: Size(box.maxWidth, box.maxHeight)), child: child),
+  /// [child] told its own box is the screen's size, so the list and the pane each lay out for their share. On a layer of
+  /// its own, round the [LayoutBuilder]: anything built below one lays it out again, and that paints the layer it is in,
+  /// which was the whole window's.
+  Widget _sized(Widget child) => RepaintBoundary(
+        child: LayoutBuilder(
+          // The screens measure themselves against the screen they are on: here that is their share of the window.
+          builder: (context, box) => MediaQuery(data: MediaQuery.of(context).copyWith(size: Size(box.maxWidth, box.maxHeight)), child: child),
+        ),
       );
 
   @override
