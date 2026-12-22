@@ -267,11 +267,13 @@ class ForwardSecrecy {
         if (x is List && x.length == 2 && x[0] is String && x[1] is String) _seen[x[0] as String] = x[1] as String;
       }
     } catch (_) {}
-    // The short list's after them, as they came, so that it is still the oldest that go where there are too many.
+    // The short list's after them, as they came, so that it is still the oldest that go where there are too many. Not
+    // those a prekey deleted since opened, which open no more: an app that stopped as [seenName] was written without
+    // them has them on the short list still, and each would push out one that counts.
     try {
       _tail = await _plain.read(tailName) ?? '';
       for (final x in _tail.isEmpty ? const [] : jsonDecode(_tail) as List) {
-        if (x is List && x.length == 2 && x[0] is String && x[1] is String) _note(x[0] as String, x[1] as String);
+        if (x is List && x.length == 2 && x[0] is String && _mine.any((p) => p.id == x[1])) _note(x[0] as String, x[1] as String);
       }
     } catch (_) {}
     _passed.clear();
