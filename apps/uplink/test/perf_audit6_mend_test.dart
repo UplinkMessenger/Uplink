@@ -802,8 +802,8 @@ void main() {
       await _drawn(tester);
       _perf('mend10', 'requests sent to someone in a call by two presses of the row that adds them', friends.asks, 'requests');
       _perf('mend10', 'rows saying that the request is sent, after the first', said, 'rows');
-      expect(friends.asks, 2); // fails here
-      expect(said, 0); // fails here
+      expect(friends.asks, 1);
+      expect(said, 1);
       Navigator.of(page, rootNavigator: true).pop();
       await _shut(tester);
     });
@@ -819,7 +819,7 @@ void main() {
       await _drawn(tester);
       final offered = find.text('Maya').evaluate().length;
       _perf('mend10', 'friends made while New space is open that it offers to share with, of one', offered, 'friends');
-      expect(offered, 0); // fails here
+      expect(offered, 1);
       expect(find.text('Friday hang'), findsOneWidget);
       await _shut(tester);
     });

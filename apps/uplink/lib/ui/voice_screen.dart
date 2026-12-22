@@ -984,7 +984,6 @@ class _NewChannelScreenState extends State<NewChannelScreen> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final friends = Buddies.instance.roomFriends;
     return GhostPage(
       title: 'New space',
       body: SettingsPaneScope(
@@ -999,17 +998,23 @@ class _NewChannelScreenState extends State<NewChannelScreen> {
               SizedBox(height: t.space(6)),
               SpaceKindCards(value: _kind, onChanged: (k) => setState(() => _kind = k)),
               SizedBox(height: t.space(6)),
-              PaneSection(
-                title: 'Share with',
-                description: Text(friends.isEmpty ? 'Add friends by username (Settings › Me › Friends) to share spaces with them.' : 'They can see who\'s in it and hop in any time.'),
-                children: [
-                  for (final f in friends)
-                    SettingRow(
-                      icon: AppIcon(Lucide.userRound, size: 18),
-                      label: f.shown,
-                      control: GlacierSwitch(checked: _with.contains(f.id), onCheckedChange: (on) => set(() => on ? _with.add(f.id) : _with.remove(f.id)), ariaLabel: f.shown),
-                    ),
-                ],
+              ListenableBuilder(
+                listenable: Buddies.instance,
+                builder: (context, _) {
+                  final friends = Buddies.instance.roomFriends;
+                  return PaneSection(
+                    title: 'Share with',
+                    description: Text(friends.isEmpty ? 'Add friends by username (Settings › Me › Friends) to share spaces with them.' : 'They can see who\'s in it and hop in any time.'),
+                    children: [
+                      for (final f in friends)
+                        SettingRow(
+                          icon: AppIcon(Lucide.userRound, size: 18),
+                          label: f.shown,
+                          control: GlacierSwitch(checked: _with.contains(f.id), onCheckedChange: (on) => set(() => on ? _with.add(f.id) : _with.remove(f.id)), ariaLabel: f.shown),
+                        ),
+                    ],
+                  );
+                },
               ),
               SizedBox(height: t.space(6)),
               PaneSection(children: [
@@ -1556,7 +1561,7 @@ class _PersonSheet extends StatelessWidget implements UsagePage {
               child: ColoredBox(
                 color: t.color('app-paper-2'),
                 child: ListenableBuilder(
-                  listenable: Listenable.merge([v, session, CallPin.who]),
+                  listenable: Listenable.merge([v, session, CallPin.who, Buddies.instance]),
                   builder: (context, _) {
                     final me = id == 'me';
                     final m = session.members[id];
