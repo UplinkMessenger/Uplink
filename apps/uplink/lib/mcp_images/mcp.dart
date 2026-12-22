@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:http/http.dart' as http;
 
 import 'provider.dart';
+import 'sticker.dart';
 
 enum McpImageKind {
   reaction(
@@ -14,7 +16,13 @@ enum McpImageKind {
     192,
   ),
   image('Image', 'One finished standalone image, without a mockup or frame.', 2048),
-  sticker('Sticker', 'One die-cut sticker with a white keyline and generous transparent margins on a square canvas.', 512);
+  sticker(
+    'Sticker',
+    'One centered die-cut sticker with a continuous white outline and generous margins on a square canvas. '
+        'Return a transparent PNG with real alpha outside the outline. Never draw a checkerboard, grid or shadow. '
+        'If alpha is unavailable, use a completely solid white background.',
+    512,
+  );
 
   const McpImageKind(this.label, this.direction, this.side);
   final String label, direction;
@@ -179,6 +187,26 @@ class McpImageClient {
     return schema is Map && schema['properties'] is Map && schema['properties'].containsKey(key);
   }
 
+  // Only send options explicitly supported by this tool. Retrying a rejected
+  // generation with a different set of arguments could charge the user twice.
+  Map<String, Object> _stickerOptions(String name) {
+    final schema = _tools[name]?['inputSchema'];
+    if (schema is! Map || schema['properties'] is! Map) return const {};
+    final fields = schema['properties'] as Map;
+    bool offers(String field, String value) {
+      final spec = fields[field];
+      return spec is Map && spec['enum'] is List && (spec['enum'] as List).contains(value);
+    }
+
+    return {
+      if (offers('background', 'transparent'))
+        'background': 'transparent'
+      else if (fields['transparent_background'] case {'type': 'boolean'})
+        'transparent_background': true,
+      if (offers('output_format', 'png')) 'output_format': 'png',
+    };
+  }
+
   Future<Map> _call(String tool, Map<String, Object> args) async {
     _check();
     final result = await (bridge?.call(tool, args) ?? _request('tools/call', {'name': tool, 'arguments': args}));
@@ -196,6 +224,7 @@ class McpImageClient {
       'prompt': '${kind.direction}\n$text',
       if (_has(generate, 'include_images')) 'include_images': true,
       if (_has(generate, 'aspect_ratio') && kind != McpImageKind.image) 'aspect_ratio': '1:1',
+      if (kind == McpImageKind.sticker) ..._stickerOptions(generate),
     });
     final status = provider.profile.statusTools.where(_tools.containsKey).firstOrNull;
     String? task, project;
@@ -316,6 +345,17 @@ Future<Uint8List> normalizeImage(Uint8List bytes, McpImageKind kind) async {
       try {
         final frame = await codec.getNextFrame();
         try {
+          if (kind == McpImageKind.sticker) {
+            final pixels = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+            if (pixels != null) {
+              final sticker = await compute(stickerCutout, (
+                rgba: Uint8List.sublistView(pixels),
+                width: frame.image.width,
+                height: frame.image.height,
+              ));
+              if (sticker != null) return sticker;
+            }
+          }
           final png = await frame.image.toByteData(format: ui.ImageByteFormat.png);
           if (png == null || png.lengthInBytes > 16 << 20) throw McpImageProblem.invalid;
           return png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes);
