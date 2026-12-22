@@ -772,7 +772,14 @@ class Circles extends ChangeNotifier {
 
   /// [c]'s automod rules, for every one of its spaces: as its signed list says (`am`), else the default's (on, at
   /// standard). A build from before keeps the key as it came.
-  AutomodRules automodOf(Circle c) => AutomodRules.fromJson((bySeed(c.seed) ?? c).manifest.extra['am']);
+  AutomodRules automodOf(Circle c) {
+    final am = (bySeed(c.seed) ?? c).manifest.extra['am'];
+    return am is Map ? _automods[am] ??= AutomodRules.fromJson(am) : AutomodRules.defaults;
+  }
+
+  /// The rules read from each circle's list, by what it says of them, which never changes in a list: each message heard
+  /// or drawn asks for them.
+  static final _automods = Expando<AutomodRules>();
 
   /// Sets [c]'s automod rules, for everyone in it; false where this install may not change the circle.
   Future<bool> setAutomod(Circle c, AutomodRules rules) {

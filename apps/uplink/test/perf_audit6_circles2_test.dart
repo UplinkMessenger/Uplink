@@ -1193,10 +1193,28 @@ void _names() {
         }
       }
 
-      _perf('circles25', 'names checked against the automod\'s words as 10 people say 1,000 things', checked(() => hear(wire)), 'names');
-      _perf('circles25', 'names checked as they say 1,000 more', checked(() => hear(wire)), 'names');
+      final first = checked(() => hear(wire));
+      _perf('circles25', 'names checked against the automod\'s words as 10 people say 1,000 things', first, 'names');
+      final more = checked(() => hear(wire));
+      _perf('circles25', 'names checked as they say 1,000 more', more, 'names');
       final others = const AutomodRules(level: AutomodLevel.strict, block: ['cassette']).toJson();
-      _perf('circles25', 'names checked as they say 1,000 more under other rules', checked(() => hear(others)), 'names');
+      final under = checked(() => hear(others));
+      _perf('circles25', 'names checked as they say 1,000 more under other rules', under, 'names');
+      expect((first, more, under), (10, 0, 10));
+    });
+
+    test('of a crowd\'s names the newest are remembered, and one forgotten is read again as it was', () {
+      final m = moderation();
+      const rules = AutomodRules(level: AutomodLevel.strict, block: ['mixtape']);
+      String shown(int i) => m.shownName('person', i == 0 ? 'Mixtape' : 'Person $i', exempt: false, activeRules: rules);
+      const most = SpaceModeration.namesKept;
+      expect(checked(() {
+        for (var i = 0; i <= most; i++) {
+          expect(shown(i), i == 0 ? SpaceModeration.standInName('person') : 'Person $i');
+        }
+      }), most + 1);
+      expect(checked(() => expect(shown(most), 'Person $most')), 0);
+      expect(checked(() => expect(shown(0), SpaceModeration.standInName('person'))), 1, reason: 'the oldest went as the last came');
     });
 
     test('a name is shown or stood in for as the rules in force say, asked once or again', () {
@@ -1241,6 +1259,7 @@ void _names() {
       }
       expect(read.toSet(), everyElement(first));
       _perf('circles25', 'times a circle\'s rules are read out of its list as they are looked at 100 times', read.length, 'readings');
+      expect(read, hasLength(1));
       expect(await circles.setAutomod(c, second), isTrue);
       expect(circles.automodOf(c), second);
       expect(await circles.setAutomod(c, first), isTrue);

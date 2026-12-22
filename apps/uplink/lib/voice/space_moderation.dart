@@ -229,11 +229,24 @@ class SpaceModeration {
     return _fitName(name, activeRules) ? name : standInName(id);
   }
 
-  /// Whether [name] may be shown under [rules].
+  /// Whether [name] may be shown under [rules]: read against the word list once, however much is said under it, until
+  /// the rules change.
   bool _fitName(String name, AutomodRules rules) {
+    if (!identical(rules, _fitUnder)) {
+      if (rules != _fitUnder) _fit.clear();
+      _fitUnder = rules;
+    }
+    if (_fit[name] case final fit?) return fit;
     assert(++nameChecks > 0);
-    return automodCheckName(name, rules).ok;
+    if (_fit.length >= namesKept) _fit.remove(_fit.keys.first);
+    return _fit[name] = automodCheckName(name, rules).ok;
   }
+
+  final Map<String, bool> _fit = {};
+  AutomodRules? _fitUnder;
+
+  /// The most names whose reading is kept.
+  static const namesKept = 500;
 
   /// How many names were checked against the word list, for a test to count (test/perf_audit6_circles2_test.dart).
   @visibleForTesting
