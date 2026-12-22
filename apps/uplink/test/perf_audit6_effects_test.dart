@@ -144,9 +144,8 @@ void main() {
         _perf('cosmetics1', 'frames produced in one second at $hz Hz, one moving nameplate on screen and nothing else', s.frames, 'frames');
         _perf('cosmetics1', 'pictures of that nameplate made in the same second at $hz Hz (30 is the clock\'s rate)', s.drawn, 'pictures');
         expect(s.drawn, inInclusiveRange(25, 31), reason: 'the plate is still drawn at the clock\'s thirty a second');
-        // A frame for each tick and no more: 60 (or 120) before the clock rested between its ticks. At 120 Hz a tick
-        // that falls just short of its moment costs one frame more, so up to two a tick there.
-        expect(s.frames, inInclusiveRange(25, hz == 60 ? 32 : 60), reason: 'no frame asked for between two ticks');
+        // A frame for each tick and no more: 60 (or 120) before the clock rested between its ticks.
+        expect(s.frames, inInclusiveRange(25, 32), reason: 'no frame asked for between two ticks');
         expect(clock.seconds - before, closeTo(1, 0.05), reason: 'the clock keeps the time');
         // The piece gone: the clock stopped, and nothing left waiting (the test fails on a pending timer).
         await tester.pumpWidget(const SizedBox());
@@ -159,10 +158,12 @@ void main() {
     // A screen's refreshes are not a whole number of microseconds apart. At 60 or 120 a second they fall on the clock's
     // own moments, some microseconds to one side or the other; at 59.94 they drift past them, once round in 17 seconds.
     // The clock alone, with one thing on it: how many frames it asks for, and how many times it ticks.
-    for (final (says, hz, seconds) in [
-      ('a 60 Hz screen, its refreshes 5 microseconds before the clock\'s moments', 60.0, 1),
-      ('a 120 Hz screen, its refreshes 5 microseconds before the clock\'s moments', 120.0, 1),
-      ('a 59.94 Hz screen, its refreshes drifting past the clock\'s moments, over 17 seconds', 59.94, 17),
+    // On those moments there is no frame but the ticks' own; drifting past them, a tenth of the ticks have one more, where
+    // the refresh before the tick's own comes so near the tick that it might be the one.
+    for (final (says, hz, seconds, most) in [
+      ('a 60 Hz screen, its refreshes 5 microseconds before the clock\'s moments', 60.0, 1, 31),
+      ('a 120 Hz screen, its refreshes 5 microseconds before the clock\'s moments', 120.0, 1, 31),
+      ('a 59.94 Hz screen, its refreshes drifting past the clock\'s moments, over 17 seconds', 59.94, 17, 35),
     ]) {
       testWidgets('the frames the clock asks for on $says', (tester) async {
         _countFrames(tester);
@@ -185,11 +186,71 @@ void main() {
         }
         _perf('cosmetics1', 'frames a second the clock asks for on $says', ((_frames - f) / seconds * 10).round() / 10, 'frames');
         _perf('cosmetics1', 'ticks a second it makes on $says (30 is its rate)', (ticks / seconds * 10).round() / 10, 'ticks');
-        expect(ticks / seconds, closeTo(IonClock.fps, 1));
+        expect(ticks / seconds, closeTo(IonClock.fps, 1), reason: 'the pieces move as before, thirty times a second');
+        expect((_frames - f) / seconds, lessThanOrEqualTo(most), reason: 'no frame for a tick that is not due yet');
         clock.detach();
         expect(clock.running, isFalse);
       });
     }
+
+    // A timer is some milliseconds late, more on a busy computer, and one that misses its refresh makes the tick late by
+    // another. So the clock asks for a tick's frame as soon as no other is ahead of it, not just before the tick is due.
+    testWidgets('the clock asks for its frame with most of a refresh to spare', (tester) async {
+      _countFrames(tester);
+      await tester.pumpWidget(const SizedBox());
+      final clock = IonClock.instance..attach();
+      await tester.pump();
+      await toItsMoment(tester);
+      final f = _frames, s = clock.seconds;
+      // Two refreshes of 16.7 ms to the next tick: none asked for between, and 12 ms to spare for the second.
+      await tester.binding.delayed(const Duration(milliseconds: 17));
+      expect(tester.binding.hasScheduledFrame, isFalse, reason: 'no frame at the refresh between two ticks');
+      await tester.binding.delayed(const Duration(milliseconds: 4));
+      expect(tester.binding.hasScheduledFrame, isTrue, reason: 'asked for once that refresh has gone by');
+      await tester.pump(const Duration(microseconds: 12334));
+      expect(_frames - f, 1);
+      expect(clock.seconds - s, closeTo(1 / IonClock.fps, 0.0001), reason: 'the tick came with that frame');
+      clock.detach();
+      expect(clock.running, isFalse);
+    });
+
+    // Where it comes too late all the same (a busy computer, a screen slow to start again) the pieces must not move
+    // unevenly for it: the clock asks for every refresh again, as it always did, and rests once a second has gone well.
+    testWidgets('a clock that woke too late goes a second without a rest', (tester) async {
+      _countFrames(tester);
+      await tester.pumpWidget(const SizedBox());
+      final clock = IonClock.instance..attach();
+      var ticks = 0;
+      void tick() => ticks++;
+      clock.addListener(tick);
+      addTearDown(() => clock.removeListener(tick));
+      await tester.pump();
+      await toItsMoment(tester);
+      await tester.pump(const Duration(milliseconds: 50)); // the refresh it rested for went by at 33.3
+      ticks = 0;
+      final busy = await aSecond(tester, 60);
+      expect(busy.frames, inInclusiveRange(58, 60), reason: 'a frame at every refresh');
+      expect(ticks, inInclusiveRange(29, 31));
+      ticks = 0;
+      final calm = await aSecond(tester, 60);
+      expect(calm.frames, inInclusiveRange(29, 32), reason: 'resting again');
+      expect(ticks, inInclusiveRange(29, 31));
+      clock.detach();
+      expect(clock.running, isFalse);
+    });
+
+    // Without its rate there is no telling which refresh is the tick's.
+    testWidgets('where the screen does not say how fast it is, the clock asks for every refresh', (tester) async {
+      _countFrames(tester);
+      screenSays(tester, 0);
+      await tester.pumpWidget(await host(tester, plate));
+      await tester.pump();
+      final s = await aSecond(tester, 60);
+      expect(s.frames, 60);
+      expect(s.drawn, inInclusiveRange(25, 31));
+      await tester.pumpWidget(const SizedBox());
+      expect(IonClock.instance.running, isFalse);
+    });
 
     testWidgets('behind another window and back in front, the clock goes on and the plate is drawn again', (tester) async {
       _countFrames(tester);

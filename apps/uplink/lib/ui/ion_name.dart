@@ -24,7 +24,7 @@ import 'name_raster_cache.dart';
 ///
 /// Between two ticks it asks for no frame. A ticker left running asks for one at every refresh of the screen, 60 or
 /// 120 a second, and each is a whole scene sent to be drawn though only 30 differ; so after a tick the ticker is muted
-/// until a little before the next is due.
+/// until only the refresh the next one comes with is ahead.
 class IonClock extends ChangeNotifier {
   IonClock._();
   static final instance = IonClock._();
@@ -38,12 +38,18 @@ class IonClock extends ChangeNotifier {
       !(MediaQuery.maybeDisableAnimationsOf(context) ?? false) &&
       !context.tokens.reducedMotion;
 
-  /// How long before a tick is due the clock wakes for it: a timer may fire late, and the frame then asked for is the
-  /// screen's next. Woken early, it ticks at each refresh as before until the tick comes.
-  static const _early = Duration(milliseconds: 4);
+  /// How far short of its moment, in seconds, a tick is still taken. At 60 or 120 refreshes a second every other or
+  /// fourth one falls on a tick's own moment, a few microseconds to one side or the other: one that came those few
+  /// microseconds too soon was drawn for nothing, and its tick made a whole refresh late.
+  static const _near = 0.002;
 
   Ticker? _ticker;
   Timer? _wake;
+
+  /// When the refresh comes that the clock is resting for, on its own seconds; and how many ticks it has still to make
+  /// without a rest, having come too late for one.
+  double _awaited = double.infinity;
+  int _restless = 0;
   int _users = 0;
   double _offset = 0, _seconds = 0;
   int _lastFrame = -1;
@@ -94,6 +100,7 @@ class IonClock extends ChangeNotifier {
     } else {
       _offset = _seconds;
       _lastFrame = -1;
+      _awaited = double.infinity;
       _wake?.cancel();
       _wake = null;
       // Unmuted once stopped: a ticker stays muted through a stop, and one started muted would never tick.
@@ -105,22 +112,40 @@ class IonClock extends ChangeNotifier {
 
   void _tick(Duration elapsed) {
     final s = _offset + elapsed.inMicroseconds / 1e6;
-    final frame = (s * fps).floor();
+    if (s > _awaited + 0.01) _restless = fps;
+    _awaited = double.infinity;
+    final frame = ((s + _near) * fps).floor();
     if (frame == _lastFrame) return;
     _lastFrame = frame;
     _seconds = s;
     notifyListeners();
-    _rest(Duration(microseconds: (((frame + 1) / fps - s) * 1e6).floor()));
+    if (_restless > 0) {
+      _restless--;
+    } else {
+      _rest((frame + 1) / fps - s);
+    }
   }
 
-  /// Asks for no frame until the next tick, [left] away, is nearly due. The ticker stays active (so [running] holds
-  /// and its time goes on), only unscheduled; a timer that comes late costs that tick one refresh.
-  void _rest(Duration left) {
+  /// Asks for no frame before the one the next tick comes with, that tick due in [left] seconds. The ticker stays
+  /// active (so [running] holds and its time goes on), only unscheduled.
+  ///
+  /// It wakes a quarter of a refresh after the refresh before that one, not just before the tick is due: a timer is
+  /// some milliseconds late, more on a busy computer, and one that misses its refresh makes the tick late by another.
+  /// Where that happens all the same the clock goes a second without a rest, so the pieces move as evenly as they did.
+  /// With several screens it goes by the slowest, soon enough for the others; where one does not say how fast it is
+  /// there is no rest.
+  void _rest(double left) {
     final ticker = _ticker;
-    if (left <= _early || ticker == null || !ticker.isActive) return;
+    if (ticker == null || !ticker.isActive) return;
+    final rates = [for (final screen in SchedulerBinding.instance.platformDispatcher.displays) screen.refreshRate];
+    final rate = rates.isEmpty ? 0.0 : rates.reduce(math.min);
+    // How many refreshes away the tick is; the fewer, where it falls between two.
+    final away = ((left - _near) * rate - 0.1).ceil();
+    if (away < 2) return;
+    _awaited = _seconds + away / rate;
     ticker.muted = true;
     _wake?.cancel();
-    _wake = Timer(left - _early, () {
+    _wake = Timer(Duration(microseconds: ((away - 0.75) / rate * 1e6).round()), () {
       _wake = null;
       ticker.muted = false;
     });
