@@ -1,0 +1,516 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/rendering.dart' show RenderObject, debugOnProfilePaint;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
+import 'package:ghost_messaging/desktop/ui/qr.dart' show QrView;
+import 'package:ghost_messaging/files/files_http.dart';
+import 'package:ghost_messaging/files/files_store.dart';
+import 'package:ghost_messaging/files/local_thumbs.dart';
+import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
+import 'package:ghost_messaging/net/file_seal.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
+import 'package:ghost_messaging/ui/command_palette/command_palette.dart' show CommandPalette;
+import 'package:ghost_messaging/ui/common.dart' show GhostPage;
+import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/ui/nav_style.dart' show NavStyle;
+import 'package:ghost_messaging/ui/shell.dart' show AppShell, AppShellState;
+import 'package:ghost_messaging/ui/space_chat_files.dart' show autoFetchMost;
+import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/voice.dart';
+import 'package:ghost_messaging/wallet/chains.dart';
+import 'package:ghost_messaging/wallet/rpc.dart';
+import 'package:ghost_messaging/wallet/wallet.dart';
+import 'package:glacier/glacier.dart';
+import 'package:qr/qr.dart';
+
+import 'support/list_harness.dart';
+import 'support/wallet_harness.dart';
+
+/// What the Files page costs while a file goes up or comes down, and a QR code on a page that is drawn again (the
+/// sixth performance audit, batch "files"). Each number is printed as `PERF|<finding>|<what>|<number>|<unit>`.
+void _perf(String finding, String what, num n, String unit) {
+  // ignore: avoid_print
+  print('PERF|$finding|$what|$n|$unit');
+}
+
+/// The disk, counting while [counting] how often it is asked, on the thread that draws, whether something under [root]
+/// is there.
+final class _Disk extends IOOverrides {
+  _Disk(this.root);
+  final String root;
+  bool counting = false;
+  int looks = 0;
+
+  bool _counted(String path) => counting && path.startsWith(root);
+
+  @override
+  File createFile(String path) {
+    final f = super.createFile(path);
+    return _counted(path) ? _CountedFile(this, f) : f;
+  }
+
+  @override
+  Directory createDirectory(String path) {
+    final d = super.createDirectory(path);
+    return _counted(path) ? _CountedDirectory(this, d) : d;
+  }
+
+  /// How often it was asked while [during] ran.
+  Future<int> asked(Future<void> Function() during) async {
+    looks = 0;
+    counting = true;
+    try {
+      await during();
+    } finally {
+      counting = false;
+    }
+    return looks;
+  }
+}
+
+/// A file or folder of the cache as a build looks at it: anything else asked of one is not looked for here, and throws.
+class _CountedFile extends Fake implements File {
+  _CountedFile(this.disk, this.file);
+  final _Disk disk;
+  final File file;
+  @override
+  String get path => file.path;
+  @override
+  Directory get parent => file.parent;
+  @override
+  bool existsSync() {
+    disk.looks++;
+    return file.existsSync();
+  }
+}
+
+class _CountedDirectory extends Fake implements Directory {
+  _CountedDirectory(this.disk, this.directory);
+  final _Disk disk;
+  final Directory directory;
+  @override
+  String get path => directory.path;
+  @override
+  Directory get parent => directory.parent;
+  @override
+  bool existsSync() {
+    disk.looks++;
+    return directory.existsSync();
+  }
+
+  @override
+  List<FileSystemEntity> listSync({bool recursive = false, bool followLinks = true}) {
+    disk.looks++;
+    return directory.listSync(recursive: recursive, followLinks: followLinks);
+  }
+}
+
+/// The files relay, as far as one space needs it: a log that already had [start] entries and takes what is added, a
+/// blob read as the test sends its pieces ([blob]), and one put whose pieces wait until the test takes each ([take]).
+class _Relay implements FilesHttp {
+  _Relay(this.author);
+  final String author;
+  int start = 0;
+  final _ops = <Map<String, Object>>[];
+  int get seq => start + _ops.length;
+  FilesInfo get info => FilesInfo(seq: seq, quota: 1 << 30);
+
+  var blob = StreamController<List<int>>();
+  final _waiting = <Completer<void>>[];
+  int get waiting => _waiting.length;
+  void take() => _waiting.removeAt(0).complete();
+
+  @override
+  Future<FilesAnswer> send(String method, Uri url, Map<String, String> headers, List<int>? body) async {
+    final path = url.path, q = url.queryParameters;
+    if (method == 'GET' && path.contains('/blobs/')) return (status: 206, body: blob.stream);
+    Object said = info.toJson();
+    if (path.endsWith('/log')) {
+      if (method == 'POST') {
+        _ops.add({'s': seq + 1, 'by': author, 'at': 1700000000000, 'o': base64Encode(body!), 'c': 1});
+        said = {'seq': seq};
+      } else {
+        final after = int.parse(q['after'] ?? '0');
+        said = {'seq': seq, 'ops': [for (final o in _ops) if ((o['s'] as int) > after) o], 'info': info.toJson()};
+      }
+    } else if (method == 'POST' && path.endsWith('/blobs')) {
+      said = {'id': 'b' * 32};
+    } else if (method == 'PUT' && path.contains('/blobs/')) {
+      final taken = Completer<void>();
+      _waiting.add(taken);
+      await taken.future;
+      said = {'have': int.parse(q['offset']!) + body!.length};
+    }
+    return (status: 200, body: Stream<List<int>>.value(utf8.encode(jsonEncode(said))));
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// What was drawn while something ran: widgets built again, by what they are, and render objects painted.
+class _Drawn {
+  int widgets = 0, pages = 0, rows = 0, tiles = 0, bars = 0, searches = 0, painted = 0;
+
+  static Future<_Drawn> during(Future<void> Function() run) async {
+    final d = _Drawn();
+    debugOnRebuildDirtyWidget = (e, _) {
+      d.widgets++;
+      switch (e.widget) {
+        case GhostPage():
+          d.pages++;
+        case FileRow():
+          d.rows++;
+        case FileTile():
+          d.tiles++;
+        case GlacierProgressBar():
+          d.bars++;
+        case final Widget w when '${w.runtimeType}' == '_CommandPreview':
+          d.searches++;
+      }
+    };
+    debugOnProfilePaint = (RenderObject _) => d.painted++;
+    try {
+      await run();
+    } finally {
+      debugOnRebuildDirtyWidget = null;
+      debugOnProfilePaint = null;
+    }
+    return d;
+  }
+}
+
+/// The middle one of [times] timings of [run], each of [each] goes: microseconds a go. Noisy on a busy machine.
+double _micros(int times, int each, void Function() run) {
+  final took = <double>[];
+  for (var i = 0; i < times; i++) {
+    final clock = Stopwatch()..start();
+    for (var k = 0; k < each; k++) {
+      run();
+    }
+    took.add(clock.elapsedMicroseconds / each);
+  }
+  took.sort();
+  return took[times ~/ 2];
+}
+
+void main() {
+  const space = VoiceChannel(seed: '6262626262626262626262626262626262626262626262626262626262626262', name: 'Drop box', kind: SpaceKind.files);
+  final me = KeysSigner(NetKeys.generate());
+
+  /// What a file whose bytes come down in these tests holds: one sealed chunk.
+  const size = 40000;
+
+  /// Added a good while ago, [n] minutes before the first: what goes up in a test is newer, so it is the first of the list.
+  SpaceFile file(int n, String name, {int size = size, String by = 'maya'}) => SpaceFile(
+      id: n.toRadixString(16).padLeft(32, '0'), name: name, size: size, mime: FileKind.mimeOf(name), sha: '', key: Uint8List(32), prefix: Uint8List(8), by: by, byName: 'Maya', at: 1700000000000 - n * 60000);
+  final report = file(1, 'Report 1.pdf');
+  final documents = [report, for (var i = 2; i <= 200; i++) file(i, 'Report $i.pdf')];
+  // Pictures an old build sent with no small picture in the list, and too big to be brought down by themselves.
+  final pictures = [report, for (var i = 2; i <= 200; i++) file(i, 'Photo $i.jpg', size: autoFetchMost + i)];
+
+  late Directory dir;
+  late _Disk disk;
+  late _Relay relay;
+  late FilesStore store;
+
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('uplink-perf-files');
+    final cache = Directory('${dir.path}/cache');
+    relay = _Relay(me.id);
+    final was = FilesStore.instance, had = IOOverrides.current;
+    store = FilesStore.instance = FilesStore.forTest(base: Uri.parse('https://files.test/files'), signer: me, data: dir, cache: cache, http: () => relay, piece: 1);
+    LocalThumbs.instance.reset();
+    IOOverrides.global = disk = _Disk(cache.path);
+    addTearDown(() async {
+      IOOverrides.global = had;
+      FilesStore.instance = was;
+      LocalThumbs.instance.reset();
+      // What a test that failed left under way ends with nothing: its clock has stopped.
+      await store.clear().timeout(const Duration(seconds: 2), onTimeout: () {});
+      dir.deleteSync(recursive: true);
+    });
+  });
+
+  /// The Files page of a space holding [files], in a window the size of a laptop's screen.
+  Future<void> open(WidgetTester tester, List<SpaceFile> files, {required bool grid}) async {
+    relay.start = files.length;
+    store.put(space, files, info: relay.info);
+    await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), AppState()..set('files_view', grid ? 'grid' : 'columns'), size: const Size(1440, 900), platform: 'desktop');
+    expect(tester.takeException(), isNull);
+  }
+
+  Future<void> leave(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  }
+
+  /// Lets the disk, other isolates and the clock run until [so], the clock [step] at a time.
+  Future<void> until(WidgetTester tester, bool Function() so, {Duration step = const Duration(milliseconds: 3)}) async {
+    for (var i = 0; i < 1000 && !so(); i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 3)));
+      await tester.pump(step);
+    }
+    expect(so(), isTrue, reason: 'waited three seconds and more');
+  }
+
+  final sealed = FileSeal.sealRun(SealRun(key: report.key, prefix: report.prefix, fileId: report.id, size: size, first: 0, plain: Uint8List(size)));
+  var sent = 0;
+
+  /// The report asked for, and its first byte waited for.
+  Future<void> begin(WidgetTester tester) async {
+    sent = 0;
+    unawaited(store.fetch(space, report));
+    await until(tester, () => relay.blob.hasListener);
+    await tester.pump(const Duration(milliseconds: 130));
+    expect(store.downloading(report)!.state, TransferState.running);
+  }
+
+  /// Ten pieces of it, each told of on its own: the store says so once in 120 ms at most.
+  Future<void> tenPieces(WidgetTester tester) async {
+    for (var i = 0; i < 10; i++) {
+      relay.blob.add(Uint8List.sublistView(sealed, sent, sent += 3600));
+      await tester.pump(const Duration(milliseconds: 130));
+    }
+  }
+
+  Future<void> finish(WidgetTester tester) async {
+    relay.blob.add(Uint8List.sublistView(sealed, sent));
+    await until(tester, () => store.downloading(report) == null);
+    await tester.pump();
+  }
+
+  Finder within(SpaceFile f, Finder what) => find.descendant(of: find.byWidgetPredicate((w) => w is FileRow && w.file.id == f.id || w is FileTile && w.file.id == f.id), matching: what);
+  Finder tick(SpaceFile f) => within(f, find.byWidgetPredicate((w) => w is AppIcon && w.semanticLabel == 'On this device'));
+  Finder bar(SpaceFile f) => within(f, find.byType(GlacierProgressBar));
+
+  for (final grid in [false, true]) {
+    final view = grid ? 'grid' : 'list';
+
+    testWidgets('a file coming down, in the $view of a space of 200 documents', (tester) async {
+      await open(tester, documents, grid: grid);
+      final built = find.byType(grid ? FileTile : FileRow).evaluate().length;
+      expect(built, inInclusiveRange(12, 80));
+      expect(tick(report), findsNothing);
+      await begin(tester);
+      expect(bar(report), findsOneWidget);
+      final from = tester.widget<GlacierProgressBar>(bar(report)).value!;
+      late final _Drawn drawn;
+      final looks = await disk.asked(() async => drawn = await _Drawn.during(() => tenPieces(tester)));
+      expect(tester.widget<GlacierProgressBar>(bar(report)).value!, greaterThan(from + 80), reason: 'the bar goes along with the bytes');
+      _perf('spaces21', 'disk asked if a file is here, while drawing 10 steps of a download, $view of 200 documents ($built drawn)', looks, 'looks');
+      _perf('spaces22', 'the whole Files page built again in 10 steps of a download, $view', drawn.pages, 'builds');
+      _perf('spaces22', 'file ${grid ? 'tiles' : 'rows'} built again in 10 steps of a download, $view of 200 documents ($built drawn)', grid ? drawn.tiles : drawn.rows, 'builds');
+      _perf('spaces22', 'widgets built again in 10 steps of a download, $view', drawn.widgets, 'widgets');
+      _perf('spaces22', 'render objects painted in 10 steps of a download, $view', drawn.painted, 'paints');
+      expect(tick(report), findsNothing);
+      await finish(tester);
+      expect(tick(report), findsOneWidget, reason: 'the tick comes as the download ends');
+      expect(bar(report), findsNothing);
+
+      // With nothing moving, the page is drawn again for whatever a call or a room says.
+      final told = await disk.asked(() async {
+        for (var i = 0; i < 10; i++) {
+          // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+          Voice.instance.notifyListeners();
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+      });
+      _perf('spaces21', 'disk asked if a file is here, while calls and rooms say 10 things, $view of 200 documents ($built drawn)', told, 'looks');
+      expect(tick(report), findsOneWidget);
+      await leave(tester);
+    });
+
+    testWidgets('a file coming down, in the $view of a space of 200 pictures that came without small ones', (tester) async {
+      await open(tester, pictures, grid: grid);
+      final built = find.byType(grid ? FileTile : FileRow).evaluate().length;
+      await begin(tester);
+      final looks = await disk.asked(() => tenPieces(tester));
+      _perf('spaces21', 'disk asked if a file is here, while drawing 10 steps of a download, $view of 200 pictures without small ones ($built drawn)', looks, 'looks');
+      await finish(tester);
+      expect(tick(report), findsOneWidget);
+      await leave(tester);
+    });
+  }
+
+  testWidgets('a file going up, over the list of a space of 200 documents', (tester) async {
+    await open(tester, documents, grid: false);
+    final built = find.byType(FileRow).evaluate().length;
+    final backup = File('${dir.path}/Backup.zip')..writeAsBytesSync(Uint8List(12 * FileSeal.chunk));
+    store.upload(space, [backup.path]);
+    await tester.pump();
+    final row = find.byKey(ValueKey('transfer-${store.transfers.single.id}'));
+    expect(row, findsOneWidget);
+    await until(tester, () => relay.waiting == 1);
+    await tester.pump(const Duration(milliseconds: 130));
+    Finder said(String words) => find.descendant(of: row, matching: find.text(words));
+
+    /// A piece taken by the relay, and the next one sealed and handed to it.
+    Future<void> piece() async {
+      relay.take();
+      await until(tester, () => relay.waiting == 1);
+      await tester.pump(const Duration(milliseconds: 130));
+    }
+
+    // Counted once it is well under way.
+    await piece();
+    final drawn = _Drawn();
+    for (var i = 1; i <= 10; i++) {
+      final d = await _Drawn.during(piece);
+      drawn
+        ..pages += d.pages
+        ..rows += d.rows
+        ..widgets += d.widgets;
+      expect(said('${fileSize(store.transfers.single.done)} of ${fileSize(backup.lengthSync())}'), findsOneWidget, reason: 'the row says how far it has got');
+    }
+    _perf('spaces22', 'the whole Files page built again in 10 steps of an upload, list', drawn.pages, 'builds');
+    _perf('spaces22', 'file rows built again in 10 steps of an upload, list of 200 documents ($built drawn)', drawn.rows, 'builds');
+    _perf('spaces22', 'widgets built again in 10 steps of an upload, list', drawn.widgets, 'widgets');
+    relay.take();
+    await until(tester, () => store.transfers.single.state == TransferState.done);
+    await tester.pump();
+    expect(said('Added'), findsOneWidget);
+    final up = store.of(space).files.values.singleWhere((f) => f.name == 'Backup.zip');
+    expect(tick(up), findsOneWidget, reason: 'what went up from here is here');
+    // The row goes three seconds after the queue on disk is without it.
+    await until(tester, () => row.evaluate().isEmpty, step: const Duration(milliseconds: 100));
+    await leave(tester);
+  });
+
+  testWidgets('the search over everything, open while a file comes down', (tester) async {
+    ListPhone([ListPhone.conversation(1, '+15550101', 'Afternoon at the park', name: 'Mina', minutes: 2)]).install();
+    final own = Voice.instance.own;
+    Voice.instance.own = [space];
+    addTearDown(() => Voice.instance.own = own);
+    relay.start = 5;
+    store.put(space, documents.take(5).toList(), info: relay.info);
+    await pumpScreen(tester, await loadSheet(tester), const AppShell(), AppState()..setTheme('dark')..set(NavStyle.pref, NavStyle.rail.name), theme: 'dark', size: const Size(1240, 850), platform: 'desktop');
+    AppShellState.live!.quickSwitch();
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('command-filter-files')));
+    await tester.enterText(find.descendant(of: find.byKey(const ValueKey('command-preview')), matching: find.byType(EditableText)), 'Report');
+    await settle(tester);
+    Set<String> found() => {for (final r in CommandPalette.live!.rows) r.command.label};
+    expect(found(), {for (var i = 1; i <= 5; i++) 'Report $i.pdf'});
+    await begin(tester);
+    await tester.pump(const Duration(seconds: 1));
+    final drawn = await _Drawn.during(() => tenPieces(tester));
+    _perf('spaces22', 'all that the open search looks through read again in 10 steps of a download', drawn.searches, 'times');
+    _perf('spaces22', 'widgets built again in 10 steps of a download, the search open', drawn.widgets, 'widgets');
+    await finish(tester);
+    // A file that comes is found.
+    store.put(space, documents.take(6).toList(), info: relay.info);
+    await settle(tester);
+    expect(found(), contains('Report 6.pdf'));
+    await leave(tester);
+  });
+
+  testWidgets('one look for a file that is not here, as a row takes it', (tester) async {
+    store.put(space, documents);
+    IOOverrides.global = null;
+    String? look(SpaceFile f) => store.cached(f);
+    var i = 0;
+    final micros = _micros(50, 200, () => look(documents[i++ % documents.length]));
+    _perf('spaces21', 'one row\'s look for a file that is not here (noisy timing, median of 50 runs of 200)', double.parse(micros.toStringAsFixed(2)), 'microseconds');
+  });
+
+  group('a QR code', () {
+    const address = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
+    const link = 'https://uplinkmessenger.com/c/#7Qm2Vw9dKx4Tn8Rb3Ys6Hj1Lp5Gf0ZcAeUiOxNvBtMkWqSrDhJgPlFyCzE2a4u6w8y0q1s3d5f7g9h2j4k6l8';
+
+    /// The code drawn now, and how often each is painted.
+    Object code(WidgetTester tester) => (tester.widget<CustomPaint>(_qrPaint).painter as dynamic).image as Object;
+
+    /// How many codes were made and how often one was painted in [times] goes of [go], each drawn.
+    Future<({int made, int painted})> drawing(WidgetTester tester, int times, void Function() go, {Duration frame = const Duration(milliseconds: 20)}) async {
+      var made = 0, painted = 0;
+      var last = _qrPaint.evaluate().isEmpty ? null : code(tester);
+      debugOnProfilePaint = (r) {
+        if (_qrPaint.evaluate().firstOrNull?.renderObject == r) painted++;
+      };
+      try {
+        for (var i = 0; i < times; i++) {
+          go();
+          await tester.pump(frame);
+          final now = _qrPaint.evaluate().isEmpty ? null : code(tester);
+          if (now != null && !identical(now, last)) made++;
+          last = now;
+        }
+      } finally {
+        debugOnProfilePaint = null;
+      }
+      return (made: made, painted: painted);
+    }
+
+    testWidgets('on a page built again ten times', (tester) async {
+      var data = address;
+      late StateSetter again;
+      await tester.pumpWidget(Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(child: StatefulBuilder(builder: (context, set) {
+          again = set;
+          return QrView(data: data, size: 184);
+        })),
+      ));
+      final same = await drawing(tester, 10, () => again(() {}));
+      _perf('spaces25', 'QR codes worked out while the page round one is built again 10 times', same.made, 'codes');
+      _perf('spaces25', 'times the QR code is painted while the page round it is built again 10 times', same.painted, 'paints');
+      final dark = _dark(code(tester) as QrImage);
+      final other = await drawing(tester, 1, () => again(() => data = link));
+      expect((other.made, other.painted), (1, 1), reason: 'another address is another code');
+      expect(_dark(code(tester) as QrImage), isNot(dark));
+    });
+
+    testWidgets('on the wallet\'s Deposit page', (tester) async {
+      final wallet = Wallet(
+        config: testConfig,
+        vault: MemoryVault(),
+        dial: FakeWcRelay().dial,
+        open: (_) async => true,
+        rpc: (c) => ChainRpc(OwnChain.chain, post: (url, body) async {
+          final j = jsonDecode(body) as Map;
+          final result = switch (j['method']) {
+            'eth_getBalance' => hexQuantity(BigInt.parse('12345678000000000000000')),
+            'eth_call' => hexQuantity(BigInt.parse('42000000000000000000')),
+            _ => '0x0',
+          };
+          return (status: 200, body: jsonEncode({'jsonrpc': '2.0', 'id': 1, 'result': result}));
+        }),
+        write: (_, _) async => true,
+        words: () async => 'test test test test test test test test test test test junk'.split(' '),
+      );
+      addTearDown(wallet.shut);
+      await tester.runAsync(wallet.load);
+      await pumpScreen(tester, await loadSheet(tester), WalletHome(wallet: wallet, place: WalletPlace.deposit, open: (_) async => true), AppState(), size: const Size(1280, 800), platform: 'desktop');
+      await settle(tester);
+      expect(tester.widget<QrView>(find.byType(QrView)).data, address);
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      final told = await drawing(tester, 10, wallet.notifyListeners);
+      _perf('spaces25', 'QR codes worked out on the wallet\'s Deposit page while the wallet tells of 10 things', told.made, 'codes');
+      _perf('spaces25', 'times the QR code is painted on the wallet\'s Deposit page while the wallet tells of 10 things', told.painted, 'paints');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 1));
+    });
+
+    test('what one costs to work out', () {
+      for (final (what, data) in [('a 42-character address', address), ('a ${link.length}-character invite link', link)]) {
+        final micros = _micros(50, 5, () => QrImage(QrCode(payload: QrPayload.fromString(data), errorCorrectLevel: QrErrorCorrectLevel.medium)));
+        _perf('spaces25', 'one QR code worked out for $what (noisy timing, median of 50 runs of 5)', micros.round(), 'microseconds');
+      }
+    });
+  });
+}
+
+final _qrPaint = find.descendant(of: find.byType(QrView), matching: find.byType(CustomPaint));
+
+/// Which squares of [image] are dark.
+String _dark(QrImage image) => [
+      for (var row = 0; row < image.moduleCount; row++) for (var col = 0; col < image.moduleCount; col++) image.isDark(row, col) ? '1' : '0',
+    ].join();
