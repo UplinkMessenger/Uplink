@@ -155,7 +155,8 @@ The browser build verifies cached Brotli and gzip data against the original byte
 `build/web-compression/` to reclaim space. `node tool/release/deploy-site.mjs --app build/web-app --app-only` updates just
 the client. Omit `--app-only` to regenerate and deploy the site too, including feed data and the private overlay.
 The server needs rsync, Python 3 and flock. Each deploy uses an empty stage, copies unchanged files from the live
-tree, verifies the SHA-256 manifest, and carries over admin unless a new admin build was requested. `--full`
+tree, verifies the SHA-256 manifest, and carries over admin unless a new admin build was requested. A file that is
+the live one byte for byte keeps that one's time, so a browser that has it is answered 304. `--full`
 transfers all files with the same checks. Once all feeds agree, the coordinator runs
 `node tool/release/release-site-versions.mjs` to refresh the static home and download labels without republishing site content.
 Use `--dry-run` on that command to check what needs updating.

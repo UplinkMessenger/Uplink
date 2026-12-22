@@ -49,3 +49,28 @@ if expected:
     sys.exit("Missing file: " + next(iter(expected)))
 print("ok verified site manifest")
 ' "$STAGE"`;
+
+// keep_times <staged folder> <live folder>: gives every staged file that is the live one byte for byte the time that
+// one has. rsync gives each file the time of its upload, and the server's tag for a file is its time and its size, so
+// without this each deploy had every browser download the unchanged engine, fonts and styles again. By their bytes,
+// never by size alone, or a browser would keep a file that changed; a file whose time can't be kept is only sent again.
+// Run it while the swap lock is held, so that the live folder is the one the staged one takes the place of.
+export const keepTimes = `keep_times() {
+  python3 -c '
+import filecmp, os, pathlib, sys
+staged, live = map(pathlib.Path, sys.argv[1:])
+kept = 0
+for path in staged.rglob("*"):
+    twin = live / path.relative_to(staged)
+    try:
+        if path.is_symlink() or twin.is_symlink() or not path.is_file() or not twin.is_file():
+            continue
+        if filecmp.cmp(path, twin, shallow=False):
+            served = twin.stat()
+            os.utime(path, ns=(served.st_atime_ns, served.st_mtime_ns))
+            kept += 1
+    except OSError:
+        continue
+print("ok", kept, "unchanged files keep their time")
+' "$1" "$2"
+}`;
