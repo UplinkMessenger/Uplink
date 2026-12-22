@@ -21,6 +21,10 @@ import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/discord_voice.dart' show discordCallChannel;
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/matrix.dart';
+import 'package:ghost_messaging/inbox/signal.dart';
+import 'package:ghost_messaging/inbox/telegram.dart';
+import 'package:ghost_messaging/inbox/whatsapp.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
@@ -41,7 +45,11 @@ import 'package:glacier/glacier.dart' show GlacierPressable;
 
 import 'inbox_account_helper_test.dart' show FakeHelper;
 import 'inbox_account_helper_test.dart' as helper show settle;
+import 'inbox_matrix_test.dart' as mx;
 import 'inbox_screens_test.dart' show FakeNetwork;
+import 'inbox_signal_test.dart' as sig;
+import 'inbox_telegram_test.dart' show FakeTd;
+import 'inbox_whatsapp_test.dart' as wa;
 import 'support/list_harness.dart';
 
 /// The sixth performance audit, batch "sources": what the search (the command palette) goes through again, and what
@@ -150,6 +158,139 @@ class _Media implements VoiceMedia {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('what a network counts as a change of what may show', () {
+    late Directory dir;
+    setUp(() {
+      ListPhone(const []).install();
+      dir = Directory.systemTemp.createTempSync('perf-audit6-sources');
+    });
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    const change = (told: true, counted: true), aside = (told: true, counted: false), nothing = (told: false, counted: false);
+
+    /// Whether [n] tells its listeners as [go] goes on, and whether it counts a change.
+    Future<({bool told, bool counted})> during(InboxNetwork n, FutureOr<void> Function() go) async {
+      final was = n.changeCount;
+      var told = false;
+      void hear() => told = true;
+      n.addListener(hear);
+      await go();
+      await helper.settle();
+      n.removeListener(hear);
+      return (told: told, counted: n.changeCount != was);
+    }
+
+    test('any of them: all it tells of, but what it tells aside', () async {
+      final n = _Chats('telegram', 'Telegram', [], {})..listStore = AppState();
+      expect(await during(n, n.notifyListeners), change);
+      expect(await during(n, () => n.notifyChat('c1')), change);
+      expect(await during(n, () => n.typing('c1')), aside);
+      expect(await during(n, () => n.archive('c1', true)), change);
+      expect(await during(n, () => n.deleteChat('c2')), change);
+      expect(await during(n, () => n.block('c3', name: 'Person 3')), change);
+      // Uplink's own lists as they come from another device: nobody is told, so whoever goes by the count compares
+      // them as well.
+      expect(await during(n, () => n.setLocal('archived', 'c4', true)), nothing);
+      // Someone who is told that a person types reads the chat in the same breath: that counts.
+      var reads = 1;
+      void read() {
+        if (reads-- > 0) n.notifyChat('c1');
+      }
+
+      n.addListener(read);
+      expect(await during(n, () => n.typing('c1')), change);
+      n.removeListener(read);
+      expect(await during(n, () => n.typing('c1')), aside);
+    });
+
+    for (final (service, team, chat) in [(slackService, 'T1', 'T1-D1'), (discordService, '100', 'guild:100:1')]) {
+      test('${service.name}: a message, its words, a name, a block, signing out; not someone typing', () async {
+        final link = FakeHelper()..linked = true;
+        link.answer = (r) => r['op'] == 'workspaces' ? [{'id': team, 'name': 'Acme', 'me': 'U1', 'my_name': 'Matt', 'connected': true}] : null;
+        final n = AccountHelper(service, link: () async => link, folder: dir.path);
+        addTearDown(n.dispose);
+        await n.start(AppState());
+        await helper.settle();
+        const id = '1763200000.000001';
+        expect(await during(n, () => link.event({'ev': 'message', 'chat': chat, 'team': team, 'group': service == discordService, 'id': id, 'from': 'U9', 'name': 'Nia', 'mine': false, 'ts': 1763200000000, 'text': 'Hello', 'media': const <Object?>[]})), change);
+        expect(n.messagesOf(chat).single.text, 'Hello');
+        expect(await during(n, () => link.event({'ev': 'typing', 'chat': chat, 'from': 'U9'})), aside);
+        expect(n.typingIn(chat), ['Nia']);
+        expect(await during(n, () => link.event({'ev': 'edited', 'chat': chat, 'target': id, 'text': 'Hello there'})), change);
+        expect(n.messagesOf(chat).single.text, 'Hello there');
+        expect(await during(n, () => link.event({'ev': 'name', 'id': 'U9', 'name': 'Nia Oda'})), change);
+        expect(await during(n, () => link.event({'ev': 'chat', 'id': chat, 'team': team, 'unread': 3, 'last': 1763200100000})), change);
+        expect(await during(n, () => n.block(chat, name: 'Nia')), change);
+        expect(await during(n, () => link.event({'ev': 'unlinked'})), change);
+        expect(n.state, InboxState.signedOut);
+      });
+    }
+
+    test('Signal, WhatsApp, Matrix and Telegram: a message and a block; of someone typing they say nothing', () async {
+      final s = sig.FakeHelper()..linked = true, w = wa.FakeHelper()..linked = true, td = FakeTd();
+      final x = mx.FakeHelper()
+        ..status = mx.signedIn
+        ..answer = (r) => r['op'] == 'rooms' ? [mx.dm()] : null;
+      final signal = Signal(link: () async => s, folder: '${dir.path}/signal');
+      final whatsapp = WhatsApp(link: () async => w, folder: '${dir.path}/whatsapp');
+      final matrix = Matrix(link: () async => x, folder: '${dir.path}/matrix');
+      final telegram = Telegram(apiId: 1, apiHash: 'test', folder: '${dir.path}/telegram', transport: () async => td);
+      for (final InboxNetwork n in [signal, whatsapp, matrix, telegram]) {
+        addTearDown(n.dispose);
+        await n.start(AppState());
+      }
+      await telegram.begin();
+      td.auth('authorizationStateReady');
+      await helper.settle();
+      td.say({
+        '@type': 'updateNewChat',
+        'chat': {
+          'id': 10, 'title': 'Jo Park', 'type': {'@type': 'chatTypePrivate', 'user_id': 7}, //
+          'positions': [{'list': {'@type': 'chatListMain'}, 'order': '10'}],
+        },
+      });
+      // A first list of chats is told of together, a moment after it began.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await helper.settle();
+      const at = 1763300000000;
+      for (final (InboxNetwork n, chat, message, typing) in [
+        (
+          signal,
+          'aci-jo',
+          () => s.event({'ev': 'message', 'chat': 'aci-jo', 'group': false, 'from': 'aci-jo', 'name': 'Jo', 'mine': false, 'ts': at, 'text': 'Hello', 'media': const <Object?>[]}),
+          () => s.event({'ev': 'typing', 'chat': 'aci-jo', 'from': 'aci-jo'}),
+        ),
+        (
+          whatsapp,
+          wa.jo,
+          () => w.event({'ev': 'message', 'chat': wa.jo, 'group': false, 'id': 'M1', 'from': wa.jo, 'name': 'Jo', 'mine': false, 'ts': at, 'text': 'Hello', 'media': const <Object?>[]}),
+          () => w.event({'ev': 'typing', 'chat': wa.jo, 'from': wa.jo}),
+        ),
+        (
+          matrix,
+          '!dm:matrix.org',
+          () => x.event(mx.msg('!dm:matrix.org', r'$m9', text: 'Hello', ts: at + 1)),
+          () => x.event({'ev': 'typing', 'room': '!dm:matrix.org', 'from': '@jo:matrix.org'}),
+        ),
+        (
+          telegram,
+          '10',
+          () => td.say({
+            '@type': 'updateNewMessage',
+            'message': {'id': 77, 'chat_id': 10, 'is_outgoing': false, 'date': at ~/ 1000, 'sender_id': {'@type': 'messageSenderUser', 'user_id': 7}, 'content': {'@type': 'messageText', 'text': {'text': 'Hello'}}},
+          }),
+          () => td.say({'@type': 'updateChatAction', 'chat_id': 10, 'sender_id': {'@type': 'messageSenderUser', 'user_id': 7}, 'action': {'@type': 'chatActionTyping'}}),
+        ),
+      ]) {
+        expect(n.state, InboxState.ready, reason: n.name);
+        expect(await during(n, message), change, reason: n.name);
+        expect(n.messagesOf(chat).last.text, 'Hello', reason: n.name);
+        expect(await during(n, typing), nothing, reason: n.name);
+        expect(await during(n, () => n.block(chat, name: 'Jo')), change, reason: n.name);
+      }
+    });
+  });
 
   group('sources1: the search', () {
     final shipped = PluginRegistry.instance, oldStore = FilesStore.instance;

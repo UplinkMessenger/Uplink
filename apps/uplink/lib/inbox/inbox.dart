@@ -336,6 +336,10 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Moves when [chatId]'s messages or its row may read otherwise than they did.
   int stampFor(String chatId) => _own[chatId] ?? _wide;
 
+  /// Goes up each time a message or a row of this network may read otherwise than it did: with all it tells its
+  /// listeners but what it tells them aside (someone typing), and with each [touch].
+  int get changeCount => _changes;
+
   final _keptMessages = _KeptMessages();
   final _keptRows = <String, InboxChat>{};
 
