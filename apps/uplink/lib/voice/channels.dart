@@ -592,13 +592,17 @@ class Voice extends ChangeNotifier {
     for (final room in _hangouts.values) {
       unawaited(room.useRoute(route));
     }
-    _subs.add(route.looks.listen((l) {
-      _in[l.room] = l.members;
-      movedAway.looked(l.room, l.members);
-      if (l.members.isNotEmpty) _saw(l.room);
-      notifyListeners();
-    }));
+    _subs.add(route.looks.listen((l) => lookAnswered(l.room, l.members)));
     _look();
+  }
+
+  /// Who is in [room]'s call now, as the hub says.
+  @visibleForTesting
+  void lookAnswered(String room, List<String> members) {
+    _in[room] = members;
+    movedAway.looked(room, members);
+    if (members.isNotEmpty) _saw(room);
+    notifyListeners();
   }
 
   /// A paired computer's key of its own for the hub while it has no identity to speak as ([separateKey]), kept with its

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../automod/automod.dart';
 import '../automod/automod_signed.dart';
 import '../l10n/words.dart';
@@ -224,8 +226,18 @@ class SpaceModeration {
   /// Display name for [id], replaced with [standInName] if unfit under [activeRules].
   String shownName(String id, String name, {required bool exempt, required AutomodRules activeRules}) {
     if (name.isEmpty || exempt) return name;
-    return automodCheckName(name, activeRules).ok ? name : standInName(id);
+    return _fitName(name, activeRules) ? name : standInName(id);
   }
+
+  /// Whether [name] may be shown under [rules].
+  bool _fitName(String name, AutomodRules rules) {
+    assert(++nameChecks > 0);
+    return automodCheckName(name, rules).ok;
+  }
+
+  /// How many names were checked against the word list, for a test to count (test/perf_audit6_circles2_test.dart).
+  @visibleForTesting
+  static int nameChecks = 0;
 
   /// Sanitizes [m]'s display name, reply quote, and plugin note details when unfit under [activeRules].
   HangoutMessage fitMessage(
@@ -240,7 +252,7 @@ class SpaceModeration {
     var reply = m.reply, note = m.note;
     if (reply case final r?) {
       final quoted = findQuoted(r.id);
-      final badName = r.name.isNotEmpty && r.name != quoted?.name && !automodCheckName(r.name, activeRules).ok;
+      final badName = r.name.isNotEmpty && r.name != quoted?.name && !_fitName(r.name, activeRules);
       final badWords = unfit(r.text) && (quoted == null || SpaceReply.of(quoted).text != r.text);
       if (badName || badWords) {
         reply = SpaceReply(id: r.id, from: r.from, name: badName ? standInName(r.from) : r.name, text: badWords ? '…' : r.text);

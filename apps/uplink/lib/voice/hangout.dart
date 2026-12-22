@@ -2386,12 +2386,17 @@ class HangoutRoom extends ChangeNotifier {
   /// The rules in force may have changed (the space's own, or its circle's list): what is held is looked at again, and
   /// what they let through now is shown.
   void automodChanged() {
+    assert(++rulesLookedAt > 0);
     if (!_moderation.markRulesChanged(automod)) return;
     for (final h in [..._moderation.heldValues]) {
       _reheld(h.message);
     }
     notifyListeners();
   }
+
+  /// How many times any room's rules were looked at again, for a test to count (test/perf_audit6_circles2_test.dart).
+  @visibleForTesting
+  static int rulesLookedAt = 0;
 
   // Kept under keys of their own beside the description's (`hangout_<room>_am<part>`): the rules (`r`), what is held
   // (`h`) and the approvals (`a`), so a review list and what was let through outlast a restart.

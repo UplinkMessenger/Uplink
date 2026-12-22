@@ -155,8 +155,16 @@ class VoiceChannel {
   String get chatToken => _hexOf('hangout token');
 
   /// A group's channel, from the group's id.
-  factory VoiceChannel.ofGroup(String groupId, String name) =>
-      VoiceChannel(seed: NetCrypto.hex(NetCrypto.sha256(utf8.encode('ghost-voice group|$groupId'))), name: name, group: groupId);
+  factory VoiceChannel.ofGroup(String groupId, String name) => VoiceChannel(seed: _seedOf(groupId), name: name, group: groupId);
+
+  static String _seedOf(String groupId) {
+    assert(++groupSeedsMade > 0);
+    return NetCrypto.hex(NetCrypto.sha256(utf8.encode('ghost-voice group|$groupId')));
+  }
+
+  /// How many groups' seeds were hashed, for a test to count (test/perf_audit6_circles2_test.dart).
+  @visibleForTesting
+  static int groupSeedsMade = 0;
 
   /// A new channel of this phone's.
   factory VoiceChannel.make(String name, {String owner = '', SpaceKind kind = SpaceKind.voice}) => VoiceChannel(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), name: name, mine: true, owner: owner, kind: kind);
