@@ -139,6 +139,15 @@ List<HangoutMessage> _said(int space, int all, DateTime now) => [
               at: now.subtract(Duration(minutes: i * 2)).millisecondsSinceEpoch),
     ];
 
+/// The fields class [name] of [file] declares, whatever their types: the names at the end of each declaration.
+Set<String> _fieldsOf(String file, String name) {
+  final source = File(file).readAsStringSync();
+  final from = source.indexOf('\nclass $name {');
+  final body = source.substring(from, source.indexOf('\n}', from));
+  final names = RegExp(r'\w+(?:, \w+)*$');
+  return {for (final m in RegExp(r'^  final ([^;=]+);', multiLine: true).allMatches(body)) ...names.firstMatch(m[1]!)![0]!.split(', ')};
+}
+
 /// How many transcripts are read from this device's files.
 final class _Reads extends IOOverrides {
   int transcripts = 0;
@@ -939,18 +948,82 @@ void main() {
         return d;
       }
 
-      await count('Our message delivered, 60 threads on Home', () => sixty.delivered(2));
-      await count('A message in a thread already read, 60 threads on Home', () => sixty.says(4, 'Is the west gate open'));
+      final delivered = await count('Our message delivered, 60 threads on Home', () => sixty.delivered(2));
+      expect((heard.told, delivered.inside), (0, 0), reason: 'nothing of it is drawn anywhere');
+      final said = await count('A message in a thread already read, 60 threads on Home', () => sixty.says(4, 'Is the west gate open'));
+      expect((heard.told, said.of('_Head')), (1, 1));
       expect(find.textContaining('Is the west gate open'), findsWidgets);
-      await count('A thread read on another device, 60 threads on Home', () => sixty.reads(4));
+      final read = await count('A thread read on another device, 60 threads on Home', () => sixty.reads(4));
+      expect((heard.told, read.of('_Head')), (1, 1));
       expect(_key('mark-text:4'), findsNothing);
       await t.pumpWidget(const SizedBox());
     });
 
+    test('a card is held against another by every field of it, and of what it opens', () {
+      final at = DateTime(2026, 3, 1, 12), later = at.add(const Duration(seconds: 1)), jo = _Sixty.address_(1);
+      TldrLine line(String text) => (who: 'Jo', text: text, at: at, mine: false);
+      T or<T>(Map<String, Object?> o, String field, T usual) => o.containsKey(field) ? o[field] as T : usual;
+
+      /// What [make] gives with one field said [otherwise] is another, and what it gives twice is the same.
+      void each<T>(String file, String name, T Function(Map<String, Object?> o) make, Map<String, Object?> otherwise, bool Function(T a, T b) same) {
+        expect(_fieldsOf(file, name), otherwise.keys.toSet(), reason: 'a field new to $name is compared (lib/tldr/tldr.dart), and said otherwise here');
+        expect(same(make(const {}), make(const {})), isTrue, reason: name);
+        for (final MapEntry(:key, :value) in otherwise.entries) {
+          expect(same(make({key: value}), make(const {})), isFalse, reason: '$name.$key');
+          expect(same(make({key: value}), make({key: value})), isTrue, reason: '$name.$key');
+        }
+      }
+
+      const file = 'lib/tldr/tldr.dart';
+      TldrAsset asset(Map<String, Object?> o) =>
+          TldrAsset(or(o, 'kind', 'photo'), or(o, 'label', 'roof.png'), path: or(o, 'path', null), thumb: or(o, 'thumb', null), part: or(o, 'part', null));
+      each(file, 'TldrAsset', asset, {'kind': 'video', 'label': 'gate.png', 'path': '/tmp/roof.png', 'thumb': Uint8List(1), 'part': 2}, (a, b) => a.same(b));
+
+      VoiceChannel space(Map<String, Object?> o) => VoiceChannel(
+          seed: or(o, 'seed', 'ae' * 32), name: or(o, 'name', 'Studio'), group: or(o, 'group', null), mine: or(o, 'mine', false), owner: or(o, 'owner', ''), //
+          kind: or(o, 'kind', SpaceKind.voice), circle: or(o, 'circle', null), blend: or(o, 'blend', false), adminsOnlyBy: or(o, 'adminsOnlyBy', null), web: or(o, 'web', null));
+      InboxChat chat(Map<String, Object?> o) => InboxChat(
+          network: or(o, 'network', 'telegram'), id: or(o, 'id', 'c1'), title: or(o, 'title', 'Jo'), date: or(o, 'date', at), snippet: or(o, 'snippet', ''), unread: or(o, 'unread', 0), //
+          group: or(o, 'group', false), avatar: or(o, 'avatar', null), lastFromMe: or(o, 'lastFromMe', false), pinned: or(o, 'pinned', false), service: or(o, 'service', false), //
+          stranger: or(o, 'stranger', false), cold: or(o, 'cold', false), flag: or(o, 'flag', null), muted: or(o, 'muted', false));
+      Conversation texts(int id) => Conversation(id: id, date: at, people: [Person(address: jo)], snippet: '', unread: false, error: false, archived: false);
+
+      TldrEvent event(Map<String, Object?> o) => TldrEvent(or(o, 'line', line('Is it on')),
+          id: or(o, 'id', null), space: or(o, 'space', null), tagged: or(o, 'tagged', false), assets: or(o, 'assets', [asset(const {})]), replyTo: or(o, 'replyTo', null), thread: or(o, 'thread', null));
+      each(file, 'TldrEvent', event, {
+        'line': line('Is it off'), 'id': 'm1', 'space': space(const {}), 'tagged': true, 'replyTo': 'm2', 'thread': 'm3', //
+        'assets': [asset(const {'label': 'gate.png'})],
+      }, (a, b) => a.same(b));
+      expect(event({'assets': const <TldrAsset>[]}).same(event(const {})), isFalse);
+
+      TldrCard card(Map<String, Object?> o) => TldrCard(
+          key: or(o, 'key', 'text:1'), kind: or(o, 'kind', TldrKind.dm), title: or(o, 'title', 'Jo'), lines: or(o, 'lines', [line('Is it on')]), count: or(o, 'count', 1), last: or(o, 'last', at), //
+          opens: or(o, 'opens', texts(1)), where: or(o, 'where', null), unread: or(o, 'unread', 0), mentioned: or(o, 'mentioned', false), mention: or(o, 'mention', null), events: or(o, 'events', [event(const {})]), //
+          people: or(o, 'people', [Person(address: jo)]), network: or(o, 'network', null), message: or(o, 'message', null), circle: or(o, 'circle', null), //
+          replyLines: or(o, 'replyLines', [line('Is it on')]));
+      each(file, 'TldrCard', card, {
+        'key': 'text:2', 'kind': TldrKind.chat, 'title': 'Sam', 'where': 'Telegram', 'lines': [line('Is it off')], 'events': [event(const {}), event(const {})], 'replyLines': <TldrLine>[], //
+        'count': 2, 'unread': 1, 'mentioned': true, 'mention': line('@you'), 'last': later, 'opens': texts(2), 'people': [Person(address: jo, photo: 'content://jo')], //
+        'network': FakeNetwork('telegram', 'Telegram', [], {}), 'message': InboxMessage(id: 'm1', text: '', date: at, mine: false), //
+        'circle': Circle(seed: '6' * 64, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Night Owls', hue: 'indigo', icon: 'sparkles', spaces: const [])),
+      }, (a, b) => a.same(b));
+
+      bool opened(Object a, Object b) => card({'opens': a}).same(card({'opens': b}));
+      each('lib/inbox/inbox_models.dart', 'InboxChat', chat, {
+        'network': 'signal', 'id': 'c2', 'title': 'Sam', 'date': later, 'snippet': 'Fine', 'unread': 1, 'group': true, 'avatar': '/tmp/jo.png', 'lastFromMe': true, 'pinned': true, 'service': true, //
+        'stranger': true, 'cold': true, 'flag': 'A scam', 'muted': true,
+      }, opened);
+      each('lib/voice/voice.dart', 'VoiceChannel', space, {
+        'seed': 'af' * 32, 'name': 'Stage', 'group': 'g1', 'mine': true, 'owner': 'someone', 'kind': SpaceKind.text, 'circle': '6' * 64, 'blend': true, 'adminsOnlyBy': 'someone', 'web': 1, //
+      }, opened);
+      expect(opened(texts(1), chat(const {})), isFalse);
+    });
+
     /// A day read by itself for as long as [during] takes: no dashboard, and no model unless one is given.
-    Future<void> day(WidgetTester t, Future<void> Function(_Heard heard) during, {Future<Object?> Function(String, Map<String, Object?>)? model}) async {
+    Future<void> day(WidgetTester t, Future<void> Function(_Heard heard) during,
+        {Future<Object?> Function(String, Map<String, Object?>)? model, DateTime Function()? clock}) async {
       LocalAi.debugCalls = model;
-      final day = TldrDay(app: app)..start(), heard = _Heard(day);
+      final day = TldrDay(app: app, clock: clock)..start(), heard = _Heard(day);
       try {
         await settle(t);
         expect(heard.seen, _shown(day));
@@ -971,6 +1044,7 @@ void main() {
       expect(day.reading, isTrue);
       await settle(t);
       _perf('tldr24', 'An empty store read for the first time: the day tells of itself', told, 'tellings');
+      expect(told, 1);
       expect(day.reading, isFalse);
       expect(reading.last, isFalse, reason: 'the bones go');
       day.dispose();
@@ -1009,6 +1083,7 @@ void main() {
         quiet += await after(() {}, thread: 3);
         quiet += await after(() {}, thread: -1);
         _perf('tldr24', 'A receipt and three looks at conversations with nothing new in them: the day tells of itself', quiet, 'tellings');
+        expect(quiet, 0);
 
         final drawn = <String, (int, void Function())>{
           'a new picture of someone': (1, () => change(1, {'people': [person(1, 'Jo', photo: 'content://jo')]})),
@@ -1033,6 +1108,57 @@ void main() {
         // The same through a reading of them all.
         change(1, {'draft': null});
         expect(await after(() => change(3, {'draft': 'Hello once more'}), thread: -1), greaterThan(0));
+      });
+    });
+
+    /// How often [heard]'s day tells of itself for a receipt in conversation 1, with nothing new in it.
+    Future<int> receipt(WidgetTester t, _Heard heard) async {
+      heard.told = 0;
+      Sms.instance.changes.add(1);
+      await t.pump();
+      await t.pump(TldrDay.settle);
+      await settle(t);
+      expect(heard.seen, _shown(heard.day));
+      return heard.told;
+    }
+
+    testWidgets('what else has changed by the time a receipt comes is told of with it', (t) async {
+      final jo = _Sixty.address_(1), midnight = DateTime(2026, 3, 2);
+      final phone = ListPhone([
+        {...ListPhone.conversation(1, jo, 'See you there', name: 'Jo'), 'date': midnight.subtract(const Duration(hours: 2)).millisecondsSinceEpoch},
+      ])..install();
+      phone.messages[1] = [_text(11, jo, 'See you there', midnight.subtract(const Duration(hours: 2)))];
+      InboxChat old(String title) => InboxChat(network: 'telegram', id: 'old', title: title, date: DateTime(2026));
+      final chats = [old('The roof')], telegram = FakeNetwork('telegram', 'Telegram', chats, {'old': []})..listStore = app;
+      Inbox.instance = Inbox.of([telegram]);
+      var now = midnight.subtract(const Duration(minutes: 10));
+      await day(t, clock: () => now, (heard) async {
+        expect((heard.day.cards.length, heard.day.conversations.length), (1, 2));
+        expect(await receipt(t, heard), 0);
+
+        // A chat with nothing of the day in it is no card, and a favourite all the same.
+        Future<void> called(String title) async {
+          chats[0] = old(title);
+          telegram.notifyChat('old');
+          await t.pump();
+          await t.pump(TldrDay.settle);
+          await settle(t);
+        }
+
+        await called('The stage');
+        expect(await receipt(t, heard), 1);
+        expect(await receipt(t, heard), 0);
+        // One widget is drawn by itself while it is called something else for a while.
+        await called('The gate');
+        expect(heard.day.conversations.last.title, 'The gate');
+        await called('The stage');
+        expect(await receipt(t, heard), 1);
+        expect(await receipt(t, heard), 0);
+
+        // Past midnight the times are of yesterday.
+        now = midnight.add(const Duration(minutes: 5));
+        expect(await receipt(t, heard), 1);
+        expect(await receipt(t, heard), 0);
       });
     });
 
