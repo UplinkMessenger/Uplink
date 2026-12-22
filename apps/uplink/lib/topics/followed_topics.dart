@@ -223,17 +223,29 @@ class TopicSource {
         !circle.manifest.payBroken;
   }
 
-  static TopicSource? inSpace(VoiceChannel c, HangoutMessage m) {
+  /// What a space's message was last referred to by, and the room it was in then. A message stays the same object
+  /// until its words are others, and every space is gone through again for one new message.
+  static final _inSpace = Expando<({String room, TopicRef ref})>();
+
+  /// [blocked]: the ids of those blocked, from whoever asks of many messages ([Buddies.isBlocked] walks the friends).
+  static TopicSource? inSpace(VoiceChannel c, HangoutMessage m, {Set<String>? blocked}) {
     if (!c.hangout ||
         !m.editable ||
         !_allowed(m.text) ||
         !_visible(c) ||
-        Buddies.instance.isBlocked(m.from) ||
+        (blocked?.contains(m.from) ?? Buddies.instance.isBlocked(m.from)) ||
         Circles.instance.putOutOf(c, m.from)) {
       return null;
     }
     final mine = m.from == (Voice.instance.heldHangout(c)?.me ?? Net.instance.id);
-    final ref = TopicRef._('space', _digest([c.room, m.from]), c.chatRoom, m.id, m.at, _digest([c.room, m.from, m.text, m.edited]));
+    final had = _inSpace[m];
+    final TopicRef ref;
+    if (had != null && had.room == c.room && had.ref.chat == c.chatRoom) {
+      ref = had.ref;
+    } else {
+      ref = TopicRef._('space', _digest([c.room, m.from]), c.chatRoom, m.id, m.at, _digest([c.room, m.from, m.text, m.edited]));
+      _inSpace[m] = (room: c.room, ref: ref);
+    }
     return TopicSource._(ref, m.text, c.name, mine ? 'You' : m.name, mine, false, space: c);
   }
 
@@ -281,8 +293,14 @@ class FollowedTopics {
   static String? get owner {
     final id = Net.instance.id;
     if (id == null || id.isEmpty || AppLock.instance.locked) return null;
-    return _digest([id, Account.instance.address]);
+    final address = Account.instance.address;
+    if (_owned case (final i, final a, final digest) when i == id && a == address) return digest;
+    final digest = _digest([id, address]);
+    _owned = (id, address, digest);
+    return digest;
   }
+
+  static (String, String?, String)? _owned;
 
   static Listenable get accounts => Listenable.merge([Net.instance, Account.instance, AppLock.instance]);
   bool get active => _owner != null && _owner == owner;

@@ -1229,6 +1229,9 @@ void main() {
         }
         perf('rail5', 'hashes (SHA-256) made by three looks through $spaces spaces of 100 messages, each after a reaction', FollowedTopics.debugDigests, 'hashes');
         perf('rail5', 'friends looked for by id (each a walk of 50) by those three looks through $spaces spaces', friends.byIds, 'look-ups');
+        // What the followed topic itself is named by, however many spaces are gone through.
+        expect(FollowedTopics.debugDigests, lessThan(60));
+        expect(friends.byIds, lessThan(10));
         expect(hits(engine), found);
       });
     }
