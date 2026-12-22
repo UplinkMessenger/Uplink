@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/widgets.dart';
@@ -23,6 +24,7 @@ import '../ai/qwen.dart';
 import '../summaries.dart';
 import '../appearance/backgrounds.dart' show lookCorner;
 import '../effects.dart';
+import '../friends/buddies.dart' show Buddies;
 import '../kit/fold.dart';
 import '../l10n/words.dart';
 import '../kit/settings_kit.dart';
@@ -34,7 +36,7 @@ import '../plugins/pack/pack.dart' show InstalledPlugins;
 import '../plugins/plugin.dart' show SmsFacts;
 import '../plugins/settings.dart' show pluginPagesGroup;
 import '../sms.dart';
-import 'common.dart';
+import 'common.dart' hide clock;
 import 'nav_bar.dart';
 import 'nav_style.dart';
 import 'settings_panes.dart';
@@ -46,8 +48,8 @@ import '../store_build.dart';
 /// the app's update stands, who encryption is on with, the blocked numbers. Asked for as Settings opens and again
 /// after anything changes it; the choices themselves are [app].
 class SettingsModel extends ChangeNotifier {
-  SettingsModel(this.app) {
-    app.addListener(notifyListeners);
+  SettingsModel(this.app) : _developer = app.flag('dev_mode', fallback: false) {
+    app.addListener(_chosen);
   }
 
   final AppState app;
@@ -79,6 +81,7 @@ class SettingsModel extends ChangeNotifier {
   MmsStatus mms = const MmsStatus();
 
   /// The app's own log of what went wrong (Settings › Developer): its lines, the newest last, and the report whole.
+  /// Asked for once developer mode has been on, as that page is there only then.
   List<String> devLines = const [];
   String devReport = '';
 
@@ -161,7 +164,7 @@ class SettingsModel extends ChangeNotifier {
       update = u;
       _say();
     });
-    _changes = Sms.instance.changes.stream.listen((_) => refresh());
+    _changes = Sms.instance.changes.stream.listen((_) => _changed());
     _computers = Sms.instance.computersChanged.stream.listen((_) {
       unawaited(_read('computers', Sms.instance.computers, (list) => computers = list, notify: true));
     });
@@ -186,8 +189,33 @@ class SettingsModel extends ChangeNotifier {
   void notifyListeners() {
     _used = _usedNow;
     _look?.drawn();
+    _shown = _shows;
+    _said.clear();
+    _toldAt = clock.now();
     super.notifyListeners();
   }
+
+  /// What the pages show that the phone is asked for, or that its changes are the only word of: how it is reached, what
+  /// it can do there, whether its texts are on, and the friends beside Me. With what is shown of the sources.
+  List<Object?> get _shows => [
+        status, ownNumber, update, e2e, myKey, blocked, archived, keyboardHere, arriving, computers, unrestricted, phoneAddresses, mms, devLines,
+        Sms.calls, switch (Sms.calls) { CapableCalls(:final caps) => caps.join(' '), _ => null }, Sms.standalone, Sms.phoneTexts, Sms.textsOff,
+        Buddies.instance.requests.length, Buddies.instance.shownFriends.length,
+        ..._facts(),
+      ];
+
+  // That as it stood when the pages were last told to draw again, when that was, and what the rows drawn since say.
+  List<Object?> _shown = const [];
+  DateTime _toldAt = clock.now();
+  final Map<String, (SettingsSection, String?)> _said = {};
+
+  /// What [s]'s row says beside its name, for a row, a page or the search that shows it. Nobody tells of some of it (what
+  /// is kept on a computer, the wallet's line), so it is asked again when the phone is.
+  String? said(SettingsSection s) => (_said[s.id] = (s, s.summary?.call(this))).$2;
+
+  /// Whether the pages would be drawn otherwise now. After a minute they are taken to be, for the ages on them.
+  bool get _otherwise =>
+      !_sameAnswer(_shows, _shown) || _said.values.any((row) => row.$1.summary?.call(this) != row.$2) || clock.now().difference(_toldAt).abs() >= const Duration(minutes: 1);
 
   /// What is being read for the first time, by [waiting]'s names.
   final Set<String> _unread = {};
@@ -216,8 +244,46 @@ class SettingsModel extends ChangeNotifier {
     }
   }
 
-  /// The first time, each field is shown as it comes, without waiting for the slowest.
-  Future<void> refresh() async {
+  /// Whether developer mode has been on while Settings was open: its page stays when it is switched off there. The log is
+  /// read as it is first switched on, in bones until it has been.
+  bool _developer;
+
+  void _chosen() {
+    if (!_developer && app.flag('dev_mode', fallback: false)) {
+      _developer = true;
+      if (_updates != null) {
+        _unread.add('log');
+        refresh(quietly: true);
+      }
+    }
+    notifyListeners();
+  }
+
+  /// When the phone was last asked for a change of its own, and the wait before it is asked for those since.
+  DateTime _askedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _next;
+
+  /// Something changed on the phone (a message, a receipt, a permission), and which of the answers it is in isn't said.
+  /// They are asked for at once, and once more after half a second for all that changed meanwhile, as in a lively chat.
+  void _changed() {
+    if (_next != null) return;
+    const apart = Duration(milliseconds: 500);
+    final now = clock.now(), since = now.difference(_askedAt).abs();
+    if (since < apart) {
+      _next = Timer(apart - since, () {
+        _next = null;
+        _changed();
+      });
+      return;
+    }
+    _askedAt = now;
+    refresh(quietly: true);
+  }
+
+  /// Asks the phone for all of it. The first time, each field is shown as it comes, without waiting for the slowest;
+  /// from then on the pages are drawn again at the end. [quietly], for a change of the phone's own, only where they
+  /// would be drawn otherwise: what was done here may be in none of the answers.
+  Future<void> refresh({bool quietly = false}) async {
     final first = !_readOnce;
     _readOnce = true;
     Future<void> ask<T>(String name, Future<T> Function() read, void Function(T) apply) {
@@ -239,13 +305,13 @@ class SettingsModel extends ChangeNotifier {
       ask('unrestricted', sms.unrestrictedBattery, (allowed) => unrestricted = allowed),
       ask('phoneAddresses', sms.phoneAddresses, (list) => phoneAddresses = list),
       ask('mms', sms.mmsStatus, (s) => mms = s),
-      ask('log', () => sms.devLogRead(appVersion), (log) {
+      if (_developer) ask('log', () => sms.devLogRead(appVersion), (log) {
         devLines = log.$1;
         devReport = log.$2;
       }),
       ask('archived', sms.archivedCount, (count) => archived = count),
     ]);
-    if (!first) _say();
+    if (!first && !_gone && (!quietly || _otherwise)) _say();
   }
 
   @override
@@ -261,13 +327,27 @@ class SettingsModel extends ChangeNotifier {
       w.removeListener(_say);
     }
     _look?.dispose();
-    app.removeListener(notifyListeners);
+    app.removeListener(_chosen);
+    _next?.cancel();
     _updates?.cancel();
     _changes?.cancel();
     _computers?.cancel();
     super.dispose();
   }
 }
+
+/// Whether [a] and [b] say the same: the phone's answers, which are made anew each time it is asked, by their fields.
+bool _sameAnswer(Object? a, Object? b) => switch ((a, b)) {
+      (final List<Object?> a, final List<Object?> b) => a.length == b.length && a.indexed.every((x) => _sameAnswer(x.$2, b[x.$1])),
+      (final SmsStatus a, final SmsStatus b) => a.same(b),
+      (final UpdateState a, final UpdateState b) => a.same(b),
+      (final E2eState a, final E2eState b) => a.same(b),
+      (final Person a, final Person b) => a.same(b),
+      (final Arriving a, final Arriving b) => a.same(b),
+      (final Computer a, final Computer b) => a.same(b),
+      (final MmsStatus a, final MmsStatus b) => a.same(b),
+      _ => a == b,
+    };
 
 /// What a section's summary says while what it is told from is still being read: its row draws a bar there.
 const settingsWaiting = '\uE000';
@@ -474,7 +554,7 @@ List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<S
       final group = groupOf(p);
       if (group != heading) rowsDone();
       heading = group;
-      final summary = p.summary?.call(model) ?? '';
+      final summary = model.said(p) ?? '';
       final glyph = p.icon;
       final accent = settingsAccent(context.tokens, p.id);
       rows.add(SettingRow(
@@ -638,7 +718,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   /// Back from one of Android's own pages (a permission, the default SMS app): what it allowed is asked again.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _model?.refresh();
+    if (state == AppLifecycleState.resumed) _model?.refresh(quietly: true);
   }
 
   /// Opens a section: in the frame's pane where there is a frame, over this page where there is none. A hit on Plugins'
@@ -819,6 +899,7 @@ class _SectionPageState extends State<SectionPage> {
         listenable: model,
         builder: (context, _) {
           final t = context.tokens;
+          model.said(section);
           return SettingsPaneScope(
             finder: _finder,
             whole: widget.seek != null,
@@ -958,7 +1039,7 @@ class SettingsList extends StatelessWidget {
             icon: profile ? ProfileFace(name: Me.instance.displayName.isEmpty ? Me.instance.username ?? 'You'.t : Me.instance.displayName, picture: Me.instance.pictureSharp, size: 34) : section.icon,
             hue: section.hue,
             accent: settingsAccent(t, section.id),
-            summary: profile || section.id == 'alerts' ? section.summary?.call(model) : null,
+            summary: profile || section.id == 'alerts' ? model.said(section) : null,
             badge: profile && Me.instance.unseen > 0 ? '${Me.instance.unseen}' : null,
             index: index++,
             selected: selected,
@@ -1372,7 +1453,7 @@ SettingsIndex settingsIndex(BuildContext context, SettingsModel model, List<Sett
       _ => '',
     };
     final duplicate = !s.apart && destinations[s.inside]?.label == s.label;
-    found.add(_Findable(SettingsHit(s), '${s.label} $alias ${s.summary?.call(model) ?? ''}', duplicate: duplicate));
+    found.add(_Findable(SettingsHit(s), '${s.label} $alias ${model.said(s) ?? ''}', duplicate: duplicate));
     // The combined emoji page uses the two original, searchable routes.
     if (s.id == 'emoji-effects' || (folded.contains(s.id) && s.id != 'developer' && s.id != 'voice')) continue;
     // A section with a screen of its own is searched by its page too, which is empty for most (Archived), and for

@@ -19,6 +19,7 @@ import 'package:ghost_messaging/desktop/remote.dart';
 import 'package:ghost_messaging/desktop/store.dart';
 import 'package:ghost_messaging/desktop/ui/shell.dart' show DeskShell;
 import 'package:ghost_messaging/files/file_kinds.dart' show fileSize;
+import 'package:ghost_messaging/friends/buddies.dart' show Buddies, Buddy;
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
@@ -29,6 +30,7 @@ import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/packet.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/summaries.dart';
+import 'package:ghost_messaging/ui/boned.dart' show BonedText;
 import 'package:ghost_messaging/ui/claude_settings.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart' show addInboxSettings, inboxSettingsSections;
 import 'package:ghost_messaging/ui/settings.dart';
@@ -485,7 +487,7 @@ void main() {
     late _Phone phone;
     setUp(() => phone = _Phone()..install());
 
-    /// Twenty changes [every] 50 ms, as a lively chat's texts and their receipts say them, and a second more.
+    /// Twenty changes, one every 50 ms, as a lively chat's texts and their receipts say them, and a second more.
     Future<void> lively(WidgetTester tester) async {
       for (var i = 0; i < 20; i++) {
         Sms.instance.changes.add(5);
@@ -494,10 +496,18 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     }
 
+    /// One change on the phone, a second after whatever was before it; how often [model] tells its pages for it.
+    Future<int> changed(WidgetTester tester, SettingsModel model) => _told(model, () async {
+          await tester.pump(const Duration(seconds: 1));
+          Sms.instance.changes.add(5);
+          await _frame(tester);
+        });
+
     testWidgets('twenty changes in a second, and nothing Settings shows is another', (tester) async {
       final probe = _probe();
       await _draw(tester, 'conversations', app);
       _perf('settings22', 'times the log is read as Settings opens, developer mode off', phone.times('devLogRead'), 'times');
+      expect(phone.times('devLogRead'), 0);
       phone.asked.clear();
       probe.made = 0;
       var built = 0;
@@ -509,7 +519,9 @@ void main() {
       _perf('settings22', 'times Settings is told to draw again for 20 changes in a second that change nothing it shows', told, 'times');
       _perf('settings22', 'times the list of sections is put together for those 20', probe.made, 'lists');
       _perf('settings22', 'widgets built for those 20, with Messages open beside the list', built, 'widgets');
-      expect(phone.times('status'), greaterThanOrEqualTo(2), reason: 'asked at the first, and again for the rest');
+      expect(phone.times('status'), inInclusiveRange(2, 3), reason: 'asked at the first, and again for the rest');
+      expect(phone.asked.length, 13 * phone.times('status'), reason: 'everything but the log, each time');
+      expect((told, probe.made, built), (0, 0, 0));
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -524,6 +536,139 @@ void main() {
       expect(_row(tester, 'archived'), 'Archived chats | 4 conversations');
       expect(told, 1);
       await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('an answer that is another is drawn once, whichever it is, and the same answers are not', (tester) async {
+      app.setFlag('dev_mode', true);
+      final model = SettingsModel(app)..start();
+      addTearDown(model.dispose);
+      await _frame(tester);
+      final others = <String, Object?>{
+        'status': {...phone.answers['status'] as Map, 'battery': true},
+        'ownNumber': '+15551230009',
+        'update': {'phase': 'available', 'current': '0.15.15', 'available': '0.15.16'},
+        'e2eList': [
+          {...(phone.answers['e2eList'] as List).single as Map, 'verified': true},
+        ],
+        'e2eMine': 'WXYZ EFGH',
+        'blockedNumbers': [
+          {'address': '+15551230003', 'name': 'Noor'},
+        ],
+        'keyboardHere': true,
+        'arriving': {...phone.answers['arriving'] as Map, 'texts': 1201},
+        'deskList': [
+          {...(phone.answers['deskList'] as List).single as Map, 'via': 'relay'},
+        ],
+        'deskUnrestricted': true,
+        'deskAddresses': ['192.168.1.21:7777'],
+        'mmsStatus': {...phone.answers['mmsStatus'] as Map, 'lastSend': {'at': 1767200000000, 'ok': false, 'detail': 'sent'}},
+        'devLogRead': {'lines': ['A picture was sent', 'A picture failed'], 'report': ''},
+        'archivedCount': 4,
+      };
+      expect(others.keys, unorderedEquals(phone.answers.keys));
+      for (final MapEntry(key: question, value: other) in others.entries) {
+        phone.answers[question] = other;
+        expect(await changed(tester, model), 1, reason: '$question is another');
+        expect(await changed(tester, model), 0, reason: '$question is the same');
+      }
+      // A minute on, the ages on the pages are others ("5 min ago"), though nothing they are worked out from is.
+      await tester.pump(const Duration(minutes: 1));
+      expect(await changed(tester, model), 1);
+      expect(await changed(tester, model), 0);
+    });
+
+    test('every field of each of the phone\'s answers is compared', () {
+      final source = File('lib/sms.dart').readAsStringSync();
+      for (final (name, least) in const [('MmsStatus', 8), ('MmsAttempt', 3), ('SmsStatus', 10), ('Arriving', 11), ('UpdateState', 9), ('Computer', 7)]) {
+        final from = source.indexOf('class $name {');
+        final body = source.substring(from, source.indexOf('\n}\n', from));
+        final fields = [for (final m in RegExp(r'^  final [^;=]+ (\w+);', multiLine: true).allMatches(body)) m.group(1)!];
+        expect(fields.length, greaterThanOrEqualTo(least), reason: name);
+        final compared = body.substring(body.indexOf('bool same('), body.indexOf(';', body.indexOf('bool same(')));
+        for (final field in fields) {
+          expect(compared, contains(RegExp('other\\.$field\\b')), reason: '$name.same leaves out $field');
+        }
+      }
+    });
+
+    testWidgets('what is in none of the answers is looked at with them: the texts, the friends, and a row nobody tells of', (tester) async {
+      var words = 'One thing';
+      List<SettingsSection> source() => [
+            SettingsSection(id: 'kept', label: 'Kept here', icon: const SizedBox(), hue: 'slate', group: 'app', summary: (_) => words, page: (_, _) => const []),
+          ];
+      SettingsSources.add(source);
+      addTearDown(() {
+        SettingsSources.remove(source);
+        Buddies.instance = null;
+        Sms.textsOff = false;
+      });
+      await _draw(tester, 'about-app', app);
+      final model = _model(tester);
+      const maya = Buddy(username: 'maya', id: 'maya-1', key: '', state: 'invited'), friend = Buddy(username: 'maya', id: 'maya-1', key: '');
+      for (final (what, change) in <(String, VoidCallback)>[
+        ('the row\'s own words', () => words = 'Two things'),
+        ('texts switched off', () => Sms.textsOff = true),
+        ('a friend request', () => Buddies.instance.all = [maya]),
+        ('a friend', () => Buddies.instance.all = [friend]),
+      ]) {
+        change();
+        expect(await changed(tester, model), 1, reason: what);
+        expect(await changed(tester, model), 0, reason: what);
+      }
+      expect(_row(tester, 'kept'), 'Kept here | Two things');
+      await tester.pumpWidget(const SizedBox());
+
+      // The same where only the search reads it.
+      await _draw(tester, 'appearance', app);
+      await tester.enterText(find.byType(EditableText).first, 'quokka');
+      await tester.pump();
+      expect(_hits(tester), isEmpty);
+      words = 'Quokka things';
+      expect(await changed(tester, _model(tester)), 1);
+      expect([for (final (name, _) in _hits(tester)) name], ['Kept here']);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a page is drawn again as what it says of itself changes, though its row is not there', (tester) async {
+      var words = '5 conversations';
+      List<SettingsSection> source() => [
+            SettingsSection(id: 'counted', label: 'Counted here', icon: const SizedBox(), hue: 'slate', group: 'app', summary: (_) => words, page: (_, _) => [Text(words)]),
+          ];
+      SettingsSources.add(source);
+      addTearDown(() => SettingsSources.remove(source));
+      await _draw(tester, 'counted', app);
+      expect(find.text('5 conversations'), findsOneWidget);
+      words = '6 conversations';
+      expect(await changed(tester, _model(tester)), 1);
+      expect(find.text('6 conversations'), findsOneWidget);
+      expect(await changed(tester, _model(tester)), 0);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a change just after another is asked for and drawn when half a second is over, unless Settings is left', (tester) async {
+      await _draw(tester, 'conversations', app);
+      Sms.instance.changes.add(5);
+      await _frame(tester);
+      phone.asked.clear();
+      phone.answers['archivedCount'] = 4;
+      Sms.instance.changes.add(5);
+      await tester.pump(const Duration(milliseconds: 499));
+      expect(phone.asked, isEmpty);
+      expect(_row(tester, 'archived'), 'Archived chats | 3 conversations');
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(phone.times('archivedCount'), 1);
+      expect(_row(tester, 'archived'), 'Archived chats | 4 conversations');
+      // By hand it is asked at once, however lately it was.
+      phone.answers['archivedCount'] = 5;
+      unawaited(_model(tester).refresh());
+      await _frame(tester);
+      expect(_row(tester, 'archived'), 'Archived chats | 5 conversations');
+      Sms.instance.changes.add(5);
+      await _frame(tester);
+      phone.asked.clear();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+      expect(phone.asked, isEmpty);
     });
 
     testWidgets('asked again by hand, Settings is drawn again whatever the answers', (tester) async {
@@ -547,13 +692,44 @@ void main() {
       await _draw(tester, 'about-app', app);
       expect(_row(tester, 'developer'), isEmpty);
       phone.asked.clear();
+      final read = Completer<Object?>(), log = phone.answers['devLogRead'];
+      phone.answers['devLogRead'] = read.future;
       app.setFlag('dev_mode', true);
       await _frame(tester);
+      expect(find.descendant(of: keyed('settings-part-developer'), matching: find.byType(BonedText)), findsOneWidget, reason: 'being read');
+      phone.answers['devLogRead'] = log;
+      read.complete(log);
+      await _frame(tester);
+      expect(phone.times('devLogRead'), 1);
       expect(_row(tester, 'developer'), 'Developer | 2 lines in the log');
       phone.answers['devLogRead'] = {'lines': ['A picture was sent', 'A picture came', 'A picture failed'], 'report': '3'};
       Sms.instance.changes.add(5);
       await _frame(tester);
       expect(_row(tester, 'developer'), 'Developer | 3 lines in the log');
+      // Switched off on its own page, which stays open over this one: what it shows can still be cleared, and still
+      // follows the phone. Switched on again, it is there at once.
+      app.setFlag('dev_mode', false);
+      await _frame(tester);
+      expect(_row(tester, 'developer'), isEmpty);
+      phone.answers['devLogRead'] = {'lines': const [], 'report': ''};
+      final model = _model(tester);
+      unawaited(model.refresh());
+      await _frame(tester);
+      expect(model.devLines, isEmpty);
+      phone.answers['devLogRead'] = log;
+      expect(await changed(tester, model), 1);
+      expect(model.devLines, hasLength(2));
+      app.setFlag('dev_mode', true);
+      await _frame(tester);
+      expect(_row(tester, 'developer'), 'Developer | 2 lines in the log');
+      // Settings opened again with it off does not read it.
+      app.setFlag('dev_mode', false);
+      await tester.pumpWidget(const SizedBox());
+      phone.asked.clear();
+      await _draw(tester, 'about-app', app);
+      await changed(tester, _model(tester));
+      expect(phone.times('status'), greaterThan(1), reason: 'asked as it opens, and for the change');
+      expect(phone.times('devLogRead'), 0);
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -569,6 +745,7 @@ void main() {
       final same = await back();
       expect(phone.times('status'), 1);
       _perf('settings22', 'times Settings is told to draw again as the app comes back in front, nothing changed', same, 'times');
+      expect(same, 0);
       expect(find.text('Off in Android'), findsNothing);
       phone.answers['status'] = {'isDefault': true, 'contacts': true, 'notifications': false, 'phone': true, 'battery': false};
       final other = await back();
@@ -614,13 +791,15 @@ void main() {
             async.elapse(const Duration(seconds: 1));
             _perf('settings22', 'requests to a linked phone for 20 changes in a second', link.asked.length, 'requests');
             _perf('settings22', 'times Settings is told to draw again for them, on a linked computer', told, 'times');
+            expect(link.asked.length, lessThanOrEqualTo(12), reason: 'four questions, three times');
+            expect(told, 0);
             told = 0;
             link.caps = [...link.caps, 'translate'];
             link.connected.add(null);
             async.elapse(const Duration(seconds: 1));
             expect(Sms.can('translate'), isTrue);
             _perf('settings22', 'times Settings is told to draw again as the linked phone can do more', told, 'times');
-            expect(told, greaterThan(0));
+            expect(told, 1);
             model.dispose();
             calls.dispose();
             link.dispose();

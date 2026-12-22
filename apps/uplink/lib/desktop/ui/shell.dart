@@ -42,7 +42,7 @@ class _DeskShellState extends State<DeskShell> {
     final scope = DeskScope.of(context);
     final settings = _settings = DeskSettings(link: scope.link, calls: scope.calls, updates: scope.updates, envPeers: scope.envPeers);
     SettingsSources.add(_first, first: true, watch: settings.watch);
-    SettingsSources.add(_after);
+    SettingsSources.add(_after, of: settings.aside);
   }
 
   @override
