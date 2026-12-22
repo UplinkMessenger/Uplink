@@ -131,11 +131,20 @@ class Words extends ChangeNotifier {
     final app = _app;
     if (app == null) return;
     final want = meant(app.choice(key, automatic));
-    if (want != _language) _loading = use(want);
+    if (want != _language) {
+      _loading = use(want);
+    } else {
+      _asked = want;
+    }
   }
+
+  /// The language asked for last: one still being read when another is chosen is not drawn over it, whichever of them
+  /// is read first.
+  String _asked = 'en';
 
   /// Draws [language] from now on: its words loaded, and every page drawn again in it.
   Future<void> use(String language) async {
+    final asked = _asked = language;
     final bundle = _bundle ?? rootBundle;
     Map<String, String> now = const {};
     var all = _all;
@@ -152,6 +161,7 @@ class Words extends ChangeNotifier {
         debugPrint('words: $language not loaded: $e');
         language = 'en';
       }
+      if (_asked != asked) return;
     }
     _language = language;
     _now = now;
