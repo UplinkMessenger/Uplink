@@ -778,6 +778,7 @@ void main() {
       expect(found, greaterThan(2000), reason: 'the searches do find things');
       _perf('thread7', 'emoji in the list', data.all.length, 'emoji');
       _perf('thread7', 'names cut into their words over 400 searches', EmojiData.debugSplits, 'splits');
+      expect(EmojiData.debugSplits, lessThanOrEqualTo(data.all.length), reason: 'each once, at the first search');
     });
 
     testWidgets('moving the cursor in the search, or picking an emoji, searches for nothing again', (tester) async {
@@ -810,6 +811,8 @@ void main() {
       expect(picked, [for (final e in found.take(5)) e.emoji]);
       _perf('thread7', 'searches run for two moves of the cursor and five emoji picked, the words unchanged', EmojiData.debugSearches, 'searches');
       _perf('thread7', 'names cut into their words for those', EmojiData.debugSplits, 'splits');
+      expect(EmojiData.debugSearches, 0);
+      expect(EmojiData.debugSplits, 0);
       expect(shown(), first, reason: 'the same emoji found, still shown');
 
       // The words changed: searched again, and what is found is shown.
