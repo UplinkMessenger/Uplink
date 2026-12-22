@@ -10,6 +10,7 @@ app on 2026-12-10 as its book's first chapter says it was designed to be.
 | `forward_secrecy.dart` | Prekeys per device, sealing to each, the hybrid ML-KEM-768 + P-256 exchange, and its worker isolate |
 | `ml_kem.dart`, `ml_kem_native*.dart`, `keccak.dart` | ML-KEM-768 (FIPS 203) in Dart, handed to Uplink's Rust core (libcrux) where it is there |
 | `fast_gcm*.dart` | AES-256-GCM quicker than pointycastle's, on 64-bit and in a browser |
+| `p256_check.dart` | Checking a P-256 signature, quicker than pointycastle does |
 | `file_seal*.dart` | Files sealed in runs, off the screen's thread |
 | `packet.dart` | The packet a sealed envelope travels in |
 | `seen.dart` | Which envelopes came before, kept a month, so one sent again is known for a second copy |

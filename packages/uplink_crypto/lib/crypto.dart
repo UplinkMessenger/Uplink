@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as digests;
 import 'package:pointycastle/export.dart';
 import 'fast_gcm.dart';
+import 'p256_check.dart';
 
 /// A key pair on P-256: who an install is to the others it talks to (lib/net). On a phone the app's own pair is
 /// the one its encryption already has (android/.../E2e.kt), kept by Android; this is the same thing in Dart, for
@@ -223,17 +224,13 @@ class NetCrypto {
   /// How many signatures have been checked in full, for a test that counts them.
   static int verifications = 0;
 
-  /// Whether [signature] is the holder of [publicKey]'s over [message].
+  /// Whether [signature] is the holder of [publicKey]'s over [message]. By [P256], which gives pointycastle's answers in
+  /// about a third of the time; signing and [agree], which hold a private key, stay with pointycastle.
   static bool verify(List<int> publicKey, List<int> message, List<int> signature) {
     verifications++;
     if (signature.length != 64 || publicKey.length != 33) return false;
     try {
-      final point = curve.curve.decodePoint(publicKey);
-      if (point == null || point.isInfinity) return false;
-      final verifier = ECDSASigner(SHA256Digest())..init(false, PublicKeyParameter<ECPublicKey>(ECPublicKey(point, curve)));
-      final r = BigInt.parse(hex(signature.sublist(0, 32)), radix: 16);
-      final s = BigInt.parse(hex(signature.sublist(32)), radix: 16);
-      return verifier.verifySignature(Uint8List.fromList(message), ECSignature(r, s));
+      return P256.verify(publicKey, message, signature);
     } catch (_) {
       return false;
     }

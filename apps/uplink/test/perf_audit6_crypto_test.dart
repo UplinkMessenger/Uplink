@@ -150,6 +150,7 @@ void main() {
       final rooms = [for (final c in channels) HangoutRoom(channel: c, route: FakeRoute(hub, bob.id), name: 'Bob', store: store)];
       final made = NetCrypto.verifications - from;
       _perf('crypto3', 'signatures checked as 50 spaces with a description are made', made, 'signature checks');
+      expect(made, 50, reason: 'each description, once');
       expect([for (final r in rooms) r.about], [for (var i = 0; i < 50; i++) 'What space $i is for']);
 
       for (final r in rooms) {
@@ -162,6 +163,7 @@ void main() {
       }
       await _until(() => rooms.every((r) => r.roster.version == next.first.version), 'the new rosters');
       _perf('crypto3', 'signatures checked as each of them hears a new roster', NetCrypto.verifications - from, 'signature checks');
+      expect(NetCrypto.verifications - from, 50, reason: 'the rosters\' own: the descriptions\' answers are remembered');
       expect([for (final r in rooms) r.about], [for (var i = 0; i < 50; i++) 'What space $i is for'], reason: 'still by the owner');
       for (final r in rooms) {
         await r.close();
@@ -196,6 +198,7 @@ void main() {
       }
       await _until(() => rooms.every((r) => r.roster.version == next.first.version), 'the new rosters');
       _perf('crypto3', 'signatures checked as each of the 20 hears a new roster', NetCrypto.verifications - from, 'signature checks');
+      expect(NetCrypto.verifications - from, 20, reason: 'the rosters\' own');
       expect([for (final r in rooms) r.pinned], [for (var i = 0; i < 20; i++) 'message $i']);
       for (final r in rooms) {
         await r.close();

@@ -3178,7 +3178,7 @@ class CircleRoom {
         if (k is! String || sig is! String) return;
         try {
           final key = NetCrypto.unhex(k);
-          if (NetCrypto.verify(key, wasMessage(circle.seed, from), NetCrypto.unhex(sig))) onWas?.call(NetCrypto.idOf(key), from);
+          if (NetCrypto.verifyOnce(key, wasMessage(circle.seed, from), NetCrypto.unhex(sig))) onWas?.call(NetCrypto.idOf(key), from);
         } catch (_) {}
     }
   }
