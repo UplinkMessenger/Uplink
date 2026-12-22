@@ -509,3 +509,84 @@ bool sameInboxChats(List<InboxChat> a, List<InboxChat> b) {
   }
   return true;
 }
+
+/// Whether [a] and [b] say the same in every field, drawn or not: most networks make a chat's messages anew at each
+/// event, and a line whose message says what it said is drawn as it was (InboxSaid, lib/ui/inbox_ui.dart). A field
+/// added to a message, or to what is in one, has to be added here, or a line goes stale when it changes
+/// (test/perf_audit6_inbox3_test.dart reads the fields from this file). Of a reaction's names only whether there are
+/// any is looked at: who gave it is asked of the message as it is then.
+bool sameInboxMessage(InboxMessage a, InboxMessage b) =>
+    identical(a, b) ||
+    a.id == b.id &&
+        a.localId == b.localId &&
+        a.via == b.via &&
+        a.text == b.text &&
+        a.date == b.date &&
+        a.mine == b.mine &&
+        a.sender == b.sender &&
+        a.senderId == b.senderId &&
+        a.state == b.state &&
+        a.event == b.event &&
+        a.edited == b.edited &&
+        a.pinned == b.pinned &&
+        a.mentioned == b.mentioned &&
+        a.broadcast == b.broadcast &&
+        a.unreadReply == b.unreadReply &&
+        a.thread == b.thread &&
+        a.replyCount == b.replyCount &&
+        a.lastReply == b.lastReply &&
+        a.replyAuthor == b.replyAuthor &&
+        a.replyTo == b.replyTo &&
+        a.replyText == b.replyText &&
+        a.replySender == b.replySender &&
+        a.cardsOnly == b.cardsOnly &&
+        _each(a.replyUsers, b.replyUsers, _equal) &&
+        _each(a.versions, b.versions, _equal) &&
+        _each(a.mentions, b.mentions, _equal) &&
+        _each(a.reactions, b.reactions, _sameReaction) &&
+        _each(a.media, b.media, _sameMedia) &&
+        _each(a.cards, b.cards, _sameCard);
+
+bool _equal(Object? a, Object? b) => a == b;
+
+bool _each<T>(List<T> a, List<T> b, bool Function(T a, T b) same) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!same(a[i], b[i])) return false;
+  }
+  return true;
+}
+
+bool _sameReaction(InboxReaction a, InboxReaction b) =>
+    a.emoji == b.emoji && a.count == b.count && a.mine == b.mine && (a.loadNames == null) == (b.loadNames == null);
+
+bool _sameMedia(InboxMedia a, InboxMedia b) =>
+    a.kind == b.kind &&
+    a.fileId == b.fileId &&
+    a.mime == b.mime &&
+    a.path == b.path &&
+    a.name == b.name &&
+    a.size == b.size &&
+    a.width == b.width &&
+    a.height == b.height &&
+    a.duration == b.duration &&
+    a.thumbId == b.thumbId &&
+    a.thumbPath == b.thumbPath;
+
+/// The kind of card counts too: only the app's own task cards may act (AssistantTaskCard), and what such a one has of
+/// its own, the network it acts for, is the one its message is from.
+bool _sameCard(InboxCard a, InboxCard b) =>
+    a.runtimeType == b.runtimeType &&
+    a.color == b.color &&
+    a.pretext == b.pretext &&
+    a.author == b.author &&
+    a.title == b.title &&
+    a.text == b.text &&
+    a.footer == b.footer &&
+    a.link == b.link &&
+    a.source == b.source &&
+    a.date == b.date &&
+    _each(a.images, b.images, _equal) &&
+    _each(a.buttons, b.buttons, _equal) &&
+    _each(a.fields, b.fields, (x, y) => x.title == y.title && x.value == y.value && x.short == y.short);
