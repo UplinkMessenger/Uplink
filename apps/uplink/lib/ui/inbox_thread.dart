@@ -18,7 +18,7 @@ import '../claude/claude_network.dart';
 import '../inbox/inbox.dart';
 import '../inbox/threads.dart';
 import 'common.dart';
-import 'composer_box.dart' show composerFootPadding;
+import 'composer_box.dart' show KeyboardFoot;
 import 'inbox_ui.dart';
 import 'thread_aside.dart';
 
@@ -290,7 +290,6 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
         // With one person, the one the network gives no name is the chat's.
         final chat = _n.chatById(widget.chatId);
         final unnamed = chat == null || chat.group ? null : chat.title;
-        final inset = MediaQuery.viewInsetsOf(context).bottom;
         Widget line(InboxMessage m, {required bool first}) => ColoredBox(
           color: widget.target == m.id ? t.color('app-accent').withValues(alpha: .12) : const Color(0x00000000),
           child: MessageMenuScope(
@@ -356,10 +355,9 @@ class _InboxThreadViewState extends State<InboxThreadView> with WidgetsBindingOb
                 ),
               ),
             if (_n.state == InboxState.ready && workspaceCanWrite(_n, widget.chatId))
-              Padding(
-                // The chat's own foot (composerFootPadding), over the keyboard while it is up: on a phone the thread is
-                // a page's body, which the page leaves under the keyboard.
-                padding: composerFootPadding(t, bottom: inset > 0 ? inset : MediaQuery.paddingOf(context).bottom),
+              KeyboardFoot(
+                // The chat's own foot, over the keyboard while it is up: on a phone the thread is a page's body, which
+                // the page leaves under the keyboard.
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,

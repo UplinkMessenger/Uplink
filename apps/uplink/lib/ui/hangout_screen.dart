@@ -342,11 +342,12 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
         final open = OpenSpaces.isCall(s);
         final callPage = inlineSpaceCall(context, s);
         if (callPage != null) return callPage;
-        final pad = MediaQuery.paddingOf(context).bottom;
         final wide = AppShell.wideOf(context);
         // Under the pill in the list's place: what stands at the foot (the composer, the dock) stands above it.
         final pill = widget.inSidebar ? AppShell.pillRoom(context) : 0.0;
-        final dockAt = pad + (widget.inSidebar ? pill : NavPill.inset(t));
+        // Asked for only where a call's dock stands: the screen's own foot goes under a keyboard, and whatever has read it
+        // is drawn again as one comes up.
+        double dockAt() => MediaQuery.paddingOf(context).bottom + (widget.inSidebar ? pill : NavPill.inset(t));
         // The title menu already offers Invite when the space is ready.
         final inviteInMenu = t.spaceTree && room != null && !room.outOfBlend;
         final besideCircle = (wide || inviteInMenu) && widget.channel.circle != null;
@@ -487,8 +488,8 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
             actions: actions,
             body: Stack(children: [
               // The call's buttons at the floor's left foot and the chat's box at its right, on one line.
-              OpenSpaceFloor(session: s, bottomInset: dockAt + NavPill.clearance(t), sayBeside: dockAt),
-              PositionedDirectional(start: t.space(3), bottom: dockAt, child: CallDock(session: s)),
+              OpenSpaceFloor(session: s, bottomInset: dockAt() + NavPill.clearance(t), sayBeside: dockAt()),
+              PositionedDirectional(start: t.space(3), bottom: dockAt(), child: CallDock(session: s)),
             ]),
           );
         }
@@ -500,9 +501,9 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
           body: Stack(children: [
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _callOrChat(t),
-              Expanded(child: _tab == 'chat' ? chat : OpenSpaceFloor(session: s, bottomInset: dockAt + NavPill.clearance(t))),
+              Expanded(child: _tab == 'chat' ? chat : OpenSpaceFloor(session: s, bottomInset: dockAt() + NavPill.clearance(t))),
             ]),
-            if (_tab != 'chat') PositionedDirectional(start: 0, end: 0, bottom: dockAt, child: Center(child: CallDock(session: s))),
+            if (_tab != 'chat') PositionedDirectional(start: 0, end: 0, bottom: dockAt(), child: Center(child: CallDock(session: s))),
           ]),
         );
       },
@@ -1601,12 +1602,12 @@ class _HangoutChatState extends State<HangoutChat> {
                 ),
           ),
           _DialupFoot(
-            child: Padding(
+            child: KeyboardFoot(
               // Laid out as every other conversation's foot is.
               // The screen's foot always, as a conversation of texts leaves it, and the call's dock on top where there is one.
               // Over the keyboard while it is up, as a conversation's foot is in GhostPage's footer: the list above,
               // being the rest of the column, shrinks to make room and keeps its newest messages in view.
-              padding: composerFootPadding(t, bottom: MediaQuery.viewInsetsOf(context).bottom > 0 ? MediaQuery.viewInsetsOf(context).bottom : widget.bottom + MediaQuery.paddingOf(context).bottom),
+              bottom: widget.bottom,
               // The box is its own to draw (it follows the room's shape): a message that comes is nothing of it.
               child: DrawnFor(
                 of: [room, widget.uploads, widget.circles, t, _around],

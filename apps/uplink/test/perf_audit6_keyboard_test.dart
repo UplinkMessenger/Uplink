@@ -181,6 +181,14 @@ Future<_Drawn> _typing(WidgetTester tester, String where, {required Type view, r
   return (whole: wholes, rows: rows, messages: messages, composers: composers);
 }
 
+/// The keyboard moved the conversation and changed nothing of it: what was made is the few messages that the list let go
+/// of at its far end as it got shorter, each once as it grew again.
+void _onlyMoved(_Drawn n) {
+  expect((n.whole, n.composers), (0, 0));
+  expect(n.rows, lessThanOrEqualTo(10));
+  expect(n.messages, lessThanOrEqualTo(10));
+}
+
 // --- keyboard2, keyboard3: the command palette
 
 int _drawnFrames = 0;
@@ -221,7 +229,8 @@ void main() {
       addTearDown(Voice.instance.clearHangouts);
       await _draw(tester, h.sheet, HangoutScreen(channel: room.channel));
       _perf('keyboard1', 'rows of messages held of a space of 300', find.byType(SendBubble).evaluate().length, 'rows');
-      await _typing(tester, 'a space\'s chat', view: HangoutChat, composer: SpaceComposer, line: '_Message', newest: 'row-m299');
+      final n = await _typing(tester, 'a space\'s chat', view: HangoutChat, composer: SpaceComposer, line: '_Message', newest: 'row-m299');
+      _onlyMoved(n);
       await _away(tester);
     });
 
@@ -237,7 +246,12 @@ void main() {
       await settle(tester);
       _perf('keyboard1', 'rows of messages held of a call\'s chat of 300', find.byType(SendBubble).evaluate().length, 'rows');
       // The call's page keeps the screen's foot clear under the chat, and the chat keeps it clear again.
-      await _typing(tester, 'a call\'s chat', view: HangoutChat, composer: SpaceComposer, line: '_Message', newest: 'row-m299', under: _foot * 2);
+      final n = await _typing(tester, 'a call\'s chat', view: HangoutChat, composer: SpaceComposer, line: '_Message', newest: 'row-m299', under: _foot * 2);
+      // The call's page stands by the screen's own foot, which goes in the keyboard's first two frames and comes back in
+      // its last two: the chat is drawn again with it in those four.
+      expect(n.whole, lessThanOrEqualTo(4));
+      expect(n.composers, lessThanOrEqualTo(4));
+      expect(n.messages, lessThan(80));
       await _away(tester);
     });
 
@@ -246,7 +260,8 @@ void main() {
       final room = _room(h, [..._said(1), ..._said(30, by: 'r', thread: 'm0')]);
       await _draw(tester, h.sheet, SpaceThreadScreen(room: room, root: room.messages.first));
       _perf('keyboard1', 'messages held of a space\'s thread of 30', find.byType(SpaceLine).evaluate().length, 'messages');
-      await _typing(tester, 'a space\'s thread', view: SpaceThreadView, composer: SpaceComposer, line: 'SpaceLine', newest: 'r29');
+      final n = await _typing(tester, 'a space\'s thread', view: SpaceThreadView, composer: SpaceComposer, line: 'SpaceLine', newest: 'r29');
+      _onlyMoved(n);
       await _away(tester);
     });
 
@@ -255,7 +270,8 @@ void main() {
       final net = _Net();
       addTearDown(net.dispose);
       await _draw(tester, h.sheet, InboxThreadScreen(network: net, chatId: 'c', root: net.said.first, chat: '#general'));
-      await _typing(tester, 'another network\'s thread', view: InboxThreadView, composer: InboxComposer, line: 'InboxLine', newest: 'r29');
+      final n = await _typing(tester, 'another network\'s thread', view: InboxThreadView, composer: InboxComposer, line: 'InboxLine', newest: 'r29');
+      _onlyMoved(n);
       await _away(tester);
     });
 
