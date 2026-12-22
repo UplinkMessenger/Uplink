@@ -473,6 +473,33 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    // The boundary is for art that plays: a decoration whose art only stands still (the Space Station) has no layer of its
+    // own for every face that wears it. And art held still and set going again stays the one picture, never taken out of
+    // the tree and put back (the old one is shown until the new one is read).
+    testWidgets('still art has no layer of its own, and art held still is the same picture still', (tester) async {
+      Widget dressed(String id) => DressedFace(size: 40, face: const SizedBox.square(dimension: 40), cosmetics: Cosmetics(decoration: id));
+      Finder boundary() => find.descendant(of: find.byType(DressedFace), matching: find.byType(RepaintBoundary));
+      final station = CosmeticCatalog.find(CosmeticKind.decoration, 'space-station')!;
+      final valley = CosmeticCatalog.find(CosmeticKind.decoration, CosmeticCatalog.crystalValley)!;
+      art.reset({station.asset, valley.asset, valley.animated});
+      await tester.pumpWidget(await host(tester, dressed(station.id)));
+      expect(find.byKey(const ValueKey('decoration-space-station')), findsOneWidget);
+      expect(boundary(), findsNothing);
+      await tester.pumpWidget(await host(tester, dressed(valley.id)));
+      final image = find.byKey(const ValueKey('decoration-crystal-valley'));
+      String shown() => (tester.widget<Image>(image).image as AssetImage).assetName;
+      expect(shown(), valley.animated);
+      expect(boundary(), findsOneWidget);
+      final playing = tester.element(image);
+      await tester.pumpWidget(await host(tester, dressed(valley.id), still: true));
+      expect(shown(), valley.asset, reason: 'held still: its still art');
+      expect(tester.element(image), same(playing), reason: 'the same picture in the tree, showing the old art until the new is read');
+      await tester.pumpWidget(await host(tester, dressed(valley.id)));
+      expect(shown(), valley.animated);
+      expect(tester.element(image), same(playing));
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('a decoration\'s stand-in, its sparks turning', (tester) async {
       final key = GlobalKey();
       final m = await measure(

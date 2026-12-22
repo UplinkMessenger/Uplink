@@ -57,11 +57,13 @@ class DressedFace extends StatelessWidget {
         } else if (d != null) {
           final side = size * 512 / 360;
           final file = art.artOf(d, moving: !MediaQuery.disableAnimationsOf(context));
-          // On a layer of its own, as the coded decorations are: the art's frames (24 a second) repaint it alone, not
-          // the message or card it is on.
           around = file != null
-              ? RepaintBoundary(child: Image.asset(file, width: side, height: side, gaplessPlayback: true, key: ValueKey('decoration-${d.id}')))
+              ? Image.asset(file, width: side, height: side, gaplessPlayback: true, key: ValueKey('decoration-${d.id}'))
               : _DecorationStandIn(key: ValueKey('decoration-${d.id}'), piece: d, size: size);
+          // Art that plays is on a layer of its own, as the coded decorations are: its frames (24 a second) repaint it
+          // alone, not the message or card it is on. So while it is held still, too, or it would be taken out and put
+          // back as its motion stops and starts. Art that only stands still needs none.
+          if (file != null && art.artOf(d, moving: true) == d.animated) around = RepaintBoundary(child: around);
         }
         return SizedBox.square(
           dimension: size,
