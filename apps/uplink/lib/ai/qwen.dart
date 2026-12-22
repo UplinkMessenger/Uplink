@@ -387,11 +387,12 @@ class Qwen extends ChangeNotifier {
   }
 
   /// Three short replies the person could send next in [transcript] (as [summarize] reads it); null where it can't.
-  Future<List<String>?> replies(String transcript) async {
+  Future<List<String>?> replies(String transcript, {bool Function()? wanted}) async {
     final said = await _ask(
       'Suggest three different short replies I could send next in the chat below, each at most 8 words, written casually like a text, in the chat\'s language. Each line is "name: message"; lines starting "You:" are mine. Reply to the newest messages from others. Do not start a reply with a name.',
       'Chat:\n$transcript',
       json: true,
+      wanted: wanted,
     );
     if (said == null) return null;
     try {

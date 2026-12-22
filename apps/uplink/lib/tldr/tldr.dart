@@ -1259,13 +1259,14 @@ class TldrDay extends ChangeNotifier {
         if (reply == null) break;
         final key = _replyKey(reply);
         List<String>? replies;
+        bool wanted() => !_gone && generation == _generation && _focusedReplies.containsValue(key);
         try {
-          replies = await LocalAi.instance.replies(reply.aiLines());
+          replies = await LocalAi.instance.replies(reply.aiLines(), wanted: wanted);
         } catch (_) {
           replies = null;
         }
         if (_gone) return;
-        if (generation != _generation || !_focusedReplies.containsValue(key)) continue;
+        if (!wanted()) continue;
         _replies[key] = replies;
         notifyListeners();
       }

@@ -619,6 +619,7 @@ void main() {
       first.complete();
       await settle(t);
       expect(find.text('Yes to question 10'), findsOneWidget);
+      expect(asked, ['question 1', 'question 10']);
       _perf('dm24', 'times the device\'s model was run as ten chats were gone through while it answered the first', asked.length, 'runs');
       _perf('dm24', 'the turn the chat on the screen had among them', asked.indexOf('question 10') + 1, 'th');
     });
@@ -635,7 +636,26 @@ void main() {
       first.complete();
       await settle(t);
       expect(find.text('Yes to question 2'), findsOneWidget);
-      expect(asked.where((q) => q == 'question 2'), hasLength(1), reason: 'one run for both times it was open');
+      expect(asked, ['question 1', 'question 2'], reason: 'one run for both times it was open');
+    });
+
+    testWidgets('one answer for all who ask: it is worked out while any of them wants it, and asked for anew once none did', (t) async {
+      model();
+      Future<List<String>?> replies(int n, [bool Function()? wanted]) => LocalAi.instance.replies([(mine: false, who: 'Ana', text: 'question $n', at: 1)], wanted: wanted);
+      var here = true;
+      unawaited(replies(1));
+      final one = replies(2, () => here), other = replies(2, () => true);
+      expect(other, same(one));
+      final left = replies(3, () => here), always = replies(4);
+      here = false;
+      first.complete();
+      expect(await other, ['Yes to question 2']);
+      expect(await left, isNull, reason: 'nobody wanted it when its turn came');
+      expect(await always, ['Yes to question 4'], reason: 'whoever does not say wants it');
+      expect(asked, ['question 1', 'question 2', 'question 4']);
+      expect(await replies(3, () => true), ['Yes to question 3']);
+      expect(await replies(2, () => false), ['Yes to question 2'], reason: 'an answer that is there is had, wanted or not');
+      expect(asked, ['question 1', 'question 2', 'question 4', 'question 3']);
     });
 
     testWidgets('ten cards of the dashboard gone past while a chat is answered', (t) async {
@@ -660,6 +680,7 @@ void main() {
         await settle(t);
         expect(day.repliesOf(day.cards.last), ['Yes to ${day.cards.last.lines.last.text}']);
         _perf('dm24', 'times the device\'s model was run for the dashboard as ten of its cards were gone past while it answered a chat', asked.length - 1, 'runs');
+        expect(asked, ['a chat', day.cards.last.lines.last.text]);
         // One gone past before its turn is answered once it is come back to.
         day.focusReplies(day.cards.first);
         await settle(t);
