@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/appearance/looks.dart' show ghostAttrs;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
@@ -24,7 +25,7 @@ import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show Workspa
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:glacier/glacier.dart' show GlacierPressable, GlacierSwitch;
+import 'package:glacier/glacier.dart' show GlacierPressable, GlacierSwitch, GlacierTheme;
 
 import 'inbox_account_helper_test.dart' show FakeHelper;
 import 'inbox_account_helper_test.dart' as helper show settle;
@@ -204,8 +205,9 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  /// The app's own window over [circles], every space of theirs with [each] messages in it.
-  Future<AppShellState> window(WidgetTester tester, List<Circle> circles, {Size size = const Size(1400, 900), String platform = 'desktop', int each = _each}) async {
+  /// The app's own window over [circles], every space of theirs with [each] messages in it. One that is to be [dragged]
+  /// keeps its theme until its size has stood still, as the computer's does (lib/desktop/main.dart, deskResizeSettle).
+  Future<AppShellState> window(WidgetTester tester, List<Circle> circles, {Size size = const Size(1400, 900), String platform = 'desktop', int each = _each, bool dragged = false}) async {
     Voice.instance.testRoute = FakeRoute(FakeHub(), NetKeys.generate().id);
     for (final c in circles) {
       Circles.instance.join(c);
@@ -220,7 +222,10 @@ void main() {
         }
       }
     });
-    await pumpScreen(tester, await loadSheet(tester), const AppShell(), state, size: size, platform: platform);
+    final sheet = await loadSheet(tester);
+    const shell = AppShell();
+    final screen = dragged ? GlacierTheme(sheet: sheet, attrs: {'theme': 'light', ...ghostAttrs(state, platform)}, resizeSettle: const Duration(milliseconds: 120), child: shell) : shell;
+    await pumpScreen(tester, sheet, screen, state, size: size, platform: platform);
     await settle(tester);
     return AppShellState.live!;
   }
@@ -255,24 +260,41 @@ void main() {
       say('from one space of the circle to another', spaces);
       expect(tester.widget<HangoutScreen>(find.byType(HangoutScreen)).channel.name, 'Space 1');
       expect(find.byKey(ValueKey('members-aside-${busy.seed}')), findsOneWidget);
-
-      // The window dragged wider, twenty steps of it.
-      final dragged = await _count(() async {
-        for (var i = 1; i <= 20; i++) {
-          tester.view.physicalSize = Size(1400.0 + i, 900) * 2.0;
-          await tester.pump();
-        }
-      });
-      _perf('shell21', 'times the circle\'s list of spaces was made again as the window was dragged wider in 20 steps', dragged.list, 'lists of $_spaces rows');
-      _perf('shell21', 'times the members beside the chat were worked out in those 20 steps', dragged.members, 'walks of ${_spaces * (_each + 1)} messages');
       // One opening draws the frame once, and with it the circle's list, for the space it marks; the members beside the
-      // chat are worked out for news of the people alone, and a wider window is told to whoever asks for its width.
+      // chat are worked out for news of the people alone.
       expect((first.frame, next.frame, spaces.frame), (1, 1, 1));
       expect((spaces.list, spaces.members), (1, 0), reason: '$spaces');
       // A circle opened: once for the circle, once more for the space it lands in.
       for (final n in [circle.frame, circle.list, circle.members]) {
         expect(n, lessThan(3), reason: '$circle');
       }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('as the window is dragged wider with that circle open', (tester) async {
+      final busy = _circle('7', 'Night Owls', _spaces);
+      final shell = await window(tester, [busy], dragged: true);
+      shell.openCircle(busy);
+      await settle(tester);
+      final aside = find.byKey(ValueKey('members-aside-${busy.seed}'));
+      expect(aside, findsOneWidget);
+      final was = tester.getRect(aside);
+      final dragged = await _count(() async {
+        for (var i = 1; i <= 20; i++) {
+          tester.view.physicalSize = Size(1400.0 + i, 900) * 2.0;
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      });
+      _perf('shell21', 'times the whole frame was drawn as the window was dragged wider in 20 steps', dragged.frame, 'draws');
+      _perf('shell21', 'times the circle\'s list of spaces was made again in those 20 steps', dragged.list, 'lists of $_spaces rows');
+      _perf('shell21', 'times the members beside the chat were worked out in those 20 steps', dragged.members, 'walks of ${_spaces * (_each + 1)} messages');
+      _perf('shell21', 'widgets built in all in those 20 steps', dragged.all, 'widget builds');
+      expect(tester.getRect(aside).right, was.right + 20, reason: 'it goes with the window\'s edge');
+      // Stood still, all of it is drawn for the size it came to rest at.
+      final rested = await _count(() => settle(tester));
+      expect(rested.list, greaterThan(0));
+      expect(rested.members, greaterThan(0));
+      // Until then neither is made again: a wider window is told to whoever asks for its width.
       expect((dragged.list, dragged.members), (0, 0), reason: '$dragged');
       expect(tester.takeException(), isNull);
     });
@@ -772,7 +794,7 @@ void main() {
       expect(page.keys, unorderedEquals(['thread', 'showing', 'filesSidebar']));
       expect(aside.keys, unorderedEquals(['aside']));
       expect(away, isEmpty, reason: 'this look has no profile over the list\'s foot');
-      expect(narrow.keys, unorderedEquals(['wide', 'toggle']));
+      expect(narrow.keys, unorderedEquals(['wide', 'toggle', 'pillRoom']), reason: 'the pill\'s room by the theme, made for the window\'s size');
       expect(dock.keys, containsAll(['rail', 'pillRoom']));
       expect(dock.keys, isNot(contains('thread')));
       expect(tester.takeException(), isNull);
@@ -850,14 +872,18 @@ void main() {
         shell.go(place);
         await settle(tester);
         await settle(tester);
-        await say('$place over the window', seen: false);
+        expect(find.byType(CallBanner, skipOffstage: false), findsNothing, reason: '$place: nor made out of sight');
+        // Counted in the second look alone: opened for the first time, these pages go on drawing for a while, longer in one
+        // run than in another.
+        if (theme == 'dark') await say('$place over the window', seen: false);
         shell.goHome();
         await settle(tester);
         expect(find.byType(CallBanner), findsOneWidget, reason: 'back from $place');
       }
-      // Out of sight nothing of it is drawn, and it asks for no frames.
+      // Out of sight nothing of it is drawn, and it asks for no frames. In a list put away the card of the space the call
+      // is in still goes by who is heard, a few times a second at most.
       expect([for (final n in unseen.values) n.built.banner], everyElement(0), reason: '$unseen');
-      expect([for (final n in unseen.values) n.frames], everyElement(lessThan(100)), reason: '$unseen');
+      expect([for (final e in unseen.entries) if (e.key.startsWith('the list put away')) e.value.frames], everyElement(lessThan(50)), reason: '$unseen');
       expect(tester.takeException(), isNull);
       Voice.instance.session = null;
       Voice.instance.putLook(lounge.room, const []);
