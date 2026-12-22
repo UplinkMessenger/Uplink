@@ -92,6 +92,10 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
   @visibleForTesting
   static bool? opensHereForTest;
 
+  /// For a test: what makes a voice's player, where the platform's own can't be had.
+  @visibleForTesting
+  static VoicePlayer Function()? playerForTest;
+
   /// A recording opened from a file that is in no list here (a Files space's, a chat's: [recordingIn]): the voices
   /// decoded for it are deleted when it is closed. They are as big as the sound itself, about 11 MB a minute a voice,
   /// and nothing else would ever delete them (a kept recording's go when it is deleted).
@@ -140,7 +144,7 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
   // [_clock] follows the players while they play.
   final List<String> _pcm = [];
   final List<RandomAccessFile> _readers = [];
-  final List<_VoicePlayer> _players = [];
+  final List<VoicePlayer> _players = [];
   Timer? _clock;
   int _tick = 0;
 
@@ -178,7 +182,7 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
       for (final p in _pcm) {
         final wav = p.replaceAll(RegExp(r'\.pcm$'), '.wav');
         if (!File(wav).existsSync() || File(wav).lengthSync() != File(p).lengthSync() + 44) await runAside(() => wrapWav(p, wav));
-        final player = _VoicePlayer.make();
+        final player = playerForTest?.call() ?? VoicePlayer.make();
         await player.open(wav);
         _players.add(player);
         _readers.add(File(p).openSync());
@@ -367,8 +371,8 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
 
 /// One voice's player: media_kit (libmpv) on Android, the Mac and Windows, the video_player package (AVFoundation) on
 /// the iPhone, as the app's video player has them (lib/ui/video_engine.dart).
-abstract class _VoicePlayer {
-  static _VoicePlayer make() => !kIsWeb && PlatformInfo.isIOS ? _AvVoice() : _MpvVoice();
+abstract class VoicePlayer {
+  static VoicePlayer make() => !kIsWeb && PlatformInfo.isIOS ? _AvVoice() : _MpvVoice();
 
   Future<void> open(String path);
   Future<void> play();
@@ -383,7 +387,7 @@ abstract class _VoicePlayer {
 }
 
 /// A voice played by media_kit.
-class _MpvVoice implements _VoicePlayer {
+class _MpvVoice implements VoicePlayer {
   mk.Player? _player;
 
   @override
@@ -415,7 +419,7 @@ class _MpvVoice implements _VoicePlayer {
 }
 
 /// A voice played by video_player, on the iPhone.
-class _AvVoice implements _VoicePlayer {
+class _AvVoice implements VoicePlayer {
   VideoPlayerController? _c;
 
   @override
