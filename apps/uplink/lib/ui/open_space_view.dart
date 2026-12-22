@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../circles/circles.dart';
+import '../circles/paid_circle.dart' show PaidAccess, PaidPosts;
 import '../art/app_icon.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
@@ -13,6 +15,7 @@ import '../sms.dart';
 import '../voice/channels.dart';
 import '../voice/open_space.dart';
 import '../voice/voice.dart';
+import '../wallet/wallet.dart';
 import 'common.dart';
 import 'connecting_banner.dart';
 import 'composer_box.dart';
@@ -119,8 +122,12 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
   late Listenable _both = _drawnFrom();
 
   /// What the view is drawn from: the floor, who is in the call, the bubbles, and the circle, whose roles and rules say
-  /// whether this device may write from here.
-  Listenable _drawnFrom() => Listenable.merge([widget.floor, widget.session, _bubbles, Circles.instance]);
+  /// whether this device may write from here; and where a post costs, what it is paid with.
+  Listenable _drawnFrom() => Listenable.merge([widget.floor, widget.session, _bubbles, Circles.instance, Wallet.instance, PaidAccess.instance, PaidPosts.instance.balanceChanges]);
+
+  /// Where a post costs, whether there is enough for one is looked at again each minute, as by the chat's own composer
+  /// (lib/ui/circles/circle_pass_ui.dart): a chain that didn't answer is asked again, whether or not anyone walks.
+  late final Timer _payLook;
 
   /// What is being written to the space's chat from the floor.
   final TextEditingController _saying = TextEditingController();
@@ -143,6 +150,10 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
     _focus.addListener(_focusChanged);
     widget.floor.addListener(_wake);
     _wake();
+    _payLook = Timer.periodic(const Duration(minutes: 1), (_) {
+      final me = Circles.instance.signer?.id;
+      if (me != null && Circles.instance.billsIn(widget.session.channel, me) != null) setState(() {});
+    });
   }
 
   @override
@@ -176,6 +187,7 @@ class _OpenSpaceViewState extends State<OpenSpaceView> with SingleTickerProvider
 
   @override
   void dispose() {
+    _payLook.cancel();
     _ticker.dispose();
     _bubbles.dispose();
     _saying.dispose();

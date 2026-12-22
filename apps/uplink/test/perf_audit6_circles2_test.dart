@@ -170,8 +170,11 @@ NetKeys _keys(int n) => NetKeys.fromScalar(List.filled(32, n));
 /// A paid circle's member's wallet, for its address alone: nothing is paid with it here.
 class _Wallet extends Wallet {
   final account = OwnWallet.fromSeed(List.filled(64, 7));
+
+  /// Whether it has been read yet.
+  bool here = true;
   @override
-  OwnWallet? get own => account;
+  OwnWallet? get own => here ? account : null;
   @override
   bool get usingOwn => false;
   @override
@@ -609,6 +612,68 @@ void _standingStill() {
       expect(box, findsNothing);
       await says(true);
       expect(box, findsOneWidget);
+      await f.end();
+    });
+
+    testWidgets('where a post costs, the box comes with what one is paid with and goes with the last of it', (tester) async {
+      final circles = Circles.instance, owner = _keys(51), member = _keys(52), unit = BigInt.from(10).pow(18);
+      final priorWallet = Wallet.instance, priorAccess = PaidAccess.instance, priorPosts = PaidPosts.instance;
+      final wallet = _Wallet()..here = false;
+      var asked = 0;
+      Wallet.instance = wallet;
+      PaidAccess.instance = PaidAccess(clock: () => 1800000000000, call: (_, _, _) async {
+        asked++;
+        throw StateError('offline');
+      });
+      PaidPosts.instance = PaidPosts();
+      circles.signerOverride = KeysSigner(member);
+      addTearDown(() {
+        circles.signerOverride = null;
+        PaidAccess.instance = priorAccess;
+        PaidPosts.instance = priorPosts;
+        Wallet.instance = priorWallet;
+      });
+      final terms = CirclePay(owner: wallet.account.address, tag: '0x${'5b' * 32}', chain: OwnChain.chain.id, contract: OwnChain.circlePass!, price: BigInt.zero, periodDays: 0, postPrice: unit);
+      final pay = terms.signedWith(NetCrypto.hex(NetCrypto.sign(owner, terms.signedText))), ownerKey = NetCrypto.hex(owner.public);
+      final list = CircleManifest(owner: ownerKey, version: 1, name: 'Studio', spaces: [CircleSpace(seed: 'e5' * 32, name: 'Plaza', kind: SpaceKind.open)], extra: {'pay': pay.toJson()});
+      final circle = circles.join(Circle(seed: 'e9' * 32, owner: ownerKey, manifest: await list.signedBy(owner.id, owner.public, (b) async => NetCrypto.sign(owner, b))));
+      final f = await scene(tester, others: 2, space: circle.channels.single);
+      circles.wirePaidPosts(f.room);
+      final box = find.byKey(const ValueKey('open-say'));
+
+      /// [what] done, the others standing where they stood and saying so once more ([OpenSpace.beatEvery]).
+      Future<void> after(void Function() what) async {
+        what();
+        for (final w in f.words.entries) {
+          f.session.onPlace!(w.key, {...w.value});
+        }
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      await after(() => circles.join(Circle(seed: 'e7' * 32, owner: '', manifest: CircleManifest(owner: '', version: 1, name: 'Another'))));
+      expect(box, findsNothing, reason: 'there is no wallet to pay from');
+      expect(asked, 0);
+      // Read a moment after the app started.
+      wallet.here = true;
+      await after(wallet.notifyListeners);
+      expect(asked, greaterThan(0), reason: 'what a post costs is asked of the chain');
+      expect(box, findsNothing);
+      final before = asked;
+      await tester.pump(const Duration(minutes: 1));
+      await after(() {});
+      expect(asked, greaterThan(before), reason: 'the chain didn\'t answer: it is asked again');
+      await after(() => PaidAccess.instance.hold(
+            pay,
+            member.id,
+            wallet: wallet.account.address,
+            account: PassAccount(deposited: unit, collected: BigInt.zero, leavingAt: 0, epoch: 1),
+            terms: PassTerms(payee: wallet.account.address, price: BigInt.zero, periodDays: 0, postPrice: unit),
+          ));
+      expect(box, findsOneWidget, reason: 'there is one post in it');
+      // Written in another of the circle's spaces.
+      await after(() => PaidPosts.instance.next(pay, member.id, 'elsewhere/1', wallet.account.address, wallet.account.signDigest));
+      expect(box, findsNothing);
       await f.end();
     });
   });
