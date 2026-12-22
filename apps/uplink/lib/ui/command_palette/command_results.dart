@@ -431,6 +431,10 @@ class _PaletteIndex {
     String filenames = '',
     bool eligible = true,
   }) {
+    assert(() {
+      CommandPalette.debugMessagesRead++;
+      return true;
+    }());
     if (after != null && date.millisecondsSinceEpoch <= after!) return;
     if (body.trim().isEmpty && !attachment) return;
     final row = source.row;

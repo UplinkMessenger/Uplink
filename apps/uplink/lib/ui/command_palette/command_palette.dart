@@ -153,6 +153,10 @@ class CommandPalette extends StatefulWidget {
   @visibleForTesting
   static CommandPaletteState? live;
 
+  /// How many messages have been gone through for its index, counted in a test (test/perf_audit6_sources_test.dart).
+  @visibleForTesting
+  static int debugMessagesRead = 0;
+
   @override
   State<CommandPalette> createState() => CommandPaletteState();
 }
