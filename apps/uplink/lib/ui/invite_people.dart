@@ -43,6 +43,7 @@ import 'drawer_head.dart';
 import 'ripple_avatar.dart';
 import 'shell.dart';
 import '../l10n/words.dart';
+import 'motion/motion.dart';
 
 /// The sheet's sizes: on a computer a context menu's (showChoices, lib/ui/common.dart), as it opens under its button
 /// there; on a phone, a finger's.
@@ -844,16 +845,10 @@ class _Check extends StatelessWidget {
         child: Bevel(style: BevelStyle.sunken, color: d.paper, child: Center(child: on ? AppIcon(Lucide.check, size: small ? 11 : 14, strokeWidth: 3, wash: false, color: d.ink) : null)),
       );
     }
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: on ? t.color('app-ink') : const Color(0x00000000),
-        border: Border.all(color: t.color(on ? 'app-ink' : 'app-ink-3'), width: small ? 1.5 : 2),
-      ),
-      alignment: Alignment.center,
-      child: on ? AppIcon(Lucide.check, size: small ? 11 : 14, strokeWidth: 3, wash: false, color: t.color('app-paper')) : null,
+    final tick = small ? 11.0 : 14.0, paper = t.color('app-paper');
+    return PickMark(
+      on: on, side: size, ground: t.color('app-ink'), edge: t.color('app-ink-3'), line: small ? 1.5 : 2,
+      tick: PickTick(on: on, size: tick, color: paper, child: AppIcon(Lucide.check, size: tick, strokeWidth: 3, wash: false, color: paper)),
     );
   }
 }

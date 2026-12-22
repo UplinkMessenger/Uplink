@@ -79,6 +79,7 @@ class CircleHuePicker extends StatelessWidget {
           builder: (context, state) {
             final chosen = h == value;
             final fill = t.hueSwatch(h);
+            final ink = fill.computeLuminance() > 0.45 ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
             return TravelMark(on: chosen, color: const Color(0x00000000), border: t.color('app-ink'), line: 2, radius: square ? 0 : 19, child: Container(
               width: 38,
               height: 38,
@@ -94,7 +95,7 @@ class CircleHuePicker extends StatelessWidget {
                   color: fill,
                   border: bevel ? Border.all(color: DialupColors.of(t).dark) : null,
                 ),
-                child: chosen ? AppIcon(Lucide.check, size: 16, strokeWidth: 3, wash: false, color: fill.computeLuminance() > 0.45 ? const Color(0xFF000000) : const Color(0xFFFFFFFF)) : null,
+                child: PickTick(on: chosen, size: 16, width: 2.4, color: ink, child: AppIcon(Lucide.check, size: 16, strokeWidth: 3, wash: false, color: ink)),
               ),
             ));
           },

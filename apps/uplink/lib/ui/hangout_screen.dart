@@ -2111,7 +2111,8 @@ extension on _Message {
     // Record call's line that came with no card to draw (from a build before its notes): its icon where the emoji was
     // (GMFB-43). Such a line has no mentions to count again.
     final mark = shown == null && message.mentions.isEmpty ? recordingWordsOf(message.text) : null;
-    return LinkedText(
+    // Changed under your eyes: light passes over the words once, so what is different does not go unseen.
+    return LightPass(value: message.edited, radius: 6, color: ink, strength: .2, child: LinkedText(
         mark?.words ?? shown?.bubble ?? message.text,
         ink: ink,
         style: style,
@@ -2126,7 +2127,7 @@ extension on _Message {
         mentions: shown == null ? message.mentions : const [],
         mentionStyle: mentionStyle(t),
         onMention: onMention,
-      );
+      ));
   }
 
   /// Who gave each of [reacted], by name, "You" first where it's yours: for the popover a reaction rested on opens.

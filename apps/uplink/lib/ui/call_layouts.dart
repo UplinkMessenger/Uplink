@@ -612,6 +612,9 @@ class _CallPeopleState extends State<CallPeople> {
   /// The strip's order in the speaker view.
   List<String> _strip = const [];
 
+  /// Who sits where, as last drawn: when it changes, each one moves up to their new place (lib/ui/motion/seats.dart).
+  String _plan = '';
+
   DateTime get _now => (widget.now ?? DateTime.now)();
 
   @override
@@ -682,7 +685,7 @@ class _CallPeopleState extends State<CallPeople> {
             if (call.others.isEmpty && call.coming == 0 && widget.stage == null) {
               _places = 0;
               _speaking = false;
-              return _Alone(call: call, room: room, whole: widget.whole);
+              return SeatScope(plan: 'alone', child: _Alone(call: call, room: room, whole: widget.whole));
             }
             final layout = widget.layout.resolved(room: room, n: n, anyVideo: call.withVideo.isNotEmpty, staged: widget.stage != null, gap: gap);
             _speaking = false;
@@ -690,7 +693,8 @@ class _CallPeopleState extends State<CallPeople> {
             if (layout == CallLayout.speaker) drawn = _speakerView(context, call, room, gap);
             if (layout == CallLayout.faces) drawn = _facesView(context, call, room, n);
             drawn ??= _gridView(context, call, room, n, gap);
-            return drawn ?? _rowView(context, call, room, n);
+            drawn ??= _rowView(context, call, room, n);
+            return SeatScope(plan: _plan, child: drawn);
           }),
         ),
       ]),
@@ -732,13 +736,14 @@ class _CallPeopleState extends State<CallPeople> {
     final people = _seated(call, fit.shown);
     // Whole pixels, so a row's tiles never add up to a hair more than the room.
     final tile = Size(fit.tile.width.floorToDouble(), fit.tile.height.floorToDouble());
+    _plan = 'grid ${fit.cols} $_seats ${fit.shown} ${fit.more > 0}';
     return KeyedSubtree(
       key: const ValueKey('call-grid'),
       child: _rows([
-        for (final p in people) _PersonTile(key: ValueKey('call-tile-${p.id}'), call: call, person: p, whole: widget.whole),
+        for (final p in people) Seat(id: p.id, child: _PersonTile(key: ValueKey('call-tile-${p.id}'), call: call, person: p, whole: widget.whole)),
         // Those the relay server says are in the call and are not here yet, in bones (SpaceCall.coming).
-        for (var i = people.length; i < fit.shown; i++) _ComingTile(call: call, key: ValueKey('call-coming-$i')),
-        if (fit.more > 0) _more(fit.more),
+        for (var i = people.length; i < fit.shown; i++) Seat(id: 'coming $i', child: _ComingTile(call: call, key: ValueKey('call-coming-$i'))),
+        if (fit.more > 0) Seat(id: 'more', child: _more(fit.more)),
       ], fit.cols, tile, gap, gap),
     );
   }
@@ -747,12 +752,13 @@ class _CallPeopleState extends State<CallPeople> {
     final fit = fitCallFaces(room, n, name: _faceName + _grown(context, context.tokens.fontSize('xs')));
     if (fit.face == 0) return null;
     final people = _seated(call, fit.shown);
+    _plan = 'faces ${fit.cols} $_seats ${fit.shown} ${fit.more > 0}';
     return KeyedSubtree(
       key: const ValueKey('call-faces'),
       child: _rows([
-        for (final p in people) _FaceCell(key: ValueKey('call-face-${p.id}'), call: call, person: p, face: fit.face),
-        for (var i = people.length; i < fit.shown; i++) _ComingFace(key: ValueKey('call-coming-$i'), face: fit.face),
-        if (fit.more > 0) _more(fit.more, round: true, face: fit.face),
+        for (final p in people) Seat(id: p.id, child: _FaceCell(key: ValueKey('call-face-${p.id}'), call: call, person: p, face: fit.face)),
+        for (var i = people.length; i < fit.shown; i++) Seat(id: 'coming $i', child: _ComingFace(key: ValueKey('call-coming-$i'), face: fit.face)),
+        if (fit.more > 0) Seat(id: 'more', child: _more(fit.more, round: true, face: fit.face)),
       ], fit.cols, fit.cell, 8, 10),
     );
   }
@@ -767,6 +773,7 @@ class _CallPeopleState extends State<CallPeople> {
     // No room for the view: what is shown large keeps what room there is, and the people are behind Back to call.
     if (fit.tile == Size.zero) return stage == null ? null : KeyedSubtree(key: const ValueKey('call-large'), child: MediaQuery.removePadding(context: context, removeTop: true, child: stage));
     _speaking = stage == null;
+    _plan = 'speaker $large $_strip ${call.coming} ${fit.side} ${fit.lanes}';
     final by = {for (final p in call.people) p.id: p};
     final shown = large == null ? null : by[large];
     // The large picture: a shared screen has all its room, black round it; a person's tile is no wider than 16:9 and
@@ -777,11 +784,11 @@ class _CallPeopleState extends State<CallPeople> {
       picture = ClipRRect(borderRadius: BorderRadius.circular(t.radius('xl')), child: MediaQuery.removePadding(context: context, removeTop: true, child: stage));
     } else {
       size = Size(math.min(fit.large.width, fit.large.height * 16 / 9).floorToDouble(), math.min(fit.large.height, fit.large.width * 4 / 3).floorToDouble());
-      picture = shown == null ? const SizedBox.shrink() : _PersonTile(key: ValueKey('call-large-${shown.id}'), call: call, person: shown, whole: widget.whole, faceMost: 128);
+      picture = shown == null ? const SizedBox.shrink() : Seat(key: ValueKey('seat-${shown.id}'), id: shown.id, child: _PersonTile(key: ValueKey('call-large-${shown.id}'), call: call, person: shown, whole: widget.whole, faceMost: 128));
     }
     final tiles = <Widget>[
-      for (final id in _strip) _PersonTile(key: ValueKey('call-tile-$id'), call: call, person: by[id]!, whole: widget.whole),
-      for (var i = 0; i < call.coming; i++) _ComingTile(call: call, key: ValueKey('call-coming-$i')),
+      for (final id in _strip) Seat(id: id, child: _PersonTile(key: ValueKey('call-tile-$id'), call: call, person: by[id]!, whole: widget.whole)),
+      for (var i = 0; i < call.coming; i++) Seat(id: 'coming $i', child: _ComingTile(call: call, key: ValueKey('call-coming-$i'))),
     ];
     // Beside the picture the strip runs down, its tiles in columns; under it, along, in one row.
     final across = fit.side ? fit.lanes : tiles.length;
@@ -823,10 +830,11 @@ class _CallPeopleState extends State<CallPeople> {
     _places = 0;
     if (fit.face == 0) return const SizedBox.shrink();
     final people = call.people.take(fit.shown).toList();
+    _plan = 'row ${[for (final p in people) p.id]} ${fit.more > 0}';
     return Center(
       key: const ValueKey('call-row'),
       child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [
-        for (final p in people) KeyedSubtree(key: ValueKey('call-face-${p.id}'), child: call.whisperTarget(p, _Face(call: call, person: p, size: fit.face))),
+        for (final p in people) Seat(key: ValueKey('call-face-${p.id}'), id: p.id, child: call.whisperTarget(p, _Face(call: call, person: p, size: fit.face))),
         if (fit.more > 0) SizedBox.square(dimension: fit.face, child: _more(fit.more, round: true, face: fit.face)),
       ]),
     );
@@ -1204,9 +1212,9 @@ class _Alone extends StatelessWidget {
     final step = t.space(4);
     final video = me.video && (me.stream != null || CallPeople.debugPicture != null);
     Widget picture(double h) => video
-        ? SizedBox(width: math.min(room.width, h * tileAspect).floorToDouble(), height: h.floorToDouble(), child: _PersonTile(key: const ValueKey('call-tile-me'), call: call, person: me, whole: whole))
+        ? SizedBox(width: math.min(room.width, h * tileAspect).floorToDouble(), height: h.floorToDouble(), child: Seat(id: me.id, child: _PersonTile(key: const ValueKey('call-tile-me'), call: call, person: me, whole: whole)))
         // The rings reach 1.85 times the face's radius: the room round a face is theirs.
-        : SizedBox(height: h, child: Center(child: _Face(call: call, person: me, size: (h / 1.85).clamp(24.0, 96.0))));
+        : SizedBox(width: math.min(room.width, h * tileAspect), height: h, child: Seat(id: me.id, child: Center(child: _Face(call: call, person: me, size: (h / 1.85).clamp(24.0, 96.0)))));
     final words = [title, SizedBox(height: t.space(1)), sub];
     final wordsH = titleH + t.space(1) + subH;
     List<Widget> body;

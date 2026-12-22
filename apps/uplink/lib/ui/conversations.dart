@@ -2599,16 +2599,9 @@ class ConversationRow extends StatelessWidget {
             child: Row(
               children: [
                 if (selecting)
-                  Container(
-                    width: face,
-                    height: face,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: selected ? t.chosen : const Color(0x00000000),
-                      border: Border.all(color: selected ? t.chosen : t.color('app-ink-4'), width: 2),
-                    ),
-                    alignment: Alignment.center,
-                    child: selected ? const AppIcon(Lucide.check, size: 22, strokeWidth: 2.6, wash: false, color: Color(0xFFFFFFFF)) : null,
+                  PickMark(
+                    on: selected, side: face, ground: t.chosen, edge: t.color('app-ink-4'), line: 2,
+                    tick: PickTick(on: selected, size: 22, width: 2.6, color: const Color(0xFFFFFFFF), child: const AppIcon(Lucide.check, size: 22, strokeWidth: 2.6, wash: false, color: Color(0xFFFFFFFF))),
                   )
                 else
                   MotionCue(

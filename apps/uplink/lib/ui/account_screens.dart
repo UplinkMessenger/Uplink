@@ -40,6 +40,7 @@ import 'username_editor.dart';
 import 'window_chrome.dart' show MacChrome;
 import '../l10n/words.dart';
 import '../store_build.dart';
+import 'motion/motion.dart';
 
 Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
 
@@ -585,7 +586,21 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
 
   /// Each step is a page of its own to usage events (lib/analytics): `account/create/words`, `…/confirm`.
   @override
-  Widget build(BuildContext context) => UsageScreen('account/create/${_step.name}', child: _stepPage(context));
+  Widget build(BuildContext context) => UsageScreen('account/create/${_step.name}',
+      // Each step comes from the side it lies on. The last one is where the ring that was going round closes.
+      child: Passage(place: _step == CreateStep.done ? CreateStep.working : _step, at: _step.index, child: _stepPage(context)));
+
+  /// The ring that goes round while the account is made, then closes round its tick.
+  Widget _ring(BuildContext context, {required bool done}) {
+    const side = 56.0;
+    final color = context.tokens.color('app-accent');
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: context.tokens.space(5)),
+      child: Center(child: ExcludeSemantics(child: done
+          ? DrawnSeal(size: side, color: color, width: 2.5)
+          : TraceBorder(state: Trace.busy, color: color, radius: side / 2, width: 2.5, child: const SizedBox.square(dimension: side)))),
+    );
+  }
 
   Widget _stepPage(BuildContext context) {
     final t = context.tokens;
@@ -687,13 +702,14 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
         ]);
       case CreateStep.working:
         return _AccountPage(title: 'Create an account', children: [
-          _gap(context, 10),
+          _ring(context, done: false),
           Center(child: Text('Sealing your backup…', style: pageText(t, t.fontSize('lg'), weight: 'medium', color: t.color('app-ink')))),
           _gap(context, 2),
           Center(child: Text('Your password is stretched on this device first; it takes a moment.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),
         ]);
       case CreateStep.done:
         return _AccountPage(title: 'Your account', children: [
+          _ring(context, done: true),
           // Not its address in the App Store build (lib/store_build.dart): "the same in any wallet" reads to App Review as a
           // crypto wallet (3.1.5), and nothing in that build needs the address.
           if (StoreBuild.on)

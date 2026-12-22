@@ -38,6 +38,7 @@ import 'circle_face.dart';
 import 'circle_invite.dart';
 import 'circle_relays_ui.dart';
 import 'new_circle.dart';
+import '../motion/motion.dart';
 
 /// Raises the members drawer over everything: [title] and [subtitle] at its top, then Add people, then [list] (a
 /// scrollable that shrinks to what it holds, so a short list makes a short drawer). [onAddPeople] is what Add people
@@ -304,6 +305,7 @@ class _RosterState extends State<_Roster> {
       children.addAll(circleRelayOffers(c));
     }
     VoidCallback? openFirst;
+    final order = <Object>[];
     var first = true;
     for (final g in groups) {
       final people = term.isEmpty || g.title.toLowerCase().contains(term)
@@ -315,7 +317,8 @@ class _RosterState extends State<_Roster> {
       }
       first = false;
       final closed = _folded.contains(g.id);
-      children.add(_MemberHeading(
+      order.add('group ${g.id}');
+      children.add(GlideRow(id: 'group ${g.id}', child: _MemberHeading(
         key: ValueKey('circle-member-group-${g.id}'),
         group: g,
         hue: hues[g.id],
@@ -328,19 +331,20 @@ class _RosterState extends State<_Roster> {
             _folded.add(g.id);
           }
         }),
-      ));
+      )));
       if (!closed) {
         for (final p in people) {
           void open() => circlePersonMenu(context, c, p);
           openFirst ??= open;
           void actions() => circleMemberActions(context, c, p);
-          children.add(MenuTarget(mouse: false, open: actions, child: CircleMemberRow(
+          order.add(p.id);
+          children.add(GlideRow(id: p.id, child: MenuTarget(mouse: false, open: actions, child: CircleMemberRow(
             key: ValueKey('circle-member-${p.id}'),
             person: p,
             background: close == null ? null : _asideColor(t),
             onPress: open,
             onMenu: actions,
-          )));
+          ))));
         }
       }
     }
@@ -349,10 +353,15 @@ class _RosterState extends State<_Roster> {
     } else if (!widget.loading && first) {
       children.add(Padding(padding: EdgeInsets.all(t.space(5)), child: Text('Nothing found'.t, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))));
     }
-    final list = ListView(
-      shrinkWrap: close == null,
-      padding: const EdgeInsets.fromLTRB(10, 9, 10, 12),
-      children: children,
+    // Someone who comes online goes from Offline up to their own group, and the rest make room. A search is another list.
+    final list = GlideScope(
+      group: (c.seed, term, widget.loading),
+      order: order,
+      child: ListView(
+        shrinkWrap: close == null,
+        padding: const EdgeInsets.fromLTRB(10, 9, 10, 12),
+        children: children,
+      ),
     );
     if (close == null) return list;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -443,7 +452,7 @@ class _MemberHeading extends StatelessWidget {
             const SizedBox(width: 7),
             Expanded(child: Text(group.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, size, weight: 'semibold', color: ink))),
             const SizedBox(width: 4),
-            Text('$count', style: pageText(t, size, weight: 'medium', color: ink)),
+            RollText('$count', value: count, style: pageText(t, size, weight: 'medium', color: ink)),
             const SizedBox(width: 6),
             FoldMark(folded: closed, size: 14, color: ink),
           ]),

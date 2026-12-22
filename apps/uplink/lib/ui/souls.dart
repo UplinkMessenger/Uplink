@@ -29,6 +29,7 @@ import 'shop/shop_page.dart' show ShopPage;
 import 'special_badges.dart';
 import 'stardust_guide.dart' show showStardustGuide;
 import 'stardust_onchain.dart';
+import 'motion/motion.dart';
 
 /// Stardust's colour: a warm star-gold, pale and glowing on a dark look, deeper on a light one so it reads on white.
 Color stardustGold(Tokens t) => t.isDark ? const Color(0xFFFFD978) : const Color(0xFFD69A1E);
@@ -261,7 +262,7 @@ class _SoulsChipState extends State<SoulsChip> {
                     SoulFlame(size: 16, twinkleOn: n),
                     if (!widget.compact) ...[
                       SizedBox(width: t.space(1)),
-                      Text(soulsCount(locked > 0 ? locked : n), style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color(locked > 0 ? 'app-ink-3' : 'app-ink'))),
+                      RollText(soulsCount(locked > 0 ? locked : n), value: locked > 0 ? locked : n, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color(locked > 0 ? 'app-ink-3' : 'app-ink'))),
                       if (locked > 0) ...[
                         SizedBox(width: t.space(1)),
                         AppIcon(Lucide.lock, key: const ValueKey('souls-chip-locked'), size: 12, color: t.color('app-ink-3')),

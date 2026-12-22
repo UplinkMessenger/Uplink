@@ -1395,7 +1395,7 @@ class _QuotaLine extends StatelessWidget {
       child: Row(children: [
         AppIcon(Lucide.hardDrive, size: 14, color: t.color('app-ink-3'), wash: false),
         SizedBox(width: t.space(2)),
-        Text('${fileSize(used)} of ${fileSize(quota)}', key: const ValueKey('files-quota'), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+        RollText('${fileSize(used)} of ${fileSize(quota)}', value: used, key: const ValueKey('files-quota'), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
         SizedBox(width: t.space(3)),
         // Dial-Up: the bar in a sunken white well, so its whole track shows on the grey (at 0 B there was no bar at all).
         Expanded(child: () {
