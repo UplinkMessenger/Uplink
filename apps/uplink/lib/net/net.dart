@@ -979,6 +979,10 @@ class Net extends ChangeNotifier implements PeerBook {
     notifyListeners();
   }
 
+  /// Where the routes keep what others offered and what has come before ([_ChoiceFsStore]).
+  @visibleForTesting
+  static FsStore listsStoreForTest(AppState app) => _ChoiceFsStore(app);
+
   /// The device this install took the place of, where it was restored from another's backup, and when: `<name>:<ms>`.
   static const replacedName = 'hub_device_was';
 
