@@ -121,10 +121,12 @@ void main() {
       var from = FastGcm.aesCalls;
       final sealed = FastGcm(key).seal(nonce, aad, file);
       _perf('crypto2', 'calls into pointycastle\'s AES to seal 1 MB', FastGcm.aesCalls - from, 'calls');
+      expect(FastGcm.aesCalls - from, 1, reason: 'the key\'s schedule, and no block');
 
       from = FastGcm.aesCalls;
       final small = NetCrypto.seal(key, packet);
       _perf('crypto2', 'calls into pointycastle\'s AES to seal a packet of 256 bytes', FastGcm.aesCalls - from, 'calls');
+      expect(FastGcm.aesCalls - from, 1);
 
       expect(FastGcm(key).open(nonce, aad, sealed), file);
       expect(NetCrypto.open(key, small), packet);

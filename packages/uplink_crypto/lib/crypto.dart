@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as digests;
 import 'package:pointycastle/export.dart';
 import 'fast_gcm.dart';
 
@@ -86,13 +87,12 @@ class NetCrypto {
       return false;
     }
   }
-  static Uint8List sha256(List<int> data) => SHA256Digest().process(Uint8List.fromList(data));
+  // By package:crypto, as is [hmac]: the same bytes as pointycastle's, which makes a view for each four bytes it hashes,
+  // several times faster.
+  static Uint8List sha256(List<int> data) => Uint8List.fromList(digests.sha256.convert(data).bytes);
 
   /// HMAC-SHA256 of [data] under [key].
-  static Uint8List hmac(List<int> key, List<int> data) {
-    final mac = HMac(SHA256Digest(), 64)..init(KeyParameter(Uint8List.fromList(key)));
-    return mac.process(Uint8List.fromList(data));
-  }
+  static Uint8List hmac(List<int> key, List<int> data) => Uint8List.fromList(digests.Hmac(digests.sha256, key).convert(data).bytes);
 
   /// The name an install is known by: the first 16 bytes of the SHA-256 of its public key, in hex. Nothing of the
   /// key can be worked back from it, and a hub or a stranger learns no number or name from it.
@@ -143,9 +143,14 @@ class NetCrypto {
   /// [clear] sealed with [key]: twelve random bytes, then AES-256-GCM's output and its tag.
   static Uint8List seal(List<int> key, List<int> clear) {
     final nonce = randomBytes(12);
-    // FastGcm: pointycastle's GCM bytes, about ten times faster (lib/net/fast_gcm.dart).
-    return Uint8List.fromList([...nonce, ...FastGcm(key).seal(nonce, _aad, Uint8List.fromList(clear))]);
+    // FastGcm: pointycastle's GCM bytes, many times faster (lib/net/fast_gcm.dart).
+    return _after(nonce, FastGcm(key).seal(nonce, _aad, Uint8List.fromList(clear)));
   }
+
+  /// [nonce], then what was [sealed] under it.
+  static Uint8List _after(Uint8List nonce, Uint8List sealed) => Uint8List(nonce.length + sealed.length)
+    ..setRange(0, nonce.length, nonce)
+    ..setRange(nonce.length, nonce.length + sealed.length, sealed);
 
   /// What was sealed, or null when [sealed] was changed, cut short, or made under another key.
   static Uint8List? open(List<int> key, List<int> sealed) {
@@ -172,7 +177,7 @@ class NetCrypto {
   static Uint8List sealFrom(List<int> key, List<int> clear, {required String from, required String to}) {
     if (from == to) throw ArgumentError('a direction has two ends');
     final nonce = randomBytes(12);
-    return Uint8List.fromList([...nonce, ...FastGcm(directedKey(key, from: from, to: to)).seal(nonce, Uint8List.fromList([..._aad2, ...unhex(from), ...unhex(to)]), Uint8List.fromList(clear))]);
+    return _after(nonce, FastGcm(directedKey(key, from: from, to: to)).seal(nonce, Uint8List.fromList([..._aad2, ...unhex(from), ...unhex(to)]), Uint8List.fromList(clear)));
   }
 
   /// What [from] sealed for [to] with [sealFrom], or null: changed, cut short, under another key, or sealed the other

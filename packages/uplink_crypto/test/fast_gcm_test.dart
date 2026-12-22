@@ -73,6 +73,17 @@ void main() {
         final sealed = unhex('522dc1f099567d07f47f37a32a84427d' '643a8cdcbfe5c0c97598a2bd2555d1aa' '8cb08e48590dbb3da7b08b1056828838' 'c5f61e6393ba7a0abcc9f662' '76fc6ece0f4e1768cddf8853bb2d551b');
         expect(gcm(key).seal(iv, aad, plain), sealed);
         expect(gcm(key).open(iv, aad, sealed), plain);
+
+        // And for 128 bits (cases 1, 2 and 4) and 192 (7, 8 and 10).
+        for (final (bits, empty, sixteen, long) in [
+          (128, '58e2fccefa7e3061367f1d57a4e7455a', '0388dace60b6a392f328c2b971b2fe78' 'ab6e47d42cec13bdf53a67b21257bddf', '42831ec2217774244b7221b784d0d49c' 'e3aa212f2c02a4e035c17e2329aca12e' '21d514b25466931c7d8f6a5aac84aa05' '1ba30b396a0aac973d58e091' '5bc94fbc3221a5db94fae95ae7121a47'),
+          (192, 'cd33b28ac773f74ba00ed1f312572435', '98e7247c07f0fe411c267e4384b0f600' '2ff58d80033927ab8ef4d4587514f0fb', '3980ca0b3c00e841eb06fac4872a2757' '859e1ceaa6efd984628593b40ca1e19c' '7d773d00c144c525ac619d18c84a3f47' '18e2448b2fe324d9ccda2710' '2519498e80f1478f37ba55bd6d27618c'),
+        ]) {
+          expect(gcm(Uint8List(bits ~/ 8)).seal(nonce, none, none), unhex(empty), reason: '$bits bits, nothing sealed');
+          expect(gcm(Uint8List(bits ~/ 8)).seal(nonce, none, Uint8List(16)), unhex(sixteen), reason: '$bits bits, a block of zeros');
+          expect(gcm(Uint8List.sublistView(key, 0, bits ~/ 8)).seal(iv, aad, plain), unhex(long), reason: '$bits bits, sixty bytes');
+          expect(gcm(Uint8List.sublistView(key, 0, bits ~/ 8)).open(iv, aad, unhex(long)), plain);
+        }
       });
 
       test('what comes back is a list of its own, exactly as long as what is in it', () {
@@ -166,6 +177,30 @@ void main() {
     }
     // The picking did reach the lengths that matter.
     expect(blockEdges, greaterThan(60));
+  });
+
+  // The 64-bit half's AES is its own since 2026-12-21; its round keys are pointycastle's. 4096 blocks under a key read each
+  // entry of its tables many times over, in every place of a word.
+  test('the 64-bit half seals as pointycastle does with keys of every AES length, long and short', () {
+    for (final keyBytes in [16, 24, 32]) {
+      for (final n in [65536, 4097, for (var i = 0; i <= 48; i++) i]) {
+        final key = bytes(keyBytes), nonce = bytes(12), aad = bytes(n % 37), plain = bytes(n);
+        final theirs = pc(true, key, nonce, aad, plain);
+        expect(wideGcm(key).seal(nonce, aad, plain), theirs, reason: 'a ${8 * keyBytes}-bit key, $n bytes');
+        expect(wideGcm(key).open(nonce, aad, theirs), plain, reason: 'a ${8 * keyBytes}-bit key, $n bytes');
+      }
+    }
+  });
+
+  test('one that has sealed and opened goes on giving the same bytes', () {
+    final key = bytes(32), g = wideGcm(key);
+    for (var i = 0; i < 40; i++) {
+      final nonce = bytes(12), aad = bytes(i), plain = bytes(rnd.nextInt(200));
+      final theirs = pc(true, key, nonce, aad, plain);
+      expect(g.seal(nonce, aad, plain), theirs);
+      expect(g.open(nonce, aad, Uint8List.fromList(theirs)..[0] ^= 1), isNull);
+      expect(g.open(nonce, aad, theirs), plain);
+    }
   });
 
   test('where this runs, FastGcm is the half on 64-bit integers', () {
