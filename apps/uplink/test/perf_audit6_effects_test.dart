@@ -239,18 +239,21 @@ void main() {
       expect(clock.running, isFalse);
     });
 
-    // Without its rate there is no telling which refresh is the tick's.
-    testWidgets('where the screen does not say how fast it is, the clock asks for every refresh', (tester) async {
-      _countFrames(tester);
-      screenSays(tester, 0);
-      await tester.pumpWidget(await host(tester, plate));
-      await tester.pump();
-      final s = await aSecond(tester, 60);
-      expect(s.frames, 60);
-      expect(s.drawn, inInclusiveRange(25, 31));
-      await tester.pumpWidget(const SizedBox());
-      expect(IonClock.instance.running, isFalse);
-    });
+    // Without its rate there is no telling which refresh is the tick's. Nor with one that is no number, as the engine's
+    // sum for a Mac's screen can come to: counted with, it threw in the clock's tick, and every piece stood still for good.
+    for (final rate in [0.0, double.infinity, double.nan]) {
+      testWidgets('where the screen does not say how fast it is ($rate), the clock asks for every refresh', (tester) async {
+        _countFrames(tester);
+        screenSays(tester, rate);
+        await tester.pumpWidget(await host(tester, plate));
+        await tester.pump();
+        final s = await aSecond(tester, 60);
+        expect(s.frames, 60);
+        expect(s.drawn, inInclusiveRange(25, 31));
+        await tester.pumpWidget(const SizedBox());
+        expect(IonClock.instance.running, isFalse);
+      });
+    }
 
     testWidgets('behind another window and back in front, the clock goes on and the plate is drawn again', (tester) async {
       _countFrames(tester);
