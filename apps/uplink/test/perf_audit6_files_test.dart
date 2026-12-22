@@ -8,7 +8,7 @@ import 'package:flutter/rendering.dart' show RenderObject, debugOnProfilePaint;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
+import 'package:ghost_messaging/art/app_icon.dart' show AppIcon, Lucide;
 import 'package:ghost_messaging/desktop/ui/qr.dart' show QrView;
 import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_store.dart';
@@ -121,7 +121,15 @@ class _Relay implements FilesHttp {
   int start = 0;
   final _ops = <Map<String, Object>>[];
   int get seq => start + _ops.length;
-  FilesInfo get info => FilesInfo(seq: seq, quota: 1 << 30);
+  FilesInfo get info => FilesInfo(seq: seq, used: used, quota: 1 << 30, parts: parts);
+
+  /// Out of reach; how much it says the space holds, and which uploads it has part of; what a new upload waits for
+  /// before it is given its place, and what is asked of the log ("GET" what came after an entry, "POST" one more).
+  bool down = false;
+  int used = 0;
+  List<FilesPart> parts = const [];
+  Future<void> Function()? place;
+  Future<void>? Function(String method, int after)? log;
 
   var blob = StreamController<List<int>>();
   final _waiting = <Completer<void>>[];
@@ -130,7 +138,9 @@ class _Relay implements FilesHttp {
 
   @override
   Future<FilesAnswer> send(String method, Uri url, Map<String, String> headers, List<int>? body) async {
+    if (down) throw FilesError(0, 'Out of reach.');
     final path = url.path, q = url.queryParameters;
+    if (path.endsWith('/log')) await log?.call(method, int.parse(q['after'] ?? '0'));
     if (method == 'GET' && path.contains('/blobs/')) return (status: 206, body: blob.stream);
     Object said = info.toJson();
     if (path.endsWith('/log')) {
@@ -142,6 +152,7 @@ class _Relay implements FilesHttp {
         said = {'seq': seq, 'ops': [for (final o in _ops) if ((o['s'] as int) > after) o], 'info': info.toJson()};
       }
     } else if (method == 'POST' && path.endsWith('/blobs')) {
+      await place?.call();
       said = {'id': 'b' * 32};
     } else if (method == 'PUT' && path.contains('/blobs/')) {
       final taken = Completer<void>();
@@ -312,6 +323,10 @@ void main() {
       _perf('spaces22', 'file ${grid ? 'tiles' : 'rows'} built again in 10 steps of a download, $view of 200 documents ($built drawn)', grid ? drawn.tiles : drawn.rows, 'builds');
       _perf('spaces22', 'widgets built again in 10 steps of a download, $view', drawn.widgets, 'widgets');
       _perf('spaces22', 'render objects painted in 10 steps of a download, $view', drawn.painted, 'paints');
+      expect((drawn.pages, drawn.rows, drawn.tiles, drawn.bars), (0, 0, 0, 10), reason: 'the bar alone, once for each step');
+      expect(drawn.widgets, lessThan(300));
+      // The list lies in a LayoutBuilder, which Flutter lays out and paints again whenever something in it is built.
+      expect(drawn.painted, lessThan(grid ? 2000 : 3500));
       expect(tick(report), findsNothing);
       await finish(tester);
       expect(tick(report), findsOneWidget, reason: 'the tick comes as the download ends');
@@ -377,6 +392,8 @@ void main() {
     _perf('spaces22', 'the whole Files page built again in 10 steps of an upload, list', drawn.pages, 'builds');
     _perf('spaces22', 'file rows built again in 10 steps of an upload, list of 200 documents ($built drawn)', drawn.rows, 'builds');
     _perf('spaces22', 'widgets built again in 10 steps of an upload, list', drawn.widgets, 'widgets');
+    expect((drawn.pages, drawn.rows), (0, 0), reason: 'the row of what goes up alone');
+    expect(drawn.widgets, lessThan(2000));
     relay.take();
     await until(tester, () => store.transfers.single.state == TransferState.done);
     await tester.pump();
@@ -423,6 +440,151 @@ void main() {
     var i = 0;
     final micros = _micros(50, 200, () => look(documents[i++ % documents.length]));
     _perf('spaces21', 'one row\'s look for a file that is not here (noisy timing, median of 50 runs of 200)', double.parse(micros.toStringAsFixed(2)), 'microseconds');
+  });
+
+  group('what the page draws besides how far a transfer has got', () {
+    /// Another piece of the report, and nothing else for the store to tell of.
+    Future<void> step(WidgetTester tester) async {
+      relay.blob.add(Uint8List.sublistView(sealed, sent, sent += 3600));
+      await tester.pump(const Duration(milliseconds: 130));
+    }
+
+    testWidgets('is told of apart from it', (tester) async {
+      var all = 0, changes = 0;
+      store
+        ..put(space, documents)
+        ..addListener(() => all++);
+      store.changes.addListener(() => changes++);
+      await begin(tester);
+      expect(changes, greaterThan(0), reason: 'a download has begun');
+      all = changes = 0;
+      await tenPieces(tester);
+      expect((all, changes), (10, 0));
+      await finish(tester);
+      expect(changes, 1, reason: 'it has ended');
+      await leave(tester);
+    });
+
+    testWidgets('is left alone while the row of what goes up says each word of it', (tester) async {
+      await open(tester, documents, grid: false);
+      await begin(tester);
+      final up = Transfer.shown(space: space, name: 'Backup.zip', size: 1000000, state: TransferState.queued);
+      store.putTransfer(up);
+      await tester.pump();
+      final row = find.byKey(ValueKey('transfer-${up.id}'));
+      Finder said(String words) => find.descendant(of: row, matching: find.text(words));
+      final going = find.descendant(of: row, matching: find.byType(GlacierProgressBar));
+      final again = find.descendant(of: row, matching: find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.rotateCw));
+      expect(said('Waiting its turn'), findsOneWidget);
+      for (final (change, words, bar, retry) in <(void Function(), String, bool, bool)>[
+        (() => up..state = TransferState.running..status = 'Getting it ready', 'Getting it ready', false, false),
+        (() => up.status = 'Getting it ready · 40%', 'Getting it ready · 40%', false, false),
+        (() => up..status = null..done = 400000, '${fileSize(400000)} of ${fileSize(1000000)}', true, false),
+        (() => up.done = 800000, '${fileSize(800000)} of ${fileSize(1000000)}', true, false),
+        (() => up..state = TransferState.waiting..error = 'Waiting for the relay', 'Waiting for the relay', false, false),
+        (() => up.error = 'Out of reach.', 'Out of reach.', false, false),
+        (() => up..state = TransferState.queued..error = null, 'Waiting its turn', false, false),
+        (() => up..state = TransferState.failed..error = 'It didn\'t go up.', 'It didn\'t go up.', false, true),
+        (() => up.retryable = false, 'It didn\'t go up.', false, false),
+        (() => up.state = TransferState.done, 'Added', false, false),
+      ]) {
+        final tall = tester.getSize(row).height;
+        change();
+        final drawn = await _Drawn.during(() => step(tester));
+        expect(said(words), findsOneWidget);
+        expect(going, bar ? findsOneWidget : findsNothing, reason: words);
+        expect(again, retry ? findsOneWidget : findsNothing, reason: words);
+        expect(drawn.pages, 0, reason: words);
+        // Taller or shorter, it leaves the list below another room, which is then laid out again.
+        if (tester.getSize(row).height == tall) expect(drawn.rows, 0, reason: words);
+      }
+      await leave(tester);
+    });
+
+    testWidgets('is drawn with the next step where it changed and nobody was told: what the relay says of the space', (tester) async {
+      final other = file(2, 'Report 2.pdf', by: me.id);
+      relay.down = true;
+      await open(tester, [report, other, ...documents.skip(2)], grid: false);
+      final room = find.byKey(const ValueKey('files-quota'));
+      expect(tester.widget<Text>(room).data, '${fileSize(0)} of ${fileSize(1 << 30)}');
+      relay
+        ..down = false
+        ..used = 600 << 20;
+      await begin(tester);
+      // Before a file is renamed the relay is asked for the space, which it had not answered for yet.
+      final answer = Completer<void>();
+      var asked = false, told = 0;
+      relay.log = (method, _) {
+        asked = method == 'POST';
+        return answer.future;
+      };
+      unawaited(store.rename(space, other, 'Minutes.pdf'));
+      await until(tester, () => asked);
+      store.changes.addListener(() => told++);
+      await step(tester);
+      expect(told, 1);
+      expect(tester.widget<Text>(room).data, '${fileSize(600 << 20)} of ${fileSize(1 << 30)}');
+      await step(tester);
+      expect(told, 1, reason: 'it is told of once');
+      answer.complete();
+      await until(tester, () => find.text('Minutes.pdf').evaluate().isNotEmpty);
+      await leave(tester);
+    });
+
+    testWidgets('and a list the relay has begun again', (tester) async {
+      await open(tester, documents, grid: false);
+      await until(tester, () => !store.of(space).loading);
+      await begin(tester);
+      expect(find.text('Report 2.pdf'), findsOneWidget);
+      relay.start = 0;
+      final answer = Completer<void>();
+      var asked = false, told = 0;
+      relay.log = (_, after) {
+        if (after > 0) return null;
+        asked = true;
+        return answer.future;
+      };
+      unawaited(store.of(space).refresh());
+      await until(tester, () => asked);
+      store.changes.addListener(() => told++);
+      await step(tester);
+      expect(told, 1);
+      expect(find.text('Report 2.pdf'), findsNothing);
+      answer.complete();
+      await until(tester, () => !store.of(space).loading);
+      await leave(tester);
+    });
+
+    testWidgets('and that an upload the relay has part of is this one\'s', (tester) async {
+      await open(tester, documents, grid: false);
+      // The relay's list of what it has part of comes before its answer to the upload itself.
+      final backup = File('${dir.path}/Backup.zip')..writeAsBytesSync(Uint8List(2 * FileSeal.chunk));
+      final answer = Completer<void>();
+      var asked = false;
+      relay
+        ..parts = [FilesPart(id: 'b' * 32, by: me.id, size: 2 * FileSeal.chunk, have: 0, at: DateTime.now())]
+        ..place = () {
+          asked = true;
+          return answer.future;
+        };
+      store.upload(space, [backup.path]);
+      await until(tester, () => asked);
+      unawaited(store.of(space).refresh());
+      await until(tester, () => store.of(space).info!.parts.isNotEmpty);
+      await tester.pump();
+      final left = find.byKey(ValueKey('part-${'b' * 32}'));
+      expect(left, findsOneWidget);
+      answer.complete();
+      await until(tester, () => relay.waiting == 1);
+      var told = 0;
+      store.changes.addListener(() => told++);
+      relay.take();
+      await until(tester, () => relay.waiting == 1);
+      await tester.pump(const Duration(milliseconds: 130));
+      expect(told, 1);
+      expect(left, findsNothing);
+      await leave(tester);
+    });
   });
 
   group('where a file is, as its row and tile go by it, is looked for again', () {

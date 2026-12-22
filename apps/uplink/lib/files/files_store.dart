@@ -604,10 +604,21 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   Timer? _notifySoon;
 
+  /// Told of everything the store's own listeners are but how far a transfer has got ([_moved]: up to eight times a
+  /// second for as long as one goes): for a page that draws much besides.
+  Listenable get changes => _changes;
+  final _Changes _changes = _Changes();
+
+  /// Something else changed and nobody was told: what the relay says of a space, its list begun again, or an upload's id
+  /// there ([unfinished] goes by it). The next [_moved] tells [changes] of it too.
+  bool _untold = false;
+
   @override
   void notifyListeners() {
     _seen.clear();
+    _untold = false;
     super.notifyListeners();
+    _changes.tell();
   }
 
   void _changed() => notifyListeners();
@@ -616,6 +627,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   void _moved() {
     _notifySoon ??= Timer(const Duration(milliseconds: 120), () {
       _notifySoon = null;
+      if (_untold) return notifyListeners();
       // Only how far it has got: every file is where it was ([cachedSeen]).
       super.notifyListeners();
     });
@@ -1182,6 +1194,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         }
       }
       t.blob ??= await api.newBlob(sealed);
+      _untold = true;
       await _saveQueue();
       // Picking up part way on a file this app doesn't hold its own copy of (a computer's own file, where it lies): the
       // chunks still to go are sealed under the same key and nonces as before, so they must be the same words. A file
@@ -2076,6 +2089,11 @@ class RosterRules implements FilesRules {
   bool mayFolder(String by) => mayAdd(by);
 }
 
+/// What [FilesStore.changes] tells through.
+class _Changes extends ChangeNotifier {
+  void tell() => notifyListeners();
+}
+
 /// One space's files on this device.
 class FilesSpace {
   FilesSpace._(this.channel, this._store);
@@ -2225,6 +2243,7 @@ class FilesSpace {
     _strictAfter = null;
     _rosterRefused = -1;
     _reread();
+    _store._untold = true;
     _save();
   }
 
@@ -2256,6 +2275,7 @@ class FilesSpace {
       got = await api.ensure(owner: channel.owner, circle: circleRoom);
     }
     info = got;
+    _store._untold = true;
     // The relay names the owner only from the owner's own request; one that names someone else is not this space's.
     final held = info?.owner ?? '';
     if (held.isNotEmpty && channel.owner.isNotEmpty && held != channel.owner) throw FilesError(HttpStatus.forbidden, 'This space\'s files are held by someone else.');
