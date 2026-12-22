@@ -739,6 +739,30 @@ void main() {
       expect((busy.heard, other.heard), heard);
     });
 
+    testWidgets('networks: a chat with nothing left but its first message', (tester) async {
+      final busy = _Busy(chats: 2, each: 3);
+      Inbox.instance = Inbox.of([busy]);
+      final day = _Day(app: AppState())..start();
+      await tester.pump(TldrDay.settle);
+      Iterable<String> lines(String chat) => day.cards.where((c) => c.key == 'net:busy:$chat').expand((c) => c.lines).map((l) => l.text);
+      expect(lines('c0'), hasLength(3));
+
+      /// [messages] are all that is left of [chat], whose row is as it was until the network lists its chats again.
+      Future<void> left(String chat, Iterable<InboxMessage> messages) async {
+        busy.held[chat] = messages.toList();
+        busy.notifyChat(chat);
+        await tester.pump(TldrDay.settle);
+        expect(lines(chat), [for (final m in busy.held[chat]!) m.text]);
+        expect(_cards(day), _afresh(day, DateTime.now));
+      }
+
+      await left('c0', busy.held['c0']!.take(1));
+      // And where the one that stays was not the first when the chat was last read.
+      await left('c1', busy.held['c1']!.skip(1));
+      await left('c1', busy.held['c1']!.take(1));
+      day.dispose();
+    });
+
     test('networks: five messages in one Slack conversation of forty, 100 messages each', () async {
       final dir = Directory.systemTemp.createTempSync('perf-audit6-tldr');
       addTearDown(() => dir.deleteSync(recursive: true));
