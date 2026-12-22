@@ -873,6 +873,8 @@ void main() {
       _perf('lens-state4', 'times a screen that draws from the app\'s choices was built for those $offers offers, one a frame', builds - before, 'widget builds');
       expect((circlesTold, relaysTold), (offers, offers), reason: 'the members list and the relays\' own page are told of each');
       expect(circles.relays.waiting(c), hasLength(offers));
+      expect(app, 0);
+      expect(builds - before, 0);
       // Kept as before, here and on the phone, and read back by the next start, which told the app of each one again.
       final kept = state.choice('circle_relays', '');
       expect((jsonDecode(kept) as Map)[c.seed], hasLength(offers));
@@ -882,6 +884,7 @@ void main() {
       _perf('lens-state4', 'times the whole app was told as the next start read those $offers back', app, 'AppState notifications');
       expect([for (final o in again.relays.waiting(c)) o.relay], [for (var i = 0; i < offers; i++) relay(i)]);
       expect(state.choice('circle_relays', ''), kept);
+      expect(app, 0);
       await tester.pumpWidget(const SizedBox());
       await circles.clear();
       await again.clear();
@@ -914,6 +917,7 @@ void main() {
       expect(FriendDevices(AppMeStore(state), now: () => now).notesFor(peer(3)), hasLength(1));
       devices.clear();
       expect(state.choice(FriendDevices.keptName, 'none'), '');
+      expect(app, 0);
     });
 
     test('the account\'s own record written, its counter kept, tells nobody', () async {
@@ -949,6 +953,7 @@ void main() {
       expect(state.choice(Me.curlSeenAtName(key), ''), isNotEmpty);
       expect(prefs[Me.curlSeenAtName(key)], state.choice(Me.curlSeenAtName(key), ''));
       expect(me.curlLost.value, isFalse);
+      expect(app, 0);
     });
   });
 }
