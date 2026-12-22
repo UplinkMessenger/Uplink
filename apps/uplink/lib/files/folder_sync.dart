@@ -868,11 +868,31 @@ class FolderSyncEngine {
 
 /// The app's drive behind [SyncDrive]: My files in the files store, or a Files space in it ([name] says which).
 class StoreDrive implements SyncDrive {
-  StoreDrive(this.store, this.channel, {this.tick = const Duration(milliseconds: 250), this.name = Drive.name});
+  StoreDrive(this.store, this.channel, {this.tick = const Duration(seconds: 5), this.name = Drive.name});
   final FilesStore store;
   final VoiceChannel channel;
   final String name;
+
+  /// How often an upload is looked at besides each time the store says something changed ([upload]).
   final Duration tick;
+
+  /// What each write to the relay has of the minute, and how far ahead of that a run of them may get. It takes 600 a
+  /// minute signed by one key and refuses the rest (FilesConfig.writesPerMinute), and a small file is three of them. So
+  /// dozens go up as quickly as it answers and then each has its turn: sent all as quickly, a folder of thousands would
+  /// mostly be refused, and left for the next pass.
+  static const _write = Duration(milliseconds: 135), _ahead = Duration(seconds: 18);
+
+  /// When the turn of the last write counted is over, whichever folder it was for, by [_clock].
+  static Duration _turn = Duration.zero;
+  static final Stopwatch _clock = Stopwatch()..start();
+
+  /// Counts [writes] more; what it gives is waited before the next, where it is more than zero.
+  static Duration _counted(int writes) {
+    final now = _clock.elapsed, most = now + _ahead;
+    _turn = (_turn < now ? now : _turn > most ? most : _turn) + _write * writes;
+    return _turn - most;
+  }
+
   final Map<String, SpaceFile> _files = {};
 
   @override
@@ -920,10 +940,21 @@ class StoreDrive implements SyncDrive {
       if (store.transfers.length == before) throw const SyncSkip('can\'t be read or written');
       t = store.transfers.last;
     }
-    // Taken off the store's list (stopped there, or the account left): it ends no other way.
-    while ((t.state == TransferState.queued || t.state == TransferState.running) && store.transfers.contains(t)) {
-      await Future<void>.delayed(tick);
+    // The store tells as it ends. Taken off the store's list (stopped there, or the account left): it ends no other way.
+    bool going() => (t!.state == TransferState.queued || t.state == TransferState.running) && store.transfers.contains(t);
+    final ended = Completer<void>();
+    void look() {
+      if (!going() && !ended.isCompleted) ended.complete();
     }
+
+    store.addListener(look);
+    final again = Timer.periodic(tick, (_) => look());
+    look();
+    await ended.future;
+    again.cancel();
+    store.removeListener(look);
+    final early = _counted(3);
+    if (early > Duration.zero) await Future<void>.delayed(early);
     if (t.state != TransferState.done) {
       final why = t.error ?? '';
       final waiting = t.state == TransferState.waiting;
@@ -967,6 +998,7 @@ class StoreDrive implements SyncDrive {
     // Gone already (removed elsewhere meanwhile): what was wanted.
     if (file == null || !store.of(channel).files.containsKey(f.id)) return true;
     if (!store.canChange(channel, file)) return false;
+    _counted(1);
     if (await store.delete(channel, file)) return true;
     throw SyncSkip('that couldn\'t be removed from $name right now');
   }

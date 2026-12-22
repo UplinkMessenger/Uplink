@@ -439,6 +439,23 @@ void main() {
       expect(store.of(channel).files, hasLength(3));
       await Future.any([Future.wait(sent), Future<void>.delayed(const Duration(seconds: 10))]);
       perf('foldersync3', 'uploads of three that came back without waiting for the next look', back.length, 'uploads');
+      expect(back..sort(), ['up 0.txt', 'up 1.txt', 'up 2.txt']);
+      // ignore: invalid_use_of_protected_member
+      expect(store.hasListeners, isFalse);
+    });
+
+    test('is heard whichever end it is: stopped on the way, or put off with no relay to be reached', () async {
+      final sync = StoreDrive(store, channel, tick: const Duration(minutes: 5));
+      final stopped = sync.upload((File('$root/stopped.bin')..writeAsBytesSync(Uint8List(9000 * 1000))).path, null, 'stopped.bin');
+      await store.cancel(store.transfers.single);
+      await expectLater(stopped.timeout(const Duration(seconds: 20)), throwsA(isA<SyncSkip>()));
+      final away = FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: Directory('${tmp.path}/away'));
+      final waiting = StoreDrive(away, channel, tick: const Duration(minutes: 5)).upload((File('$root/waiting.txt')..writeAsStringSync('waiting')).path, null, 'waiting.txt');
+      await expectLater(waiting.timeout(const Duration(seconds: 20)), throwsA(isA<SyncStop>()));
+      expect(away.transfers, isEmpty);
+      // ignore: invalid_use_of_protected_member
+      expect((store.hasListeners, away.hasListeners), (false, false));
+      await away.clear();
     });
 
     test('how long a pass waits on after a file is up, on a line of 70 ms to the relay', () async {
@@ -461,6 +478,30 @@ void main() {
       perf('foldersync3', 'what a pass waited on after each of 12 small files was up, together, on a line of 70 ms to the relay', after.elapsedMilliseconds, 'ms');
       perf('foldersync3', 'what those 12 files took in all', all.elapsedMilliseconds, 'ms');
       await far.clear();
+    });
+  });
+
+  group('foldersync3: a long run of uploads', () {
+    test('goes no quicker than the relay takes it', () async {
+      final relay = Relay(files: Files(dir: Directory('${tmp.path}/relay')));
+      final line = _Line(Duration.zero);
+      final store = FilesStore.forTest(base: Uri.parse('http://127.0.0.1:${await relay.start(port: 0)}/files'), signer: KeysSigner(NetKeys.generate()), data: Directory('${tmp.path}/store'), http: () => line);
+      await store.start();
+      final sync = StoreDrive(store, Drive.channelOf(Me.mineKeyOf(AccountCrypto.newWords())));
+      final all = Stopwatch()..start();
+      for (var i = 0; i < 60; i++) {
+        await sync.upload((File('$root/$i.txt')..writeAsStringSync('$i')).path, null, '$i.txt');
+      }
+      all.stop();
+      // Of the 600 writes in a minute that the relay takes under one key, a small file is three: a blob begun, its one
+      // piece, and its line in the log.
+      expect(const FilesConfig().writesPerMinute, 600);
+      expect(line.asked.where((r) => RegExp(r'^(POST blobs|PUT blobs/\w+|POST log)$').hasMatch(r)), hasLength(60 * 3));
+      // So 405 ms each, but for 18 seconds in all, and with those no more than 580 in a minute: from below, it holds on
+      // any machine.
+      expect(all.elapsedMilliseconds, greaterThanOrEqualTo(60 * 405 - 18000 - 1));
+      await store.clear();
+      await relay.stop();
     });
   });
 
@@ -684,8 +725,12 @@ class _Whole extends SyncState {
 class _Line extends IoFilesHttp {
   _Line(this.late);
   final Duration late;
+
+  /// What was asked over it, the space's own path left out: "POST blobs".
+  final List<String> asked = [];
   @override
   Future<FilesAnswer> send(String method, Uri url, Map<String, String> headers, List<int>? body) async {
+    asked.add('$method ${url.pathSegments.skip(2).join('/')}');
     await Future<void>.delayed(late);
     return super.send(method, url, headers, body);
   }
