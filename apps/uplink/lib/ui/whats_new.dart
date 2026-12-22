@@ -69,6 +69,11 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['uplink moves with you', 'asks for less motion'], Lucide.palette),
+  (['replies, edits, attachments and suggestions'], Lucide.messageSquare),
+  (['sent and read ticks'], Lucide.checkCheck),
+  (['people move to their new places'], Lucide.volume2),
+  (['less than half the memory', 'moving between chats'], Lucide.gauge),
   (['circle invites show', 'open my access'], Lucide.ticket),
   (['paid chats show'], Lucide.messageSquare),
   (['circle owners can preview'], Lucide.settings),
