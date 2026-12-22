@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/desktop/ui/launch_splash.dart';
+import 'package:ghost_messaging/kit/gradient_fill.dart' show GradientShapes;
 import 'package:ghost_messaging/market/market_state.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
@@ -50,6 +51,9 @@ void main() {
   late Directory dir;
   setUp(() => dir = Directory.systemTemp.createTempSync('uplink-glow-'));
   tearDown(() => dir.deleteSync(recursive: true));
+  // As on a Mac and on Windows, whatever this runs on: on Linux they are drawn as they were.
+  setUp(() => GradientShapes.hereForTest = true);
+  tearDown(() => GradientShapes.hereForTest = null);
 
   void phone() => ListPhone([
         for (final (i, name) in ['Maya', 'Ana', 'Kevin', 'Priya', 'Sam'].indexed) ListPhone.conversation(i + 1, '+1555123000$i', 'Are the photos ready?', name: name, unread: i < 3),
