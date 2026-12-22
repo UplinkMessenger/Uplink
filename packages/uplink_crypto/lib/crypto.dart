@@ -156,12 +156,16 @@ class NetCrypto {
   /// What was sealed, or null when [sealed] was changed, cut short, or made under another key.
   static Uint8List? open(List<int> key, List<int> sealed) {
     if (sealed.length < 12 + 16) return null;
+    assert(++openings > 0);
     try {
       return FastGcm(key).open(Uint8List.fromList(sealed.sublist(0, 12)), _aad, Uint8List.fromList(sealed.sublist(12)));
     } catch (_) {
       return null;
     }
   }
+
+  /// How often [open] has been asked, for a test that counts it; only where asserts run.
+  static int openings = 0;
 
   // What a packet sealed for one direction is bound to, and what its key is made with.
   static final Uint8List _aad2 = Uint8List.fromList(utf8.encode('ghost-net-v2'));

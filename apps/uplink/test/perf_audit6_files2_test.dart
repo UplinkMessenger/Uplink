@@ -1,0 +1,384 @@
+// A loaded machine takes its time over some hundreds of signatures and a thousand pictures.
+@Timeout(Duration(minutes: 10))
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/files/files_http.dart';
+import 'package:ghost_messaging/files/files_store.dart';
+import 'package:ghost_messaging/inbox/kept_writer.dart';
+import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/file_seal.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
+import 'package:ghost_messaging/ui/common/skeleton.dart' show SkeletonPicture;
+import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/ui/space_chat_files.dart' show autoFetchMost;
+import 'package:ghost_messaging/voice/voice.dart';
+import 'package:image/image.dart' as img;
+import 'package:uplink_crypto/aside_web.dart' as web;
+
+import 'support/list_harness.dart';
+
+/// What one new entry costs a Files space, and what reading a space's list costs a browser (the sixth performance
+/// audit, batch "files2"). Each number is printed as `PERF|<finding>|<what>|<number>|<unit>`.
+void _perf(String finding, String what, num n, String unit) {
+  // ignore: avoid_print
+  print('PERF|$finding|$what|$n|$unit');
+}
+
+const _space = VoiceChannel(seed: '6262626262626262626262626262626262626262626262626262626262626262', name: 'Photos', kind: SpaceKind.files);
+final _room = FileSeal.filesRoom(_space.seed);
+final _maya = KeysSigner(NetKeys.generate()), _sam = KeysSigner(NetKeys.generate());
+
+/// The files relay, as far as one space needs it: a log that already had [start] entries (whoever has read them asks for
+/// none of them), and takes what is added.
+class _Relay implements FilesHttp {
+  int start = 0;
+  String last = '';
+  final _ops = <Map<String, Object?>>[];
+  int get seq => start + _ops.length;
+  FilesInfo get info => FilesInfo(seq: seq, used: seq * 1000, quota: 1 << 30, files: seq, cas: true);
+
+  /// [op] signed by [who] and sealed, right after what is there.
+  Future<void> add(KeysSigner who, Map<String, Object?> op) async {
+    final signed = await FileOp.sign(op, space: _room, prev: seq, prevHash: last, rv: 0, publicKey: who.publicKey, sign: who.sign);
+    final sealed = FileOp.seal(FileSeal.filesKey(_space.seed), signed);
+    _ops.add({'s': seq + 1, 'by': who.id, 'at': 1700000000000 + seq, 'o': base64Encode(sealed), 'c': 1});
+    last = FileOp.sealedHash(sealed);
+  }
+
+  @override
+  Future<FilesAnswer> send(String method, Uri url, Map<String, String> headers, List<int>? body) async {
+    Object said = info.toJson();
+    if (url.path.endsWith('/log')) {
+      final after = int.parse(url.queryParameters['after'] ?? '0');
+      said = {'seq': seq, 'ops': [for (final o in _ops) if ((o['s'] as int) > after) o], 'info': said};
+    }
+    return (status: 200, body: Stream<List<int>>.value(utf8.encode(jsonEncode(said))));
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+final _random = Random(62);
+Uint8List _bytes(int n) => Uint8List.fromList(List.generate(n, (_) => _random.nextInt(256)));
+
+/// A photo's small picture is 13.4 KB of PNG on average (the audit's count over the photos macOS ships): as many bytes,
+/// no two alike.
+final Uint8List _photo = _bytes(13400);
+Uint8List _small(int n) => Uint8List.fromList(_photo)..buffer.asByteData().setUint32(0, n);
+
+/// The [n]th picture of a space, too big to be brought down by itself as it is drawn.
+SpaceFile _picture(int n, {Uint8List? thumb, String by = 'maya'}) => SpaceFile(
+    id: n.toRadixString(16).padLeft(32, '0'), name: 'Photo $n.jpg', size: autoFetchMost + n, mime: 'image/jpeg', sha: 'ab' * 32, key: _bytes(32), prefix: _bytes(8),
+    by: by, byName: 'Maya', at: 1700000000000 + n * 60000, thumb: thumb ?? _small(n), width: 4032, height: 3024);
+
+/// All a list says, to hold two readings to each other: each file with everything it has, in their order; the folders
+/// and what each holds; the roster it was read under.
+String _said(FilesList l) => jsonEncode([
+      [for (final f in l.files.values) {...f.toJson(), 'by': f.by, 'verified': f.verified}],
+      [for (final p in l.folders) '$p ${l.countsUnder(p)}'],
+      l.rosterVersion,
+      l.bytes,
+    ]);
+
+/// Everyone but [banned] may add and make folders; [mods] may change anyone's.
+class _Rules implements FilesRules {
+  const _Rules({this.mods = const {}, this.banned = const {}});
+  final Set<String> mods, banned;
+  @override
+  bool mayAdd(String by) => !banned.contains(by);
+  @override
+  bool mayChange(String by, SpaceFile file) => !banned.contains(by) && (by == file.by || mods.contains(by));
+  @override
+  bool mayFolder(String by) => !banned.contains(by);
+}
+
+BelievedRoster? _roster(Object? j, BelievedRoster? previous) => j is Map && j['v'] is int
+    ? (version: j['v'] as int, rules: _Rules(mods: {...(j['mods'] as List).cast<String>()}, banned: {...(j['banned'] as List).cast<String>()}), held: null)
+    : null;
+
+void main() {
+  late Directory dir;
+  late _Relay relay;
+  late FilesStore store;
+  final stores = <FilesStore>[];
+
+  /// The store of a device whose folder is [dir], or of a page in a [browser], which keeps nothing.
+  FilesStore device({bool browser = false}) {
+    final s = FilesStore.forTest(base: Uri.parse('https://files.test/files'), signer: _maya, data: dir, http: () => relay, browser: browser);
+    stores.add(s);
+    return s;
+  }
+
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('uplink-perf-files2');
+    relay = _Relay();
+    store = device();
+  });
+
+  tearDown(() async {
+    for (final s in stores) {
+      // What a test that failed left under way ends with nothing: its clock has stopped.
+      await s.clear().timeout(const Duration(seconds: 20), onTimeout: () {});
+    }
+    stores.clear();
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+  });
+
+  /// [files] added one after another, each entry signed, all of them read and kept by this device, and nothing newer on
+  /// the relay.
+  void keep(List<SpaceFile> files) {
+    final hashes = [for (final _ in files) NetCrypto.hex(_bytes(16))];
+    final log = [
+      for (final (i, f) in files.indexed)
+        {
+          's': i + 1,
+          'by': _maya.id,
+          'at': f.at,
+          'op': {
+            ...FileOp.add(f),
+            'g': {'sp': _room, 'pr': i, 'rv': 0, 'k': NetCrypto.hex(_maya.publicKey), 'ph': i == 0 ? '' : hashes[i - 1]},
+            'gs': base64Encode(_bytes(64)),
+          },
+          'tr': 's',
+          'rv': 0,
+          'sh': hashes[i],
+          'c': 1,
+        },
+    ];
+    relay
+      ..start = files.length
+      ..last = hashes.last;
+    File('${dir.path}/spaces/$_room.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode({'seq': files.length, 'log': log, 'sa': 0, 'info': relay.info.toJson()}));
+  }
+
+  /// How many of the files in [before] have another small picture in [after] than the very one they had.
+  int madeAgain(Map<String, SpaceFile> before, Map<String, SpaceFile> after) => before.values.where((f) => !identical(f.thumb, after[f.id]!.thumb)).length;
+
+  test('files22: a space of 1,000 pictures, opened, and fifty more coming one at a time', () async {
+    keep([for (var i = 1; i <= 1000; i++) _picture(i)]);
+    SpaceFile.reads = 0;
+    final s = store.of(_space);
+    _perf('files22', 'entries read into files as a kept list of 1,000 pictures is opened', SpaceFile.reads, 'entries');
+    expect(SpaceFile.reads, 1000);
+    expect(s.files.length, 1000);
+
+    var pictures = 0, reads = 0;
+    for (var i = 1; i <= 50; i++) {
+      final had = s.files;
+      await relay.add(_sam, FileOp.add(_picture(1000 + i)));
+      SpaceFile.reads = 0;
+      await s.refresh();
+      expect(s.files.length, 1000 + i);
+      reads += SpaceFile.reads;
+      final again = madeAgain(had, s.files);
+      pictures += again;
+      if (i == 1) {
+        _perf('files22', 'entries read into files as one more comes to a space of 1,000 pictures', SpaceFile.reads, 'entries');
+        _perf('files22', 'small pictures made again as one more comes to a space of 1,000 pictures', again, 'pictures');
+      }
+    }
+    _perf('files22', 'entries read into files as fifty more come one at a time to a space of 1,000 pictures', reads, 'entries');
+    _perf('files22', 'small pictures made again as fifty more come one at a time to a space of 1,000 pictures', pictures, 'pictures');
+
+    final times = <int>[];
+    for (var i = 0; i < 21; i++) {
+      final clock = Stopwatch()..start();
+      FilesList.read(s.log, const OwnerRules(null));
+      times.add(clock.elapsedMicroseconds);
+    }
+    _perf('files22', 'the list of 1,050 pictures read once more, on the thread that draws, median of 21 (a noisy timing)', (times..sort())[10] / 1000, 'ms');
+  });
+
+  test('files21: twenty pictures added one at a time to a space of 300, each written as it comes', () async {
+    keep([for (var i = 1; i < 300; i++) _picture(i)]);
+    final s = store.of(_space);
+    var pictures = 0;
+    // The first of these makes three hundred, and is not counted.
+    for (var i = 0; i <= 20; i++) {
+      final had = s.files, written = KeptWriter.written;
+      await relay.add(_sam, FileOp.add(_picture(300 + i)));
+      await s.refresh();
+      pictures += madeAgain(had, s.files);
+      // The list is written a moment after it changes, by another isolate.
+      for (var k = 0; k < 1000 && KeptWriter.written == written; k++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(KeptWriter.written, greaterThan(written));
+      if (i == 0) SpaceFile.reads = KeptWriter.written = pictures = 0;
+    }
+    _perf('files21', 'entries read into files as 20 pictures are added one at a time to a space of 300', SpaceFile.reads, 'entries');
+    _perf('files21', 'small pictures made again as 20 are added one at a time to a space of 300', pictures, 'pictures');
+    _perf('files21', 'the kept list written as 20 pictures are added one at a time to a space of 300', KeptWriter.written, 'characters');
+    final again = device().of(_space);
+    expect(again.seq, 320);
+    expect(_said(FilesList.read(again.log, const OwnerRules(null))), _said(FilesList.read(s.log, const OwnerRules(null))));
+  });
+
+  // A picture's bytes are what the image cache knows it by, so a small picture made again is decoded again, and its
+  // place is held by a skeleton meanwhile.
+  for (final grid in [false, true]) {
+    final view = grid ? 'grid' : 'columns';
+    testWidgets('files21: twelve pictures showing in the $view, and one more added', (tester) async {
+      Uint8List png(int n) => Uint8List.fromList(img.encodePng(img.fill(img.Image(width: 160, height: 120), color: img.ColorRgb8(n * 9, 90, 255 - n * 9))));
+      Future<void> until(bool Function() so) async {
+        for (var i = 0; i < 1000 && !so(); i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 3)));
+          await tester.pump(const Duration(milliseconds: 3));
+        }
+        expect(so(), isTrue, reason: 'waited three seconds and more');
+      }
+
+      final files = [for (var i = 1; i <= 12; i++) _picture(i, thumb: png(i))];
+      Finder shown(SpaceFile f) => find.byWidgetPredicate((w) => w is FileRow && w.file.id == f.id || w is FileTile && w.file.id == f.id);
+      int waiting() => files.where((f) => find.descendant(of: shown(f), matching: find.byType(SkeletonPicture)).evaluate().isNotEmpty).length;
+      int decoded() => imageCache.currentSize + imageCache.pendingImageCount;
+
+      keep(files);
+      imageCache.clear();
+      imageCache.clearLiveImages();
+      await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: _space, store: store), AppState()..set('files_view', view), size: const Size(1440, 900), platform: 'desktop');
+      expect([for (final f in files) shown(f).evaluate().length], everyElement(1), reason: 'all twelve are on the page');
+      await until(() => waiting() == 0 && imageCache.pendingImageCount == 0);
+
+      final had = decoded(), more = _picture(13, thumb: png(13));
+      await relay.add(_sam, FileOp.add(more));
+      unawaited(store.of(_space).refresh());
+      for (var i = 0; i < 20 && shown(more).evaluate().isEmpty; i++) {
+        await tester.pump();
+      }
+      expect(shown(more), findsOneWidget);
+      _perf('files21', 'pictures of the twelve showing that go back to a skeleton as one more is added, $view', waiting(), 'pictures');
+      await until(() => waiting() == 0 && imageCache.pendingImageCount == 0);
+      _perf('files21', 'small pictures decoded as one more is added to twelve showing, $view', decoded() - had, 'pictures');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    });
+  }
+
+  // The store reads the same entries again at each arrival, under whatever rules hold by then.
+  test('files21, files22: a log read again gives what one read for the first time does, whatever came and whoever may what by then', () {
+    final r = Random(21);
+    T one<T>(List<T> of) => of[r.nextInt(of.length)];
+    const people = ['ann', 'bob', 'cat', 'dan'];
+    final ids = [for (var i = 0; i < 8; i++) '$i' * 32];
+    const names = ['plan.txt', 'CON', '', '..', 'a/b\u202E.png', 'IMG 1.jpg', 'trailing. '];
+    const folders = [null, 'A', 'A/B', 'A/B/C', ' ', '../x', 'D/ E ', 'a/b/c/d/e/f/g/h/i/j', 7];
+    const thumbs = ['', '***', 'iVBORw0KGgo='];
+    var listed = 0, gone = 0;
+    for (var round = 0; round < 150; round++) {
+      final log = <LoggedOp>[];
+      while (log.length < 60) {
+        for (var n = 1 + r.nextInt(8); n > 0; n--) {
+          final seq = log.length + 1, id = one(ids);
+          final said = switch (r.nextInt(13)) {
+            0 || 1 || 2 || 3 => {
+                't': 'add',
+                'f': {
+                  ..._picture(r.nextInt(8), thumb: Uint8List(8)).toJson(), 'id': one([id, id, id, 'short']), 'n': one(names), 'd': one(folders), 'c': one([null, 4096, 5]),
+                  'th': one([...thumbs, base64Encode(_small(seq)), base64Encode(Uint8List(SpaceFile.maxThumb + 1))]),
+                },
+              },
+            4 => {'t': 'ren', 'id': id, 'n': one([...names, 3])},
+            5 || 6 => {'t': 'mv', 'id': id, 'd': one(folders)},
+            7 || 8 => {'t': 'del', 'id': id},
+            9 => {'t': one(['dir', 'rmdir']), 'd': one(folders)},
+            10 || 11 => {'t': 'mvdir', 'd': one(folders), 'to': one(folders)},
+            _ => {'t': 'roster', 'r': {'v': one([1, 2, 3, 'x']), 'mods': [one(people)], 'banned': [if (r.nextInt(3) == 0) one(people)]}},
+          };
+          final trust = one([OpTrust.signed, OpTrust.signed, OpTrust.signed, OpTrust.signed, OpTrust.unsigned, OpTrust.unsigned, OpTrust.moved, OpTrust.bad, OpTrust.unchecked]);
+          final signed = trust != OpTrust.unsigned;
+          // One in ten is an entry from before, played again.
+          final before = log.isNotEmpty && r.nextInt(10) == 0 ? one(log).op : null;
+          log.add(LoggedOp(
+            seq: seq,
+            by: one(people),
+            at: seq,
+            op: r.nextInt(20) == 0
+                ? null
+                : before != null && (!signed || before['g'] is Map)
+                    ? before
+                    : {
+                        ...said,
+                        if (signed) 'g': {'sp': _room, 'pr': one([seq - 1, seq - 1, seq + 1]), 'rv': 0, 'k': one(['k1', 'k2']), 'ph': one(['', '', 'h${seq - 1}', 'other', null])},
+                        if (signed) 'gs': one([base64Encode(_bytes(64)), base64Encode(_bytes(64)), base64Encode(_bytes(64)), '!', 'AAAA']),
+                      },
+            trust: trust,
+            rv: signed ? r.nextInt(4) : null,
+            relayRv: one([null, 1, 2]),
+            sh: one([null, 'h$seq']),
+            cas: r.nextInt(4) == 0,
+          ));
+        }
+        final rules = one(<FilesRules>[const OwnerRules(null), const OwnerRules('ann'), const _Rules(mods: {'bob'}), const _Rules(mods: {'ann', 'cat'}, banned: {'dan'})]);
+        final version = r.nextInt(3), strict = one([null, 5, 30]);
+        FilesList read(List<LoggedOp> log) => FilesList.read(log, rules, rosters: _roster, rulesVersion: version, strictAfter: strict);
+        final again = read(log), first = read([for (final e in log) LoggedOp.fromJson(jsonDecode(jsonEncode(e.toJson())))!]);
+        expect(_said(again), _said(first), reason: 'round $round, ${log.length} entries');
+        listed += first.files.length;
+        gone += ids.length - first.files.length;
+      }
+    }
+    // Both kinds came up: files listed, and files let go or refused.
+    expect((listed > 1000, gone > 1000), (true, true));
+  });
+
+  group('files23: a list read in a browser', () {
+    /// A log's entries checked as a browser checks them.
+    Future<List<LoggedOp>> checked(List<LoggedOp> log) => web.runAside(() => checkAll(log, _room));
+
+    /// 200 good entries, then one each of unsigned, under another's key, changed, moved, and played again.
+    Future<List<LoggedOp>> log() async {
+      final log = <LoggedOp>[];
+      Future<Map<String, Object?>> signed(Map<String, Object?> op, int prev) => FileOp.sign(op, space: _room, prev: prev, rv: 3, publicKey: _sam.publicKey, sign: _sam.sign);
+      void add(Map<String, Object?> op, {String? by}) => log.add(LoggedOp(seq: log.length + 1, by: by ?? _sam.id, at: 1, op: op));
+      for (var i = 0; i < 200; i++) {
+        add(await signed(FileOp.rename('a' * 32, 'Plan $i.txt'), i));
+      }
+      add(FileOp.rename('a' * 32, 'unsigned.txt'));
+      add(await signed(FileOp.rename('a' * 32, 'theirs.txt'), log.length), by: _maya.id);
+      add({...await signed(FileOp.rename('a' * 32, 'said.txt'), log.length), 'n': 'changed.txt'});
+      add(await signed(FileOp.rename('a' * 32, 'moved.txt'), 3));
+      add(log[9].op!);
+      return log;
+    }
+
+    List<Object> told(List<LoggedOp> log) => [for (final e in log) (e.seq, e.trust, e.rv)];
+
+    test('205 entries checked at once', () async {
+      final entries = await log(), before = NetCrypto.verifications;
+      final got = await checked(entries);
+      _perf('files23', 'signatures checked in Dart in one go, the page held still, for a list of 205 entries', NetCrypto.verifications - before, 'signatures');
+      expect(told(got), told(checkAll(entries, _room)));
+      expect([for (final e in got.skip(199)) e.trust], [OpTrust.signed, OpTrust.unsigned, OpTrust.bad, OpTrust.bad, OpTrust.moved, OpTrust.moved]);
+    });
+
+    test('a space of sixty pictures opened, and eight more coming to it', () async {
+      final s = device(browser: true).of(_space);
+      for (final (more, what) in [(60, 'a space of 60 pictures is opened in a browser'), (8, '8 more come to a space open in a browser')]) {
+        for (var i = 1; i <= more; i++) {
+          await relay.add(_sam, FileOp.add(_picture(relay.seq + 1)));
+        }
+        final checked = NetCrypto.verifications, opened = NetCrypto.openings;
+        await s.refresh();
+        // More than eight were checked on another isolate here, whose count is its own: the test above has a browser's way.
+        if (more <= 8) _perf('files23', 'signatures checked in Dart, the page held still, as $what', NetCrypto.verifications - checked, 'signatures');
+        _perf('files23', 'entries opened in Dart, the page held still, as $what', NetCrypto.openings - opened, 'entries');
+      }
+      expect(s.files.length, 68);
+      expect([for (final e in s.log) e.trust], everyElement(OpTrust.signed));
+    });
+  });
+}

@@ -61,22 +61,30 @@ class KeptWriter {
     _last = _last.then((_) => holdForTest?.call()).then((_) => _elsewhere(path, data)).catchError((_) {
       // The other isolate could not be had (or the data not handed over): written here, as it always was.
       try {
-        _put(path, data);
-      } catch (_) {}
+        return _put(path, data);
+      } catch (_) {
+        return 0;
+      }
+    }).then((n) {
+      assert((written += n) >= 0);
     });
   }
 
   // A function of its own, so what is handed to the other isolate is the path and the data and nothing of this object.
-  static Future<void> _elsewhere(String path, Object? data) => runAside(() => _put(path, data));
+  static Future<int> _elsewhere(String path, Object? data) => runAside(() => _put(path, data));
 
-  /// Writes [data] as JSON beside [path] and moves it into place.
-  static void _put(String path, Object? data) {
+  /// Writes [data] as JSON beside [path] and moves it into place; how long it is.
+  static int _put(String path, Object? data) {
     final at = File(path);
     at.parent.createSync(recursive: true);
-    final tmp = File('$path.tmp');
-    tmp.writeAsStringSync(jsonEncode(data));
+    final tmp = File('$path.tmp'), text = jsonEncode(data);
+    tmp.writeAsStringSync(text);
     tmp.renameSync(path);
+    return text.length;
   }
+
+  /// How much has been written by every one of them, in characters, for a test that counts it; only where asserts run.
+  static int written = 0;
 
   /// Whether a change waits to be written.
   bool get waiting => _timer?.isActive ?? false;
@@ -88,7 +96,8 @@ class KeptWriter {
     _timer = null;
     _since = null;
     try {
-      _put(file().path, snapshot());
+      final n = _put(file().path, snapshot());
+      assert((written += n) >= 0);
     } catch (_) {}
   }
 

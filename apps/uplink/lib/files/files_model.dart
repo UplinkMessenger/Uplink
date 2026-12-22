@@ -114,9 +114,15 @@ class SpaceFile {
         if (height > 0) 'ht': height,
       };
 
+  /// How many times a file was read from what an entry says ([fromJson]), for a test that counts them; only where asserts
+  /// run.
+  @visibleForTesting
+  static int reads = 0;
+
   /// The file a log's `add` describes, added by [by] (the relay's word) and at [at] where it doesn't say; null where
   /// anything in it doesn't hold.
   static SpaceFile? fromJson(Object? j, {required String by, int? at, bool verified = false}) {
+    assert(++reads > 0);
     if (j is! Map) return null;
     try {
       final id = j['id'] as String;
