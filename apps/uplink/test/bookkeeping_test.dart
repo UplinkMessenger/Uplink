@@ -5,8 +5,12 @@ import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/desktop/review_sync.dart';
 import 'package:ghost_messaging/desktop/store.dart';
 import 'package:ghost_messaging/standalone/bookkeeping.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
+import 'package:ghost_messaging/standalone/standalone.dart';
+import 'package:ghost_messaging/standalone/store_files.dart';
 
 /// What a computer keeps beside its record (lib/standalone/bookkeeping.dart), in both of its stores: only the app's own
 /// marks and lists, as durable as they were; a folder that opens however it was left, in this version and in the one
@@ -38,6 +42,9 @@ const _others = [
   'hangout_$_room:p_v', 'hangout_$_room:w_v',
 ];
 
+/// The files the version before wipes from a computer of its own (lib/standalone/store_files.dart as it was).
+final _wipedBefore = RegExp(r'^(standalone\.json(\.history(\.new)?|\.new|\.unreadable-[0-9]+)?|identity\.key(\.new)?|secret-names\.json|secret-[a-z0-9_]+\.key(\.new)?)(\.[0-9]+\.[0-9]+\.[0-9a-f]{16}\.tmp)?$');
+
 /// Everything but the app's bookkeeping: what a version from before must find as it was left.
 Map<String, String> _ofPerson(Map prefs) => {
   for (final MapEntry(:key, :value) in prefs.entries)
@@ -54,6 +61,7 @@ void main() {
     }
     dir = Directory.systemTemp.createTempSync('bookkeeping-');
     DeskStore.written.clear();
+    StandaloneFiles.written.clear();
   });
   tearDown(() => dir.deleteSync(recursive: true));
 
@@ -299,5 +307,279 @@ void main() {
         expect(_ofPerson(before()), _ofPerson(values), reason: 'step $i');
       }
     });
+  });
+
+  group('a computer of its own', () {
+    const marksFile = 'secret-record_marks.key', listsFile = 'secret-record_activity.key';
+
+    Future<StandaloneCalls> open() async {
+      final calls = StandaloneCalls(dir, keychain: false);
+      await calls.load();
+      return calls;
+    }
+
+    Future<void> choose(StandaloneCalls calls, Map<String, String> values) async {
+      for (final e in values.entries) {
+        await calls.invokeMethod<void>('setPref', {'key': e.key, 'value': e.value});
+      }
+      await calls.flushed();
+    }
+
+    Future<Map<String, String>> prefs(StandaloneCalls calls) async => (await calls.invokeMethod<Map>('prefs'))!.cast<String, String>();
+
+    /// All a device holds: its choices, its friends, its conversations.
+    Future<Object> all(StandaloneCalls calls) async => [await prefs(calls), await calls.invokeMethod<String>('buddiesKept'), jsonEncode(calls.chats.toJson())];
+
+    Map<String, Object?> record() => (jsonDecode(file('standalone.json').readAsStringSync()) as Map).cast<String, Object?>();
+
+    /// One with a friend's words and [more] in its record, which has said its revision.
+    Future<StandaloneCalls> started([Map<String, String> more = const {}]) async {
+      final calls = await open();
+      calls.chats.textIn('@bee', 'hello', 1000);
+      await choose(calls, {'theme': 'dark', 'cold': 'q' * 20000, 'voice_read': '{}', 'fs_seen': '[]', ...more});
+      expect(record().keys, ['prefs', 'buddies', 'next', 'threads'], reason: 'as it always was, until something is to be kept beside it');
+      await choose(calls, {'voice_read': '{"a":0}'});
+      expect(record()['rev'], isA<String>());
+      StandaloneFiles.written.clear();
+      return calls;
+    }
+
+    test('marks and lists are kept beside the record, the marks first, as private as it is, and read back', () async {
+      final calls = await started();
+      final was = await all(calls), a = held();
+      await choose(calls, {'voice_read': '{"a":1}', 'fs_seen': '["x"]', 'hub_room_at|r|a': '10'});
+      expect(StandaloneFiles.written.keys, [marksFile, listsFile]);
+      final now = await all(calls), b = held();
+      expect(b['standalone.json'], a['standalone.json']);
+      expect(mode(marksFile), mode('standalone.json'));
+
+      final marked = [{...await prefs(calls), 'fs_seen': '[]'}, ...(now as List).skip(1)];
+      final found = <Object>[];
+      for (final files in stops(a, b, const [marksFile, listsFile])) {
+        put(files);
+        found.add(await all(await open()));
+      }
+      expect(found, [was, marked, marked, now]);
+    });
+
+    test('no mark and no list, moved alone, writes the record; anything else does', () async {
+      final calls = await started({for (final key in [..._marks, ..._lists]) key: ''});
+      for (final key in [..._marks, ..._lists]) {
+        await choose(calls, {key: '1'});
+      }
+      expect(StandaloneFiles.written.keys, unorderedEquals([marksFile, listsFile]));
+      expect(await all(await open()), await all(calls));
+      for (final key in _others) {
+        StandaloneFiles.written.clear();
+        await choose(calls, {key: '1'});
+        expect(StandaloneFiles.written.keys, ['standalone.json'], reason: key);
+      }
+      // Said again as it is, nothing is written at all.
+      StandaloneFiles.written.clear();
+      await choose(calls, {'theme': '1', 'voice_read': '1', 'fs_seen': '1'});
+      expect(StandaloneFiles.written, isEmpty);
+    });
+
+    test('the version before finds every setting, friend and message, and what it writes is what counts after', () async {
+      final calls = await started({'friends_out': '[1]'});
+      final bees = jsonEncode([{'u': 'bee', 'i': 'b' * 32, 'k': 'x', 'n': 'Bee', 'b': '', 's': 'yes', 'a': 0}]);
+      await calls.invokeMethod<void>('buddiesKeep', {'json': bees});
+      await calls.flushed();
+      await choose(calls, {'voice_read': '{"a":1}', 'fs_seen': '["x"]'});
+      expect(names(), containsAll([marksFile, listsFile]));
+
+      final old = record();
+      expect(old['prefs'], {...await prefs(calls), 'voice_read': '{"a":0}', 'fs_seen': '[]'});
+      expect(old['buddies'], bees);
+      final chats = UsernameChats(save: () {}, buddies: () => const [])..load(old);
+      expect([for (final row in chats.threads.values.single.rows) row.body], ['hello']);
+      // It goes on from there: the record is its own then, and says no revision.
+      chats.textIn('@bee', 'written there', 2000);
+      final theirs = {...(old['prefs'] as Map).cast<String, String>(), 'theme': 'light'};
+      file('standalone.json').writeAsStringSync(jsonEncode({'prefs': theirs, 'buddies': bees, ...chats.toJson()}));
+      final again = await open();
+      expect(await prefs(again), theirs);
+      expect([for (final row in again.chats.threads.values.single.rows) row.body], ['hello', 'written there']);
+      await choose(again, {'voice_read': '{"a":2}'});
+      expect(await all(await open()), await all(again));
+    });
+
+    test('what is beside the record and can\'t be read, or goes with another, is passed over', () async {
+      final calls = await started();
+      final revision = record()['rev'] as String, alone = await prefs(calls);
+      for (final bytes in [...useless(revision), null]) {
+        for (final name in [marksFile, listsFile]) {
+          if (bytes != null) file(name).writeAsBytesSync(bytes);
+          if (bytes == null && file(name).existsSync()) file(name).deleteSync();
+        }
+        final again = await open();
+        expect(await prefs(again), alone, reason: '$bytes');
+        await choose(again, {'read_out': '{"s:a":2}', 'fs_seen': '["y"]'});
+        expect(record()['rev'], revision, reason: 'beside it still');
+        expect(await all(await open()), await all(again));
+      }
+      // Nor is it anyone's once the record itself makes no sense.
+      final record_ = file('standalone.json').readAsBytesSync();
+      file('standalone.json').writeAsBytesSync(record_.sublist(0, record_.length ~/ 2));
+      final anew = await open();
+      expect(await prefs(anew), isEmpty);
+      await choose(anew, {'theme': 'light'});
+      expect(names(), isNot(contains(marksFile)));
+      expect(await prefs(await open()), {'theme': 'light'});
+    });
+
+    test('a setting, a friend or a message goes into the record with all that was beside it', () async {
+      final calls = await started();
+      final changes = <String, FutureOr<void> Function()>{
+        'a setting': () => choose(calls, {'theme': 'light'}),
+        'a friend': () => calls.invokeMethod<void>('buddiesKeep', {'json': '[{"u":"cee"}]'}),
+        'a message': () => calls.chats.textIn('@bee', 'again', 2000),
+        'a draft': () => calls.invokeMethod<void>('setDraft', {'thread': calls.chats.threadWith('@bee').id, 'text': 'half a tho'}),
+      };
+      var n = 0;
+      for (final MapEntry(key: what, value: change) in changes.entries) {
+        await choose(calls, {'voice_read': '{"a":${++n}}', 'fs_seen': '["$n"]'});
+        expect(names(), containsAll([marksFile, listsFile]), reason: what);
+        final was = await all(calls), a = held();
+        await change();
+        await calls.flushed();
+        final now = await all(calls);
+        expect(names(), isNot(anyOf(contains(marksFile), contains(listsFile))), reason: what);
+        expect(record()['prefs'], await prefs(calls), reason: what);
+        final b = held(), found = <Object>[];
+        for (final files in stops(a, b, const ['standalone.json', marksFile, listsFile])) {
+          put(files);
+          found.add(await all(await open()));
+        }
+        expect(found, [was, now, now, now], reason: '$what: from the moment the record is in place, no older mark or list counts');
+      }
+    });
+
+    test('where it can\'t be written what was kept stands, it is said so, and the first save after keeps everything', () async {
+      final calls = await started();
+      var n = 0;
+      for (final blocked in ['$marksFile.new', '$listsFile.new', 'standalone.json.new', '']) {
+        final was = await all(calls);
+        // A folder in the way of the file it is written as first; or nothing can be made here at all.
+        final block = Directory('${dir.path}/$blocked');
+        blocked.isEmpty ? Process.runSync('chmod', ['500', dir.path]) : block.createSync();
+        final failing = choose(calls, {'voice_read': '{"a":${++n}}', 'fs_seen': '["$n"]', if (blocked.startsWith('standalone')) 'theme': '$n'});
+        await expectLater(failing, throwsA(isA<FileSystemException>()), reason: blocked);
+        expect(await all(await open()), blocked.startsWith(listsFile) ? [{...(was as List).first as Map, 'voice_read': '{"a":$n}'}, ...was.skip(1)] : was, reason: blocked);
+        blocked.isEmpty ? Process.runSync('chmod', ['700', dir.path]) : block.deleteSync();
+        await choose(calls, {'voice_seen': '$n'});
+        expect(await all(await open()), await all(calls), reason: blocked);
+        expect(record()['prefs'], await prefs(calls), reason: 'in the record itself: $blocked');
+      }
+      // A folder where the marks themselves should be.
+      Directory('${dir.path}/$marksFile').createSync();
+      await expectLater(choose(calls, {'voice_read': '{"a":9}'}), throwsA(isA<FileSystemException>()));
+      await choose(calls, {'voice_read': '{"a":10}'});
+      expect(await all(await open()), await all(calls));
+    });
+
+    test('everything of the person\'s deleted takes them too, in the version before as in this one', () async {
+      final calls = await started();
+      await choose(calls, {'voice_read': '{"${'5e' * 32}":1}', 'fs_seen': '["x"]'});
+      // A write cut short.
+      file('$marksFile.new').writeAsStringSync('{"base');
+      file('$listsFile.new').writeAsStringSync('{"base');
+      expect(names(), containsAll([marksFile, listsFile]));
+      expect(names(), everyElement(matches(_wipedBefore)));
+      await calls.invokeMethod<void>('wipeHere', {'note': 'removed'});
+      expect(names(), ['standalone.json']);
+      await choose(calls, {'voice_read': '{"a":2}'});
+      expect(names(), ['standalone.json']);
+      expect(await prefs(await open()), {StandaloneCalls.noteKey: 'removed'});
+    });
+
+    test('marks a quarter as long as the record go into it', () async {
+      final calls = await started();
+      await choose(calls, {'voice_read': 'r' * 4000});
+      expect(StandaloneFiles.written.keys, [marksFile]);
+      await choose(calls, {'voice_read': 'r' * 8000});
+      expect(StandaloneFiles.written.keys, [marksFile, 'standalone.json']);
+      expect(await all(await open()), await all(calls));
+    });
+
+    test('writes asked for at once land in order, and nothing half written is left', () async {
+      final calls = await started({'cold': 'q' * 400000});
+      for (var i = 0; i < 3; i++) {
+        unawaited(calls.invokeMethod<void>('setPref', {'key': 'theme', 'value': 'theme $i'}));
+        await Future<void>.delayed(Duration.zero);
+        calls.chats.textIn('@bee', 'line $i', 2000 + i);
+        unawaited(calls.invokeMethod<void>('setPref', {'key': 'voice_read', 'value': '{"a":$i}'}));
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      await calls.flushed();
+      expect(names().where((name) => name.endsWith('.new')), isEmpty);
+      final again = await open();
+      expect(await all(again), await all(calls));
+      expect((await prefs(again))['theme'], 'theme 2');
+      expect([for (final row in again.chats.threads.values.single.rows) row.body], ['hello', 'line 0', 'line 1', 'line 2']);
+    });
+
+    test('whatever changes, in whatever order, and whatever fails, both versions find it', () async {
+      final random = Random(6), calls = await started();
+      for (var i = 0; i < 200; i++) {
+        Directory? block;
+        if (random.nextInt(10) == 0) block = Directory('${dir.path}/${['$marksFile.new', '$listsFile.new', 'standalone.json.new'][random.nextInt(3)]}')..createSync();
+        for (var k = 0; k <= random.nextInt(3); k++) {
+          switch (random.nextInt(8)) {
+            case 0:
+              calls.chats.textIn('@bee', 'line $i', 2000 + i);
+            case 1:
+              calls.chats.setDraft(calls.chats.threadWith('@bee').id, 'draft ${random.nextInt(3)}');
+            case 2:
+              await calls.invokeMethod<void>('buddiesKeep', {'json': '[{"u":"cee ${random.nextInt(3)}"}]'});
+            case final what:
+              final among = [_others, _lists, _marks, _marks, _marks][what - 3];
+              await calls.invokeMethod<void>('setPref', {'key': among[random.nextInt(among.length)], 'value': '${random.nextInt(100)}'});
+          }
+          if (random.nextBool()) await Future<void>.delayed(Duration.zero);
+        }
+        if (block != null) {
+          await calls.flushed().catchError((_) {});
+          block.deleteSync();
+          await calls.invokeMethod<void>('setPref', {'key': 'voice_seen', 'value': 'after $i'});
+        }
+        await calls.flushed();
+        expect(await all(await open()), await all(calls), reason: 'step $i');
+        final old = record();
+        expect(_ofPerson(old['prefs'] as Map), _ofPerson(await prefs(calls)), reason: 'step $i');
+        expect([old['buddies'], jsonEncode({'next': old['next'], 'threads': old['threads']})], (await all(calls) as List).skip(1), reason: 'step $i');
+      }
+    });
+  });
+
+  test('Review\'s cold start takes in what is kept beside the record, and none of it comes back', () async {
+    final profile = Directory('${dir.path}/Uplink Review')..createSync();
+    final spaces = Directory('${dir.path}/im.satellite.uplink.review.fixture/spaces')..createSync(recursive: true);
+    Future<StandaloneCalls> open() async {
+      final calls = StandaloneCalls(Directory('${profile.path}/standalone'), keychain: false);
+      await calls.load();
+      return calls;
+    }
+
+    Future<void> choose(StandaloneCalls calls, Map<String, String> values) async {
+      for (final e in values.entries) {
+        await calls.invokeMethod<void>('setPref', {'key': e.key, 'value': e.value});
+      }
+      await calls.flushed();
+    }
+
+    final calls = await open();
+    final kept = {'acct_address': 'account', 'cold': 'q' * 20000};
+    await choose(calls, {...kept, 'friends_in': 'a'});
+    await choose(calls, {'friends_in': 'a,b'});
+    StandaloneFiles.written.clear();
+    await choose(calls, {'friends_in': 'a,b,c', 'voice_read': '{"a":2}', 'hub_room_at|r|a': '20', 'fs_seen': '["x"]'});
+    expect(StandaloneFiles.written.keys, isNot(contains('standalone.json')));
+    final review = ReviewSync(profile);
+    await review.request(() async => true);
+    await review.prepare(() async => spaces);
+    expect(review.error, isNull);
+    expect(await (await open()).invokeMethod<Map>('prefs'), {...kept, 'friends_in': 'a,b,c', 'fs_seen': '["x"]'});
+    expect(Directory('${profile.path}/standalone').listSync().map((f) => f.uri.pathSegments.last), isNot(anyElement(startsWith('secret-record_'))));
   });
 }

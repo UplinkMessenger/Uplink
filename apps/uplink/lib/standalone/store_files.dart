@@ -1,21 +1,25 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../desktop/platform.dart';
 import '../desktop/private_files.dart';
+import 'bookkeeping.dart';
 import 'store.dart';
 
 /// [StandaloneStore] on a computer and an iPhone: a folder of this app's, and the Keychain where the build has it.
 ///
 /// - `standalone.json` holds settings, friends and conversations, replaced atomically.
+/// - `secret-record_marks.key` and `secret-record_activity.key` hold what of the app's own bookkeeping has changed
+///   since that was written ([FolderStore]).
 /// - The identity's key is in the Keychain ([keychain]: a build for a device), or in `identity.key` (a test, a build
 ///   signed to run on one Mac alone).
 /// - A secret is in the Keychain as `standalone-secret-<name>`, or in `secret-<name>.key`. The names of the secrets
 ///   kept (never their values) are listed in `secret-names.json`, so that [wipe] can find every one in the Keychain,
 ///   which can't be asked what it holds.
-class StandaloneFiles implements StandaloneStore, SplitHistory {
+class StandaloneFiles implements FolderStore, SplitHistory {
   StandaloneFiles(this.dir, {this.keychain = true});
 
   final Directory dir;
@@ -28,6 +32,9 @@ class StandaloneFiles implements StandaloneStore, SplitHistory {
 
   // The files in [dir]. A secret's file is named by its name's small letters, digits and underscores only.
   File get _file => File('${dir.path}/standalone.json');
+  // Named as a secret's file is: the marks name spaces by their seeds, and a version from before these files, put back
+  // and signed out of with everything deleted, takes them with the rest.
+  File _besideFile(String name) => _secretFile('record_$name');
   // Only read when the state contains the split-format marker.
   File get _history => File('${_file.path}.history');
   File get _keyFile => File('${dir.path}/identity.key');
@@ -99,17 +106,48 @@ class StandaloneFiles implements StandaloneStore, SplitHistory {
   @visibleForTesting
   static int encoded = 0;
 
-  @override
-  Future<void> writeState(String text) async {
+  static Uint8List _utf8(String text) {
     assert(() {
-      final name = _file.uri.pathSegments.last, had = written[name];
-      written[name] = (times: (had?.times ?? 0) + 1, bytes: (had?.bytes ?? 0) + utf8.encode(text).length);
       encoded += text.length;
       return true;
     }());
-    final temp = File('${_file.path}.new');
-    await temp.writeAsString(text, flush: true);
-    await temp.rename(_file.path);
+    return utf8.encode(text);
+  }
+
+  @override
+  Future<void> writeState(String text) => _put(_file, _utf8(text));
+
+  @override
+  Future<String?> readBeside(String name) async {
+    final file = _besideFile(name);
+    try {
+      return file.existsSync() ? await file.readAsString() : null;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> writeBeside(String name, String text) => _put(_besideFile(name), _utf8(text));
+
+  @override
+  Future<void> removeBeside() async {
+    for (final name in Bookkeeping.files.keys) {
+      final file = _besideFile(name);
+      if (file.existsSync()) await file.delete();
+    }
+  }
+
+  /// [file] put in place whole: written beside itself, on the disk, and then moved over the one before.
+  static Future<void> _put(File file, Uint8List bytes) async {
+    assert(() {
+      final name = file.uri.pathSegments.last, had = written[name];
+      written[name] = (times: (had?.times ?? 0) + 1, bytes: (had?.bytes ?? 0) + bytes.length);
+      return true;
+    }());
+    final temp = File('${file.path}.new');
+    await temp.writeAsBytes(bytes, flush: true);
+    await temp.rename(file.path);
   }
 
   @override

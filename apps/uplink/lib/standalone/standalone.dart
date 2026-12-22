@@ -12,6 +12,7 @@ import '../friends/buddies.dart';
 import '../friends/friends.dart' show Friends;
 import '../net/crypto.dart';
 import '../sms.dart';
+import 'bookkeeping.dart';
 import 'chat_notice.dart';
 import 'chats.dart';
 import 'store.dart';
@@ -108,6 +109,8 @@ class StandaloneCalls implements SmsCalls {
   Future<void> load() async {
     await store.open();
     _historyFields = null;
+    _whole = true;
+    _revised = false;
     var split = false;
     final text = await store.readState();
     if (text != null) {
@@ -116,7 +119,13 @@ class StandaloneCalls implements SmsCalls {
         _prefs = {for (final e in ((j['prefs'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'};
         _buddies = (j['buddies'] as String?) ?? '[]';
         split = j['history'] == 1 && !j.containsKey('threads');
-        if (!split) chats.load(j);
+        if (!split) {
+          chats.load(j);
+          final revision = j['rev'] is String ? j['rev'] as String : null;
+          _revised = revision != null;
+          _record = _Record(revision, Map.of(_prefs), _buddies, text.length);
+          _whole = false;
+        }
       } catch (_) {
         // Read, and it makes no sense: kept aside (a browser's store is lost instead), and the app starts without it.
         _prefs = {};
@@ -125,6 +134,7 @@ class StandaloneCalls implements SmsCalls {
         await store.unreadableState();
       }
     }
+    if (!_whole) await _readBeside();
     if (split) {
       // A missing, unreadable or malformed side record must leave both
       // originals intact. A newer combined record always wins on restart.
@@ -190,6 +200,45 @@ class StandaloneCalls implements SmsCalls {
   Timer? _preferences;
   Future<String>? _historyFields;
 
+  /// The record as it was last read or written; and whether the next write is the record whatever has changed since: a
+  /// conversation did, there is no record yet, or the write before failed.
+  _Record? _record;
+  bool _whole = true;
+
+  /// Whether the record says its revision, for the files beside it to name ([FolderStore]): from the first time there is
+  /// something to keep there, so that a store that needs none is written as it always was.
+  bool _revised = false;
+
+  FolderStore? get _folder {
+    final s = store;
+    return s is FolderStore ? s : null;
+  }
+
+  /// Takes in what is kept beside the record just read. What can't be read, or goes with another record, is only older
+  /// bookkeeping: the app starts without it.
+  Future<void> _readBeside() async {
+    final record = _record!, revision = record.revision, folder = _folder;
+    if (revision == null || folder == null) return;
+    for (final MapEntry(key: name, value: of) in Bookkeeping.files.entries) {
+      final text = await folder.readBeside(name);
+      if (text != null) _prefs.addAll(Bookkeeping.read(text, revision, of) ?? const {});
+    }
+    record.kept = Map.of(_prefs);
+  }
+
+  /// What is written beside the record for [prefs] and [buddies], by name, where nothing but bookkeeping has changed
+  /// since it was written ([Bookkeeping.beside]); null where the record is to be written.
+  Map<String, String>? _beside(Map<String, String> prefs, String buddies) {
+    final record = _record;
+    if (_whole || record == null || record.buddies != buddies || _folder == null) return null;
+    final changes = Bookkeeping.beside(base: record.prefs, kept: record.kept, now: prefs);
+    final texts = changes?.map((name, changes) => MapEntry(name, Bookkeeping.write(record.revision ?? '', changes)));
+    if (texts == null || Bookkeeping.tooLong(texts['marks']?.length ?? 0, record.length)) return null;
+    if (texts.isEmpty || record.revision != null) return texts;
+    _revised = true;
+    return null;
+  }
+
   // Keep the original top-level next and threads fields on every durable
   // write. Reuse their encoded JSON until a conversation actually changes.
   Future<String> _encodeFields() async {
@@ -199,7 +248,10 @@ class StandaloneCalls implements SmsCalls {
 
   void _save({bool history = true}) {
     if (_closed) return;
-    if (history) _historyFields = null;
+    if (history) {
+      _historyFields = null;
+      _whole = true;
+    }
     if (_queued) return;
     if (history) {
       _queueWrite();
@@ -219,18 +271,33 @@ class StandaloneCalls implements SmsCalls {
     _queued = true;
     _last = _last.catchError((_) {}).then((_) async {
       _queued = false;
-      final header = jsonEncode({'prefs': _prefs, 'buddies': _buddies});
-      assert(() {
-        escaped += _buddies.length + _prefs.entries.fold(0, (n, e) => n + e.key.length + e.value.length);
-        return true;
-      }());
+      final prefs = Map.of(_prefs), buddies = _buddies;
+      final beside = _beside(prefs, buddies);
+      _whole = false;
       try {
-        final fields = await (_historyFields ??= _encodeFields());
-        await store.writeState('${header.substring(0, header.length - 1)},$fields}');
+        if (beside != null) {
+          for (final MapEntry(key: name, value: text) in beside.entries) {
+            await _folder!.writeBeside(name, text);
+          }
+          _record!.kept = prefs;
+          return;
+        }
+        final revision = _revised ? NetCrypto.hex(NetCrypto.randomBytes(8)) : null;
+        final header = jsonEncode({'prefs': prefs, 'buddies': buddies, 'rev': ?revision});
+        assert(() {
+          escaped += buddies.length + prefs.entries.fold(0, (n, e) => n + e.key.length + e.value.length);
+          return true;
+        }());
+        final text = '${header.substring(0, header.length - 1)},${await (_historyFields ??= _encodeFields())}}';
+        await store.writeState(text);
+        _record = _Record(revision, prefs, buddies, text.length);
       } catch (_) {
         _historyFields = null;
+        _whole = true;
         rethrow;
       }
+      // All of it is in the record now. Where a file can't be deleted, it names a record that is gone.
+      await _folder?.removeBeside().catchError((_) {});
     });
     // The caller can await flushed() for errors. A subsequent save always
     // captures the entire current state, including any failed write.
@@ -532,6 +599,19 @@ class StandaloneCalls implements SmsCalls {
     // Everything else is the Android phone's alone (texts, MMS, the default app, its updates): nothing here.
     return null;
   }
+}
+
+/// The record as it was last read or written whole: what a change since is told from.
+class _Record {
+  _Record(this.revision, this.prefs, this.buddies, this.length) : kept = prefs;
+
+  final String? revision;
+  final Map<String, String> prefs;
+  final String buddies;
+  final int length;
+
+  /// Its choices with what is kept beside it.
+  Map<String, String> kept;
 }
 
 /// Sets the app up as an iPhone of its own, before anything is drawn: the calls answered here, and the routes,

@@ -226,8 +226,8 @@ void main() {
         await until(() => app.choice('read_out', '').isEmpty);
         await calls.flushed();
       }
-      _perf('store1', 'computer of its own, ten messages heard in the open space: whole records written', StandaloneFiles.written['standalone.json']?.times ?? 0, 'writes');
-      _perf('store1', 'computer of its own, ten messages heard in the open space: bytes given to the disk', StandaloneFiles.written.values.fold<int>(0, (n, w) => n + w.bytes), 'bytes');
+      _perf('store1', 'computer of its own, ten messages heard in the open space: whole records written', StandaloneFiles.written['standalone.json']?.times ?? 0, 'writes', most: 0);
+      _perf('store1', 'computer of its own, ten messages heard in the open space: bytes given to the disk', StandaloneFiles.written.values.fold<int>(0, (n, w) => n + w.bytes), 'bytes', most: 100000);
       final again = await open(StandaloneFiles(root, keychain: false));
       expect(await again.invokeMethod<Map>('prefs'), await calls.invokeMethod<Map>('prefs'));
       expect(jsonDecode((await again.invokeMethod<Map>('prefs'))!['voice_read'] as String), {room.channel.seed: 1797451200000 + 9000});
@@ -243,8 +243,8 @@ void main() {
         rooms.keepVotes('5' * 32, jsonEncode([for (var k = 0; k <= 50 + i; k++) {'m': '$k'.padLeft(32, '0'), 'f': 'a' * 32, 'e': ':heart:', 'at': 1797451200000 + k}]));
         await calls.flushed();
       }
-      _perf('store1', 'computer of its own, ten reactions in a space: whole records written', StandaloneFiles.written['standalone.json']?.times ?? 0, 'writes');
-      _perf('store1', 'computer of its own, ten reactions in a space: bytes given to the disk', StandaloneFiles.written.values.fold<int>(0, (n, w) => n + w.bytes), 'bytes');
+      _perf('store1', 'computer of its own, ten reactions in a space: whole records written', StandaloneFiles.written['standalone.json']?.times ?? 0, 'writes', most: 0);
+      _perf('store1', 'computer of its own, ten reactions in a space: bytes given to the disk', StandaloneFiles.written.values.fold<int>(0, (n, w) => n + w.bytes), 'bytes', most: 200000);
       expect(await (await open(StandaloneFiles(root, keychain: false))).invokeMethod<Map>('prefs'), await calls.invokeMethod<Map>('prefs'));
     });
 
@@ -262,8 +262,8 @@ void main() {
         app.keep('fs_passed', jsonEncode([for (var k = 0; k <= i; k++) '$k'.padLeft(32, '0')]));
         await calls.flushed();
       }
-      _perf('store1', 'computer of its own, ten messages from a friend: whole records written', StandaloneFiles.written['standalone.json']?.times ?? 0, 'writes');
-      _perf('store1', 'computer of its own, ten messages from a friend: bytes given to the disk', StandaloneFiles.written.values.fold<int>(0, (n, w) => n + w.bytes), 'bytes');
+      _perf('store1', 'computer of its own, ten messages from a friend: whole records written', StandaloneFiles.written['standalone.json']?.times ?? 0, 'writes', most: 20);
+      _perf('store1', 'computer of its own, ten messages from a friend: bytes given to the disk', StandaloneFiles.written.values.fold<int>(0, (n, w) => n + w.bytes), 'bytes', most: 45000000);
       final again = await open(StandaloneFiles(root, keychain: false));
       expect(await again.invokeMethod<Map>('prefs'), await calls.invokeMethod<Map>('prefs'));
       expect([for (final row in again.chats.threads.values.single.rows) row.body], [for (var i = 0; i < 10; i++) 'Line $i']);
@@ -277,8 +277,8 @@ void main() {
         await calls.invokeMethod<void>('setPref', {'key': 'hub_room_at|wss://relay.test/hub|room$i', 'value': '1797451300000'});
         if (i % 10 == 9) await calls.flushed();
       }
-      _perf('store1', 'computer of its own, a hundred rooms caught up with in ten waves: whole records written', StandaloneFiles.written['standalone.json']?.times ?? 0, 'writes');
-      _perf('store1', 'computer of its own, a hundred rooms caught up with in ten waves: bytes given to the disk', StandaloneFiles.written.values.fold<int>(0, (n, w) => n + w.bytes), 'bytes');
+      _perf('store1', 'computer of its own, a hundred rooms caught up with in ten waves: whole records written', StandaloneFiles.written['standalone.json']?.times ?? 0, 'writes', most: 0);
+      _perf('store1', 'computer of its own, a hundred rooms caught up with in ten waves: bytes given to the disk', StandaloneFiles.written.values.fold<int>(0, (n, w) => n + w.bytes), 'bytes', most: 100000);
       expect(await (await open(StandaloneFiles(root, keychain: false))).invokeMethod<Map>('prefs'), await calls.invokeMethod<Map>('prefs'));
     });
   });

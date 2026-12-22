@@ -58,6 +58,22 @@ class StoreLost implements Exception {
   String toString() => 'what is kept as $name can\'t be opened';
 }
 
+/// A store that is a folder, a computer's or an iPhone's: it can keep small files beside the record. What moves with
+/// nearly every message and is only the app's own bookkeeping (bookkeeping.dart) is kept there, and the record left as
+/// it is; everything of the person's stays in the one record. A browser has the record alone.
+abstract interface class FolderStore implements StandaloneStore {
+  /// What is kept beside the record as [name], or null where nothing is, or nothing that can be read: the record
+  /// stands without it.
+  Future<String?> readBeside(String name);
+
+  /// Keeps [text] there, whole or not at all, and on the disk as [writeState] keeps the record; in the same turn as
+  /// that, never two at once.
+  Future<void> writeBeside(String name, String text);
+
+  /// Everything beside the record deleted, once a record that has all of it is in place.
+  Future<void> removeBeside();
+}
+
 /// Only for importing a short-lived split layout. All new saves use the
 /// original single state record so earlier releases can read them too.
 abstract interface class SplitHistory {
