@@ -3490,7 +3490,8 @@ class HangoutRoom extends ChangeNotifier {
   static bool? pageForTest;
 
   /// Says more of [a]: a packet, and more while they are under [most] bytes in all; all there is in a page nobody is
-  /// looking at ([_pageAway]). False once there is no more.
+  /// looking at ([_pageAway]). False once there is no more, or where the next can't be made: that ends this answer, not
+  /// those waiting behind it, nor [close], which says the rest.
   bool _sayMore(_Answer a, [int most = 0]) {
     final all = _pageAway;
     _answeringWeb = a.web;
@@ -3503,6 +3504,8 @@ class HangoutRoom extends ChangeNotifier {
         said += words.length;
       } while (all || said < most);
       return true;
+    } catch (_) {
+      return false;
     } finally {
       _answeringWeb = false;
     }
@@ -3527,12 +3530,15 @@ class HangoutRoom extends ChangeNotifier {
       final missed = [for (final x in missedBy(told, m)) if (samePerson(x.from, me)) (x.handable ? x : x.copyWith(unsealed: true)) else if (x.handable) x];
       // In as many packets as it takes: one packet holds 60 KB, and a message with files carries their small
       // pictures, so what was missed all in one could be too big to go at all.
-      // The newest it can keep, where it lacks more.
-      for (final lot in histLots(missed.length > answerMost ? missed.sublist(missed.length - answerMost) : missed)) {
-        // But not what was taken away, or found to be a forgery, since they asked.
-        final still = identical(messages, held) ? lot : [for (final x in lot) if (_gone[x['id']] != x['f'] && !_refused.contains('${x['id']}|${x['f']}')) x];
-        if (still.isEmpty) continue;
-        yield {'t': 'hist', 'to': from, 'm': marked ? [for (final x in still) _insideIds.contains(x['id']) ? x : {...x, 'pu': 1, if (members.contains(x['id'])) 'mb': 1}] : still};
+      // The newest it can keep, where it lacks more; then those of them changed since they asked.
+      for (var next = missed.length > answerMost ? missed.sublist(missed.length - answerMost) : missed; next.isNotEmpty;) {
+        final changed = <HangoutMessage>[];
+        for (final lot in histLots(next)) {
+          final still = identical(messages, held) ? lot : _stillSo(lot, changed);
+          if (still.isEmpty) continue;
+          yield {'t': 'hist', 'to': from, 'm': marked ? [for (final x in still) _insideIds.contains(x['id']) ? x : {...x, 'pu': 1, if (members.contains(x['id'])) 'mb': 1}] : still};
+        }
+        next = changed;
       }
       // Every vote in the polls it has, after them, with their seals beside them (`vs`): an older build has no case
       // for `votes` and passes over it.
@@ -3577,6 +3583,27 @@ class HangoutRoom extends ChangeNotifier {
         yield {'t': 'amoks', 'to': from, 'a': batch};
       }
     }
+  }
+
+  /// What of [lot], made of what was held as someone asked ([_answerTo]), still goes as it was made: not what was taken
+  /// away, or found to be a forgery, since. What was changed since is left for [changed], as it is now: the change was
+  /// said in the room, but a page passes over one to a message it hasn't got yet (the app keeps it: [_pendingEdits]),
+  /// and would show the words from before.
+  List<Map<String, Object>> _stillSo(List<Map<String, Object>> lot, List<HangoutMessage> changed) {
+    final now = _heldOf({for (final x in lot) x['id']}), still = <Map<String, Object>>[];
+    for (final x in lot) {
+      if (_gone[x['id']] == x['f'] || _refused.contains('${x['id']}|${x['f']}')) continue;
+      final m = now[x['id']];
+      // As it was, where the change can't be handed on: someone else's that came unsigned, or this device's own still to
+      // be signed, which is said after this.
+      final own = m != null && samePerson(m.from, me) && (m.seal == null || m.editSeal != null);
+      if (m == null || m.from != x['f'] || m.edited == x['ed'] || !(m.handable || own)) {
+        still.add(x);
+      } else {
+        changed.add(m.handable ? m : m.copyWith(unsealed: true));
+      }
+    }
+    return still;
   }
 
   /// The space's roster, description and pin, where [from] has older ones.
