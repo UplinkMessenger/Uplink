@@ -528,6 +528,7 @@ void main() {
         _perf('calls22', 'rectangles drawn one by one for the waveforms of four voices and their mix at one painting of the lanes $where', rects.length, 'calls');
         _perf('calls22', 'paths drawn for those waveforms at one painting of the lanes $where', paths.length, 'calls');
         _perf('calls22', 'columns there are in those waveforms $where', before.fold<int>(0, (n, c) => n + c.length), 'columns');
+        expect((rects.length, paths.length), (0, tracks), reason: 'each voice\'s columns in one go: one by one until 2026-12-22');
         expect(paths.toSet(), hasLength(paths.length), reason: 'one of its own for each voice');
         final now = [...rects, for (final p in paths) for (final m in p.computeMetrics()) m.extractPath(0, m.length).getBounds()], was = [for (final c in before) ...c];
         expect(now, hasLength(was.length));
@@ -547,9 +548,12 @@ void main() {
             return bytes;
           }
 
+          // The tests' renderer puts the edges of a path of so many corners at the nearest quarter of a pixel, an eighth
+          // of one off at the most, and those of a rectangle where they are. Where the lanes are shown (Impeller: a Mac, a
+          // phone, Windows) both are smoothed by the same four samples.
           await t.runAsync(() async {
             final a = await picture((c) => painter.paint(c, size)), b = await picture((c) => painter.paint(_OneByOne(c, inks, before), size));
-            expect(_apart(a, b), lessThanOrEqualTo(8), reason: 'the same picture at $scale, $where');
+            expect(_apart(a, b), lessThanOrEqualTo(256 ~/ 8), reason: 'the same picture at $scale, $where');
           });
         }
       }

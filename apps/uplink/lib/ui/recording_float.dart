@@ -938,7 +938,8 @@ class _TimelinePainter extends CustomPainter {
       final tp = words.lay((clip: i), tr.name, clipLabel, room: math.max(0, right - left - 8));
       tp.paint(canvas, Offset(math.max(left, 0) + 4, top + (nameH - tp.height) / 2));
       // The waveform: each point of width the loudest step in it, mirrored about the middle of the space under the
-      // name.
+      // name. Its columns are drawn in one go: each by itself was a draw of the graphics card's, thousands a frame.
+      final columns = Path();
       final mid = top + nameH + (h - nameH) / 2;
       final half = (h - nameH) / 2 - 2;
       final wave = Paint()..color = tr.colour.withValues(alpha: dim);
@@ -949,7 +950,7 @@ class _TimelinePainter extends CustomPainter {
         for (var k = from; k < to; k++) {
           final x = _x(k / RecordingMeter.perSecond);
           final a = math.max(0.75, _shape(tr.levels[k]) * half);
-          canvas.drawRect(Rect.fromLTRB(x + 0.5, mid - a, x + stepW - 0.5, mid + a), wave);
+          columns.addRect(Rect.fromLTRB(x + 0.5, mid - a, x + stepW - 0.5, mid + a));
         }
       } else {
         // Zoomed out: a column a point wide, the loudest of the steps under it.
@@ -961,9 +962,10 @@ class _TimelinePainter extends CustomPainter {
             if (tr.levels[k] > peak) peak = tr.levels[k];
           }
           final a = math.max(0.75, _shape(peak) * half);
-          canvas.drawRect(Rect.fromLTRB(px.toDouble(), mid - a, px + 1.0, mid + a), wave);
+          columns.addRect(Rect.fromLTRB(px.toDouble(), mid - a, px + 1.0, mid + a));
         }
       }
+      if (!columns.getBounds().isEmpty) canvas.drawPath(columns, wave);
       canvas.restore();
     }
     // The moments marked: a flag in the ruler and a line down the lanes.
