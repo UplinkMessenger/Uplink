@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../github/github.dart';
+import '../mcp_images/session.dart';
 import '../sms.dart';
 import '../store_build.dart';
 import 'bundled.dart';
@@ -322,7 +323,7 @@ class PluginRegistry with ChangeNotifier {
     if (at < 0) return 'missing';
     final refused = _sectionsRefused(entry, besides: _entries[at]);
     if (refused != null) return refused;
-    _invalidate(id);
+    _invalidate(_entries[at].plugin);
     _entries[at] = entry;
     _changed();
     return null;
@@ -333,7 +334,7 @@ class PluginRegistry with ChangeNotifier {
     if (shippedIds.contains(id)) return false;
     final at = _entries.indexWhere((e) => e.plugin.id == id);
     if (at < 0) return false;
-    _invalidate(id);
+    _invalidate(_entries[at].plugin);
     _entries.removeAt(at);
     _changed();
     return true;
@@ -381,7 +382,11 @@ class PluginRegistry with ChangeNotifier {
   }
 
   final _scopeChanges = <String, int>{};
-  void _invalidate(String id) => _scopeChanges[id] = (_scopeChanges[id] ?? 0) + 1;
+  void _invalidate(GhostPlugin plugin) {
+    final id = plugin.id;
+    _scopeChanges[id] = (_scopeChanges[id] ?? 0) + 1;
+    if (plugin is PackPlugin && plugin.pack.mcp != null) McpImageSession.closeProvider(plugin.pack.mcp!.provider);
+  }
 
   /// Bind a pending action to the current installation and scope. A switch
   /// off and back on invalidates the action even if the final value matches.
@@ -403,7 +408,7 @@ class PluginRegistry with ChangeNotifier {
   void setOn(GhostPlugin plugin, PluginStore store, bool on) {
     if (on && plugin.home == FeatureHome.developer && (StoreBuild.on || store.read('dev_mode') != 'on')) return;
     if (!on) {
-      _invalidate(plugin.id);
+      _invalidate(plugin);
       if (plugin.id == 'github' && store is AppStore) unawaited(GitHub.leave(store.app.choice('acct_address', '')));
     }
     Analytics.instance.capture(UsageEvent.pluginToggled, {'plugin': plugin.id, 'on': on});

@@ -22,6 +22,7 @@ import 'package:ghost_messaging/ui/circles/circle_drag.dart';
 import 'package:ghost_messaging/ui/circles/circle_face.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart';
 import 'package:ghost_messaging/ui/circles/circle_view.dart';
+import 'package:ghost_messaging/ui/circles/live_chat_card.dart' show LiveChats;
 import 'package:ghost_messaging/ui/common.dart' show Avatar;
 import 'package:ghost_messaging/ui/dialup/bevel.dart' show Sunken;
 import 'package:ghost_messaging/ui/ripple_avatar.dart';
@@ -95,6 +96,7 @@ void main() {
         if (shots) await keep(tester, '${look.name}-$theme');
         await draw(tester, CircleList(view: sampleCircleView(wide: true, selected: sampleCircle.spaces.first.seed)), size: const Size(320, 860), look: look, theme: theme);
         expect(tester.takeException(), isNull, reason: 'a 320 sidebar in ${look.name} $theme');
+        expect(find.byType(LiveChats), findsNothing);
         if (shots) await keep(tester, '${look.name}-$theme-wide');
         await draw(tester, CircleList(view: sampleCircleView(wide: true)), size: const Size(1180, 860), look: look, theme: theme);
         expect(tester.takeException(), isNull, reason: '1180 in ${look.name} $theme');

@@ -132,7 +132,8 @@ Alignment panelAlignment(BuildContext context) => context.tokens.desktopMenus ? 
 
 /// Pickers with a grid already manage their own scrolling.
 class PopoverBody extends StatelessWidget {
-  const PopoverBody({super.key, required this.child, this.scroll = false});
+  const PopoverBody({super.key, required this.child, this.scroll = false, this.width});
+  final double? width;
   final Widget child;
   final bool scroll;
 
@@ -150,7 +151,7 @@ class PopoverBody extends StatelessWidget {
     }
     return Container(
       key: const ValueKey('action-popover'),
-      width: t.lenOf('25rem'),
+      width: width ?? t.lenOf('25rem'),
       clipBehavior: Clip.antiAlias,
       foregroundDecoration: BoxDecoration(
         borderRadius: BorderRadius.circular(t.radius('xl')),

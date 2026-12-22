@@ -4,6 +4,12 @@ Use a **portable plugin** for an installable feature that fits an existing host 
 
 [Team plugins](https://github.com/UplinkMessenger/team-plugins) is the source for Vault, Drop, Share Location, Power Typing and Personal Spaces. Its build verifies the manifests and packages independently. Uplink tests the host contracts with synthetic inputs.
 
+## Image generation over MCP
+
+Starting with 0.15.19, a portable package can request only `mcp.images` and supply a single [image service profile](../packages/uplink_plugin_kit/README.md#mcp-image-providers). The manifest owns the provider identity, HTTPS endpoint, sign-in metadata, tool selection, PNG icon and optional PNG cover. Reviewers need a compatible client. Verify the exact hosts, authorization issuer, ownership, public client IDs, cost, logo rights and image tool behavior before signing.
+
+Only a reviewed, enabled installation can connect. A development preview or unapproved download cannot start a session. The host discovers tools and permits one explicit image generation per request with optional status checks. It never forwards a chat or credentials to the plugin. Separate device grants are bound to the account, publisher and connection details. Changing endpoints requires reconnecting. Dismissing a preview never sends the image.
+
 ## What used to require changes
 
 The original registry already had typed action and widget slots, classifiers, list sections, text replacements, settings and incoming rules. Built-ins could use those hooks and call app services directly. A builder needed app imports, a registry edit and a separate placement and scope table. The store build and several native services also have explicit policy checks.

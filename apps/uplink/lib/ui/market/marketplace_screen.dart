@@ -19,6 +19,8 @@ import '../../net/net.dart' show Net;
 import '../../wallet/wallet.dart';
 import '../../drop/host.dart';
 import '../../drop/screen.dart';
+import '../../mcp_images/host.dart';
+import '../mcp_image_panel.dart' show mcpImageMark, openMcpImages;
 import '../../vault/host.dart';
 import '../../vault/vault_screen.dart';
 import '../../wallet/chains.dart' show shortAddress;
@@ -303,7 +305,7 @@ class _PluginSettingsState extends State<_PluginSettings> {
                 Center(child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 680),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    if (vaultPlugin(app) != null || transferPlugin(app) != null || transferPlugin(app, location: true) != null) ...[
+                    if (imagePlugins(app).isNotEmpty || vaultPlugin(app) != null || transferPlugin(app) != null || transferPlugin(app, location: true) != null) ...[
                       PaneSection(title: 'Your plugins', children: [
                         if (transferPlugin(app) != null)
                           SettingRow(icon: const AppIcon(Lucide.send, size: 18), label: 'Drop',
@@ -311,6 +313,9 @@ class _PluginSettingsState extends State<_PluginSettings> {
                         if (transferPlugin(app, location: true) != null)
                           SettingRow(icon: const AppIcon(Lucide.mapPin, size: 18), label: 'Share Location',
                             hint: const Text('Recent pins and one-time sharing'), onPress: () => openTransfer(context, pin: true)),
+                        for (final entry in imagePlugins(app))
+                          SettingRow(key: ValueKey('mcp-settings-${entry.plugin.id}'), icon: mcpImageMark(entry.provider, 18), label: entry.provider.accountLabel,
+                            hint: const Text('Manage your connection on this device'), onPress: () => openMcpImages(context, settings: true, requested: entry.provider)),
                         if (vaultPlugin(app) != null)
                           SettingRow(icon: const AppIcon(Lucide.lockKeyhole, size: 18), label: 'Uplink Vault',
                           hint: const Text('Saved items, shared collections and access'), onPress: () => openVault(context)),

@@ -55,7 +55,6 @@ import 'circle_drag.dart';
 import 'circle_face.dart';
 import 'circle_view.dart';
 import 'circle_paid.dart' show MyAccessLink;
-import 'live_chat_card.dart';
 import '../../kit/picture_decode.dart';
 import '../watched.dart';
 
@@ -420,7 +419,6 @@ class CircleSpaceList extends StatelessWidget {
     final rows = <Widget>[
         if (!view.replaying && view.circle.manifest.extra['pay'] != null) MyAccessLink(circle: view.circle),
         CommunityDashboardRow(scope: TldrScope.circle(view.circle)),
-        if (!view.replaying) LiveChats(circleSeed: view.circle.seed),
         // The list's top, where a space dropped goes first under no grouping.
         CircleDropZone(
           key: const ValueKey('circle-drop-top'),

@@ -17,6 +17,10 @@ import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import 'package:ghost_messaging/ui/mcp_image_panel.dart';
+import 'package:ghost_messaging/stickers.dart' show stickerPacks;
+import 'package:ghost_messaging/ui/message_hover_bar.dart';
+import 'support/mcp_images.dart';
 import 'support/list_harness.dart';
 
 /// A space's chat with files, stickers and voice messages: the composer's buttons for someone who may write,
@@ -89,6 +93,49 @@ void main() {
     await settle(tester);
     expect(room.roster.roleById(Role.member)!.perms, {Perm.speak, Perm.video, Perm.invite, Perm.comment});
     expect(toggle().checked, isTrue);
+  });
+
+  testWidgets('image plugin lets a member preview stickers and prepare a reaction in a space', (t) async {
+    pictureDirectory();
+    await t.runAsync(stickerPacks);
+    final room = _room();
+    room.store.keepMessages(room.channel.chatRoom, [
+      HangoutMessage(
+        id: 'note',
+        from: 'maya',
+        name: 'Maya',
+        text: 'Meet here',
+        at: DateTime(2026, 11, 19).millisecondsSinceEpoch - 1000,
+      ),
+      HangoutMessage(
+        id: 'img',
+        from: 'maya',
+        name: 'Maya',
+        text: '',
+        at: DateTime(2026, 11, 19).millisecondsSinceEpoch,
+        files: [_file('ghost-sticker-mcp-reaction-123456789012345678901234.png', 1000)],
+      ),
+    ]);
+    final fresh = HangoutRoom(channel: room.channel, route: room.route, name: 'Me', signer: room.signer, store: room.store);
+    await pumpScreen(t, await loadSheet(t), HangoutChat(room: fresh, uploads: _Uploads()), chatWithImagePlugin());
+    await t.tap(find.byKey(const ValueKey('composer-plus')));
+    await settle(t);
+    await t.tap(find.text('Create with Art Room'));
+    await finishImage(t, McpImageKind.image, cancel: true);
+    await t.tap(find.byKey(const ValueKey('composer-stickers')));
+    await settle(t);
+    await t.runAsync(stickerPacks);
+    await settle(t);
+    await t.tap(find.text('Create with Art Room'));
+    await finishImage(t, McpImageKind.sticker, cancel: true);
+    final target = find.ancestor(of: find.text('Meet here').first, matching: find.byType(MessageHoverBar)).first;
+    final bar = t.widget<MessageHoverBar>(target);
+    expect(bar.onMoreReactions, isNotNull);
+    bar.onMoreReactions!();
+    await settle(t);
+    await t.tap(find.text('Create a reaction image'));
+    await finishImage(t, McpImageKind.reaction);
+    expect(fresh.messages.length, 2);
   });
 
   testWidgets('a picture pressed opens full screen over the chat; Escape or the cross takes it away', (tester) async {

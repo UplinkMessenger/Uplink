@@ -207,9 +207,60 @@ class PackRules {
   final String? card; // name of the detail displayed under a matching message
 }
 
+/// A data-only MCP image connection. The package supplies a public service
+/// profile, never a command, secret, callback, HTTP headers or tool arguments.
+final class McpModule {
+  const McpModule._(this.provider, this.endpoint, this.domain, this.tool, this.statusTools, this.issuer, this.codexClient, this.clientId, this.cover);
+  static const minimum = '0.15.19';
+  final String provider, domain, tool, issuer, codexClient, clientId;
+  final Uri endpoint;
+  final List<String> statusTools;
+  final Uint8List? cover;
+
+  static McpModule? parse(String id, Object? raw) {
+    const fields = {'provider', 'endpoint', 'domain', 'tool', 'statusTools', 'issuer', 'codexClient', 'clientId', 'cover'};
+    if (raw is! Map || raw.keys.any((k) => !fields.contains(k)) || raw['provider'] != id) return null;
+    final domain = raw['domain'];
+    if (domain is! String || !RegExp(r'^[a-z0-9.-]+$').hasMatch(domain) || packAddressIssue('https://$domain') != null) return null;
+    bool address(Object? value) {
+      if (value is! String || packAddressIssue(value) != null ||
+          !RegExp(r'^https://[a-z0-9.-]+(/[a-zA-Z0-9_.~-]+)*$').hasMatch(value)) return false;
+      final uri = Uri.parse(value);
+      return uri.toString() == value && (uri.host == domain || uri.host.endsWith('.$domain'));
+    }
+    final endpoint = raw['endpoint'];
+    if (!address(endpoint)) return null;
+    const tools = {'generate_image', 'create_image', 'text_to_image', 'image_generate'};
+    final tool = raw['tool'];
+    final status = raw.containsKey('statusTools') ? raw['statusTools'] : const [];
+    if (!tools.contains(tool) || status is! List || status.length > 2 || status.toSet().length != status.length ||
+        status.any((v) => v != 'get_task' && v != 'get_task_status')) return null;
+    for (final key in const ['codexClient', 'clientId']) {
+      if (!raw.containsKey(key)) continue;
+      final value = raw[key];
+      if (value is! String || !RegExp(r'^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$').hasMatch(value)) return null;
+    }
+    final oauth = raw.containsKey('codexClient') || raw.containsKey('clientId');
+    if (oauth != raw.containsKey('issuer') || (oauth && !address(raw['issuer']))) return null;
+    Uint8List? cover;
+    if (raw.containsKey('cover')) {
+      final value = raw['cover'];
+      if (value is! String || value.length > 200000) return null;
+      try {
+        cover = base64Decode(value);
+      } on FormatException {
+        return null;
+      }
+      if (base64Encode(cover) != value || pngProblem(cover, min: 64, max: 1600) != null) return null;
+    }
+    return McpModule._(id, Uri.parse(endpoint), domain, tool, List<String>.unmodifiable(status),
+        raw['issuer'] ?? '', raw['codexClient'] ?? '', raw['clientId'] ?? '', cover);
+  }
+}
+
 /// A pack that has been checked: everything it says, ready for its plugin (pack_plugin.dart) and its pages.
 class PluginPack {
-  const PluginPack({required this.id, required this.version, required this.name, required this.tagline, required this.description, this.symbol = 'puzzle', required this.hue, required this.shelf, this.icon, required this.labels, this.permissions = const {}, this.links = const [], this.shots = const [], this.developer, this.support, this.whatsNew, this.minApp, this.settings = const [], this.rules = const PackRules(), this.form, this.tool, this.spaces = const {}, this.effects, this.core, this.json = const {}});
+  const PluginPack({required this.id, required this.version, required this.name, required this.tagline, required this.description, this.symbol = 'puzzle', required this.hue, required this.shelf, this.icon, required this.labels, this.permissions = const {}, this.links = const [], this.shots = const [], this.developer, this.support, this.whatsNew, this.minApp, this.settings = const [], this.rules = const PackRules(), this.form, this.tool, this.spaces = const {}, this.effects, this.core, this.mcp, this.json = const {}});
   final String id, version, name, tagline, description, symbol, hue, shelf;
   final Uint8List? icon;             // the decoded PNG; null for a pack loaded in developer mode without one
   final List<String> labels;
@@ -222,7 +273,8 @@ class PluginPack {
   final PackForm? form;
   final EffectPlan? effects;
   final CoreFeature? core;
-  bool get sortsTexts => spaces.isEmpty && core == null && form == null && effects == null && tool == null;
+  final McpModule? mcp;
+  bool get sortsTexts => mcp == null && spaces.isEmpty && core == null && form == null && effects == null && tool == null;
   final Set<String> spaces;
   final PluginTool? tool;
   bool get readsMessages => sortsTexts;
@@ -708,11 +760,24 @@ class _Checker {
     PackForm? form;
     Set<String> spaces = const {};
     PluginTool? tool;
+    McpModule? mcp;
     var rules = const PackRules();
     // Legacy packages keep their original bytes and signatures. All versions
     // compile to the same runtime types and use the same host boundaries.
-    if (portable && (rulesMap.length != 1 || !const {'messages', 'form', 'tool', 'spaces'}.contains(rulesMap.keys.first))) {
-      error('bad_module', 'rules', 'Choose exactly one module: messages, form, spaces or tool.');
+    if (portable && (rulesMap.length != 1 || !const {'messages', 'form', 'tool', 'spaces', 'mcp'}.contains(rulesMap.keys.first))) {
+      error('bad_module', 'rules', 'Choose one of messages, form, spaces, mcp or tool.');
+    } else if (portable && rulesMap.containsKey('mcp')) {
+      final spec = rulesMap['mcp'];
+      mcp = id == null ? null : McpModule.parse(id, spec);
+      if (mcp == null || top.containsKey('settings') || top.containsKey('links')) {
+        error('bad_mcp', 'rules.mcp', 'Check the image provider, HTTPS service, tools, public sign-in details and PNG cover. No settings or links are allowed.');
+      }
+      if (permissionWords.length != 1 || !permissions.contains(PackPermission.mcpImages)) {
+        error('bad_permission', 'permissions', 'The image module requires only mcp.images.');
+      }
+      if (minApp == null || (packVersionPattern.hasMatch(minApp) && compareVersions(minApp, McpModule.minimum) < 0)) {
+        error('bad_mcp', 'minApp', 'MCP images require Uplink ${McpModule.minimum} or newer.');
+      }
     } else if (legacySpaces || (portable && rulesMap.containsKey('spaces'))) {
       try {
         spaces = legacySpaces ? parseSpaces(top) : parseSpaceModule(top);
@@ -775,6 +840,7 @@ class _Checker {
       form: form,
       effects: effects,
       core: core,
+      mcp: mcp,
       spaces: spaces,
       tool: tool,
       json: _frozen(json) as Map<String, Object?>,

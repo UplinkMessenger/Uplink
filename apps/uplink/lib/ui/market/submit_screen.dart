@@ -90,6 +90,7 @@ String _bare(PackIssue i) => i.path.isNotEmpty && i.message.startsWith('${i.path
 /// A loaded pack in a few words: its id and version, then how many tag rules, tabs, kinds and buttons it has.
 String packSummary(PluginPack p) {
   if (p.spaces.isNotEmpty) return '${p.id} · ${p.version} · Workspace collections';
+  if (p.mcp != null) return '${p.id} · ${p.version} · MCP images';
   if (p.core != null) return '${p.id} · ${p.version} · Built-in ${p.name} feature';
   String n(int count, String one, String many) => '$count ${count == 1 ? one : many}';
   final tabs = p.rules.sections.where((s) => s.kind == 'tab').length, kinds = p.rules.sections.length - tabs;
