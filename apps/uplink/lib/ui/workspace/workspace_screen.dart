@@ -102,6 +102,11 @@ class WorkspaceFace extends StatelessWidget {
   }
 }
 
+/// How many times a workspace's list has been worked out from what its network says, counted in a test
+/// (test/perf_audit6_workspace_test.dart).
+@visibleForTesting
+int workspaceListsMade = 0;
+
 /// The workspace's page in the list's place: its header, then its channels and direct messages.
 class WorkspaceScreen extends StatefulWidget implements UsagePage {
   const WorkspaceScreen({super.key, required this.network, required this.workspace, this.onBack});
@@ -194,11 +199,20 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
-  Widget _page(BuildContext context, InboxWorkspace ws) {
-    final t = context.tokens;
+  /// The list [_page] draws, as last worked out, and what it was worked out from.
+  _Listed? _listed;
+  Object? _listedFrom;
+
+  /// The workspace's channels as they are arranged, and its direct messages: worked out again only where something it
+  /// comes from is another, so a word from another network, or the chat beside the list chosen, draws the page again
+  /// from the same list. Everything a network says raises its [InboxNetwork.stamp]; the chats archived, deleted or
+  /// blocked in Uplink are in [InboxNetwork.shownChats], the same list until they change.
+  _Listed _listNow(InboxWorkspace ws, WorkspaceLayouts layouts) {
+    final voiced = _voiceHelper?.voiceChannels(ws.id);
+    final from = (_n, _n.stamp, _n.shownChats, _joined, voiced, ws.id, ws.mutedNow, layouts, layouts.version);
+    if (_listed case final kept? when _listedFrom == from) return kept;
+    workspaceListsMade++;
     final chats = _chats();
-    final shown = AppShell.maybeOf(context)?.paneShowing;
-    bool selected(String chatId) => shown == 'inbox:${_n.id}:$chatId';
 
     // Channels: those listed as chats, and those the service says this account is in that are not yet (no message has
     // come since signing in). By name, as Slack's own sidebar has them; Discord's under their categories, in its order.
@@ -241,10 +255,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         arranged[c.id] = c;
       }
     }
-    final voice = {for (final v in _voiceHelper?.voiceChannels(ws.id) ?? const <DiscordVoiceChannel>[]) v.id: v};
-    final app = AppState.of(context);
-    final layouts = WorkspaceLayouts.of(app);
-    final folding = SidebarGroupFolding.workspace(app, ws.key);
+    final voice = {for (final v in voiced ?? const <DiscordVoiceChannel>[]) v.id: v};
     final layout = layouts.layoutOf(ws.key);
     final items = [
       for (final c in arranged.values)
@@ -268,6 +279,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       for (final c in chats)
         if (_w.kindOf(c.id) == WorkspaceChatKind.dm || _w.kindOf(c.id) == WorkspaceChatKind.group) c,
     ]..sort((a, b) => b.date.compareTo(a.date));
+    _listedFrom = from;
+    return _listed = (arranged: arranged, threads: threads, voice: voice, arrange: arrange, dms: dms);
+  }
+
+  Widget _page(BuildContext context, InboxWorkspace ws) {
+    final t = context.tokens;
+    final shown = AppShell.maybeOf(context)?.paneShowing;
+    bool selected(String chatId) => shown == 'inbox:${_n.id}:$chatId';
+    final app = AppState.of(context);
+    final folding = SidebarGroupFolding.workspace(app, ws.key);
+    final (:arranged, :threads, :voice, :arrange, :dms) = _listNow(ws, WorkspaceLayouts.of(app));
+    final drawn = arrange.drawn;
     final place = WorkspacePlace(network: _n.id, workspace: ws.id, name: ws.name, url: ws.url, me: ws.me);
     final plugins = PluginRegistry.instance.widgetsIn(Slots.workspaceSidebar, context, place, AppStore(app));
     final foot = AppShell.pillRoom(context) + MediaQuery.paddingOf(context).bottom;
@@ -418,6 +441,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
 /// One of the workspace's channels as listed.
 typedef _Chan = ({String id, String name, bool private, int unread, int mentions, bool muted, WorkspaceChannel? ch});
+
+/// The workspace's list as worked out from what its network says: its channels but for the threads under them, those
+/// threads by their channel, its voice channels, where each stands, and its direct messages.
+typedef _Listed = ({Map<String, _Chan> arranged, Map<String, List<_Chan>> threads, Map<String, DiscordVoiceChannel> voice, _Arrangement arrange, List<InboxChat> dms});
 
 extension on _WorkspaceScreenState {
   Iterable<Widget> _textRows(BuildContext context, _Arrangement arrange, LayoutGroup g, _Chan c, List<_Chan> threads, bool Function(String) selected, {required bool folded}) sync* {

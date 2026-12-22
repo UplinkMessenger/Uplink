@@ -1358,3 +1358,13 @@ SettingsIndex settingsIndex(BuildContext context, SettingsModel model, List<Sett
   }
   return SettingsIndex._([...found, ...settings]);
 }
+
+/// [settingsMatch] of one [query] against many texts: the query is split into its words once.
+bool Function(String text) settingsMatcher(String query) {
+  final want = _words(query);
+  if (want.isEmpty) return (_) => false;
+  return (text) {
+    final have = _words(text);
+    return want.every((w) => have.any((h) => h.startsWith(w)));
+  };
+}
