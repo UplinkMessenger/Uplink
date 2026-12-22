@@ -22,7 +22,8 @@ Listenable _sources() => Listenable.merge([
   Inbox.instance.switches,
   Voice.instance.messageChanges,
   Voice.instance.shape,
-  FilesStore.instance,
+  // Not how far a file has got on its way: the list of files is all that is searched.
+  FilesStore.instance.changes,
   Circles.instance,
 ]);
 

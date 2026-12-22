@@ -425,6 +425,7 @@ void main() {
     final drawn = await _Drawn.during(() => tenPieces(tester));
     _perf('spaces22', 'all that the open search looks through read again in 10 steps of a download', drawn.searches, 'times');
     _perf('spaces22', 'widgets built again in 10 steps of a download, the search open', drawn.widgets, 'widgets');
+    expect(drawn.searches, 0, reason: 'no file has come or gone');
     await finish(tester);
     // A file that comes is found.
     store.put(space, documents.take(6).toList(), info: relay.info);
