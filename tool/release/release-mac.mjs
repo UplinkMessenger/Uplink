@@ -123,13 +123,18 @@ function pubspecVersion() {
 
 /** The live release's description; null where none has been published. */
 async function liveRelease() {
-  try {
-    const res = await fetch(`${HOST_URL}/${FEED}?t=${Date.now()}`, { cache: 'no-store' });
-    if (res.status === 404) return null;
-    if (!res.ok) fail(`${HOST_URL}/${FEED} answered ${res.status}.`);
-    return await res.json();
-  } catch (e) {
-    fail(`Could not read the live Mac release: ${e.message}`);
+  // Asked again where the site was not reached: one failed ask, after Apple had approved everything, stopped 0.15.17,
+  // 0.15.18 and 0.15.20.
+  for (let i = 0; ; i++) {
+    try {
+      const res = await fetch(`${HOST_URL}/${FEED}?t=${Date.now()}`, { cache: 'no-store' });
+      if (res.status === 404) return null;
+      if (!res.ok) fail(`${HOST_URL}/${FEED} answered ${res.status}.`);
+      return await res.json();
+    } catch (e) {
+      if (i === 5) fail(`Could not read the live Mac release: ${e.message}`);
+      await new Promise((r) => setTimeout(r, 5000));
+    }
   }
 }
 

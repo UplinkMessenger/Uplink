@@ -60,13 +60,17 @@ const step = (name, text) => {
   (record.timeline ??= []).push({ name, ...event });
   save();
 };
-function script(name, tool, args = []) {
+// Two `flutter test`s at once in one folder lose each other's native assets, so each platform's guard tests wait for the
+// last one's.
+let guards = Promise.resolve();
+function script(name, tool, args = [], guarded = () => {}) {
   step(name, tool);
   const child = spawn(process.execPath, [join(root, 'tool/release', tool + '.mjs'), ...args], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
   const output = createInterface({ input: child.stdout });
   output.on('line', line => {
     console.log('[' + name + ']', line);
     if (line.startsWith('> ')) step(name, line.slice(2));
+    if (line.includes('the guard tests pass')) guarded();
     const run = line.match(/^  run (\d+) at ([a-f0-9]{40})$/);
     if (run && ['windows', 'linux'].includes(name)) {
       record.runs[name] = run[1];
@@ -75,7 +79,7 @@ function script(name, tool, args = []) {
   });
   return new Promise((resolve, reject) => {
     child.on('error', reject);
-    child.on('close', status => status === 0 ? resolve() : reject(new Error(name + ' failed at ' + record.stages[name].step)));
+    child.on('close', status => (guarded(), status) === 0 ? resolve() : reject(new Error(name + ' failed at ' + record.stages[name].step)));
   });
 }
 
@@ -96,8 +100,14 @@ const common = ['--no-source', '--no-github', '--keep-connection'];
 let draft = Promise.resolve();
 async function release(name) {
   if (pending.includes(name)) {
-    if (name === 'android') await script(name, 'release', [...common, '--no-web']);
-    else if (name === 'mac') await script(name, 'release-mac', [...common, '--notarize', '--publish']);
+    let guarded = () => {};
+    if (['android', 'mac', 'web'].includes(name)) {
+      const before = guards;
+      guards = new Promise(resolve => guarded = resolve);
+      await before;
+    }
+    if (name === 'android') await script(name, 'release', [...common, '--no-web'], guarded);
+    else if (name === 'mac') await script(name, 'release-mac', [...common, '--notarize', '--publish'], guarded);
     else if (name === 'web') await script(name, 'release-web', ['--keep-connection', '--app-only']);
     else {
       const id = record.runs[name];
