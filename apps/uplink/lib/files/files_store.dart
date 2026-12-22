@@ -25,6 +25,7 @@ import '../net/hub_carrier.dart' show NetSigner;
 import '../net/official_relays.dart' show sharedHubHere;
 import '../voice/channels.dart';
 import '../voice/roles.dart';
+import '../voice/seal_check.dart' show signSeal;
 import '../voice/hangout.dart' show ChatUploads, OutgoingFile;
 import '../voice/voice.dart';
 import '../net/file_seal_async.dart';
@@ -775,7 +776,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     Future<Uint8List> sealed(Map<String, Object?> o, int rv) async {
       final last = s._log.lastOrNull;
       final ph = last != null && last.seq == s.seq ? last.sh ?? '' : '';
-      return _sealEntry(c, key, await FileOp.sign(o, space: room, prev: s.seq, prevHash: ph, rv: rv, publicKey: signer.publicKey, sign: signer.sign));
+      return _sealEntry(c, key, await FileOp.sign(o, space: room, prev: s.seq, prevHash: ph, rv: rv, publicKey: signer.publicKey, sign: (words) => signSeal(signer, Uint8List.fromList(words))));
     }
 
     var wrote = 0;
@@ -2392,9 +2393,11 @@ class FilesSpace {
     }
     _waitKey(waiting);
     // Each entry's signature, author and place checked as it comes (FileOp.check): a few at once here, a page of them
-    // on another isolate.
+    // on another isolate; in a browser, which has none, the signatures by the browser itself (checkAllBy).
     final room = FileSeal.filesRoom(channel.seed);
-    if (fresh.length > 8) {
+    if (_store.browser) {
+      fresh = await checkAllBy(fresh, room);
+    } else if (fresh.length > 8) {
       fresh = await _checkAside(fresh, room);
     } else {
       fresh = checkAll(fresh, room);

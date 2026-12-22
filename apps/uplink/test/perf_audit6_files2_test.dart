@@ -20,9 +20,9 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/ui/common/skeleton.dart' show SkeletonPicture;
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
 import 'package:ghost_messaging/ui/space_chat_files.dart' show autoFetchMost;
+import 'package:ghost_messaging/voice/seal_check.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:image/image.dart' as img;
-import 'package:uplink_crypto/aside_web.dart' as web;
 
 import 'support/list_harness.dart';
 
@@ -47,10 +47,12 @@ class _Relay implements FilesHttp {
   FilesInfo get info => FilesInfo(seq: seq, used: seq * 1000, quota: 1 << 30, files: seq, cas: true);
 
   /// [op] signed by [who] and sealed, right after what is there.
-  Future<void> add(KeysSigner who, Map<String, Object?> op) async {
-    final signed = await FileOp.sign(op, space: _room, prev: seq, prevHash: last, rv: 0, publicKey: who.publicKey, sign: who.sign);
-    final sealed = FileOp.seal(FileSeal.filesKey(_space.seed), signed);
-    _ops.add({'s': seq + 1, 'by': who.id, 'at': 1700000000000 + seq, 'o': base64Encode(sealed), 'c': 1});
+  Future<void> add(KeysSigner who, Map<String, Object?> op) async =>
+      put(who.id, FileOp.seal(FileSeal.filesKey(_space.seed), await FileOp.sign(op, space: _room, prev: seq, prevHash: last, rv: 0, publicKey: who.publicKey, sign: who.sign)));
+
+  /// [sealed], whatever it is, said to be [by]'s.
+  void put(String by, Uint8List sealed) {
+    _ops.add({'s': seq + 1, 'by': by, 'at': 1700000000000 + seq, 'o': base64Encode(sealed), 'c': 1});
     last = FileOp.sealedHash(sealed);
   }
 
@@ -378,13 +380,21 @@ void main() {
   });
 
   group('files23: a list read in a browser', () {
+    /// How many signatures the browser was asked of, each time it was.
+    final asked = <int>[];
+    setUp(asked.clear);
+
     /// A log's entries checked as a browser checks them.
-    Future<List<LoggedOp>> checked(List<LoggedOp> log) => web.runAside(() => checkAll(log, _room));
+    Future<List<LoggedOp>> checked(List<LoggedOp> log) => checkAllBy(log, _room, checker: (jobs) {
+          asked.add(jobs.length);
+          return checkSeals(jobs);
+        });
+
+    Future<Map<String, Object?>> signed(Map<String, Object?> op, int prev) => FileOp.sign(op, space: _room, prev: prev, rv: 3, publicKey: _sam.publicKey, sign: _sam.sign);
 
     /// 200 good entries, then one each of unsigned, under another's key, changed, moved, and played again.
     Future<List<LoggedOp>> log() async {
       final log = <LoggedOp>[];
-      Future<Map<String, Object?>> signed(Map<String, Object?> op, int prev) => FileOp.sign(op, space: _room, prev: prev, rv: 3, publicKey: _sam.publicKey, sign: _sam.sign);
       void add(Map<String, Object?> op, {String? by}) => log.add(LoggedOp(seq: log.length + 1, by: by ?? _sam.id, at: 1, op: op));
       for (var i = 0; i < 200; i++) {
         add(await signed(FileOp.rename('a' * 32, 'Plan $i.txt'), i));
@@ -403,8 +413,74 @@ void main() {
       final entries = await log(), before = NetCrypto.verifications;
       final got = await checked(entries);
       _perf('files23', 'signatures checked in Dart in one go, the page held still, for a list of 205 entries', NetCrypto.verifications - before, 'signatures');
+      expect((NetCrypto.verifications - before, asked.join(' ')), (0, '203'), reason: 'all but the unsigned one and the one under another\'s key, at once');
       expect(told(got), told(checkAll(entries, _room)));
       expect([for (final e in got.skip(199)) e.trust], [OpTrust.signed, OpTrust.unsigned, OpTrust.bad, OpTrust.bad, OpTrust.moved, OpTrust.moved]);
+    });
+
+    test('a long list is checked a lot at a time: 256 entries, or half a megabyte of photos', () async {
+      final entries = await log(), long = [for (var i = 0; i < 600; i++) entries[i % 200]];
+      expect(told(await checked(long)), told(long.map((e) => e.checked(_room)).toList()));
+      expect(asked, [256, 256, 88]);
+      asked.clear();
+      final photos = [for (var i = 0; i < 40; i++) LoggedOp(seq: i + 1, by: _sam.id, at: 1, op: await signed(FileOp.add(_picture(i)), i))];
+      expect([for (final e in await checked(photos)) e.trust], List.filled(40, OpTrust.signed));
+      expect(asked, [29, 11]);
+    });
+
+    test('an entry is good only where its signature was found to hold, and bad only where it was found not to', () async {
+      final entries = (await log()).skip(190).toList(), right = told(checkAll(entries, _room)), before = NetCrypto.verifications;
+      // No answer, or one that isn't one: checked here, in Dart.
+      for (final checker in <Future<List<bool>> Function(List<SealJob>)>[
+        (jobs) => throw StateError('none here'),
+        (jobs) async => throw StateError('gone'),
+        (jobs) async => const [],
+        (jobs) async => List.filled(jobs.length + 1, true),
+      ]) {
+        expect(told(await checkAllBy(entries, _room, checker: checker)), right);
+      }
+      expect(NetCrypto.verifications - before, 4 * 13);
+      final no = await checkAllBy(entries, _room, checker: (jobs) async => List.filled(jobs.length, false));
+      expect([for (final e in no) (e.trust, e.rv)], [for (var i = 0; i < 15; i++) (i == 10 ? OpTrust.unsigned : OpTrust.bad, null)]);
+    });
+
+    test('a page in a browser has the very list a computer has', () async {
+      final page = device(browser: true).of(_space), computer = store.of(_space), files = [for (var i = 1; i <= 12; i++) _picture(i)];
+      Future<void> same() async {
+        await page.refresh();
+        await computer.refresh();
+        expect((page.seq, page.error, told(page.log).join(' ')), (relay.seq, null, told(computer.log).join(' ')));
+        expect(_said(FilesList.read(page.log, const OwnerRules(null))), _said(FilesList.read(computer.log, const OwnerRules(null))));
+        expect((page.files.keys.join(' '), page.folders.join('|')), (computer.files.keys.join(' '), computer.folders.join('|')));
+      }
+
+      for (final (i, f) in files.indexed) {
+        await relay.add(i.isEven ? _maya : _sam, FileOp.add(f));
+      }
+      await relay.add(_sam, FileOp.folder('Trips/2026'));
+      await relay.add(_maya, FileOp.move(files[0].id, 'Trips/2026'));
+      await relay.add(_sam, FileOp.rename(files[1].id, 'Harbour.jpg'));
+      await relay.add(_sam, FileOp.delete(files[3].id));
+      // What is not to be believed: unsigned, by one who signs; under another's name; changed; and no entry at all.
+      final key = FileSeal.filesKey(_space.seed), next = relay.seq;
+      final theirs = await signed(FileOp.rename(files[1].id, 'theirs.jpg'), next + 1);
+      final changed = {...await signed(FileOp.rename(files[1].id, 'said.jpg'), next + 2), 'n': 'changed.jpg'};
+      relay
+        ..put(_sam.id, FileOp.seal(key, FileOp.rename(files[1].id, 'unsigned.jpg')))
+        ..put(_maya.id, FileOp.seal(key, theirs))
+        ..put(_sam.id, FileOp.seal(key, changed))
+        ..put(_sam.id, _bytes(40))
+        ..put(_sam.id, NetCrypto.seal(key, utf8.encode('[]')))
+        ..put(_sam.id, Uint8List(0));
+      await same();
+      expect(page.files.values.map((f) => f.name), containsAll(['Photo 1.jpg', 'Harbour.jpg']));
+      expect(page.files.length, 11);
+      expect(page.folders, containsAll(['Trips', 'Trips/2026']));
+      // One at a time after that.
+      for (final op in [FileOp.add(_picture(13)), FileOp.unfolder('Trips/2026'), FileOp.rename(files[5].id, 'Bridge.jpg')]) {
+        await relay.add(_sam, op);
+        await same();
+      }
     });
 
     test('a space of sixty pictures opened, and eight more coming to it', () async {
@@ -417,6 +493,7 @@ void main() {
         await s.refresh();
         // More than eight were checked on another isolate here, whose count is its own: the test above has a browser's way.
         if (more <= 8) _perf('files23', 'signatures checked in Dart, the page held still, as $what', NetCrypto.verifications - checked, 'signatures');
+        expect(NetCrypto.verifications - checked, 0);
         _perf('files23', 'entries opened in Dart, the page held still, as $what', NetCrypto.openings - opened, 'entries');
       }
       expect(s.files.length, 68);

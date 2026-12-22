@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../net/crypto.dart';
+import '../voice/seal_check.dart';
 import 'file_kinds.dart';
 
 /// One file in a Files space, as its description says (sealed in the space's log with the space's files key): what it
@@ -296,10 +297,10 @@ class LoggedOp {
   /// This entry, checked: its signature, author and place ([FileOp.check]) for the space the relay calls [space].
   LoggedOp checked(String space) {
     final o = op;
-    if (o == null) return LoggedOp(seq: seq, by: by, at: at, op: null, relayRv: relayRv, sh: sh, cas: cas);
-    final c = FileOp.check(o, space: space, seq: seq, by: by);
-    return LoggedOp(seq: seq, by: by, at: at, op: o, trust: c.trust, rv: c.rv, relayRv: relayRv, sh: sh, cas: cas);
+    return _believed(o == null ? (trust: OpTrust.unsigned, rv: null) : FileOp.check(o, space: space, seq: seq, by: by));
   }
+
+  LoggedOp _believed(({OpTrust trust, int? rv}) c) => LoggedOp(seq: seq, by: by, at: at, op: op, trust: c.trust, rv: c.rv, relayRv: relayRv, sh: sh, cas: cas);
 
   /// As kept on this device between runs, with how far it was believed.
   Map<String, Object?> toJson() => {'s': seq, 'by': by, 'at': at, 'op': op, 'tr': trust.wire, 'rv': ?rv, 'rr': ?relayRv, 'sh': ?sh, if (cas) 'c': 1};
@@ -383,6 +384,41 @@ class _Read {
 /// signature takes a few milliseconds.
 List<LoggedOp> checkAll(List<LoggedOp> log, String space) => [for (final e in log) e.checked(space)];
 
+/// [checkAll], in the same order and to the same end, with the signatures' own arithmetic left to [checker]: for a
+/// browser, which has no other isolate and is held still while Dart does it, some ten milliseconds an entry, but does it
+/// itself beside the page (lib/voice/seal_check.dart). A lot at a time, since a log may be thousands long. An entry is
+/// good only where [checker] says its signature holds; one it could say nothing of is checked here.
+Future<List<LoggedOp>> checkAllBy(List<LoggedOp> log, String space, {Future<List<bool>> Function(List<SealJob> jobs) checker = checkSeals}) async {
+  final out = <LoggedOp>[];
+  while (out.length < log.length) {
+    final lot = <({OpTrust trust, _Seal? seal})>[];
+    for (var bytes = 0; lot.length < _lotEntries && bytes < _lotBytes && out.length + lot.length < log.length;) {
+      final e = log[out.length + lot.length], c = FileOp._sealOf(e.op, space: space, by: e.by);
+      lot.add(c);
+      bytes += c.seal?.job.bytes.length ?? 0;
+    }
+    final jobs = [for (final c in lot) ?c.seal?.job];
+    List<bool>? holds;
+    try {
+      holds = jobs.isEmpty ? const [] : await checker(jobs);
+    } catch (_) {}
+    if (holds?.length != jobs.length) holds = [for (final j in jobs) NetCrypto.verify(j.key, j.bytes, j.sig)];
+    var n = 0;
+    for (final c in lot) {
+      final e = log[out.length];
+      out.add(e._believed(c.seal == null ? (trust: c.trust, rv: null) : FileOp._placed(c.seal!, holds![n++], e.seq)));
+    }
+  }
+  return out;
+}
+
+/// How much is checked in one go: so many entries, or so many bytes of what they say.
+const _lotEntries = 256, _lotBytes = 512 << 10;
+
+/// An entry's signature, left to check, with what it says of its place and of the roster its author held: these count for
+/// nothing until it holds ([FileOp._placed]).
+typedef _Seal = ({SealJob job, int pr, int rv});
+
 /// The operations a space's log holds, each sealed with the files key: a file added (`add`), renamed (`ren`), moved to
 /// a folder (`mv`), removed (`del`), and a folder made (`dir`), let go (`rmdir`) or renamed or moved with all it holds
 /// (`mvdir`). An older build reading a newer kind skips it.
@@ -437,30 +473,44 @@ class FileOp {
   /// How far [op], at [seq] in the log of the space the relay calls [space] and written by [by] as the relay says, is
   /// believed, and the roster revision it says it was written under.
   static ({OpTrust trust, int? rv}) check(Map<String, Object?> op, {required String space, required int seq, required String by}) {
-    final g = op['g'], gs = op['gs'];
-    if (g == null && gs == null) return (trust: OpTrust.unsigned, rv: null);
-    if (g is! Map || gs is! String) return (trust: OpTrust.bad, rv: null);
+    final (:trust, :seal) = _sealOf(op, space: space, by: by);
+    if (seal == null) return (trust: trust, rv: null);
+    final j = seal.job;
+    return _placed(seal, NetCrypto.verify(j.key, j.bytes, j.sig), seq);
+  }
+
+  /// [check] but for the arithmetic: the signature left to check; or, where there is none to, how far [op] is believed.
+  static ({OpTrust trust, _Seal? seal}) _sealOf(Map<String, Object?>? op, {required String space, required String by}) {
+    const bad = (trust: OpTrust.bad, seal: null);
+    final g = op?['g'], gs = op?['gs'];
+    if (g == null && gs == null) return (trust: OpTrust.unsigned, seal: null);
+    if (g is! Map || gs is! String) return bad;
     final k = g['k'], sp = g['sp'], pr = g['pr'], rv = g['rv'], ph = g['ph'];
-    if (k is! String || !RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(k) || sp != space || pr is! int || rv is! int || pr < 0 || rv < 0) return (trust: OpTrust.bad, rv: null);
-    if (ph != null && (ph is! String || !(ph.isEmpty || RegExp(r'^[0-9a-f]{32}$').hasMatch(ph)))) return (trust: OpTrust.bad, rv: null);
+    if (k is! String || !RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(k) || sp != space || pr is! int || rv is! int || pr < 0 || rv < 0) return bad;
+    if (ph != null && (ph is! String || !(ph.isEmpty || RegExp(r'^[0-9a-f]{32}$').hasMatch(ph)))) return bad;
     final key = NetCrypto.unhex(k);
     // The relay's word on who wrote it must be the key that signed it: a relay can't put another name on it.
-    if (NetCrypto.idOf(key) != by) return (trust: OpTrust.bad, rv: null);
+    if (NetCrypto.idOf(key) != by) return bad;
     Uint8List sig;
     try {
       sig = base64Decode(gs);
     } catch (_) {
-      return (trust: OpTrust.bad, rv: null);
+      return bad;
     }
     // Only the one way of writing it: base64Decode takes the URL-safe letters too, so the same signature written
     // another way would have looked like another entry to a reader looking for one played again.
-    if (sig.length != 64 || base64Encode(sig) != gs) return (trust: OpTrust.bad, rv: null);
-    final unsigned = {...op}..remove('gs');
-    if (!NetCrypto.verify(key, utf8.encode('$signedWords${canonical(unsigned)}'), sig)) return (trust: OpTrust.bad, rv: null);
+    if (sig.length != 64 || base64Encode(sig) != gs) return bad;
+    final unsigned = {...op!}..remove('gs');
+    return (trust: OpTrust.bad, seal: (job: (key: key, bytes: utf8.encode('$signedWords${canonical(unsigned)}'), sig: sig), pr: pr, rv: rv));
+  }
+
+  /// The rest of [check], for an entry at [seq] whose signature [holds] or doesn't.
+  static ({OpTrust trust, int? rv}) _placed(_Seal seal, bool holds, int seq) {
+    if (!holds) return (trust: OpTrust.bad, rv: null);
     // Its place: right after what its author read. Later is a relay from before `?after=` (or one that moved it):
     // believed no further than an unsigned entry. Earlier than its author could have written it, never.
-    if (seq == pr + 1) return (trust: OpTrust.signed, rv: rv);
-    return (trust: seq > pr + 1 ? OpTrust.moved : OpTrust.bad, rv: rv);
+    if (seq == seal.pr + 1) return (trust: OpTrust.signed, rv: seal.rv);
+    return (trust: seq > seal.pr + 1 ? OpTrust.moved : OpTrust.bad, rv: seal.rv);
   }
 
   /// What names a sealed entry for the one after it (`g.ph`): the first 16 bytes of its SHA-256, in hex.
