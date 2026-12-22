@@ -853,6 +853,10 @@ class SaidInbox {
   /// Its ML-KEM key and their signature on that ([CircleKeys.inboxPqMessage]); both or neither.
   final Uint8List? _kem, _kemSig;
 
+  /// Whether [other] is this one said again, to the letter.
+  bool sameAs(SaidInbox other) => id == other.id && device == other.device && _words == other._words;
+  String get _words => [for (final b in [_by, _key, _sig, ?_kem, ?_kemSig]) NetCrypto.hex(b)].join(' ');
+
   /// This inbox, whose signature was found to hold; with its ML-KEM key where that one's did too ([kem]).
   CircleInbox _checked({required bool kem}) => CircleInbox(id: id, device: device, key: _key, kem: kem ? _kem : null);
 }

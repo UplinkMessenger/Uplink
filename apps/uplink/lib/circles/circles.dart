@@ -3154,6 +3154,20 @@ class CircleRoom {
     }
   }
 
+  /// Keeps [i] among the [unchecked]. As nobody knows yet whether it is that device's own, it never takes the place of
+  /// one that waits: where that device said something else before, or its person's are more than are kept, the
+  /// signatures are checked now, as every one's were.
+  void _keepUnchecked(SaidInbox i) {
+    final name = '${i.id}:${i.device}', waits = unchecked[name];
+    if (waits != null && !waits.sameAs(i)) {
+      if (CircleKeys.inboxChecked(circle.seed, i) case final good?) _keepInbox(good);
+      return;
+    }
+    unchecked.remove(name);
+    unchecked[name] = waits ?? i;
+    if (unchecked.keys.where((n) => n.startsWith('${i.id}:')).length > mostInboxes) checkInboxesNow(i.id);
+  }
+
   /// Checks the signatures of all that is [unchecked], and keeps those that hold among the [inboxes]. One going on
   /// already is waited for.
   Future<void> checkInboxes() => _checking ??= _checkInboxes().whenComplete(() => _checking = null);
@@ -3171,9 +3185,11 @@ class CircleRoom {
     }
   }
 
-  /// What [checkInboxes] does, done when it returns: before a new key is sealed to any ([Circles.rotateKey]).
-  void checkInboxesNow() {
+  /// What [checkInboxes] does, done when it returns: before a new key is sealed to any ([Circles.rotateKey]). Of
+  /// [id]'s only where that is given.
+  void checkInboxesNow([String? id]) {
     for (final e in [...unchecked.entries]) {
+      if (id != null && e.value.id != id) continue;
       unchecked.remove(e.key);
       if (CircleKeys.inboxChecked(circle.seed, e.value) case final i?) _keepInbox(i);
     }
@@ -3243,7 +3259,7 @@ class CircleRoom {
         if (keys == null) return;
         if (!_mayChangeKey) {
           final i = CircleKeys.inboxHeard(from, m);
-          if (i != null) _keepNewest(unchecked, i.id, i.device, i);
+          if (i != null) _keepUnchecked(i);
           return;
         }
         final i = CircleKeys.inboxOf(circle.seed, from, m);
