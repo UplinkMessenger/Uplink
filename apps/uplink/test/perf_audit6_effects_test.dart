@@ -494,7 +494,8 @@ void main() {
   });
 
   // cosmetics5: a Lotus or Orbit piece is drawn in two passes, behind the face (or name) and over it. Below level 4
-  // nothing of it is behind, yet the behind pass recorded an empty picture and made a texture of it at every tick.
+  // nothing of it is behind, yet the behind pass recorded an empty picture and made a texture of it at every tick; and
+  // so did the Star Spine's round a profile card, at every level.
   group('cosmetics5: a pass that draws nothing is not drawn', () {
     Widget face(String id) => Padding(padding: const EdgeInsets.all(30), child: DressedFace(size: 40, face: const SizedBox.square(dimension: 40), cosmetics: Cosmetics(decoration: id)));
     Widget plate(String id) => NameTag('Ana', id: id, style: const TextStyle(fontSize: 15));
@@ -554,7 +555,8 @@ void main() {
       });
     }
 
-    // The Star Spine, the coded frame round a whole profile card: the largest of these pictures by far.
+    // The Star Spine, the coded frame round a whole profile card: the largest of these pictures by far, and none of it
+    // behind the card at any level (its wings are laid over the card and cut at its edge). Two pictures a moment, before.
     Widget card(String id) => CardFrame(id: id, child: const SizedBox(width: 320, height: 480));
     for (final id in ['star-spine-1-prismatic', 'star-spine-3-moonfae', 'star-spine-5-prismatic', 'star-spine-5-moonfae']) {
       testWidgets('a profile card in the Star Spine ($id): pictures made a moment, and their size', (tester) async {
@@ -579,6 +581,8 @@ void main() {
         _perf('cosmetics5', 'pictures made each moment for a profile card in the $id frame', next, 'pictures');
         _perf('cosmetics5', 'megabytes of picture made in a second (30 moments) for a 320 by 480 profile card in the $id frame, at 2 pixels a point', (bytes * IonClock.fps / 1e6).round(), 'MB');
         expect(next, first, reason: 'each moment the same passes');
+        expect(next, 1, reason: 'the empty pass behind the card is not drawn');
+        expect(tester.getSize(find.byKey(const ValueKey('frame-behind-star-spine'))), const Size(320, 480), reason: 'its room is kept');
         FlutterMemoryAllocations.instance.removeListener(made);
         await tester.pumpWidget(const SizedBox());
       });
@@ -610,8 +614,15 @@ void main() {
           expect(lotusDrawsBehind(lotus), lv >= 4, reason: lotus);
           expect(lotusDrawsBehind(orbit), lv >= 4, reason: 'Orbit frame $orbit');
           expect(orbitPlateDrawsBehind(orbit), lv >= 4, reason: 'Orbit plate $orbit');
+          final spine = 'star-spine-$lv-$wings';
+          for (final t in <double?>[null, 0, 1.3, 3.2]) {
+            expect(await empty(ProfileFramePainter(starSpineOf(spine), behind: true, t: t), const Size(300, 420)), !cardFrameDrawsBehind(spine), reason: 'Star Spine $spine at $t');
+          }
+          expect(cardFrameDrawsBehind(spine), isFalse, reason: spine);
+          expect(await empty(ProfileFramePainter(starSpineOf(spine), behind: false, t: 0), const Size(300, 420)), isFalse, reason: '$spine is drawn over the card');
         }
       }
+      expect(cardFrameDrawsBehind('star-spine'), isFalse);
       // Shown before it is bought, a piece is at its top level: both passes.
       expect(lotusDrawsBehind('lotus'), isTrue);
       expect(lotusDrawsBehind('orbit'), isTrue);
@@ -643,6 +654,34 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       expect(clock.users, 0);
       expect(clock.running, isFalse);
+    });
+
+    testWidgets('a profile card in the Star Spine is drawn as with its pass behind painted', (tester) async {
+      for (final id in ['star-spine-1-moonfae', 'star-spine-3-prismatic', 'star-spine-5-moonfae']) {
+        NameTag.debugTime = 3.2;
+        FxCache.clear();
+        final key = GlobalKey(), wanted = GlobalKey();
+        const body = SizedBox(width: 160, height: 220, child: ColoredBox(color: Color(0xFF203040)));
+        Widget framed(GlobalKey k, Widget child) => RepaintBoundary(key: k, child: Padding(padding: const EdgeInsets.all(70), child: child));
+        await tester.pumpWidget(await host(
+          tester,
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            framed(key, CardFrame(id: id, child: body)),
+            framed(
+              wanted,
+              Stack(clipBehavior: Clip.none, children: [
+                Positioned.fill(child: CustomPaint(painter: ProfileFramePainter(starSpineOf(id), behind: true, t: 3.2))),
+                body,
+                Positioned.fill(child: CodedCardFrame(id: id, behind: false)),
+              ]),
+            ),
+          ]),
+        ));
+        final drawn = await shot(tester, key), both = await shot(tester, wanted);
+        expect(drawn.any((b) => b != 0), isTrue, reason: id);
+        expect(listEquals(drawn, both), isTrue, reason: '$id: pixel for pixel what its two passes draw');
+      }
+      await tester.pumpWidget(const SizedBox());
     });
 
     // The whole piece is the picture it was: with the pass behind painted in full under it, not a pixel differs.

@@ -1001,11 +1001,16 @@ class _CodedCardFrameState extends State<CodedCardFrame> {
   }
 
   @override
-  Widget build(BuildContext context) => RepaintBoundary(
-    child: CustomPaint(
-      painter: _CardFramePainter(starSpineOf(widget.id), id: widget.id, behind: widget.behind, shader: _shader, moving: _moving, dpr: MediaQuery.maybeDevicePixelRatioOf(context) ?? 1),
-    ),
-  );
+  Widget build(BuildContext context) {
+    // Nothing of the frame is behind the card: that pass would be an empty picture, larger than the card, made again at
+    // every tick. (It is on the clock with the pass over the card, which is always laid with it.)
+    if (widget.behind && !cardFrameDrawsBehind(widget.id)) return const SizedBox.shrink();
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: _CardFramePainter(starSpineOf(widget.id), id: widget.id, behind: widget.behind, shader: _shader, moving: _moving, dpr: MediaQuery.maybeDevicePixelRatioOf(context) ?? 1),
+      ),
+    );
+  }
 }
 
 /// [ProfileFramePainter] round a card the canvas's own size, on the app's clock.
@@ -1215,17 +1220,20 @@ ProfileFrame orbitPlateOf(String worn) {
 
 /// Whether the Orbit plate [id] names has anything behind the name: the orbit's far half, from level 4. Found once for
 /// each plate, as [lotusDrawsBehind] is for the frames.
-bool orbitPlateDrawsBehind(String id) {
-  final frame = orbitPlateOf(id);
-  return _behindPass[frame] ??= () {
-    final recorder = ui.PictureRecorder();
-    final shim = AvatarFrame(frame.id, frame.name, frame.approach, (_) {}, moonfae: frame.moonfae);
-    final kit = CardKit._(Canvas(recorder), const Rect.fromLTWH(0, 0, 250, 54), 80, null, true, null, shim, corner: 10.8);
-    frame.draw(kit);
-    recorder.endRecording().dispose();
-    return kit._drewBehind;
-  }();
-}
+bool orbitPlateDrawsBehind(String id) => _profileDrawsBehind(orbitPlateOf(id), const Rect.fromLTWH(0, 0, 250, 54), 80, 10.8);
+
+/// Whether the profile frame [id] names has anything behind the card: the Star Spine has nothing there at any level, its
+/// wings laid over the card and cut at its edge. Found once for each frame.
+bool cardFrameDrawsBehind(String id) => _profileDrawsBehind(starSpineOf(id), const Rect.fromLTWH(0, 0, 320, 480), 102.4, 22);
+
+bool _profileDrawsBehind(ProfileFrame frame, Rect card, double r, double corner) => _behindPass[frame] ??= () {
+  final recorder = ui.PictureRecorder();
+  final shim = AvatarFrame(frame.id, frame.name, frame.approach, (_) {}, moonfae: frame.moonfae);
+  final kit = CardKit._(Canvas(recorder), card, r, null, true, null, shim, corner: corner);
+  frame.draw(kit);
+  recorder.endRecording().dispose();
+  return kit._drewBehind;
+}();
 
 /// The Orbit plate's stand-in among [nameplateStyles]: what says a plate is worn (nameplateStyle) for whoever asks;
 /// [NameTag] draws it as an [OrbitTag].

@@ -70,8 +70,8 @@ class AvatarFrameKit {
   static const _space = [Color(0xFF020414), Color(0xFF3A4A80), Color(0xFFE6EBF2)];
   static const violet = Color(0xFF4A1A9E), magenta = Color(0xFFA0206E), rose = Color(0xFFC85A9E);
 
-  /// Whether a part has been drawn in the pass behind the face: how [lotusDrawsBehind] and [orbitPlateDrawsBehind]
-  /// learn that a piece has nothing there.
+  /// Whether a part has been drawn in the pass behind the face: how [lotusDrawsBehind], [orbitPlateDrawsBehind] and
+  /// [cardFrameDrawsBehind] learn that a piece has nothing there.
   bool _drewBehind = false;
 
   bool _here(bool back) {
