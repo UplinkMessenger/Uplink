@@ -3248,8 +3248,14 @@ class _SpacePictureState extends State<SpacePicture> {
     super.dispose();
   }
 
+  // The picture last given to the builder: one face is built again only where its own has changed, not for every
+  // picture that arrives or every notice from the friends list or this person's profile.
+  String? _given;
+
   void _changed() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // Looked for each time, as a build looks: one asked for and not answered is asked for again here.
+    if (_picture() != _given) setState(() {});
   }
 
   /// Their picture as it is kept on this device (your own for you), or null; one they say they have that is not
@@ -3274,7 +3280,7 @@ class _SpacePictureState extends State<SpacePicture> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(context, _picture());
+  Widget build(BuildContext context) => widget.builder(context, _given = _picture());
 }
 
 /// Over a space's box where it has slow mode: how long each person waits, and while this one waits, how long is left.
