@@ -251,7 +251,7 @@ class ClaudeAgent {
       doing?.call('Thinking');
       ({int status, String body}) r;
       try {
-        final call = send('POST', Uri.parse(codex ? '${OpenAI.api}/responses' : '$api/v1/messages'), headers, jsonEncode(body));
+        final call = send('POST', Uri.parse(codex ? '${OpenAI.api}/responses' : '$api/v1/messages'), headers, _json(body));
         final poke = poked?.call();
         final got = poke == null
             ? await call
@@ -873,11 +873,32 @@ class ClaudeAgent {
     });
   }
 
+  /// How many times a whole request was gone through on the isolate that asked, to make its JSON or its bytes (each
+  /// isolate counts its own): a test's.
+  @visibleForTesting
+  static int debugWholeHere = 0;
+
+  static String _json(Map<String, Object?> body) {
+    assert(() {
+      debugWholeHere++;
+      return true;
+    }());
+    return jsonEncode(body);
+  }
+
+  static Uint8List _bytes(String body) {
+    assert(() {
+      debugWholeHere++;
+      return true;
+    }());
+    return utf8.encode(body);
+  }
+
   static Future<({int status, String body})> _ask(HttpClient client, String method, Uri url, Map<String, String> headers, String? body) async {
     final req = await client.openUrl(method, url);
     headers.forEach(req.headers.set);
     if (body != null) {
-      final bytes = utf8.encode(body);
+      final bytes = _bytes(body);
       req.contentLength = bytes.length;
       req.add(bytes);
     }

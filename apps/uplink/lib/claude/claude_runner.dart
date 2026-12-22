@@ -199,8 +199,19 @@ class ClaudeTaskFiles implements ClaudeTaskLog {
   final Map<String, Future<void>> _writing = {};
   int _writes = 0;
 
+  /// How many times a whole conversation was gone through on the isolate that asked, to make its JSON or its bytes (each
+  /// isolate counts its own); and how many were written to their file: a test's.
+  @visibleForTesting
+  static int debugWholeHere = 0, debugFiles = 0;
+
+  static bool _wentThrough() {
+    debugWholeHere++;
+    return true;
+  }
+
   @override
   Future<void> write(String task, List<Map<String, Object?>> messages) {
+    assert(_wentThrough());
     final json = jsonEncode(messages);
     final next = (_writing[task] ?? Future<void>.value()).then((_) => _write(task, json));
     final held = _writing[task] = next.catchError((Object _) {});
@@ -214,8 +225,13 @@ class ClaudeTaskFiles implements ClaudeTaskLog {
     await dir.create(recursive: true);
     final f = _file(task);
     final tmp = File('${f.path}.$pid-${++_writes}.tmp');
+    assert(_wentThrough());
     await tmp.writeAsString(json);
     await tmp.rename(f.path);
+    assert(() {
+      debugFiles++;
+      return true;
+    }());
   }
 }
 

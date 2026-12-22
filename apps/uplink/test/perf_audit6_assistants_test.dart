@@ -1,0 +1,605 @@
+// A machine that is building something else takes its time over 290 MB of conversation.
+@Timeout(Duration(minutes: 10))
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/claude/claude_agent.dart';
+import 'package:ghost_messaging/claude/claude_dm.dart';
+import 'package:ghost_messaging/claude/claude_network.dart';
+import 'package:ghost_messaging/claude/claude_runner.dart';
+import 'package:ghost_messaging/me/me.dart' show Me;
+import 'package:ghost_messaging/net/carrier.dart';
+import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/forward_secrecy.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/net/hub_link.dart';
+import 'package:ghost_messaging/net/net.dart';
+import 'package:ghost_messaging/net/own_room.dart';
+import 'package:ghost_messaging/net/packet.dart';
+import 'package:ghost_messaging/net/switchboard.dart';
+import 'package:ghost_messaging/voice/remote_call.dart';
+import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
+import 'package:ghost_relay/federation.dart';
+import 'package:ghost_relay/hub.dart';
+
+import 'support/relay_app.dart' show DeviceLink;
+
+/// The sixth performance audit, batch "assistants" (lib/claude, lib/voice/remote_call.dart): what a task's line of what
+/// it is doing now, and a call's word that it is still on, leave at the relay and cost the account's other devices; and
+/// what keeping and sending a task's whole conversation costs the isolate that draws. Each measurement prints
+/// `PERF|<finding>|<what>|<number>|<unit>`, a count every time, never a time.
+void perf(String finding, String what, num number, String unit) {
+  // ignore: avoid_print
+  print('PERF|$finding|$what|$number|$unit');
+}
+
+/// Waits for [ok], however long the machine takes (thirty seconds at most), not for a length of time.
+Future<void> _until(bool Function() ok, String what) async {
+  final end = DateTime.now().add(const Duration(seconds: 30));
+  while (!ok() && DateTime.now().isBefore(end)) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+  expect(ok(), isTrue, reason: what);
+}
+
+// --- assistants1: the relays, the app's own routes and the account's other device ---------------------------------------
+
+/// A connection as the relay holds it, telling [heard] of each packet the app says on it: its kind (Hub.toPeer, to a
+/// person or the account's own name; Hub.toRoom, to whoever is in a room now) and its length.
+class _Tapped implements HubSocket {
+  _Tapped(this._ws, this.heard);
+  final WebSocket _ws;
+  final void Function(int kind, int length) heard;
+
+  @override
+  Stream<Object?> get incoming => _ws.map((said) {
+        if (said is List<int> && said.isNotEmpty) heard(said.first, said.length);
+        return said;
+      });
+  @override
+  void add(Object data) => _ws.add(data);
+  @override
+  bool get isOpen => _ws.readyState == WebSocket.open;
+  @override
+  Future<void> close([int? code, String? reason]) => _ws.close(code, reason);
+}
+
+/// A relay on this machine, over real WebSockets, counting the packets each connection to it says.
+class _Relay {
+  _Relay._(this._server, this.hub, this.url);
+  final HttpServer _server;
+  final Hub hub;
+  final String url;
+
+  /// Each connection's packets, in the order the connections were made: how many of each kind, and their bytes.
+  final said = <({Map<int, int> packets, Map<int, int> bytes})>[];
+
+  static Future<_Relay> open() async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final url = 'ws://127.0.0.1:${server.port}/hub';
+    final r = _Relay._(server, Hub(federation: Federation(config: FedConfig(mode: FedMode.open, publicHub: url))), url);
+    server.listen((request) async {
+      final one = (packets: <int, int>{}, bytes: <int, int>{});
+      r.said.add(one);
+      r.hub.attach(_Tapped(await WebSocketTransformer.upgrade(request), (kind, length) {
+        one.packets[kind] = (one.packets[kind] ?? 0) + 1;
+        one.bytes[kind] = (one.bytes[kind] ?? 0) + length;
+      }));
+    });
+    return r;
+  }
+
+  int packets(int connection, int kind) => said[connection].packets[kind] ?? 0;
+  int bytes(int connection, int kind) => said[connection].bytes[kind] ?? 0;
+
+  Future<void> close() async {
+    hub.stop();
+    await _server.close(force: true);
+  }
+}
+
+class _Book implements PeerBook {
+  _Book(this.me);
+  final Peer me;
+  @override
+  Peer? byId(String id) => id == me.id ? me : null;
+}
+
+/// A device's own call.
+class _Here extends ChangeNotifier implements RemoteCallHere {
+  VoiceChannel? channel;
+  bool muted = false;
+
+  @override
+  ({VoiceChannel channel, bool muted, bool deafened, bool locked, int volume})? get now => channel == null ? null : (channel: channel!, muted: muted, deafened: false, locked: false, volume: 100);
+  @override
+  Listenable get changes => this;
+  @override
+  void setMuted(bool on) {
+    muted = on;
+    notifyListeners();
+  }
+
+  @override
+  void setDeafened(bool on) {}
+  @override
+  void setVolume(int percent) {}
+  @override
+  Future<void> leave() async {
+    channel = null;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> join(VoiceChannel channel) async {}
+}
+
+/// A timer that never fires by itself.
+class _Held implements Timer {
+  @override
+  bool isActive = true;
+  @override
+  int get tick => 0;
+  @override
+  void cancel() => isActive = false;
+}
+
+/// A call here, followed and said by the app's own [RemoteCall] and its own port, whose 20-second beat the test fires.
+/// (Its two asks of the other devices, 3 and 12 seconds after it starts, never come: how long a test takes is no
+/// matter.)
+class _Call {
+  _Call(_Here here) {
+    var starting = true;
+    call = runZoned(
+      () {
+        final call = RemoteCall(here: here)..watch();
+        starting = false;
+        return call;
+      },
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, after, f) => starting && after >= const Duration(seconds: 3) ? _Held() : parent.createTimer(zone, after, f),
+        createPeriodicTimer: (self, parent, zone, every, f) {
+          if (every != RemoteCall.beat) return parent.createPeriodicTimer(zone, every, f);
+          final timer = _Held();
+          _beat = () {
+            if (timer.isActive) f(timer);
+          };
+          return timer;
+        },
+      ),
+    );
+  }
+
+  late final RemoteCall call;
+  void Function()? _beat;
+
+  /// Whether the call here has been said, so its beat goes from now on.
+  bool get said => _beat != null;
+  void beat() => _beat!();
+}
+
+// --- assistants2 and 3: a device that hears another's task --------------------------------------------------------------
+
+/// The chat's port on a device, counting what it is given to keep; what it sends the [other] device hears, as JSON.
+class _Kept implements ClaudeDmPort {
+  static var _clock = 1764900000000;
+  String kept = '';
+  int writes = 0, bytes = 0;
+  ClaudeDm? other;
+
+  @override
+  String read() => kept;
+  @override
+  void write(String json) {
+    kept = json;
+    writes++;
+    bytes += json.length;
+  }
+
+  @override
+  int now() => _clock += 1;
+  @override
+  Future<bool> send(Map<String, Object?> body, {required bool keep, bool live = false}) async {
+    other?.heard((jsonDecode(jsonEncode(body)) as Map).cast<String, Object?>());
+    return true;
+  }
+}
+
+/// A chat of [messages] on the device it is heard on, about 3 KB each: at a hundred, the owner's own size.
+({ClaudeDm dm, _Kept port}) _chat({int messages = 100}) {
+  final port = _Kept();
+  final dm = ClaudeDm(port);
+  for (var i = 0; i < messages; i++) {
+    dm.heard({'m': ClaudeMessage(id: 'm$i', by: i.isEven ? ClaudeBy.me : ClaudeBy.claude, text: 'Message $i. ${'Words of a step, and what came of it. ' * 80}', at: 1764800000000 + i, root: i.isEven ? null : 'm${i - 1}').toJson()});
+  }
+  return (dm: dm, port: port);
+}
+
+// --- assistants4 and 5: a task's whole conversation ---------------------------------------------------------------------
+
+/// A picture of [length] characters, as a browser's screenshot is held; each one's own.
+Map<String, Object?> _picture(int i, int length) => {
+      'type': 'image',
+      'source': {'type': 'base64', 'media_type': 'image/png', 'data': '$i${'iVBORw0KGgoAAAANSUhEUg/+' * (length ~/ 24)}'},
+    };
+
+/// A conversation holding [pictures] of [length] characters: a request, then a step for each.
+List<Map<String, Object?>> _conversation({required int pictures, required int length}) => [
+      {
+        'role': 'user',
+        'content': [
+          {'type': 'text', 'text': 'Look at each page, and say what is wrong: "naïve" \u{1F642} \\ \n'},
+        ],
+      },
+      for (var i = 0; i < pictures; i++) ...[
+        {
+          'role': 'assistant',
+          'content': [
+            {'type': 'tool_use', 'id': 'p$i', 'name': 'str_replace_based_edit_tool', 'input': {'command': 'view', 'path': 'shot$i.png'}},
+          ],
+        },
+        {
+          'role': 'user',
+          'content': [
+            {'type': 'tool_result', 'tool_use_id': 'p$i', 'content': [_picture(i, length)]},
+          ],
+        },
+      ],
+    ];
+
+/// A server on this machine in Anthropic's place, asked by the app's own HTTP ([ClaudeAgent.http]): it answers the first
+/// request with a command to run and the next with its last words. What it was asked, byte for byte.
+class _Anthropic {
+  _Anthropic._(this._server);
+  final HttpServer _server;
+  final asked = <Uint8List>[];
+
+  static Future<_Anthropic> open() async {
+    final a = _Anthropic._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0));
+    a._server.listen((request) async {
+      final bytes = BytesBuilder(copy: false);
+      await request.forEach(bytes.add);
+      a.asked.add(bytes.takeBytes());
+      final first = a.asked.length == 1;
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(jsonEncode({
+        'model': 'claude-opus-5-5',
+        'content': [
+          if (first) {'type': 'tool_use', 'id': 'last', 'name': 'bash', 'input': {'command': 'make'}} else {'type': 'text', 'text': 'Done.'},
+        ],
+        'stop_reason': first ? 'tool_use' : 'end_turn',
+        'usage': {'input_tokens': 10, 'output_tokens': 10},
+      }));
+      await request.response.close();
+    });
+    return a;
+  }
+
+  Future<({int status, String body})> send(String method, Uri url, Map<String, String> headers, String? body) => ClaudeAgent.http(method, Uri.parse('http://127.0.0.1:${_server.port}${url.path}'), headers, body);
+
+  Future<void> close() => _server.close(force: true);
+}
+
+/// An agent whose commands all say "ok", each once [during] is over.
+ClaudeAgent _agent(ClaudeApiSend send, {Future<void> Function()? during}) => ClaudeAgent(
+      setup: const ClaudeDeskSetup(folder: '/code'),
+      key: 'sk-ant-test-1',
+      root: '/code',
+      send: send,
+      shell: FakeClaudeShell((_) async {
+        await during?.call();
+        return (code: 0, out: 'ok');
+      }),
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // Sealing and opening inline, for speed (test/forward_secrecy_test.dart holds it to the other isolate).
+  ForwardSecrecy.offThread = false;
+
+  // The app's own routes (lib/net/net.dart) against a relay on this machine, as test/own_room_test.dart holds them: only
+  // the phone is stood in for (its key, its signing, its secret store).
+  group('assistants1: lines meant for the devices that are there', () {
+    late NetKeys keys;
+    late Uint8List mine;
+    late Map<String, String> secrets;
+    final relays = <_Relay>[];
+    final stops = <Future<void> Function()>[];
+
+    setUp(() {
+      // Real sockets to the relays: the test binding answers every HTTP request 400 otherwise.
+      HttpOverrides.global = null;
+      keys = NetKeys.generate();
+      mine = NetCrypto.randomBytes(32);
+      secrets = {Me.mineSecret: NetCrypto.hex(mine)};
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+        final a = call.arguments is Map ? call.arguments as Map : const {};
+        switch (call.method) {
+          case 'netIdentity':
+            return {'id': keys.id, 'key': base64Encode(keys.public)};
+          case 'netSign':
+            return NetCrypto.sign(keys, (a['message'] as List).cast<int>());
+          case 'netPeers' || 'netSmsDrain':
+            return const <Object>[];
+          case 'secretKeep':
+            final value = '${a['value'] ?? ''}';
+            value.isEmpty ? secrets.remove('${a['name']}') : secrets['${a['name']}'] = value;
+            return null;
+          case 'secretRead':
+            return secrets['${a['name']}'];
+        }
+        return null;
+      });
+    });
+    tearDown(() async {
+      for (final stop in stops.reversed) {
+        await stop();
+      }
+      stops.clear();
+      await Net.instance.shutdown();
+      for (final r in relays) {
+        await r.close();
+      }
+      relays.clear();
+      HubCarrier.device = '';
+    });
+
+    /// The app on a relay of its own and in its account's own room, with a task of its Claude chat running and in a call:
+    /// both said to the account's other devices already.
+    Future<({_Relay relay, ClaudeDm dm, String task, _Here here, _Call call})> atWork({Future<void> Function(_Relay relay)? first}) async {
+      final r = await _Relay.open();
+      relays.add(r);
+      final app = AppState()..set('net_hub', r.url);
+      await Net.instance.start(app);
+      await Net.instance.want('test', true);
+      await _until(() => Net.instance.own?.joined ?? false, 'the app never came into the account\'s own room: ${Net.instance.hub?.problem} ${Net.instance.error}');
+      await first?.call(r);
+      final dm = ClaudeDm(AppClaudeDmPort(app));
+      stops.add(() async => dm.dispose());
+      final task = dm.write('Release it');
+      dm.say(dm.stateOf(task).copyWith(status: ClaudeTaskStatus.running, runner: 'Mac', doing: 'Starting'));
+      final here = _Here()..channel = const VoiceChannel(seed: '7777777777777777777777777777777777777777777777777777777777777777', name: 'Friday hang');
+      final call = _Call(here);
+      stops.add(() async => call.call.dispose());
+      await _until(() => call.said, 'the call here was never said');
+      return (relay: r, dm: dm, task: task, here: here, call: call);
+    }
+
+    var marks = 0;
+
+    /// Once everything this device was asked to say before now has reached the relay: [live] packets for whoever is in
+    /// the account's room, counted there; then one more by the relay, its answer back.
+    Future<void> gone(_Relay r, {required int live}) async {
+      await _until(() => r.packets(0, Hub.toRoom) >= live, 'only ${r.packets(0, Hub.toRoom)} of $live packets for the account\'s room came');
+      final d = await Net.instance.sendMine(Envelope(kind: 'mark', body: {'n': ++marks}, ack: false), hubOnly: true);
+      expect(d.sent, isTrue, reason: '$d');
+    }
+
+    /// Fifty lines of what the task is doing now, and ten beats of the call.
+    void sixty(ClaudeDm dm, String task, _Call call) {
+      for (var i = 0; i < 50; i++) {
+        dm.say(dm.stateOf(task).copyWith(doing: 'Running step $i'), live: true);
+      }
+      for (var i = 0; i < 10; i++) {
+        call.beat();
+      }
+    }
+
+    test('with no other device of the account there: what the relay keeps for one, and is asked to carry', () async {
+      final (:relay, :dm, :task, :here, :call) = await atWork();
+      await gone(relay, live: 1);
+      var held = relay.hub.heldFor(keys.id);
+      var room = relay.packets(0, Hub.toRoom), peer = relay.packets(0, Hub.toPeer), bytes = relay.bytes(0, Hub.toPeer);
+      sixty(dm, task, call);
+      await gone(relay, live: room + 60);
+      // (Less the mark.)
+      final kept = relay.hub.heldFor(keys.id) - held - 1;
+      perf('assistants1', 'packets the relay keeps for a device that is away, for 50 "doing" lines and 10 call beats', kept, 'packets');
+      perf('assistants1', 'packets the computer seals and says to the relay for those 60, with no other device there', relay.packets(0, Hub.toRoom) - room + relay.packets(0, Hub.toPeer) - peer - 1, 'packets');
+      perf('assistants1', 'bytes of those 60 left in the relay\'s mailbox, all handed to the phone as it opens', kept == 0 ? 0 : relay.bytes(0, Hub.toPeer) - bytes, 'bytes');
+
+      // What does change something is kept for the device that is away, as ever.
+      held = relay.hub.heldFor(keys.id);
+      dm.say(dm.stateOf(task).copyWith(status: ClaudeTaskStatus.done, doing: ''));
+      await _until(() => relay.hub.heldFor(keys.id) == held + 1, 'a task\'s end was not kept');
+      room = relay.packets(0, Hub.toRoom);
+      await here.leave();
+      await gone(relay, live: room + 1);
+      expect(relay.hub.heldFor(keys.id), held + 3, reason: 'the task\'s end, the call\'s end and the mark');
+    });
+
+    test('with another device there, on the relay and in the room: how many copies of each it is handed', () async {
+      late Switchboard board;
+      late HubCarrier hub;
+      late OwnRoom own;
+      final got = <Received>[];
+      final (:relay, :dm, :task, here: _, :call) = await atWork(first: (r) async {
+        hub = HubCarrier(url: r.url, signer: KeysSigner(keys), retry: const Duration(milliseconds: 50), dial: (u) async => DeviceLink(await dialHub(u), 'phone'));
+        board = Switchboard(me: keys.id, peers: _Book(Peer(id: keys.id, key: mine)), carriers: [hub]);
+        own = OwnRoom(hub: hub, key: mine, device: 'phone', handled: () => board.handled);
+        board
+          ..add(own.kept)
+          ..add(own.live);
+        own.start();
+        board.received.listen(got.add);
+        stops.add(() async {
+          await own.dispose();
+          await hub.stop();
+          await board.dispose();
+        });
+        await hub.start();
+        await _until(() => own.joined, 'the phone never came into the account\'s own room: ${hub.problem}');
+      });
+      int lines() => got.where((x) => x.envelope.kind == 'claude-dm-live').length;
+      int beats() => got.where((x) => x.envelope.kind == 'voice' && x.envelope.body['t'] == 'rcs').length;
+      await _until(() => beats() == 1 && got.any((x) => x.envelope.kind == 'claude-dm'), 'the phone never heard the call\'s first word');
+      await gone(relay, live: 1);
+      await _until(() => got.any((x) => x.envelope.kind == 'mark' && x.envelope.body['n'] == marks), 'the mark never came');
+      var copies = 0;
+      final subs = [hub.arrived.listen((_) => copies++), own.live.arrived.listen((_) => copies++)];
+      final answered = relay.packets(1, Hub.toRoom) + relay.packets(1, Hub.toPeer);
+      final room = relay.packets(0, Hub.toRoom);
+      sixty(dm, task, call);
+      await gone(relay, live: room + 60);
+      await _until(() => lines() == 50 && beats() == 11 && got.any((x) => x.envelope.kind == 'mark' && x.envelope.body['n'] == marks), 'the phone heard ${lines()} lines and ${beats()} beats');
+      // Each is passed on once, however many copies of it come, in the order they were said, as the newest wins.
+      expect(got.lastWhere((x) => x.envelope.kind == 'claude-dm-live').envelope.body['s'], containsPair('d', 'Running step 49'));
+      // The phone's own answers are back at the relay once its own mark is.
+      await board.send(Peer(id: keys.id, key: mine), Envelope(kind: 'mark', body: const {'n': 'phone'}, ack: false), only: const {'hub'});
+      final said = relay.packets(1, Hub.toRoom) + relay.packets(1, Hub.toPeer) - answered - 1;
+      perf('assistants1', 'copies another open device is handed, and opens, of 50 "doing" lines and 10 call beats', copies - 1, 'packets');
+      perf('assistants1', 'answers it seals and sends back for those 60', said, 'packets');
+      for (final s in subs) {
+        await s.cancel();
+      }
+    });
+
+    test('where this device is not in the account\'s own room just now, the relay carries them as ever', () async {
+      final (:relay, :dm, :task, here: _, :call) = await atWork();
+      await gone(relay, live: 1);
+      final held = relay.hub.heldFor(keys.id);
+      await Net.instance.own!.dispose();
+      sixty(dm, task, call);
+      await _until(() => relay.hub.heldFor(keys.id) >= held + 60, 'the relay was handed ${relay.hub.heldFor(keys.id) - held} of the 60');
+      await gone(relay, live: 0);
+      expect(relay.hub.heldFor(keys.id), held + 61, reason: 'each once, and the mark');
+    });
+  });
+
+  group('assistants2: another device\'s line of what a task is doing now, heard', () {
+    test('50 lines that say nothing else new', () {
+      final (:dm, :port) = _chat();
+      var s = const ClaudeTaskState(task: 'm98', status: ClaudeTaskStatus.running, at: 1764850000000, runner: 'Mac', session: 'sess-1', cost: 0.42, doing: 'Starting', heard: 1764800000098);
+      dm.heard({'s': s.toJson()});
+      var told = 0;
+      dm.addListener(() => told++);
+      port.writes = port.bytes = 0;
+      for (var i = 0; i < 50; i++) {
+        s = s.copyWith(at: s.at + 2500, doing: 'Running step $i');
+        dm.heard({'s': s.toJson()});
+      }
+      perf('assistants2', 'whole-chat writes for 50 "doing" lines heard from another device', port.writes, 'writes');
+      perf('assistants2', 'characters of JSON made and handed to the store for those 50 lines (a chat of ${port.kept.length ~/ 1000} KB)', port.bytes, 'characters');
+      perf('assistants2', 'times the screens are told, for those 50 lines', told, 'notifications');
+      expect(told, 50, reason: 'each line is drawn, whatever is kept');
+      expect(dm.stateOf('m98').doing, 'Running step 49');
+      expect(dm.stateOf('m98').at, s.at);
+    });
+  });
+
+  group('assistants3: a task on the computer, followed on the phone', () {
+    test('20 lines said by the computer that runs it', () async {
+      final (dm: phone, port: phonePort) = _chat();
+      final (dm: desk, port: deskPort) = _chat();
+      deskPort.other = phone;
+      desk.say(desk.stateOf('m98').copyWith(status: ClaudeTaskStatus.running, runner: 'Mac', doing: 'Starting'));
+      expect(phone.stateOf('m98').status, ClaudeTaskStatus.running);
+      phonePort.writes = phonePort.bytes = deskPort.writes = 0;
+      for (var i = 0; i < 20; i++) {
+        desk.say(desk.stateOf('m98').copyWith(doing: 'Running step $i'), live: true);
+      }
+      perf('assistants3', 'whole-chat writes on the phone for 20 lines of the task it follows', phonePort.writes, 'writes');
+      perf('assistants3', 'whole-chat writes on the computer that runs it, for the same 20', deskPort.writes, 'writes');
+      expect(deskPort.writes, 0);
+      expect(phone.stateOf('m98').doing, 'Running step 19');
+      phonePort.writes = 0;
+      desk.say(desk.stateOf('m98').copyWith(status: ClaudeTaskStatus.done, doing: ''));
+      perf('assistants3', 'whole-chat writes on the phone for the task\'s end', phonePort.writes, 'writes');
+      expect(phonePort.writes, 1);
+    });
+  });
+
+  group('a task\'s whole conversation', () {
+    late Directory dir;
+    setUp(() {
+      HttpOverrides.global = null;
+      dir = Directory.systemTemp.createTempSync('perf-audit6-assistants-');
+    });
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    /// A turn of two requests, as the runner has it: kept in the task's own file after each answer and each step. With
+    /// [apart], a step and an answer are over once what was kept before them is on the disk, as in a real run, where
+    /// both take longer than that.
+    Future<({_Anthropic api, List<Map<String, Object?>> messages, int sending, int keeping, int files})> turn(List<Map<String, Object?>> messages, {bool apart = false}) async {
+      final api = await _Anthropic.open();
+      final log = ClaudeTaskFiles(dir);
+      ClaudeAgent.debugWholeHere = ClaudeTaskFiles.debugWholeHere = ClaudeTaskFiles.debugFiles = 0;
+      final saves = <Future<void>>[];
+      Future<void> kept() async {
+        if (apart) await Future.wait(saves);
+      }
+
+      final agent = _agent((method, url, headers, body) async {
+        await kept();
+        return api.send(method, url, headers, body);
+      }, during: kept);
+      final out = await agent.work(messages, system: 'Be brief.', stopped: () => false, saved: () => saves.add(log.write('t1', messages)));
+      await Future.wait(saves);
+      await api.close();
+      expect([out.text, out.error, api.asked.length, saves.length], ['Done.', isFalse, 2, 3]);
+      expect(await log.read('t1'), messages, reason: 'the whole of it is on the disk when its writes are over');
+      expect(dir.listSync().where((f) => f.path.endsWith('.tmp')), isEmpty);
+      return (api: api, messages: messages, sending: ClaudeAgent.debugWholeHere, keeping: ClaudeTaskFiles.debugWholeHere, files: ClaudeTaskFiles.debugFiles);
+    }
+
+    test('assistants4: a turn of two requests over a conversation with a picture of 4 MB', () async {
+      final r = await turn(_conversation(pictures: 1, length: 4000000));
+      perf('assistants4', 'times the whole conversation is gone through on the isolate that draws, to send it (a turn of two requests, 4 MB)', r.sending, 'passes');
+      perf('assistants4', 'times it is gone through there in that turn to send it and to keep it', r.sending + r.keeping, 'passes');
+      // What was sent is the conversation as it stood at each request, in JSON's own form.
+      for (final (i, bytes) in r.api.asked.indexed) {
+        final body = utf8.decode(bytes);
+        expect(jsonEncode(jsonDecode(body)) == body, isTrue);
+        expect((jsonDecode(body) as Map)['messages'], r.messages.sublist(0, i == 0 ? 3 : 5));
+      }
+    });
+
+    test('assistants4: the same turn over a small conversation', () async {
+      final r = await turn(_conversation(pictures: 1, length: 50000));
+      perf('assistants4', 'times a small conversation (50 KB) is gone through there to send it, in the same turn', r.sending, 'passes');
+      expect(r.sending, 4, reason: 'in place, where another isolate would cost more than it saves');
+    });
+
+    test('assistants5: one write of a conversation with 24 pictures of 600 KB', () async {
+      final messages = _conversation(pictures: 24, length: 600000);
+      final log = ClaudeTaskFiles(dir);
+      ClaudeTaskFiles.debugWholeHere = ClaudeTaskFiles.debugFiles = 0;
+      await log.write('t1', messages);
+      perf('assistants5', 'times the whole conversation (24 pictures, 14 MB) is gone through on the isolate that draws, to keep it once', ClaudeTaskFiles.debugWholeHere, 'passes');
+      expect(ClaudeTaskFiles.debugFiles, 1);
+      expect(listEquals(File('${dir.path}/t1.json').readAsBytesSync(), utf8.encode(jsonEncode(messages))), isTrue, reason: 'the same file, byte for byte');
+    });
+
+    test('assistants5: 20 asked for in a row', () async {
+      final messages = _conversation(pictures: 24, length: 600000);
+      final log = ClaudeTaskFiles(dir);
+      ClaudeTaskFiles.debugWholeHere = ClaudeTaskFiles.debugFiles = 0;
+      final writes = <Future<void>>[];
+      for (var i = 0; i < 20; i++) {
+        messages.add({'role': 'assistant', 'content': 'round $i'});
+        writes.add(log.write('t1', messages));
+      }
+      await writes.last;
+      expect((await log.read('t1'))!.last['content'], 'round 19', reason: 'the last asked for is on the disk once its own write is over');
+      await Future.wait(writes);
+      perf('assistants5', 'times it is gone through there for 20 writes asked for in a row', ClaudeTaskFiles.debugWholeHere, 'passes');
+      perf('assistants5', 'files written for those 20', ClaudeTaskFiles.debugFiles, 'files');
+      perf('assistants5', 'bytes written for those 20', ClaudeTaskFiles.debugFiles * File('${dir.path}/t1.json').lengthSync(), 'bytes');
+      expect(dir.listSync().map((f) => f.path.split('/').last), ['t1.json']);
+    });
+
+    test('assistants5: the files a step really writes', () async {
+      final r = await turn(_conversation(pictures: 4, length: 600000), apart: true);
+      perf('assistants5', 'files written in a turn of two requests, its three moments of keeping apart, as in a real run', r.files, 'files');
+      expect(r.files, 3, reason: 'one for each: what is asked for while another is under way is what is spared');
+    });
+  });
+}
