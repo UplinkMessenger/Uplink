@@ -341,6 +341,33 @@ void main() {
     expect(spaceKindIcon(SpaceKind.text), isNot(spaceKindIcon(SpaceKind.voice)));
   });
 
+  testWidgets('arranging keeps the row contents during a press and refreshes the name after saving', (tester) async {
+    final c = await joinOwn(tester);
+    await pumpScreen(tester, await loadSheet(tester), ArrangeCircleSpacesScreen(seed: c.seed), AppState());
+    final space = c.spaces.first;
+    final row = find.byKey(ValueKey('arrange-${space.seed}'));
+    final handle = find.descendant(of: row, matching: find.byType(ReorderableDragStartListener));
+    final title = tester.widget<Text>(find.text(space.name));
+    final drag = tester.widget<ReorderableDragStartListener>(handle);
+    expect(tester.widget<Text>(find.text('Lounge')).style, same(title.style));
+
+    final gesture = await tester.startGesture(tester.getCenter(find.text(space.name)));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(tester.widget<Text>(find.text(space.name)), same(title));
+    expect(tester.widget<ReorderableDragStartListener>(handle), same(drag));
+    await gesture.up();
+    await settle(tester);
+    await tester.tap(find.text('Rename').last);
+    await settle(tester);
+    await tester.enterText(find.byType(EditableText).last, 'Meeting room');
+    await tester.tap(find.byKey(const ValueKey('words-save')));
+    await _until(tester, () => Circles.instance.bySeed(c.seed)!.space(space.seed)?.name == 'Meeting room');
+    await settle(tester);
+    expect(find.descendant(of: row, matching: find.text('Meeting room')), findsOneWidget);
+    expect(find.text(space.name), findsNothing);
+    expect(tester.widget<ReorderableDragStartListener>(handle).index, drag.index);
+  });
+
   testWidgets('arranging: a space dragged by its handle moves for everyone; one deleted from its menu goes', (tester) async {
     final c = await joinOwn(tester);
     final sheet = await loadSheet(tester);

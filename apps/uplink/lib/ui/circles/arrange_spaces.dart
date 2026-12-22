@@ -38,6 +38,15 @@ class ArrangeCircleSpacesScreen extends StatelessWidget implements UsagePage {
         final spaces = c.spaces;
         final edit = circles.can(c, CirclePerm.spaces);
         final bevel = isBevelChrome(t);
+        final muted = t.color('app-ink-3');
+        final vertical = t.space(2);
+        final rowStyle = (
+          vertical: vertical,
+          gap: SizedBox(width: t.space(3)),
+          name: pageText(t, t.fontSize('md'), weight: 'semibold'),
+          detail: pageText(t, t.fontSize('xs'), color: muted),
+          grip: Padding(padding: EdgeInsets.all(vertical), child: AppIcon(Lucide.gripVertical, size: 20, color: muted)),
+        );
         return GhostPage(
           title: 'Spaces in ${c.name}',
           actions: [
@@ -45,10 +54,10 @@ class ArrangeCircleSpacesScreen extends StatelessWidget implements UsagePage {
           ],
           body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(2)),
+              padding: EdgeInsetsDirectional.fromSTEB(t.space(4), vertical, t.space(4), vertical),
               child: Text(
                 edit ? 'Drag a space by its handle to move it. Press one to rename it, give it a grouping or another kind, or take it out.' : 'Only the circle\'s owner and the admins they made can arrange its spaces.',
-                style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'), height: 1.4),
+                style: pageText(t, t.fontSize('sm'), color: muted, height: 1.4),
               ),
             ),
             Expanded(
@@ -63,7 +72,7 @@ class ArrangeCircleSpacesScreen extends StatelessWidget implements UsagePage {
                 },
                 itemBuilder: (context, i) {
                   final s = spaces[i];
-                  return _ArrangeRow(key: ValueKey('arrange-${s.seed}'), index: i, circle: c, space: s, edit: edit);
+                  return _ArrangeRow(key: ValueKey('arrange-${s.seed}'), index: i, circle: c, space: s, edit: edit, style: rowStyle);
                 },
               ),
             ),
@@ -74,43 +83,37 @@ class ArrangeCircleSpacesScreen extends StatelessWidget implements UsagePage {
   }
 }
 
-/// One space's row: its kind's mark, its name, and its kind and heading under it. Pressed by someone who may [edit],
-/// it opens the space's menu.
+/// A space's row has a drag handle and opens a menu when the user can edit.
 class _ArrangeRow extends StatelessWidget {
-  const _ArrangeRow({super.key, required this.index, required this.circle, required this.space, required this.edit});
+  const _ArrangeRow({super.key, required this.index, required this.circle, required this.space, required this.edit, required this.style});
   final int index;
   final Circle circle;
   final CircleSpace space;
   final bool edit;
+  final ({double vertical, Widget gap, TextStyle name, TextStyle detail, Widget grip}) style;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final line = [spaceKindTitle(space.kind), if (space.section != null) space.section!].join(' · ');
-    return GlacierPressable(
-      onPressed: edit ? () => showArrangeSpaceMenu(context, circle, space) : null,
-      onLongPress: edit ? () => showArrangeSpaceMenu(context, circle, space) : null,
-      semanticLabel: '${space.name}, $line',
-      builder: (context, state) => insetRow(t, state, vertical: t.space(2),
-        child: Row(children: [
-          if (space.isBlended) const BlendBadge(size: 32) else SpaceKindBadge(kind: space.kind, size: 32),
-          SizedBox(width: t.space(3)),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(space.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
-              Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-            ]),
-          ),
-          if (edit)
-            ReorderableDragStartListener(
-              index: index,
-              child: Semantics(
-                label: 'Move ${space.name}',
-                child: Padding(padding: EdgeInsets.all(t.space(2)), child: AppIcon(Lucide.gripVertical, size: 20, color: t.color('app-ink-3'))),
-              ),
-            ),
+    final open = edit ? () => showArrangeSpaceMenu(context, circle, space) : null;
+    // Hover, press and focus only change the surrounding highlight.
+    final contents = Row(children: [
+      if (space.isBlended) const BlendBadge(size: 32) else SpaceKindBadge(kind: space.kind, size: 32),
+      style.gap,
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(space.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: style.name),
+          Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: style.detail),
         ]),
       ),
+      if (edit) ReorderableDragStartListener(index: index, child: Semantics(label: 'Move ${space.name}', child: style.grip)),
+    ]);
+    return GlacierPressable(
+      onPressed: open,
+      onLongPress: open,
+      semanticLabel: '${space.name}, $line',
+      builder: (context, state) => insetRow(t, state, vertical: style.vertical, child: contents),
     );
   }
 }
