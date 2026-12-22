@@ -371,7 +371,14 @@ void main() {
       expect(taps, isEmpty);
       b.w.release(reply);
     } finally {
-      await tester.runAsync(CallRecorder.instance.stop);
+      // The meters' last look at the files was begun on the test's clock and is waited for: both go on until it is over.
+      var over = false;
+      unawaited(CallRecorder.instance.stop().whenComplete(() => over = true));
+      for (var i = 0; i < 200 && !over; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump();
+      }
+      expect(over, isTrue);
       Voice.instance.session = null;
       CallRecorder.folderForTest = null;
       messenger.setMockMethodCallHandler(recorder, null);

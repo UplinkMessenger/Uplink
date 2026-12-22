@@ -991,7 +991,9 @@ class _PersonTile extends StatelessWidget {
     // shape is not known yet whole in its place, as before.
     final shape = whole && pictured && !p.screen ? p.shape : null;
     // [whole]: the picture drawn whole in the tile; else it fills the tile, cut to it.
-    Widget tile({required bool whole}) => TileTools(
+    // Come back to from the floating picture, it is that picture that grows into its place here (lib/ui/call_float.dart).
+    final picture = '${p.screen ? 'screen' : 'camera'}:${p.id}';
+    Widget tile({required bool whole}) => CarriedIn(id: Places.floating(picture), child: Leaving(id: Places.shown(picture), child: TileTools(
       tools: tools,
       child: GlacierPressable(
         onPressed: open,
@@ -1082,7 +1084,7 @@ class _PersonTile extends StatelessWidget {
           );
         }))),
       ),
-    );
+    )));
     if (shape == null) return tile(whole: whole);
     return LayoutBuilder(builder: (context, cell) {
       final size = fitPictureTile(cell.biggest, shape);

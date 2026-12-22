@@ -604,7 +604,12 @@ class _ScreenStageState extends State<ScreenStage> {
       );
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(listenable: ScreenSound.instance, builder: (context, _) => _build(context));
+  Widget build(BuildContext context) {
+    final stage = ListenableBuilder(listenable: ScreenSound.instance, builder: (context, _) => _build(context));
+    final who = widget.screen ? widget.who ?? 'me' : null;
+    // To and from the floating picture, as a tile's is (lib/ui/call_layouts.dart).
+    return who == null ? stage : CarriedIn(id: Places.floating('screen:$who'), child: Leaving(id: Places.shown('screen:$who'), child: stage));
+  }
 
   Widget _build(BuildContext context) {
     final t = context.tokens;

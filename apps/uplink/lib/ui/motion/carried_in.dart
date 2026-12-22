@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -13,6 +15,10 @@ abstract final class Places {
 
   /// A friend on their way into a call with them: from their chat, or from the card that rang.
   static Object friend(String id) => (friend: id);
+
+  /// A picture in a call ([CallPicture.key]) on the call's page, and floating over the app: each comes out of the other.
+  static Object shown(String picture) => (shown: picture);
+  static Object floating(String picture) => (floating: picture);
 
   static void _leave(Object id, Rect at) {
     if (at.isEmpty || !at.isFinite) return;
@@ -86,13 +92,14 @@ class _RenderLeaving extends RenderProxyBox {
   }
 }
 
-/// **Travel**, from page to page: one thing carried from the page it was on to its place on the page that opens: a friend's face out of their
-/// chat into the call, a call into its small picture. It opens to its size as one finished picture and goes along a
-/// slight bend, across first and then up or down. Where nothing was left under its [id], [orElse] says where from; else
-/// it is simply there.
+/// **Travel**, from page to page: one thing carried from the page it was on to its place on the page that opens: a
+/// friend's face out of their chat into the call, a call into its small picture. It opens to its size as one finished
+/// picture and goes along a slight bend, across first and then up or down. Where nothing was left under its [id],
+/// [orElse] says where from; else it is simply there, or, where [arrives], comes up in its place.
 class CarriedIn extends StatefulWidget {
-  const CarriedIn({super.key, required this.id, required this.child, this.ms = 520, this.orElse});
+  const CarriedIn({super.key, required this.id, required this.child, this.ms = 520, this.orElse, this.arrives = false});
   final Object id;
+  final bool arrives;
   final Widget child;
   final int ms;
   final Rect? Function()? orElse;
@@ -113,7 +120,7 @@ class _CarriedInState extends State<CarriedIn> with SingleTickerProviderStateMix
     if (_asked) return;
     _asked = true;
     _from = Places.take(widget.id) ?? widget.orElse?.call();
-    if (_from == null || time == Duration.zero) return;
+    if (_from == null && !widget.arrives || time == Duration.zero) return;
     _clock = AnimationController(vsync: this, duration: time)..forward();
   }
 
@@ -162,7 +169,11 @@ class _RenderCarriedIn extends RenderProxyBox with Layered, Carried {
   @override
   (Matrix4, double?) carry() {
     final from = this.from, t = clock?.value ?? 1;
-    if (from == null || t >= 1 || size.isEmpty) return (Matrix4.identity(), null);
+    if (t >= 1 || size.isEmpty) return (Matrix4.identity(), null);
+    if (from == null) {
+      final k = .9 + .1 * Pace.arrive.transform(t), at = size.center(Offset.zero) * (1 - k);
+      return (Matrix4.translationValues(at.dx, at.dy, 0)..scaleByDouble(k, k, 1, 1), Curves.easeOut.transform(math.min(1, t * 2.4)));
+    }
     final home = localToGlobal(Offset.zero) & size;
     final ahead = Pace.arrive.transform(t), after = Pace.follow.transform(t);
     final first = from.shortestSide / size.shortestSide, k = first + (1 - first) * after;

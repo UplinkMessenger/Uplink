@@ -4,9 +4,13 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/voice_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/friend_calls.dart';
+import 'package:ghost_messaging/voice/rtc.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../studio/fixtures.dart';
@@ -75,4 +79,48 @@ void main() {
     });
     calls.over();
   }, () => data);
+
+  film('call-float', 'A video call shrinking into the small picture, and growing back', (f) async {
+    final maya = Buddy(username: 'mayachen', id: 'maya', key: '', name: names[0], picture: base64Encode(studioFace(0)!));
+    Buddies.instance.all = [maya];
+    final v = Voice.instance;
+    final s = VoiceSession(channel: FriendCalls.channelWith('me-id', maya.id, maya.shown), route: spotify.FakeRoute(spotify.FakeHub(), 'me-id'), media: spotify.FakeMedia(), name: 'Jordan Lee');
+    s.members[maya.id] = VoiceMember(maya.id, name: maya.shown, username: maya.username, video: true);
+    final face = MemoryImage(studioFace(0)!);
+    // What her camera would show: the light of a room, and her in it.
+    StreamView.debugPicture = (_) => DecoratedBox(decoration: BoxDecoration(image: DecorationImage(image: face, fit: BoxFit.cover)), child: const SizedBox.expand());
+    v.media = RtcMedia()..remote.value = {maya.id: _Stream('maya-camera')};
+    v.session = s;
+    addTearDown(() {
+      StreamView.debugPicture = null;
+      Buddies.instance.all = [];
+    });
+    await f.open();
+    await f.tester.runAsync(() => precacheImage(face, f.tester.element(find.byType(AppShell))));
+    final shell = f.tester.state<AppShellState>(find.byType(AppShell));
+    await f.tester.tap(find.text(names[1]).first);
+    await f.rest();
+    shell.go('voice');
+    await f.rest();
+    f.place(const Offset(700, 420));
+    await f.shoot('call-float', const Rect.fromLTWH(0, 0, 1180, 760), () async {
+      await f.roll(500);
+      shell.close();
+      await f.roll(1900);
+      shell.go('voice');
+      await f.roll(1500);
+    });
+    v.session = null;
+    v.media = null;
+  }, () => data);
+}
+
+class _Stream implements MediaStream {
+  _Stream(this.id);
+  @override
+  final String id;
+  @override
+  String get ownerTag => 'film';
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }

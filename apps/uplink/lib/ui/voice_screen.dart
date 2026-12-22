@@ -702,9 +702,9 @@ class _TileToolsState extends State<TileTools> {
 
 /// Who may draw each stream now, and how many renderers hold it (GMFB-64): a picture taken somewhere else ([StreamView]
 /// with `claim`: the floating call and Android's picture in picture, lib/ui/call_float.dart) is drawn there alone. The
-/// call's page under it, kept by its route while covered, lets go of its renderer for that stream and takes one again
-/// when the picture comes back; the one taking it waits until every other has let go, so one stream is never on two
-/// renderers at once, and a renderer only ever shows the one stream it was made for (GMFB-5).
+/// call's page under it, kept by its route while covered, gives up its renderer for that stream and has it again when
+/// the picture comes back; where there is none to be had, the one taking it waits until every other has let go, so one
+/// stream is never on two renderers at once, and a renderer only ever shows the one stream it was made for (GMFB-5).
 abstract final class StreamClaims {
   /// Who has taken each stream, by its id: the last to take it is the one that draws it.
   static final Map<String, List<Object>> _takers = {};
@@ -730,6 +730,35 @@ abstract final class StreamClaims {
     _held.clear();
     _letting.clear();
     _waiting.clear();
+    _drawing.clear();
+    _passing.clear();
+  }
+
+  /// Who draws each picture now, and a renderer nobody draws with any more, for the next frame or two: whoever draws
+  /// the same picture next goes on with it, so a picture that goes from the call's page to floating over the app and
+  /// back is never dark on its way.
+  static final Map<String, _StreamViewState> _drawing = {};
+  static final Map<String, RTCVideoRenderer> _passing = {};
+
+  static RTCVideoRenderer? _handedTo(_StreamViewState who, String id) {
+    if (_passing.remove(id) case final r?) return r;
+    final from = who.widget.claim ? _drawing[id] : null;
+    return from == null || identical(from, who) ? null : from._handOver();
+  }
+
+  static void _pass(String id, RTCVideoRenderer r) {
+    if (_passing[id] case final before?) _let(id, before.dispose());
+    _passing[id] = r;
+    final b = SchedulerBinding.instance;
+    b.addPostFrameCallback((_) {
+      b.addPostFrameCallback((_) {
+        if (!identical(_passing[id], r)) return;
+        _passing.remove(id);
+        _let(id, r.dispose());
+      });
+      b.scheduleFrame();
+    });
+    b.ensureVisualUpdate();
   }
 
   static void take(String id, Object who) {
@@ -810,6 +839,10 @@ class StreamView extends StatefulWidget {
   /// call and Android's picture in picture (GMFB-64), over a call's page that is still kept under them.
   final bool claim;
 
+  /// Drawn in the picture's place, for a test: it has no texture to draw.
+  @visibleForTesting
+  static Widget Function(MediaStream stream)? debugPicture;
+
   @override
   State<StreamView> createState() => _StreamViewState();
 }
@@ -818,6 +851,8 @@ class _StreamViewState extends State<StreamView> {
   // Laying out a placeholder must never take the picture from a live tile.
   late final bool _standIn;
   RTCVideoRenderer? _renderer;
+  // Its renderer went to another view of the picture: what is drawn is out of date.
+  bool _given = false;
   // Only the current attempt may attach its renderer. A native texture can
   // arrive after the view has been removed or handed another stream.
   Object? _taking;
@@ -842,16 +877,41 @@ class _StreamViewState extends State<StreamView> {
   void _claimsChanged() {
     if (!mounted) return;
     if (_mine) {
+      _given = false;
       unawaited(_take());
-    } else if (_renderer != null || _taking != null) {
+      if (_renderer != null) setState(() {});
+    } else if (_renderer != null || _taking != null || _given) {
+      _given = false;
       setState(_drop);
     }
+  }
+
+  RTCVideoRenderer? _handOver() {
+    final r = _renderer;
+    if (r == null) return null;
+    r.removeListener(_shape);
+    _renderer = null;
+    _given = true;
+    return r;
+  }
+
+  void _draw(RTCVideoRenderer r) {
+    _renderer = r;
+    StreamClaims._drawing[_id] = this;
+    r.addListener(_shape);
+    if (!identical(r.srcObject, widget.stream)) r.srcObject = widget.stream;
   }
 
   /// A renderer for the stream, once nothing stands in the way: none still letting go of it, and, taking it from
   /// elsewhere, none holding it.
   Future<void> _take() async {
-    if (_renderer != null || _taking != null) return;
+    if (_renderer != null) return;
+    // From whoever drew it a moment ago, at once.
+    if (_mine ? StreamClaims._handedTo(this, _id) : null case final r?) {
+      _taking = null;
+      return _draw(r);
+    }
+    if (_taking != null) return;
     final attempt = _taking = Object();
     final id = _id;
     bool current() => mounted && identical(_taking, attempt) && _mine;
@@ -872,9 +932,7 @@ class _StreamViewState extends State<StreamView> {
         StreamClaims._let(id, r.dispose());
         return;
       }
-      _renderer = r;
-      r.addListener(_shape);
-      r.srcObject = widget.stream;
+      _draw(r);
     } finally {
       if (identical(_taking, attempt)) {
         _taking = null;
@@ -888,8 +946,9 @@ class _StreamViewState extends State<StreamView> {
     final r = _renderer;
     if (r == null) return;
     _renderer = null;
+    if (identical(StreamClaims._drawing[_id], this)) StreamClaims._drawing.remove(_id);
     r.removeListener(_shape);
-    StreamClaims._let(_id, r.dispose());
+    StreamClaims._pass(_id, r);
   }
 
   /// The picture's own shape, said as its frames give it (GMFB-71): a phone's tile is drawn that shape.
@@ -926,6 +985,7 @@ class _StreamViewState extends State<StreamView> {
   @override
   Widget build(BuildContext context) {
     if (_standIn) return const BoneWhole(child: SizedBox.expand());
+    if (StreamView.debugPicture case final draw?) return draw(widget.stream);
     if (_taking != null && _mine && GlacierTheme.maybeOf(context) != null) {
       return const SkeletonPicture(label: 'Loading video');
     }

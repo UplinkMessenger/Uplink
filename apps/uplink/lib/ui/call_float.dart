@@ -358,6 +358,7 @@ class CallPageMark extends StatefulWidget {
 
 class _CallPageMarkState extends State<CallPageMark> {
   ValueListenable<TickerModeData>? _ticking;
+  ModalRoute<Object?>? _route;
 
   @override
   void didChangeDependencies() {
@@ -367,10 +368,18 @@ class _CallPageMarkState extends State<CallPageMark> {
       _ticking?.removeListener(_say);
       _ticking = t..addListener(_say);
     }
+    final route = ModalRoute.of(context);
+    if (!identical(route, _route)) {
+      _route?.animation?.removeStatusListener(_moved);
+      _route = route?..animation?.addStatusListener(_moved);
+    }
     _say();
   }
 
-  void _say() => CallFloat.instance.page(this, widget.on && (_ticking?.value.enabled ?? true));
+  void _moved(AnimationStatus _) => _say();
+
+  // A page being left is one no longer, though it is drawn until it is gone: the picture comes out of it as it goes.
+  void _say() => CallFloat.instance.page(this, widget.on && (_ticking?.value.enabled ?? true) && (_route?.isActive ?? true));
 
   @override
   void didUpdateWidget(CallPageMark old) {
@@ -381,6 +390,7 @@ class _CallPageMarkState extends State<CallPageMark> {
   @override
   void dispose() {
     _ticking?.removeListener(_say);
+    _route?.animation?.removeStatusListener(_moved);
     CallFloat.instance.page(this, false);
     super.dispose();
   }
@@ -539,7 +549,8 @@ class _FloatState extends State<_Float> {
               top: at.dy,
               width: size.width,
               height: size.height,
-              child: Semantics(
+              // Out of its place on the call's page as that is left; from nowhere, where the picture is what came.
+              child: CarriedIn(id: Places.shown(p.key), arrives: true, child: Leaving(id: Places.floating(p.key), child: Semantics(
                 container: true,
                 label: '${p.label}, from ${s.channel.name.isEmpty ? 'the call' : s.channel.name}${p.muted ? ', muted' : ''}. Drag to move it.',
                 child: Focus(
@@ -568,7 +579,7 @@ class _FloatState extends State<_Float> {
                     ),
                   ),
                 ),
-              ),
+              ))),
             ),
           ]);
         },
