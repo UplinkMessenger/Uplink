@@ -51,8 +51,11 @@ class KeptLog {
         // Cut short as it was written, or empty.
       }
     }
-    // A line may stand before an earlier one, which was under way ([KeptWriter.flush]).
-    log.addAll(came..sort((a, b) => (a['s'] as int).compareTo(b['s'] as int)));
+    // A line may stand before an earlier one, which was under way ([KeptWriter.flush]), and twice, where it had landed but
+    // was taken for one that failed and written once more ([KeptWriter]): each entry counts once.
+    came.sort((a, b) => (a['s'] as int).compareTo(b['s'] as int));
+    final has = {for (final e in log) if (e is Map) e['s']};
+    log.addAll([for (final e in came) if (has.add(e['s'])) e]);
     if (tail != null && text.length >= tailFrom) {
       _held = _Files(mark, (j['sa'] as num?)?.toInt())
         ..whole = text.length

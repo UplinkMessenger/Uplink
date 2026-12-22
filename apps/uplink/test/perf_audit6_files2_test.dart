@@ -321,6 +321,25 @@ void main() {
       }
     });
 
+    test('a line that landed, but was taken for one that failed and written once more: each entry is read once', () async {
+      final s = await space(2), before = tail().readAsBytesSync();
+      await relay.add(_sam, FileOp.add(_picture(6)));
+      await comes(s, FileOp.delete(_picture(6).id));
+      final all = entries(s), line = tail().readAsBytesSync().sublist(before.length);
+      expect((all.length, s.files.length), (10, 5));
+      // What had landed of it before the disk refused: nothing, some, all but the line's end, or all of it.
+      for (final n in [0, 1, line.length ~/ 2, line.length - 2, line.length - 1, line.length]) {
+        tail().writeAsBytesSync([...before, ...line.take(n), ...line]);
+        final again = device().of(_space);
+        expect(again.files.keys, s.files.keys, reason: '$n of ${line.length} bytes the first time');
+        expect(entries(again), all, reason: '$n of ${line.length} bytes the first time');
+      }
+      final again = device().of(_space), had = tail().lengthSync();
+      await comes(again, FileOp.unfolder('Trips'));
+      expect(tail().lengthSync(), greaterThan(had), reason: 'a line more, and not all of it again');
+      expect((again.log.length, entries(device().of(_space)).join()), (11, entries(again).join()));
+    });
+
     test('a tail left beside a whole that was written after it counts for nothing', () async {
       final s = await space(3), left = tail().readAsBytesSync();
       for (var i = 6; tail().existsSync(); i++) {
