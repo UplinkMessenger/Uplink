@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 
 /// The worn pieces drawn once a moment and stamped wherever they are shown.
 ///
@@ -12,7 +13,12 @@ abstract final class FxCache {
   /// How many looks are kept, the oldest let go first.
   static const _keep = 48;
 
-  static final _held = <Object, ({Object tick, ui.Image image})>{};
+  /// How many bytes of pictures are kept, the oldest let go first: a plate's is under one megabyte, but a profile card's
+  /// frame is eight or more, and there is one for each height of card. What the frame being drawn has used stays,
+  /// however much it is, or each copy of it would be drawn anew.
+  static const _most = 32 << 20;
+
+  static final _held = <Object, ({Object tick, ui.Image image, Duration used})>{};
 
   /// Off, each copy draws itself as before (for a test that compares the two).
   static bool enabled = true;
@@ -20,7 +26,7 @@ abstract final class FxCache {
   /// How many pictures have been drawn, for a test.
   static int drawn = 0;
 
-  /// How many are held, and the bytes they take, for a test.
+  /// How many are held (for a test), and the bytes they take.
   static int get held => _held.length;
   static int get bytes => _held.values.fold(0, (sum, h) => sum + h.image.width * h.image.height * 4);
 
@@ -29,6 +35,7 @@ abstract final class FxCache {
   static void paint(Canvas canvas, Size size, {required Object look, required Object tick, required double dpr, required EdgeInsets bleed, required void Function(Canvas canvas, Size size) draw}) {
     if (!enabled || size.isEmpty || !dpr.isFinite || dpr <= 0) return draw(canvas, size);
     final key = (look, size, dpr, bleed);
+    final now = SchedulerBinding.instance.currentSystemFrameTimeStamp;
     var held = _held.remove(key);
     if (held == null || held.tick != tick) {
       final out = bleed.inflateRect(Offset.zero & size);
@@ -43,15 +50,14 @@ abstract final class FxCache {
       final image = picture.toImageSync(w, h);
       picture.dispose();
       held?.image.dispose();
-      held = (tick: tick, image: image);
+      held = (tick: tick, image: image, used: now);
       drawn++;
-    }
-    _held[key] = held;
-    while (_held.length > _keep) {
-      final first = _held.keys.first;
-      _held.remove(first)!.image.dispose();
+      while (_held.length >= _keep || (_held.isNotEmpty && bytes + w * h * 4 > _most && _held.values.first.used != now)) {
+        _held.remove(_held.keys.first)!.image.dispose();
+      }
     }
     final img = held.image;
+    _held[key] = (tick: held.tick, image: img, used: now);
     final out = bleed.inflateRect(Offset.zero & size);
     canvas.drawImageRect(
       img,
@@ -61,7 +67,8 @@ abstract final class FxCache {
     );
   }
 
-  /// Lets every picture go (a test, or memory short).
+  /// Lets every picture go: the app is put away, memory is short (lib/pictures_away.dart), or a test. What is on the
+  /// screen stays there, and is drawn again as it is next painted.
   static void clear() {
     for (final h in _held.values) {
       h.image.dispose();

@@ -762,6 +762,7 @@ void main() {
       _perf('plates4+plates5', 'megabytes of picture held after twenty profile cards in the Star Spine, 500 to 690 points high, at two pixels a point', megabytes(), 'MB');
       _perf('plates4+plates5', 'pictures held then', FxCache.held, 'pictures');
       expect(FxCache.drawn - from, 20, reason: 'each drawn once');
+      expect(megabytes(), inInclusiveRange(8, 32), reason: 'was all twenty of them: the card open, and the few before it');
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -821,6 +822,7 @@ void main() {
           tester.binding.handleMemoryPressure();
         }
         _perf('plates4+plates5', 'megabytes of picture still held with the app $says, after those twenty cards', megabytes(), 'MB');
+        expect(FxCache.held, 0, reason: 'was all of them, for as long as the app ran');
         if (away) {
           for (final state in [AppLifecycleState.inactive, AppLifecycleState.resumed]) {
             tester.binding.handleAppLifecycleStateChanged(state);
