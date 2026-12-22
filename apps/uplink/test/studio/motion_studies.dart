@@ -311,7 +311,7 @@ class _AnchorState extends State<_Anchor> with SingleTickerProviderStateMixin {
     final t = ((raw - _delay) / (1 - _delay)).clamp(0.0, 1.0);
     final frame = kind == Target.network && widget.value is double
         ? Transform.translate(offset: Offset((widget.value as double) * (1 - Curves.easeOutCubic.transform(t)), 0), child: widget.child)
-        : kind.frame(context, style, t, widget.child);
+        : kind.frame(context, style, AlwaysStoppedAnimation(t), widget.child);
     return CustomPaint(foregroundPainter: _Outline(t, _locate), child: frame);
   }
 }
