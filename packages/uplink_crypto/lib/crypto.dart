@@ -9,11 +9,14 @@ import 'fast_gcm.dart';
 /// the one its encryption already has (android/.../E2e.kt), kept by Android; this is the same thing in Dart, for
 /// a computer, for the tests, and for checking the two agree.
 class NetKeys {
-  NetKeys._(this._private, this.public);
+  NetKeys._(this._private, [this._public]);
   final ECPrivateKey _private;
 
-  /// The public half as 33 bytes: 02 or 03 for y's parity, then x. What E2eCrypto.publicBytes makes.
-  final Uint8List public;
+  /// The public half as 33 bytes: 02 or 03 for y's parity, then x. What E2eCrypto.publicBytes makes. Of a pair made
+  /// [fromScalar] it is worked out when it is first asked for, and kept: up to 150 prekeys are read back at every start,
+  /// and only the newest one's public half is ever used.
+  Uint8List get public => _public ??= _publicOf(_private);
+  Uint8List? _public;
 
   /// The name the others know this install by (NetCrypto.idOf).
   String get id => NetCrypto.idOf(public);
@@ -30,8 +33,14 @@ class NetKeys {
 
   static NetKeys fromScalar(List<int> scalar) {
     final d = BigInt.parse(NetCrypto.hex(scalar), radix: 16);
+    // No bytes give one: refused here, not when the public half is asked for.
+    if (d.isNegative) throw ArgumentError('a scalar below nothing');
+    return NetKeys._(ECPrivateKey(d, NetCrypto.curve));
+  }
+
+  static Uint8List _publicOf(ECPrivateKey private) {
     assert(++multiplications > 0);
-    return NetKeys._(ECPrivateKey(d, NetCrypto.curve), (NetCrypto.curve.G * d)!.getEncoded(true));
+    return (NetCrypto.curve.G * private.d)!.getEncoded(true);
   }
 
   /// How many public halves have been worked out from a private one (a P-256 multiplication, some milliseconds in Dart),

@@ -70,10 +70,12 @@ void main() {
       var from = NetKeys.multiplications;
       await fs.load();
       _perf('crypto1', 'public keys worked out as 150 kept prekeys are read at the start', NetKeys.multiplications - from, 'P-256 multiplications');
+      expect(NetKeys.multiplications - from, 0, reason: 'none is asked for yet');
 
       from = NetKeys.multiplications;
       final bundle = fs.bundle!;
       _perf('crypto1', 'public keys worked out as the newest is then offered', NetKeys.multiplications - from, 'P-256 multiplications');
+      expect(NetKeys.multiplications - from, 1, reason: 'the newest one\'s alone');
       expect(bundle.prekey, entries.last['i']);
       expect(bundle.key, newest, reason: 'the same key as ever');
 
@@ -105,6 +107,7 @@ void main() {
       final from = NetKeys.multiplications;
       await keys.load();
       _perf('crypto1', 'public keys worked out as a circle inbox and six old ones are read', NetKeys.multiplications - from, 'P-256 multiplications');
+      expect(NetKeys.multiplications - from, 0);
       expect(keys.inboxKey, NetKeys.fromScalar(NetCrypto.unhex(kept['i'] as String)).public);
       expect(secrets.writes, 0);
     });
