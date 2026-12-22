@@ -3210,8 +3210,9 @@ class _SpacePictureState extends State<SpacePicture> {
 
   void _changed() {
     if (!mounted) return;
-    // Looked for each time, as a build looks: one asked for and not answered is asked for again here.
-    if (_picture() != _given) setState(() {});
+    // Looked for each time, as a build looks: one asked for and not answered is asked for again here. Out of sight,
+    // where no frame is drawn, the look waits for the build when the window is seen again: nobody is asked meanwhile.
+    if (!SchedulerBinding.instance.framesEnabled || _picture() != _given) setState(() {});
   }
 
   /// Their picture as it is kept on this device (your own for you), or null; one they say they have that is not
