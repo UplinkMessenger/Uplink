@@ -455,8 +455,12 @@ void main() {
 
     testWidgets('a window made taller or shorter unpacks nothing again', (t) async {
       await online(() async {
-        await show(t, [text(_flat(1200, 1600)), link(1200, 1600), networkCard(1200, 1600), friendsFiles([for (var n = 1; n <= 3; n++) spaceFile(1200, 1600, n)])]);
-        await _until(t, () => renders(t).length == 4, 'the pictures');
+        await show(t, [
+          text(_flat(1200, 1600)), link(1200, 1600), networkCard(1200, 1600), friendsFiles([for (var n = 1; n <= 3; n++) spaceFile(1200, 1600, n)]), //
+          // A whole page's screenshot by itself: its place is as wide however tall it is.
+          friendsFiles([spaceFile(240, 2400, 4)]),
+        ]);
+        await _until(t, () => renders(t).length == 5, 'the pictures');
         List<ImageProvider> pictures() => [for (final e in raw.evaluate()) e.findAncestorWidgetOfExactType<Image>()!.image];
         final before = pictures();
         for (final height in [700.0, 420.0, 982.0, 1400.0]) {

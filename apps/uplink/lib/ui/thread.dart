@@ -3648,7 +3648,7 @@ class _Picture extends StatelessWidget {
         final bytes = snap.data;
         if (bytes == null) return snap.connectionState == ConnectionState.done ? gone() : waiting();
         final across = (maxWidth * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 2048);
-        final tall = PhotoStack.decodeHeight(context, fixed ?? Size(maxWidth, maxWidth * 1.3), fit);
+        final tall = PhotoStack.decodeHeight(context, fixed ?? Size.square(maxWidth * 1.3), fit);
         if (Sms.instance.isDraft(id)) (_drawnAt[id] ??= {}).add((across, tall));
         return GestureDetector(
           behavior: HitTestBehavior.opaque,

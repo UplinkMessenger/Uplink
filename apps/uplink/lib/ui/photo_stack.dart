@@ -46,9 +46,10 @@ class PhotoStack extends StatefulWidget {
   /// How tall to unpack a picture drawn in a slot of [size] with [fit] ([fittedPicture]); null where it is cropped to
   /// fill it, which takes all of its width. For the tallest the slot can be with the window as wide as it is, not for
   /// its height now: a window made taller or shorter would unpack every picture in it again. An album's slot is never
-  /// taller than it is wide, and a single picture whose size is known is as wide as its height makes it.
+  /// taller than it is wide. One that is taller has a single picture whose size is known, as wide as its height makes it
+  /// but for a strip, which is given 96 points however tall it is.
   static int? decodeHeight(BuildContext context, Size size, [BoxFit fit = BoxFit.contain]) =>
-      fit == BoxFit.contain ? wholeDecodeHeight(context, math.min(_tallest(context), math.max(size.width, size.height))) : null;
+      fit == BoxFit.contain ? wholeDecodeHeight(context, size.height > size.width ? _tallest(context) : math.min(_tallest(context), size.width)) : null;
 
   @override
   State<PhotoStack> createState() => _PhotoStackState();
