@@ -64,7 +64,7 @@ void main() {
     });
 
     test('a call that Lanes knows by name is one of the calls it answers', () {
-      final named = [..._lane('THINKS'), ..._lane('SENDS'), ..._lane('HOLDS')];
+      final named = [..._lane('THINKS'), ..._lane('SENDS'), ..._lane('READS'), ..._lane('HOLDS')];
       expect(named.length, greaterThan(20));
       expect(named.toSet(), hasLength(named.length), reason: 'each in one place only');
       for (final name in named) {
