@@ -95,6 +95,10 @@ void main() {
       final limits = [for (final m in RegExp(r'store\.messages\(thread, (\d+)\)').allMatches(incoming)) int.parse(m[1]!)];
       expect(limits.first, 8, reason: 'the last few it shows');
       _perf('android3', 'messages read whole and opened for one text\'s notification, at most', limits.fold(0, (a, b) => a + b), 'messages');
+      expect(limits, hasLength(1));
+      // How many are unread in all, for the app's icon, is counted from what stands beside the words (UnreadTest.kt).
+      expect(incoming, contains('.setNumber(store.unread(thread, 300)'));
+      expect(_between(_code('Store.kt'), 'fun unread(thread: Long', 'fun recentInbox('), isNot(contains('"body"')));
     });
 
     test('what is done for it on the thread the app is drawn on, once it is kept', () {
@@ -107,7 +111,20 @@ void main() {
       final at = [for (final s in steps) kept.indexOf(s)];
       expect(at, everyElement(isNonNegative));
       expect(at, [...at]..sort());
-      _perf('android3', 'steps taken for an arriving text on the thread the app is drawn on, after it is kept', steps.where(onMain.contains).length, 'steps');
+      final left = steps.where(onMain.contains).toList();
+      _perf('android3', 'steps taken for an arriving text on the thread the app is drawn on, after it is kept', left.length, 'steps');
+      // What it brought is written down there, before the app can read any of it. That it came is said elsewhere, in its turn
+      // (InTurnTest.kt): its notification, which can mean reading every contact, and all that followed it.
+      expect(left, steps.takeWhile((s) => s != 'Notifier.incoming('));
+    });
+
+    test('the app goes on while it is said, and neither leaves up what is read meanwhile nor ends in the middle', () {
+      final calls = _calls();
+      for (final name in ['markRead', 'deleteThread', 'deleteThreads', 'setOpenThread']) {
+        expect(calls[name], contains('Notifier.putAway(applicationContext, t'), reason: name);
+        expect(calls[name], isNot(contains(RegExp(r'Notifier\.(seen|cancel)\('))), reason: name);
+      }
+      expect(calls['restartApp'], contains('if (InTurn.texts.busy)'));
     });
   });
 
@@ -123,7 +140,7 @@ void main() {
     test('how often they are read and drawn again as a chat is opened', () {
       // Opening it takes its notification down, and reading it marks it read.
       final calls = _calls();
-      final draws = [calls['setOpenThread']!, calls['markRead']!].where((c) => c.contains('Notifier.seen(applicationContext, t)'));
+      final draws = [calls['setOpenThread']!, calls['markRead']!].where((c) => c.contains(RegExp(r'Notifier\.(seen|putAway)\(applicationContext, t\)')));
       _perf('android4', 'times every widget is read and drawn again as one chat is opened', draws.length, 'times');
     });
   });

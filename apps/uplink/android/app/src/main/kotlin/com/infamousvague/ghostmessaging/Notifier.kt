@@ -188,8 +188,13 @@ object Notifier {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
+    private val away = PutAway()
+
     /** Shows [thread]'s unread messages; true where a notification is up for it (GmListener waits on this). */
-    fun incoming(context: Context, thread: Long): Boolean {
+    fun incoming(context: Context, thread: Long): Boolean =
+        away.making(thread, unread = { try { Store(context).unread(thread, 8) > 0 } catch (_: Exception) { true } }) { say(context, thread) }
+
+    private fun say(context: Context, thread: Long): Boolean {
         // -1 is "the list", never a conversation. A bridged conversation below that (GmBridge) is notified like any.
         if (thread == -1L) return false
         // Open on the screen now: nothing to notify, and nothing is missed; the message sound says it came.
@@ -203,9 +208,10 @@ object Notifier {
         // and without its alert, and the message sound says it came, as with the conversation open in the app.
         val inBubble = thread in Bubbles.showing
         if (inBubble) Sounds.messageIn(context)
-        val people = store.threadPeople(thread)
+        // Before who it is with, which can mean reading every contact: what came is not to be marked read before it is said.
         val unread = store.messages(thread, 8).filter { !(it["outgoing"] as Boolean) && !(it["read"] as Boolean) }.reversed()
         if (unread.isEmpty()) { seen(context, thread); return false }
+        val people = store.threadPeople(thread)
         val ui = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
         // A text the list hides (a kind the filter has unticked, or Spam) makes no notification, the app open or not; it
         // still arrives and is kept (GMFB-18, Matt, Android 0.12.3: "If we dont have a specific kind of message enabled
@@ -285,7 +291,7 @@ object Notifier {
             .setOnlyAlertOnce(inBubble)
             // How many of its messages are unread, not only the few it shows: a launcher that puts a number on the app's
             // icon adds these up (GMFB-85). Read, it goes, and the number with it.
-            .setNumber(store.messages(thread, 300).count { !(it["outgoing"] as Boolean) && !(it["read"] as Boolean) }.coerceAtLeast(unread.size))
+            .setNumber(store.unread(thread, 300).coerceAtLeast(unread.size))
         if (code != null) {
             builder.addAction(Notification.Action.Builder(
                 Icon.createWithResource(context, android.R.drawable.ic_menu_save), "Copy $code",
@@ -492,6 +498,12 @@ object Notifier {
         if (thread >= CHAT_BASE || !Bubbles.quieten(context, thread)) cancel(context, thread)
     }
 
+    /** The person put [thread]'s notification away: read it here ([seen]) or [deleted] it. One being made just now goes too. */
+    fun putAway(context: Context, thread: Long, deleted: Boolean = false) {
+        val app = context.applicationContext
+        away.put(thread) { if (deleted) cancel(app, thread) else seen(app, thread) }
+    }
+
     /**
      * Encryption is on with the person in [thread], and a text of theirs came without it (E2e.arrived; Matt,
      * 2026-11-14: "detect if a user is sending us unencrypted messages and let us know so we can disable it").
@@ -608,14 +620,14 @@ class NotificationActionReceiver : BroadcastReceiver() {
             }
             READ -> {
                 store.markRead(thread)
-                Notifier.seen(context, thread)
+                Notifier.putAway(context, thread)
             }
             COPY -> {
                 val code = intent.getStringExtra("code") ?: return
                 val clip = context.getSystemService(android.content.ClipboardManager::class.java)
                 clip.setPrimaryClip(android.content.ClipData.newPlainText("Code", code))
                 store.markRead(thread)
-                Notifier.seen(context, thread)
+                Notifier.putAway(context, thread)
             }
         }
         Bus.changed(thread)

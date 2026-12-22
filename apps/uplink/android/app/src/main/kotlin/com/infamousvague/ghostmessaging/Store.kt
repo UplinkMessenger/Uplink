@@ -703,6 +703,22 @@ class Store(private val context: Context) {
         return finalizeMessagesPage(out, hiddenMessages(), originals, limit, mmsSenders)
     }
 
+    /**
+     * How many of the newest [limit] messages of [thread] came and are not read: of the same messages [messages] reads,
+     * without what is in them. Which of Google Messages' own (GmBridge) Android has too is told by their words, so a
+     * conversation with any of those is read whole.
+     */
+    fun unread(thread: Long, limit: Int): Int {
+        if (try { GmBridge.Db.get(context).messagesOfThread(thread, 1).isNotEmpty() } catch (_: Exception) { false }) return unreadOf(messages(thread, limit))
+        val rows = ArrayList<Map<String, Any?>>()
+        fun read(kind: String, uri: Uri, box: String, inbox: Int, unit: Long) = resolver.query(uri, arrayOf("_id", "date", box, "read"), "thread_id IN ($thread)", null, "date DESC LIMIT $limit")?.use { c ->
+            while (c.moveToNext()) rows += mapOf("id" to c.getLong(0), "kind" to kind, "date" to c.getLong(1) * unit, "outgoing" to (c.getInt(2) != inbox), "read" to (c.getInt(3) != 0))
+        }
+        read("sms", Telephony.Sms.CONTENT_URI, "type", Telephony.Sms.MESSAGE_TYPE_INBOX, 1)
+        read("mms", Telephony.Mms.CONTENT_URI, "msg_box", Telephony.Mms.MESSAGE_BOX_INBOX, 1000)
+        return unreadOf(newest(rows, hiddenMessages(), limit))
+    }
+
     /** The texts that arrived since [since], opened where they were sealed: their words and when, newest first. */
     fun recentInbox(since: Long, limit: Int = 20): List<Pair<String, Long>> {
         val out = ArrayList<Pair<String, Long>>()
@@ -1640,6 +1656,16 @@ class Store(private val context: Context) {
         const val NOTICE_DOWNLOADING = 129
         const val NOTICE_FAILED = 130
 
+        /** The newest [limit] of a conversation's [messages] but the [hidden] ones ("kind:id"), the newest first. */
+        internal fun newest(messages: MutableList<Map<String, Any?>>, hidden: Set<String>, limit: Int): List<Map<String, Any?>> {
+            if (hidden.isNotEmpty()) messages.removeAll { "${it["kind"]}:${it["id"]}" in hidden }
+            messages.sortByDescending { it["date"] as Long }
+            return if (messages.size > limit) messages.subList(0, limit) else messages
+        }
+
+        /** How many of [messages] came and are not read. */
+        internal fun unreadOf(messages: List<Map<String, Any?>>): Int = messages.count { !(it["outgoing"] as Boolean) && !(it["read"] as Boolean) }
+
         internal fun finalizeMessagesPage(
             messages: MutableList<Map<String, Any?>>,
             hidden: Set<String>,
@@ -1647,10 +1673,7 @@ class Store(private val context: Context) {
             limit: Int,
             senders: MmsSenderLookup,
         ): List<Map<String, Any?>> {
-            if (hidden.isNotEmpty()) messages.removeAll { "${it["kind"]}:${it["id"]}" in hidden }
-            messages.sortByDescending { it["date"] as Long }
-            val page = if (messages.size > limit) messages.subList(0, limit) else messages
-            val resolved = senders.applyToPage(page)
+            val resolved = senders.applyToPage(newest(messages, hidden, limit))
             return if (originals.isEmpty()) resolved else resolved.map { m ->
                 val original = originals["${m["kind"]}:${m["id"]}"]
                 if (original == null) m else m + mapOf("edited" to true, "original" to original)

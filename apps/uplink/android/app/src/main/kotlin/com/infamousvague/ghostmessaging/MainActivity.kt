@@ -441,9 +441,9 @@ open class MainActivity : FlutterActivity() {
                 "markRead" -> bg {
                     val t = call.argument<Number>("thread")!!.toLong()
                     // Read, its notification goes; a bubble of it stays on the side of the screen (Notifier.seen).
-                    store.markRead(t); Notifier.seen(applicationContext, t); null
+                    store.markRead(t); Notifier.putAway(applicationContext, t); null
                 }
-                "deleteThread" -> bg { val t = call.argument<Number>("thread")!!.toLong(); store.deleteThread(t); Notifier.cancel(applicationContext, t); null }
+                "deleteThread" -> bg { val t = call.argument<Number>("thread")!!.toLong(); store.deleteThread(t); Notifier.putAway(applicationContext, t, deleted = true); null }
                 "deleteMessage" -> bg { store.deleteMessage(call.argument<String>("kind")!!, call.argument<Number>("id")!!.toLong()); null }
                 "editMessage" -> bg {
                     store.editMessage(call.argument<String>("kind")!!, call.argument<Number>("id")!!.toLong(), call.argument<String>("body") ?: "")
@@ -551,10 +551,13 @@ open class MainActivity : FlutterActivity() {
                         result.success(false)
                     } else {
                         result.success(true)
-                        Handler(Looper.getMainLooper()).postDelayed({
+                        fun restart() {
+                            // Not while a text that has come is being said (InTurn): it would go without its notification.
+                            if (InTurn.texts.busy) { main.postDelayed(::restart, 50); return }
                             startActivity(again)
                             android.os.Process.killProcess(android.os.Process.myPid())
-                        }, 250)
+                        }
+                        main.postDelayed(::restart, 250)
                     }
                 }
                 "blockedNumbers" -> bg { store.blockedNumbers() }
@@ -682,11 +685,11 @@ open class MainActivity : FlutterActivity() {
                 // app's open conversation and the keyboard's colour stay the app's.
                 "setOpenThread" -> if (bubble) {
                     val t = call.argument<Number>("thread")?.toLong() ?: -1
-                    if (t >= 0) io.execute { Notifier.seen(applicationContext, t) }
+                    if (t >= 0) io.execute { Notifier.putAway(applicationContext, t) }
                     result.success(null)
                 } else {
                     openThread = call.argument<Number>("thread")?.toLong() ?: -1
-                    if (openThread >= 0) { val t = openThread; io.execute { Notifier.seen(applicationContext, t) } }
+                    if (openThread >= 0) { val t = openThread; io.execute { Notifier.putAway(applicationContext, t) } }
                     // Ghost Keyboard wears the open conversation's colour (AccentSync.now).
                     AccentSync.nowChanged(this)
                     result.success(null)
@@ -749,7 +752,7 @@ open class MainActivity : FlutterActivity() {
                 "openRcsOff" -> result.success(Arriving.openRcsOff(this))
                 "deleteThreads" -> bg {
                     val threads = (call.argument<List<Number>>("threads") ?: emptyList()).map { it.toLong() }
-                    for (t in threads) { store.deleteThread(t); Notifier.cancel(applicationContext, t) }
+                    for (t in threads) { store.deleteThread(t); Notifier.putAway(applicationContext, t, deleted = true) }
                     Bus.changed(-1)
                     threads.size
                 }
