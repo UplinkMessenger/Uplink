@@ -685,7 +685,13 @@ class Circles extends ChangeNotifier {
   Future<void> _setInviteWord(Circle c, String? word, InviteWords w) async {
     if (!can(c, CirclePerm.circle)) throw StateError('Your role in ${c.name} can\'t change it.');
     final had = c.inviteWord;
-    if (word != null) await w.claim(word, c.link);
+    if (word != null) {
+      // Looked at again once the word's key is made: out of the circle by then, or of a role that may change it, nothing
+      // is claimed for it, and the word it had stays its members'.
+      bool may() => bySeed(c.seed) != null && can(c, CirclePerm.circle);
+      await w.claim(word, c.link, still: may);
+      if (!may()) throw StateError('The circle couldn\'t be changed.');
+    }
     if (had != null && had != word) {
       try {
         await w.drop(had);
@@ -708,8 +714,9 @@ class Circles extends ChangeNotifier {
         await _oneWord(() async {
           final c = bySeed(had.seed), word = c?.inviteWord;
           if (c == null || word == null || !can(c, CirclePerm.circle)) return;
-          // And its word still once the key is made: taken away on another device, or the circle left, meanwhile.
-          await w.claim(word, c.link, still: () => bySeed(c.seed)?.inviteWord == word);
+          // And its word still once the key is made, and this device's to change: taken away on another device, or the
+          // circle left, or the role that may, meanwhile.
+          await w.claim(word, c.link, still: () => bySeed(c.seed)?.inviteWord == word && can(c, CirclePerm.circle));
         });
       } catch (_) {}
     }
