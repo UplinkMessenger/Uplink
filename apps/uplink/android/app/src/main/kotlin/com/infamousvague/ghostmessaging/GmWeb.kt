@@ -84,12 +84,13 @@ object GmWeb {
         }
     }
 
-    /** Asks the helper [op]; its answer, or the error it gave. Blocks: never on the main thread. */
-    fun ask(op: String, args: Map<String, Any?> = emptyMap(), seconds: Long = 60): JSONObject {
+    /** Asks the helper [op]; its answer, or the error it gave. Blocks: never on the main thread. [asked] is given what is waited on. */
+    fun ask(op: String, args: Map<String, Any?> = emptyMap(), seconds: Long = 60, asked: (CompletableFuture<*>) -> Unit = {}): JSONObject {
         val w = input ?: throw IllegalStateException("The Google Messages helper is not running")
         val id = next.getAndIncrement()
         val done = CompletableFuture<JSONObject>()
         waiting[id] = done
+        asked(done)
         val line = JSONObject(args).put("id", id).put("op", op).toString()
         synchronized(w) { w.write(line); w.newLine(); w.flush() }
         try {
@@ -146,44 +147,52 @@ object GmWeb {
      * is kept ([synced]), so that what this one finds new is told apart: newer than that, it came while Uplink was not
      * listening; older, it is a conversation's history, read for the first time.
      */
-    private fun sync() {
-        if (!paired) return
-        try {
+    private fun sync() = readings.ask()
+
+    private val readings: Readings = Readings {
+        if (paired) try {
             val began = System.currentTimeMillis()
             val before = synced()
-            val list = ask("conversations", mapOf("count" to 100)).optJSONArray("items") ?: return
-            for (i in 0 until list.length()) keepConversation(list.getJSONObject(i))
-            for (i in 0 until minOf(list.length(), 25)) {
-                val conv = list.getJSONObject(i).getString("id")
-                val ms = ask("messages", mapOf("conv" to conv, "count" to 30)).optJSONArray("items") ?: continue
-                for (j in 0 until ms.length()) keepMessage(ms.getJSONObject(j), notify = false, before = before)
-            }
-            Bus.changed(-1)
+            val whole = readWhole(
+                ask = { op, args -> question(op, args) },
+                own = { Own(Store(app)) },
+                conversation = ::keepConversation,
+                message = { keepMessage(it, notify = false, before = before) },
+                changed = Bus::changed,
+            )
             // Read through to the end: the next reading counts from when this one began.
-            app.getSharedPreferences("ghost", Context.MODE_PRIVATE).edit().putLong("gmweb_synced", began).apply()
+            if (whole) app.getSharedPreferences("ghost", Context.MODE_PRIVATE).edit().putLong("gmweb_synced", began).apply()
         } catch (_: Exception) {}
     }
+
+    /** [ask], of a reading of the whole ([Readings.question]). */
+    private fun question(op: String, args: Map<String, Any?>): JSONObject = readings.question { asked -> ask(op, args, asked = asked) }
 
     /** When the last whole reading of Google Messages began ([sync]), kept across restarts; 0 before the first. */
     private fun synced(): Long = try { app.getSharedPreferences("ghost", Context.MODE_PRIVATE).getLong("gmweb_synced", 0L) } catch (_: Exception) { 0L }
 
     private val people = ConcurrentHashMap<String, JSONObject>()
 
-    private fun keepConversation(c: JSONObject) {
+    /** This phone's own numbers, as Android gives them, to know yours among a conversation's. */
+    private class Own(private val store: Store) {
+        private val numbers = try { store.ownNumbers() } catch (_: Exception) { emptySet() }
+        fun has(number: String) = number.isNotBlank() && store.isOwn(number, numbers)
+    }
+
+    /** Keeps a conversation; the thread to tell the screens of with its messages, where there is one. */
+    private fun keepConversation(c: JSONObject, own: Own = Own(Store(app))): Long? {
         val conv = c.getString("id")
         val ps = c.optJSONArray("people") ?: JSONArray()
         val addresses = ArrayList<String>()
         // You are among a conversation's people, not always marked as you: known also as the one the conversation
         // sends from, and by this phone's own numbers.
         val outgoing = c.optString("outgoing")
-        val store = Store(app)
-        val own = try { store.ownNumbers() } catch (_: Exception) { emptySet() }
         val called = ArrayList<String>()
         for (i in 0 until ps.length()) {
             val p = ps.getJSONObject(i)
             people["$conv/${p.optString("id")}"] = p
             val number = p.optString("number")
-            val me = p.optBoolean("me") || (outgoing.isNotEmpty() && p.optString("id") == outgoing) || (number.isNotBlank() && store.isOwn(number, own))
+            val me = p.optBoolean("me") || (outgoing.isNotEmpty() && p.optString("id") == outgoing) || own.has(number)
             if (!me && number.isNotBlank() && addresses.none { Store.sameNumber(it, number) }) { addresses += number; called += p.optString("name") }
         }
         val group = c.optBoolean("group")
@@ -199,6 +208,7 @@ object GmWeb {
         threads[conv] = thread
         if (group && c.optBoolean("rcs")) rcsGroups += conv else rcsGroups -= conv
         unreadIn[conv] = c.optBoolean("unread")
+        return null
     }
 
     private val threads = ConcurrentHashMap<String, Long>()
@@ -231,26 +241,27 @@ object GmWeb {
 
     /**
      * Keeps a message: one told of as it came ([notify]), or one found as Google Messages is read whole ([sync], which
-     * says when the reading before it began, [before]).
+     * says when the reading before it began, [before]). The thread to tell the screens of, where there is one; of one told
+     * of as it came they are told here.
      */
-    private fun keepMessage(m: JSONObject, notify: Boolean, before: Long = 0L) {
+    private fun keepMessage(m: JSONObject, notify: Boolean, before: Long = 0L): Long? {
         // Google Messages' own lines about the conversation are not texts: its tombstones ("Texting with Katelynn
         // (SMS/MMS)", a switch to or from RCS, someone joining) and a message with nothing in it at all (Matt,
         // 2026-11-17: a thread full of "Texting with Jade (SMS/MMS)" with a time and an empty line each).
         val status = m.optString("status")
-        if (status.contains("tombstone", ignoreCase = true)) return
+        if (status.contains("tombstone", ignoreCase = true)) return null
         // A picture message still being brought down is not one yet: Google Messages tells of it
         // with a stand-in, then again under the same id once it is had. Kept, and told of, only then, as
         // mautrix-gmessages does.
-        if (GmBridge.downloading(status)) return
+        if (GmBridge.downloading(status)) return null
         // One that will not come down by itself (auto-download off, or it failed): said so, in place of its stand-in.
         val text = GmBridge.notDownloaded(status) ?: m.optString("text")
-        if (text.isBlank() && (m.optJSONArray("media")?.length() ?: 0) == 0) return
+        if (text.isBlank() && (m.optJSONArray("media")?.length() ?: 0) == 0) return null
         val conv = m.getString("conv")
         val thread = threads[conv] ?: run {
             // A message in a conversation not read yet: read it first.
-            try { keepConversation(ask("conversations", mapOf("count" to 100)).optJSONArray("items")?.let { all -> (0 until all.length()).map { all.getJSONObject(it) }.firstOrNull { it.optString("id") == conv } } ?: return) } catch (_: Exception) { return }
-            threads[conv] ?: return
+            try { keepConversation(ask("conversations", mapOf("count" to 100)).optJSONArray("items")?.let { all -> (0 until all.length()).map { all.getJSONObject(it) }.firstOrNull { it.optString("id") == conv } } ?: return null) } catch (_: Exception) { return null }
+            threads[conv] ?: return null
         }
         val out = m.optBoolean("me")
         val from = people["$conv/${m.optString("from")}"]
@@ -295,12 +306,13 @@ object GmWeb {
             val store = Store(app)
             if (notify || (Store.cameSince(time, before) && time > (store.readThreads()[thread] ?: -1L))) store.backFromArchive(thread)
         } catch (e: Exception) { DevLog.add(app, "gmweb", "back from the archive: ${e.message}") }
-        Bus.changed(thread)
+        if (notify) Bus.changed(thread)
         // A new message of theirs, just now: Uplink's notification (Google Messages' own may be off altogether).
         if (justNow) {
             unreadIn[conv] = true
             try { Notifier.incoming(app, thread) } catch (e: Exception) { DevLog.add(app, "gmweb", "notification: ${e.message}") }
         }
+        return thread
     }
 
     /** A picture's number for the screens: from its id, the same every time, never one of Android's (which are small). */

@@ -789,7 +789,8 @@ object GmBridge {
             val update = ContentValues().apply { put("status", status); put("reactions", reactions); if (media != null) put("media", media); if (read) put("read", 1) }
             // Told of again: its words too, where they have changed (a stand-in kept before this fix, now had in full;
             // an edit), so it is the same as Android's copy and shown once.
-            if (db.update("msg", ContentValues(update).apply { if (text.isNotBlank()) put("text", text) }, "gm_id = ?", arrayOf(gmId)) > 0) return false
+            val again = ContentValues().apply { for ((column, v) in toldAgain(null, status, media, reactions, read, text)) if (v is Int) put(column, v) else put(column, v as String?) }
+            if (db.update("msg", again, "gm_id = ?", arrayOf(gmId)) > 0) return false
             // The notification's copy, the nearest first: the same words, or a picture it said only "Photo" or
             // "Attachment" of (sameMessage). It becomes this one, words and all.
             val hasMedia = !media.isNullOrBlank() && media != "[]"

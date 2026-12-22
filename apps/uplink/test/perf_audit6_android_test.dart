@@ -1,0 +1,107 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+/// Android's side of the app, read as text (performance audit 6, batch "android"): there is no Android here to run it
+/// on. What a conversation, a signature or a reading of the list waits behind (android1), what an arriving text does on
+/// the thread the app is drawn on (android3), and what the home screen's widgets ask for that none of them shows
+/// (android4). What decides is run by the phone's own tests: LanesTest.kt, GmReadingTest.kt (android/app/src/test). Each
+/// number is printed as `PERF|<finding>|<what>|<number>|<unit>`.
+///
+///   flutter test --no-pub test/perf_audit6_android_test.dart
+
+const _kt = 'android/app/src/main/kotlin/com/infamousvague/ghostmessaging';
+
+/// A file of the app's Android side without its notes: a line that is only a note says nothing of what is done.
+String _code(String name) => File('$_kt/$name').readAsLinesSync().where((l) => !l.trimLeft().startsWith(RegExp(r'//|\*|/\*'))).join('\n');
+
+/// What is between [from] and the next [to] in [text].
+String _between(String text, String from, String to) {
+  final at = text.indexOf(from), end = text.indexOf(to, at + from.length);
+  expect(at, isNonNegative, reason: from);
+  expect(end, isNonNegative, reason: to);
+  return text.substring(at, end);
+}
+
+/// Dart's calls as MainActivity answers them: each by its name, with all that is written for it.
+Map<String, String> _calls() {
+  final out = <String, String>{};
+  String? name;
+  for (final line in _between(_code('MainActivity.kt'), 'when (call.method) {', 'else -> result.notImplemented()').split('\n')) {
+    name = RegExp(r'^ {16}"(\w+)"\s*->').firstMatch(line)?[1] ?? name;
+    if (name != null) out[name] = '${out[name] ?? ''}$line\n';
+  }
+  expect(out.length, greaterThan(150));
+  return out;
+}
+
+/// The calls [Lanes] keeps under [name], where it keeps such a list.
+Set<String> _lane(String name) {
+  final list = RegExp('val $name = setOf\\(([^)]*)\\)').firstMatch(_code('Lanes.kt'))?[1] ?? '';
+  return {for (final m in RegExp(r'"(\w+)"').allMatches(list)) m[1]!};
+}
+
+void _perf(String finding, String what, int number, String unit) {
+  // ignore: avoid_print
+  print('PERF|$finding|$what|$number|$unit');
+}
+
+void main() {
+  group('android1: the thread nearly every call is answered on', () {
+    // Late: read by the first test that asks, for what is checked as they are read may only be checked inside one.
+    late final calls = _calls();
+    // Each is answered by a block of its own, `bg { … }`; the thread it is done on is the one Lanes gives its name.
+    late final shared = {for (final MapEntry(:key, :value) in calls.entries) if (RegExp(r'\bbg \{').hasMatch(value) && !_lane('THINKS').contains(key) && !_lane('SENDS').contains(key)) key: value};
+
+    test('what the phone\'s model is asked, and what is sent, on the thread the texts are read on', () {
+      final thinks = shared.keys.where((k) => shared[k]!.contains(RegExp(r'Summaries\.|SmartReplies\.')));
+      final sends = shared.keys.where((k) => shared[k]!.contains(RegExp(r'\bSender\.|GmBridge\.sendGroup')));
+      _perf('android1', 'kinds of call to the phone\'s model that hold the thread chats are read on', thinks.length, 'calls');
+      _perf('android1', 'kinds of send that hold the thread chats are read on', sends.length, 'calls');
+    });
+
+    test('what is made ready for Dart on the thread the app is drawn on', () {
+      final on = _between(_code('MainActivity.kt'), 'fun on(executor', 'fun bg(work');
+      _perf('android1', 'kinds of answer (one that worked, one that failed) packed up on the thread the app is drawn on', 'main.post { result.'.allMatches(on).length, 'answers');
+    });
+  });
+
+  group('android3: a text arriving', () {
+    test('what is read to say it came', () {
+      final incoming = _between(_code('Notifier.kt'), 'fun incoming(context: Context, thread: Long)', 'manager(context).notify(');
+      final limits = [for (final m in RegExp(r'store\.messages\(thread, (\d+)\)').allMatches(incoming)) int.parse(m[1]!)];
+      expect(limits.first, 8, reason: 'the last few it shows');
+      _perf('android3', 'messages read whole and opened for one text\'s notification, at most', limits.fold(0, (a, b) => a + b), 'messages');
+    });
+
+    test('what is done for it on the thread the app is drawn on, once it is kept', () {
+      final receive = _between(_code('Messaging.kt'), 'class SmsDeliverReceiver', 'class MmsPushReceiver');
+      final kept = receive.substring(receive.indexOf('store.insertSmsInbox('));
+      final worker = kept.indexOf('goAsync()');
+      final onMain = worker < 0 ? kept : kept.substring(0, worker);
+      const steps = ['E2eCrypto.keyIn(', 'E2e.received(', 'GhostMark.has(', 'store.threadOfSms(', 'Backgrounds.isGhostText(', 'store.setArchived(', 'Notifier.incoming(', 'E2e.arrived(', 'DeskService.sync(', 'Bus.changed(', 'Codes.arrived('];
+      // Each is still done, once, in this order.
+      final at = [for (final s in steps) kept.indexOf(s)];
+      expect(at, everyElement(isNonNegative));
+      expect(at, [...at]..sort());
+      _perf('android3', 'steps taken for an arriving text on the thread the app is drawn on, after it is kept', steps.where(onMain.contains).length, 'steps');
+    });
+  });
+
+  group('android4: the home screen\'s widgets', () {
+    test('what is asked for a row that no widget shows', () {
+      final widgets = _code('GhostWidgets.kt');
+      expect(widgets, isNot(contains('"heard"')), reason: 'none of them shows what someone last wrote apart from the last words');
+      final read = _between(widgets, 'fun chats(context: Context', 'fun open(context: Context');
+      final asks = 'resolver.query('.allMatches(_between(_code('Store.kt'), 'private fun readLatestHeard(', 'private fun latestSnippet(')).length;
+      _perf('android4', 'questions to Android, for each conversation a widget reads with someone not in the contacts, about something no widget shows', read.contains('heard = false') ? 0 : asks, 'questions');
+    });
+
+    test('how often they are read and drawn again as a chat is opened', () {
+      // Opening it takes its notification down, and reading it marks it read.
+      final calls = _calls();
+      final draws = [calls['setOpenThread']!, calls['markRead']!].where((c) => c.contains('Notifier.seen(applicationContext, t)'));
+      _perf('android4', 'times every widget is read and drawn again as one chat is opened', draws.length, 'times');
+    });
+  });
+}

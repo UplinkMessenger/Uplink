@@ -106,6 +106,9 @@ open class MainActivity : FlutterActivity() {
 
     private val io = Executors.newSingleThreadExecutor()
 
+    /** Which of these threads a call is answered on, by its name (Lanes.kt). */
+    private val lanes = Lanes(io)
+
     /**
      * Translation (Translate.kt) on a thread of its own: identifying a language, loading a model and translating can
      * take a second or more, and the texts themselves (on [io]) must not wait behind them.
@@ -321,7 +324,7 @@ open class MainActivity : FlutterActivity() {
                 }
                 if (timed) android.util.Log.v("GhostPerf", "${call.method} ${android.os.SystemClock.elapsedRealtime() - began} ms")
             }
-            fun bg(work: () -> Any?) = on(io, work)
+            fun bg(work: () -> Any?) = on({ lanes.run(call.method, ((call.arguments as? Map<*, *>)?.get("thread") as? Number)?.toLong(), it) }, work)
             if (screenless && call.method in NEEDS_SCREEN) { result.error("no-screen", "Open Uplink first.", null); return@setMethodCallHandler }
             when (call.method) {
                 "status" -> result.success(status())
