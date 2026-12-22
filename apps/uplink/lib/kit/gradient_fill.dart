@@ -111,7 +111,7 @@ class GradientFill extends StatelessWidget {
 
 /// A [BoxDecoration] whose gradient is drawn in one go ([GradientShapes]).
 class GradientBox extends BoxDecoration {
-  const GradientBox({required Gradient super.gradient, super.border, super.borderRadius, super.boxShadow, super.shape});
+  const GradientBox({required Gradient super.gradient, super.color, super.border, super.borderRadius, super.boxShadow, super.shape});
 
   @override
   BoxPainter createBoxPainter([VoidCallback? onChanged]) => GradientShapes._here ? _GradientBoxPainter(this, onChanged) : super.createBoxPainter(onChanged);
@@ -131,6 +131,8 @@ class _GradientBoxPainter extends BoxPainter {
   Paint _filled(Rect rect, TextDirection? direction) {
     if (_paint == null || _paintFor != (rect, direction)) {
       _paint = Paint()..shader = _box.gradient!.createShader(rect, textDirection: direction);
+      // Of a colour under a gradient only how see-through it is counts, as BoxDecoration has it.
+      if (_box.color case final color?) _paint!.color = color;
       _paintFor = (rect, direction);
     }
     return _paint!;

@@ -134,6 +134,7 @@ void main() {
         'a shadow': (BoxDecoration(gradient: _across, borderRadius: BorderRadius.circular(14), boxShadow: shade), GradientBox(gradient: _across, borderRadius: BorderRadius.circular(14), boxShadow: shade)),
         'a hard line': (BoxDecoration(gradient: _across, borderRadius: BorderRadius.circular(14), border: const Border.fromBorderSide(hard)), GradientBox(gradient: _across, borderRadius: BorderRadius.circular(14), border: const Border.fromBorderSide(hard))),
         'a faint line': (BoxDecoration(gradient: _across, borderRadius: BorderRadius.circular(14), border: const Border.fromBorderSide(faint)), GradientBox(gradient: _across, borderRadius: BorderRadius.circular(14), border: const Border.fromBorderSide(faint))),
+        'a see-through colour under it': (BoxDecoration(color: const Color(0x80202830), gradient: _across, borderRadius: BorderRadius.circular(14)), GradientBox(color: const Color(0x80202830), gradient: _across, borderRadius: BorderRadius.circular(14))),
         'a line at one side': (const BoxDecoration(gradient: _across, border: Border(left: hard)), const GradientBox(gradient: _across, border: Border(left: hard))),
         'a line at the start': (const BoxDecoration(gradient: _across, border: BorderDirectional(start: hard, bottom: faint)), const GradientBox(gradient: _across, border: BorderDirectional(start: hard, bottom: faint))),
       };
