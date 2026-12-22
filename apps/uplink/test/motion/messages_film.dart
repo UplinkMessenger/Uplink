@@ -67,7 +67,8 @@ void main() {
 
   film('home-count', 'Roll: what is waiting', (f) async {
     await chat(f, id: 2);
-    f.place(f.tester.getCenter(row(6)) + const Offset(420, 60));
+    // Beside the list: the films before this one have moved its rows about.
+    f.place(const Offset(613, 460));
     await f.shoot('home-count', const Rect.fromLTWH(0, 0, 386, 330), () async {
       await f.roll(300);
       for (final (i, id) in [7, 4, 6].indexed) {
