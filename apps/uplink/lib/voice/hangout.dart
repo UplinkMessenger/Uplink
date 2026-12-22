@@ -1255,17 +1255,30 @@ class HangoutRoom extends ChangeNotifier {
 
   /// [m] as [change] makes it, where it is held, and saved.
   void _changeMessage(String id, HangoutMessage Function(HangoutMessage x) change) {
-    var any = false;
+    final changed = <HangoutMessage>[];
+    var edited = false;
     final next = <HangoutMessage>[];
     for (final x in messages) {
       final y = x.id == id ? change(x) : x;
-      if (!identical(x, y)) any = true;
+      if (!identical(x, y)) {
+        changed.add(y);
+        edited = edited || x.edited != y.edited;
+      }
       next.add(y);
     }
-    if (!any) return;
+    if (changed.isEmpty) return;
     messages = next;
-    store.keepMessages(channel.chatRoom, messages);
+    _keepMessages(changed: changed, now: edited);
     if (!_closedForPay) _said();
+  }
+
+  /// Saves [messages], of which [changed] are new or other than they were and those in [gone] no longer held: that
+  /// alone is written, where the store can. [now], where words were taken back: they are not to stay on the disk.
+  void _keepMessages({Iterable<HangoutMessage> changed = const [], Iterable<String> gone = const [], bool now = false}) {
+    final st = store;
+    st is HangoutChangesStore
+        ? (st as HangoutChangesStore).keepChanges(channel.chatRoom, messages, changed: changed, gone: gone, now: now)
+        : st.keepMessages(channel.chatRoom, messages);
   }
 
   /// Who signs what this device says here: [signer], where its key is this device's own name in the room ([me]); null
@@ -2134,8 +2147,10 @@ class HangoutRoom extends ChangeNotifier {
     _ordered = true;
     messages = kept(all);
     more.forEach(_countMessage);
+    final past = <String>[];
     for (var i = 0; i < all.length - messages.length; i++) {
       final m = all[i];
+      past.add(m.id);
       _messageIds.remove(m.id);
       final left = _senderCounts[m.from]! - 1;
       if (left == 0) {
@@ -2145,7 +2160,7 @@ class HangoutRoom extends ChangeNotifier {
       }
     }
     _indexed = true;
-    store.keepMessages(channel.chatRoom, messages);
+    _keepMessages(changed: more, gone: past);
     _firstHistory?.received();
     changedPeople ? notifyListeners() : _said(came: true);
     onFresh?.call(more);
@@ -2156,7 +2171,7 @@ class HangoutRoom extends ChangeNotifier {
     final gone = messages.where((m) => m.id == id).firstOrNull;
     if (gone == null) return;
     messages = [for (final m in messages) if (m.id != id) m];
-    store.keepMessages(channel.chatRoom, messages);
+    _keepMessages(gone: [id], now: true);
     // The last of what someone wrote here: they are no longer among who has ([shape]).
     gone.from == me || !messages.any((m) => m.from == gone.from) ? notifyListeners() : _said();
   }
@@ -3960,6 +3975,13 @@ abstract class HangoutStore {
   void keepMessages(String room, List<HangoutMessage> messages);
   Roster? roster(String room);
   void keepRoster(String room, Roster roster);
+}
+
+/// A store that can keep what changed of a space's messages without all the others being written again: [messages] is
+/// all of them, as [HangoutStore.keepMessages] is given, [changed] those new or other than they were, [gone] the ids
+/// of those no longer held. [now], where words were taken back: what was kept of them goes at once.
+abstract class HangoutChangesStore {
+  void keepChanges(String room, List<HangoutMessage> messages, {Iterable<HangoutMessage> changed, Iterable<String> gone, bool now});
 }
 
 /// A store that keeps everything in memory only: what a room has where it is given none, and what tests use.

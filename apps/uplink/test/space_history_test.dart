@@ -1,11 +1,23 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/agents/agent.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/chat/mentions.dart';
+import 'package:ghost_messaging/circles/blend.dart';
+import 'package:ghost_messaging/files/files_model.dart';
+import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/voice/channels.dart' show AppHangoutStore;
 import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:ghost_messaging/voice/message_card.dart';
 import 'package:ghost_messaging/voice/space_history.dart';
+import 'package:ghost_messaging/voice/voice.dart';
+
+import 'support/open_space_fakes.dart';
 
 // The relay
 // keeps a month of a space, and a device holds it too: in a file a space (lib/voice/space_history.dart), where it held its
@@ -106,5 +118,389 @@ void main() {
     SpaceHistory.instance.dirForTest = null;
     expect(HangoutRoom.keep, HangoutRoom.keepFew);
     expect(HangoutRoom.kept(busy, now: now).length, HangoutRoom.keepFew);
+  });
+
+  // What changed alone is written, at the end of a tail beside the file (test/perf_audit6_history_test.dart has what
+  // that saves). What follows is that nothing is lost by it, nor kept that shouldn't be.
+  group('the tail', () {
+    final history = SpaceHistory.instance;
+    late AppHangoutStore store;
+    setUp(() => store = AppHangoutStore(AppState()));
+
+    File file([String of = room]) => File('${dir.path}/$of.json');
+    File tail([String of = room]) => File('${dir.path}/$of.tail');
+    List<String> rows(List<HangoutMessage> all) => [for (final x in all) jsonEncode(x.toStored())];
+    String json(List<HangoutMessage> all) => jsonEncode([for (final x in all) x.toStored()]);
+
+    /// What a start of the app finds of [of]: the files alone, nothing waiting.
+    List<String> found([String of = room]) {
+      history.dirForTest = dir;
+      return rows(AppHangoutStore(AppState()).messages(of));
+    }
+
+    /// Has [all] in the file.
+    Future<void> kept(List<HangoutMessage> all) async {
+      store.keepMessages(room, all);
+      await history.flush();
+      expect(file().readAsStringSync(), json(all));
+      expect(tail().existsSync(), isFalse);
+    }
+
+    test('one more message leaves the file as it was, and the two are read as one; the relay is told with all of it in the file', () async {
+      var all = [m(1, 1000), m(2, 2000)];
+      await kept(all);
+      final was = file().readAsStringSync();
+      // The next, one that came late, and two written in the same millisecond, the later name first.
+      for (final more in [[m(3, 3000)], [m(4, 1500)], [m(6, 4000), m(5, 4000)]]) {
+        all = [...all, ...more]..sort((a, b) => a.at != b.at ? a.at.compareTo(b.at) : a.id.compareTo(b.id));
+        store.keepChanges(room, all, changed: more);
+        expect(rows(store.messages(room)), rows(all), reason: 'read before it is written');
+        await history.flush();
+        expect(file().readAsStringSync(), was);
+        expect(found(), rows(all));
+      }
+      expect([for (final x in all) x.id], ['id000001', 'id000004', 'id000002', 'id000003', 'id000005', 'id000006']);
+      // One signed since, in the file, and one in the tail; and the oldest past what is kept.
+      all = [for (final x in all.skip(1)) x.id == 'id000002' || x.id == 'id000005' ? x.copyWith(seal: 'its seal') : x];
+      store.keepChanges(room, all, changed: [all[1], all[3]], gone: ['id000001']);
+      await history.flush();
+      expect(file().readAsStringSync(), was);
+      expect(found(), rows(all));
+
+      await history.checkpoint(room);
+      expect(file().readAsStringSync(), json(all), reason: 'as a build from before reads it');
+      expect(tail().existsSync(), isFalse);
+      expect(found(), rows(all));
+    });
+
+    test('whatever is said, the disk has what the space holds, and not the words taken back', () async {
+      const day = 24 * 60 * 60 * 1000;
+      final hub = FakeHub(), mine = NetKeys.generate(), hers = NetKeys.generate();
+      final channel = VoiceChannel(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), name: 'general', kind: SpaceKind.text, owner: NetCrypto.hex(NetKeys.generate().public));
+      final there = channel.chatRoom, now = DateTime.now().millisecondsSinceEpoch, random = Random(6);
+      var n = 0;
+      HangoutMessage said(int at) => HangoutMessage(id: (++n).toRadixString(16).padLeft(16, '0'), from: hers.id, name: 'Ann', text: 'words $n.', at: at);
+      // Quiet for longer than a space is kept: with each that comes, the oldest of all but the newest 300 goes.
+      file(there).writeAsStringSync(json([for (var i = 0; i < 320; i++) said(now - 40 * day + i * 1000)]));
+      final space = HangoutRoom(channel: channel, route: FakeRoute(hub, mine.id), name: 'Matt', signer: KeysSigner(mine), store: AppHangoutStore(AppState()));
+      await space.open();
+      final ann = FakeRoute(hub, hers.id);
+      await ann.join(there, channel.chatToken);
+      void say(Map<String, Object?> what) => ann.send(there, NetCrypto.seal(channel.key, utf8.encode(jsonEncode(what))));
+      void write(HangoutMessage x) => say({'t': 'msg', ...x.toJson()});
+
+      final takenBack = <String>[];
+      var at = now - day, tails = 0;
+      for (var step = 0; step < 250; step++) {
+        final x = space.messages[space.messages.length - 1 - random.nextInt(40)];
+        switch (random.nextInt(20)) {
+          case < 10:
+            write(said(at += 1000));
+          case 10 || 11:
+            write(said(now - 20 * day + random.nextInt(10 * day)));
+          case 12 || 13:
+            final one = said(at += 1000), other = said(at);
+            write(other);
+            write(one);
+          case < 18:
+            expect(space.send('mine $step.'), isTrue);
+          case 18:
+            takenBack.add(x.text);
+            x.from == mine.id ? expect(space.edit(x, 'changed $step.'), isTrue) : say({'t': 'edit', 'id': x.id, 'x': 'changed $step.', 'ed': now + step});
+          case 19:
+            takenBack.add(x.text);
+            x.from == mine.id ? space.delete(x) : say({'t': 'del', 'id': x.id});
+        }
+        for (var i = 0; i < 4; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+        switch (random.nextInt(10)) {
+          case < 3:
+            // More comes before it is written.
+            continue;
+          case < 8:
+            await history.flush();
+          case 8:
+            await history.checkpoint(there);
+            expect(file(there).readAsStringSync() == json(space.messages), isTrue);
+          case 9:
+            await history.putAway();
+            expect(tail(there).existsSync(), isFalse);
+        }
+        if (tail(there).existsSync()) tails++;
+        expect(rows(AppHangoutStore(AppState()).messages(there)), rows(space.messages), reason: 'after step $step');
+        final disk = file(there).readAsStringSync() + (tail(there).existsSync() ? tail(there).readAsStringSync() : '');
+        for (final words in takenBack) {
+          expect(disk.contains('"$words"'), isFalse, reason: '"$words" was taken back before step $step');
+        }
+      }
+      expect(tails, greaterThan(60), reason: 'most of it without the file being written');
+      expect(takenBack.length, greaterThan(10));
+      space.dispose();
+    });
+
+    test('a write cut short, wherever it is, loses the line it was in and no more', () async {
+      HangoutMessage accents(int i) => HangoutMessage(id: 'id$i', from: 'aa', name: 'Zoë', text: 'ça va – 👍 $i', at: i * 1000);
+      final all = [for (var i = 1; i <= 5; i++) accents(i)];
+      await kept(all.sublist(0, 2));
+      store.keepChanges(room, all.sublist(0, 4), changed: all.sublist(2, 4));
+      await history.flush();
+      final written = tail().readAsBytesSync(), last = utf8.encode(jsonEncode(all[3].toStored())).length + 1;
+      for (var cut = 0; cut <= written.length; cut++) {
+        tail().writeAsBytesSync(written.sublist(0, cut));
+        // A line is whole without its end.
+        final there = all.sublist(0, cut >= written.length - 1 ? 4 : cut >= written.length - last - 1 ? 3 : 2);
+        expect(found(), rows(there), reason: 'cut at $cut of ${written.length}');
+        // What is added after it stands by itself.
+        store.keepChanges(room, [...there, all[4]], changed: [all[4]]);
+        await history.flush();
+        expect(found(), rows([...there, all[4]]), reason: 'cut at $cut of ${written.length}, and added to');
+      }
+      expect(file().readAsStringSync(), json(all.sublist(0, 2)));
+    });
+
+    test('a tail whose file the system has cleared away is nothing kept', () async {
+      final all = [m(1, 1000), m(2, 2000), m(3, 3000)];
+      await kept(all.sublist(0, 2));
+      store.keepChanges(room, all, changed: [all[2]]);
+      await history.flush();
+      file().deleteSync();
+      expect(history.read(room), isNull);
+      expect(found(), isEmpty, reason: 'so the relay is asked for all it keeps');
+      await history.checkpoint(room);
+      expect(found(), isEmpty);
+      // What it hands over is written whole, and the old tail is gone.
+      store.keepChanges(room, [m(4, 4000)], changed: [m(4, 4000)]);
+      await history.flush();
+      expect(tail().existsSync(), isFalse);
+      expect(found(), rows([m(4, 4000)]));
+    });
+
+    test('what a build from before wrote, which knows no tail, stands', () async {
+      final all = [m(1, 1000), m(2, 2000), m(3, 3000)];
+      await kept(all.sublist(0, 2));
+      store.keepChanges(room, all, changed: [all[2]]);
+      await history.flush();
+      // It is handed the third again and hears it changed, and the second deleted.
+      final theirs = [all[0], all[2].withEdit('changed', const [], 5000), m(4, 6000)];
+      file().writeAsStringSync(json(theirs));
+      expect(found(), rows(theirs));
+      // And back in this one, which adds to it.
+      final more = [...theirs, m(5, 7000)];
+      store.keepChanges(room, more, changed: [more.last]);
+      await history.flush();
+      expect(tail().existsSync(), isTrue);
+      expect(found(), rows(more));
+      await history.checkpoint(room);
+      expect(file().readAsStringSync(), json(more));
+    });
+
+    test('stopped with the tail in the file and not yet deleted, nothing comes twice, nor back', () async {
+      // The tail as it stands when it is to be deleted, put back once it is.
+      final before = File('${dir.path}/before');
+      void watch() {
+        tail().renameSync(before.path);
+        Link(tail().path).createSync(before.path);
+      }
+
+      void stopped() {
+        expect(tail().existsSync(), isFalse);
+        before.renameSync(tail().path);
+      }
+
+      final all = [m(1, 1000), m(2, 2000), m(3, 3000)], less = all.sublist(0, 2);
+      await kept(less);
+      store.keepChanges(room, all, changed: [all[2]]);
+      await history.flush();
+      watch();
+      await history.checkpoint(room);
+      stopped();
+      expect(file().readAsStringSync(), json(all));
+      expect(found(), rows(all));
+
+      // That message taken back: the file is again as long as when it was added to the tail.
+      store.keepChanges(room, less, gone: ['id000003'], now: true);
+      watch();
+      await history.flush();
+      stopped();
+      expect(file().readAsStringSync(), json(less));
+      expect(found(), rows(less));
+
+      // And taken back before it was ever in the file.
+      tail().deleteSync();
+      await kept(less);
+      store.keepChanges(room, all, changed: [all[2]]);
+      await history.flush();
+      store.keepChanges(room, less, gone: ['id000003'], now: true);
+      watch();
+      await history.flush();
+      stopped();
+      expect(file().readAsStringSync(), json(less));
+      expect(found(), rows(less));
+    });
+
+    test('what could not be written is written with what came after, and no relay is told before', () async {
+      var all = [m(1, 1000), m(2, 2000)];
+      await kept(all);
+      // The tail can't be added to: the next time the file is written.
+      final inTheWay = Directory(tail().path)..createSync();
+      all = [...all, m(3, 3000)];
+      store.keepChanges(room, all, changed: [all.last]);
+      await history.flush();
+      expect(rows(store.messages(room)), rows(all), reason: 'still read, from here');
+      all = [...all, m(4, 4000)];
+      store.keepChanges(room, all, changed: [all.last]);
+      await history.flush();
+      expect(file().readAsStringSync(), json(all));
+      inTheWay.deleteSync();
+
+      // Nor the file written, whatever else is about to be.
+      final occupied = Directory('${file().path}.new')..createSync();
+      all = [for (final x in all) x.copyWith(seal: 'its seal')];
+      store.keepMessages(room, all);
+      final told = history.checkpoint(room), behind = history.flush();
+      await expectLater(told, throwsStateError);
+      await behind;
+      occupied.deleteSync();
+      await kept(all);
+      occupied.createSync();
+      all = [...all, m(5, 5000)];
+      store.keepChanges(room, all, changed: [all.last]);
+      await history.flush();
+      expect(found(), rows(all), reason: 'the tail has it');
+      await expectLater(history.checkpoint(room), throwsA(anything), reason: 'the file has not');
+      all = [...all.sublist(0, 4), all.last.withEdit('changed', const [], 6000)];
+      store.keepChanges(room, all, changed: [all.last], now: true);
+      await expectLater(history.checkpoint(room), throwsStateError);
+      expect(rows(store.messages(room)), rows(all));
+      occupied.deleteSync();
+      await history.checkpoint(room);
+      expect(file().readAsStringSync(), json(all));
+      expect(tail().existsSync(), isFalse);
+    });
+
+    test('long, or with many at once, it goes into the file', () async {
+      HangoutMessage long(int i) => HangoutMessage(id: 'id$i', from: 'aa', name: 'Ann', text: 'x' * 4000, at: 1000 + i);
+      var all = [long(0)];
+      await kept(all);
+      final sizes = <int>[];
+      for (var i = 1; i <= 40; i++) {
+        all = [...all, long(i)];
+        store.keepChanges(room, all, changed: [all.last]);
+        await history.flush();
+        sizes.add(tail().existsSync() ? tail().lengthSync() : 0);
+      }
+      expect(sizes.where((n) => n == 0).length, 2, reason: 'twice in 160 KB');
+      expect(sizes.reduce(max), lessThan(SpaceHistory.tailMost + 5000));
+      expect(found(), rows(all));
+
+      final many = [for (var i = 0; i <= SpaceHistory.lotMost; i++) m(i, 100000 + i)];
+      all = [...all, ...many];
+      store.keepChanges(room, all, changed: many);
+      await history.flush();
+      expect(tail().existsSync(), isFalse);
+      expect(file().readAsStringSync(), json(all));
+    });
+
+    test('as the app is put away every tail goes into its file', () async {
+      const other = 'fedcba9876543210';
+      for (final r in [room, other]) {
+        store.keepMessages(r, [m(1, 1000)]);
+        await history.flush();
+        store.keepChanges(r, [m(1, 1000), m(2, 2000)], changed: [m(2, 2000)]);
+        await history.flush();
+        expect(tail(r).existsSync(), isTrue);
+      }
+      // And what waits is written.
+      store.keepChanges(other, [m(1, 1000), m(2, 2000), m(3, 3000)], changed: [m(3, 3000)]);
+      await history.putAway();
+      expect(dir.listSync().map((f) => f.path.split('/').last).toSet(), {'$room.json', '$other.json'});
+      expect(file().readAsStringSync(), json([m(1, 1000), m(2, 2000)]));
+      expect(file(other).readAsStringSync(), json([m(1, 1000), m(2, 2000), m(3, 3000)]));
+    });
+
+    test('a file that can\'t be made out is nothing kept, and is mended with what the relay hands over', () async {
+      await kept([m(1, 1000)]);
+      store.keepChanges(room, [m(1, 1000), m(2, 2000)], changed: [m(2, 2000)]);
+      await history.flush();
+      file().writeAsStringSync(file().readAsStringSync().replaceFirst('[', '{'));
+      expect(found(), isEmpty, reason: 'so the relay is asked for all it keeps, not only what came since');
+      final again = [m(1, 1000), m(2, 2000), m(3, 3000)];
+      store.keepChanges(room, again, changed: again);
+      await history.flush();
+      await history.checkpoint(room);
+      expect(file().readAsStringSync(), json(again));
+    });
+
+    test('a full space is made into JSON aside, each kind of message as it would be here, and is read meanwhile', () async {
+      final agent = NetKeys.generate(), person = NetKeys.generate();
+      final delegation = await AgentDelegation.issue(signer: KeysSigner(person), agentPublicKey: agent.public, agentName: 'Claude', principalName: 'Matt', kind: 'claude');
+      final attribution = await AgentAttribution(delegation: delegation).bind(signer: KeysSigner(agent), chatRoom: room, messageId: 'agent', at: 1000);
+      SpaceFile picture(int i) => SpaceFile(id: 'f' * 32, name: 'photo $i.png', size: 12345, mime: 'image/png', sha: '0' * 64, key: Uint8List(32), prefix: Uint8List(8), by: 'aa', byName: 'Ann', at: 1000, thumb: Uint8List.fromList(List.filled(5000, i % 256)), width: 640, height: 480);
+      HangoutMessage kind(int i) {
+        HangoutMessage of({String text = 'words', List<SpaceFile> files = const [], String? sticker, bool voice = false, List<Mention> mentions = const [], PollSpec? poll, PluginChatNote? note, SpaceReply? reply, String? thread, BlendTag? circle, Map<String, Object?>? paid, List<MessageCard> cards = const [], AgentAttribution? agent}) =>
+            HangoutMessage(id: 'id$i', from: 'aa', name: 'Zoë', text: text, at: 1000 + i, files: files, sticker: sticker, voice: voice, mentions: mentions, poll: poll, note: note, reply: reply, thread: thread, circle: circle, paid: paid, cards: cards, agent: agent);
+        return switch (i % 15) {
+          0 => of(files: [picture(i), picture(i + 1)]),
+          1 => of(text: '', sticker: 'ghost-1'),
+          2 => of(text: '', files: [picture(i).withoutThumb()], voice: true),
+          3 => of(text: 'hi @Matt 👻', mentions: const [Mention(3, 5, 'bb')]),
+          4 => of(poll: const PollSpec(options: ['Sushi', 'Pasta'], multi: true)),
+          5 => of(note: const PluginChatNote('recordcall', 'started', {'by': 'Ann'})),
+          6 => of(reply: const SpaceReply(id: 'id1', from: 'bb', name: 'Matt', text: 'what it answers')),
+          7 => of(thread: 'id1'),
+          8 => of(circle: const BlendTag(id: 'c1', name: 'Friday')),
+          9 => of(paid: {'n': 1, 'sig': 'x', 'deep': {'a': [1, 2.5, true]}}),
+          10 => of(cards: const [MessageCard('trade', title: 'Sold', fields: [(name: 'Price', value: '3')], actions: [(label: 'Open', link: 'https://example.com', id: null)], data: {'x': [1]})]),
+          11 => of(agent: attribution),
+          12 => of().copyWith(seal: 'a seal').withEdit('changed', const [], 5000 + i, sealedWords: 'a hash', editSeal: 'another'),
+          13 => of(text: 'a lone \uD83D half, "quotes" and\nlines'),
+          _ => of(),
+        };
+      }
+
+      final all = [for (var i = 0; i < SpaceHistory.asideRows; i++) kind(i)];
+      final text = json(all);
+      expect(rows(AppHangoutStore(AppState()..keep('hangout_abc_m', text)).messages('abc')), rows(all), reason: 'each a message as it would be read');
+      await history.flush();
+      HangoutMessage.storedMade = 0;
+      store.keepMessages(room, all);
+      await history.flush();
+      expect(HangoutMessage.storedMade, 0);
+      expect(file().readAsStringSync() == text, isTrue, reason: 'byte for byte');
+      expect(file().lengthSync(), greaterThan(SpaceHistory.asideBytes));
+
+      // Read while it is written, and what is said meanwhile is written after it.
+      store.keepMessages(room, all);
+      final writing = history.flush();
+      await Future<void>.delayed(Duration.zero);
+      expect(history.read(room) == text, isTrue);
+      final more = [...all, m(1, 9000)];
+      store.keepChanges(room, more, changed: [more.last]);
+      expect(rows(store.messages(room)).length, more.length, reason: 'the newest of it');
+      await writing;
+      expect(file().readAsStringSync() == text, isTrue);
+      await history.checkpoint(room);
+      expect(file().readAsStringSync() == json(more), isTrue);
+      expect(tail().existsSync(), isFalse);
+
+      // The tail put into it aside too, and at no moment is what was in it not to be read.
+      final last = [...more, m(2, 9001)];
+      HangoutMessage.storedMade = 0;
+      store.keepChanges(room, last, changed: [last.last]);
+      await history.flush();
+      expect(tail().existsSync(), isTrue);
+      var put = false;
+      final putting = history.checkpoint(room).whenComplete(() => put = true);
+      var reads = 0;
+      while (!put) {
+        expect(store.messages(room).last.id, 'id000002', reason: 'read ${++reads}');
+        await Future<void>.delayed(Duration.zero);
+      }
+      await putting;
+      expect(HangoutMessage.storedMade, 1, reason: 'the one that was added');
+      expect(tail().existsSync(), isFalse);
+      expect(file().readAsStringSync() == json(last), isTrue);
+    });
   });
 }

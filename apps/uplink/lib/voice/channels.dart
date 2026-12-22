@@ -1601,7 +1601,7 @@ class MovedAway extends ValueNotifier<MovedCall?> {
 }
 
 /// A hangout's chat and roster kept with the device's choices (`hangout_<room>_m`, `hangout_<room>_r`).
-class AppHangoutStore implements HangoutStore, HangoutVotesStore {
+class AppHangoutStore implements HangoutStore, HangoutChangesStore, HangoutVotesStore {
   AppHangoutStore(this.app);
   final AppState app;
 
@@ -1621,8 +1621,8 @@ class AppHangoutStore implements HangoutStore, HangoutVotesStore {
     final files = SpaceHistory.instance;
     final key = 'hangout_${room}_m';
     if (files.on) {
-      final kept = files.read(room);
-      if (kept != null) return _parse(kept);
+      final kept = files.rows(room);
+      if (kept != null) return _read(kept);
       final old = app.choice(key, '');
       if (old.isEmpty || old == '[]') return const [];
       files.write(room, old);
@@ -1634,23 +1634,39 @@ class AppHangoutStore implements HangoutStore, HangoutVotesStore {
 
   static List<HangoutMessage> _parse(String json) {
     try {
-      final list = jsonDecode(json) as List;
-      return [for (final j in list) if (j is Map && j['f'] is String) ?HangoutMessage.fromJson(j.cast<String, dynamic>(), j['f'] as String)];
+      return _read(jsonDecode(json) as List);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static List<HangoutMessage> _read(List<Object?> rows) {
+    try {
+      return [for (final j in rows) if (j is Map && j['f'] is String) ?HangoutMessage.fromJson(j.cast<String, dynamic>(), j['f'] as String)];
     } catch (_) {
       return const [];
     }
   }
 
   @override
-  void keepMessages(String room, List<HangoutMessage> messages) {
+  void keepMessages(String room, List<HangoutMessage> messages) => _keep(room, messages, null);
+
+  @override
+  void keepChanges(String room, List<HangoutMessage> messages, {Iterable<HangoutMessage> changed = const [], Iterable<String> gone = const [], bool now = false}) =>
+      _keep(room, messages, {for (final m in changed) m.id: m.toStored, for (final id in gone) id: null}, now: now);
+
+  void _keep(String room, List<HangoutMessage> messages, Map<String, Object Function()?>? changes, {bool now = false}) {
     final files = SpaceHistory.instance;
     if (!files.on) return app.keep('hangout_${room}_m', jsonEncode([for (final m in messages) m.toStored()]));
     // Made into JSON when the file is written, a moment after the last change, not at each message: the list as it
     // stands now, whatever becomes of the room's own.
-    final held = List<HangoutMessage>.of(messages, growable: false);
-    files.writeLater(room, () => jsonEncode([for (final m in held) m.toStored()]));
+    final make = _maker(List.of(messages, growable: false));
+    changes == null ? files.writeLater(room, make, rows: messages.length) : files.writeChanges(room, changes, make, rows: messages.length, now: now);
     if (app.choice('hangout_${room}_m', '').isNotEmpty) app.keep('hangout_${room}_m', '');
   }
+
+  /// What makes [held] into JSON, with nothing else about it: many are made aside (SpaceHistory.asideRows).
+  static String Function() _maker(List<HangoutMessage> held) => () => jsonEncode([for (final m in held) m.toStored()]);
 
   @override
   Roster? roster(String room) {

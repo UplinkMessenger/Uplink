@@ -171,6 +171,10 @@ void main() {
         perf('history1', '100 messages one at a time in a space of $n: whole files written', SpaceHistory.wholeWrites, 'files');
         perf('history1', '100 messages one at a time in a space of $n: bytes given to the disk', SpaceHistory.bytesWritten, 'bytes');
         perf('history1', '100 messages one at a time in a space of $n: messages made ready to store on the isolate that draws', HangoutMessage.storedMade, 'messages');
+        // Each alone, however many the space holds: about 350 bytes with its seal.
+        expect(SpaceHistory.wholeWrites, 0);
+        expect(SpaceHistory.bytesWritten, lessThan(100 * 512));
+        expect(HangoutMessage.storedMade, 100);
         // Started again, the space is as it was left.
         final again = roomWith(AppHangoutStore(AppState()));
         expect(again.messages.map((m) => jsonEncode(m.toJson())), room.messages.map((m) => jsonEncode(m.toJson())));
@@ -190,6 +194,7 @@ void main() {
       store.keepMessages(channel.chatRoom, all);
       await history.flush();
       perf('history2', 'a space of 5000 saved whole: messages made ready to store on the isolate that draws', HangoutMessage.storedMade, 'messages');
+      expect(HangoutMessage.storedMade, 0, reason: 'made aside');
       expect(base.readAsStringSync() == text, isTrue, reason: 'byte for byte what it always was');
 
       // A deletion.
@@ -204,10 +209,12 @@ void main() {
       expect(room.messages.length, 4999);
       await history.flush();
       perf('history2', 'one deletion in a space of 5000: messages made ready to store on the isolate that draws', HangoutMessage.storedMade, 'messages');
+      expect(HangoutMessage.storedMade, 0, reason: 'made aside');
       expect(base.readAsStringSync() == jsonEncode([for (final m in room.messages) m.toStored()]), isTrue);
       room.dispose();
 
       // A small one is made where it is.
+      base.deleteSync();
       reset();
       store.keepMessages(channel.chatRoom, all.sublist(0, 300));
       await history.flush();
