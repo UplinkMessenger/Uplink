@@ -761,17 +761,18 @@ class CircleMemberFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = person;
+    final p = person, room = p.room;
     Widget face(String? picture) => RippleAvatar(name: p.me ? youFaceName() : p.name, level: 0, size: size, child: pictureOfSpace(context, picture, size));
-    return ListenableBuilder(
-      listenable: Listenable.merge([Me.instance, ProfilePictures.instance, Buddies.instance]),
-      builder: (context, _) {
-        if (p.me) return face(Me.instance.pictureSharp);
-        final friend = Buddies.instance.byId(p.id)?.picture ?? '';
-        if (friend.isNotEmpty) return face(friend);
-        final room = p.room;
+    // Drawn again as its own picture changes, not for anyone else's: each that comes is told to every face on the screen.
+    if (p.me) return Told(listenable: Me.instance, of: () => (Me.instance.pictureSharp, youFaceName()), builder: (_, _) => face(Me.instance.pictureSharp));
+    return Told(
+      listenable: room == null ? Listenable.merge([ProfilePictures.instance, Buddies.instance]) : Buddies.instance,
+      of: () => (friend: Buddies.instance.byId(p.id)?.picture ?? '', kept: room == null ? ProfilePictures.instance.of(p.id) : null),
+      builder: (context, had) {
+        if (had.friend.isNotEmpty) return face(had.friend);
+        // Follows the pictures by itself, and asks the room for theirs.
         if (room != null) return SpacePicture(room: room, id: p.id, builder: (context, picture) => face(picture));
-        return face(ProfilePictures.instance.of(p.id));
+        return face(had.kept);
       },
     );
   }
