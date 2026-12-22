@@ -46,7 +46,7 @@ import 'support/open_space_fakes.dart';
 //   (lib/inbox/helper_store.dart). Now through the updates' library. Needs that library, as
 //   test/desk_update_chunks_test.dart does: `--dart-define=UPLINK_UPDATE_TEST_LIBRARY=<native/uplink-update's>`.
 // - start24: the Mac's and the iPhone's loops that read a file piece by piece kept every piece until they were done.
-//   What that held is measured by tool/perf/read_memory.sh, which runs them.
+//   What that held, and holds, is measured by tool/perf/read_memory.sh, which runs them.
 //
 // Each measurement prints `PERF|<finding>|<what>|<number>|<unit>`: exact counts, but for those in milliseconds, which
 // nothing is held to.
@@ -510,6 +510,7 @@ void main() {
               if ((line.contains('readData(ofLength:') || line.contains('read(upToCount:')) && !line.contains('autoreleasepool')) '${f.path}:${i + 1}',
     ];
     perf('start24', 'loops of the Mac\'s and the iPhone\'s own that hold every piece of a file they have read until they are done', loose.length, 'loops');
+    expect(loose, isEmpty);
   });
 }
 
