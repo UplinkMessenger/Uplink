@@ -15,6 +15,7 @@ import 'package:ghost_messaging/invites/invite_relay.dart';
 import 'package:ghost_messaging/invites/invite_seal.dart';
 import 'package:ghost_messaging/invites/pending_invites.dart';
 import 'package:ghost_messaging/invites/text_invites.dart';
+import 'package:ghost_messaging/kit/gradient_fill.dart' show GradientFill;
 import 'package:ghost_messaging/kit/semantic_colors.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
@@ -641,6 +642,20 @@ void main() {
       expect((name.fontSize, name.fontWeight, name.color), (of('Copy link').fontSize, of('Copy link').fontWeight, of('Copy link').color));
       expect((under.fontSize, under.color), (of('For anyone').fontSize, of('For anyone').color));
       expect((heading.fontSize, heading.color), (of('Files').fontSize, of('Files').color));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    // Where the list ends lies between two pixels as often as not. A fade that ended there too covered its last row of
+    // them in part, and a slice of what is scrolled under it showed.
+    testWidgets('its list fades out at the foot, and the fade goes a point past it', (tester) async {
+      await page(tester);
+      final list = find.byKey(const ValueKey('invite-list')), end = tester.getRect(list).bottom;
+      final shade = find.descendant(of: find.ancestor(of: list, matching: find.byType(Stack)).first, matching: find.byType(GradientFill));
+      final box = tester.getRect(shade), gradient = tester.widget<GradientFill>(shade).gradient as LinearGradient;
+      expect(box.bottom, closeTo(end + 1, 0.01));
+      expect(box.top + box.height * gradient.stops![1], closeTo(end, 0.01), reason: 'the card\'s own colour by the list\'s end');
+      expect(gradient.colors.sublist(1), everyElement(gradient.colors.last));
+      expect(gradient.colors.first.a, 0);
       await tester.pumpWidget(const SizedBox());
     });
 
