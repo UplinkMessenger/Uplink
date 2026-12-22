@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/standalone/welcome.dart';
+import 'package:ghost_messaging/ui/motion/motion.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart';
@@ -112,6 +114,22 @@ void main() {
     });
     v.session = null;
     v.media = null;
+  }, () => data);
+
+  film('through', 'Out of the world the account is made in, into the app', (f) async {
+    final outside = ValueNotifier(true);
+    await f.open(
+      screen: ValueListenableBuilder(
+        valueListenable: outside,
+        builder: (context, still, _) => Through(outside: still, child: still ? StandaloneWelcome(onDone: () {}) : const AppShell()),
+      ),
+    );
+    await f.rest();
+    await f.shoot('through', const Rect.fromLTWH(0, 0, 1180, 760), () async {
+      await f.roll(900);
+      outside.value = false;
+      await f.roll(1900);
+    });
   }, () => data);
 }
 

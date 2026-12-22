@@ -21,6 +21,7 @@ export 'ring_out.dart';
 export 'roll.dart';
 export 'seats.dart';
 export 'toned.dart';
+export 'through.dart';
 export 'trace.dart';
 export 'travel.dart';
 export 'unfold.dart';
