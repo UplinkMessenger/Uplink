@@ -747,6 +747,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _channelList.clear();
     _voiceList.clear();
     _presence.clear();
+    _knownThen = 0;
     _typing.clear();
     _account = null;
     _me = null;
@@ -2690,8 +2691,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   void _hearPresence(Map<String, String> words) {
     final news = words.entries.any((e) => _presence[e.key] != e.value);
     _presence.addAll(words);
-    if (_untold) {
+    final known = _names.length + _avatars.length;
+    if (_untold || known != _knownThen) {
       _untold = false;
+      _knownThen = known;
       notifyListeners();
     }
     if (news && !_disposed) memberPresenceChanges.changed();
@@ -2701,6 +2704,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// show both, so the network is told with the next word of who is on ([_hearPresence]). Not at once: the box for
   /// writing asks for people at each letter of a mention.
   bool _untold = false;
+
+  /// How many names and faces were known at the last word of who is on. Some come where nobody is told: a name with a
+  /// search, with the pins or a page of history, with who reacted. Where more are known at the next word, the network is
+  /// told with it, as [_untold] says.
+  int _knownThen = 0;
 
   @override
   String memberPresence(String who) => _presence[who] ?? '';
