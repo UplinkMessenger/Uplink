@@ -2961,7 +2961,15 @@ class _ProfileFade extends StatelessWidget {
           child: const SizedBox.expand(),
         ),
       ),
-      SizedBox(height: math.max(0.0, solid), child: ColoredBox(color: ground, child: const SizedBox.expand())),
+      SizedBox(
+        height: math.max(0.0, solid),
+        child: DecoratedBox(
+          // Where the fade is poured (GradientShapes) this is put in place of what is beneath it, not over it: the same
+          // picture, its edge smoothed as the fade's is, so where the two meet no line of the list shows through.
+          decoration: BoxDecoration(color: ground, backgroundBlendMode: GradientShapes.here && ground.a == 1 ? BlendMode.src : null),
+          child: const SizedBox.expand(),
+        ),
+      ),
     ]);
   }
 }

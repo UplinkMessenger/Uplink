@@ -21,15 +21,20 @@ import '../platform_info.dart';
 /// rectangle with a gradient straight down or across it, one drawing there, would be two. Linux needs the distance: its
 /// page holds one sample a pixel (Flutter's fl_framebuffer.cc), so an edge drawn straight onto it comes out stepped, as
 /// our icons' did until Wayland was given Skia (linux/runner/my_application.cc), which has no such textures.
+///
+/// A poured edge is smoothed by samples and a plain shape's by the distance. Where the two meet between two pixels, or a
+/// gradient ends on the line on which what it covers does, neither fills the row, and what lies beneath shows through in a
+/// line. There the plain one is put in place of what is beneath it, not over it (BlendMode.src, which is by samples too),
+/// or the gradient goes a point further.
 extension GradientShapes on Canvas {
   /// Whether shapes are poured here.
-  static bool get _here => hereForTest ?? (PlatformInfo.isMacOS || PlatformInfo.isWindows);
+  static bool get here => hereForTest ?? (PlatformInfo.isMacOS || PlatformInfo.isWindows);
 
   /// A test's own answer to it, whatever the test runs on.
   @visibleForTesting
   static bool? hereForTest;
 
-  static bool _asAsked(Paint paint) => paint.shader == null || !_here;
+  static bool _asAsked(Paint paint) => paint.shader == null || !here;
 
   /// How far a corner's two radii are kept from each other, or from half of the shape.
   static const _apart = .0015;
@@ -114,7 +119,7 @@ class GradientBox extends BoxDecoration {
   const GradientBox({required Gradient super.gradient, super.color, super.border, super.borderRadius, super.boxShadow, super.shape});
 
   @override
-  BoxPainter createBoxPainter([VoidCallback? onChanged]) => GradientShapes._here ? _GradientBoxPainter(this, onChanged) : super.createBoxPainter(onChanged);
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) => GradientShapes.here ? _GradientBoxPainter(this, onChanged) : super.createBoxPainter(onChanged);
 }
 
 class _GradientBoxPainter extends BoxPainter {

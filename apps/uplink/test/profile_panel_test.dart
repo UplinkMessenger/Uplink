@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/kit/gradient_fill.dart' show GradientShapes;
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/conversations.dart' show ConversationsScreen;
@@ -284,6 +285,29 @@ void main() {
     final order = tester.allElements.map((e) => e.widget.key).whereType<ValueKey<String>>().map((k) => k.value).toList();
     expect(order.indexOf('shell-profile-fade-side'), lessThan(order.indexOf('shell-profile-panel')));
     expect(tester.takeException(), isNull);
+  });
+
+  // The fade ends over a plain box of the tone, the two meeting where the panel begins, between two pixels as often as not.
+  // Where the fade is poured (GradientShapes) the box is put in place of what is beneath it: laid over it, as anywhere
+  // else, it let the list show in a line along the panel's top.
+  testWidgets('where the fade under the panel ends nothing of the list shows through', (tester) async {
+    addTearDown(() => GradientShapes.hereForTest = null);
+    for (final poured in [true, false]) {
+      GradientShapes.hereForTest = poured;
+      await tester.pumpWidget(const SizedBox());
+      await frame(tester);
+      for (final fade in ['shell-profile-fade-rail', 'shell-profile-fade-side']) {
+        final boxes = find.descendant(of: _key(fade), matching: find.byType(DecoratedBox));
+        expect(boxes, findsNWidgets(2));
+        expect(tester.getRect(boxes.first).bottom, tester.getRect(boxes.last).top);
+        expect(tester.getRect(boxes.last).top, closeTo(tester.getRect(_key('profile-panel')).top, 0.01));
+        BoxDecoration of(Finder box) => tester.widget<DecoratedBox>(box).decoration as BoxDecoration;
+        final tone = of(boxes.last);
+        expect(tone.color, (of(boxes.first).gradient! as LinearGradient).colors.last);
+        expect(tone.color!.a, 1);
+        expect(tone.backgroundBlendMode, poured ? BlendMode.src : null);
+      }
+    }
   });
 
   // Right to left (ar, fa, he, ur): the island at the window's right, your face at its right end, Settings at its left.
