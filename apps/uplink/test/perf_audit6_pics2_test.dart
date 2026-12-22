@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -11,12 +12,20 @@ import 'package:ghost_messaging/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/art/stardust_icon.dart';
+import 'package:ghost_messaging/desktop/link/link.dart';
+import 'package:ghost_messaging/desktop/remote.dart' show LinkCalls;
+import 'package:ghost_messaging/desktop/store.dart' show DeskStore;
 import 'package:ghost_messaging/inbox/account_helper.dart';
+import 'package:ghost_messaging/inbox/chat_links.dart';
+import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/merged_chats.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/standalone/standalone.dart' show StandaloneCalls;
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/common/skeleton.dart';
+import 'package:ghost_messaging/ui/cosmetics_ui.dart' show NameEffectText;
 import 'package:ghost_messaging/ui/hangout_screen.dart' show HangoutChat;
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/photo_stack.dart';
@@ -173,6 +182,10 @@ void main() {
       await _behind(t, on: false);
       _perf('pics21', 'frames in 10 s, a picture that cannot be had in the chat on the screen', front.frames, 'frames');
       _perf('pics21', 'frames in 4 s, the same behind another window', behind.frames, 'frames');
+      expect(front.frames, 0, reason: 'nothing is on its way, so nothing moves');
+      expect(behind.frames, 0);
+      final asked = c.helper.downloads;
+      expect(asked, lessThanOrEqualTo(1), reason: 'asked for no oftener than it was');
       // A message more, and the picture's own changed: the rows drawn again ask again.
       await t.runAsync(() async {
         c.helper.event(msg('t1', 'm40', 'One more', name: 'Jo', ts: 1763200000000 + 41 * 600000));
@@ -182,6 +195,7 @@ void main() {
       await _real(t);
       expect(find.text('One more'), findsOneWidget);
       _perf('pics21', 'times it was asked for after two changes to the chat', c.helper.downloads, 'requests');
+      expect(c.helper.downloads, inInclusiveRange(asked + 1, 2), reason: 'again as its row is drawn again, and no oftener than it was');
       expect(t.takeException(), isNull);
       await _away(t);
     });
@@ -222,8 +236,111 @@ void main() {
       final front = await _idle(t, 10);
       _perf('pics21', 'frames in 10 s after a restart, the picture already on this device', front.frames, 'frames');
       _perf('pics21', 'pictures shown for that one already on this device', drawn(c.dir).evaluate().length, 'pictures');
+      expect(front.frames, 0);
+      expect(drawn(c.dir), findsOneWidget);
       expect(c.helper.downloads, 0);
       await _away(t);
+    });
+
+    testWidgets('a sticker, the small picture of a video, and another file in the same place', (t) async {
+      _countFrames(t);
+      final dir = Directory.systemTemp.createTempSync('perf-pics2');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final first = File('${dir.path}/1.png')..writeAsBytesSync(_png), second = File('${dir.path}/2.png')..writeAsBytesSync(_png);
+      final net = _Shelf();
+      final shown = ValueNotifier(const InboxMedia(kind: 'sticker', fileId: 1, width: 300, height: 300));
+      await pumpScreen(t, await loadSheet(t), Center(child: ValueListenableBuilder(
+        valueListenable: shown,
+        builder: (_, media, _) => InboxMediaView(network: net, media: media, ink: const Color(0xFF000000)),
+      )), AppState(), size: const Size(900, 832), platform: 'desktop');
+      Finder picture(File file) => find.byWidgetPredicate((w) => w is Image && w.image is ResizeImage && (w.image as ResizeImage).imageProvider == FileImage(file));
+      Future<int> frames() async => (await _idle(t, 1)).frames;
+
+      expect(net.asked.map((a) => a.$1), [1]);
+      expect(await frames(), 63, reason: 'on its way');
+      net.asked.last.$2.complete(null);
+      await frames();
+      expect(await frames(), 0, reason: 'not to be had');
+      expect(waiting, findsOneWidget, reason: 'its place is kept');
+
+      shown.value = const InboxMedia(kind: 'video', fileId: 2, thumbId: 3, width: 1600, height: 1200);
+      expect(await frames(), 63);
+      expect(net.asked.map((a) => a.$1), [1, 3]);
+      net.asked.last.$2.complete(null);
+      await frames();
+      expect(await frames(), 0);
+
+      // A photo, and another in its place before it has come: the first's answer is not the second's.
+      shown.value = const InboxMedia(kind: 'photo', fileId: 4, width: 300, height: 300);
+      await t.pump();
+      shown.value = const InboxMedia(kind: 'photo', fileId: 5, width: 300, height: 300);
+      await t.pump();
+      expect(net.asked.map((a) => a.$1), [1, 3, 4, 5]);
+      net.asked[2].$2.complete(first.path);
+      await frames();
+      expect(find.byType(Image), findsNothing);
+      expect(await frames(), 63, reason: 'the second is still on its way');
+      net.asked[3].$2.complete(second.path);
+      await _until(t, () => waiting.evaluate().isEmpty);
+      expect(picture(second), findsOneWidget);
+      expect(waiting, findsNothing);
+      // Its message says where it is now, and it is asked for no more.
+      shown.value = InboxMedia(kind: 'photo', fileId: 5, width: 300, height: 300, path: second.path);
+      await t.pump();
+      expect(net.asked, hasLength(4));
+      expect(picture(second), findsOneWidget);
+      await _away(t);
+    });
+
+    test('in a chat linked from several: a text\'s picture is read once for all who ask, another network\'s asked of it', () async {
+      const part = 987650056;
+      final kept = Directory('${Directory.systemTemp.path}/ghost-text-files/$part');
+      void clear() => kept.existsSync() ? kept.deleteSync(recursive: true) : null;
+      clear();
+      final readPart = MergedChats.readPart;
+      ChatLinks.reset(AppState());
+      MergedChats.reset();
+      final net = _Shelf();
+      net.held['t-kev'] = [InboxMessage(id: '1', text: '', date: DateTime.now(), mine: false, media: const [InboxMedia(kind: 'photo', fileId: 8)])];
+      Inbox.instance = Inbox.of([net]);
+      addTearDown(() {
+        clear();
+        MergedChats.readPart = readPart;
+        Inbox.instance = null;
+        ChatLinks.reset();
+        MergedChats.reset();
+      });
+      ListPhone(const [])
+        ..messages[7] = [
+          {'id': 2, 'kind': 'mms', 'address': '@kevin', 'body': '', 'date': DateTime.now().millisecondsSinceEpoch, 'outgoing': false, 'parts': [{'id': part, 'type': 'image/jpeg', 'name': 'beach.jpg'}]},
+        ]
+        ..install();
+      var reads = 0;
+      Uint8List? answer;
+      MergedChats.readPart = (id) async {
+        reads++;
+        return answer;
+      };
+      final merged = MergedChats.instance;
+      final p = ChatLinks.instance.link('text:@kevin', 'telegram:t-kev');
+      merged.noteTexts([Conversation.from(ListPhone.conversation(7, '@kevin', 'later', name: 'Kevin'))]);
+      await merged.load(p);
+      InboxMedia media({required bool text}) => merged.messagesOf(p).singleWhere((m) => (m.via != 'telegram') == text).media.single;
+
+      final id = media(text: true).fileId;
+      expect(await Future.wait([merged.bring(id)!, merged.bring(id)!]), [null, null], reason: 'both are told it can\'t be had');
+      expect(reads, 1);
+      answer = _png;
+      final path = await merged.bring(id);
+      expect(File(path!).readAsBytesSync(), _png);
+      expect(media(text: true).path, path);
+      expect(await merged.bring(id), path);
+      expect(reads, 2);
+
+      final coming = merged.bring(media(text: false).fileId)!;
+      expect(net.asked.single.$1, 8);
+      net.asked.single.$2.complete('/somewhere/8.jpg');
+      expect(await coming, '/somewhere/8.jpg');
     });
   });
 
@@ -251,6 +368,7 @@ void main() {
       final behind = await _idle(t, 4);
       _perf('pics22', 'frames in 4 s, the same space behind another window', behind.frames, 'frames');
       _perf('pics22', 'objects painted in those 4 s', behind.painted, 'objects');
+      expect((behind.frames, behind.painted), (0, 0));
       // In front again: they move with the next frame, on from where they were.
       final held = shimmer(t);
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -285,6 +403,7 @@ void main() {
       await _real(t, turns: 3);
       final behind = await five();
       _perf('pics22', 'frames in 5 s, the same behind another window', behind, 'frames');
+      expect(behind, 0);
       expect(art, findsWidgets, reason: 'the picture it had stays');
       await _behind(t, on: false);
       expect(await five(), greaterThan(30));
@@ -302,6 +421,7 @@ void main() {
       await _behind(t);
       final behind = await _idle(t, 4);
       _perf('pics22', 'frames in 4 s, the pass behind another window', behind.frames, 'frames');
+      expect(behind.frames, 0);
       final held = drift().value;
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await t.pump(const Duration(milliseconds: 16));
@@ -310,6 +430,46 @@ void main() {
       expect((await _idle(t, 1)).frames, 63);
       await _away(t);
     });
+  });
+
+  testWidgets('pics22: an effect put on, changed, stilled and taken off, in front and behind', (t) async {
+    _countFrames(t);
+    final sheet = await loadSheet(t);
+    Future<int> wear(String id, {bool still = false}) async {
+      await t.pumpWidget(Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: MediaQueryData(disableAnimations: still),
+          child: GlacierTheme(
+            sheet: sheet,
+            attrs: ghostAttrs(AppState(), 'desktop'),
+            child: Center(child: NameEffectText('Maya Chen', id: id, style: const TextStyle(fontSize: 14))),
+          ),
+        ),
+      ));
+      await _idle(t, .1);
+      return (await _idle(t, 1)).frames;
+    }
+
+    expect(await wear(''), 0);
+    await _behind(t);
+    expect(await wear('rainbow'), 0, reason: 'put on behind another window, it waits for its own');
+    await _behind(t, on: false);
+    expect(await wear('rainbow'), 63);
+    expect(await wear('rainbow', still: true), 0);
+    await _behind(t);
+    await _behind(t, on: false);
+    expect(await wear('rainbow', still: true), 0, reason: 'still under "Remove animations", back in front too');
+    expect(await wear('shimmer'), 63);
+    expect(await wear(''), 0);
+    await _behind(t);
+    await _behind(t, on: false);
+    expect(await wear(''), 0);
+    expect(await wear('shimmer'), 63);
+    await t.pumpWidget(const SizedBox());
+    await _behind(t);
+    await _behind(t, on: false);
+    expect(t.takeException(), isNull);
   });
 
   // pics23: a bar of unknown length was built anew at every tick, and in a space's chat, where it stands under a
@@ -350,11 +510,45 @@ void main() {
         debugPrintLayouts = false;
         debugPrint = print;
       }
-      _perf('pics23', 'times the list was laid out in 20 frames', laid.where((l) => RegExp(r'^Laying out .*Render\w*Viewport').hasMatch(l)).length, 'times');
+      final lists = laid.where((l) => RegExp(r'^Laying out .*Render\w*Viewport').hasMatch(l)).length;
+      _perf('pics23', 'times the list was laid out in 20 frames', lists, 'times');
       expect(i.frames, 625, reason: 'it still moves at every frame');
+      expect(i.built, 0);
+      expect(i.painted, lessThanOrEqualTo(5 * 625), reason: 'the bar itself, five objects, at each frame');
+      expect(lists, 0);
       expect(t.takeException(), isNull);
       room.outgoing.clear();
       await _away(t);
+    });
+
+    testWidgets('a bar told how far it is, and then not', (t) async {
+      _countFrames(t);
+      final sheet = await loadSheet(t);
+      Future<int> told(double? value) async {
+        await t.pumpWidget(Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(),
+            child: GlacierTheme(
+              sheet: sheet,
+              attrs: ghostAttrs(AppState(), 'desktop'),
+              child: Center(child: SizedBox(width: 163, child: GlacierProgressBar(value: value, ariaLabel: 'Sending'))),
+            ),
+          ),
+        ));
+        await _idle(t, 1);
+        return (await _idle(t, 1)).frames;
+      }
+
+      final fill = find.descendant(of: find.byType(AnimatedFractionallySizedBox), matching: find.byType(DecoratedBox));
+      expect(await told(null), 63);
+      expect(await told(40), 0);
+      expect(t.getSize(fill).width, closeTo(163 * .4, .01));
+      expect(await told(60), 0);
+      expect(t.getSize(fill).width, closeTo(163 * .6, .01));
+      expect(await told(null), 63);
+      expect(fill, findsNothing);
+      await t.pumpWidget(const SizedBox());
     });
 
     testWidgets('the bar is drawn as it was, pixel for pixel', (t) async {
@@ -506,9 +700,13 @@ void main() {
       expect(find.descendant(of: pills, matching: find.text('report.pdf')), findsOneWidget);
       expect(find.descendant(of: pills, matching: find.text('disk.dmg')), findsOneWidget);
       expect(find.text('1 / 2'), findsOneWidget);
-      _perf('pics26', 'files read whole to send a PDF, a disk image and a photo', phone.read.where((r) => r.$2 == 5 * mb).length, 'files');
-      _perf('pics26', 'bytes read to send them, 5 MB each', phone.read.fold<int>(0, (n, r) => n + r.$2), 'bytes');
-      _perf('pics26', 'bytes held in memory once they are sent, before the message is confirmed', (await held()).bytes, 'bytes');
+      final whole = phone.read.where((r) => r.$2 == 5 * mb).length, total = phone.read.fold<int>(0, (n, r) => n + r.$2), sent = await held();
+      _perf('pics26', 'files read whole to send a PDF, a disk image and a photo', whole, 'files');
+      _perf('pics26', 'bytes read to send them, 5 MB each', total, 'bytes');
+      _perf('pics26', 'bytes held in memory once they are sent, before the message is confirmed', sent.bytes, 'bytes');
+      expect(whole, 1, reason: 'the photo, for its tile');
+      expect(total, 5 * mb + 64, reason: 'and the start of the disk image, whose row asks whether it is a picture');
+      expect(sent.bytes, 5 * mb + 64);
       // The disk image's row still has the whole file to give.
       final row = t.widgetList<TextAttachmentPill>(pills).map((p) => p.attachment).singleWhere((a) => a.name == 'disk.dmg');
       expect((await Sms.instance.part(row.id))?.length, 5 * mb);
@@ -517,6 +715,7 @@ void main() {
       final after = await held();
       _perf('pics26', 'files still held once the message is confirmed', after.files, 'files');
       _perf('pics26', 'bytes still held once the message is confirmed', after.bytes, 'bytes');
+      expect(after, (files: 0, bytes: 0));
       expect(t.takeException(), isNull);
       await _away(t);
     });
@@ -596,6 +795,9 @@ void main() {
       _perf('pics25', 'whole pictures still held after two messages of five were sent and confirmed', after.files, 'files');
       _perf('pics25', 'bytes still held after them, 1 MB each', after.bytes, 'bytes');
       _perf('pics25', 'decoded pictures of theirs still in the picture cache, each holding its whole file', cached(drawn), 'pictures');
+      expect(after, (files: 0, bytes: 0));
+      expect(drawn, hasLength(greaterThanOrEqualTo(12)), reason: 'the ten tiles, and what the two messages showed');
+      expect(cached(drawn), 0);
       expect(identical(Sms.instance.photo('content://contacts/7'), face), isTrue);
       expect(phone.read.where((r) => r.$1 == 'content://contacts/7'), hasLength(1));
       expect(t.takeException(), isNull);
@@ -612,12 +814,14 @@ void main() {
       expect(cross, findsNothing);
       final removed = await held();
       _perf('pics25', 'whole pictures held after one was attached and removed', removed.files, 'files');
+      expect(removed.files, 0);
 
       await open(t, phone);
       await attach(t, phone, paths.sublist(0, 5));
       await _away(t);
       final closed = await held();
       _perf('pics25', 'whole pictures held after a chat was closed with five attached', closed.files, 'files');
+      expect(closed.files, 0);
 
       phone.files.addAll({'/pictures/group-1.jpg': picture(mb), '/pictures/group-2.jpg': picture(mb)});
       await open(t, phone, thread: -42, who: const Person(address: '+15551230042', name: 'Maya', gmGroup: 'chosen'));
@@ -627,7 +831,143 @@ void main() {
       expect(cross, findsNothing);
       final group = await held();
       _perf('pics25', 'whole pictures held after two were sent to a group on Google Messages', group.files, 'files');
+      expect(group.files, 0);
       await _away(t);
+    });
+
+    testWidgets('pics25: one picture attached twice, and a chat closed while its message is on its way', (t) async {
+      final phone = _Phone({'/pictures/twice.jpg': picture(mb), '/pictures/going.jpg': picture(mb)});
+      await open(t, phone);
+      await attach(t, phone, const ['/pictures/twice.jpg', '/pictures/twice.jpg']);
+      await t.tap(cross.first);
+      await _real(t);
+      expect(cross, findsOneWidget);
+      expect((await held()).files, 1, reason: 'the other tile shows it');
+      expect(phone.read, hasLength(1));
+      await t.tap(cross);
+      await _real(t);
+      expect((await held()).files, 0);
+
+      await attach(t, phone, const ['/pictures/going.jpg']);
+      phone.holding = Completer<void>();
+      await send(t, 'On its way');
+      expect(draws(t), isTrue);
+      expect((await held()).files, 1);
+      await _away(t);
+      phone.holding!.complete();
+      await t.pump();
+      expect(phone.sent, [const ['/pictures/going.jpg']]);
+      expect((await held()).files, 0);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('pics25: a picture on its way to one person, and over the composer to the next', (t) async {
+      const path = '/pictures/both.jpg';
+      final phone = _Phone({path: picture(mb)})..holding = Completer<void>();
+      await open(t, phone);
+      final before = (files: files, bytes: bytes);
+      await attach(t, phone, const [path]);
+      await send(t, 'To Maya');
+      await _away(t);
+      await open(t, phone, thread: 10, who: const Person(address: '+15551230043', name: 'Jo Park'));
+      await attach(t, phone, const [path]);
+      final tile = find.byWidgetPredicate((w) => w is Image && w.width == 72);
+      expect(tile, findsOneWidget);
+      phone.holding!.complete();
+      await t.pump();
+      expect(phone.sent, [const [path]]);
+      await t.showKeyboard(find.byType(EditableText));
+      t.testTextInput.updateEditingValue(const TextEditingValue(text: 'To Jo', selection: TextSelection.collapsed(offset: 5)));
+      await t.pump();
+      expect(tile, findsOneWidget, reason: 'the first message gone takes nothing from under the second');
+      expect(phone.read, hasLength(1));
+      await t.tap(cross);
+      await _real(t);
+      expect(await Sms.instance.heldForTest(), before);
+      expect(t.takeException(), isNull);
+      await _away(t);
+    });
+
+    testWidgets('a file on its way: what the composer read of it, or read as it is asked for, until its row goes', (t) async {
+      final phone = _Phone({'/a.jpg': picture(5000), '/b.dmg': other(5000, const [0x78, 0x01]), '/c.rar': picture(5000)})..install(t);
+      final sms = Sms.instance;
+      final before = await sms.heldForTest();
+      // The composer's own reading, which is the row's however soon the composer lets go of it.
+      final read = sms.photo('/a.jpg');
+      sms.holdDraft(-1, '/a.jpg');
+      expect(identical(sms.dropPhoto('/a.jpg'), read), isTrue);
+      expect(identical(sms.partToDraw(-1), read), isTrue);
+      expect(identical(sms.part(-1), read), isTrue);
+      expect((await read)?.length, 5000);
+      expect(sms.drewStart(-1), isFalse);
+      // No picture by its name: nothing of it until it is drawn, then its start alone, and all of it where it is asked for.
+      sms.holdDraft(-2, '/b.dmg', notPicture: true);
+      expect(phone.read, [('/a.jpg', 5000)]);
+      expect((await sms.partToDraw(-2))?.length, 64);
+      expect(sms.drewStart(-2), isTrue);
+      expect((await sms.part(-2))?.length, 5000);
+      expect((await sms.partToDraw(-2))?.length, 64);
+      expect(phone.read.skip(1), [('/b.dmg', 64), ('/b.dmg', 5000)]);
+      // A picture whose name says otherwise: all of it.
+      sms.holdDraft(-3, '/c.rar', notPicture: true);
+      final whole = await sms.partToDraw(-3);
+      expect(whole?.length, 5000);
+      expect(identical(whole, await sms.part(-3)), isTrue);
+      expect(phone.read.skip(3), [('/c.rar', 64), ('/c.rar', 5000)]);
+      // Pushed out by forty others, it is read again from where it is.
+      for (var i = 1; i <= 40; i++) {
+        sms.holdPart(-100 - i, Future.value(Uint8List(1)));
+        await sms.part(-100 - i);
+      }
+      expect((await sms.part(-1))?.length, 5000);
+      for (var i = 1; i <= 40; i++) {
+        await sms.dropPart(-100 - i);
+      }
+      expect(await sms.dropPart(-1), isNotNull);
+      expect((await sms.dropPart(-2))?.length, 64, reason: 'what its row was drawn from');
+      expect(identical(await sms.dropPart(-3), whole), isTrue);
+      expect(await sms.heldForTest(), before);
+      // A menu that was open on the row as it went still has the whole file to give.
+      expect(sms.drewStart(-2), isTrue);
+      expect((await sms.part(-2))?.length, 5000);
+      await sms.dropPart(-2);
+      expect(await sms.heldForTest(), before);
+    });
+
+    test('pics26: a picture is known by how its file starts', () {
+      bool begins(List<int> start) => Sms.beginsPicture(Uint8List.fromList([...start, for (var i = 0; i < 40; i++) 0x55]));
+      for (final start in [
+        _png.sublist(0, 24), const [0xFF, 0xD8, 0xFF, 0xE0], ascii.encode('GIF89a'), ascii.encode('RIFF1234WEBP'), ascii.encode('BM'), //
+        const [0, 0, 1, 0, 1, 0], const [0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63], const [0x49, 0x49, 0x2A, 0], const [0x4D, 0x4D, 0, 0x2A],
+      ]) {
+        expect(begins(start), isTrue, reason: '$start');
+      }
+      for (final start in [
+        ascii.encode('PK\x03\x04'), ascii.encode('Rar!'), ascii.encode('7z'), ascii.encode('xar!'), ascii.encode('BZh9'), ascii.encode('MThd'), ascii.encode('{\\rtf1'), ascii.encode('RIFF1234WAVE'), //
+        const [0x1F, 0x8B, 8], const [0x78, 0x01, 0x73], const [0xFD, 0x37, 0x7A], List.filled(20, 0),
+      ]) {
+        expect(begins(start), isFalse, reason: '$start');
+      }
+      expect(Sms.beginsPicture(Uint8List(0)), isFalse);
+      expect(Sms.beginsPicture(Uint8List.fromList(const [0xFF])), isFalse);
+    });
+
+    test('pics26: a computer answers the start of a file alone, where no more is asked for', () async {
+      final dir = Directory.systemTemp.createTempSync('perf-pics2');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final long = File('${dir.path}/disk.dmg')..writeAsBytesSync([for (var i = 0; i < 1000; i++) i % 251]);
+      final short = File('${dir.path}/note.log')..writeAsBytesSync(const [1, 2, 3]), empty = File('${dir.path}/nothing.log')..createSync();
+      for (final SmsCalls calls in [
+        StandaloneCalls(dir, keychain: false),
+        LinkCalls(PhoneLink(store: _NoPhone(), name: 'A Mac', app: '0.13.63'), DeskStore(dir, keychain: false)),
+      ]) {
+        Future<Uint8List?> photo(File file, [int? head]) => calls.invokeMethod<Uint8List>('photo', {'uri': file.path, 'head': ?head});
+        expect(await photo(long), long.readAsBytesSync());
+        expect(await photo(long, 64), long.readAsBytesSync().sublist(0, 64));
+        expect(await photo(short, 64), const [1, 2, 3]);
+        expect(await photo(empty, 64), isEmpty);
+        expect(await photo(File('${dir.path}/gone.dmg'), 64), isNull);
+      }
     });
 
     testWidgets('pics25: a send that fails puts the pictures back, read no more than they were', (t) async {
@@ -645,6 +985,55 @@ void main() {
       await _away(t);
     });
   });
+}
+
+/// A computer paired with no phone.
+class _NoPhone implements LinkStore {
+  @override
+  Future<PairedPhone?> load() async => null;
+  @override
+  Future<void> save(PairedPhone phone) async {}
+  @override
+  Future<void> clear() async {}
+}
+
+/// A network asked for files one at a time, each answered as the test says, with the messages [held] in its chats.
+class _Shelf extends InboxNetwork {
+  final asked = <(int, Completer<String?>)>[];
+  final held = <String, List<InboxMessage>>{};
+
+  @override
+  Future<String?>? bring(int fileId) {
+    asked.add((fileId, Completer<String?>()));
+    return asked.last.$2.future;
+  }
+
+  @override
+  String get id => 'telegram';
+  @override
+  String get name => 'Telegram';
+  @override
+  InboxState get state => InboxState.ready;
+  @override
+  String? get error => null;
+  @override
+  String? get account => '@matt';
+  @override
+  List<InboxChat> get chats => [for (final id in held.keys) InboxChat(network: 'telegram', id: id, title: 'Kevin', date: DateTime.now())];
+  @override
+  List<InboxMessage> messagesOf(String chatId) => held[chatId] ?? const [];
+  @override
+  Future<void> load(String chatId, {bool older = false}) async {}
+  @override
+  Future<void> send(String chatId, String text) async {}
+  @override
+  Future<void> markRead(String chatId) async {}
+  @override
+  set watching(String? chatId) {}
+  @override
+  Future<void> start(AppState app) async {}
+  @override
+  Future<void> signOut() async {}
 }
 
 /// A helper asked for one picture: refused, or ([holds]) kept waiting until [finish].
@@ -692,6 +1081,9 @@ class _Phone {
   final sent = <List<String>>[];
   bool refuses = false;
 
+  /// A send waits for this, where there is one.
+  Completer<void>? holding;
+
   void install(WidgetTester t) {
     final messenger = t.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async => null);
@@ -712,6 +1104,7 @@ class _Phone {
         case 'messages':
           return messages;
         case 'send' || 'sendGmGroup':
+          await holding?.future;
           if (refuses) throw PlatformException(code: 'send', message: 'no');
           sent.add([for (final f in a['attachments'] as List) '$f']);
           return a['thread'];
