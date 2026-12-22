@@ -14,6 +14,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_store.dart';
+import 'package:ghost_messaging/files/kept_log.dart';
 import 'package:ghost_messaging/inbox/kept_writer.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/file_seal.dart';
@@ -229,9 +230,133 @@ void main() {
     _perf('files21', 'small pictures made again as 20 are added one at a time to a space of 300', pictures, 'pictures');
     expect((SpaceFile.reads, pictures), (20, 0));
     _perf('files21', 'the kept list written as 20 pictures are added one at a time to a space of 300', KeptWriter.written, 'characters');
+    expect(KeptWriter.written, lessThan(400000));
     final again = device().of(_space);
     expect(again.seq, 320);
     expect(_said(FilesList.read(again.log, const OwnerRules(null))), _said(FilesList.read(s.log, const OwnerRules(null))));
+  });
+
+  group('files21: what comes to a long list is kept in a tail beside it', () {
+    File whole() => File('${dir.path}/spaces/$_room.json');
+    File tail() => File('${dir.path}/spaces/$_room.tail');
+    List<String> entries(FilesSpace s) => [for (final e in s.log) jsonEncode(e.toJson())];
+
+    /// [op] added to the space by someone else, read by [s], and written here and now.
+    Future<void> comes(FilesSpace s, Map<String, Object?> op) async {
+      await relay.add(_sam, op);
+      await s.refresh();
+      s.flushKept();
+    }
+
+    /// Five pictures kept by a build from before, long enough for a tail: what comes next has all six written, and then
+    /// come [more], a line each.
+    Future<FilesSpace> space(int more) async {
+      keep([for (var i = 1; i <= 5; i++) _picture(i)]);
+      final s = store.of(_space);
+      await comes(s, FileOp.folder('Trips'));
+      expect(tail().existsSync(), isFalse);
+      final written = whole().readAsStringSync();
+      for (var i = 0; i < more; i++) {
+        await comes(s, FileOp.rename(_picture(1 + i % 5).id, 'Caf\u00e9 $i \u{1F33F}.jpg'));
+      }
+      expect((whole().readAsStringSync() == written, s.log.length, entries(device().of(_space)).join() == entries(s).join()), (true, 6 + more, true));
+      return s;
+    }
+
+    test('a line cut short anywhere: the log is read up to some entry, and the relay hands over the rest', () async {
+      final s = await space(4), all = entries(s), written = whole().readAsStringSync(), lines = tail().readAsBytesSync();
+      final ends = [for (var i = 1; i < lines.length; i++) if (lines[i] == 10 && lines[i - 1] != 10) i];
+      expect((all.length, ends.length), (10, 4));
+      for (var n = 0; n <= lines.length; n++) {
+        // Where a line ends, and here and there in it.
+        final near = ends.any((e) => (n - e).abs() < 3);
+        if (!near && n % 13 != 0) continue;
+        whole().writeAsStringSync(written);
+        tail().writeAsBytesSync(lines.sublist(0, n));
+        final again = device().of(_space);
+        expect(entries(again), all.take(6 + ends.where((e) => n >= e).length), reason: 'cut at $n');
+        if (!near && n % 65 != 0) continue;
+        await again.refresh();
+        again.flushKept();
+        expect(entries(again), all);
+        expect(entries(device().of(_space)), all, reason: 'cut at $n, and written again');
+      }
+    });
+
+    test('a tail left beside a whole that was written after it counts for nothing', () async {
+      final s = await space(3), left = tail().readAsBytesSync();
+      for (var i = 6; tail().existsSync(); i++) {
+        expect(i, lessThan(20), reason: 'it goes into the whole once it is long');
+        await comes(s, FileOp.add(_picture(i)));
+      }
+      final all = entries(s);
+      expect(entries(device().of(_space)), all);
+      // Stopped before it was deleted.
+      tail().writeAsBytesSync(left);
+      final again = device().of(_space);
+      expect(entries(again), all);
+      await comes(again, FileOp.unfolder('Trips'));
+      expect(tail().lengthSync(), greaterThan(left.length));
+      expect(entries(device().of(_space)), entries(again));
+      expect(again.log.length, all.length + 1);
+    });
+
+    test('a build from before reads the same folder, and what it writes is read after', () async {
+      final s = await space(3), all = entries(s);
+      // It knows the one file: these are all the words it reads there (FilesSpace._load as it was).
+      final its = jsonDecode(whole().readAsStringSync()) as Map;
+      expect([for (final e in its['log'] as List) jsonEncode(LoggedOp.fromJson(e)!.toJson())], all.take(6));
+      expect((its['seq'], its['sa'], FilesInfo.from((its['info'] as Map).cast()).seq), (6, 0, 6));
+      // The relay hands it the rest, and one more, and it writes all of them.
+      await comes(s, FileOp.unfolder('Trips'));
+      whole().writeAsStringSync(jsonEncode({'seq': 10, 'log': [for (final e in s.log) e.toJson()], 'sa': 0, 'info': relay.info.toJson()}));
+      final again = device().of(_space);
+      expect((again.seq, entries(again).join()), (10, entries(s).join()));
+      await comes(again, FileOp.folder('Later'));
+      expect((tail().existsSync(), entries(device().of(_space)).join()), (false, entries(again).join()));
+    });
+
+    test('a log the relay began again is written whole, and a line that could not be written made good by the whole', () async {
+      final s = await space(2);
+      relay
+        ..start = 0
+        ..last = ''
+        .._ops.clear();
+      await comes(s, FileOp.add(_picture(50)));
+      expect((s.seq, tail().existsSync(), entries(device().of(_space)).join()), (1, false, entries(s).join()));
+      // Until it is long enough for a tail.
+      for (var i = 51; i <= 53; i++) {
+        await comes(s, FileOp.add(_picture(i)));
+      }
+      expect((whole().lengthSync() >= KeptLog.tailFrom, tail().existsSync()), (true, false));
+      // Something in the tail's place that nothing can be added to.
+      Directory(tail().path).createSync();
+      await comes(s, FileOp.unfolder('Trips'));
+      expect(s.keptWaiting, isTrue, reason: 'to be written again, all of it');
+      s.flushKept();
+      expect(s.keptWaiting, isFalse);
+      Directory(tail().path).deleteSync();
+      expect(entries(device().of(_space)), entries(s));
+      expect(s.log.length, 5);
+    });
+
+    test('a line under way as everything here is deleted is not written after', () async {
+      final s = await space(1), held = Completer<void>();
+      KeptWriter.holdForTest = () => held.future;
+      addTearDown(() => KeptWriter.holdForTest = null);
+      await relay.add(_sam, FileOp.unfolder('Trips'));
+      await s.refresh();
+      expect(s.keptWaiting, isTrue);
+      while (s.keptWaiting) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      final gone = store.wipe();
+      held.complete();
+      await gone;
+      expect(dir.existsSync(), isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect((dir.existsSync(), s.keptWaiting), (false, false));
+    });
   });
 
   // A picture's bytes are what the image cache knows it by, so a small picture made again is decoded again, and its

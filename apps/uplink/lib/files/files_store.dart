@@ -38,6 +38,7 @@ import 'file_stream.dart';
 import 'files_api.dart';
 import 'files_http.dart';
 import 'files_model.dart';
+import 'kept_log.dart';
 import 'received_file.dart' show markFromInternet;
 import '../analytics/analytics.dart';
 
@@ -2170,9 +2171,8 @@ class FilesSpace {
     // A browser keeps no list: it is read from the relay as the space opens.
     if (_store.browser) return;
     try {
-      final f = _file;
-      if (!f.existsSync()) return;
-      final j = jsonDecode(f.readAsStringSync()) as Map;
+      final j = _keptLog.read(_file);
+      if (j == null) return;
       final room = FileSeal.filesRoom(channel.seed);
       // What was kept was checked as it came (and says how far it is believed), but for what 0.9.2 kept unchecked.
       _log = [
@@ -2184,6 +2184,7 @@ class FilesSpace {
         prefix++;
       }
       if (prefix < _log.length) _log = _log.take(prefix).toList();
+      _keptLog.loaded(_log);
       seq = prefix;
       _strictAfter = (j['sa'] as num?)?.toInt();
       if (j['info'] is Map) info = FilesInfo.from((j['info'] as Map).cast<String, dynamic>());
@@ -2194,13 +2195,19 @@ class FilesSpace {
 
   /// The log is kept by another isolate, soon after it changes (lib/inbox/kept_writer.dart): the whole of it, which
   /// only grows, was made JSON and written on the thread that draws at each refresh and each packet
-  /// (docs/performance-audit.md, finding 4).
+  /// (docs/performance-audit.md, finding 4). Of a long one, what came since the last time alone ([KeptLog]).
   late final KeptWriter _writer = KeptWriter(
     file: () => _file,
-    snapshot: () => {'seq': seq, 'log': [for (final e in _log) e.toJson()], 'sa': ?_strictAfter, if (info != null) 'info': info!.toJson()},
+    snapshot: () => _keptLog.next(_log, seq: seq, strict: _strictAfter, info: info?.toJson()),
+    put: KeptLog.put,
+    done: (data, written) {
+      if (_keptLog.done(data, written)) _save();
+    },
     wait: const Duration(milliseconds: 300),
     most: const Duration(seconds: 2),
   );
+
+  final _keptLog = KeptLog();
 
   /// Has the log written soon ([_writer]). Not once the store has let this space go ([_dispose]).
   void _save() {
