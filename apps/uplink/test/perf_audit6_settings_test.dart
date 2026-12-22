@@ -362,6 +362,7 @@ void main() {
       _perf('settings2', 'times Settings\' list is made for 100 packets to or from friends', probe.rows, 'builds');
       _perf('settings2', 'times the list of sections is put together for 100 packets to or from friends', probe.made, 'lists');
       _perf('settings2', 'widgets built for 100 packets to or from friends, a page of one row open', built, 'widgets');
+      expect([probe.pages, probe.rows, probe.made, built], [0, 0, 0, 0]);
     });
 
     testWidgets('what one builds again beside a page of the app\'s own', (tester) async {
@@ -374,10 +375,12 @@ void main() {
         await tester.pump();
       });
       _perf('settings2', 'widgets built for one packet to or from a friend, with Appearance open', built, 'widgets');
+      expect(built, 0);
       probe.zero();
       Net.instance.direct.value++;
       await tester.pump();
       _perf('settings2', 'times the list of sections is put together each time Settings is told to draw again, with Appearance open', probe.made, 'lists');
+      expect(probe.made, 2, reason: 'once for the list, once for the page');
     });
 
     group('over routes set up as the app sets them up', () {
@@ -438,7 +441,9 @@ void main() {
         await Net.instance.start(app, carriers: [PlainCarrier('hub')]);
         await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text'), only: {'hub'});
         expect(Net.instance.board!.used, isNotEmpty);
-        _perf('settings2', 'times 50 texts to a friend tell Settings to draw again', await told(app, 50), 'times');
+        final all = await told(app, 50);
+        _perf('settings2', 'times 50 texts to a friend tell Settings to draw again', all, 'times');
+        expect(all, 0);
       });
 
       test('how often they do with Direct on, whose ledger is told of each too', () async {
@@ -454,6 +459,8 @@ void main() {
         expect(Net.instance.ledger!.sentTo(sam.id), hasLength(51));
         _perf('settings2', 'times 50 texts to a friend tell Settings to draw again, with Direct on', all, 'times');
         _perf('settings2', 'of those, by way of Direct\'s own news (the ledger)', Net.instance.direct.value - before, 'times');
+        // What is left is the ledger's (lib/net/ledger.dart), which says so at every message it lists.
+        expect(all, Net.instance.direct.value - before);
       });
 
       testWidgets('Lately shows the route a packet came by as it comes', (tester) async {
@@ -463,6 +470,9 @@ void main() {
           await Net.instance.send(Net.instance.byId(sam.id)!, Envelope(kind: 'text', ack: false), only: {'hub'});
         });
         await drawSettings(tester, const SettingsSectionScreen('routes-lately'), app: app, size: const Size(412, 1400));
+        final model = tester.widget<SectionPage>(find.byType(SectionPage)).model;
+        var told = 0;
+        model.addListener(() => told++);
         String said() => tester.widgetList<Text>(find.descendant(of: keyed('used-${sam.id}'), matching: find.byType(Text))).last.data!;
         expect(said(), 'Last sent by Relay server, just now; nothing has come lately.');
         for (final route in ['sms', 'hub']) {
@@ -475,6 +485,13 @@ void main() {
           await tester.pump();
           expect(said(), 'Last sent by Relay server, just now; last came by ${route == 'sms' ? 'SMS' : 'Relay server'}, just now.');
         }
+        // And the card over it, whose ages go by.
+        expect(find.text('Something the routes did'), findsNothing);
+        Net.instance.recent.insert(0, NetEvent('Something the routes did'));
+        Net.instance.routesUsed.value++;
+        await tester.pump();
+        expect(find.text('Something the routes did'), findsOneWidget);
+        expect(told, 0, reason: 'its own cards alone are drawn again');
         await tester.pumpWidget(const SizedBox());
       });
 

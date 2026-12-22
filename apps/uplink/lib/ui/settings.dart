@@ -123,9 +123,10 @@ class SettingsModel extends ChangeNotifier {
     Net.instance.addListener(_say);
     // And as the direct route's devices and links change (Settings › Routes › Direct).
     Net.instance.direct.addListener(_say);
-    // And as the route that last carried something to or from someone changes (Settings › Routes › Which route each
-    // conversation is on).
-    Net.instance.routesUsed.addListener(_say);
+    // And as the first thing goes or comes by a route, and as what did is forgotten: Settings › Routes has its row for
+    // Lately in between.
+    _used = _usedNow;
+    Net.instance.routesUsed.addListener(_sayUsed);
     Me.instance.addListener(_say);
     // The packs on this device (lib/plugins/pack): Settings › Developer's Plugins in development lists them, and the
     // search reads their switches.
@@ -160,6 +161,21 @@ class SettingsModel extends ChangeNotifier {
   /// Tells the listeners, unless the model has been let go: an answer may land after it has.
   void _say() {
     if (!_gone) notifyListeners();
+  }
+
+  /// Whether anything had gone or come by a route when the pages were last told to draw again. That is all they show of
+  /// it: Lately, which shows what each message changes, draws itself again (routesLatelyPage).
+  bool _used = false;
+  static bool get _usedNow => Net.instance.board?.used.isNotEmpty ?? false;
+
+  void _sayUsed() {
+    if (_usedNow != _used) _say();
+  }
+
+  @override
+  void notifyListeners() {
+    _used = _usedNow;
+    super.notifyListeners();
   }
 
   /// What is being read for the first time, by [waiting]'s names.
@@ -226,7 +242,7 @@ class SettingsModel extends ChangeNotifier {
     _gone = true;
     Net.instance.removeListener(_say);
     Net.instance.direct.removeListener(_say);
-    Net.instance.routesUsed.removeListener(_say);
+    Net.instance.routesUsed.removeListener(_sayUsed);
     Me.instance.removeListener(_say);
     _installed?.removeListener(_say);
     _market?.removeListener(_say);
@@ -474,11 +490,11 @@ List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<S
 }
 
 /// Where [s] is opened, with [seek]: a part drawn on another section's page ([SettingsSection.inside]) opens that page
-/// at the setting, or at the part's heading; anything else, itself.
-(SettingsSection, String?) settingsOpenedAt(SettingsSection s, SettingsModel model, String? seek) {
+/// at the setting, or at the part's heading; anything else, itself. [sections]: Settings' own, where they are at hand.
+(SettingsSection, String?) settingsOpenedAt(SettingsSection s, SettingsModel model, String? seek, {List<SettingsSection>? sections}) {
   final inside = s.inside;
   if (inside == null || s.apart || s.screen != null) return (s, seek);
-  final parent = settingsSections.where((p) => p.id == inside && settingsHere(p, model)).firstOrNull;
+  final parent = (sections ?? settingsSections).where((p) => p.id == inside && settingsHere(p, model)).firstOrNull;
   if (parent == null) return (s, seek);
   // Alone on its page there is no heading: the page itself is the part.
   final first = s.id == 'me' || s.id == 'appearance' || s.id == 'messages' || s.id == 'notifications' ||
@@ -855,7 +871,8 @@ class _SettingsSectionScreenState extends State<SettingsSectionScreen> {
     return ListenableBuilder(
       listenable: model,
       builder: (context, _) {
-        final section = [for (final s in settingsSections) if (s.id == widget.id && (s.when?.call(model) ?? true)) s].firstOrNull;
+        final all = settingsSections;
+        final section = [for (final s in all) if (s.id == widget.id && (s.when?.call(model) ?? true)) s].firstOrNull;
         // A section that is not here (another kind of device's, a plugin's that was switched off): Settings itself.
         // In the frame that is the list this page was opened from, so the page only has to go.
         if (section == null) {
@@ -868,7 +885,7 @@ class _SettingsSectionScreenState extends State<SettingsSectionScreen> {
         }
         if (section.screen != null) return SettingsSeek(seek: widget.seek, child: Builder(builder: (context) => section.screen!(context, model)));
         // A part of another section's page (GMFB-112) is that page, at the part.
-        final (page, seek) = settingsOpenedAt(section, model, widget.seek);
+        final (page, seek) = settingsOpenedAt(section, model, widget.seek, sections: all);
         return SectionPage(key: ValueKey('section-${page.id}-${seek ?? ''}'), section: page, model: model, seek: seek);
       },
     );
