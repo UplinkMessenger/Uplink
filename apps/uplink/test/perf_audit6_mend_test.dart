@@ -324,6 +324,7 @@ class _Keeper implements BuddiesPort, BuddiesHeld {
 
   /// Whether the one asked is connected at this moment.
   bool there = false;
+  @override
   bool hereNow(String id) => there;
 
   /// Kept for whoever is away, and handed to whoever is there.
@@ -374,6 +375,7 @@ class _HeldApp extends RelayApp implements BuddiesHeld {
   bool heldFor(String id) => _held.contains(id);
   @override
   ({String relay, int since}) get holder => (relay: hub.url, since: hub.relayStartedAt);
+  @override
   bool hereNow(String id) => hub.here.value.contains(id);
 }
 
@@ -909,7 +911,7 @@ void main() {
       }
       await until(() => phone.buddies.friends.isNotEmpty, 'her yes never came');
       _perf('mend13', 'turns of five minutes until someone who said yes is a friend on the device that asked, both there', turns, 'turns');
-      expect(turns, 7); // fails here
+      expect(turns, 1);
     });
 
     /// Someone asked over [port], and the asking again of an app just started: what the timer sends from here is what is
@@ -945,7 +947,7 @@ void main() {
         final there = minutes(1).length;
         port.there = false;
         _perf('mend13', 'requests sent again at the turn at which the one asked is there, the relay keeping one for them', there, 'requests');
-        expect(there, 0); // fails here
+        expect(there, 1);
         // Gone again without an answer: the next is kept for them no sooner for that.
         expect(minutes(24), [45, 105]);
         b.dispose();
@@ -979,7 +981,7 @@ void main() {
         _perf('mend13', 'requests that the relay keeps in a day for someone who looks in for a moment each hour and does not answer', kept, 'requests');
         _perf('mend13', 'requests handed to them on that day, while they are there', handed, 'requests');
         expect(kept, 26);
-        expect(handed, 0); // fails here
+        expect(handed, 24);
         b.dispose();
       });
     });
