@@ -223,7 +223,8 @@ class Store(private val context: Context) {
      *
      * [pinnedToo] adds what heads the screen however old it is, for the first lot: the pinned conversations, and the
      * newest few unread ones ([UNREAD_TOO]; the list shows unread ones first, and they used to arrive lot by lot under
-     * the eyes). [only]: these conversations alone (the archived ones' page, or one by its id).
+     * the eyes). [only]: these conversations alone (the archived ones' page, or one by its id). [heard]: with what each
+     * person not in the contacts last sent, which the app sorts them by and no widget shows.
      *
      * Every lot is whole in itself (Matt, 2026-11-26: "they don't always show the last message"): each row has the
      * newest words of its conversation whether Android's database or Google Messages' bridge holds them, and a
@@ -231,7 +232,7 @@ class Store(private val context: Context) {
      * used to be brought up to date by the bridge, and a later lot's row for the same conversation, as Android has it
      * (its last SMS, however old), was then laid over it.
      */
-    fun conversationsPage(limit: Int = 0, offset: Int = 0, pinnedToo: Boolean = false, only: Set<Long>? = null): Map<String, Any?> {
+    fun conversationsPage(limit: Int = 0, offset: Int = 0, pinnedToo: Boolean = false, only: Set<Long>? = null, heard: Boolean = true): Map<String, Any?> {
         val out = ArrayList<Map<String, Any?>>()
         var next: Int? = null
         if (only != null && only.isEmpty()) return mapOf("items" to out, "next" to null)
@@ -290,7 +291,7 @@ class Store(private val context: Context) {
                     "people" to people,
                     // What someone not in the contacts last sent, for sorting the conversation by (lib/plugins):
                     // the newest message may be your own reply, which says nothing of what they are.
-                    "heard" to if (group == null && people.size == 1 && people[0]["name"] == null) latestHeard(id, "$date:$count") else null,
+                    "heard" to if (heard && group == null && people.size == 1 && people[0]["name"] == null) latestHeard(id, "$date:$count") else null,
                     // A picture message's summary in Android's list is its subject, often empty: its words, or
                     // what it is, instead.
                     "snippet" to summary.ifBlank { latestSnippet(id, "$date:$count") },

@@ -50,7 +50,7 @@ object GhostWidgets {
     /** The newest conversations as the app's own list has them, without the archived and the blocked. */
     fun chats(context: Context, limit: Int): List<Chat> = try {
         @Suppress("UNCHECKED_CAST")
-        val items = Store(context).conversationsPage(limit = limit * 2 + 8)["items"] as List<Map<String, Any?>>
+        val items = Store(context).conversationsPage(limit = limit * 2 + 8, heard = false)["items"] as List<Map<String, Any?>>
         val previews = showWords(context)
         items.filter { it["archived"] != true && it["blocked"] != true }.take(limit).map { c ->
             @Suppress("UNCHECKED_CAST")

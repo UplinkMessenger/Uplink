@@ -134,7 +134,10 @@ void main() {
       expect(widgets, isNot(contains('"heard"')), reason: 'none of them shows what someone last wrote apart from the last words');
       final read = _between(widgets, 'fun chats(context: Context', 'fun open(context: Context');
       final asks = 'resolver.query('.allMatches(_between(_code('Store.kt'), 'private fun readLatestHeard(', 'private fun latestSnippet(')).length;
-      _perf('android4', 'questions to Android, for each conversation a widget reads with someone not in the contacts, about something no widget shows', read.contains('heard = false') ? 0 : asks, 'questions');
+      final asked = read.contains('heard = false') ? 0 : asks;
+      _perf('android4', 'questions to Android, for each conversation a widget reads with someone not in the contacts, about something no widget shows', asked, 'questions');
+      expect(asked, 0);
+      expect(_code('Store.kt'), contains('"heard" to if (heard && '));
     });
 
     test('how often they are read and drawn again as a chat is opened', () {
