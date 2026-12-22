@@ -189,6 +189,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(clock.value, closeTo(.5, .001));
+      expect(clock.velocity, closeTo(2.5, .001), reason: 'the whole of it in 400 ms');
       await tester.pump(const Duration(milliseconds: 121));
       expect(clock.value, 1);
       expect(clock.isCompleted, isTrue);

@@ -131,22 +131,17 @@ class _MotionCueState extends State<MotionCue> with SingleTickerProviderStateMix
       clock: _gone,
       origin: cue == Cue.count || cue == Cue.rise ? widget.origin : Alignment.center,
       way: (t) {
-        final p = style.curve.transform(t), left = 1 - p;
-        switch (cue) {
-          case Cue.settle:
-          case Cue.pulse:
-            final wave = t < .4 ? t / .4 : (1 - t) / .6;
-            final amplitude = cue == Cue.settle ? (more ? .08 : .035) : (more ? .22 : .1);
-            final k = 1 + amplitude * Curves.easeOut.transform(wave.clamp(0, 1));
-            return Pose(wide: k, tall: k);
-          case Cue.swap:
-            return Pose(turn: (rtl ? 1 : -1) * (more ? 1 : .28) * left, wide: 1 - .36 * left, tall: 1 - .36 * left);
-          case Cue.count:
-          case Cue.rise:
-          case Cue.halo:
-            final k = 1 - (more ? .1 : .03) * left;
-            return Pose(by: Offset(0, from * left), wide: k, tall: k, light: p.clamp(0.0, 1.0));
+        if (cue == Cue.settle || cue == Cue.pulse) {
+          final wave = t < .4 ? t / .4 : (1 - t) / .6;
+          final amplitude = cue == Cue.settle ? (more ? .08 : .035) : (more ? .22 : .1);
+          final k = 1 + amplitude * Curves.easeOut.transform(wave.clamp(0, 1));
+          return Pose(wide: k, tall: k);
         }
+        final p = style.curve.transform(t), left = 1 - p;
+        if (cue == Cue.swap) return Pose(turn: (rtl ? 1 : -1) * (more ? 1 : .28) * left, wide: 1 - .36 * left, tall: 1 - .36 * left);
+        // What rises, and a count.
+        final k = 1 - (more ? .1 : .03) * left;
+        return Pose(by: Offset(0, from * left), wide: k, tall: k, light: p.clamp(0.0, 1.0));
       },
       child: widget.child,
     );
