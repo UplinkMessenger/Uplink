@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -51,6 +51,20 @@ test('warm web encodings decode to the current input, and corrupt entries are re
   assert.deepEqual(brotliDecompressSync(readFileSync(file + '.br')), input);
   writeFileSync(file, Buffer.from('new'.repeat(2000)));
   assert.equal((await pack()).built, 1);
+});
+
+test('the words of another language, as a browser is sent them', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'web-words-'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const files = ['l10n/app_en.arb', 'l10n/app_de.arb', 'emoji/emoji.tsv', 'art/orbit/peaks.webp'].map(name => {
+    const file = join(root, name.split('/').at(-1));
+    copyFileSync(new URL('../../apps/uplink/assets/' + name, import.meta.url), file);
+    return file;
+  });
+  const { sizes } = await packWeb(root, files, join(root, 'cache'));
+  const sent = names => names.reduce((n, name) => n + sizes.get(name).sent, 0);
+  console.log('PERF|web3|the words of the app in German, sent before the first frame|' + sent(['app_en.arb', 'app_de.arb']) + '|bytes');
+  console.log('PERF|web3|the emoji list|' + sent(['emoji.tsv']) + '|bytes');
 });
 
 test('every remote relay command parses as POSIX shell', () => {

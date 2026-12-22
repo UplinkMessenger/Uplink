@@ -274,6 +274,9 @@ class MemoryBrowserStore implements BrowserStore {
   /// Set to have every read, or every write, fail as a browser's store can (busy, or full).
   bool failReads = false, failWrites = false;
 
+  /// The records read, by name, in order: in a browser each is a request of its own to the store.
+  final List<String> reads = [];
+
   @override
   void Function(String name)? onLost;
 
@@ -281,6 +284,7 @@ class MemoryBrowserStore implements BrowserStore {
 
   @override
   Future<String?> readPlain(String name) async {
+    reads.add(name);
     if (failReads) throw StateError('the browser\'s store: busy');
     return plain[name];
   }
@@ -294,6 +298,7 @@ class MemoryBrowserStore implements BrowserStore {
 
   @override
   Future<String?> readSealed(String name) async {
+    reads.add(name);
     if (failReads) throw StateError('the browser\'s store: busy');
     final kept = sealed[name];
     if (kept == null) return null;

@@ -146,6 +146,28 @@ void main() {
     }
   });
 
+  // The Orbit scene's pictures (lib/ui/orbit), nearly four megabytes: what a copy for each platform carries of them.
+  test('each platform\'s copy carries the Orbit scene\'s pictures it draws', () {
+    const platforms = ['android', 'ios', 'macos', 'windows', 'linux', 'web'];
+    const folder = 'assets/art/orbit/';
+    for (final (name, flutter) in [('Uplink', appFlutter), ('Uplink Admin', adminFlutter)]) {
+      final carried = <String, Set<String>>{for (final p in platforms) p: {}};
+      for (final entry in flutter['assets'] as YamlList) {
+        final path = '${entry is YamlMap ? entry['path'] : entry}';
+        if (!path.startsWith(folder)) continue;
+        final files = path == folder ? [for (final f in Directory(folder).listSync()) '$folder${f.uri.pathSegments.last}'] : [path];
+        for (final p in (entry is YamlMap ? entry['platforms'] as YamlList? : null) ?? platforms) {
+          carried['$p']!.addAll(files);
+        }
+      }
+      for (final p in platforms) {
+        final bytes = carried[p]!.fold(0, (sum, file) => sum + File(file).lengthSync());
+        // ignore: avoid_print
+        print('PERF|web6|the Orbit scene\'s pictures in $name for $p|$bytes|bytes');
+      }
+    }
+  });
+
   test('fonts match the root app (with explicit exceptions) and every font file exists on disk', () {
     final appFonts = _fontFamilies(appFlutter, 'pubspec.yaml');
     final adminFonts = _fontFamilies(adminFlutter, 'apps/admin/pubspec.yaml');
