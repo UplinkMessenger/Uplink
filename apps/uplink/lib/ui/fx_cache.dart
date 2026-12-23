@@ -54,7 +54,13 @@ abstract final class FxCache {
 
   /// How many are held (for a test), and the bytes they take.
   static int get held => _held.length;
-  static int get bytes => _held.values.fold(0, (sum, h) => sum + h.image.width * h.image.height * 4);
+  static int _bytes = 0;
+  static int get bytes => _bytes;
+
+  static void _release(ui.Image image) {
+    _bytes -= image.width * image.height * 4;
+    image.dispose();
+  }
 
   /// Draws what [draw] paints across [size] onto [canvas], from the picture held for [look] at [tick] where there is
   /// one, else drawn now at [dpr] pixels a point, [bleed] round the box for what reaches past it.
@@ -64,9 +70,12 @@ abstract final class FxCache {
     final now = SchedulerBinding.instance.currentSystemFrameTimeStamp;
     var held = _held.remove(key);
     if (held == null || held.tick != tick) {
+      if (held != null) _release(held.image);
       final out = bleed.inflateRect(Offset.zero & size);
       final w = (out.width * dpr).ceil(), h = (out.height * dpr).ceil();
-      if (w <= 0 || h <= 0 || w * h > 4096 * 4096) return draw(canvas, size);
+      if (w <= 0 || h <= 0 || w * h > 4096 * 4096) {
+        return draw(canvas, size);
+      }
       final recorder = ui.PictureRecorder();
       final c = Canvas(recorder)
         ..scale(dpr)
@@ -75,12 +84,12 @@ abstract final class FxCache {
       final picture = recorder.endRecording();
       final image = picture.toImageSync(w, h);
       picture.dispose();
-      held?.image.dispose();
       held = (tick: tick, image: image, used: now);
       drawn++;
       while (_held.length >= _keep || (_held.isNotEmpty && bytes + w * h * 4 > _most && _held.values.first.used != now)) {
-        _held.remove(_held.keys.first)!.image.dispose();
+        _release(_held.remove(_held.keys.first)!.image);
       }
+      _bytes += w * h * 4;
     }
     final img = held.image;
     _held[key] = (tick: held.tick, image: img, used: now);
@@ -98,7 +107,7 @@ abstract final class FxCache {
     final limit = limitBytes ?? _most;
     if (limit <= 0) return clear();
     while (_held.isNotEmpty && bytes > limit) {
-      _held.remove(_held.keys.first)!.image.dispose();
+      _release(_held.remove(_held.keys.first)!.image);
     }
   }
 
@@ -109,5 +118,6 @@ abstract final class FxCache {
       h.image.dispose();
     }
     _held.clear();
+    _bytes = 0;
   }
 }

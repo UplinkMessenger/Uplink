@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart';
+import '../app_seen.dart';
 import '../art/app_icon.dart';
 import '../kit/gradient_fill.dart';
 import '../kit/settings_type.dart';
@@ -52,25 +53,48 @@ class _SoulFlameState extends State<SoulFlame> with SingleTickerProviderStateMix
   late final AnimationController _twinkle = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
   Timer? _next;
   bool _still = false;
+  bool _visible = false;
+  bool _pendingIncrease = false;
+
   static final _random = math.Random();
 
   /// How long it rests between twinkles: about this, a little more or less.
   static const _rest = Duration(seconds: 7);
 
   @override
+  void initState() {
+    super.initState();
+    AppSeen.follow();
+    AppSeen.front.addListener(_sync);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final still = MediaQuery.disableAnimationsOf(context) || context.tokens.reducedMotion;
-    if (still == _still && (_next != null || _twinkle.isAnimating)) return;
-    _still = still;
-    if (still) {
+    _visible = TickerMode.valuesOf(context).enabled;
+    _still = MediaQuery.disableAnimationsOf(context) || context.tokens.reducedMotion;
+    _sync();
+  }
+
+  bool get _active => _visible && !_still && AppSeen.front.value;
+
+  void _sync() {
+    if (!_active) {
       _next?.cancel();
       _next = null;
-      _twinkle
-        ..stop()
-        ..value = 0;
-    } else {
-      _wait(const Duration(seconds: 3));
+      _twinkle.stop();
+      if (_still) {
+        _twinkle.value = 0;
+        _pendingIncrease = false;
+      }
+    } else if (_pendingIncrease) {
+      _play();
+    } else if (_next == null && !_twinkle.isAnimating) {
+      if (_twinkle.value > 0 && !_twinkle.isCompleted) {
+        _play(resume: true);
+      } else {
+        _wait(const Duration(seconds: 3));
+      }
     }
   }
 
@@ -78,7 +102,10 @@ class _SoulFlameState extends State<SoulFlame> with SingleTickerProviderStateMix
   void didUpdateWidget(SoulFlame old) {
     super.didUpdateWidget(old);
     final was = old.twinkleOn, now = widget.twinkleOn;
-    if (!_still && was != null && now != null && now > was) _play();
+    if (!_still && was != null && now != null && now > was) {
+      _pendingIncrease = true;
+      _sync();
+    }
   }
 
   void _wait(Duration d) {
@@ -86,15 +113,19 @@ class _SoulFlameState extends State<SoulFlame> with SingleTickerProviderStateMix
     _next = Timer(d, _play);
   }
 
-  void _play() {
-    if (!mounted || _still) return;
-    _twinkle.forward(from: 0).whenComplete(() {
-      if (mounted && !_still) _wait(_rest + Duration(milliseconds: _random.nextInt(4000) - 2000));
+  void _play({bool resume = false}) {
+    _next?.cancel();
+    _next = null;
+    if (!mounted || !_active) return;
+    _pendingIncrease = false;
+    _twinkle.forward(from: resume ? null : 0).whenComplete(() {
+      if (mounted && _active) _wait(_rest + Duration(milliseconds: _random.nextInt(4000) - 2000));
     });
   }
 
   @override
   void dispose() {
+    AppSeen.front.removeListener(_sync);
     _next?.cancel();
     _twinkle.dispose();
     super.dispose();

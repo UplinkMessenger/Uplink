@@ -19,11 +19,17 @@ class InboxThreads {
   static int debugMade = 0;
 
   /// [messages] in the order they are shown in, oldest first.
-  factory InboxThreads.of(List<InboxMessage> messages) {
+  factory InboxThreads.of(List<InboxMessage> messages) => InboxThreads._index(messages);
+
+  factory InboxThreads._index(List<InboxMessage> messages, {bool snapshot = false}) {
     assert(() {
       debugMade++;
       return true;
     }());
+    // No parent lookups, maps or reply lists for ordinary chats.
+    if (!messages.any((m) => m.thread != null && m.thread!.isNotEmpty && m.thread != m.id)) {
+      return InboxThreads._(snapshot ? messages : List.of(messages, growable: false), const {}, const {});
+    }
     final held = {for (final m in messages) m.id};
     final timeline = <InboxMessage>[];
     final replies = <String, List<InboxMessage>>{};
@@ -100,4 +106,28 @@ class InboxThreads {
 
   /// The messages threads hang from, by id.
   Iterable<String> get roots => {..._replies.keys, ..._summaries.keys};
+}
+
+/// One open conversation's last projection. Network lists can be mutated in
+/// place, so keep our own ordered snapshot of the immutable messages.
+class InboxTimeline {
+  InboxTimeline._(this._snapshot);
+
+  final List<InboxMessage> _snapshot;
+  late final threads = InboxThreads._index(_snapshot, snapshot: true);
+  late final newest = threads.timeline.reversed.toList(growable: false);
+  late final places = {for (final (i, m) in newest.indexed) m.rowId: i};
+
+  factory InboxTimeline(List<InboxMessage> messages, {InboxTimeline? previous}) {
+    if (previous != null && previous._unchanged(messages)) return previous;
+    return InboxTimeline._(List.unmodifiable(messages));
+  }
+
+  bool _unchanged(List<InboxMessage> messages) {
+    if (_snapshot.length != messages.length) return false;
+    for (var i = 0; i < messages.length; i++) {
+      if (!identical(_snapshot[i], messages[i])) return false;
+    }
+    return true;
+  }
 }

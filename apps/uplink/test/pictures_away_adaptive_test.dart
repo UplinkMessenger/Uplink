@@ -3,9 +3,11 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/kit/picture_decode.dart' show clearPictureBytes, pictureBytes;
 import 'package:ghost_messaging/memory_policy.dart';
 import 'package:ghost_messaging/pictures_away.dart';
 import 'package:ghost_messaging/ui/fx_cache.dart';
+import 'package:ghost_messaging/ui/name_raster_cache.dart';
 
 const _mib = 1 << 20;
 
@@ -43,9 +45,64 @@ void main() {
   tearDown(() {
     PicturesAway.stop();
     FxCache.clear();
+    clearPictureBytes();
+    NameRasterCache.masks.clear();
+    NameRasterCache.litNames.clear();
     PaintingBinding.instance.imageCache
       ..clear()
       ..maximumSizeBytes = 100 * _mib;
+  });
+
+  for (final trigger in ['hidden', 'OS pressure', 'critical sample']) {
+    testWidgets('releases photo bytes and name rasters on $trigger without invalidating live images', (tester) async {
+      MemoryPolicy.resetForTest(forcedLowMemory: false);
+      PicturesAway.startForTest();
+      const photo = 'AQID';
+      final bytes = pictureBytes(photo)!;
+      final caches = [NameRasterCache.masks, NameRasterCache.litNames];
+      final names = [
+        for (final cache in caches)
+          cache.of(
+            text: 'Alice',
+            style: const TextStyle(fontSize: 14),
+            maxLines: 1,
+            maxWidth: 100,
+            dpr: 1,
+            scaler: TextScaler.noScaling,
+            lit: cache == NameRasterCache.litNames ? const Color(0xff1188ff) : null,
+          ),
+      ];
+      expect(caches.map((cache) => cache.count), [1, 1]);
+      if (trigger == 'hidden') {
+        _lifecycle(tester, [AppLifecycleState.inactive, AppLifecycleState.hidden]);
+        await tester.pump(PicturesAway.after - const Duration(seconds: 1));
+        expect(pictureBytes(photo), same(bytes));
+        expect(caches.map((cache) => cache.count), [1, 1]);
+        await tester.pump(const Duration(seconds: 1));
+        _lifecycle(tester, [AppLifecycleState.inactive, AppLifecycleState.resumed]);
+      } else if (trigger == 'OS pressure') {
+        tester.binding.handleMemoryPressure();
+      } else {
+        MemoryPolicy.recordSample(_sample(400));
+      }
+      expect(pictureBytes(photo), isNot(same(bytes)));
+      expect(caches.map((cache) => cache.count), [0, 0]);
+      for (final name in names) {
+        expect(name.image.width, greaterThan(0));
+      }
+    });
+  }
+
+  testWidgets('effect cache accounts for eviction, oversized bypass and a partial trim', (tester) async {
+    const cost = 16 * 16 * 4;
+    _fillFxCache(50, side: 16);
+    expect(FxCache.held, 48);
+    expect(FxCache.bytes, 48 * cost);
+    _fillFxCache(1, side: 4097);
+    expect(FxCache.bytes, 48 * cost, reason: 'an oversized picture is painted directly');
+    FxCache.trim(2 * cost);
+    expect(FxCache.held, 2);
+    expect(FxCache.bytes, 2 * cost);
   });
 
   group('PicturesAway adaptive Linux sampling', () {
@@ -86,7 +143,7 @@ void main() {
       expect(PaintingBinding.instance.imageCache.maximumSizeBytes, 48 * _mib);
       expect(PicturesAway.after, const Duration(minutes: 1));
       expect(FxCache.maxBytes, 16 * _mib);
-      expect(FxCache.bytes, lessThanOrEqualTo(16 * _mib), reason: 'FxCache trims oldest entries on saving');
+      expect(FxCache.bytes, 16 * _mib, reason: 'FxCache trims oldest entries on saving');
       expect(FxCache.held, 4);
 
       // Drop to critically low RAM (400 MiB): tightens immediately to critical and clears FxCache.

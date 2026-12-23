@@ -283,18 +283,21 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
       else if (graphite) AppIcon(spaceKindIcon(c.kind), size: 19, color: live ? t.online : t.spaceIconInk(c.kind, selected: true), wash: false)
       else SpaceKindBadge(kind: c.kind, size: t.lenOf('2.1rem'), live: live),
       if (hasMenu)
-        Flexible(child: ChatTitleMenu(
-          key: const ValueKey('space-title-menu'),
-          onOpen: (anchor) => showChoices(context, anchor: anchor, title: c.name, choices: [
-            ?ChatSearch.space(context, c, (key) => Snoozed.instance.showOnOpen(Snoozed.space(c.room), key)),
-            if (menu != null) Choice('Space settings', Lucide.settings, menu),
-            if (edit != null) Choice('Edit description', Lucide.penLine, edit),
-            if (room.can(Perm.invite) && _circleInvites(c)) Choice('Invite people', Lucide.userPlus, () => showSpaceInvite(context, c)),
-            Choice('Members', Lucide.users, () => showSpaceMembers(context, room)),
-          ]),
-          child: name,
+        Flexible(child: ColoredBox(
+          color: t.color('glacier-bg'),
+          child: ChatTitleMenu(
+            key: const ValueKey('space-title-menu'),
+            onOpen: (anchor) => showChoices(context, anchor: anchor, title: c.name, choices: [
+              ?ChatSearch.space(context, c, (key) => Snoozed.instance.showOnOpen(Snoozed.space(c.room), key)),
+              if (menu != null) Choice('Space settings', Lucide.settings, menu),
+              if (edit != null) Choice('Edit description', Lucide.penLine, edit),
+              if (room.can(Perm.invite) && _circleInvites(c)) Choice('Invite people', Lucide.userPlus, () => showSpaceInvite(context, c)),
+              Choice('Members', Lucide.users, () => showSpaceMembers(context, room)),
+            ]),
+            child: name,
+          ),
         ))
-      else ...[SizedBox(width: t.space(2)), Expanded(child: name)],
+      else ...[SizedBox(width: t.space(2)), Expanded(child: showToggle ? ColoredBox(color: t.color('glacier-bg'), child: name) : name)],
       if (c.circle != null && Circles.instance.agentModeOf(c) != SpaceAgentMode.mixed) ...[
         SizedBox(width: t.space(2)),
         SpaceAgentModePill(mode: Circles.instance.agentModeOf(c), compact: true),

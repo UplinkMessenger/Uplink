@@ -10,9 +10,19 @@ typedef NameRaster = ({ui.Image image, Size size});
 class NameRasterCache {
   final _images = <Object, NameRaster>{};
   static const _limit = 96;
+  static const _maxBytes = 8 << 20;
+  int _bytes = 0;
+
+  /// The two long-lived caches can relinquish their references on memory
+  /// pressure. Painters may still be using the masks.
+  static final masks = NameRasterCache();
+  static final litNames = NameRasterCache();
 
   int get count => _images.length;
-  void clear() => _images.clear();
+  void clear() {
+    _images.clear();
+    _bytes = 0;
+  }
 
   NameRaster of({
     required String text,
@@ -57,7 +67,12 @@ class NameRasterCache {
     picture.dispose();
 
     // A painter may still hold an evicted image for the current frame.
-    if (_images.length == _limit) _images.remove(_images.keys.first);
+    final cost = image.width * image.height * 4;
+    while (_images.length >= _limit || (_images.isNotEmpty && _bytes + cost > _maxBytes)) {
+      final old = _images.remove(_images.keys.first)!.image;
+      _bytes -= old.width * old.height * 4;
+    }
+    _bytes += cost;
     return _images[key] = (image: image, size: size);
   }
 }

@@ -6,10 +6,12 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/widgets.dart';
 
 import 'app_seen.dart';
+import 'kit/picture_decode.dart' show clearPictureBytes;
 import 'memory_policy.dart';
 import 'memory_sampler.dart';
 import 'platform_info.dart';
 import 'ui/fx_cache.dart';
+import 'ui/name_raster_cache.dart';
 
 /// Lets decoded pictures go while the app can't be seen, and adapts cache limits to memory pressure.
 ///
@@ -263,6 +265,7 @@ class PicturesAway with WidgetsBindingObserver {
     _applyImageCacheLimit();
     if (tightened && !_handlingPressure) {
       if (nextTier == MemoryTier.critical) {
+        _clearRetained();
         FxCache.clear();
       } else {
         FxCache.trim();
@@ -291,9 +294,16 @@ class PicturesAway with WidgetsBindingObserver {
     _appliedLimit = target;
   }
 
+  void _clearRetained() {
+    clearPictureBytes();
+    NameRasterCache.masks.clear();
+    NameRasterCache.litNames.clear();
+  }
+
   void _trim() {
     _away = null;
     if (_stopped || _visible) return;
+    _clearRetained();
     final cache = PaintingBinding.instance.imageCache;
     final limit = _effectiveLimit(cache);
     final keep = min(MemoryPolicy.hiddenKeepBytes, limit);
@@ -310,6 +320,7 @@ class PicturesAway with WidgetsBindingObserver {
   @override
   void didHaveMemoryPressure() {
     if (_stopped) return;
+    _clearRetained();
     _handlingPressure = true;
     try {
       MemoryPolicy.recordPressure();
