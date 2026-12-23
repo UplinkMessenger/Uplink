@@ -21,6 +21,7 @@ part 'assistant_picture_bindings.dart';
 part 'profile_image_bindings.dart';
 part 'sticker_bindings.dart';
 part 'thumbnails_bindings.dart';
+part 'recap_bindings.dart';
 part 'recording_bindings.dart';
 part 'topics_bindings.dart';
 part 'peers_bindings.dart';

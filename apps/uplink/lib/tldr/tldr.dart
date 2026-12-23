@@ -11,6 +11,7 @@ import '../ai/tldr_cache.dart';
 import '../app_state.dart';
 import '../circles/circle.dart' show Circle;
 import '../circles/circles.dart' show Circles;
+import '../compute/native_compute.dart' show nativeRecap, useNativeCompute;
 import '../friends/buddies.dart' show Buddies;
 import '../inbox/account_helper.dart';
 import '../inbox/inbox.dart';
