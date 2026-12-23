@@ -15,6 +15,7 @@ export 'history_types.dart';
 export 'thumbnails_types.dart';
 
 part 'history_bindings.dart';
+part 'assistant_picture_bindings.dart';
 part 'thumbnails_bindings.dart';
 part 'topics_bindings.dart';
 
