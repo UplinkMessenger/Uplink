@@ -316,6 +316,7 @@ class ChatListView extends ListView {
     super.findChildIndexCallback,
     super.itemCount,
     super.keyboardDismissBehavior,
+    super.scrollCacheExtent,
     this.chat,
     this.idOf,
     this.sentAt,

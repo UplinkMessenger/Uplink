@@ -36,6 +36,7 @@ import '../../voice/channels.dart' show SpaceThreadEntry, Voice;
 import '../../voice/spotify.dart' show SpotifyMusic;
 import '../../voice/voice.dart';
 import '../common.dart';
+import '../decorative_motion.dart';
 import '../community_dashboard.dart';
 import '../dialup/bevel.dart';
 import '../dialup/parts.dart' show voiceCorner;
@@ -342,6 +343,9 @@ class _CircleBannerState extends State<CircleBanner> {
             frameBuilder: (_, child, frame, _) => frame == null ? placeholder : child,
             errorBuilder: (_, _, _) => small ?? const SizedBox.shrink())
         : !still && _asked != null && _asked != _failed ? placeholder : small;
+    // Pause both the animated banner and its blurred copy together. The
+    // thumbnail can be animated too, including while the full file loads.
+    Widget art(Widget child) => animated && !still ? DecorativeMotion(child: child) : child;
     // Set in from the edges with rounded corners, not edge to edge.
     return Padding(
       key: const ValueKey('circle-banner-inset'),
@@ -363,7 +367,7 @@ class _CircleBannerState extends State<CircleBanner> {
                     borderRadius: BorderRadius.circular(t.radius('lg')),
                   ),
                 )
-              : image is SkeletonPicture ? image : Stack(fit: StackFit.expand, clipBehavior: Clip.hardEdge, children: [
+              : image is SkeletonPicture ? image : art(Stack(fit: StackFit.expand, clipBehavior: Clip.hardEdge, children: [
                   image,
                   // Behind the header's words a blur that fades out downward: the picture again,
                   // blurred, shown fully at the top where the name is and not at all past the middle, so the rest stays
@@ -387,7 +391,7 @@ class _CircleBannerState extends State<CircleBanner> {
                     colors: [Color(0x73000000), Color(0x33000000), Color(0x00000000), Color(0x26000000)],
                     stops: [0, 0.4, 0.68, 1],
                   )),
-                ]),
+                ])),
         ),
       ),
     );

@@ -18,6 +18,7 @@ import 'dart:io';
 import 'package:flutter/services.dart' show HapticFeedback, TextCapitalization, TextInputAction, TextInputType, rootBundle;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'motion/motion.dart';
@@ -421,6 +422,12 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// Messages going in a puff, each with whether it goes for everyone; deleted once it has gone off.
   final Map<String, bool> _poofing = {};
 
+  InboxTimeline? _timeline;
+
+  /// Keep recent rows across scrolls without retaining every widget and its
+  /// callbacks for as long as the channel stays open.
+  static const _maxCachedRows = 128;
+
   /// Unchanged rows kept by [InboxMessage.rowId] so [ChatListView.builder] returns the exact same widget instance
   /// and Flutter short-circuits the entire row subtree (including [SendBubble], [Poof], and [MessageHoverBar]).
   final Map<String, ({List<Object?> of, Widget row, bool newest, Widget said, String? day, DayTalk? talk, Widget wrapped})> _rowCache = {};
@@ -800,11 +807,12 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
               final flat = _n.id != 'sms';
               // The chat's own messages, newest first: a thread's replies are in its thread, with a line under the message
               // it hangs from (lib/inbox/threads.dart). Every message, where the network keeps no threads.
-              final threads = InboxThreads.of(_n.shownMessages(widget.chatId));
-              final list = threads.timeline.reversed.toList();
+              final view = _timeline = InboxTimeline(_n.shownMessages(widget.chatId), previous: _timeline);
+              final threads = view.threads;
+              final list = view.newest;
               // A prepend shifts every visible index. Match by message ID so a
               // running animation, selection or image stays with its own row.
-              late final places = {for (final (i, m) in list.indexed) m.rowId: i};
+              late final places = view.places;
               if (_rowCache.length > list.length + 16) {
                 _rowCache.removeWhere((id, _) => !places.containsKey(id));
               }
@@ -868,6 +876,9 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                   // The list that can go straight to a row (lib/ui/chat_rows.dart).
                   child: ChatListView.builder(
                   onMenu: chatMenu,
+                  // A short wheel reversal should reuse the rows just read.
+                  // Keep the margin fixed even on a very tall desktop display.
+                  scrollCacheExtent: t.desktopMenus ? const ScrollCacheExtent.pixels(600) : null,
                   controller: _scroll,
                   sentAt: list.isNotEmpty && list.first.mine && !list.first.event ? list.first.date : null,
                   reverse: true,
@@ -932,12 +943,16 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                                 )),
                         said,
                       ]);
+                      if (_rowCache.length >= _maxCachedRows) _rowCache.remove(_rowCache.keys.first);
                       _rowCache[m.rowId] = (of: of, row: row, newest: newest, said: said, day: day, talk: talk, wrapped: wrapped);
                       return wrapped;
                     }
-                    final cached = _rowCache[m.rowId];
+                    final cached = _rowCache.remove(m.rowId);
                     if (cached != null && listEquals(cached.of, of)) {
-                      if (cached.newest == newest && cached.day == day && cached.talk == talk) return cached.wrapped;
+                      if (cached.newest == newest && cached.day == day && cached.talk == talk) {
+                        _rowCache[m.rowId] = cached;
+                        return cached.wrapped;
+                      }
                       return keep(cached.row, cached.newest == newest ? cached.said : null);
                     }
                     final row = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

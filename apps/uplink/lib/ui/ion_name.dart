@@ -328,7 +328,7 @@ class MovesOnlyWhen extends StatelessWidget {
 /// plume continues to use the same clock and rasterized name.
 final _ionProgram = FxProgram.of('shaders/ion_name.frag');
 
-final _nameRasters = NameRasterCache();
+final _nameRasters = NameRasterCache.litNames;
 
 /// For a test: how many names are kept drawn, and forgetting them.
 @visibleForTesting

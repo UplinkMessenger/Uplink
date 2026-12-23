@@ -4,7 +4,9 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/widgets.dart';
 
 import 'app_seen.dart';
+import 'kit/picture_decode.dart';
 import 'ui/fx_cache.dart';
+import 'ui/name_raster_cache.dart';
 
 /// Lets decoded pictures go while the app can't be seen.
 ///
@@ -58,7 +60,14 @@ class PicturesAway with WidgetsBindingObserver {
     }
   }
 
+  void _clearRetained() {
+    clearPictureBytes();
+    NameRasterCache.masks.clear();
+    NameRasterCache.litNames.clear();
+  }
+
   void _trim() {
+    _clearRetained();
     final cache = PaintingBinding.instance.imageCache;
     if (cache.currentSizeBytes <= most) return FxCache.clear();
     final limit = cache.maximumSizeBytes;
@@ -71,7 +80,10 @@ class PicturesAway with WidgetsBindingObserver {
   /// Flutter has emptied its cache. Asked for a frame even where they have not stopped: an iPhone says this just before
   /// they do.
   @override
-  void didHaveMemoryPressure() => _free();
+  void didHaveMemoryPressure() {
+    _clearRetained();
+    _free();
+  }
 
   /// Runs the frame after which the pictures let go are disposed of (none where one is being drawn as it is). [FxCache]
   /// is emptied at its end, not before it: an iPhone's app put away can draw no picture, and a piece painted in that

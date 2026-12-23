@@ -27,6 +27,30 @@ void main() {
     expect(cache.count, 0);
   });
 
+  test('large name images reach the byte budget before the count limit', () {
+    final cache = NameRasterCache();
+    NameRaster render(int index) => cache.of(
+      text: 'A long display name $index',
+      style: const TextStyle(fontSize: 32),
+      maxLines: 1,
+      maxWidth: 400,
+      dpr: 3,
+      scaler: TextScaler.noScaling,
+    );
+
+    final first = render(0);
+    for (var i = 1; i < 36; i++) {
+      render(i);
+    }
+    expect(cache.count, lessThan(36));
+    expect(render(0).image, isNot(same(first.image)));
+    expect(first.image.width, greaterThan(0));
+    cache.clear();
+    final next = render(0);
+    render(1);
+    expect(render(0).image, same(next.image));
+  });
+
   test('recently painted names survive eviction and evicted images remain usable', () {
     final cache = NameRasterCache();
     NameRaster render(int index) => cache.of(
