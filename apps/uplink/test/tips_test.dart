@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,6 +12,7 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
 import 'package:ghost_messaging/stardust/stardust_v2.dart';
 import 'package:ghost_messaging/stardust/tips.dart';
+import 'package:ghost_messaging/ui/motion/motion.dart';
 import 'package:ghost_messaging/ui/tips_ui.dart';
 
 import 'support/list_harness.dart';
@@ -60,6 +62,13 @@ class _Relay {
   }
 
   StardustBridgeApi api() => StardustBridgeApi(hubUrl: 'wss://satellite.im/hub', signer: null, transport: call);
+}
+
+/// Every tip is paid at once.
+class _Pays extends StardustV2 {
+  _Pays(StardustBridgeApi Function() api) : super(api: api);
+  @override
+  Future<StardustSpent> tip(String to, int n, String id, String m) async => const StardustSpent(state: 'done');
 }
 
 void main() {
@@ -185,6 +194,50 @@ void main() {
         if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/tips/tip-page-${way.name}.png'));
       });
     }
+
+    testWidgets('a tip paid goes out of Tip and down into the badge under its message', (tester) async {
+      final sheet = await loadSheet(tester);
+      final r = _Relay(), book = TipBook(api: r.api);
+      addTearDown(book.dispose);
+      Me.instance.seedSouls(900);
+      final said = <(int, String)>[];
+      final chat = GlobalKey();
+      await pumpScreen(
+        tester,
+        sheet,
+        ListenableBuilder(
+          key: chat,
+          listenable: book,
+          builder: (context, _) => Align(alignment: Alignment.topLeft, child: TipBadge(message: 'm1', tally: TipTally(said.isEmpty ? 0 : said.single.$1, 1))),
+        ),
+        AppState(),
+      );
+      final page = TipScreen(message: 'm1', to: maya, name: 'Maya', hashFor: (_) => '1' * 64, said: (n, id) async {
+        said.add((n, id));
+        return true;
+      }, stardust: _Pays(r.api), book: book);
+      unawaited(Navigator.of(chat.currentContext!).push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => page)));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byKey(const ValueKey('tip-badge')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('tip-amount-100')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('tip-send')));
+      await tester.pump();
+      expect(said.single.$1, 100);
+      expect(book.paid(said.single.$2)?.n, 100);
+      expect(Places.coming.value, contains(Places.money('m1')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey('tip-badge')), findsOneWidget, reason: 'the page is closed and the badge is there to land in');
+      expect(Places.coming.value, isNotEmpty);
+      for (var i = 0; i < 90; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(Places.coming.value, isEmpty);
+      expect(find.text('100'), findsOneWidget);
+      expect(find.byType(TipScreen), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+    });
 
     testWidgets('where the relay takes no tips, the page says so and Tip can\'t be pressed', (tester) async {
       final sheet = await loadSheet(tester);

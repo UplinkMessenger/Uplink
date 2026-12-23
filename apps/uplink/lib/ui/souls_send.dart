@@ -20,8 +20,12 @@ import '../me/me.dart';
 import '../souls/souls_send.dart';
 import '../stardust/stardust_v2.dart';
 import 'common.dart';
+import 'motion/motion.dart';
 import 'souls.dart' show SoulFlame, soulsCount;
 import '../l10n/words.dart';
+
+/// The light of stardust on its way, and round a card of it as it settles: its jewel's own.
+const stardustLight = Color(0xFFFFBD65);
 
 /// The page souls are sent from: how many, a few words to go with them if wanted, and Send, which asks once more
 /// before anything goes. [to] is the friend's Uplink id and [name] what they are called here; [write] sends the card's
@@ -134,6 +138,9 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
     ]);
   }
 
+  /// Seen to go: from Send into its card in the chat under this page.
+  void _goesOver(String id) => sendOver(context, from: Places.sending, to: Places.money(id), color: stardustLight, child: const StardustIcon(size: 28));
+
   Future<void> _send(int n, String? address) async {
     final transfer = (widget.to, n);
     if (_id == null || _idFor != transfer) {
@@ -152,6 +159,7 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
       HapticFeedback.lightImpact();
       if (!mounted || !_stillSendingTo(transfer.$1)) return;
       // The souls went and the message that says so didn't: said as it is, so nobody sends them a second time.
+      if (done.written) _goesOver(_id!);
       toast(context, done.written ? 'Sent ${soulsWords(n)} to ${widget.name}' : '${widget.name} got ${soulsWords(n)}, but the card couldn\'t be put in the chat. Tell them yourself.');
       Navigator.of(context).pop();
     } on SoulsSendError catch (e) {
@@ -192,6 +200,7 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
       HapticFeedback.lightImpact();
       if (!mounted || !_stillSendingTo(recipient)) return;
       final values = {'name': widget.name, 'n': soulsWords(n)};
+      if (written) _goesOver(card.id);
       toast(context, switch ((done.done, written)) {
         (true, true) => 'Sent {n} to {name}'.tf(values),
         (true, false) => '{name} got {n}, but the card couldn\'t be put in the chat. Tell them yourself.'.tf(values),
@@ -277,7 +286,7 @@ class _SendSoulsScreenState extends State<SendSoulsScreen> {
             PaneSection(children: [
               SettingRow(
                 key: const ValueKey('send-souls-send'),
-                icon: const StardustIcon(),
+                icon: const Leaving(id: Places.sending, child: StardustIcon()),
                 label: _sending ? 'Sending…' : (why == null && n != null ? 'Send ${soulsWords(n)} to ${widget.name}' : 'Send'),
                 hint: Text(_problem ?? why ?? 'A card in the chat tells ${widget.name}.', key: const ValueKey('send-souls-hint')),
                 disabled: why != null || _sending,
@@ -376,7 +385,7 @@ class _SoulsSentCardState extends State<SoulsSentCard> {
           child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Padding(
               padding: const EdgeInsets.only(top: 1),
-              child: real ? const SoulFlame(size: 20) : const Opacity(opacity: .45, child: StardustIcon(size: 20)),
+              child: Leaving(id: Places.money(widget.card.id), child: real ? const SoulFlame(size: 20) : const Opacity(opacity: .45, child: StardustIcon(size: 20))),
             ),
             SizedBox(width: t.space(2)),
             Flexible(
@@ -393,7 +402,12 @@ class _SoulsSentCardState extends State<SoulsSentCard> {
         return Semantics(
           label: words.line == null ? words.title : '${words.title}. ${words.line}',
           excludeSemantics: true,
-          child: GestureDetector(behavior: HitTestBehavior.opaque, onLongPress: widget.onLongPress, onSecondaryTap: widget.onLongPress, child: box),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPress: widget.onLongPress,
+            onSecondaryTap: widget.onLongPress,
+            child: Settled(id: Places.money(widget.card.id), waiting: state == SoulsCardState.unknown && !widget.repeat, done: real, color: stardustLight, radius: t.radius('lg'), child: box),
+          ),
         );
       },
     );

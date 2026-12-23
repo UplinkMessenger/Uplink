@@ -20,6 +20,7 @@ import '../boned.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
+import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../wallet/chains.dart';
@@ -27,6 +28,7 @@ import '../../wallet/pay_card.dart';
 import '../../wallet/payments.dart';
 import '../../wallet/wallet.dart';
 import '../common.dart';
+import '../motion/motion.dart';
 import 'coin_icon.dart';
 import 'own_approve.dart';
 import 'wallet_screen.dart';
@@ -235,6 +237,7 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
         return;
       }
       // The coins went and the message that says so didn't: said as it is, so nobody sends them a second time.
+      if (written) sendOver(context, from: Places.sending, to: Places.money(card.tx), color: context.tokens.online, child: CoinIcon(asset, size: 28));
       toast(context, written ? 'Sent ${card.label} to ${widget.name}' : '${card.label} went to ${widget.name}, but the card couldn\'t be put in the chat. Tell them yourself.');
       Navigator.of(context).pop();
     } on WalletError catch (e) {
@@ -384,7 +387,7 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
         PaneSection(children: [
           SettingRow(
             key: const ValueKey('send-coins-send'),
-            icon: AppIcon(Lucide.send, size: 18),
+            icon: Leaving(id: Places.sending, child: AppIcon(Lucide.send, size: 18)),
             label: _sending ? (own ? 'Sending…' : 'Waiting for $walletName…') : (why == null && v != null ? 'Send ${asset.amount(v)} to ${widget.name}' : 'Send'),
             hint: Text(
               _sending

@@ -1570,6 +1570,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (tally.isEmpty) return null;
     return TipBadge(
       key: ValueKey('tips-${m.key}'),
+      message: m.key,
       tally: tally,
       onTap: () => showTippers(context, said: said, author: author, hashOf: hashOf, nameOf: (id) => id == me ? 'You'.t : friend.shown),
     );
@@ -1585,7 +1586,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (b == null) return;
     final address = _people.first.address;
     final me = _myId;
-    await push<void>(context, (_) => TipScreen(to: b.id, name: b.shown, hashFor: (id) => tipHashInChat(me, b.id, id), said: (n, id) => Friends.instance.sendText(address, tipText(n, m, id))));
+    await push<void>(context, (_) => TipScreen(message: m.key, to: b.id, name: b.shown, hashFor: (id) => tipHashInChat(me, b.id, id), said: (n, id) => Friends.instance.sendText(address, tipText(n, m, id))));
     if (mounted) _load();
   }
 
@@ -2104,7 +2105,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           Flexible(child: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
         ]),
     ]);
-    final face = _headFace(Avatar(people: _people, size: t.lenOf('2.1rem')));
+    final who = Avatar(people: _people, size: t.lenOf('2.1rem')), friend = _callable;
+    // Called from here, they are carried into the call.
+    final face = _headFace(friend == null ? who : Leaving(id: Places.friend(friend.id), child: who));
     // What a plugin's widget in the conversation may do: write into the composer.
     // The window is named for the conversation while it is open (lib/ui/window_title.dart).
     return WindowTitle(name: title, child: PluginThread(write: _writeIn, child: GhostPage(

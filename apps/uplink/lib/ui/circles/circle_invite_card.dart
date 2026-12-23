@@ -30,6 +30,7 @@ import '../../l10n/words.dart';
 import 'blend_invite.dart' show openBlendInvite, showBlendOffer;
 import 'blend_ui.dart' show BlendBadge;
 import 'circle_paid.dart' show CircleInviteTerms;
+import 'circle_face.dart' show CircleFace;
 import 'circle_list.dart' show CircleSectionHeading;
 import 'circle_screen.dart' show CircleRowFace, CircleScreen;
 import '../motion/motion.dart';
@@ -49,6 +50,8 @@ void joinCircleInvite(BuildContext context, CircleInvite i) {
   final shell = AppShell.maybeOf(context) ?? AppShellState.live;
   final c = Circles.instance.acceptInvite(i.seed);
   if (c == null) return;
+  // Seen to go: from its invite to its place on the rail, or on a phone to the head of its own page.
+  sendOver(context, from: Places.invite(i.seed), to: Places.circle(c.seed), hue: c.hue, child: CircleFace.of(c, size: 64, selected: true, ringed: false));
   if (shell != null) {
     // On its welcome space, where it has one (lib/circles/welcome.dart).
     shell.openCircle(c, land: true);
@@ -219,7 +222,7 @@ class CircleInviteBannerCard extends StatelessWidget {
         onPressed: onOpen,
         semanticLabel: '$title. $line. Show it in Circles',
         builder: (context, state) => Row(children: [
-          CircleRowFace(circle: c, size: 40),
+          Leaving(id: Places.invite(c.seed), child: CircleRowFace(circle: c, size: 40)),
           SizedBox(width: t.space(3)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -479,7 +482,7 @@ class CircleInviteCard extends StatelessWidget {
     final soft = d?.inkSoft ?? t.color('app-ink-3');
     final body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       Row(children: [
-        CircleRowFace(circle: c, size: 52),
+        Leaving(id: Places.invite(c.seed), child: CircleRowFace(circle: c, size: 52)),
         SizedBox(width: t.space(3)),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -530,7 +533,7 @@ class CircleInviteRow extends StatelessWidget {
     final c = invite.circle;
     final bevel = isBevelChrome(t);
     final row = Row(children: [
-      CircleRowFace(circle: c, size: 36),
+      Leaving(id: Places.invite(c.seed), child: CircleRowFace(circle: c, size: 36)),
       SizedBox(width: t.space(3)),
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [

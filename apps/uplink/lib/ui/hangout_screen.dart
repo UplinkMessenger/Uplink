@@ -330,7 +330,10 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
     // In this space's call the page is the call's: nothing floats over it while it is on the screen (GMFB-64).
     return WindowTitle(name: widget.channel.name, child: ListenableBuilder(
       listenable: v.shape,
-      builder: (context, page) => CallPageMark(on: v.session?.channel.room == widget.channel.room && !widget.inSidebar, child: page!),
+      builder: (context, page) {
+        final on = v.session?.channel.room == widget.channel.room && !widget.inSidebar;
+        return CallPageMark(on: on, child: Door(open: on, from: Places.join, into: Places.leave, child: page!));
+      },
       child: ListenableBuilder(
       // The recorder too: Record call's icon in the header goes to Stop as it starts.
       // Nothing of the messages, which the chat in it draws by itself: the room's shape, not the room.
@@ -437,7 +440,7 @@ class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutSc
                 ),
               ),
               SizedBox(width: t.space(2)),
-              _JoinButton(onPressed: () => _join(), busy: v.joining?.room == widget.channel.room),
+              Leaving(id: Places.join, child: _JoinButton(onPressed: () => _join(), busy: v.joining?.room == widget.channel.room)),
             ]),
           );
           // On a phone, with people talking in it: the call first, who is in it and Join, and the chat a tap away
@@ -716,14 +719,14 @@ class _WhoIsTalking extends StatelessWidget {
             ]),
           ),
         SizedBox(height: t.space(1)),
-        if (busy)
-          Row(children: [
-            const SizedBox.square(dimension: 16, child: GhostSpinner(size: 14)),
-            SizedBox(width: t.space(2)),
-            Text('Joining…', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2'))),
-          ])
-        else
-          Text('Tap to join', style: pageText(t, t.fontSize('sm'), color: t.color(state.pressed ? 'app-ink-2' : 'app-ink-3'))),
+        // The whole page is pressed; the call opens out of the line that says so.
+        Align(alignment: AlignmentDirectional.centerStart, child: Leaving(id: Places.join, child: busy
+            ? Row(mainAxisSize: MainAxisSize.min, children: [
+                const SizedBox.square(dimension: 16, child: GhostSpinner(size: 14)),
+                SizedBox(width: t.space(2)),
+                Flexible(child: Text('Joining…', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2')))),
+              ])
+            : Text('Tap to join', style: pageText(t, t.fontSize('sm'), color: t.color(state.pressed ? 'app-ink-2' : 'app-ink-3'))))),
       ],
       ),
     );
@@ -2326,6 +2329,7 @@ extension on _Message {
     unawaited(push<void>(
       context,
       (_) => TipScreen(
+        message: m.id,
         to: m.from,
         name: name,
         hashFor: (_) => tipHashInSpace(room.channel.chatRoom, m.id),
@@ -2346,6 +2350,7 @@ extension on _Message {
         final tally = room.tipsOn(m);
         return TipBadge(
           key: ValueKey('tips-${m.id}'),
+          message: m.id,
           tally: tally,
           onTap: () => showTippers(
             context,

@@ -545,7 +545,7 @@ class LevelPanel extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
           decoration: BoxDecoration(color: t.color(state.pressed ? 'app-ink-2' : 'app-ink'), borderRadius: BorderRadius.circular(t.radius('full'))),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const SoulFlame(size: 12),
+            const Leaving(id: Places.purse, child: SoulFlame(size: 12)),
             const SizedBox(width: 3),
             Text(soulsCount(price), style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-paper'))),
             SizedBox(width: t.space(2)),
@@ -578,7 +578,7 @@ class LevelPanel extends StatelessWidget {
         if (p.levels.isNotEmpty) ...[
           Row(children: [
             Expanded(child: Text(p.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink')))),
-            RollText('Level {n} of {max}'.tf({'n': '$level', 'max': '${p.topLevel}'}), value: level, key: ValueKey('level-of-${p.id}'), style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-2'))),
+            Leaving(id: Places.piece(p.shopId), child: RollText('Level {n} of {max}'.tf({'n': '$level', 'max': '${p.topLevel}'}), value: level, key: ValueKey('level-of-${p.id}'), style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-2')))),
           ]),
           SizedBox(height: t.space(2)),
           CountBars(count: level, of: p.topLevel, color: t.color('app-ink'), ground: t.color('app-paper-3')),

@@ -97,10 +97,10 @@ class _Kept implements BuddiesPort {
 
 /// Calls that write down who was rung and reach nobody.
 class _Calls extends FriendCalls {
-  final rung = <String>[];
+  final rang = <String>[];
   @override
   Future<bool> call(Buddy buddy, {bool video = false, Future<void> Function(VoiceChannel c, bool video)? join}) async {
-    rung.add('${buddy.username} ${video ? 'video' : 'voice'}');
+    rang.add('${buddy.username} ${video ? 'video' : 'voice'}');
     return false;
   }
 }
@@ -800,7 +800,7 @@ void main() {
     shell.quickSwitch();
     await settle(tester);
     await choose(tester, 'do:video-call');
-    expect(calls.rung, ['maya voice', 'maya video']);
+    expect(calls.rang, ['maya voice', 'maya video']);
 
     // Muted, then its row says Unmute; archived, it is asked of the phone.
     shell.quickSwitch();

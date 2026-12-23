@@ -1,9 +1,12 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/stardust_icon.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/stardust/stardust_v2.dart';
+import 'package:ghost_messaging/ui/cosmetics_picker.dart' show wear;
+import 'package:ghost_messaging/ui/motion/motion.dart';
 import 'package:ghost_messaging/ui/shop/shop_page.dart';
 
 import 'support/list_harness.dart';
@@ -18,11 +21,17 @@ class _Ledger extends StardustV2 {
   bool get on => true;
   final attempts = <(String, int)>[];
   Object? error;
+
+  /// Had at once, not a few seconds later.
+  bool settles = false;
   @override
   Future<StardustSpent> buy(String item, int price) async {
     attempts.add((item, price));
     if (error case final failure?) throw failure;
-    return const StardustSpent(state: 'pending');
+    if (!settles) return const StardustSpent(state: 'pending');
+    final me = Me.instance;
+    me.hear({'dir': 'souls', 'n': me.souls - price, 'owned': [...me.owned, item]});
+    return const StardustSpent(state: 'done');
   }
 }
 
@@ -278,5 +287,46 @@ void main() {
       expect(orbit.levelIn(me.held), 2);
       expect(me.souls, 2500);
     });
+  });
+
+  testWidgets('what is paid is seen to go out of the balance and into the piece, which lights up as it lands', (t) async {
+    balances(9000);
+    ledger.settles = true;
+    await open(t);
+    final card = _key('d:lotus');
+    final lit = find.descendant(of: card, matching: find.byType(TraceBorder));
+    Trace said() => t.widget<TraceBorder>(lit.first).state;
+    Finder flying() => find.byWidgetPredicate((w) => w is StardustIcon && w.size == 28);
+    await t.ensureVisible(card);
+    await settle(t);
+    expect(said(), Trace.none);
+
+    // Bought, then taken up a level: the same way each time.
+    for (final (ask, sure) in [('Buy', 'Buy'), ('Level up', 'Level up')]) {
+      await t.tap(find.descendant(of: card, matching: find.text(ask)));
+      await settle(t);
+      await t.tap(find.text(sure).last);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 16));
+      await t.pump(const Duration(milliseconds: 16));
+      expect(flying(), findsOneWidget, reason: ask);
+      expect(said(), Trace.busy);
+      final from = t.getCenter(flying());
+      await t.pump(const Duration(milliseconds: 500));
+      final on = t.getCenter(flying());
+      expect((on - t.getCenter(card)).distance, lessThan((from - t.getCenter(card)).distance));
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump();
+      expect(said(), Trace.done);
+      expect(flying(), findsNothing);
+      await settle(t);
+      await t.pump(const Duration(seconds: 1));
+      final lotus = CosmeticCatalog.find(CosmeticKind.decoration, 'lotus')!;
+      expect(lotus.openTo(me.held), isTrue);
+      wear(me.cosmetics.withKind(lotus.kind, me.wornIdOf(lotus)));
+      await settle(t);
+    }
+    expect(ledger.attempts, hasLength(2));
+    expect(CosmeticCatalog.find(CosmeticKind.decoration, 'lotus')!.levelIn(me.held), 2);
   });
 }

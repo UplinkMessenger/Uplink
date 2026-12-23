@@ -22,14 +22,19 @@ import '../stardust/stardust_v2.dart';
 import '../stardust/tips.dart';
 import 'boned.dart';
 import 'common.dart';
+import 'motion/motion.dart';
 import 'souls.dart' show SoulFlame, soulsCount;
+import 'souls_send.dart' show stardustLight;
 
 /// A message's tips under it, beside its reactions: the Stardust sign, what was tipped in all, and how many people
 /// where more than one did. Pressed, [onTap] (who tipped what).
 class TipBadge extends StatelessWidget {
-  const TipBadge({super.key, required this.tally, this.onTap});
+  const TipBadge({super.key, required this.tally, this.onTap, this.message = ''});
   final TipTally tally;
   final VoidCallback? onTap;
+
+  /// The message it is under, by its key: a tip is seen to come down here from the page it was made on.
+  final String message;
 
   @override
   Widget build(BuildContext context) {
@@ -43,21 +48,28 @@ class TipBadge extends StatelessWidget {
         key: const ValueKey('tip-badge'),
         onPressed: onTap,
         semanticLabel: tally.people > 1 ? '{n} stardust in tips from {people} people'.tf({'n': '${tally.n}', 'people': '${tally.people}'}) : '{n} stardust in tips'.tf({'n': '${tally.n}'}),
-        builder: (context, state) => Container(
-          height: h,
-          padding: EdgeInsets.symmetric(horizontal: t.space(3)),
-          decoration: BoxDecoration(
-            color: t.color('app-paper-3'),
-            borderRadius: BorderRadius.circular(h),
-            border: Border.all(color: const Color(0x00000000), width: 1.2),
-          ),
-          child: Center(
-            widthFactor: 1,
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const SoulFlame(size: 14),
-              SizedBox(width: t.space(1) * 1.5),
-              Text('${soulsCount(tally.n)}$people', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2'))),
-            ]),
+        builder: (context, state) => Settled(
+          id: Places.money(message),
+          waiting: false,
+          done: true,
+          color: stardustLight,
+          radius: h,
+          child: Container(
+            height: h,
+            padding: EdgeInsets.symmetric(horizontal: t.space(3)),
+            decoration: BoxDecoration(
+              color: t.color('app-paper-3'),
+              borderRadius: BorderRadius.circular(h),
+              border: Border.all(color: const Color(0x00000000), width: 1.2),
+            ),
+            child: Center(
+              widthFactor: 1,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Leaving(id: Places.money(message), child: const SoulFlame(size: 14)),
+                SizedBox(width: t.space(1) * 1.5),
+                Text('${soulsCount(tally.n)}$people', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2'))),
+              ]),
+            ),
           ),
         ),
       ),
@@ -69,7 +81,10 @@ class TipBadge extends StatelessWidget {
 /// the message's author's Uplink id; [hashFor] the hash the relay keeps the tip under, from its id
 /// (lib/stardust/tips.dart); [said] tells the chat once it is paid (true where it went). Closes once it is tipped.
 class TipScreen extends StatefulWidget {
-  const TipScreen({super.key, required this.to, required this.name, required this.hashFor, required this.said, this.stardust, this.book});
+  const TipScreen({super.key, this.message = '', required this.to, required this.name, required this.hashFor, required this.said, this.stardust, this.book});
+
+  /// The message, by its key ([TipBadge.message]).
+  final String message;
   final String to, name;
   final String Function(String tip) hashFor;
   final Future<bool> Function(int n, String tip) said;
@@ -176,6 +191,7 @@ class _TipScreenState extends State<TipScreen> {
       } catch (_) {}
       HapticFeedback.lightImpact();
       if (!mounted) return;
+      if (written) sendOver(context, from: Places.sending, to: Places.money(tip.message), color: stardustLight, child: const StardustIcon(size: 28));
       toast(context, written ? 'Tipped {n} to {name}'.tf({'n': soulsCount(n), 'name': widget.name}) : '{name} got your tip, but the chat couldn\'t be told. Tell them yourself.'.tf({'name': widget.name}));
       Navigator.of(context).pop();
     } on StardustSpendError catch (e) {
@@ -267,7 +283,7 @@ class _TipScreenState extends State<TipScreen> {
             PaneSection(children: [
               bonedWhile(h == null && !_asked, label: 'Asking the relay…', SettingRow(
                 key: const ValueKey('tip-send'),
-                icon: const StardustIcon(),
+                icon: const Leaving(id: Places.sending, child: StardustIcon()),
                 label: _sending ? 'Tipping…'.t : (why == null && n != null ? 'Tip {n} to {name}'.tf({'n': soulsCount(n), 'name': widget.name}) : 'Tip'.t),
                 hint: Text(
                   _problem ?? why ?? '{name} gets {got}; Uplink keeps {fee}%.'.tf({'name': widget.name, 'got': soulsCount(h!.afterFee(n!)), 'fee': _percent(h.feeBps)}),

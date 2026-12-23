@@ -182,7 +182,7 @@ class _CirclePageState extends State<CirclePage> {
             : Row(children: [
           // Larger beside its name.
           // As the bar is tall less a margin, so it sits inside the banner wherever the bar is shorter (the Mac's).
-          CircleFace.of(c, size: t.lenOf('2.75rem')),
+          Lands(id: Places.circle(c.seed), child: CircleFace.of(c, size: t.lenOf('2.75rem'))),
           SizedBox(width: t.space(3)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -498,6 +498,10 @@ class CircleSpaceList extends StatelessWidget {
           ),
         if (!view.loadingSpaces && view.canEdit) _NewSpaceRow(onPress: () => view.onNewSpace()),
     ];
+    // Come into just now (a circle joined or made): what it holds comes up into place, one after another.
+    for (var i = 0; i < math.min(rows.length, 14); i++) {
+      rows[i] = Rises(key: ValueKey(('comes in', rows[i].key ?? i)), after: Places.circle(view.circle.seed), wait: 160 + 45 * i, child: rows[i]);
+    }
     // Put somewhere else, a space or a heading goes there and the others make room.
     final order = <Object>[for (final g in sections) ...[if (g.name != null) 'grouping ${g.name}', for (final s in g.spaces) s.seed]];
     final list = TravelScope(child: GlideScope(group: view.circle.seed, order: order, child: header == null

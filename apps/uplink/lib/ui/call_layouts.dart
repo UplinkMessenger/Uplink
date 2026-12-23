@@ -31,8 +31,10 @@ import '../appearance/appearance.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
+import '../voice/friend_calls.dart' show FriendRung;
 import 'common.dart' show IconTap;
 import 'connecting_banner.dart';
+import 'dialup/parts.dart' show voiceCorner;
 import 'flat_line.dart' show pictureOfSpace;
 import 'headset_line.dart';
 import 'hangout_screen.dart' show SpacePicture, callNameInk;
@@ -682,6 +684,12 @@ class _CallPeopleState extends State<CallPeople> {
           child: LayoutBuilder(builder: (context, box) {
             final room = box.biggest;
             final n = call.people.length + call.coming;
+            // A call to a friend who is not in it yet: them, being rung.
+            if (call.rung case final rung? when call.others.isEmpty && widget.stage == null) {
+              _places = 0;
+              _speaking = false;
+              return SeatScope(plan: 'rung', child: _Rung(call: call, rung: rung, room: room, whole: widget.whole));
+            }
             // Alone, with nothing shown large: you, and that you wait.
             if (call.others.isEmpty && call.coming == 0 && widget.stage == null) {
               _places = 0;
@@ -983,7 +991,9 @@ class _PersonTile extends StatelessWidget {
     // shape is not known yet whole in its place, as before.
     final shape = whole && pictured && !p.screen ? p.shape : null;
     // [whole]: the picture drawn whole in the tile; else it fills the tile, cut to it.
-    Widget tile({required bool whole}) => TileTools(
+    // Come back to from the floating picture, it is that picture that grows into its place here (lib/ui/call_float.dart).
+    final picture = '${p.screen ? 'screen' : 'camera'}:${p.id}';
+    Widget tile({required bool whole}) => CarriedIn(id: Places.floating(picture), child: Leaving(id: Places.shown(picture), child: TileTools(
       tools: tools,
       child: GlacierPressable(
         onPressed: open,
@@ -1074,7 +1084,7 @@ class _PersonTile extends StatelessWidget {
           );
         }))),
       ),
-    );
+    )));
     if (shape == null) return tile(whole: whole);
     return LayoutBuilder(builder: (context, cell) {
       final size = fitPictureTile(cell.biggest, shape);
@@ -1221,6 +1231,60 @@ class _ComingFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Skeleton(label: '1 person in the call', child: Align(alignment: Alignment.topCenter, child: Bone.face(face)));
+}
+
+/// A friend who is not in the call yet, whatever the layout: their face in the middle, come out of the chat they were
+/// called from, with rings going out from it while their devices ring. Over your own camera's picture where it is on.
+/// It is their seat already: once they answer, what they show opens out of their face where it stands.
+class _Rung extends StatelessWidget {
+  const _Rung({required SpaceCall call, required this.rung, required this.room, required this.whole}) : spaceCall = call;
+  final SpaceCall spaceCall;
+  final FriendRung rung;
+  final Size room;
+  final bool whole;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final call = spaceCall, buddy = rung.buddy, me = call.me;
+    final video = me.video && (me.stream != null || CallPeople.debugPicture != null);
+    // On the camera's picture, whatever it shows, the words are white.
+    final ink = video ? const Color(0xFFFFFFFF) : t.color('app-ink');
+    final scaler = MediaQuery.textScalerOf(context);
+    final wordsH = scaler.scale(t.fontSize('xl')) * 1.5 + scaler.scale(t.fontSize('sm')) * 1.6;
+    // The rings reach half the face out on every side: that room is theirs, and the words are under it.
+    final face = math.min(math.min(room.width / 2.1, (room.height - wordsH) / 2.1), 128.0).floorToDouble();
+    final corner = voiceCorner(t, face);
+    final body = Column(mainAxisSize: MainAxisSize.min, children: [
+      if (face >= 28) ...[
+        RingOut(
+          ringing: rung.ringing,
+          color: ink,
+          corner: corner,
+          child: CarriedIn(
+            id: Places.friend(buddy.id),
+            child: SizedBox.square(
+              dimension: face,
+              child: Seat(id: buddy.id, child: OverflowBox(maxWidth: face, maxHeight: face, child: RippleAvatar(name: buddy.shown, level: 0, size: face, child: pictureOfSpace(context, buddy.picture, face)))),
+            ),
+          ),
+        ),
+        SizedBox(height: face * .52),
+      ],
+      Rises(wait: 160, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(buddy.shown, key: const ValueKey('call-rung'), textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xl'), weight: 'semibold', color: ink)),
+        Text(rung.ringing ? 'Calling…'.t : 'Connecting…'.t, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: video ? ink : t.color('app-ink-3'))),
+      ])),
+    ]);
+    if (!video) return Center(child: body);
+    final h = math.min(room.height, room.width / tileAspect);
+    return Center(child: SizedBox(width: math.min(room.width, h * tileAspect).floorToDouble(), height: h.floorToDouble(), child: Stack(alignment: Alignment.center, children: [
+      Positioned.fill(child: Seat(id: me.id, child: _PersonTile(key: const ValueKey('call-tile-me'), call: call, person: me, whole: whole))),
+      // Darker, so whoever is called is what is seen.
+      Positioned.fill(child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(color: const Color(0x8A000000), borderRadius: BorderRadius.circular(t.radius('xl')))))),
+      IgnorePointer(child: body),
+    ])));
+  }
 }
 
 /// Alone in the call, whatever the layout: you (your camera's picture where it is on), that you are waiting, and a

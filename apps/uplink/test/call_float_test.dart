@@ -31,6 +31,7 @@ import 'package:ghost_messaging/ui/call_pip.dart';
 import 'package:ghost_messaging/ui/circles/blend_ui.dart';
 import 'package:ghost_messaging/ui/common.dart' show Avatar;
 import 'package:ghost_messaging/ui/hangout_screen.dart';
+import 'package:ghost_messaging/ui/motion/motion.dart' show Leaving;
 import 'package:ghost_messaging/ui/screen_share.dart' show CallPin;
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/space_designs/call_plugins.dart' show CallPlugins;
@@ -412,7 +413,7 @@ void main() {
   });
 
   for (final layout in _layouts) {
-    testWidgets('one stream is never on two renderers: a call\'s page kept under another lets go of it while it floats (the people as ${layout.name})', (tester) async {
+    testWidgets('one stream is never on two renderers: a call\'s page kept under another hands it over while it floats (the people as ${layout.name})', (tester) async {
       _sheet = (await SpaceHarness.load(tester)).sheet;
       await _pump(tester, state: _chose(layout));
       final shell = AppShellState.live!;
@@ -427,7 +428,7 @@ void main() {
       await _settle(tester);
       expect(_people(skipOffstage: false), findsOneWidget, reason: 'the call\'s page is kept');
       expect(_float, findsOneWidget, reason: 'covered, the call\'s page is left');
-      expect(renderers.live.containsKey(pageTexture), isFalse, reason: 'the page let go of its renderer');
+      expect(renderers.live.keys, [pageTexture], reason: 'the page\'s own, handed over: the picture is never dark on its way');
       expect(renderers.drawing('s-a'), 1, reason: 'the picture holds the only one');
       expect(StreamClaims.heldOf('s-a'), 1);
 
@@ -435,11 +436,48 @@ void main() {
       await _settle(tester);
       expect(_float, findsNothing);
       expect(renderers.drawing('s-a'), 1, reason: 'the page took it back');
+      expect(renderers.live.keys, [pageTexture], reason: 'and it is still the same one');
       expect(StreamClaims.heldOf('s-a'), 1);
       expect(renderers.overlaps, isEmpty, reason: 'never two at once');
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('the picture comes out of its place on the call\'s page as that is left, and goes back into it', (tester) async {
+    _sheet = (await SpaceHarness.load(tester)).sheet;
+    await _pump(tester, size: const Size(1180, 760), computer: true, state: _chose(CallLayout.grid));
+    final shell = AppShellState.live!;
+    _call(film);
+    // Up over whatever is open when there is no page to come out of: it comes up in its place.
+    await tester.pump();
+    await tester.pump();
+    final rest = tester.getRect(_tile);
+    await _settle(tester);
+    expect(rest.width, lessThan(tester.getRect(_tile).width));
+    expect(rest.center.dx, moreOrLessEquals(tester.getRect(_tile).center.dx, epsilon: .5));
+
+    StreamView.debugPicture = (stream) => Text('picture of ${stream.id}', textDirection: TextDirection.ltr);
+    addTearDown(() => StreamView.debugPicture = null);
+    final small = tester.getRect(_tile);
+    shell.go('voice');
+    await tester.pump();
+    final tile = find.byKey(const ValueKey('call-tile-a'));
+    await tester.pump();
+    expect((tester.getRect(find.descendant(of: tile, matching: find.byType(Leaving))).center - small.center).distance, lessThan(30), reason: 'from where it floated');
+    await _settle(tester);
+    expect(_float, findsNothing);
+    expect(find.text('picture of s-a'), findsOneWidget);
+    final large = tester.getRect(tile);
+
+    shell.close();
+    await tester.pump();
+    await tester.pump();
+    expect(_float, findsOneWidget, reason: 'the page is still going, and is not waited for');
+    expect((tester.getRect(_tile).center - large.center).distance, lessThan(30));
+    await _settle(tester, 20);
+    expect(tester.getRect(_tile), small);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('dragged anywhere it snaps to the nearest corner, inside the screen and clear of the bars, and the corner is kept', (tester) async {
     _sheet = (await SpaceHarness.load(tester)).sheet;

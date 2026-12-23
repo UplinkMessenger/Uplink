@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ui/motion/motion.dart' show Leaving, Places;
 import 'package:ghost_messaging/ui/plugins_page/plugins_page.dart' show PluginsPage;
 import 'package:ghost_messaging/ui/market/marketplace_screen.dart' show MarketplaceScreen;
 import 'package:ghost_messaging/plugins/settings.dart' show marketPluginsScreen;
@@ -1916,6 +1917,14 @@ void main() {
       expect(find.text('Join voice'), findsNothing, reason: 'the people themselves are pressed to join');
       expect(find.bySemanticsLabel('Join the call with 2 in it'), findsOneWidget);
       expect(find.byType(HangoutChat), findsNothing);
+      // On the way in it says so, in the line the call then opens out of.
+      v.joining = channel;
+      v.putLook(channel.room, const ['a', 'c']);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.descendant(of: find.byWidgetPredicate((w) => w is Leaving && w.id == Places.join), matching: find.text('Joining…')), findsOneWidget);
+      v.joining = null;
+      v.putLook(channel.room, const ['a', 'c']);
+      await _settle(tester);
       await tester.tap(find.bySemanticsLabel('Chat'));
       await _settle(tester);
       expect(find.byType(HangoutChat), findsOneWidget);
