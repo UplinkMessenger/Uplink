@@ -160,11 +160,14 @@ class _FrontLead extends StatelessWidget {
   /// The largest [words] can be in three lines of [wide] and no more than [tall], and those lines.
   static (double, List<String>) _headline(BuildContext context, String words, double wide, double tall) {
     final t = context.tokens, text = MediaQuery.textScalerOf(context), way = Directionality.of(context);
-    for (final size in const [60.0, 52.0, 46.0, 40.0, 35.0, 31.0, 27.0, 24.0, 21.0, 18.0]) {
-      if (size > wide * .1 && size > 24) continue;
+    const sizes = [60.0, 52.0, 46.0, 40.0, 35.0, 31.0, 27.0, 24.0, 21.0, 18.0];
+    // The last size always produces a headline, truncating if necessary.
+    for (var index = 0; ; index++) {
+      final size = sizes[index], smallest = index == sizes.length - 1;
+      if (!smallest && size > wide * .1 && size > 24) continue;
       final painter = TextPainter(text: TextSpan(text: words, style: _style(t, size, t.color('app-ink'))), textDirection: way, textScaler: text)..layout(maxWidth: wide);
       final lines = painter.computeLineMetrics().length, fits = lines <= 3 && painter.height <= tall && painter.minIntrinsicWidth <= wide;
-      if (!fits && size > 18) {
+      if (!fits && !smallest) {
         painter.dispose();
         continue;
       }
@@ -191,7 +194,6 @@ class _FrontLead extends StatelessWidget {
       painter.dispose();
       return (size, out);
     }
-    return (18, [words]);
   }
 }
 

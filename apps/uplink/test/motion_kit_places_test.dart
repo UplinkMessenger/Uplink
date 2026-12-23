@@ -66,6 +66,19 @@ void main() {
   Widget shot(String id, Widget child) => RepaintBoundary(key: ValueKey(id), child: child);
   double sum(List<List<double>> of) => of.expand((r) => r).fold(0, (a, b) => a + b);
 
+  testWidgets('a custom stroked icon can start by removing its strike', (tester) async {
+    const sound = LucideIcon('sound', ['M4 10 L12 4 L12 20 L4 14 Z'], []);
+    const muted = LucideIcon('sound-off', ['M4 10 L12 4 L12 20 L4 14 Z', 'M2 2 L22 22'], []);
+    var icon = muted;
+    final set = await stage(tester, () => IconChange(icon, size: 24, color: white));
+    set(() => icon = sound);
+    await start(tester);
+    expect(find.byType(AppIcon), findsNothing);
+    await settle(tester);
+    expect(tester.widget<AppIcon>(find.byType(AppIcon)).icon, sound);
+    still();
+  });
+
   for (final motion in ['subtle', 'off']) {
     final moves = motion != 'off';
 

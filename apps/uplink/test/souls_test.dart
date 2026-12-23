@@ -241,7 +241,16 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
     expect(scale(), greaterThan(1.05));
+    // Interrupt the glint halfway through. With no new increase it should
+    // finish the remaining half on return rather than starting over.
+    final halfway = scale();
+    AppSeen.front.value = false;
     await tester.pump(const Duration(seconds: 1));
+    expect(scale(), closeTo(halfway, 0.001));
+    AppSeen.front.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(scale(), closeTo(1, 0.001));
   });
 
   testWidgets('the Jewel balance icon keeps its colours and twinkles on an increase', (tester) async {

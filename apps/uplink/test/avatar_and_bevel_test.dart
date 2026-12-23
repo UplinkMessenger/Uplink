@@ -7,7 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/art/app_icon.dart' show Lucide;
+import 'package:ghost_messaging/art/app_icon.dart' show AppIcon, Lucide;
 import 'package:ghost_messaging/art/pixel_emoji.dart' show PixelEmoji;
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/packs/resource_pack.dart';
@@ -257,6 +257,19 @@ void main() {
     expect(paintOf(t, frames.first).sprite?.tile, same(pack['resizeable_mode/side_panel_background']));
     expect(paintOf(t, frames.last).sprite, isNull);
     expect(t.getSize(frames.last).width, 70 + 2 * Bevel.edgeOf(t.element(frames.last)));
+  });
+
+  testWidgets('a disabled toolbar icon dims its existing ink without an opacity layer', (t) async {
+    const ink = Color(0x80112233);
+    await _show(
+      t,
+      const DialupTool(icon: Lucide.copy, label: 'Copy invite', color: ink, onPressed: null),
+      bevel: true,
+    );
+    final tool = find.byType(DialupTool);
+    final icon = t.widget<AppIcon>(find.descendant(of: tool, matching: find.byType(AppIcon)));
+    expect(icon.color, ink.withValues(alpha: ink.a * 0.4));
+    expect(find.descendant(of: tool, matching: find.byType(Opacity)), findsNothing);
   });
 
   testWidgets('holding a toolbar tool sinks its icon and releasing performs the action once', (t) async {

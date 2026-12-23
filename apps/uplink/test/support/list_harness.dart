@@ -38,6 +38,9 @@ class ListPhone {
   /// Each conversation's messages, as `messages` gives them (newest first); none where it is not here.
   final messages = <int, List<Map<String, Object?>>>{};
 
+  /// Bytes of an MMS attachment, when a test supplies them.
+  Uint8List? Function(int id)? readPart;
+
   /// What isn't answered until [release]: these calls wait, as a slow phone's do.
   final held = <String>{};
   Completer<void> _held = Completer<void>();
@@ -98,6 +101,8 @@ class ListPhone {
           return conversations.where((c) => c['id'] == id).firstOrNull;
         case 'messages':
           return messages[(args['thread'] as num).toInt()] ?? const [];
+        case 'part':
+          return readPart?.call((args['id'] as num).toInt());
         case 'archivedCount':
           archiveCounts++;
           return conversations.where((c) => c['archived'] == true).length;

@@ -17,15 +17,9 @@ import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:glacier/glacier.dart';
 
-/// What a space's call page (lib/ui/space_designs) is drawn and tried with: a call made up of people, levels
-/// and a chat, with no relay and no WebRTC, and a way to draw a page and keep its picture (test/shots).
-///
-///   final h = await SpaceHarness.load(tester);
-///   final c = h.call(log: log);                  // five people, Maya talking, Sam muted, Riley a guest with video
-///   await h.shoot(tester, TelegramCall(call: c), 'space-telegram', phone: true, dark: false);
-
-class _NoRoute implements VoiceRoute {
-  _NoRoute(this.me);
+/// A room with no relay or incoming events.
+class OfflineVoiceRoute implements VoiceRoute {
+  OfflineVoiceRoute(this.me);
   @override
   final String me;
   @override
@@ -46,6 +40,12 @@ class _NoRoute implements VoiceRoute {
   Stream<({String room, List<String> members})> get looks => const Stream.empty();
 }
 
+/// What a space's call page (lib/ui/space_designs) is drawn and tried with: a call made up of people, levels
+/// and a chat, with no relay and no WebRTC, and a way to draw a page and keep its picture (test/shots).
+///
+///   final h = await SpaceHarness.load(tester);
+///   final c = h.call(log: log);                  // five people, Maya talking, Sam muted, Riley a guest with video
+///   await h.shoot(tester, TelegramCall(call: c), 'space-telegram', phone: true, dark: false);
 class SpaceHarness {
   SpaceHarness._(this.sheet);
   final TokenSheet sheet;
@@ -100,7 +100,7 @@ class SpaceHarness {
       ],
     ]);
     store.keepRoster(channel.chatRoom, Roster.first(channel.owner).next(assigned: {'a': Role.moderator}));
-    return HangoutRoom(channel: channel, route: _NoRoute(keys.id), name: 'Me', signer: KeysSigner(keys), store: store);
+    return HangoutRoom(channel: channel, route: OfflineVoiceRoute(keys.id), name: 'Me', signer: KeysSigner(keys), store: store);
   }
 
   /// A made-up call. [people]: how many besides this device (0 is alone, up to 8). [video]: who has video on (ids:

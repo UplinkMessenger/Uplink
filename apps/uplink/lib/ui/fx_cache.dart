@@ -65,10 +65,10 @@ abstract final class FxCache {
     final now = SchedulerBinding.instance.currentSystemFrameTimeStamp;
     var held = _held.remove(key);
     if (held == null || held.tick != tick) {
+      if (held != null) _release(held.image);
       final out = bleed.inflateRect(Offset.zero & size);
       final w = (out.width * dpr).ceil(), h = (out.height * dpr).ceil();
       if (w <= 0 || h <= 0 || w * h > 4096 * 4096) {
-        if (held != null) _release(held.image);
         return draw(canvas, size);
       }
       final recorder = ui.PictureRecorder();
@@ -79,7 +79,6 @@ abstract final class FxCache {
       final picture = recorder.endRecording();
       final image = picture.toImageSync(w, h);
       picture.dispose();
-      if (held != null) _release(held.image);
       held = (tick: tick, image: image, used: now);
       drawn++;
       while (_held.length >= _keep || (_held.isNotEmpty && bytes + w * h * 4 > _most && _held.values.first.used != now)) {
