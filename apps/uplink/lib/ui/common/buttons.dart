@@ -164,6 +164,11 @@ class IconTap extends StatelessWidget implements UsageLabeled {
         } else {
           ground = state.pressed ? t.color('app-paper-3') : null;
         }
+        final dimmed = off && !filled;
+        final iconInk = dimmed ? ink.withValues(alpha: ink.a * 0.4) : ink;
+        final glyph = mark != null
+            ? (dimmed ? Opacity(opacity: 0.4, child: mark) : mark)
+            : IconChange(icon, size: size, color: iconInk, any: false);
         return SizedBox.square(
           dimension: box,
           child: Center(child: GlacierFocusRing(
@@ -179,10 +184,7 @@ class IconTap extends StatelessWidget implements UsageLabeled {
                 color: ground,
                 wakes: filled && !off,
                 rest: filled ? t.color('app-paper-3') : null,
-                child: Opacity(
-                  opacity: off && !filled ? 0.4 : 1,
-                  child: mark ?? IconChange(icon, size: size, color: ink, any: false),
-                ),
+                child: glyph,
               ),
             ),
           )),

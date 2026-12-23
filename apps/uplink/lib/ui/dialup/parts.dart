@@ -82,7 +82,10 @@ class DialupTool extends StatelessWidget {
         final off = onPressed == null;
         final held = state.pressed && !off;
         final ink = color ?? t.color('app-ink');
-        final mark = Opacity(opacity: off ? 0.4 : 1, child: this.mark ?? AppIcon(icon, size: size, color: ink));
+        final iconInk = off ? ink.withValues(alpha: ink.a * 0.4) : ink;
+        final mark = this.mark != null
+            ? (off ? Opacity(opacity: 0.4, child: this.mark) : this.mark!)
+            : AppIcon(icon, size: size, color: iconInk);
         return GlacierFocusRing(
           visible: state.focused,
           radius: 0,
