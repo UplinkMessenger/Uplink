@@ -1,4 +1,4 @@
-# Native history reads and notifications
+# Native history and file previews
 
 Uplink builds these operations into the [search library](search-v1.md) on
 macOS, Windows and Android. There is no opt-in setting. The target list
@@ -19,6 +19,16 @@ browser exports and needs no native library.
   older pages compressed. Calls and outgoing messages do not count.
   The stored JSON format, account boundaries and write path stay unchanged.
   Pages above 512 rows or 8 MiB and rejected packets use the previous reader.
+- **Thumbnails.** The existing queue and cache handle local previews.
+  A worker reads the source and sends one buffer to Rust. Rust decodes the
+  first frame, reduces it once, applies orientation and retries PNG sizes
+  using the small image. JPEG, PNG, GIF, BMP and WebP are supported. Video
+  frame extraction stays on the device. The source limit is 40 MiB and
+  the native raster budget is 64 MiB per decode. These limits exclude
+  temporary buffers and other jobs. The platform codec handles HEIC,
+  oversized scalable images and simple lossless WebP above 8,388,608
+  pixels. Malformed or excessively large inputs can leave the file badge
+  in place. The PNG bytes may differ between encoders.
 
 ## Local measurements
 
@@ -32,11 +42,16 @@ Windows machine.
 | --- | ---: | ---: |
 | 256-row compressed page, newest 120 rows | 113 µs | 66 µs |
 | 256-row compressed page, all rows | 111 µs | 79 µs |
+| 2048 × 2048 PNG | 50.32 ms | 23.63 ms |
+| 1960 × 2600 PNG | 46.25 ms | 23.70 ms |
+| 3840 × 2400 lossless WebP | 46.16 ms | 46.08 ms via device codec |
 
 The 50,000-message notification test with eight unread messages retained
 all 196 compressed pages. First preparation took 0.18 ms median and 0.21 ms
 at p95 over 21 fresh threads. Skipping irrelevant pages accounts for most
 of that saving.
+The thumbnail measurements include worker startup and copying the source.
+The device codec remained faster for the large WebP sample.
 
 ## Reproduction
 
@@ -47,11 +62,11 @@ Run the benchmarks on a macOS or Windows host.
 ```sh
 (cd native/uplink_compute && cargo test --locked --release)
 cd apps/uplink
-flutter test --no-pub test/compute_asset_test.dart test/native_history_test.dart
-flutter test --no-pub --reporter expanded --concurrency=1 tool/perf/history_decode_bench.dart
+flutter test --no-pub test/compute_asset_test.dart test/native_history_test.dart test/native_thumbnail_test.dart
+flutter test --no-pub --reporter expanded --concurrency=1 tool/perf/history_decode_bench.dart tool/perf/thumbnail_bench.dart
 flutter test --no-pub integration_test/native_compute_test.dart -d DEVICE_ID
 ```
 
 The asset test calls the exported functions directly so that Dart
 recovery cannot mask missing symbols. The device suite also exercises
-notification selection on the installed app.
+notification selection and a file worker together.

@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 import '../platform_info.dart';
 import '../aside.dart';
+import '../compute/native_compute.dart' show FileThumbnail, largeLosslessWebP, nativeThumbnail, thumbnailSourceLimit, useNativeCompute;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -1200,7 +1201,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         // Its small picture, for everyone's list and grid: a picture's own (a GIF's first frame), or a video's frame from
         // its first minute (lib/files/video_frame.dart).
         final kind = FileKind.of(t.name, t.mime);
-        if (thumbnails && kind == FileKind.image && t.size <= 40 << 20) {
+        if (thumbnails && kind == FileKind.image && t.size <= thumbnailSourceLimit) {
           final made = src != null ? await thumbnailOf(await src.read(0, t.size), most: t.thumbMost) : await thumbnailOfFile(path!, kind, most: t.thumbMost);
           t.thumb = made?.png;
           t.width = made?.width ?? 0;
@@ -1909,21 +1910,47 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   }
 
   /// Videos' small pictures being made while they go up, by their upload.
-  final Map<Object, Future<({Uint8List png, int width, int height})?>> _videoThumbs = {};
+  final Map<Object, Future<FileThumbnail?>> _videoThumbs = {};
 
   /// A small PNG of the picture or video at [path] ([kind] says which), no more than 160 across and 18 KB: what the list
   /// and grid show of it. A video's is a frame from its first minute.
-  static Future<({Uint8List png, int width, int height})?> thumbnailOfFile(String path, FileKind kind, {int most = SpaceFile.maxThumb}) async {
+  static Future<FileThumbnail?> thumbnailOfFile(String path, FileKind kind, {int most = SpaceFile.maxThumb}) async {
+    if (most <= 0) return null;
     try {
-      final bytes = kind == FileKind.video ? await videoFrame(path) : await File(path).readAsBytes();
-      return bytes == null ? null : await thumbnailOf(bytes, most: most);
+      if (kind == FileKind.video) {
+        final frame = await videoFrame(path);
+        return frame == null ? null : await thumbnailOf(frame, most: most);
+      }
+      if (useNativeCompute) {
+        final result = await runAside(() => nativeThumbnail(most, path: path));
+        if (!result.useCodec) return result.image;
+      }
+      return await codecThumbnail(await File(path).readAsBytes(), most);
     } catch (_) {
       return null;
     }
   }
 
   /// A small PNG of the encoded picture [bytes], no more than 160 across and [most] bytes (18 KB).
-  static Future<({Uint8List png, int width, int height})?> thumbnailOf(Uint8List bytes, {int most = SpaceFile.maxThumb}) async {
+  static Future<FileThumbnail?> thumbnailOf(Uint8List bytes, {int most = SpaceFile.maxThumb}) async {
+    if (most <= 0) return null;
+    if (useNativeCompute) {
+      if (bytes.length > thumbnailSourceLimit) return null;
+      if (largeLosslessWebP(bytes)) return codecThumbnail(bytes, most);
+      try {
+        final result = await runAside(() => nativeThumbnail(most, bytes: bytes));
+        if (!result.useCodec) return result.image;
+      } catch (_) {
+        // Previews are optional. A failed worker must not abort an upload.
+        return null;
+      }
+    }
+    return codecThumbnail(bytes, most);
+  }
+
+  /// Browser, other platforms and formats handled by the device (e.g. HEIC).
+  @visibleForTesting
+  static Future<FileThumbnail?> codecThumbnail(Uint8List bytes, int most) async {
     try {
       final full = await ui.ImmutableBuffer.fromUint8List(bytes);
       final desc = await ui.ImageDescriptor.encoded(full);
