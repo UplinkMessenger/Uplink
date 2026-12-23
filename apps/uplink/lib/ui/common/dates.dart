@@ -4,6 +4,9 @@ const _weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satu
 
 String monthDay(DateTime date) => '${_months[date.month - 1]} ${date.day}';
 
+/// The day at the head of a page: "Tuesday, Dec 22".
+String longDay(DateTime date) => '${_weekdays[date.weekday - 1]}, ${monthDay(date)}';
+
 /// Compact calendar interval for a digest, including both years across New Year.
 String shortDateRange(DateTime from, DateTime until) {
   final years = from.year != until.year;
