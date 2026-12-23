@@ -24,7 +24,7 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
-  ReleaseNotes('0.15.23', '2026-12-23', [
+  ReleaseNotes('0.16.0', '2026-12-23', [
     'Orbit brings 17 new sounds to messages, calls and controls. Choose Center, Bounce or Orbit under Sounds to change how they move between speakers.',
     'Hear a friend’s four-note callsign when they send you a direct message on Uplink.',
     'Tap the notes around your profile picture to hear them one at a time. Regenerate your callsign or undo the change on the spot.',

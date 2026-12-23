@@ -47,7 +47,7 @@ const run = (script, scriptArgs) => {
 };
 
 if (!has('no-build')) {
-  run('tool/build/build-web.mjs', ['--app', '--base', BASE, '--hub', APP_HUB, '--out', OUT, ...(has('no-calls') ? ['--no-calls'] : []), ...(has('no-files') ? ['--no-files'] : [])]);
+  run('tool/build/build-web.mjs', ['--app', ...(has('skip-tests') ? ['--skip-tests'] : []), '--base', BASE, '--hub', APP_HUB, '--out', OUT, ...(has('no-calls') ? ['--no-calls'] : []), ...(has('no-files') ? ['--no-files'] : [])]);
 }
 if (!existsSync(join(OUT, 'index.html'))) fail(`no build in ${OUT}: run it without --no-build.`);
 if (!readFileSync(join(OUT, 'index.html'), 'utf8').includes(`<base href="${BASE}">`)) fail(`${OUT} was not built to be served from ${BASE}: run it without --no-build.`);

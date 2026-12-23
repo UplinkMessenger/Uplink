@@ -166,7 +166,8 @@ if (deploy && live && live.version === versionName && !args.includes('--again'))
   fail(`${versionName} is live already (code ${live.versionCode}, published ${live.build ?? 'earlier'}): someone has released it. Nothing was built or sent. If it really is to go out again under the same name, pass --again.`);
 }
 // The guard tests (tool/lib/guards.mjs): what the source must keep for every build, read before one is made.
-requireGuards(ROOT, fail);
+if (args.includes('--skip-tests')) console.log('Skipping Flutter guard tests by request.');
+else requireGuards(ROOT, fail);
 say(`> Building Uplink ${versionName} (code ${versionCode}; live is ${live ? `${live.version} (${live.versionCode})` : 'nothing yet'})`);
 
 // The Google Messages sidecar for the phone (native/bridges/gmessages, AGPL-3.0; android GmWeb.kt), built fresh into
