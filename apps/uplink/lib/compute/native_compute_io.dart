@@ -15,6 +15,7 @@ export 'history_types.dart';
 export 'thumbnails_types.dart';
 
 part 'restore_bindings.dart';
+part 'encoded_bindings.dart';
 part 'history_bindings.dart';
 part 'thumbnails_bindings.dart';
 part 'topics_bindings.dart';
