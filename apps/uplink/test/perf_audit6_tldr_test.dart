@@ -343,6 +343,7 @@ void main() {
       day.addListener(() => told++);
       friends.byIds = 0;
       TldrDay.debugSpaces = 0;
+      TldrDay.debugSignatureEvents = 0;
       SummarySync.debugKeys = 0;
       for (final emoji in ['👍', '🔥', '🎉', '😂', '🙏']) {
         expect(rooms.first.react(rooms.first.messages.last, emoji), isTrue);
@@ -354,6 +355,7 @@ void main() {
       perf('rail1', 'cards\' words hashed (SHA-256) for those five recounts, which change no card', SummarySync.debugKeys, 'hashes');
       expect(friends.byIds, 0, reason: 'the blocked are gathered once for a count');
       expect(TldrDay.debugSpaces, 0, reason: 'a reaction is none of the words a day is made of');
+      expect(TldrDay.debugSignatureEvents, 0, reason: 'the events of all twelve spaces are unchanged');
       expect(SummarySync.debugKeys, 0, reason: 'no card says anything new');
       expect(_cards(day), before);
       expect(told, 0, reason: 'a reaction changes no card');
@@ -368,16 +370,20 @@ void main() {
       final day = _Day(app: AppState())..start();
       await tester.pump(TldrDay.settle);
       TldrDay.debugSpaces = 0;
+      TldrDay.debugSignatureEvents = 0;
       SummarySync.debugKeys = 0;
       final room = rooms[4];
+      final kept = day.cards.singleWhere((c) => c.key == 'space:${room.channel.seed}').events.first;
       room.messages = [...room.messages, HangoutMessage(id: 'new', from: 'p1', name: 'Person 1', text: 'Just in', at: DateTime.now().millisecondsSinceEpoch)];
       _heard();
       await tester.pump(TldrDay.settle);
       perf('rail1', 'spaces gone through when a message comes into one of twelve', TldrDay.debugSpaces, 'spaces');
       perf('rail1', 'cards\' words hashed (SHA-256) when a message comes into one of twelve spaces', SummarySync.debugKeys, 'hashes');
       expect(TldrDay.debugSpaces, 1);
+      expect(TldrDay.debugSignatureEvents, 401, reason: 'only the changed space needs a new event signature');
       expect(SummarySync.debugKeys, 1);
       expect(day.cards.first.key, 'space:${room.channel.seed}');
+      expect(day.cards.first.events.first, same(kept), reason: 'a new message preserves the previous events');
       expect(day.cards.first.lines.last.text, 'Just in');
       expect(day.cards.first.unread, 1);
       day.dispose();
@@ -429,6 +435,12 @@ void main() {
         _heard();
       }
 
+      await then('a blank message leaves no event at its index', () {
+        room.messages = List.of(room.messages)..insert(1, HangoutMessage(
+          id: 'blank', from: 'p1', name: 'Person 1', text: '   ', at: room.messages[1].at,
+        ));
+        _heard();
+      });
       await then('a message', () => come(room, HangoutMessage(id: 'n1', from: 'p1', name: 'Person 1', text: 'Who has the keys?', at: at())));
       await then('a message in the circle', () => come(inCircle.first, HangoutMessage(id: 'n2', from: 'p1', name: 'Person 1', text: 'Meteor shower at two', at: at())));
       await then('this person\'s own', () => expect(room.send('I do'), isTrue));

@@ -14,6 +14,7 @@ import 'dart:async';
 import 'dart:io';
 import '../platform_info.dart';
 import '../aside.dart';
+import '../compute/native_compute.dart' show nativeMixPcm;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -362,6 +363,8 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
         for (final k in keys) mix.gain(k) == 1 ? const <GainPoint>[] : [(sample: 0, gain: mix.gain(k))],
       ];
       await runAside(() {
+        // Save the encoder's unmixed tracks while reading the WAVs for the mix.
+        if (nativeMixPcm(wavs, mixed, gains: gains, extracted: paths, header: _wavHeader)) return;
         for (var i = 0; i < wavs.length; i++) {
           _samplesOfWav(wavs[i], paths[i]);
         }

@@ -27,6 +27,7 @@ import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
 import '../aside.dart';
+import '../compute/native_compute.dart' show nativeAssistantPicture, useNativeCompute;
 import '../platform_info.dart';
 import 'openai.dart';
 import 'claude_browser.dart' show ClaudeBrowsing;
@@ -610,6 +611,18 @@ class ClaudeAgent {
   /// picture.
   @visibleForTesting
   static ({Uint8List bytes, String mime})? readyPicture(Uint8List bytes) {
+    if (useNativeCompute) {
+      final result = nativeAssistantPicture(bytes, pictureBytes);
+      if (result != null) {
+        final mime = _mimeOf(result);
+        if (mime != null) return (bytes: result, mime: mime);
+      }
+    }
+    return readyPictureInDart(bytes);
+  }
+
+  @visibleForTesting
+  static ({Uint8List bytes, String mime})? readyPictureInDart(Uint8List bytes) {
     final mime = _mimeOf(bytes);
     final img.Image? image;
     try {

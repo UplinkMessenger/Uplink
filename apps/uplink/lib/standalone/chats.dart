@@ -8,7 +8,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import '../aside.dart';
-import '../compute/native_compute.dart' show HistoryRead, nativeHistoryUnread, useNativeCompute;
+import '../compute/native_compute.dart' show HistoryRead, nativeHistoryUnread, nativePeerKeys, useNativeCompute;
 
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
@@ -281,7 +281,7 @@ class UsernameChats {
   Future<List<Map<String, Object>>> _resolve(NetKeys keys, List<Buddy> list, List<Buddy> eligible, List<(String, String)> missing) async {
     try {
       if (missing.isNotEmpty) {
-        final results = await _derive(keys.scalar, missing);
+        final results = await _derive(keys.scalar, missing, useNativeCompute && !debugDartPeerKeys);
         if (!identical(_identity, keys)) return [];
         if (!identical(_buildingFor, list)) return await peers(keys);
         _derived.addAll(results);
@@ -296,7 +296,34 @@ class UsernameChats {
     }
   }
 
-  static Future<Map<(String, String), Uint8List>> _derive(Uint8List scalar, List<(String, String)> missing) => runAside(() async {
+  @visibleForTesting
+  bool debugDartPeerKeys = false;
+
+  static Future<Map<(String, String), Uint8List>> _derive(Uint8List scalar, List<(String, String)> missing, bool native) => runAside(() async {
+    if (native) {
+      try {
+        final result = <(String, String), Uint8List>{};
+        for (var start = 0; start < missing.length; start += 512) {
+          final ids = <(String,String)>[];
+          final publicKeys = <Uint8List>[];
+          for (final id in missing.getRange(start, min(start + 512, missing.length))) {
+            final pub = _publicKey(id.$1, id.$2);
+            if (pub == null) continue;
+            ids.add(id);
+            publicKeys.add(pub);
+          }
+          if (ids.isEmpty) continue;
+          final batch = nativePeerKeys(scalar, publicKeys);
+          if (batch == null) throw StateError('Peer worker unavailable');
+          for(var i=0;i<ids.length;i++){
+            if (batch[i] case final key?) result[ids[i]]=key;
+          }
+        }
+        return result;
+      } finally {
+        scalar.fillRange(0,scalar.length,0);
+      }
+    }
     final keys = NetKeys.fromScalar(scalar);
     final result = <(String, String), Uint8List>{};
     for (final id in missing) {
@@ -309,7 +336,7 @@ class UsernameChats {
 
   static bool _eligible(Buddy b) => b.state == 'yes' || b.state == 'asked' || b.state == 'invited';
 
-  static Uint8List? _peerKey(NetKeys keys, String id, String encoded) {
+  static Uint8List? _publicKey(String id, String encoded) {
     Uint8List pub;
     try {
       pub = base64Decode(encoded);
@@ -317,6 +344,12 @@ class UsernameChats {
       return null;
     }
     if (pub.length != 33 || NetCrypto.idOf(pub) != id) return null;
+    return pub;
+  }
+
+  static Uint8List? _peerKey(NetKeys keys, String id, String encoded) {
+    final pub = _publicKey(id, encoded);
+    if (pub == null) return null;
     final pair = NetCrypto.conversationKey(keys, pub);
     return pair == null ? null : NetCrypto.netKey(pair);
   }

@@ -15,7 +15,7 @@ const MAX_PIXELS: u64 = 64_000_000;
 const DECODE_LIMIT: u64 = 64 << 20;
 const REGULAR_BUDGET: usize = 18 * 1024;
 
-enum Failure {
+pub(super) enum Failure {
     // Keep the device codec for HEIC, other system formats and scaled
     // decodes that would require too much memory at full resolution.
     SystemCodec,
@@ -32,7 +32,7 @@ fn oriented_dimensions((w, h): (u32, u32), orientation: Orientation) -> (u32, u3
     }
 }
 
-fn decode(source: &[u8]) -> Result<(DynamicImage, Orientation), Failure> {
+pub(super) fn decode(source: &[u8]) -> Result<(DynamicImage, Orientation), Failure> {
     use Failure::*;
     let format = image::guess_format(source).map_err(|_| SystemCodec)?;
     if !matches!(
