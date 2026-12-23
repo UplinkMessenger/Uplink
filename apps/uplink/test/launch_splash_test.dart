@@ -8,7 +8,7 @@ import 'package:ghost_messaging/art/loading_logo.dart';
 import 'package:ghost_messaging/desktop/main.dart' show DesktopSplashApp;
 import 'package:ghost_messaging/desktop/ui/launch_splash.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostLogo;
-import 'package:ghost_messaging/ui/orbit/orbit_scene.dart' show OrbitLaunch;
+import 'package:ghost_messaging/ui/orbit/orbit_scene.dart' show LaunchVeil, OrbitLaunch;
 import 'package:glacier/glacier.dart';
 
 import 'support/drawn_ink.dart';
@@ -220,42 +220,63 @@ void main() {
         }
         double opacity() => tester.widget<FadeTransition>(find.ancestor(
           of: find.byKey(const ValueKey('desktop')), matching: find.byType(FadeTransition)).first).opacity.value;
-        double light(Finder of) => tester.widget<Opacity>(find.ancestor(of: of, matching: find.byType(Opacity)).first).opacity;
         const window = Rect.fromLTWH(0, 0, 1024, 640);
-        final scene = find.byType(OrbitLaunch), logo = find.byType(LoadingLogo);
+        final logo = find.byType(LoadingLogo);
         final pieces = {
           'in the sky': find.byWidgetPredicate((w) => w is CustomPaint && w.key is ValueKey<(String, int)>),
-          'outside it': find.descendant(of: find.byType(Flow), matching: find.byType(Image)),
-          'the clouds': find.image(const AssetImage('assets/art/orbit/launch-cloudbank.webp')),
+          // A rock is one cell of a sheet, cut out of it.
+          'outside it': find.descendant(of: find.byType(Flow), matching: find.byWidgetPredicate((w) => w is ClipRect || w is LaunchVeil)),
         };
         List<Element> there() => [for (final f in pieces.values) ...f.evaluate()];
+        List<Offset> places() => [for (final f in pieces.values) for (var i = 0; i < f.evaluate().length; i++) tester.getCenter(f.at(i))];
+        double gone(Finder of) => tester.widget<LaunchVeil>(find.ancestor(of: of, matching: find.byType(LaunchVeil)).first).gone;
+        final night = find.descendant(of: find.byKey(const ValueKey('launch-sky')), matching: find.byType(LaunchVeil));
+        final islands = find.descendant(of: find.byType(Flow), matching: find.byType(LaunchVeil));
+        double leaving() => tester.widget<OrbitLaunch>(find.byType(OrbitLaunch)).leave;
+        // How far each of these has gone: the logo, the sky, the island to the left and the one to the right.
+        List<double> now() => [gone(logo), for (final veil in [night, islands.at(0), islands.at(1)]) tester.widget<LaunchVeil>(veil).gone];
         final first = there();
-        expect(first, hasLength(6 + 4 + 1));
+        expect(first, hasLength(6 + 1 + 4));
 
-        var width = sky().width, left = 1.0, dissolved = 0, wide = 0;
-        while (splash.evaluate().isNotEmpty && wide + dissolved < 300) {
-          final covered = sky().width >= window.width && sky().height >= window.height;
+        var width = sky().width, left = 0.0, going = 0, wide = 0, was = now();
+        List<Offset>? from;
+        while (splash.evaluate().isNotEmpty && wide + going < 300) {
+          final covered = sky().width >= window.width && sky().height >= window.height, here = now();
           expect(opacity(), covered ? 1 : 0, reason: 'the app is there once the scene covers all of its window');
-          if (!covered) expect(light(scene), 1, reason: 'and only then does the scene begin to go');
+          if (!covered) {
+            expect(leaving(), 0, reason: 'and only then does the scene begin to go');
+            expect(here.skip(1), everyElement(0));
+          }
           expect(sky().width, greaterThanOrEqualTo(width), reason: 'it opens and never closes');
-          expect(light(scene), lessThanOrEqualTo(left), reason: 'it goes and never comes back');
           expect(sky().center.dx, closeTo(window.center.dx, .01));
-          expect(there(), first, reason: 'nothing comes into the scene and nothing leaves it by itself');
-          for (final f in pieces.values) {
-            for (var i = 0; i < f.evaluate().length; i++) {
-              expect(tester.getRect(f.at(i)).overlaps(sky()), isTrue, reason: 'each piece stays with the scene');
+          expect(leaving(), greaterThanOrEqualTo(left));
+          for (var i = 0; i < here.length; i++) {
+            expect(here[i], greaterThanOrEqualTo(was[i]), reason: 'what goes never comes back');
+          }
+          expect(there(), first, reason: 'nothing comes into the scene');
+          if (here[1] > .25) expect(here[0], 1, reason: 'the logo is not read through the app');
+          if (leaving() > .3 && leaving() < .6) {
+            expect({...here}, hasLength(4), reason: 'each has a time of its own: $here');
+          }
+          if (leaving() > 0) {
+            // Each goes where it is: none is thrown across the window.
+            final at = places();
+            from ??= at;
+            for (var i = 0; i < at.length; i++) {
+              expect((at[i] - from[i]).distance, lessThan(window.width * .1), reason: 'piece $i');
             }
           }
-          if (light(scene) < .7) expect(light(logo), 0, reason: 'the logo is not read through the app');
           width = sky().width;
-          left = light(scene);
-          left < 1 ? dissolved++ : wide++;
+          left = leaving();
+          was = here;
+          left > 0 ? going++ : wide++;
           await play(10);
         }
-        expect(left, lessThan(.05));
+        expect(left, greaterThan(.95));
+        expect(was, everyElement(1), reason: 'the last frame has nothing to snap away');
         expect(width, inExclusiveRange(window.width, window.width * 1.08), reason: 'still opening, by a hair, as it goes');
         expect(wide, greaterThan(50));
-        expect(dissolved, greaterThan(40));
+        expect(going, greaterThan(60));
       }
       expect(splash, findsNothing);
       expect(launchKeys.any(imageCache.containsKey), isFalse);
@@ -263,6 +284,54 @@ void main() {
       expect(tester.element(find.byKey(const ValueKey('desktop'))), same(app));
     });
   }
+
+  testWidgets('each piece of the launch scene goes in its own way, and all of it is gone by the end', (tester) async {
+    const ground = Color(0xff292c34), size = Size(1024, 640);
+    final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
+    final exit = AnimationController(vsync: tester);
+    addTearDown(step.dispose);
+    addTearDown(exit.dispose);
+    await pumpScreen(tester, await loadSheet(tester), ColoredBox(color: ground, child: LaunchSplash(step: step, inset: 30, exit: exit)),
+        AppState(), platform: 'desktop', size: size);
+    await filmShown(tester, find.descendant(of: find.byType(LoadingLogo), matching: find.byType(RawImage)));
+    await _artReady(tester);
+    Future<Drawn> at(double leaving) async {
+      exit.value = .465 + .535 * leaving;
+      await tester.pump();
+      final drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
+      drawn.keep('build/themes/launch-splash/leaving-${(leaving * 100).round()}.png');
+      return drawn;
+    }
+
+    // What there is of the app in the middle of the window, high in the corner over the sky, and low in the clouds.
+    const places = {
+      'middle': Rect.fromLTWH(480, 240, 60, 40),
+      'corner': Rect.fromLTWH(980, 4, 36, 24),
+      'clouds': Rect.fromLTWH(480, 560, 60, 40),
+    };
+    double shown(Drawn drawn, String place) {
+      final box = places[place]!;
+      var far = 0.0, dots = 0;
+      for (var y = box.top; y < box.bottom; y += 4) {
+        for (var x = box.left; x < box.right; x += 4) {
+          final c = drawn.at(Offset(x, y));
+          far += (c.r - ground.r).abs() + (c.g - ground.g).abs() + (c.b - ground.b).abs();
+          dots++;
+        }
+      }
+      return far / dots;
+    }
+
+    final whole = await at(0), half = await at(.5), end = await at(1);
+    for (final place in places.keys) {
+      expect(shown(whole, place), greaterThan(.15), reason: '$place: the scene covers the app');
+    }
+    double much(String place) => shown(half, place) / shown(whole, place);
+    expect(much('middle'), lessThan(much('corner')), reason: 'the sky opens from its middle');
+    expect(much('middle'), lessThan(much('clouds')), reason: 'and the clouds are the last to go');
+    expect(end.not(Offset.zero & size, ground), 0, reason: 'nothing is left to snap away');
+    expect(tester.takeException(), isNull);
+  });
 
   for (final dark in [false, true]) {
     testWidgets('it says what it is doing, with a bar for a download (${dark ? 'dark' : 'light'})', (tester) async {

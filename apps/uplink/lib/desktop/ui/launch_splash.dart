@@ -10,7 +10,7 @@ import '../../app_state.dart';
 import '../../art/loading_logo.dart';
 import '../../kit/settings_type.dart' show pageText;
 import '../../ui/motion/motion.dart' show Pace;
-import '../../ui/orbit/orbit_scene.dart' show OrbitLaunch;
+import '../../ui/orbit/orbit_scene.dart' show LaunchVeil, OrbitLaunch;
 import '../updates.dart';
 import '../window_size.dart';
 
@@ -20,8 +20,8 @@ typedef SplashStep = ({String words, double? progress});
 /// Keep the original scene mounted while the Mac switches to the full
 /// transparent frame. Mount the real desktop once, behind the expanding sky.
 ///
-/// The way out is one movement: the scene widens to the window, goes on widening by a hair, and dissolves off the app
-/// as it does. Nothing new comes into it and nothing leaves it by itself.
+/// The way out is one movement: the scene widens to the window, goes on widening by a hair, and opens on the app from
+/// its middle outwards, each piece of it going in its own way. Nothing new comes into it.
 ///
 /// The scene always plays and clears. It stands for at least [hold], which a slow load uses up by
 /// itself, and the way out moves at most [longestStep] a frame: the app's first frames are its heaviest, and a clock
@@ -36,14 +36,14 @@ class LaunchHandoff extends StatefulWidget {
   static const hold = Duration(milliseconds: 1200);
 
   /// How long the scene takes to widen over the window and clear off the app.
-  static const reveal = Duration(milliseconds: 1300);
+  static const reveal = Duration(milliseconds: 1600);
 
   /// How wide the scene is at [t] of its way out: 0 is the small window, 1 the app's own. It is carried a little past
-  /// that, so it is still opening as it dissolves and never comes to a stop first.
-  static double widened(double t) => 1.07 * const Interval(0, .85, curve: Pace.follow).transform(t);
+  /// that, so it is still opening as it goes and never comes to a stop first.
+  static double widened(double t) => 1.07 * const Interval(0, .68, curve: Pace.follow).transform(t);
 
-  /// How much of the scene is left at [t]. It begins to go once it covers the window, and all of it goes together.
-  static double left(double t) => 1 - const Interval(.58, 1, curve: Curves.easeInOut).transform(t);
+  /// How far the scene has gone at [t]. It begins to once it covers the window.
+  static double leaving(double t) => const Interval(.465, 1).transform(t);
 
   /// The most the way out moves in one frame, however long that frame took.
   static const longestStep = Duration(milliseconds: 34);
@@ -129,7 +129,7 @@ class _LaunchHandoffState extends State<LaunchHandoff> with TickerProviderStateM
         // Mount and lay out the desktop immediately. Painting it at 1/255
         // opacity also allocated a full-window layer behind the splash.
         // Paint at full opacity once the sky covers the window, just
-        // before it starts to dissolve.
+        // before it starts to go.
         FadeTransition(opacity: _exit.drive(Animatable.fromCallback((t) => LaunchHandoff.widened(t) < 1 ? 0.0 : 1.0)), child: widget.app),
       if (!_done)
         AbsorbPointer(key: const ValueKey('launch-overlay'), child: widget.splash(_exit)),
@@ -155,6 +155,7 @@ class LaunchSplash extends StatelessWidget {
     return LayoutBuilder(builder: (context, box) => AnimatedBuilder(
       animation: exit,
       builder: (context, child) {
+        final leave = inset > 0 ? LaunchHandoff.leaving(exit.value) : 0.0;
         final wide = LaunchHandoff.widened(exit.value), grow = math.min(wide, 1.0);
         // Tiling compositors give us the full window from the first frame.
         // Keep the scene's aspect ratio equal to the window's, scaling down
@@ -169,18 +170,20 @@ class LaunchSplash extends StatelessWidget {
         final beyond = 1 + (wide - grow) * (1 - 300 / box.maxWidth);
         return ColoredBox(
           color: inset > 0 ? const Color(0x00000000) : const Color(0xff06091b),
-          child: Center(child: FittedBox(child: Opacity(opacity: LaunchHandoff.left(exit.value), child: Transform.scale(scale: beyond, child: SizedBox.fromSize(size: world, child: Stack(children: [
+          child: Center(child: FittedBox(child: Transform.scale(scale: beyond, child: SizedBox.fromSize(size: world, child: Stack(children: [
               Positioned.fill(child: RepaintBoundary(child: OrbitLaunch(
-                inset: inset, world: world, grow: grow,
+                inset: inset, world: world, grow: grow, leave: leave,
               ))),
               Positioned(top: 62 + (world.height - 340) * .37 - (logo - 149) / LoadingLogo.shape / 2, left: (world.width - logo) / 2,
-                // A little ahead of the rest, so it is never read through the app's own words.
-                child: Opacity(opacity: 1 - const Interval(.44, .70, curve: Curves.easeInOut).transform(exit.value),
+                // Light passes through it from the bubble's tail to its tip and takes it along. It is the first to go,
+                // so it is never read through the app's own words.
+                child: LaunchVeil.sweep(gone: inset > 0 ? const Interval(.41, .64, curve: Curves.easeInOut).transform(exit.value) : 0,
+                  from: const Alignment(-.7, 1), to: const Alignment(.7, -1), soft: .7,
                   child: LoadingLogo(key: const ValueKey('splash-logo'), width: logo, color: white, turning: !t.reducedMotion))),
               Positioned(left: inset + 16, right: inset + 16, bottom: 28,
                 child: Opacity(opacity: 1 - const Interval(0, .24).transform(exit.value), child: child!)),
             ]),
-          ))))),
+          )))),
         );
       },
       child: ValueListenableBuilder<SplashStep>(
