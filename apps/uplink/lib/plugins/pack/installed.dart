@@ -14,7 +14,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../app_state.dart';
 import '../../market/team_uplink.dart';
-import '../../desktop/store.dart' show DeskStore;
+import '../../desktop/profile.dart' show DeskProfile;
 import '../../sms.dart';
 import '../plugin.dart';
 import '../registry.dart';
@@ -32,9 +32,7 @@ import '../../analytics/analytics.dart';
 Directory pluginsRoot() {
   if (PlatformInfo.environment.containsKey('FLUTTER_TEST')) return Directory.systemTemp.createTempSync('ghost-plugins-');
   if (PlatformInfo.isAndroid) return Directory('${Directory.systemTemp.parent.path}/files/plugins');
-  final dir = PlatformInfo.environment['GHOST_DESK_DIR'];
-  final base = dir == null || dir.isEmpty ? DeskStore.defaultDir() : Directory(dir);
-  return Directory('${base.path}${PlatformInfo.pathSeparator}plugins');
+  return DeskProfile.current.subdirNative('plugins');
 }
 
 /// Where a pack in development came from, so it can be loaded again.

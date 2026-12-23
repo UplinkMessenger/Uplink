@@ -75,6 +75,7 @@ class DeskCache {
           _dispatchedWrites++;
           try {
             await _worker.write(dir.path, op.name, op.key, op.value, _writes++);
+            if (op.gen == _gen) op.onSaved?.call();
           } catch (_) {}
           op.complete();
         } else if (op is _ForgetOp) {
@@ -125,7 +126,7 @@ class DeskCache {
 
   /// Queues a sealed atomic write for [name], coalescing consecutive pending writes for the same key before
   /// serialization or encryption.
-  Future<void> _write(String name, Object value) {
+  Future<void> _write(String name, Object value, {void Function()? onSaved}) {
     final rawKey = _key();
     if (rawKey == null) return Future.value();
     final key = Uint8List.fromList(rawKey);
@@ -133,10 +134,11 @@ class DeskCache {
     if (existing != null && !existing.cancelled && existing.gen == _gen) {
       existing
         ..value = value
+        ..onSaved = onSaved
         ..key = key;
       return existing.future;
     }
-    final op = _WriteOp(name: name, value: value, key: key, gen: _gen);
+    final op = _WriteOp(name: name, value: value, key: key, gen: _gen, onSaved: onSaved);
     _pendingWrites[name] = op;
     _ops.add(op);
     _kick();
@@ -160,7 +162,10 @@ class DeskCache {
 
   /// Keeps a conversation's messages, with how many were asked for ([limit]) and whether the phone has none older
   /// ([ended]).
-  Future<void> saveMessages(int thread, List<dynamic> items, int limit, {bool ended = false}) => _write('t$thread', {'v': 1, 'limit': limit, 'ended': ended, 'items': items});
+  /// [onSaved] runs only for the payload actually committed, never a skipped,
+  /// superseded or failed write. The returned future still settles in all cases.
+  Future<void> saveMessages(int thread, List<dynamic> items, int limit, {bool ended = false, void Function()? onSaved}) =>
+      _write('t$thread', {'v': 1, 'limit': limit, 'ended': ended, 'items': items}, onSaved: onSaved);
 
   /// A conversation that is gone from the phone is gone from here.
   Future<void> forget(int thread) {
@@ -179,7 +184,7 @@ class DeskCache {
   }
 
   /// Everything kept is deleted: the pairing ended, or the person asked. Cancels any pending pre-clear writes and
-  /// deletes the cache directory strictly after any in-flight write finishes.
+  /// removes the pairing files once in-flight writes finish. Files and media share the parent directory.
   Future<void> clear() {
     _gen++;
     final carried = <Completer<void>>[];
@@ -252,10 +257,11 @@ sealed class _CacheOp {
 }
 
 final class _WriteOp extends _CacheOp {
-  _WriteOp({required this.name, required this.value, required this.key, required super.gen});
+  _WriteOp({required this.name, required this.value, required this.key, required super.gen, this.onSaved});
 
   final String name;
   Object value;
+  void Function()? onSaved;
   Uint8List key;
 }
 
@@ -470,7 +476,13 @@ void _cacheWorkerMain(SendPort mainPort) {
         case 'clear':
           final dirPath = msg[2] as String;
           final dir = Directory(dirPath);
-          if (dir.existsSync()) dir.deleteSync(recursive: true);
+          if (dir.existsSync()) {
+            final owned = RegExp(r'^(list|t-?\d+)\.bin(\.\d+\.tmp)?$');
+            for (final entry in dir.listSync(followLinks: false)) {
+              if (entry is File && owned.hasMatch(entry.uri.pathSegments.last)) entry.deleteSync();
+            }
+            if (dir.listSync(followLinks: false).isEmpty) dir.deleteSync();
+          }
           mainPort.send([id, true, null]);
         default:
           mainPort.send([id, false, 'Unknown cache op: $op']);

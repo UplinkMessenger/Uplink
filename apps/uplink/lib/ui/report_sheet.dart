@@ -33,7 +33,7 @@ import 'circles/members_drawer.dart' show showMembersDrawer;
 import 'common.dart';
 import 'composer_box.dart' show composerSemantics;
 import 'drawer_head.dart' show DrawerHead;
-import 'settings_panes.dart' show appVersion;
+import '../app_version.dart' show appVersion;
 import '../l10n/words.dart';
 import '../analytics/analytics.dart';
 

@@ -48,7 +48,7 @@ import '../ui/window_chrome.dart';
 import 'ui/desk_title_bar.dart';
 import 'ui/launch_splash.dart';
 import 'window_size.dart';
-import '../ui/settings_panes.dart' show appVersion;
+import '../app_version.dart' show appVersion;
 import '../analytics/analytics.dart';
 import 'desk.dart';
 import 'link/link.dart';
@@ -67,6 +67,7 @@ import '../inbox/curl_sync.dart';
 import '../inbox/inbox.dart';
 import '../kept_lists.dart';
 import '../circles/circles.dart';
+import '../files/files_store.dart' show FilesStore;
 import '../files/folder_sync.dart';
 import 'gm_web.dart';
 import 'updates.dart';
@@ -90,7 +91,7 @@ import '../ui/common.dart' show RightClick, push, toast, Choice, showChoices;
 import '../ui/sync_watch.dart' show ColdSyncWatch;
 import '../art/app_icon.dart';
 import '../inbox/workspaces.dart' show InboxWorkspaces;
-import '../net/kept_files.dart' show keptDir;
+import '../net/kept_files.dart' show keptBase, keptDir;
 import 'review_sync.dart';
 import 'ui/link_offer.dart';
 import '../l10n/words.dart';
@@ -139,8 +140,17 @@ Future<void> desktopMain({
     await _startDesktop(peers: peers, folder: folder, bonjour: bonjour, updates: updates, startServices: startServices);
   } on KeychainUnavailable {
     runApp(StoreUnreadableNotice(device: PlatformInfo.isMacOS ? 'Mac' : 'computer', keychain: true));
+  } on DeskProfileUnavailable catch (error) {
+    debugPrint('Desktop profile unavailable at ${error.path}: ${error.reason}');
+    runApp(StoreUnreadableNotice(
+      device: PlatformInfo.isMacOS ? 'Mac' : 'computer',
+      title: 'Uplink couldn\'t open the selected profile folder.',
+      detail: 'The profile path "${error.path}" is not accessible (${error.reason}). Nothing in the default profile was opened or changed.',
+    ));
   }
 }
+
+String? _isolatedKeptBase;
 
 Future<void> _startDesktop({
   List<Peer>? peers,
@@ -163,6 +173,16 @@ Future<void> _startDesktop({
   if (p2pCoreHere) Net.p2pNode = makeP2pNode;
   final env = PlatformInfo.environment;
   final store = await DeskStore.forLaunch(macOS: PlatformInfo.isMacOS, folder: folder ?? env['GHOST_DESK_DIR']);
+  final profile = store.profile;
+  FilesStore.instance = FilesStore.forProfile(profile);
+  FolderSync.useProfile(profile);
+  if (profile.isolated) {
+    _isolatedKeptBase = profile.keptCacheDir.path;
+    keptBase = _isolatedKeptBase;
+  } else if (keptBase == _isolatedKeptBase) {
+    keptBase = null;
+    _isolatedKeptBase = null;
+  }
   if (PlatformInfo.isMacOS) {
     MacQuit([TdJson.shutdown, SpaceHistory.instance.putAway, store.flushPrefs]).attach();
   }
@@ -170,9 +190,9 @@ Future<void> _startDesktop({
   await store.closeFolder();
   CallRecorder.reconcileWork();
   // What a computer of its own deletes everything of the person's under, when it does (lib/account/account.dart).
-  AppAccountProfiles.appFolder = store.dir.path;
+  AppAccountProfiles.appFolder = profile.dataDir.path;
   // The device's own model is kept beside everything else (lib/ai/qwen.dart).
-  Qwen.folder = store.dir.path;
+  Qwen.folder = profile.dataDir.path;
   final envPeers = peers ?? [for (final p in (env['GHOST_DESK_PEERS'] ?? '').split(',')) ?Peer.parse(p)];
   final Map<String, String> prefs;
   try {
@@ -271,7 +291,7 @@ Future<void> _startDesktop({
   // hours. A Mac swaps in the Mac's zip; Windows runs the new installer from satellite.im, silently; Linux swaps in the
   // folder's new archive, or for the .deb says the command that installs it (GMFB-32).
   final macUpdates = updates && (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) ? MacUpdates.fromEnvironment(env, windows: PlatformInfo.isWindows, linux: PlatformInfo.isLinux) : null;
-  InstalledPlugins.instance = InstalledPlugins(root: Directory('${store.dir.path}${PlatformInfo.pathSeparator}plugins'));
+  InstalledPlugins.instance = InstalledPlugins(root: profile.subdirNative('plugins'));
   if (macUpdates != null) {
     InstalledPlugins.instance.prepare(appVersion);
     await checkAtLaunch(macUpdates, step);

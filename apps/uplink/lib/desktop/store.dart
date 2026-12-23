@@ -10,6 +10,9 @@ import '../standalone/bookkeeping.dart';
 import 'link/link.dart';
 import 'platform.dart';
 import 'private_files.dart';
+import 'profile.dart';
+
+export 'profile.dart' show DeskProfile, DeskProfileUnavailable;
 
 /// Thrown when one or more pairing clear operations fail (for example, deleting Keychain/vault items or `pairing.json`).
 class DeskStoreException implements Exception {
@@ -29,10 +32,12 @@ class DeskStoreException implements Exception {
 /// loses its Keychain items' trust with every rebuild, and macOS would ask for the password each time), it is kept
 /// in the app's own folder, in a file only the person's account can read: [keychain] false.
 class DeskStore implements LinkStore {
-  DeskStore(this.dir, {this.keychain = true});
+  DeskStore(this.dir, {this.keychain = true, DeskProfile? profile})
+      : profile = profile ?? DeskProfile(dataDir: dir, cacheDir: Directory('${dir.path}/cache'), stateDir: dir, isolated: true);
 
   final Directory dir;
   final bool keychain;
+  final DeskProfile profile;
 
   /// The name the pairing's key is kept under in the Keychain.
   static const _account = 'pairing-key';
@@ -43,27 +48,17 @@ class DeskStore implements LinkStore {
   /// A local `flutter build macos --release` is still signed ad hoc. Decide once
   /// before opening any store, including the helpers that use [defaultDir].
   static Future<DeskStore> forLaunch({required bool macOS, String? folder, bool keychain = const bool.fromEnvironment('GHOST_DESK_KEYCHAIN', defaultValue: kReleaseMode)}) async {
-    _localMac = macOS && (!keychain || !await MacPlatform.hasSigningTeam());
-    final dir = folder == null || folder.isEmpty ? defaultDir() : Directory(folder);
-    return DeskStore(dir, keychain: keychain && !_localMac);
+    final localMac = macOS && (!keychain || !await MacPlatform.hasSigningTeam());
+    final profile = DeskProfile.resolve(folder: folder, localMac: localMac);
+    if (profile.isolated) await profile.ensureAccessible();
+    DeskProfile.localMac = localMac;
+    DeskProfile.activate(profile);
+    return DeskStore(profile.dataDir, keychain: keychain && !localMac, profile: profile);
   }
-
-  static bool _localMac = false;
 
   /// A preview without the Keychain needs its own profile. Otherwise it could
   /// open a signed install's conversations without its identity or lock.
-  static Directory defaultDir() {
-    final name = PlatformInfo.isMacOS && const bool.fromEnvironment('UPLINK_REVIEW')
-        ? 'Uplink Review'
-        : _localMac
-        ? 'Ghost Messaging Local'
-        : 'Ghost Messaging';
-    final appData = PlatformInfo.environment['APPDATA'];
-    if (PlatformInfo.isWindows && appData != null) return Directory('$appData\\$name');
-    // iOS gives a Flutter app no HOME: the container is the parent of its tmp folder.
-    final home = PlatformInfo.environment['HOME'] ?? (PlatformInfo.isIOS ? Directory.systemTemp.parent.path : Directory.systemTemp.path);
-    return Directory('$home/Library/Application Support/$name');
-  }
+  static Directory defaultDir() => DeskProfile.defaultDir(localMac: DeskProfile.localMac);
 
   /// The two files: the paired phone, and this computer's choices.
   File get _pairing => File('${dir.path}/pairing.json');

@@ -9,7 +9,7 @@ import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
 import '../chat/reactions.dart' show bareEmoji;
-import '../desktop/store.dart';
+import '../desktop/profile.dart';
 import '../sms.dart';
 import '../l10n/words.dart';
 import 'cookie_paste.dart';
@@ -17,7 +17,7 @@ import 'discord_voice.dart';
 import 'helper_start.dart';
 import 'helper_store.dart';
 import 'helper_watch.dart';
-import 'inbox.dart';
+import 'inbox_network.dart';
 import 'kept_writer.dart';
 import 'signal.dart' show signalReactions;
 import 'workspaces.dart';
@@ -365,7 +365,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   bool get signingIn => _busy;
 
   /// A service's own folder on this device: under the app's files on the phone, the desktop store's on a computer.
-  static String _dirOf(HelperService s) => PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/${s.id}' : '${DeskStore.defaultDir().path}/${s.id}';
+  static String _dirOf(HelperService s) => PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/${s.id}' : '${DeskProfile.current.dataDir.path}/${s.id}';
 
   /// Deletes what a service no longer offered kept on this device: its helper's session and the chats kept here.
   static Future<void> forget(HelperService s, {String? folder}) async {
@@ -375,7 +375,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     } catch (_) {}
   }
 
-  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/${service.id}' : '${DeskStore.defaultDir().path}/${service.id}');
+  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/${service.id}' : '${DeskProfile.current.dataDir.path}/${service.id}');
   File get _file => File('$_dir/chats.json');
 
   /// A start under way: asked again meanwhile (a synced sign-in switching the plugin on while the app's own start is

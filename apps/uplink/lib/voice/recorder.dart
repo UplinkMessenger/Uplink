@@ -33,7 +33,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:uplink_voice/recording.dart';
 
-import '../desktop/store.dart' show DeskStore;
+import '../desktop/profile.dart' show DeskProfile;
 import '../desktop/private_files.dart' show PrivateFiles;
 import 'channels.dart';
 import '../plugins/record_call.dart' show RecordCallPlugin, RecordDestination;
@@ -212,11 +212,17 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
     final given = folderForTest;
     if (given != null) return given;
     if (!kIsWeb && PlatformInfo.isAndroid) return Directory('${Directory.systemTemp.parent.path}/files/recordings');
-    return Directory('${DeskStore.defaultDir().path}/recordings');
+    return DeskProfile.current.subdir('recordings');
   }
 
   // Keep raw media in temporary storage under an application-private directory.
-  static Directory get _scratch => Directory('${(folderForTest ?? Directory.systemTemp).path}/uplink-recording-work');
+  static Directory get _scratch {
+    final given = folderForTest;
+    if (given != null) return Directory('${given.path}/uplink-recording-work');
+    final profile = DeskProfile.current;
+    final base = profile.isolated ? profile.cacheDir : Directory.systemTemp;
+    return Directory('${base.path}/uplink-recording-work');
+  }
   static final _partsName = RegExp(r'^rec[0-9a-f]+\.parts$');
   static final _active = <String, RandomAccessFile>{};
 

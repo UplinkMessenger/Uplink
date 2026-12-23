@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../desktop/platform.dart';
 import '../desktop/private_files.dart';
+import '../platform_info.dart';
 import 'bookkeeping.dart';
 import 'store.dart';
 
@@ -63,7 +64,7 @@ class StandaloneFiles implements FolderStore, SplitHistory {
     // What a first build left in tmp is carried over: who this iPhone is (its username is held by that key) and
     // what was written.
     final old = _misplaced;
-    if (!File('${dir.path}/standalone.json').existsSync() && old.existsSync() && old.path != dir.path) {
+    if (PlatformInfo.isIOS && !_file.existsSync() && old.existsSync() && old.path != dir.path) {
       dir.createSync(recursive: true);
       final oldKey = File('${old.path}/identity.key');
       if (oldKey.existsSync()) {
@@ -82,6 +83,25 @@ class StandaloneFiles implements FolderStore, SplitHistory {
   /// None yet (a first start) is null; anything else that stops it being read is thrown, for the app not to start on.
   @override
   Future<String?> readState() async => _file.existsSync() ? _file.readAsString() : null;
+
+  /// Path to `standalone.json` when it exists and is at least [minBytes] long, so large records can be streamed and
+  /// decoded in a worker isolate without allocating the full file text on the main isolate.
+  String? largeStatePath(int minBytes) {
+    if (!_file.existsSync()) return null;
+    return _file.lengthSync() >= minBytes ? _file.path : null;
+  }
+
+  /// Streams a replacement `standalone.json` through [write] (which atomically writes `<path>.new` and renames it),
+  /// recording the write in [written] under debug assertions.
+  Future<int> writeStateStreaming(Future<int> Function(String path) write) async {
+    final bytes = await write(_file.path);
+    assert(() {
+      final name = _file.uri.pathSegments.last, had = written[name];
+      written[name] = (times: (had?.times ?? 0) + 1, bytes: (had?.bytes ?? 0) + bytes);
+      return true;
+    }());
+    return bytes;
+  }
 
   /// Kept aside as `standalone.json.unreadable-<ms>`, never written over or deleted by the app but by [wipe], which
   /// deletes everything of the person's.
@@ -208,7 +228,7 @@ class StandaloneFiles implements FolderStore, SplitHistory {
     }
     // And what a first build left in tmp, which [open] would otherwise carry back over.
     final old = _misplaced;
-    if (old.path != dir.path) {
+    if (PlatformInfo.isIOS && old.path != dir.path) {
       for (final name in ['standalone.json', 'identity.key']) {
         final f = File('${old.path}/$name');
         if (f.existsSync()) f.deleteSync();

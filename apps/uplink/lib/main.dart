@@ -97,7 +97,7 @@ import 'files/files_store.dart';
 import 'inbox/inbox.dart';
 import 'inbox/telegram.dart';
 import 'ui/inbox_ui.dart';
-import 'ui/settings_panes.dart' show appVersion;
+import 'app_version.dart' show appVersion;
 import 'analytics/analytics.dart';
 import 'ui/shell.dart';
 import 'ui/tldr/tldr_dashboard.dart' show HomeWidgets;

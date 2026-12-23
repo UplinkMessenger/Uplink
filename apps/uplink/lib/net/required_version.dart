@@ -8,7 +8,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 
-import '../ui/settings_panes.dart' show appVersion;
+import '../app_version.dart' show appVersion;
 
 class RequiredVersion extends ChangeNotifier {
   RequiredVersion({this.installed = appVersion});

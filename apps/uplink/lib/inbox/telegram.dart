@@ -7,8 +7,8 @@ import '../files/received_file.dart';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../desktop/store.dart';
-import 'inbox.dart';
+import '../desktop/profile.dart';
+import 'inbox_network.dart';
 import 'kept_writer.dart';
 import 'helper_store.dart';
 import 'td_json.dart';
@@ -376,7 +376,7 @@ class Telegram extends InboxNetwork {
   /// This app's own folder: Android's private data folder (the cache folder's parent), the Mac's support folder.
   static String _folder() {
     if (PlatformInfo.isAndroid) return '${Directory.systemTemp.parent.path}/files/tdlib';
-    return '${DeskStore.defaultDir().path}/tdlib';
+    return '${DeskProfile.current.dataDir.path}/tdlib';
   }
 
   /// Signed in: asks who this account is (shown as its @username, else its name) and loads its chats.

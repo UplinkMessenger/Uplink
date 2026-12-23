@@ -26,7 +26,7 @@ import '../store_build.dart';
 import 'common.dart';
 import 'dialup/bevel.dart' show isBevelChrome;
 import 'feedback_screen.dart' show FeedbackSend, feedbackGoesWords, sendFeedbackLive;
-import 'settings_panes.dart' show appVersion;
+import '../app_version.dart' show appVersion;
 
 /// [child] with the row over it while the Performance plugin is on, and [child] alone while it is off. The reading
 /// itself ([AppUsage]) runs for exactly as long as the plugin is on.

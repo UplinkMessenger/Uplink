@@ -6,7 +6,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import 'inbox.dart';
+import 'inbox_network.dart';
 
 /// Bluesky's direct messages (chat.bsky.convo), read and answered from here.
 ///

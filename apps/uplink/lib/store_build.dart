@@ -40,7 +40,7 @@ abstract final class StoreBuild {
     'plugin-performance': 'Performance lives under Developer.',
     'vpn': 'The store app does not ship the packet tunnel or support wallet billing.',
     'wallet': 'Wallet actions are unavailable in this build.',
-    'storage': 'The text cleanup page requires a text inbox.',
+    // Storage also contains the native file cache, independent of the text inbox.
     'plugin-cleaner': 'The text cleanup page requires a text inbox.',
     'plugin-codes': 'Codes requires a text inbox.',
     'plugin-kinds': 'Text categories require a text inbox.',

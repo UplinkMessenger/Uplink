@@ -8,7 +8,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../desktop/store.dart' show DeskStore;
+import '../desktop/profile.dart' show DeskProfile;
 import '../platform_info.dart';
 import '../store_build.dart';
 
@@ -297,9 +297,7 @@ class ResourcePack {
 Directory packsRoot() {
   if (PlatformInfo.environment.containsKey('FLUTTER_TEST')) return Directory.systemTemp.createTempSync('ghost-packs-');
   if (PlatformInfo.isAndroid) return Directory('${Directory.systemTemp.parent.path}/files/resource-packs');
-  final dir = PlatformInfo.environment['GHOST_DESK_DIR'];
-  final base = dir == null || dir.isEmpty ? DeskStore.defaultDir() : Directory(dir);
-  return Directory('${base.path}${PlatformInfo.pathSeparator}resource-packs');
+  return DeskProfile.current.subdirNative('resource-packs');
 }
 
 /// The packs on this device, the one in use, and the hub they come from.

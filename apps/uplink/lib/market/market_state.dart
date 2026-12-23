@@ -19,7 +19,7 @@ import 'package:flutter/foundation.dart';
 import '../net/net.dart';
 import '../plugins/pack/pack.dart';
 import '../sms.dart';
-import '../ui/settings_panes.dart' show appVersion;
+import '../app_version.dart' show appVersion;
 import 'listing_plugin.dart';
 import 'market_api.dart';
 import 'market_models.dart';

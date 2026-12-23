@@ -70,17 +70,21 @@ class PersonLight {
     ui.Image? dots;
     try {
       final codec = await ui.instantiateImageCodec(picture, targetWidth: 9, targetHeight: 9);
-      dots = (await codec.getNextFrame()).image;
-      codec.dispose();
+      try {
+        dots = (await codec.getNextFrame()).image;
+      } finally {
+        codec.dispose();
+      }
       final read = await dots.toByteData();
-      if (read == null) return plain;
-      return PersonLight._(_strongest(read), wash: await _soft(dots, _wash), halo: await _soft(dots, _halo), room: await _soft(dots, _room));
+      if (read != null) {
+        return PersonLight._(_strongest(read), wash: await _soft(dots, _wash), halo: await _soft(dots, _halo), room: await _soft(dots, _room));
+      }
     } catch (_) {
-      // A picture that can't be read here is drawn as none: they still give a light.
-      return plain;
+      // Use the same fallback for a failed decode and unavailable pixels.
     } finally {
       dots?.dispose();
     }
+    return plain;
   }
 
   static Color _strongest(ByteData dots) {

@@ -10,6 +10,7 @@ import '../files/file_kinds.dart' show readsHeic;
 import '../files/file_platform.dart';
 import '../plugins/shown_store.dart';
 import '../sounds.dart';
+import '../memory_policy.dart';
 import '../sms.dart';
 import 'cache.dart';
 import 'desk_voice.dart';
@@ -123,6 +124,28 @@ class LinkCalls implements SmsCalls, CapableCalls {
   List<dynamic>? _conversations;
   final Map<int, List<dynamic>> _messages = {};
 
+  // Keep the prefetched conversations plus another screen of recently opened ones.
+  // Only release a list after this exact version has reached the sealed disk cache.
+  static const residentThreads = 2 * ahead;
+  final _saved = <int>{};
+  final _readers = <int, int>{};
+  int? _openThread;
+
+  @visibleForTesting
+  Set<int> get residentForTest => _messages.keys.toSet();
+
+  void _trimMessages() {
+    final target = MemoryPolicy.constrained.value ? ahead : residentThreads;
+    if (_messages.length <= target) return;
+    for (final id in _saved.toList()) {
+      if (_messages.length <= target) break;
+      if (id == _openThread || _reading.containsKey(id) || _readers.containsKey(id) || _hold.contains(id)) continue;
+      _saved.remove(id);
+      _messages.remove(id);
+      // Keep freshness and paging metadata. A later _recall restores the same list.
+    }
+  }
+
   // --- what is kept, and how current it is ----------------------------------------------------------------------------
 
   /// What is kept on this computer's disk, sealed with a key made from the pairing's (cache.dart).
@@ -226,6 +249,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
     _reading[thread] = next;
     return next.whenComplete(() {
       if (identical(_reading[thread], next)) _reading.remove(thread);
+      _trimMessages();
     });
   }
 
@@ -264,20 +288,30 @@ class LinkCalls implements SmsCalls, CapableCalls {
     _hold.remove(thread);
     if (had == null || !_same(had, next)) {
       _messages[thread] = next;
-      unawaited(cache.saveMessages(thread, next, want, ended: _ended.contains(thread)));
+      _saved.remove(thread);
+      unawaited(cache.saveMessages(thread, next, want, ended: _ended.contains(thread), onSaved: () {
+        if (gen != _cacheGen || !identical(_messages[thread], next)) return;
+        _saved.add(thread);
+        _trimMessages();
+      }));
       if (!quiet) Sms.instance.changes.add(thread);
     }
   }
 
   /// What is kept of a conversation on the disk, brought into memory where it is not there yet.
   Future<void> _recall(int thread) async {
-    if (_messages.containsKey(thread)) return;
+    if (_messages.containsKey(thread)) {
+      if (_saved.remove(thread)) _saved.add(thread);
+      return;
+    }
     final gen = _cacheGen;
     final kept = await cache.messages(thread);
     if (gen == _cacheGen && kept != null && !_messages.containsKey(thread)) {
       _messages[thread] = kept.items;
+      _saved.add(thread);
       _got[thread] = kept.limit;
       if (kept.ended) _ended.add(thread);
+      _trimMessages();
     }
   }
 
@@ -395,6 +429,8 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// Forgets a conversation's messages, in memory and on the disk. Its line in the list is the caller's to take out.
   void _dropThread(int thread) {
     _messages.remove(thread);
+    _saved.remove(thread);
+    _readAt.remove(thread);
     _got.remove(thread);
     _whole.remove(thread);
     _ended.remove(thread);
@@ -454,6 +490,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
     _cacheGen++;
     _conversations = null;
     _messages.clear();
+    _saved.clear();
     _changed.clear();
     _readAt.clear();
     _whole.clear();
@@ -483,6 +520,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// Reads this computer's choices and starts listening to the link: the phone's "changed", and each time the
   /// phone is reached again. Called once, before anything is drawn.
   Future<void> init() async {
+    MemoryPolicy.constrained.addListener(_trimMessages);
     _prefs = await store.prefs();
     // On a computer Enter sends, as every desktop messenger has it; the choice can still be changed.
     _prefs.putIfAbsent('enter_sends', () => 'on');
@@ -504,6 +542,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
   }
 
   void dispose() {
+    MemoryPolicy.constrained.removeListener(_trimMessages);
     _stopHandover?.call();
     _stopHandover = null;
     _events?.cancel();
@@ -661,19 +700,29 @@ class LinkCalls implements SmsCalls, CapableCalls {
       case 'messages':
         final thread = (a['thread'] as num).toInt();
         final limit = (a['limit'] as num?)?.toInt() ?? 300;
-        await _recall(thread);
-        final had = _messages[thread];
-        if (a['localOnly'] == true) return had?.take(limit).toList() ?? const [];
-        if (had == null || (limit > (_got[thread] ?? 0) && !_ended.contains(thread)) || _hold.contains(thread)) {
-          // Nothing kept, more asked for than is kept (reading back), or something was done to it from here: the
-          // phone is waited for. Away, what is kept stands.
-          await _read(thread, limit: limit, quiet: true);
-        } else if (!_current(thread) && link.online) {
-          // Kept: shown at once. What is new is read behind it, and the screens are told if it differs.
-          unawaited(_read(thread));
+        _readers[thread] = (_readers[thread] ?? 0) + 1;
+        try {
+          await _recall(thread);
+          final had = _messages[thread];
+          if (a['localOnly'] == true) return had?.take(limit).toList() ?? const [];
+          if (had == null || (limit > (_got[thread] ?? 0) && !_ended.contains(thread)) || _hold.contains(thread)) {
+            // Nothing kept, more asked for than is kept (reading back), or something was done to it from here: the
+            // phone is waited for. Away, what is kept stands.
+            await _read(thread, limit: limit, quiet: true);
+          } else if (!_current(thread) && link.online) {
+            // Kept: shown at once. What is new is read behind it, and the screens are told if it differs.
+            unawaited(_read(thread));
+          }
+          // Newest first: what waits for the phone is the newest of all.
+          return [for (final w in _waiting.reversed) if (w.thread == thread) w.message, ...?_messages[thread]];
+        } finally {
+          if (_readers[thread] == 1) {
+            _readers.remove(thread);
+          } else {
+            _readers[thread] = _readers[thread]! - 1;
+          }
+          _trimMessages();
         }
-        // Newest first: what waits for the phone is the newest of all.
-        return [for (final w in _waiting.reversed) if (w.thread == thread) w.message, ...?_messages[thread]];
       case 'people':
         await _recallList();
         final people = _cached((a['thread'] as num).toInt())?['people'];
@@ -960,7 +1009,11 @@ class LinkCalls implements SmsCalls, CapableCalls {
         // Settings › Me's number, verified through the phone (Me.followPhone); a code takes the phone a while.
         if (!_caps.contains('me')) throw const PhoneError('Update Uplink on your phone to verify your number from here.');
         return link.request('me', a, const Duration(seconds: 45));
-      case 'setOpenThread' || 'openRequest' || 'systemPalette' || 'e2eMine' || 'setAutoUpdate':
+      case 'setOpenThread':
+        _openThread = (a['thread'] as num?)?.toInt();
+        _trimMessages();
+        return null;
+      case 'openRequest' || 'systemPalette' || 'e2eMine' || 'setAutoUpdate':
         return null;
       default:
         throw const PhoneError('That is done on the phone.');
@@ -1212,6 +1265,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
     _allChanged++;
     _listCurrent = false;
     _hold.addAll(_messages.keys);
+    _hold.addAll(_readAt.keys);
     Sms.instance.changes.add(-1);
   }
 

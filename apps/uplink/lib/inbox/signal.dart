@@ -7,12 +7,12 @@ import '../files/received_file.dart';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../desktop/store.dart';
+import '../desktop/profile.dart';
 import '../sms.dart';
 import 'helper_start.dart';
 import 'helper_store.dart';
 import 'helper_watch.dart';
-import 'inbox.dart';
+import 'inbox_network.dart';
 import 'kept_writer.dart';
 
 /// What the Signal helper is to the app: lines out, lines in. A process in the app; a stand-in in a test.
@@ -97,7 +97,7 @@ class Signal extends InboxNetwork with HelperWatch {
   /// The `sgnl://linkdevice` address to draw as a QR code, while linking.
   String? get qr => _qr;
 
-  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/signal' : '${DeskStore.defaultDir().path}/signal');
+  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/signal' : '${DeskProfile.current.dataDir.path}/signal');
   File get _file => File('$_dir/chats.json');
 
   @override

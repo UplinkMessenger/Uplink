@@ -52,12 +52,19 @@ You can also [connect your existing chats](https://uplinkmessenger.com/docs/netw
 
 The Flutter project lives in [apps/uplink](apps/uplink/). Run these targets from the repository root or use Flutter directly in that directory.
 
-With [Flutter stable](https://docs.flutter.dev/get-started/install) and Dart 3.11+ installed, connect a device or start an emulator. Run these commands from the project root.
+Use the [Flutter version pinned by CI](.github/workflows/pr-ci.yml). Connect a device or start an emulator, then run these commands from the project root.
 
 ```sh
+make doctor
 make bootstrap
 make run
 ```
+
+After bootstrap, use `make check AREA=chat` for a focused test run. Other areas are `settings`, `files`, `inbox`, `desktop` and `memory`. These targets work without the website submodule.
+
+On Linux, `make dev` starts a loopback relay and a fresh desktop profile in a private temporary directory. The console prints the profile, relay URL and process IDs. Quit Flutter with `q` to stop both. The temporary profile and relay data remain available for inspection. Use test accounts, since other integrations can still reach external services. Use separate worktrees for simultaneous Flutter builds.
+
+To try smaller image caches and process-local glibc allocator settings, run `make dev LOW_MEMORY=1`. For a **release build using the regular desktop profile**, quit any existing instance and use `make run-low-memory`. The next normal launch uses the usual settings.
 
 The app builds from a regular checkout. For documentation and cross-project tests, run **make website** to fetch the pinned [website](https://github.com/UplinkMessenger/website). **make test** includes this step.
 

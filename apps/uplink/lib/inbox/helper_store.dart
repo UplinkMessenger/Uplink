@@ -21,7 +21,7 @@ import 'package:flutter/foundation.dart';
 
 import '../ai/qwen.dart' show fetchFileInto;
 import '../desktop/platform.dart';
-import '../desktop/store.dart';
+import '../desktop/profile.dart' show DeskProfile;
 import '../desktop/update_native.dart';
 import '../platform_info.dart';
 import '../site.dart' show backendUrl;
@@ -69,7 +69,7 @@ class HelperStore extends ChangeNotifier {
   static HelperStore instance = HelperStore();
 
   final Map<String, HelperPin> _pins;
-  Directory? _root;
+  final Directory? _root;
   final String? _platform;
   final String _base;
   final HelperFetch _fetch;
@@ -93,9 +93,9 @@ class HelperStore extends ChangeNotifier {
 
   /// The helpers' folder: the one given, else `helpers` in the app's own folder on this computer; on Android, in the
   /// part of the app's storage its backups leave out.
-  Directory get root => _root ??= PlatformInfo.isAndroid
+  Directory get root => _root ?? (PlatformInfo.isAndroid
       ? Directory('${Directory.systemTemp.parent.path}/no_backup/helpers')
-      : Directory('${DeskStore.defaultDir().path}${PlatformInfo.pathSeparator}helpers');
+      : DeskProfile.current.subdirNative('helpers'));
 
   /// What this build asks [name] to be on this computer, or null where it names none.
   HelperPin? pin(String name) {
