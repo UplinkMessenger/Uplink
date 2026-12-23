@@ -14,6 +14,7 @@ import { claimRelease, feeds, readFeed, verifyFeed } from '../lib/release_record
 import { UPLINK } from '../lib/runners.mjs';
 
 const { values } = parseArgs({ options: {
+  'skip-tests': { type: 'boolean' },
   status: { type: 'boolean' }, 'relay-first': { type: 'boolean' }, 'rebuild-native': { type: 'boolean' },
   'windows-run': { type: 'string' }, 'linux-run': { type: 'string' },
 } });
@@ -96,19 +97,24 @@ if (record.relayFirst && !record.relaysReady) {
   save();
 }
 const github = ['--record', file, '--target', record.public];
+// Explicitly skip Flutter test suites for this invocation only. Source,
+// dependency, signing, notarization and publication checks still run.
+const skipTests = values['skip-tests'] === true;
+const tests = skipTests ? ['--skip-tests'] : [];
+if (skipTests) step('tests', 'Flutter tests skipped by request');
 const common = ['--no-source', '--no-github', '--keep-connection'];
 let draft = Promise.resolve();
 async function release(name) {
   if (pending.includes(name)) {
     let guarded = () => {};
-    if (['android', 'mac', 'web'].includes(name)) {
+    if (!skipTests && ['android', 'mac', 'web'].includes(name)) {
       const before = guards;
       guards = new Promise(resolve => guarded = resolve);
       await before;
     }
-    if (name === 'android') await script(name, 'release', [...common, '--no-web'], guarded);
-    else if (name === 'mac') await script(name, 'release-mac', [...common, '--notarize', '--publish'], guarded);
-    else if (name === 'web') await script(name, 'release-web', ['--keep-connection', '--app-only']);
+    if (name === 'android') await script(name, 'release', [...common, ...tests, '--no-web'], guarded);
+    else if (name === 'mac') await script(name, 'release-mac', [...common, ...tests, '--notarize', '--publish'], guarded);
+    else if (name === 'web') await script(name, 'release-web', ['--keep-connection', '--app-only', ...tests]);
     else {
       const id = record.runs[name];
       await script(name, 'release-' + name, [...common, '--on', 'uplink', '--sha', record.public,
@@ -124,7 +130,20 @@ async function release(name) {
     await draft;
   }
 }
-const results = await Promise.allSettled(names.map(release));
+// Without serialized guards, give the two local native builds the first
+// slots. Remote builders can run alongside them. Start web as a slot frees up.
+const jobs = new Map();
+for (const name of names) {
+  if (skipTests && name === 'web') continue;
+  jobs.set(name, release(name));
+}
+if (skipTests && names.includes('web')) {
+  const native = ['mac', 'android'].filter(n => pending.includes(n)).map(n => jobs.get(n));
+  const slot = native.length ? Promise.race(native) : Promise.resolve();
+  // Each native job's result is collected below, even if it failed first.
+  jobs.set('web', slot.then(() => release('web'), () => release('web')));
+}
+const results = await Promise.allSettled(jobs.values());
 const errors = results.filter(r => r.status === 'rejected').map(r => r.reason);
 if (errors.length) throw new AggregateError(errors, 'Release incomplete. Resume using ' + file);
 await script('site', 'release-site-versions', ['--keep-connection']);

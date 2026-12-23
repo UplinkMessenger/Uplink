@@ -156,7 +156,8 @@ if (has('publish') && live && live.version === versionName && !has('again')) {
   fail(`${versionName} is live already (${live.versionCode}, published ${live.build ?? 'earlier'}): someone has released it. Nothing was built or sent. If it really is to go out again under the same name, pass --again.`);
 }
 // The guard tests (tool/lib/guards.mjs): what the source must keep for every build, read before one is made.
-requireGuards(ROOT, fail);
+if (args.includes('--skip-tests')) console.log('Skipping Flutter guard tests by request.');
+else requireGuards(ROOT, fail);
 say(`> Building Uplink for the Mac ${versionName} (${versionCode}; live is ${live ? `${live.version} (${live.versionCode})` : 'nothing yet'})`);
 
 if (!read('security', ['find-identity', '-v', '-p', 'codesigning']).includes(`"${IDENTITY}"`)) {
