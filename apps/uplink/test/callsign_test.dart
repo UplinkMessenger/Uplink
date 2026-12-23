@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/island_notice.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/sms.dart';
@@ -13,6 +14,7 @@ import 'package:ghost_messaging/ui/call_sign.dart';
 import 'package:ghost_messaging/ui/message_banner.dart';
 import 'package:ghost_messaging/ui/your_callsign.dart';
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
@@ -51,6 +53,42 @@ void main() {
     await settle(tester);
     expect(popup, findsOneWidget, reason: 'manual playback still works');
     nav.pop();
+    await settle(tester);
+  });
+
+  testWidgets('the callsign popup and profile tile follow the current look', (tester) async {
+    final store = MemoryMeStore()..set('me_username', 'maya');
+    await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
+    addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+    final app = AppState()..setLook(Look.orbit);
+    final sheet = await loadSheet(tester);
+    await tester.runAsync(() => CallSign(myCallsignKey).prepare());
+    const screen = Center(child: YourCallsign());
+    await pumpScreen(tester, sheet, screen, app);
+    final tile = find.byType(YourCallsign);
+    await tester.tap(tile);
+    await settle(tester);
+    final popup = find.byKey(const ValueKey('callsign-popup'));
+    for (final look in [Look.orbit, Look.rose]) {
+      app.setLook(look);
+      await pumpScreen(tester, sheet, screen, app);
+      final t = tester.element(tile).tokens;
+      expect(t.attrs['theme-preset'], look.name);
+      final panel = tester.widget<Container>(find.byKey(const ValueKey('callsign-panel')));
+      final decoration = panel.decoration! as BoxDecoration;
+      expect(decoration.color, t.color('app-raised'));
+      expect(decoration.gradient, isNull);
+      for (final surface in [tile, popup]) {
+        final mark = tester.widget<SignMark>(find.descendant(of: surface, matching: find.byType(SignMark)));
+        expect(mark.colour, t.color('app-accent'));
+      }
+      final note = find.byKey(const ValueKey('callsign-note-0'));
+      await tester.tap(note);
+      await tester.pump();
+      final pitch = tester.widget<Text>(find.descendant(of: note, matching: find.byType(Text)));
+      expect(pitch.style!.color, t.color('app-on-accent'));
+    }
+    await tester.tap(find.byKey(const ValueKey('callsign-done')));
     await settle(tester);
   });
 

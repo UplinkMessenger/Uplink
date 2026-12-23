@@ -582,7 +582,7 @@ class _PeekState extends State<_Peek> {
                   _PeekRow(
                     key: const ValueKey('profile-peek-callsign'),
                     icon: SignMark(name: myCallsignKey, size: 20, still: true,
-                        colour: t.isDark ? const Color(0xff90faff) : const Color(0xff24459a), child: const SizedBox.shrink()),
+                        colour: t.color('app-accent'), child: const SizedBox.shrink()),
                     label: 'Your callsign'.t,
                     end: AppIcon(Lucide.play, size: 16, color: t.color('app-ink-2')),
                     onPress: () {
