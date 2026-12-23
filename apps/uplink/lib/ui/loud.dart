@@ -56,7 +56,8 @@ class LoudSend extends StatefulWidget {
 enum _Over { send, later, away }
 
 class _LoudSendState extends State<LoudSend> with SingleTickerProviderStateMixin {
-  late final _hold = AnimationController(vsync: this, duration: LoudSend.grow)..addListener(_step);
+  // It measures how long Send is held, so Reduce motion, which hurries a clock, leaves this one be.
+  late final _hold = AnimationController(vsync: this, duration: LoudSend.grow, animationBehavior: AnimationBehavior.preserve)..addListener(_step);
   final _over = ValueNotifier(_Over.send);
   final _page = OverlayPortalController();
   BubbleEffect? _at;

@@ -343,6 +343,17 @@ void main() {
       });
     }
 
+    testWidgets('with Reduce motion on, it takes as long to get loud', (t) async {
+      t.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await open(t, person: friend, draft: 'We won');
+      final g = await held(t, 100);
+      await g.up();
+      await settle(t);
+      expect(friends.routed, [('@maya', 'We won')]);
+      await close(t);
+    });
+
     testWidgets('slid away it is not sent, and slid onto the clock it is sent later', (t) async {
       await open(t, person: friend, draft: 'We won');
       var g = await held(t, 700);
