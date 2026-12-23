@@ -4,7 +4,7 @@ use image::{
     ImageBuffer, Rgb, RgbImage, Rgba,
     imageops::{FilterType::Triangle, resize},
 };
-use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
+use jpeg_encoder::{ColorType, Encoder, EncodingError, SamplingFactor};
 use std::panic::catch_unwind;
 
 const SIDE: std::ops::RangeInclusive<u32> = 256..=640;
@@ -101,6 +101,98 @@ pub unsafe extern "C" fn uplink_profile_image_v1(
     .unwrap_or(0)
 }
 
+// Profile banners and circle stand-ins use 4:2:0 within a packet budget.
+// Full cuts use 4:4:4 at the requested quality, irrespective of its value.
+fn picture_jpeg(
+    rgba: &mut [u8],
+    width: u16,
+    height: u16,
+    qualities: &[u8],
+    bounded: bool,
+    output: &mut [u8],
+) -> i32 {
+    // Work in the caller's scratch copy. Keep RGB interleaved with alpha so
+    // even a full 3840x1280 cut needs no second full-size RGB allocation.
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        if pixel[3] != 255 {
+            let rgb = composite(&Rgba(*pixel));
+            pixel[..3].copy_from_slice(&rgb.0);
+        }
+    }
+    for &quality in qualities {
+        let mut sink = &mut output[..];
+        let mut encoder = Encoder::new(&mut sink, quality);
+        encoder.set_sampling_factor(if bounded {
+            SamplingFactor::R_4_2_0
+        } else {
+            SamplingFactor::R_4_4_4
+        });
+        match encoder.encode(rgba, width, height, ColorType::Rgba) {
+            Ok(()) => {
+                let remaining = sink.len();
+                return (output.len() - remaining) as i32;
+            }
+            // Stop an oversized attempt as soon as the slice is full.
+            Err(EncodingError::IoError(err))
+                if bounded && err.kind() == std::io::ErrorKind::WriteZero =>
+            {
+                continue;
+            }
+            Err(_) => return -1,
+        }
+    }
+    0
+}
+
+/// Returns JPEG length, zero if no quality fits, or -1 to use the Dart codec.
+///
+/// # Safety
+/// The caller owns three disjoint initialized buffers of the given lengths.
+/// The RGBA scratch copy and output are writable. No pointers are retained.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uplink_picture_jpeg_v1(
+    rgba: *mut u8,
+    length: usize,
+    width: u32,
+    height: u32,
+    qualities: *const u8,
+    count: usize,
+    bounded: u8,
+    output: *mut u8,
+    capacity: usize,
+) -> i32 {
+    if rgba.is_null()
+        || qualities.is_null()
+        || output.is_null()
+        || !(1..=3840).contains(&width)
+        || !(1..=2048).contains(&height)
+        || width * height > 5_000_000
+        || length != (width * height * 4) as usize
+        || !(1..=16).contains(&count)
+        || bounded > 1
+        || !(1..=length + 65536).contains(&capacity)
+    {
+        return -1;
+    }
+    catch_unwind(|| {
+        // SAFETY: buffers are disjoint and their lengths are bounded above.
+        let qualities = unsafe { std::slice::from_raw_parts(qualities, count) };
+        if qualities.iter().any(|q| !(1..=100).contains(q)) {
+            return -1;
+        }
+        picture_jpeg(
+            unsafe { std::slice::from_raw_parts_mut(rgba, length) },
+            width as u16,
+            height as u16,
+            qualities,
+            bounded == 1,
+            unsafe { std::slice::from_raw_parts_mut(output, capacity) },
+        )
+    })
+    .unwrap_or(-1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,6 +200,27 @@ mod tests {
     fn premultiplied_crop_on_white() {
         assert_eq!(composite(&Rgba([128, 0, 0, 128])), Rgb([191, 127, 127]));
         assert_eq!(composite(&Rgba([0; 4])), Rgb([255; 3]));
+    }
+
+    #[test]
+    fn band_retries_lower_quality_but_full_cut_never_returns_partial_bytes() {
+        let mut rgba = vec![255u8; 128 * 64 * 4];
+        for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
+            p[0] = (i * 71) as u8;
+            p[1] = (i * 39) as u8;
+        }
+        let mut output = vec![0; rgba.len()];
+        let low = picture_jpeg(&mut rgba, 128, 64, &[45], true, &mut output);
+        assert!(low > 0);
+        let expected = output[..low as usize].to_vec();
+        let limited = &mut output[..low as usize];
+        assert_eq!(picture_jpeg(&mut rgba, 128, 64, &[96], true, limited), 0);
+        assert_eq!(
+            picture_jpeg(&mut rgba, 128, 64, &[96, 45], true, limited),
+            low
+        );
+        assert_eq!(limited, expected);
+        assert_eq!(picture_jpeg(&mut rgba, 128, 64, &[96], false, limited), -1);
     }
 
     #[test]
