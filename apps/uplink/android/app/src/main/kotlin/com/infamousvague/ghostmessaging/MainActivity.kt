@@ -442,7 +442,8 @@ open class MainActivity : FlutterActivity() {
                         words to ((l["at"] as? Number)?.toLong() ?: System.currentTimeMillis())
                     }
                     Notifier.chat(applicationContext, call.argument<Number>("thread")!!.toLong(), call.argument<String>("who") ?: "", call.argument<String>("body") ?: "",
-                        lines = lines, unread = call.argument<Number>("unread")?.toInt() ?: 0, picture = call.argument<ByteArray>("picture"))
+                        lines = lines, unread = call.argument<Number>("unread")?.toInt() ?: 0, picture = call.argument<ByteArray>("picture"),
+                        callsign = call.argument<ByteArray>("callsign"))
                     null
                 }
                 "cancelChat" -> bg { Notifier.seen(applicationContext, call.argument<Number>("thread")!!.toLong()); null }

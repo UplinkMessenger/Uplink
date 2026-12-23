@@ -5,6 +5,7 @@ import '../analytics/analytics.dart';
 import '../app_lock/app_lock.dart';
 import '../app_seen.dart';
 import '../app_state.dart';
+import '../call_sign.dart';
 import '../inbox/alerts.dart';
 import '../inbox/inbox.dart';
 import '../island_notice.dart';
@@ -25,7 +26,7 @@ import 'platform.dart';
 /// Center holds one notification per destination. Both use the same preview
 /// policy. Android posts its own notifications through Notifier.kt.
 class DeskNotices {
-  DeskNotices({required this.show, required this.clear, required this.words, this.sound, this.activity, this.banners, this.open, this.openOther, DateTime Function()? now}) : _clock = now ?? DateTime.now;
+  DeskNotices({required this.show, required this.clear, required this.words, this.sound, this.callsign, this.activity, this.banners, this.open, this.openOther, DateTime Function()? now}) : _clock = now ?? DateTime.now;
 
   /// The running app's notification handler.
   static DeskNotices? instance;
@@ -39,6 +40,7 @@ class DeskNotices {
 
   /// The app's own message sound.
   final void Function()? sound;
+  final void Function(CallSign sign)? callsign;
   final void Function()? activity;
   final bool Function()? banners;
   final void Function(String key)? openOther;
@@ -69,6 +71,7 @@ class DeskNotices {
       clear: mac ? MacPlatform.noticeClear : (key) async {},
       words: () => app.flag('notif_preview') && !AppLock.instance.locked,
       sound: () => Sounds.instance.play(UiSound.messageIn),
+      callsign: (sign) => unawaited(Sounds.instance.playMessage(sign)),
       activity: () => Sounds.instance.play(UiSound.notification),
       banners: () => app.flag('notif_island') && AppSeen.inFront && !AppLock.instance.locked,
       open: openInShell,
@@ -109,7 +112,7 @@ class DeskNotices {
     )..watch(Inbox.instance);
   }
 
-  void _chime({bool mention = false}) {
+  void _chime({bool mention = false, Object? score}) {
     final at = _clock();
     // A muted mention must never consume a message's chime.
     final previous = mention ? _lastActivity : _lastMessage;
@@ -119,14 +122,20 @@ class DeskNotices {
       activity?.call();
     } else {
       _lastMessage = at;
-      sound?.call();
+      // Hidden previews must not identify the sender by ear either.
+      final sign = CallSign.fromScore(score);
+      if (sign != null && callsign != null && words()) {
+        callsign!(sign);
+      } else {
+        sound?.call();
+      }
     }
   }
 
   void friend(Map<String, Object?> notice) {
     final thread = (notice['thread'] as num?)?.toInt();
     if (thread == null) return;
-    _chime();
+    _chime(score: notice['score']);
     final said = [for (final l in (notice['lines'] as List?) ?? const []) if (l is Map) '${l['body'] ?? ''}'];
     if (said.isEmpty) said.add('${notice['body'] ?? ''}');
     _show(keyOf(thread), '${notice['who'] ?? ''}', bodyOf(said),

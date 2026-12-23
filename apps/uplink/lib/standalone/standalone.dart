@@ -521,7 +521,7 @@ class StandaloneCalls implements SmsCalls {
         // read already on another device, nor in a conversation that is muted or open in front of the person; nor of
         // one that is here already (its copy, or the friend's app sending it again): the person was told when it came.
         final t = chats.threadWith(address);
-        if (kept.added && !t.muted && t.unread) notices.soon(t, body);
+        if (kept.added && !t.muted && t.unread) notices.soon(t, body, score: a['score']);
         // When it is kept at here, for its copy to say (lib/sms.dart netTextIn).
         return kept.at;
 

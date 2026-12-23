@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../call_sign.dart';
 import '../chat/dm_reply.dart' show dmReplyShown;
 import '../friends/file_card.dart';
 import '../chat/reactions.dart' show reactionSnippet;
@@ -66,8 +67,8 @@ class ChatNotice {
   /// second and drops the rest, the newest among them, so the notification stopped short of the last lines. One
   /// message alone is said [after] after it came; a run of them, that long after its last, and never more than [most]
   /// after its first.
-  void soon(ChatThread t, String body) {
-    if (after == Duration.zero) return _now(t, body);
+  void soon(ChatThread t, String body, {Object? score}) {
+    if (after == Duration.zero) return _now(t, body, score);
     final had = _waiting[t.id];
     had?.timer.cancel();
     final since = had?.since ?? DateTime.now();
@@ -79,7 +80,7 @@ class ChatNotice {
     _waiting[t.id] = (
       timer: Timer(wait, () {
         _waiting.remove(t.id);
-        if (_session == session) _now(t, body);
+        if (_session == session) _now(t, body, score);
       }),
       since: since,
     );
@@ -87,9 +88,9 @@ class ChatNotice {
 
   /// Says [t]'s notification, where it is still kept, still unread and not muted: read or deleted while it waited,
   /// there is nothing to say.
-  void _now(ChatThread t, String body) {
+  void _now(ChatThread t, String body, Object? score) {
     if (!identical(chats.threads[t.id], t) || t.muted || !t.unread) return;
-    say(of(t, body));
+    say({...of(t, body), 'score': ?CallSign.readScore(score)});
   }
 
   /// [body] as a notification says it, which is how the conversation's line in the list does (lib/ui/

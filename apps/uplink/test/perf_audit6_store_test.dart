@@ -75,9 +75,9 @@ final _bees = jsonEncode([
 class _Port extends FakePort {
   _Port(super.me);
   @override
-  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id}) async {
-    await super.storeIn(address, words, at, fresh: fresh, id: id);
-    return Sms.instance.netTextIn(address, words, at, fresh: fresh, mid: id);
+  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score}) async {
+    await super.storeIn(address, words, at, fresh: fresh, id: id, score: score);
+    return Sms.instance.netTextIn(address, words, at, fresh: fresh, mid: id, score: score);
   }
 }
 

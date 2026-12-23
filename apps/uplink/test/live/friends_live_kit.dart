@@ -542,7 +542,7 @@ class LivePort implements FriendsPort {
   @override
   Future<void> dropRow(int id) async => f.chats.dropRow(id);
   @override
-  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id}) async => f.chats.textIn(address, words, at, fresh: fresh, mid: id).at;
+  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score}) async => f.chats.textIn(address, words, at, fresh: fresh, mid: id).at;
 
   @override
   Listenable get changed => f._bump;

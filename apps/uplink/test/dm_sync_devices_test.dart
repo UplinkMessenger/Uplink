@@ -6,9 +6,12 @@
 // away ([FakePort.twinAway]) and has connections that die without closing ([FakePort.mineLost]), as the relay does.
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/call_sign.dart';
+import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/net/packet.dart';
 
@@ -80,6 +83,36 @@ void main() {
         'h': ?taken,
       };
   Iterable<String> keptFrom(FakePort p, String address) => (p.pastKept[address] ?? const <PastRow>[]).map((r) => r.t);
+
+  test('a DM carries only its callsign score through retries and the recipient’s device copies', () async {
+    final w = await world();
+    final ben = w.phone.other..stand('@matt', friend: 'yes');
+    final sender = Friends(ben);
+    addTearDown(sender.shutdown);
+    await sender.start();
+    final me = Me.instance;
+    await me.start(MemoryMeStore()..set('acct_address', 'BEN-ACCOUNT'), ValueNotifier(0), () => null);
+    addTearDown(() => me.start(MemoryMeStore(), ValueNotifier(0), () => null));
+    final original = CallSign('ben-account').score;
+    ben.otherHere = false;
+    expect(await sender.sendText('@matt', 'hello'), isTrue);
+    final sent = ben.held.singleWhere((e) => e.kind == 'text');
+    expect(sent.body, {'t': 'hello', 'cs': original});
+    me.setCallsignKey(me.callsignOwner, 'orbit-61');
+    expect(sender.heldFor('another-device', sent.id), isNull);
+    expect(sender.heldFor(sender.idOf('@matt')!, sent.id)!.body, sent.body);
+    ben.otherBack();
+    await until(() => w.mac.cameScores.isNotEmpty);
+    expect(w.phone.cameScores, [original]);
+    expect(w.mac.cameScores, [original]);
+    expect(await sender.sendText('@matt', 'again'), isTrue);
+    await until(() => w.mac.cameScores.length == 2);
+    expect(w.mac.cameScores.last, CallSign('orbit-61').score);
+    w.phone.arriveAgain('@ben', Envelope(kind: 'text', body: {'t': 'still readable', 'cs': 'bad data'}));
+    await until(() => w.phone.cameScores.length == 3);
+    expect(w.phone.cameScores.last, isNull);
+    expect(w.phone.came.last.words, 'still readable');
+  });
 
   group('a copy the relay handed to a connection that had died', () {
     test('of what Matt wrote on the phone goes again, and the computer has it', () async {

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../call_sign.dart';
 import '../me/me.dart' show Me;
 import '../friends/buddies.dart';
 import '../friends/friends.dart' show Friends;
@@ -140,7 +141,19 @@ abstract class UsernameOverlay implements SmsCalls {
   /// conversation is read: the phone's own, which sees only Android's store and so is told (android Notifier.chat). A
   /// computer with friends of its own says its own (lib/desktop/own_calls.dart).
   @protected
-  Future<void> sayNotice(Map<String, Object?> notice) async => inner.invokeMethod('notifyChat', notice);
+  Future<void> sayNotice(Map<String, Object?> notice) async {
+    final sign = CallSign.fromScore(notice['score']);
+    if (sign != null) {
+      final thread = chats.threads[notice['thread']];
+      try {
+        notice = {...notice, 'callsign': await sign.render()};
+      } catch (_) {
+        // Let Android use its normal notification channel.
+      }
+      if (thread == null || !identical(thread, chats.threads[notice['thread']]) || thread.muted || !thread.unread) return;
+    }
+    await inner.invokeMethod('notifyChat', notice);
+  }
 
   @protected
   Future<void> dropNotice(int thread) async => inner.invokeMethod('cancelChat', {'thread': thread});
@@ -205,7 +218,7 @@ abstract class UsernameOverlay implements SmsCalls {
         // the account has read already on another device, nor of one that is here already (its copy, or the friend's
         // app sending it again): the person was told when it came, and the conversation may still be unread.
         final t = chats.threadWith(address);
-        if (kept.added && !t.muted && t.unread) notices.soon(t, body);
+        if (kept.added && !t.muted && t.unread) notices.soon(t, body, score: a['score']);
         // When it is kept at here, for its copy to say (lib/sms.dart netTextIn).
         return kept.at;
       case 'netTextState' when row != null && chats.ownsRow(row):

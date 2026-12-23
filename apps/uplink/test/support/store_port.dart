@@ -19,7 +19,7 @@ class StorePort extends FakePort {
   @override
   Future<void> dropRow(int id) async => chats.dropRow(id);
   @override
-  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id}) async => chats.textIn(address, words, at, fresh: fresh, mid: id).at;
+  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score}) async => chats.textIn(address, words, at, fresh: fresh, mid: id).at;
   @override
   Future<List<Held>> history({int? keptSince, int? keptBefore}) async => Friends.heldIn(chats.historyAnswer(keptSince: keptSince, keptBefore: keptBefore));
   @override

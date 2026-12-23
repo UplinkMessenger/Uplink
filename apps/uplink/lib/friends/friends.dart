@@ -4,6 +4,8 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../call_sign.dart';
+import '../me/me.dart' show Me;
 import '../chat/notes_to_self.dart';
 import '../account/account.dart' show Account;
 import '../account/strangers.dart';
@@ -117,7 +119,7 @@ abstract class FriendsPort {
   /// [fresh] false for a copy another device of the account passed on: unread only where the account has not read
   /// that far. [id] is the message's own name, as [storeOut]'s. Answers the time the message is kept at here ([at], or
   /// just past what the conversation is read up to where a friend's clock runs behind); null where it was kept already.
-  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id});
+  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score});
 
   /// Tells when the people or the routes change.
   Listenable get changed;
@@ -746,11 +748,12 @@ class Friends extends ChangeNotifier {
       // they came sealed from someone encryption is on with.
       await _say(address, 'end');
     }
-    final kept = await _port.storeIn(address, words, e.at, id: e.id);
+    final score = CallSign.readScore(e.body['cs']);
+    final kept = await _port.storeIn(address, words, e.at, id: e.id, score: score);
     // And for this account's other devices: one closed when it came, or whose copy the relay gave to another. Said to
     // be news (`n`): it has just come, so it is unread there whatever its time says. With the time it is kept at here,
     // so every device holds it at the same moment.
-    unawaited(_copy(address, e.id, words, kept ?? e.at, out: false, fresh: true));
+    unawaited(_copy(address, e.id, words, kept ?? e.at, out: false, fresh: true, score: score));
   }
 
   /// Words (or a card of files) written in Notes to self (lib/chat/notes_to_self.dart): kept here as yours, and on to this
@@ -783,9 +786,9 @@ class Friends extends ChangeNotifier {
   /// Sends a message with [address] (to them where [out], from them otherwise) to this account's other devices. Only
   /// friends by username: a phone-number friend's messages are the phone's, and its computer shows the phone's.
   /// [passedOn] for a copy another device sent, handed on once ([_mine]).
-  Future<void> _copy(String address, String id, String words, int at, {required bool out, bool fresh = false, bool passedOn = false}) async {
+  Future<void> _copy(String address, String id, String words, int at, {required bool out, bool fresh = false, bool passedOn = false, String? score}) async {
     if (!address.startsWith('@')) return;
-    final c = _holdCopy(<String, Object?>{'a': address, 't': words, 'i': id, 'at': at, 'o': out, if (fresh) 'n': 1, if (passedOn) 'p': 1});
+    final c = _holdCopy(<String, Object?>{'a': address, 't': words, 'i': id, 'at': at, 'o': out, 'cs': ?score, if (fresh) 'n': 1, if (passedOn) 'p': 1});
     if (c != null) await _sendCopy(c);
   }
 
@@ -964,6 +967,7 @@ class Friends extends ChangeNotifier {
     if (_seen.contains(id)) return;
     _see(id);
     final out = b['o'] == true;
+    final score = out ? null : CallSign.readScore(b['cs']);
     try {
       if (out) {
         await _port.storeOut(address, words, at: at.toInt(), id: id, state: 'sent');
@@ -976,14 +980,14 @@ class Friends extends ChangeNotifier {
         // keep it the first time) came after the mark of the device it was read on, and was put after this device's
         // mark, unread, with a notification, for a message already read (found in review, 2026-12-07).
         final news = b['n'] == 1 && (DateTime.now().millisecondsSinceEpoch - e.at).abs() <= newsFor.inMilliseconds && at.toInt() > (_marksHeard[address] ?? 0);
-        await _port.storeIn(address, words, at.toInt(), fresh: news, id: id);
+        await _port.storeIn(address, words, at.toInt(), fresh: news, id: id, score: score);
       }
     } catch (_) {
       // Not kept: not said to be, so the copy sent again or the next catching up keeps it.
       if (_seen.remove(id)) _app?.keep('friends_in', _seen.join(','));
       return;
     }
-    if (b['p'] != 1) unawaited(_copy(address, id, words, at.toInt(), out: out, passedOn: true));
+    if (b['p'] != 1) unawaited(_copy(address, id, words, at.toInt(), out: out, passedOn: true, score: score));
   }
 
   // --- what has been read, on every device of the account
@@ -2363,7 +2367,7 @@ class Friends extends ChangeNotifier {
       o.next = now.add(_port.waitingAtRelay(to) ? waitingResendAfter : resendAfter(o.tries));
       changed = true;
       try {
-        final d = await _port.send(peer, Envelope(id: o.id, kind: 'text', body: {'t': o.words}, at: o.first.millisecondsSinceEpoch));
+        final d = await _port.send(peer, o.envelope);
         if (d.acked) _acked(o.id);
       } catch (_) {}
     }
@@ -2395,8 +2399,8 @@ class Friends extends ChangeNotifier {
   /// Null where it was answered, given up on, or went to someone else.
   Envelope? heldFor(String peerId, String id) {
     final o = _out[id];
-    if (o == null || _port.peer(o.address)?.id != peerId) return null;
-    return Envelope(id: o.id, kind: 'text', body: {'t': o.words}, at: o.first.millisecondsSinceEpoch);
+    if (o == null || (o.to ?? idOf(o.address)) != peerId || !_names(o.address, peerId) || _port.peer(peerId)?.id != peerId) return null;
+    return o.envelope;
   }
 
   // --- what goes ------------------------------------------------------------------------------------------------------
@@ -2436,7 +2440,10 @@ class Friends extends ChangeNotifier {
     if (peer == null) return false;
     // The envelope first, and the row stamped with its time: the copy to the account's other devices carries that time,
     // so every device holds the message at the same moment (GMFB-53: a history from two devices kept it twice).
-    final envelope = Envelope(kind: 'text', body: {'t': words});
+    final me = Me.instance;
+    final key = me.callsignKey(me.callsignOwner);
+    final score = address.startsWith('@') && key.isNotEmpty ? CallSign(key).score : null;
+    final envelope = Envelope(kind: 'text', body: {'t': words, 'cs': ?score});
     final row = await _port.storeOut(address, words, at: envelope.at, id: envelope.id);
     Delivery d;
     try {
@@ -2463,7 +2470,7 @@ class Friends extends ChangeNotifier {
     // Handed on but not yet answered: it may have gone down a connection that had just died, so it goes again until
     // the friend's app says it has it.
     final first = DateTime.fromMillisecondsSinceEpoch(envelope.at);
-    _out[envelope.id] = _Out(id: envelope.id, address: address, to: peer.id, words: words, row: row, first: first, next: DateTime.now().add(resendAfter(1)));
+    _out[envelope.id] = _Out(id: envelope.id, score: score, address: address, to: peer.id, words: words, row: row, first: first, next: DateTime.now().add(resendAfter(1)));
     _saveOut();
     if (d.handed == Handed.held) _wake(peer);
     return true;
@@ -2653,7 +2660,7 @@ class _AppPort implements FriendsPort {
   Future<void> dropRow(int id) => Sms.instance.netTextDrop(id);
 
   @override
-  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id}) => Sms.instance.netTextIn(address, words, at, fresh: fresh, mid: id);
+  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score}) => Sms.instance.netTextIn(address, words, at, fresh: fresh, mid: id, score: score);
 
   @override
   Listenable get changed => Net.instance;
@@ -2681,7 +2688,7 @@ class _AppPort implements FriendsPort {
 
 /// Something sent to a friend and not answered yet ([Friends._resend]).
 class _Out {
-  _Out({required this.id, required this.address, this.to, required this.words, required this.row, required this.first, required this.next, this.tries = 1});
+  _Out({required this.id, this.score, required this.address, this.to, required this.words, required this.row, required this.first, required this.next, this.tries = 1});
   final String id;
   final String address;
 
@@ -2689,18 +2696,22 @@ class _Out {
   String? to;
   final String words;
 
+  // A retry keeps the original tune even if it has since been regenerated.
+  final String? score;
+  Envelope get envelope => Envelope(id: id, kind: 'text', body: {'t': words, 'cs': ?score}, at: first.millisecondsSinceEpoch);
+
   // The phone's row for it, when it first went, when it goes next, and how many times it has gone.
   final int row;
   final DateTime first;
   DateTime next;
   int tries;
 
-  Map<String, Object> toJson() => {'i': id, 'a': address, 'd': ?to, 'w': words, 'r': row, 'f': first.millisecondsSinceEpoch, 'n': next.millisecondsSinceEpoch, 't': tries};
+  Map<String, Object> toJson() => {'i': id, 'a': address, 'd': ?to, 'w': words, 'cs': ?score, 'r': row, 'f': first.millisecondsSinceEpoch, 'n': next.millisecondsSinceEpoch, 't': tries};
 
   static _Out? fromJson(Map j) {
     final id = j['i'], address = j['a'], words = j['w'], row = j['r'], first = j['f'], next = j['n'];
     if (id is! String || address is! String || words is! String || row is! num || first is! num || next is! num) return null;
-    return _Out(id: id, address: address, to: j['d'] is String ? j['d'] as String : null, words: words, row: row.toInt(), first: DateTime.fromMillisecondsSinceEpoch(first.toInt()), next: DateTime.fromMillisecondsSinceEpoch(next.toInt()), tries: (j['t'] as num?)?.toInt() ?? 1);
+    return _Out(id: id, score: CallSign.readScore(j['cs']), address: address, to: j['d'] is String ? j['d'] as String : null, words: words, row: row.toInt(), first: DateTime.fromMillisecondsSinceEpoch(first.toInt()), next: DateTime.fromMillisecondsSinceEpoch(next.toInt()), tries: (j['t'] as num?)?.toInt() ?? 1);
   }
 }
 
