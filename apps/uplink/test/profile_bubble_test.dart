@@ -221,8 +221,9 @@ void main() {
     await tester.tap(_key('profile-peek-callsign'));
     await settle(tester);
     expect(_key('profile-peek-callsign'), findsNothing);
+    expect(_key('rail-profile'), findsOneWidget, reason: 'the app stays behind the callsign');
     expect(find.text('Your callsign'), findsOneWidget);
-    expect(find.text('Matt'), findsOneWidget);
+    expect(find.descendant(of: _key('callsign-popup'), matching: find.text('Matt')), findsOneWidget);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(_key('callsign-replay'));
@@ -243,7 +244,7 @@ void main() {
     final done = showYourCallsign(nav, welcome: true);
     await settle(tester);
     expect(tester.widget<SignMark>(find.byType(SignMark)).still, isTrue);
-    expect(find.text('Matt'), findsOneWidget);
+    expect(find.descendant(of: _key('callsign-popup'), matching: find.text('Matt')), findsOneWidget);
     await tester.ensureVisible(_key('callsign-done'));
     await tester.tap(_key('callsign-done'));
     await settle(tester);

@@ -39,12 +39,53 @@ void main() {
     expect(tester.widget<YourCallsign>(tile).findable.single.$1, 'Your callsign');
     await tester.tap(tile);
     await settle(tester);
+    expect(tile, findsOneWidget, reason: 'the underlying screen stays visible');
     expect(find.text('Maya Chen'), findsOneWidget);
     expect(find.text('Sounds are off'), findsOneWidget);
     expect(find.textContaining('account-one'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('callsign-done')));
     await settle(tester);
     expect(tile, findsOneWidget);
+    await tester.tap(tile);
+    await settle(tester);
+    await tester.tapAt(const Offset(5, 5));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('callsign-popup')), findsNothing);
+    expect(tile, findsOneWidget);
+  });
+
+  testWidgets('regenerate callsign changes the pitches, updates the profile, and allows undo', (tester) async {
+    final store = MemoryMeStore()..set('me_username', 'maya');
+    await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
+    addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+    await pumpScreen(tester, await loadSheet(tester), const Center(child: YourCallsign()), AppState());
+    final tile = find.byType(YourCallsign);
+    final original = myCallsignKey;
+    final popup = find.byWidgetPredicate((w) => w is SignMark && w.showTracks);
+    Future<void> press(Finder button) async {
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await settle(tester);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+      await settle(tester);
+    }
+    await press(tile);
+    await press(find.byKey(const ValueKey('callsign-regenerate')));
+    final changed = myCallsignKey;
+    expect(CallSign(changed).notes.map((n) => n.step), isNot(orderedEquals(CallSign(original).notes.map((n) => n.step))));
+    expect(tester.widget<SignMark>(popup).name, changed);
+    expect(Me.instance.callsignKey('another'), 'another');
+    await press(find.byKey(const ValueKey('callsign-undo')));
+    expect(myCallsignKey, original);
+    await press(find.byKey(const ValueKey('callsign-regenerate')));
+    final kept = myCallsignKey;
+    await press(find.byKey(const ValueKey('callsign-done')));
+    expect(tester.widget<SignMark>(find.byType(SignMark)).name, kept);
+    await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
+    expect(myCallsignKey, kept);
+    await press(tile);
+    expect(tester.widget<SignMark>(popup).name, kept);
+    await press(find.byKey(const ValueKey('callsign-done')));
   });
 
   testWidgets('covering a reveal prevents autoplay and still allows replay on return', (tester) async {
@@ -61,10 +102,11 @@ void main() {
     await settle(tester);
     nav.pop();
     await settle(tester);
-    expect(tester.widget<SignMark>(find.byType(SignMark)).still, isTrue);
+    final popup = find.byWidgetPredicate((w) => w is SignMark && w.showTracks);
+    expect(tester.widget<SignMark>(popup).still, isTrue);
     await tester.tap(find.byKey(const ValueKey('callsign-replay')));
     await tester.pump();
-    expect(tester.widget<SignMark>(find.byType(SignMark)).still, isFalse);
+    expect(tester.widget<SignMark>(popup).still, isFalse);
     nav.pop();
     await settle(tester);
   });

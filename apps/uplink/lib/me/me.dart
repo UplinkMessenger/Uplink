@@ -1113,6 +1113,20 @@ class Me extends ChangeNotifier {
     return u.isEmpty ? null : u;
   }
 
+  /// A local variation belongs to one account. Clearing it restores that
+  /// account's original four notes. The account ID and profile stay unchanged.
+  String callsignKey(String owner) {
+    if (owner.isEmpty) return '';
+    final saved = _app?.choice('me_callsign_$owner', '') ?? '';
+    return saved.isEmpty ? owner : saved;
+  }
+
+  void setCallsignKey(String owner, String key) {
+    if (owner.isEmpty || key.isEmpty || _app == null || callsignKey(owner) == key) return;
+    _app!.keep('me_callsign_$owner', key == owner ? '' : key);
+    notifyListeners();
+  }
+
   /// What friends see: a name to show and a line about you, kept on the phone and sent to friends, never to the
   /// server.
   String get displayName => _app?.choice('me_display', '') ?? '';

@@ -61,8 +61,10 @@ class CallSign {
 
 /// The mark, round [child] where there is one. It sounds once as it first shows: each arc is lit with its note.
 class SignMark extends StatefulWidget {
-  const SignMark({super.key, required this.name, required this.size, this.child, this.colour, this.wait = 0, this.still = false});
+  const SignMark({super.key, required this.name, required this.size, this.child, this.colour, this.wait = 0, this.still = false, this.showTracks = false});
   final bool still;
+  /// Leave room for the eight pitches around a portrait in the full popup.
+  final bool showTracks;
   final String name;
   final double size;
   final Widget? child;
@@ -113,34 +115,40 @@ class _SignMarkState extends State<SignMark> with SingleTickerProviderStateMixin
   Widget build(BuildContext context) {
     final t = context.tokens;
     return CustomPaint(
-      painter: _SignPainter(_sign, _clock, widget.wait, widget.child != null, widget.colour ?? t.color('app-ink'), widget.colour ?? t.color('app-ink')),
+      painter: _SignPainter(_sign, _clock, widget.wait, widget.child != null, widget.showTracks, widget.colour ?? t.color('app-ink'), widget.colour ?? t.color('app-ink')),
       child: SizedBox.square(dimension: widget.size, child: widget.child == null ? null : Center(child: widget.child)),
     );
   }
 }
 
 class _SignPainter extends CustomPainter {
-  _SignPainter(this.sign, this.clock, this.wait, this.round, this.colour, this.ink) : super(repaint: clock);
+  _SignPainter(this.sign, this.clock, this.wait, this.round, this.showTracks, this.colour, this.ink) : super(repaint: clock);
   final CallSign sign;
   final Animation<double> clock;
   final int wait;
 
   /// Round a face: all of it in the rim. By itself it has the whole circle.
   final bool round;
+  final bool showTracks;
   final Color colour, ink;
 
   @override
   void paint(Canvas canvas, Size size) {
     final now = clock.value * ((clock as AnimationController).duration!.inMilliseconds / 1000) - wait / 1000;
     final middle = size.center(Offset.zero), out = size.shortestSide / 2;
-    final inner = round ? out * .77 : out * .3, thick = round ? math.max(1.7, out * .042) : out * .062;
+    final inner = !round ? out * .3 : showTracks ? out * .48 : out * .77;
+    final thick = !round ? out * .062 : math.max(1.7, out * (showTracks ? .043 : .042));
     double ring(int step) => inner + (out - inner - thick / 2) * step / 7;
-    if (!round) {
+    if (!round || showTracks) {
+      final guide = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = showTracks ? .9 : .6
+        ..color = ink.withValues(alpha: showTracks ? .18 : .09);
       for (var s = 0; s < 8; s++) {
-        canvas.drawCircle(middle, ring(s), Paint()..style = PaintingStyle.stroke..strokeWidth = .6..color = ink.withValues(alpha: .09));
+        canvas.drawCircle(middle, ring(s), guide);
       }
-      canvas.drawCircle(middle, out * .05, Paint()..color = ink.withValues(alpha: .8));
     }
+    if (!round) canvas.drawCircle(middle, out * .05, Paint()..color = ink.withValues(alpha: .8));
     const gap = .16;
     for (final n in sign.notes) {
       final from = -math.pi / 2 + n.at / sign.length * math.pi * 2 + gap / 2, sweep = n.long / sign.length * math.pi * 2 - gap;
@@ -155,7 +163,7 @@ class _SignPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SignPainter old) => old.sign != sign || old.colour != colour;
+  bool shouldRepaint(_SignPainter old) => old.sign != sign || old.colour != colour || old.round != round || old.showTracks != showTracks;
 }
 
 /// The same numbers for the same words on every device, so a sign is the same wherever it is heard.
