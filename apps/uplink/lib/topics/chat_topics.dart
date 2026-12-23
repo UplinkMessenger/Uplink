@@ -14,6 +14,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import '../ai/qwen.dart';
 import '../ai/summary_sync.dart';
 import '../app_state.dart';
+import '../compute/native_compute.dart' show nativeTopicSections, useNativeCompute;
 import '../local_ai.dart';
 import '../perf/profile.dart';
 import '../summaries.dart';
@@ -214,6 +215,18 @@ class ChatTopics extends ChangeNotifier {
       return DateTime(day.year, day.month, day.day + 1).millisecondsSinceEpoch;
     }
 
+    if (useNativeCompute && !debugDartSections) {
+      final result = _nativeSections(marks, messages, turns, bookmarks, pinned, midnight);
+      if (result != null) {
+        assert(() {
+          debugNativeSections++;
+          return true;
+        }());
+        return result;
+      }
+    }
+
+    // The browser, platforms without native grouping and incompatible builds.
     // Bound word analysis to recent messages and short prefixes. Long histories
     // still get time, question and turn boundaries throughout.
     final words = <int, Set<String>>{};
@@ -300,6 +313,106 @@ class ChatTopics extends ChangeNotifier {
     }
     cut(messages.length);
     return sections;
+  }
+
+  @visibleForTesting
+  static bool debugDartSections = false;
+  @visibleForTesting
+  static int debugNativeSections = 0;
+
+  // The local day, visible message identity and Unicode word rules are shared
+  // with Dart. Rust receives one integer per spoken message, plus IDs for
+  // recent words. Quiet events re-enter the ranges via the original indices.
+  static List<ChatSection>? _nativeSections(
+    List<RailMark> marks,
+    List<int> messages,
+    bool turns,
+    Set<String> bookmarks,
+    Map<int, int> pinned,
+    int Function(int) midnight,
+  ) {
+    // Mirror the flag bits and history window in native/uplink_compute/src/topics.rs.
+    const mine = 1, newSpeaker = 2, question = 4, day = 8, bookmark = 16, longPause = 32, shortPause = 64;
+    final n = messages.length;
+    // The first term comparison can look back five rows beyond the window.
+    final recent = <Set<String>>[];
+    var length = 5 + n;
+    for (var j = math.max(0, n - reach - 5); j < n; j++) {
+      final m = marks[messages[j]];
+      final words = m.summarize ? _termsOf(m.text) : const <String>{};
+      recent.add(words);
+      length += 1 + words.length;
+    }
+    final result = nativeTopicSections(n, length, (packet) {
+      packet[0] = n;
+      packet[1] = fewest;
+      packet[2] = most;
+      packet[3] = reach;
+      packet[4] = turns ? 1 : 0;
+      var previous = marks[messages.first];
+      var tomorrow = midnight(previous.at);
+      for (var j = 0; j < n; j++) {
+        final m = marks[messages[j]];
+        var flags = pinned.isEmpty ? 0 : (pinned[j] ?? 0) << 7;
+        if (bookmarks.isNotEmpty && bookmarks.contains(m.id)) flags |= bookmark;
+        if (turns) {
+          if (m.mine) flags |= mine;
+        } else {
+          if (m.who != previous.who) flags |= newSpeaker;
+          if (m.summarize && _nativeQuestion(m.text)) flags |= question;
+          if (m.at >= tomorrow) {
+            flags |= day;
+            tomorrow = midnight(m.at);
+          }
+        }
+        final gap = m.at - previous.at;
+        if (gap >= pause) flags |= longPause;
+        if (gap >= 5 * 60 * 1000) flags |= shortPause;
+        packet[j + 5] = flags;
+        previous = m;
+      }
+
+      // Give equal words equal IDs for this call. The group key in Rust is
+      // the entire set of most frequent words, independent of their order.
+      var pos = 5 + n;
+      final ids = <String, int>{};
+      for (final words in recent) {
+        packet[pos++] = words.length;
+        for (final word in words) {
+          packet[pos++] = ids[word] ??= ids.length;
+        }
+      }
+      assert(pos == length);
+    });
+    if (result == null) return null;
+    final sections = <ChatSection>[];
+    var start = 0;
+    for (var i = 0; i < result.length; i += 2) {
+      final end = result[i];
+      sections.add(ChatSection(oldest: messages[start], newest: end == n ? 0 : messages[end] + 1, count: end - start, group: result[i + 1]));
+      start = end;
+    }
+    return sections;
+  }
+
+  // A trailing question mark may be followed by punctuation or emoji. Stop
+  // on the first ASCII letter or digit. Defer Unicode categories to the very
+  // same cached predicate used for the rest of the app's summaries.
+  static bool _nativeQuestion(String text) {
+    final limit = math.max(0, text.length - 16);
+    for (var i = text.length - 1; i >= limit; i--) {
+      final c = text.codeUnitAt(i);
+      if (c == 0x3f || c == 0xff1f || c == 0x61f) return true;
+      if (c > 127) {
+        // Avoid a Unicode regex and a retained cache key for a short line
+        // containing no question mark anywhere (e.g. a CJK sentence).
+        if (text.length <= 256 && !text.contains('?') && !text.contains('？') && !text.contains('؟')) return false;
+        return _asks(text);
+      }
+      if ((c >= 48 && c <= 57) || ((c | 32) >= 97 && (c | 32) <= 122)) return false;
+    }
+    // Long punctuation tails also benefit from the shared answer cache.
+    return limit != 0 && _asks(text);
   }
 
   // What [sectionsOf] has found in messages, by what they say. It goes through the whole chat at each message that

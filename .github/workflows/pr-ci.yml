@@ -241,8 +241,8 @@ jobs:
               "app": b(run_app),
               "compute": b(any_prefix((
                   "native/uplink_compute/", "apps/uplink/hook/", "apps/uplink/lib/compute/",
-                  "apps/uplink/lib/standalone/", "apps/uplink/lib/files/",
-                  "apps/uplink/test/native_history_test.dart",
+                  "apps/uplink/lib/standalone/", "apps/uplink/lib/files/", "apps/uplink/lib/topics/",
+                  "apps/uplink/test/native_history_test.dart", "apps/uplink/test/native_topics_test.dart",
                   "apps/uplink/test/native_thumbnail_test.dart", "apps/uplink/test/compute_asset_test.dart",
                   "apps/uplink/pubspec.yaml", "apps/uplink/pubspec.lock", ".github/workflows/pr-ci.yml",
               ))),
@@ -393,7 +393,7 @@ jobs:
           cache: true
       - run: flutter pub get --enforce-lockfile
       - name: Verify the bundled DLL and compare native results with Dart
-        run: flutter test --no-pub test/compute_asset_test.dart test/native_history_test.dart test/native_thumbnail_test.dart
+        run: flutter test --no-pub test/compute_asset_test.dart test/native_history_test.dart test/native_topics_test.dart test/native_thumbnail_test.dart
 
   mac-native:
     defaults:
@@ -419,7 +419,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Verify the bundled compute library and compare native results with Dart
         if: needs.changes.outputs.compute == 'true'
-        run: flutter test --no-pub test/compute_asset_test.dart test/native_history_test.dart test/native_thumbnail_test.dart
+        run: flutter test --no-pub test/compute_asset_test.dart test/native_history_test.dart test/native_topics_test.dart test/native_thumbnail_test.dart
       - name: Verify the published library against the app's pin
         run: flutter test --no-pub tool/ci/prepare_tdlib_test.dart
       - name: Verify the bundled media frameworks
