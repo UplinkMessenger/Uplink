@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../aside.dart';
+import '../compute/native_compute.dart' show nativePcmReadings;
 import '../files/media_inside.dart';
 import 'recording_playback.dart' show RecordingPlayback;
 import 'voice_shape.dart';
@@ -66,9 +67,12 @@ abstract final class HeardShapes {
   /// The loudest sample of each tenth of a second of [raw], 16-bit samples [each] of them to a second in all, a piece
   /// at a time: never the whole sound at once.
   static (List<double>, int) _readings(String raw, int each) {
+    final step = math.max(1, each ~/ 10);
+    final native = nativePcmReadings(raw, step);
+    if (native != null) return native;
     final file = File(raw).openSync();
     try {
-      final piece = Uint8List(math.max(1, each ~/ 10) * 2), out = <double>[];
+      final piece = Uint8List(step * 2), out = <double>[];
       var samples = 0;
       for (var n = 0; (n = file.readIntoSync(piece)) > 1;) {
         final d = ByteData.sublistView(piece, 0, n - n % 2);

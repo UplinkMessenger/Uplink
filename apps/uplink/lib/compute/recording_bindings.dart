@@ -1,5 +1,86 @@
 part of 'native_compute_io.dart';
 
+@Native<Int32 Function(Pointer<Int16>, Size, Size, Pointer<Uint16>, Size)>(symbol: 'uplink_recording_v1_peaks')
+external int _pcmPeaks(Pointer<Int16> input, int count, int step, Pointer<Uint16> output, int capacity);
+
+@Native<Int32 Function(Pointer<Int16>, Size, Size, Size, Pointer<Int16>, Size)>(symbol: 'uplink_recording_v1_mono')
+external int _pcmMono(Pointer<Int16> input, int count, int rate, int channels, Pointer<Int16> output, int capacity);
+
+/// Peak per [step] signed 16-bit samples and the exact sample count. When
+/// preparing [wav], convert to mono 48 kHz if necessary and measure the
+/// same samples that go to disk. Only the final peak can be a partial bin.
+/// On a missing binding or unsupported format the caller recreates any
+/// partial output with the existing converter. File errors propagate.
+(List<double>, int)? nativePcmReadings(
+  String path,
+  int step, {
+  int header = 0,
+  ({String path, int rate, int channels, Uint8List Function(int length) prefix})? wav,
+}) {
+  const target = 48000, limit = 480000;
+  if (!useNativeCompute || step < 1 || step > limit || header < 0) return null;
+  if (wav != null && (header != 0 || wav.path == path)) return null;
+  final rate = wav?.rate ?? target, channels = wav?.channels ?? 1;
+  if (rate < 1 || channels < 1 || rate > limit ~/ channels) return null;
+  final convert = rate != target || channels != 1;
+  if (convert && target % step != 0) return null;
+  return using((arena) {
+    final file = arena.using(File(path).openSync(), (f) => f.closeSync());
+    if (header > 0) file.setPositionSync(header);
+    final size = file.lengthSync() - header;
+    final sink = wav == null ? null : arena.using(File(wav.path).openSync(mode: FileMode.write), (f) => f.closeSync());
+    if (wav != null) {
+      final length = convert ? size ~/ (channels * 2) * target ~/ rate * 2 : size;
+      sink!.writeFromSync(wav.prefix(length));
+    }
+
+    // Whole seconds keep the converter's phase exact. For direct reads
+    // batch complete bins together, including interleaved voice notes.
+    if (size <= 0) return (<double>[], 0);
+    final maxBins = step > 96000 ? 1 : 96000 ~/ step;
+    final binsPerBlock = ((size + 2 * step - 1) ~/ (2 * step)).clamp(1, maxBins);
+    final block = convert ? rate * channels : binsPerBlock * step;
+    final pcm = arena<Int16>(block);
+    final bytes = pcm.cast<Uint8>().asTypedList(block * 2);
+    final mono = convert ? arena<Int16>(target) : pcm;
+    final data = convert ? mono.cast<Uint8>().asTypedList(target * 2) : bytes;
+    final count = (convert ? target : block) ~/ step;
+    final peaks = arena<Uint16>(count);
+    final bins = peaks.asTypedList(count);
+    final levels = <double>[];
+    var samples = 0;
+    while (true) {
+      var n = 0;
+      while (n < bytes.length) {
+        final read = file.readIntoSync(bytes, n);
+        if (read == 0) break;
+        n += read;
+      }
+      if (n == 0) break;
+      var made = n ~/ 2;
+      int found;
+      try {
+        if (convert) {
+          made = _pcmMono(pcm, made, rate, channels, mono, target);
+          if (made < 0 || made > target) return null;
+        }
+        found = _pcmPeaks(mono, made, step, peaks, count);
+      } catch (_) {
+        return null;
+      }
+      if (found != (made + step - 1) ~/ step) return null;
+      for (var i = 0; i < found; i++) {
+        levels.add(bins[i] / 32768);
+      }
+      samples += made;
+      // Keep an odd trailing byte when copying raw mono, just like wrapWav.
+      sink?.writeFromSync(data, 0, convert ? made * 2 : n);
+      if (n < bytes.length) break;
+    }
+    return (levels, samples);
+  });
+}
+
 final class _Gain extends Struct {
   @Int64()
   external int sample;
