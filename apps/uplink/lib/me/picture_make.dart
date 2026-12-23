@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:image/image.dart' as img;
 
+import '../aside.dart';
+import '../compute/native_compute.dart' show nativeProfileImage, useNativeCompute;
 import '../platform_info.dart';
 import 'pictures.dart';
 
@@ -102,6 +104,61 @@ class ProfilePicture {
 /// [crop] is the square of it to keep, as shares of its width and height (0 to 1 each way; lib/ui/picture_crop.dart);
 /// the middle square where none is given.
 Future<ProfilePicture?> profilePictureOf(Uint8List bytes, {ui.Rect? crop}) async {
+  if (useNativeCompute && !opensWhole) {
+    final picture = await _profileFromOneCrop(bytes, crop);
+    if (picture != null) return picture;
+  }
+  return profilePictureInDart(bytes, crop: crop);
+}
+
+// Leave EXIF, first-frame compositing, HEIC and the fractional crop to Flutter.
+// At most 640x640 pixels cross to the worker, even for a large phone photo.
+Future<ProfilePicture?> _profileFromOneCrop(Uint8List bytes, ui.Rect? crop) async {
+  ui.Image? image;
+  late final int side;
+  ByteData? rgba;
+  try {
+    final square = await _openSquare(bytes, crop, ProfilePictures.fullSide);
+    image = square.image;
+    side = square.from.width.round().clamp(ProfilePictures.sharpSide, ProfilePictures.fullSide);
+    rgba = await _pixels(image, square.from, side, side);
+  } catch (_) {
+    return null;
+  } finally {
+    image?.dispose();
+  }
+  return rgba == null ? null : _profileOnWorker(Uint8List.sublistView(rgba), side);
+}
+
+Future<ProfilePicture?> _profileOnWorker(Uint8List rgba, int side) => runAside(() {
+  final jpg = nativeProfileImage(rgba, side);
+  if (jpg == null) return null;
+  return ProfilePicture(sharp: base64Encode(jpg.sharp), small: base64Encode(jpg.small), full: base64Encode(jpg.full));
+});
+
+Future<({ui.Image image, ui.Rect from})> _openSquare(Uint8List bytes, ui.Rect? crop, int largest) async {
+  final image = await _opened(bytes, (width, height) {
+    final whole = width < height ? width : height;
+    final part = crop == null ? 1.0 : (crop.width * width < crop.height * height ? crop.width * width : crop.height * height) / whole;
+    final short = whole * part.clamp(0.02, 1.0);
+    return short > largest * 2 ? largest * 2 / short : 1.0;
+  });
+  final ui.Rect from;
+  if (crop == null) {
+    final side = image.width < image.height ? image.width : image.height;
+    from = ui.Rect.fromLTWH((image.width - side) / 2, (image.height - side) / 2, side.toDouble(), side.toDouble());
+  } else {
+    // The part chosen, square, and inside the picture.
+    final w = crop.width * image.width, h = crop.height * image.height;
+    final side = (w < h ? w : h).clamp(1.0, (image.width < image.height ? image.width : image.height).toDouble());
+    final left = (crop.left * image.width).clamp(0.0, image.width - side), top = (crop.top * image.height).clamp(0.0, image.height - side);
+    from = ui.Rect.fromLTWH(left, top, side, side);
+  }
+  return (image: image, from: from);
+}
+
+@visibleForTesting
+Future<ProfilePicture?> profilePictureInDart(Uint8List bytes, {ui.Rect? crop}) async {
   final sharp = await _square(bytes, sizes: const [ProfilePictures.sharpSide, 224, 192, 160, 128], qualities: const [84, 74, 64], most: ProfilePictures.sharpMost, crop: crop);
   if (sharp == null) return null;
   final small = await _square(bytes, sizes: const [128, 112, 96, 80, 64], qualities: const [72, 60], most: ProfilePictures.smallMost, crop: crop);
@@ -117,23 +174,9 @@ Future<ProfilePicture?> profilePictureOf(Uint8List bytes, {ui.Rect? crop}) async
 Future<String?> _square(Uint8List bytes, {required List<int> sizes, required List<int> qualities, required int most, ui.Rect? crop, bool larger = true}) async {
   ui.Image? image;
   try {
-    image = await _opened(bytes, (width, height) {
-      final whole = width < height ? width : height;
-      final part = crop == null ? 1.0 : (crop.width * width < crop.height * height ? crop.width * width : crop.height * height) / whole;
-      final short = whole * part.clamp(0.02, 1.0);
-      return short > sizes.first * 2 ? sizes.first * 2 / short : 1.0;
-    });
-    final ui.Rect from;
-    if (crop == null) {
-      final side = image.width < image.height ? image.width : image.height;
-      from = ui.Rect.fromLTWH((image.width - side) / 2, (image.height - side) / 2, side.toDouble(), side.toDouble());
-    } else {
-      // The part chosen, square, and inside the picture.
-      final w = crop.width * image.width, h = crop.height * image.height;
-      final side = (w < h ? w : h).clamp(1.0, (image.width < image.height ? image.width : image.height).toDouble());
-      final left = (crop.left * image.width).clamp(0.0, image.width - side), top = (crop.top * image.height).clamp(0.0, image.height - side);
-      from = ui.Rect.fromLTWH(left, top, side, side);
-    }
+    final square = await _openSquare(bytes, crop, sizes.first);
+    image = square.image;
+    final from = square.from;
     for (final size in sizes) {
       if (!larger && size > from.width + 0.5) continue;
       final rgba = await _pixels(image, from, size, size);
