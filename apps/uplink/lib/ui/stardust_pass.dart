@@ -58,6 +58,9 @@ class _StardustPassState extends State<StardustPass> with TickerProviderStateMix
   Timer? _next;
   bool _given = false;
 
+  /// Told once the star it is about is there, or will not get there: whatever waits for it must not wait for ever.
+  VoidCallback? _landed;
+
   /// One that has come stays, though its list is scrolled past it: it does not come again.
   @override
   bool get wantKeepAlive => widget.arrives;
@@ -111,6 +114,9 @@ class _StardustPassState extends State<StardustPass> with TickerProviderStateMix
     _flight = null;
     _star = null;
     _given = false;
+    // It may be in the middle of a build that motion was turned off.
+    if (_landed case final landed?) scheduleMicrotask(landed);
+    _landed = null;
   }
 
   void _dark() {
@@ -159,6 +165,7 @@ class _StardustPassState extends State<StardustPass> with TickerProviderStateMix
     _home();
     _dark();
     _given = true;
+    _landed = landed;
     // It may be on its way itself, as the page makes room for it.
     var goal = Offset.zero;
     Offset there() => to.attached && jewel.attached ? goal = (to.localToGlobal(to.size.center(Offset.zero)) - jewel.localToGlobal(Offset.zero)) / wide : goal;
@@ -177,6 +184,7 @@ class _StardustPassState extends State<StardustPass> with TickerProviderStateMix
     );
     clock.way.addListener(() {
       if (_next != null || way.done(bead: false) < _Way.here) return;
+      _landed = null;
       landed();
       _next = Timer(CopyAnswer.moment, () => setState(() {
         _comeOut();
