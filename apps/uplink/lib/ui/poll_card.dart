@@ -443,7 +443,7 @@ class _NewPollScreenState extends State<NewPollScreen> {
                 key: const ValueKey('poll-ask'),
                 icon: AppIcon(Lucide.check, size: 18),
                 label: 'Ask',
-                hint: Tr(_ready ? 'Everyone here can vote, and sees who chose what.' : 'Write a question and at least two answers.'),
+                hint: _ready ? const Tr('Everyone here can vote, and sees who chose what.') : const Tr('Write a question and at least two answers.'),
                 disabled: !_ready,
                 onPress: _ready ? _ask : null,
               ),
