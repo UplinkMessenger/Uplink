@@ -27,7 +27,7 @@ import '../chat/snooze.dart';
 import '../standalone/chat_notice.dart' show ChatNotice;
 import '../summaries.dart';
 import '../voice/channels.dart' show Voice;
-import '../voice/hangout.dart' show HangoutRoom;
+import '../voice/hangout.dart' show HangoutMessage, HangoutRoom;
 import '../voice/voice.dart' show VoiceChannel;
 
 part 'tldr_week.dart';
@@ -375,14 +375,15 @@ class TldrDay extends ChangeNotifier {
 
   /// [c]'s sentence by the device's model, for its messages as they stand; null where there is none (yet).
   // A refresh can edit a line without changing the date or line count.
-  // Hash once per immutable card, including during progress repaints.
+  // A recount can create a new card around the same immutable lines.
+  // Reuse the transcript digest until those lines or the language change.
   static final _inputs = Expando<({String language, String digest})>();
   static String _input(TldrCard c) {
-    final cached = _inputs[c];
+    final cached = _inputs[c.lines];
     final language = SummaryLanguage.code;
     if (cached != null && cached.language == language) return cached.digest;
     final digest = SummarySync.key(SummaryKind.tldr, c.transcript());
-    _inputs[c] = (language: language, digest: digest);
+    _inputs[c.lines] = (language: language, digest: digest);
     return digest;
   }
 
@@ -1151,17 +1152,20 @@ class TldrDay extends ChangeNotifier {
   @visibleForTesting
   static int debugSpaces = 0, debugChats = 0;
 
+  /// The number of events visited to compute card signatures in a test.
+  @visibleForTesting
+  static int debugSignatureEvents = 0;
+
   /// What was said in the space [v] ([_saidIn]): what was last made of it, for as long as that stands.
   _Said _space(VoiceChannel v, DateTime from) {
     final voice = Voice.instance, room = voice.heldHangout(v);
     final unread = voice.unreadIn(v, but: _blockedIds.contains);
     // The space whole, as each of its messages opens it, and all else that [_saidIn] looks at.
-    final of = (
-      _spaceOf(v), room, room?.messages, room?.changes, room?.me, unread, _blockedIds, Words.instance.language, //
-    );
+    final context = (_spaceOf(v), room, room?.changes, room?.me, _blockedIds, Words.instance.language);
+    final of = (context, room?.messages, unread);
     final had = _spaces[v.seed];
     if (had != null && had.stands(of, from)) return (had..asked = _counted).what;
-    final said = _saidIn(v, from, room, unread);
+    final said = _saidIn(v, from, room, unread, context, had?.what);
     // A space with no room open is read from what is kept of it at every count.
     if (room == null) return said;
     final since = from.millisecondsSinceEpoch;
@@ -1181,22 +1185,29 @@ class TldrDay extends ChangeNotifier {
   }
 
   /// What was said in the space [v]: its messages of the day, or its unread ones where none came in the day.
-  _Said _saidIn(VoiceChannel v, DateTime from, HangoutRoom? room, int unread) {
+  _Said _saidIn(VoiceChannel v, DateTime from, HangoutRoom? room, int unread, Object context, _Said? previous) {
     debugSpaces++;
     final voice = Voice.instance;
-    final all = [for (final m in voice.messagesIn(v)) if (!_blockedIds.contains(m.from)) m];
+    final messages = voice.messagesIn(v);
+    final all = _blockedIds.isEmpty ? messages : [for (final m in messages) if (!_blockedIds.contains(m.from)) m];
     final me = room?.me;
     final since = from.millisecondsSinceEpoch;
-    var day = [for (final m in all) if (m.at >= since) m];
+    var day = all.every((m) => m.at >= since) ? all : [for (final m in all) if (m.at >= since) m];
     if (day.isEmpty && unread > 0) {
       final theirs = [for (final m in all) if (m.from != me) m];
       final most = unread < mostUnread ? unread : mostUnread;
       day = theirs.length > most ? theirs.sublist(theirs.length - most) : theirs;
     }
-    if (day.isEmpty) return (lines: const [], events: const [], count: 0, unread: unread, mention: null, last: null);
+    if (day.isEmpty) return (context: context, sources: const [], lines: const [], events: const [], count: 0, unread: unread, mention: null, last: null);
+    // A new message usually leaves all previous messages in place. Only reuse
+    // formatted events for identical immutable messages in the same context.
+    // Keep deriving membership, mentions and unread counts from today's input.
+    final prior = previous?.context == context ? previous : null;
     final events = [
-      for (final m in day)
-        if (_line(MessageFormat.plain(m.summary)) case final words when words.isNotEmpty)
+      for (final (i, m) in day.indexed)
+        if (prior != null && i < prior.sources.length && identical(m, prior.sources[i]))
+          prior.events[i]
+        else if (_line(MessageFormat.plain(m.summary)) case final words when words.isNotEmpty)
           TldrEvent(
             (
               who: m.from == me ? 'You'.t : (m.name.isNotEmpty ? m.name : voice.nameOf(m.from)),
@@ -1224,7 +1235,13 @@ class TldrDay extends ChangeNotifier {
       at: DateTime.fromMillisecondsSinceEpoch(ping.at),
       mine: false,
     );
-    return (lines: lines, events: events, count: day.length, unread: unread, mention: mention, last: DateTime.fromMillisecondsSinceEpoch(newest));
+    // Empty lines are filtered above. Never reuse events by index if the
+    // resulting list no longer corresponds one to one with its messages.
+    return (
+      context: context, sources: day.length == events.length ? day : const [],
+      lines: lines, events: events, count: day.length, unread: unread, mention: mention,
+      last: DateTime.fromMillisecondsSinceEpoch(newest),
+    );
   }
 
   /// Whether all that is drawn of [cards], and of the [conversations], is as it was when the dashboard was last told.
@@ -1300,10 +1317,18 @@ class TldrDay extends ChangeNotifier {
 
   // A provider may fill in a reply, mention or attachment without changing
   // the summary text, last message or unread count.
-  static int _eventKey(TldrCard c) => Object.hashAll(c.events.map((e) => Object.hash(
-    e.id, e.line, e.space?.room, e.thread, e.replyTo, e.tagged,
-    e.assets.isEmpty ? 0 : Object.hashAll(e.assets.map((a) => (a.kind, a.label))),
-  )));
+  // Reuse the hash only while the immutable events themselves are reused.
+  // Weak keys let discarded histories go with their cards.
+  static final _eventKeys = Expando<int>();
+  static int _eventKey(TldrCard c) => _eventKeys[c.events] ??= _hashEvents(c.events);
+
+  static int _hashEvents(List<TldrEvent> events) {
+    debugSignatureEvents += events.length;
+    return Object.hashAll(events.map((e) => Object.hash(
+      e.id, e.line, e.space?.room, e.thread, e.replyTo, e.tagged,
+      e.assets.isEmpty ? 0 : Object.hashAll(e.assets.map((a) => (a.kind, a.label))),
+    )));
+  }
 
   static String _replyKey(TldrCard c) => '${c.replyKey}@${c.replyLines.lastOrNull?.at.millisecondsSinceEpoch}@${c.replyLines.length}';
 
@@ -1479,7 +1504,10 @@ class TldrDay extends ChangeNotifier {
 }
 
 /// What was said in a space, as its card has it, or its circle's.
-typedef _Said = ({List<TldrLine> lines, List<TldrEvent> events, int count, int unread, TldrLine? mention, DateTime? last});
+typedef _Said = ({
+  Object context, List<HangoutMessage> sources, List<TldrLine> lines, List<TldrEvent> events,
+  int count, int unread, TldrLine? mention, DateTime? last,
+});
 
 /// Something made out of messages for a day that began at [since], and all else it was made from ([of], compared as
 /// one). It stands while that is the same and the day has let none of the messages go: [until] is the first it will.
