@@ -14,7 +14,7 @@ import 'dart:async';
 import 'dart:io';
 import '../platform_info.dart';
 import '../aside.dart';
-import '../compute/native_compute.dart' show nativeMixPcm;
+import '../compute/native_compute.dart' show nativeMixPcm, nativePcmReadings, useNativeCompute;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -97,6 +97,12 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
   /// For a test: what makes a voice's player, where the platform's own can't be had.
   @visibleForTesting
   static VoicePlayer Function()? playerForTest;
+
+  /// Compare complete opens in the performance harness, including the workers and cache.
+  @visibleForTesting
+  bool debugDartWaveforms = false;
+  @visibleForTesting
+  int debugNativeWaveforms = 0;
 
   /// A recording opened from a file that is in no list here (a Files space's, a chat's: [recordingIn]): the voices
   /// decoded for it are deleted when it is closed. They are as big as the sound itself, about 6 MB a minute a voice,
@@ -186,12 +192,22 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
         if (name.startsWith('save-') && !_savings.contains(name)) _delete(left);
       }
       final made = File(recording.path).lastModifiedSync();
+      final native = useNativeCompute && !debugDartWaveforms;
+      final prepared = <String, List<double>>{};
       for (var i = 0; i < keys.length; i++) {
         // Closed, and opened again since: the rest is for that one to decode.
         if (_disposed && _openings[recording.id] != this) break;
         final voice = '${dir.path}/${keys[i]}', f = File('$voice.wav');
         // Opened before, or begun: what is there of it is looked at first.
-        if (_endings.any((e) => File('$voice$e').existsSync())) await runAside(() => _tidy(voice, made));
+        List<double>? peaks;
+        if (_endings.any((e) => File('$voice$e').existsSync())) {
+          peaks = await runAside(() {
+            _tidy(voice, made);
+            final path = '$voice.wav';
+            if (!native || !File(path).existsSync()) return null;
+            return nativePcmReadings(path, RecordingMeter.step, header: _wavHeader)?.$1;
+          });
+        }
         making = voice;
         // Its name until it is whole and on the disk, so that one the app's end cut off never stands for the voice.
         final pcm = '$voice.part.wav';
@@ -201,12 +217,23 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
           final got = await _channel.invokeMethod<Map>('decode', {'path': recording.path, 'track': i + 1, 'out': raw});
           final fromRate = (got?['rate'] as num?)?.toInt() ?? rate;
           final channels = (got?['channels'] as num?)?.toInt() ?? 1;
-          await runAside(() => toMono48k(raw, pcm, fromRate: fromRate, channels: channels));
-          try {
-            File(raw).deleteSync();
-          } catch (_) {}
+          peaks = await runAside(() {
+            if (native) {
+              final wave = nativePcmReadings(raw, RecordingMeter.step,
+                wav: (path: pcm, rate: fromRate, channels: channels, prefix: _wavPrefix));
+              if (wave != null) {
+                _delete(File(raw));
+                _keep(pcm, voice);
+                return wave.$1;
+              }
+            }
+            toMono48k(raw, pcm, fromRate: fromRate, channels: channels);
+            return null;
+          });
+          if (peaks == null) _delete(File(raw));
         }
         if (!f.existsSync()) await runAside(() => _keep(pcm, voice));
+        if (peaks != null) prepared[f.path] = peaks;
         _voices.add(f.path);
         _set(opening: (i + 1) / keys.length * 0.8);
       }
@@ -215,9 +242,14 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
         _drop();
         return;
       }
-      final paths = List.of(_voices);
-      final waves = await runAside(() => [for (final p in paths) waveform(p, header: _wavHeader)]);
-      meter.load({for (var i = 0; i < keys.length; i++) keys[i]: waves[i]});
+      // A worker can finish the peaks while it validates a cached WAV or
+      // writes a new one. Only the fallback still needs a separate pass.
+      debugNativeWaveforms = prepared.length;
+      final paths = [for (final p in _voices) if (!prepared.containsKey(p)) p];
+      if (paths.isNotEmpty) {
+        prepared.addAll(await runAside(() => {for (final p in paths) p: _dartWaveform(p, header: _wavHeader)}));
+      }
+      meter.load({for (var i = 0; i < keys.length; i++) keys[i]: prepared[_voices[i]]!});
       length = _voices.fold<int>(0, (n, p) => math.max(n, (File(p).lengthSync() - _wavHeader) ~/ 2));
       for (final wav in _voices) {
         final player = playerForTest?.call() ?? VoicePlayer.make();
@@ -553,7 +585,10 @@ void _inPieces(String path, void Function(Uint8List piece) give, {int header = 0
 
 /// The waveform of [pcm] (48 kHz mono 16-bit samples, after a [header] of so many bytes) as the live recording draws it:
 /// the loudest sample of each tenth of a second, 0 to 1.
-List<double> waveform(String pcm, {int header = 0}) {
+List<double> waveform(String pcm, {int header = 0}) =>
+    nativePcmReadings(pcm, RecordingMeter.step, header: header)?.$1 ?? _dartWaveform(pcm, header: header);
+
+List<double> _dartWaveform(String pcm, {required int header}) {
   const step = RecordingMeter.step;
   final out = <double>[];
   _inPieces(pcm, (piece) {
@@ -572,10 +607,8 @@ List<double> waveform(String pcm, {int header = 0}) {
   return out;
 }
 
-/// [pcm] (48 kHz mono 16-bit samples) as a WAV file at [wav], for a player.
-void wrapWav(String pcm, String wav) {
-  final length = File(pcm).lengthSync();
-  final h = ByteData(44);
+Uint8List _wavPrefix(int length) {
+  final h = ByteData(_wavHeader);
   void tag(int at, String s) {
     for (var i = 0; i < 4; i++) {
       h.setUint8(at + i, s.codeUnitAt(i));
@@ -596,9 +629,15 @@ void wrapWav(String pcm, String wav) {
   h.setUint16(34, 16, Endian.little);
   tag(36, 'data');
   h.setUint32(40, length, Endian.little);
+  return h.buffer.asUint8List();
+}
+
+/// [pcm] (48 kHz mono 16-bit samples) as a WAV file at [wav], for a player.
+void wrapWav(String pcm, String wav) {
+  final prefix = _wavPrefix(File(pcm).lengthSync());
   final sink = File(wav).openSync(mode: FileMode.write);
   try {
-    sink.writeFromSync(h.buffer.asUint8List());
+    sink.writeFromSync(prefix);
     _inPieces(pcm, sink.writeFromSync);
   } finally {
     sink.closeSync();

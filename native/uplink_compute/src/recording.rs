@@ -145,9 +145,140 @@ pub unsafe extern "C" fn uplink_recording_v1_render(
     .unwrap_or(0)
 }
 
+// One second of interleaved audio for conversion, or several whole bins
+// for an existing track. Cap borrowed input at the original 960 kB.
+const MAX_SAMPLES: usize = 480_000;
+
+fn peaks(input: &[i16], step: usize, output: &mut [u16]) -> Option<usize> {
+    if step == 0 || step > MAX_SAMPLES {
+        return None;
+    }
+    let count = input.len().div_ceil(step);
+    for (bin, peak) in input.chunks(step).zip(output.get_mut(..count)?) {
+        *peak = bin
+            .iter()
+            .map(|&x| i16::from_le(x).unsigned_abs())
+            .max()
+            .unwrap_or(0);
+    }
+    Some(count)
+}
+
+/// # Safety
+/// Dart lends aligned, disjoint arrays of count signed PCM samples and
+/// capacity unsigned peaks, valid until this synchronous call returns.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uplink_recording_v1_peaks(
+    input: *const i16,
+    count: usize,
+    step: usize,
+    output: *mut u16,
+    capacity: usize,
+) -> i32 {
+    if input.is_null()
+        || !input.is_aligned()
+        || output.is_null()
+        || !output.is_aligned()
+        || count > MAX_SAMPLES
+        || capacity > MAX_SAMPLES
+    {
+        return -1;
+    }
+    std::panic::catch_unwind(|| {
+        // SAFETY: capped lengths fit isize including on 32-bit Android.
+        let input = unsafe { std::slice::from_raw_parts(input, count) };
+        let output = unsafe { std::slice::from_raw_parts_mut(output, capacity) };
+        peaks(input, step, output)
+    })
+    .ok()
+    .flatten()
+    .map_or(-1, |n| n as i32)
+}
+
+// Every non-final input block covers exactly one second. Resampling from
+// frame zero again on each block therefore keeps the global sample phase.
+fn mono(input: &[i16], rate: usize, channels: usize, output: &mut [i16]) -> Option<usize> {
+    if rate == 0
+        || channels == 0
+        || rate.checked_mul(channels)? > MAX_SAMPLES
+        || input.len() > rate * channels
+    {
+        return None;
+    }
+    let frames = input.len() / channels;
+    let count = (frames as u64 * BLOCK as u64 / rate as u64) as usize;
+    for (i, sample) in output.get_mut(..count)?.iter_mut().enumerate() {
+        let frame = (i as u64 * rate as u64 / BLOCK as u64) as usize;
+        let start = frame * channels;
+        let total = input[start..start + channels]
+            .iter()
+            .map(|&x| i64::from(i16::from_le(x)))
+            .sum::<i64>();
+        *sample = ((total / channels as i64) as i16).to_le();
+    }
+    Some(count)
+}
+
+/// # Safety
+/// Dart lends aligned, disjoint arrays of count interleaved samples and
+/// capacity output samples. Both remain valid until this call returns.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uplink_recording_v1_mono(
+    input: *const i16,
+    count: usize,
+    rate: usize,
+    channels: usize,
+    output: *mut i16,
+    capacity: usize,
+) -> i32 {
+    if input.is_null()
+        || !input.is_aligned()
+        || output.is_null()
+        || !output.is_aligned()
+        || count > MAX_SAMPLES
+        || capacity > BLOCK
+    {
+        return -1;
+    }
+    std::panic::catch_unwind(|| {
+        // SAFETY: capped lengths fit isize including on 32-bit Android.
+        let input = unsafe { std::slice::from_raw_parts(input, count) };
+        let output = unsafe { std::slice::from_raw_parts_mut(output, capacity) };
+        mono(input, rate, channels, output)
+    })
+    .ok()
+    .flatten()
+    .map_or(-1, |n| n as i32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn magnitude_handles_negative_full_scale_and_final_partial_bin() {
+        let pcm = [i16::MIN, 123, -32767, 0, -10].map(i16::to_le);
+        let mut out = [0; 3];
+        assert_eq!(peaks(&pcm, 2, &mut out), Some(3));
+        assert_eq!(out, [32768, 32767, 10]);
+        assert_eq!(peaks(&pcm, 0, &mut out), None);
+        assert_eq!(peaks(&pcm, 1, &mut out), None);
+        assert_eq!(peaks(&[], 4800, &mut out), Some(0));
+    }
+
+    #[test]
+    fn stereo_truncates_toward_zero_and_ignores_partial_frames() {
+        let pcm = [-7_i16, 2, 4, 9, 32].map(i16::to_le);
+        let mut out = [0; 4];
+        assert_eq!(mono(&pcm, 24000, 2, &mut out), Some(4));
+        assert_eq!(out.map(i16::from_le), [-2, -2, 6, 6]);
+        assert_eq!(mono(&pcm, 0, 2, &mut out), None);
+        assert_eq!(mono(&pcm, 44100, 0, &mut out), None);
+        assert_eq!(mono(&pcm, 24000, 2, &mut out[..3]), None);
+        assert_eq!(mono(&pcm, usize::MAX, 2, &mut out), None);
+    }
 
     #[test]
     fn interrupted_ramp_continues_across_blocks_and_simultaneous_points() {
