@@ -50,9 +50,22 @@ pub enum Interrupted {
     Cancelled,
 }
 
+// One contiguous string stores the original title (only if it differs),
+// followed by the folded title and its metadata. Offsets are byte boundaries
+// of UTF-8 strings. No per-field allocations survive appending a batch.
+struct Entry {
+    id: u64,
+    at_ms: i64,
+    original: u32,
+    search: u32,
+    title_len: u32,
+    end: u32,
+}
+
 pub struct Index {
     snapshot: SnapshotId,
-    messages: Vec<Message>,
+    messages: Vec<Entry>,
+    text: String,
 }
 
 impl Index {
@@ -70,7 +83,56 @@ impl Index {
                 messages[pos] = row;
             }
         }
-        Self { snapshot, messages }
+        let mut index = Self::with_capacity(snapshot, messages.len());
+        for row in messages {
+            let suffix = row
+                .folded_search
+                .strip_prefix(&row.folded_title)
+                .expect("title must prefix search text");
+            index.push(
+                row.id,
+                row.at_ms,
+                &row.title,
+                Some(&row.folded_title),
+                suffix,
+            );
+        }
+        index
+    }
+
+    fn with_capacity(snapshot: SnapshotId, count: usize) -> Self {
+        Self {
+            snapshot,
+            messages: Vec::with_capacity(count),
+            text: String::with_capacity((count * 96).min(4 << 20)),
+        }
+    }
+
+    // The wire format omits the folded copy for ASCII titles. For all other
+    // text Dart's case conversion and quote normalization are authoritative.
+    fn push(&mut self, id: u64, at_ms: i64, title: &str, folded: Option<&str>, suffix: &str) {
+        let original = self.text.len();
+        if folded.map_or_else(
+            || title.bytes().any(|b| b.is_ascii_uppercase()),
+            |s| s != title,
+        ) {
+            self.text.push_str(title);
+        }
+        let search = self.text.len();
+        let text = folded.unwrap_or(title);
+        self.text.push_str(text);
+        if folded.is_none() {
+            self.text[search..].make_ascii_lowercase();
+        }
+        self.text.push_str(suffix);
+        self.messages.push(Entry {
+            id,
+            at_ms,
+            original: original.try_into().unwrap(),
+            search: search.try_into().unwrap(),
+            title_len: text.len().try_into().unwrap(),
+            end: self.text.len().try_into().unwrap(),
+        });
     }
 
     /// Call from a worker. The caller retains a per-request flag that another
@@ -93,7 +155,10 @@ impl Index {
             if position % 64 == 0 && cancelled() {
                 return Err(Interrupted::Cancelled);
             }
-            let Some(score) = row.rank(query) else {
+            let start = row.search as usize;
+            let full = &self.text[start..row.end as usize];
+            let folded = &full[..row.title_len as usize];
+            let Some(score) = rank(folded, full, query) else {
                 continue;
             };
             total += 1;
@@ -101,7 +166,11 @@ impl Index {
                 score,
                 position,
                 at_ms: row.at_ms,
-                title: &row.title,
+                title: if row.original == row.search {
+                    folded
+                } else {
+                    &self.text[row.original as usize..start]
+                },
                 id: row.id,
             };
             if best.len() < LIMIT {
@@ -126,26 +195,24 @@ impl Index {
     }
 }
 
-impl Message {
-    fn rank(&self, q: &Query<'_>) -> Option<u8> {
-        if q.folded.is_empty() {
-            Some(0)
-        } else if self.folded_title == q.folded {
-            Some(4)
-        } else if self.folded_title.starts_with(q.folded) {
-            Some(3)
-        } else if self.folded_title.contains(q.folded) {
-            Some(2)
-        } else if q.terms.iter().all(|term| self.folded_search.contains(term)) {
-            Some(1)
-        } else {
-            None
-        }
+fn rank(title: &str, full: &str, q: &Query<'_>) -> Option<u8> {
+    if q.folded.is_empty() {
+        Some(0)
+    } else if title == q.folded {
+        Some(4)
+    } else if title.starts_with(q.folded) {
+        Some(3)
+    } else if title.contains(q.folded) {
+        Some(2)
+    } else if q.terms.iter().all(|term| full.contains(term)) {
+        Some(1)
+    } else {
+        None
     }
 }
 
 // Smaller is better, so the heap exposes the last retained result.
-// Only Messages enter the pilot. All candidates have the same kind.
+// All candidates are messages, so there is no kind tie-break.
 #[derive(Eq, PartialEq)]
 struct Hit<'a> {
     score: u8,

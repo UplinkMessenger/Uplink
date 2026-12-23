@@ -1,4 +1,4 @@
-//! Same synthetic candidates and eight edits as command_palette_bench.dart.
+//! Same synthetic candidates and eight edits as message_palette_bench.dart.
 //! Measures only native copying, index construction and ranking. No FFI or UI.
 use std::hint::black_box;
 use std::sync::atomic::AtomicBool;

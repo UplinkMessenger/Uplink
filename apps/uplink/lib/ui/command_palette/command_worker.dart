@@ -1,18 +1,14 @@
 part of 'command_palette.dart';
 
-const _searchMode = String.fromEnvironment('UPLINK_SEARCH', defaultValue: 'inline');
-const _minRows = int.fromEnvironment('UPLINK_SEARCH_MIN_ROWS', defaultValue: 20000);
-
 /// One immutable row order for the lifetime of the worker. Only strings and
 /// dates cross the isolate boundary. Actions remain attached to the live hits.
 class _MessageSession {
-  _MessageSession(this.snapshot, this.rows, WorkerFactory factory, {required this.native}) {
-    worker = factory((snapshot: snapshot, length: rows.length, row: (int i) => rows[i].searchRow), native: native);
+  _MessageSession(this.snapshot, this.rows, WorkerFactory factory) {
+    worker = factory((snapshot: snapshot, length: rows.length, row: (int i) => rows[i].searchRow));
   }
 
   final Snapshot snapshot;
   final List<_Hit> rows;
-  final bool native;
   late final MessageWorker worker;
   MessageQuery? query;
   MessageReply? reply;
@@ -22,21 +18,12 @@ class _MessageSession {
 extension _MessageRanking on _CommandPreviewState {
   WorkerFactory? get _factory => CommandPalette.debugSearchWorker ?? platformSearch;
 
-  bool get _canRankAside {
-    final injected = CommandPalette.debugSearchWorker != null;
-    if (!injected && !const {'rust', 'dart', 'shadow'}.contains(_searchMode)) return false;
-    return !_useInline &&
-        _factory != null &&
-        _index._scanned &&
-        !_index.scanning &&
-        !_index.resolving &&
-        _index._scope == null &&
-        _index._messages.isNotEmpty &&
-        (_index._messages.length >= _minRows || injected) &&
-        _profile.isNotEmpty &&
-        _profile == widget.owner._tasks._bound &&
-        _library == widget.owner._tasks.library;
-  }
+  bool get _canRankAside =>
+      !_workerFailed &&
+      _factory != null &&
+      _profile.isNotEmpty &&
+      _profile == widget.owner._tasks._bound &&
+      _library == widget.owner._tasks.library;
 
   // Avoid constructing sixty previews, avatars and highlighted labels at
   // every keystroke. TravelScope still owns the one moving selection mark.
@@ -106,38 +93,60 @@ extension _MessageRanking on _CommandPreviewState {
     _index.asked = true;
     if ((_reload?.isActive ?? false) || _next != null || _again) return null;
     final snapshot = (epoch: widget.owner._tasks._epoch, revision: _index.revision);
-    if (_session?.snapshot != snapshot) {
-      _retireSession();
-      _session = _MessageSession(
-        snapshot,
-        _index._messages.values.toList(growable: false),
-        _factory!,
-        native: !_useDart && _searchMode != 'dart',
-      );
+    try {
+      if (_session?.snapshot != snapshot) {
+        _retireSession();
+        _session = _MessageSession(snapshot, _index._messages.values.toList(growable: false), _factory!);
+      }
+      _retainSession = true;
+      final session = _session!;
+      final text = _plain.trim();
+      if (session.query?.text != fold(text)) {
+        final q = MessageQuery(snapshot, ++_requestId, text);
+        session.query = q;
+        session.reply = null;
+        session.submit = false;
+        final result = session.worker.find(q);
+        if (result is Future<MessageReply?>) {
+          unawaited(_resolve(session, q, result, keep: keep));
+        } else if (!_accept(session, q, result)) {
+          return _recover();
+        }
+      }
+    } catch (_) {
+      return _recover();
     }
-    _retainSession = true;
     final session = _session!;
-    final text = _plain.trim();
-    if (session.query?.text != fold(text)) {
-      final q = MessageQuery(snapshot, ++_requestId, text);
-      session.query = q;
-      session.reply = null;
-      session.submit = false;
-      unawaited(_resolve(session, q, keep: keep));
-    }
     final reply = session.reply;
     if (reply == null) return null;
     _index.total = reply.total;
     return [for (final slot in reply.slots) session.rows[slot]];
   }
 
-  Future<void> _resolve(_MessageSession session, MessageQuery q, {required bool keep}) async {
+  // The general palette still serves web, filters and mixed kinds. Reuse it
+  // on an unavailable library, an unsupported string, or a failed request.
+  List<_Hit>? _recover() {
+    _workerFailed = true;
+    _retireSession();
+    return _index.find(_Kind.messages, _plain, _scope);
+  }
+
+  bool _accept(_MessageSession session, MessageQuery q, MessageReply? reply) {
+    if (reply == null || !reply.validFor(q, session.rows.length)) return false;
+    for (final slot in reply.slots) {
+      final hit = session.rows[slot];
+      if (!identical(_index._messages[hit.id], hit)) return false;
+    }
+    session.reply = reply;
+    return true;
+  }
+
+  Future<void> _resolve(_MessageSession session, MessageQuery q, Future<MessageReply?> pending, {required bool keep}) async {
     MessageReply? reply;
     try {
-      reply = await session.worker.find(q).timeout(const Duration(seconds: 3));
+      reply = await pending.timeout(const Duration(seconds: 3));
     } catch (_) {
-      // A hung native call can only be retired. Its own isolate will release
-      // the handle once it returns. The retry uses a separate Dart isolate.
+      // The isolate owns its handle until the call returns.
     }
     if (!mounted ||
         session != _session ||
@@ -149,27 +158,13 @@ extension _MessageRanking on _CommandPreviewState {
       return;
     }
     final submit = session.submit;
-    if (reply == null ||
-        !reply.validFor(q, session.rows.length) ||
-        !reply.slots.every((slot) {
-          final hit = session.rows[slot];
-          return identical(_index._messages[hit.id], hit);
-        })) {
-      if (session.native) {
-        _useDart = true;
-      } else {
-        _useInline = true;
-      }
+    session.submit = false;
+    if (!_accept(session, q, reply)) {
+      _workerFailed = true;
       _retireSession();
-    } else {
-      session.reply = reply;
-      session.submit = false;
     }
     _redraw(keep: keep);
-    if (!submit) return;
-    if (_ranking) {
-      _session?.submit = true;
-    } else {
+    if (submit && !_ranking) {
       final id = _requestId, selected = _entered, current = _session;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted &&

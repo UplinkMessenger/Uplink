@@ -10,9 +10,8 @@ import 'package:ghost_messaging/ui/shell.dart';
 import '../inbox_screens_test.dart' show FakeNetwork;
 import 'list_harness.dart';
 
-/// Drive the shipped Messages tab with a synthetic local inbox. The same setup
-/// is used by the portable fixtures and by the optional workload benchmark.
-Future<FakeNetwork> openSearchPilot(WidgetTester t, Map<String, List<InboxMessage>> histories) async {
+/// Drive the shipped Messages tab with a synthetic local inbox.
+Future<FakeNetwork> openSearchPilot(WidgetTester t, Map<String, List<InboxMessage>> histories, {bool mobile = false}) async {
   final plugins = PluginRegistry.instance;
   final oldReads = CommandPalette.debugMessagesRead;
   addTearDown(() {
@@ -30,7 +29,15 @@ Future<FakeNetwork> openSearchPilot(WidgetTester t, Map<String, List<InboxMessag
   final app = AppState()
     ..setTheme('dark')
     ..set(NavStyle.pref, NavStyle.rail.name);
-  await pumpScreen(t, await loadSheet(t), const AppShell(), app, theme: 'dark', platform: 'desktop', size: const Size(1240, 850));
+  await pumpScreen(
+    t,
+    await loadSheet(t),
+    const AppShell(),
+    app,
+    theme: 'dark',
+    platform: mobile ? 'mobile' : 'desktop',
+    size: mobile ? const Size(412, 892) : const Size(1240, 850),
+  );
   AppShellState.live!.quickSwitch();
   await settle(t);
   CommandPalette.debugMessagesRead = 0;

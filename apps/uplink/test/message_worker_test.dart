@@ -6,11 +6,9 @@ import 'package:ghost_messaging/compute/search_factory.dart';
 import 'package:ghost_messaging/compute/search_web.dart' as web;
 
 const _snapshot = (epoch: 2, revision: 7);
-const _hasLibrary = bool.hasEnvironment('UPLINK_SEARCH_TEST_LIBRARY');
-const _shadow = String.fromEnvironment('UPLINK_SEARCH') == 'shadow';
-
-MessageWorker _worker(List<SearchRow> rows, {bool native = true}) {
-  final worker = platformSearch!((snapshot: _snapshot, length: rows.length, row: (i) => rows[i]), native: native);
+MessageWorker _worker(List<SearchRow> rows, {bool isolate = false}) {
+  final SearchInput input = (snapshot: _snapshot, length: rows.length, row: (i) => rows[i]);
+  final worker = isolate ? SearchIsolate(input) : platformSearch!(input);
   addTearDown(worker.close);
   return worker;
 }
@@ -21,7 +19,7 @@ void main() {
   test('the entire reply must refer to this query and contain exactly the visible distinct slots', () {
     final q = MessageQuery(_snapshot, 7, '');
     bool valid({Snapshot snapshot = _snapshot, int id = 7, int total = 2, List<int> slots = const [0, 1]}) =>
-        MessageReply(snapshot, id, total, slots, native: true).validFor(q, 75);
+        MessageReply(snapshot, id, total, slots).validFor(q, 75);
     expect(valid(), isTrue);
     expect(valid(snapshot: (epoch: 3, revision: 7)), isFalse);
     expect(valid(snapshot: (epoch: 2, revision: 8)), isFalse);
@@ -35,8 +33,8 @@ void main() {
     expect(valid(total: 76, slots: page), isFalse);
   });
 
-  for (final native in [false, true]) {
-    test('every v1 fixture through a real isolate, native requested = $native', () async {
+  for (final isolate in [false, true]) {
+    test('every fixture using the bundled Rust library, force isolate = $isolate', () async {
       final file = File('../../native/uplink_compute/fixtures/search_v1.json');
       final fixtures = jsonDecode(file.readAsStringSync()) as Map;
       for (final snapshot in fixtures['snapshots'] as List) {
@@ -52,12 +50,11 @@ void main() {
             );
           }
         }
-        final worker = _worker(byId.values.toList(), native: native);
+        final worker = _worker(byId.values.toList(), isolate: isolate);
         var request = 0;
         for (final query in snapshot['queries'] as List) {
           final input = MessageQuery(_snapshot, ++request, query['typed'] as String);
           final result = (await worker.find(input))!;
-          expect(result.native, native && _hasLibrary && !_shadow);
           expect(result.validFor(input, byId.length), isTrue);
           expect(result.slots.map(byId.keys.elementAt), query['ids']);
           expect(result.total, query['total']);
@@ -69,14 +66,42 @@ void main() {
 
   test('unpaired UTF-16 stays on Dart and embedded NUL survives both paths', () async {
     final raw = String.fromCharCodes([65, 55296]);
-    final dart = _worker([(title: raw, date: 0, detail: '', keywords: '')]);
-    final found = (await dart.find(MessageQuery(_snapshot, 1, raw)))!;
-    expect(found.native, isFalse);
-    expect(found.slots, [0]);
+    final rows = [(title: raw, date: 0, detail: '', keywords: '')];
+    expect(() => _worker(rows), throwsFormatException);
+    final queued = _worker(rows, isolate: true);
+    expect(await queued.find(MessageQuery(_snapshot, 1, raw)), isNull);
     final both = _worker([(title: 'A\x00B🚀', date: -1, detail: '', keywords: '')]);
     final result = (await both.find(MessageQuery(_snapshot, 1, '\x00b🚀')))!;
-    expect(result.native, _hasLibrary && !_shadow);
+    expect(await both.find(MessageQuery(_snapshot, 2, raw)), isNull);
     expect(result.slots, [0]);
+  });
+
+  test('small inputs finish immediately and a large title alone switches to the worker', () async {
+    final small = _worker([(title: 'message', detail: '', date: 42, keywords: '')]);
+    final q = MessageQuery(_snapshot, 1, 'message');
+    expect(small.find(q), isA<MessageReply>());
+    expect(small.find(MessageQuery((epoch: 2, revision: 8), 2, 'message')), isNull);
+    small.close();
+    expect(small.find(q), isNull);
+    final large = _worker([(title: '🌊' * 40000 + ' message', detail: 'Room', date: 42, keywords: '')]);
+    final pending = large.find(q);
+    expect(pending, isA<Future<MessageReply?>>());
+    expect((await pending)!.slots, [0]);
+    expect(await large.find(MessageQuery(_snapshot, 2, 'a' * 65536)), isNull);
+  });
+
+  test('across batches, keep UTF-16 order and metadata, including a changed keyword with the same detail', () async {
+    final worker = _worker([
+      for (var i = 0; i < 3073; i++)
+        (title: i == 1023 ? '‘BÉTA’ 🚀' : 'item $i', detail: 'Ελλάδα', date: i, keywords: i == 1024 ? 'FILe' : 'other'),
+    ]);
+    final folded = await worker.find(MessageQuery(_snapshot, 1, "'béta' 🚀"));
+    expect(folded!.slots, [1023]);
+    final across = await worker.find(MessageQuery(_snapshot, 2, 'Ελλάδα file'));
+    expect(across!.slots, [1024]);
+    final every = await worker.find(MessageQuery(_snapshot, 3, 'ΕΛΛΆΔΑ'));
+    expect(every!.total, 3073);
+    expect(every.slots, List.generate(60, (i) => 3072 - i));
   });
 
   test('only the latest edit completes, including while loading and on shutdown', () async {
@@ -96,6 +121,6 @@ void main() {
     worker.close();
     expect(await inFlight, isNull);
     expect(await worker.find(MessageQuery(_snapshot, 8, 'test')), isNull);
-    _worker([]).close();
+    _worker([], isolate: true).close();
   });
 }

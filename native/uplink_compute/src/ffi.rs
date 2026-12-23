@@ -1,7 +1,7 @@
-//! v1 uses caller-owned buffers. No Dart pointer is retained after a call.
+//! v2 uses caller-owned buffers. No Dart pointer is retained after a call.
 //! Opaque numbers (never native addresses) make late cancellation and repeated
-//! disposal harmless. Locks protect only the registry, never a scan or a drop.
-use crate::{Index, LIMIT, Message, Query, SnapshotId};
+//! disposal harmless. The registry mutex is released before scanning or dropping.
+use crate::{Index, LIMIT, Query, SnapshotId};
 use std::collections::HashMap;
 use std::panic::catch_unwind;
 use std::sync::{
@@ -10,10 +10,12 @@ use std::sync::{
 };
 
 const MAX_BYTES: usize = 96 << 20;
+const MAX_BATCH: usize = 4 << 20;
 const MAX_QUERY: usize = 64 << 10;
 const MAX_ROWS: usize = 250_000;
 struct Handle {
-    index: Index,
+    index: Mutex<Index>,
+    count: usize,
     cancelled_through: AtomicU64,
 }
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -38,53 +40,19 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn decode(snapshot: SnapshotId, data: &[u8]) -> Option<Index> {
-    let mut r = Reader(data);
-    let count = r.number()?;
-    if count > MAX_ROWS || count > r.0.len() / 20 {
-        return None;
-    }
-    // The palette has already deduplicated the map. Each ID is the position
-    // in this immutable revision, so there is no second map to build.
-    let mut messages = Vec::with_capacity(count);
-    for id in 0..count {
-        let (date, tail) = r.0.split_at_checked(8)?;
-        r.0 = tail;
-        messages.push(Message {
-            id: id as u64,
-            at_ms: i64::from_le_bytes(date.try_into().ok()?),
-            title: r.text()?.to_owned(),
-            folded_title: r.text()?.to_owned(),
-            folded_search: r.text()?.to_owned(),
-        });
-    }
-    r.0.is_empty().then_some(Index { snapshot, messages })
-}
-
-/// # Safety
-/// data must be readable for len bytes until this call returns.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uplink_search_v1_load(
-    epoch: u64,
-    revision: u64,
-    data: *const u8,
-    len: usize,
-) -> u64 {
+pub extern "C" fn uplink_search_v2_create(epoch: u64, revision: u64, count: usize) -> u64 {
     catch_unwind(|| {
-        if data.is_null() || len > MAX_BYTES {
+        if count > MAX_ROWS {
             return None;
         }
-        // SAFETY: the Dart arena owns these bytes for this call.
-        let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-        let index = decode(
-            SnapshotId {
-                profile_epoch: epoch,
-                revision,
-            },
-            bytes,
-        )?;
+        let snapshot = SnapshotId {
+            profile_epoch: epoch,
+            revision,
+        };
         let handle = Arc::new(Handle {
-            index,
+            index: Mutex::new(Index::with_capacity(snapshot, count)),
+            count,
             cancelled_through: AtomicU64::new(0),
         });
         let key = NEXT
@@ -98,11 +66,75 @@ pub unsafe extern "C" fn uplink_search_v1_load(
     .unwrap_or(0)
 }
 
+// Batches arrive in slot order. Reject a partial batch atomically, and
+// never answer queries against a partially transferred revision.
+fn append(index: &mut Index, total: usize, data: &[u8]) -> Option<()> {
+    let mut r = Reader(data);
+    let first = r.number()?;
+    if first != index.messages.len() || r.0.is_empty() {
+        return None;
+    }
+    while !r.0.is_empty() {
+        let slot = index.messages.len();
+        if slot >= total {
+            return None;
+        }
+        let (date, tail) = r.0.split_at_checked(8)?;
+        r.0 = tail;
+        let title = r.text()?;
+        let folded = if title.is_ascii() {
+            None
+        } else {
+            Some(r.text()?)
+        };
+        let suffix = r.text()?;
+        if !suffix.starts_with('\n')
+            || index.text.len() + title.len() + folded.unwrap_or(title).len() + suffix.len()
+                > MAX_BYTES
+        {
+            return None;
+        }
+        index.push(
+            slot as u64,
+            i64::from_le_bytes(date.try_into().ok()?),
+            title,
+            folded,
+            suffix,
+        );
+    }
+    Some(())
+}
+
+/// # Safety
+/// data must be readable for len bytes until this call returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uplink_search_v2_append(key: u64, data: *const u8, len: usize) -> u32 {
+    catch_unwind(|| {
+        if data.is_null() || len > MAX_BATCH {
+            return None;
+        }
+        let handle = lookup(key)?;
+        let mut index = handle.index.try_lock().ok()?;
+        let old = (index.messages.len(), index.text.len());
+        // SAFETY: the caller owns this packet through the end of the call.
+        let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+        if append(&mut index, handle.count, bytes).is_none() {
+            index.messages.truncate(old.0);
+            index.text.truncate(old.1);
+            return None;
+        }
+        Some(1)
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(0)
+}
+
 /// # Safety
 /// data must be readable for len bytes and out must point to a separate
 /// writable array of capacity aligned u64s until this call returns.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn uplink_search_v1_find(
+pub unsafe extern "C" fn uplink_search_v2_find(
     key: u64,
     epoch: u64,
     revision: u64,
@@ -141,8 +173,11 @@ pub unsafe extern "C" fn uplink_search_v1_find(
             folded,
             terms: &terms,
         };
-        let found = handle
-            .index
+        let index = handle.index.try_lock().ok()?;
+        if index.messages.len() != handle.count {
+            return None;
+        }
+        let found = index
             .scan(&q, || handle.cancelled_through.load(Relaxed) >= request)
             .ok()?;
         let n = 4 + found.ids.len();
@@ -163,7 +198,7 @@ pub unsafe extern "C" fn uplink_search_v1_find(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn uplink_search_v1_cancel(key: u64, request: u64) {
+pub extern "C" fn uplink_search_v2_cancel(key: u64, request: u64) {
     let _ = catch_unwind(|| {
         if let Some(handle) = lookup(key) {
             handle.cancelled_through.fetch_max(request, Relaxed);
@@ -172,7 +207,7 @@ pub extern "C" fn uplink_search_v1_cancel(key: u64, request: u64) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn uplink_search_v1_drop(key: u64) {
+pub extern "C" fn uplink_search_v2_drop(key: u64) {
     let _ = catch_unwind(|| {
         let retired = INDEXES.lock().ok().and_then(|mut map| map.remove(&key));
         drop(retired);
@@ -187,29 +222,57 @@ mod tests {
         bytes.extend(value.as_bytes());
     }
     #[test]
+    fn append_reuses_unchanged_titles_and_rolls_back_partial_batches() {
+        let key = uplink_search_v2_create(1, 2, 2);
+        let handle = lookup(key).unwrap();
+        let load = |data: &[u8]| unsafe { uplink_search_v2_append(key, data.as_ptr(), data.len()) };
+        let mut first = 0u32.to_le_bytes().to_vec();
+        first.extend(42i64.to_le_bytes());
+        text(&mut first, "boarding");
+        text(&mut first, "\nharbor");
+        let mut next = 1u32.to_le_bytes().to_vec();
+        next.extend(43i64.to_le_bytes());
+        text(&mut next, "BÉTA");
+        text(&mut next, "béta");
+        text(&mut next, "\nsea");
+        assert_eq!(load(&next), 0);
+        assert_eq!(load(&first), 1);
+        next.push(0);
+        assert_eq!(load(&next), 0);
+        assert_eq!(handle.index.lock().unwrap().text, "boarding\nharbor");
+        next.pop();
+        assert_eq!(load(&next), 1);
+        let index = handle.index.lock().unwrap();
+        assert_eq!(index.messages.len(), 2);
+        assert_eq!(index.text, "boarding\nharborBÉTAbéta\nsea");
+        uplink_search_v2_drop(key);
+    }
+
+    #[test]
     fn bounded_decode_and_lifetime() {
-        let mut rows = 1u32.to_le_bytes().to_vec();
+        let mut rows = 0u32.to_le_bytes().to_vec();
         rows.extend((-123i64).to_le_bytes());
-        for s in ["A", "a", "a\nfoo"] {
-            text(&mut rows, s);
-        }
-        let load = |data: &[u8]| unsafe { uplink_search_v1_load(1, 2, data.as_ptr(), data.len()) };
+        text(&mut rows, "A");
+        text(&mut rows, "\nfoo");
+        assert_eq!(uplink_search_v2_create(1, 2, MAX_ROWS + 1), 0);
+        let key = uplink_search_v2_create(1, 2, 1);
+        assert_ne!(key, 0);
+        let load = |data: &[u8]| unsafe { uplink_search_v2_append(key, data.as_ptr(), data.len()) };
         for i in 0..rows.len() {
             assert_eq!(load(&rows[..i]), 0);
         }
-        let key = load(&rows);
-        assert_ne!(key, 0);
         rows.push(0);
         assert_eq!(load(&rows), 0);
         rows.pop();
-        *rows.last_mut().unwrap() = 0xff;
-        assert_eq!(load(&rows), 0);
+        let mut invalid = rows.clone();
+        *invalid.last_mut().unwrap() = 0xff;
+        assert_eq!(load(&invalid), 0);
         let mut query = vec![];
         text(&mut query, "a");
         text(&mut query, "a");
         let mut answer = [0; LIMIT + 4];
         let mut find = |id, rev, bytes: &[u8], cap| unsafe {
-            uplink_search_v1_find(
+            uplink_search_v2_find(
                 key,
                 1,
                 rev,
@@ -220,17 +283,20 @@ mod tests {
                 cap,
             )
         };
+        assert_eq!(find(1, 2, &query, 64), 0);
+        assert_eq!(load(&rows), 1);
+        assert_eq!(load(&rows), 0);
         assert_eq!(find(1, 3, &query, 64), 0);
         assert_eq!(find(1, 2, &query, 63), 0);
         assert_eq!(find(1, 2, &query[..9], 64), 0);
-        std::thread::spawn(move || uplink_search_v1_cancel(key, 2))
+        std::thread::spawn(move || uplink_search_v2_cancel(key, 2))
             .join()
             .unwrap();
         assert_eq!(find(2, 2, &query, 64), 0);
         assert_eq!(find(3, 2, &query, 64), 5);
-        uplink_search_v1_drop(key);
-        uplink_search_v1_drop(key);
-        uplink_search_v1_cancel(key, 3);
+        uplink_search_v2_drop(key);
+        uplink_search_v2_drop(key);
+        uplink_search_v2_cancel(key, 3);
         assert_eq!(find(4, 2, &query, 64), 0);
         assert_eq!(answer[..5], [1, 2, 3, 1, 0]);
     }

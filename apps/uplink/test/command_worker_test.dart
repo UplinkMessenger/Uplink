@@ -23,14 +23,15 @@ class _TestAccount extends Account {
 
 /// Deliberately ignore cancellation to exercise late replies after disposal.
 class _Delayed implements MessageWorker {
-  _Delayed(this.input, this.native);
+  _Delayed(this.input);
   final SearchInput input;
-  final bool native;
   final calls = <(MessageQuery, Completer<MessageReply?>)>[];
-  bool closed = false;
+  bool closed = false, reject = false;
 
   @override
-  Future<MessageReply?> find(MessageQuery query) {
+  FutureOr<MessageReply?> find(MessageQuery query) {
+    if (query.text.isEmpty) return MessageReply(query.snapshot, query.id, 0, const []);
+    if (reject) return null;
     final result = Completer<MessageReply?>();
     calls.add((query, result));
     return result.future;
@@ -38,8 +39,13 @@ class _Delayed implements MessageWorker {
 
   void answer({int? at, List<int>? slots}) {
     final (q, c) = calls[at ?? calls.length - 1];
-    final rows = List.generate(input.length, (i) => PreparedMessage(input.row(i)));
-    c.complete(slots == null ? dartMatches(rows, q) : MessageReply(q.snapshot, q.id, slots.length, slots, native: native));
+    final matches =
+        slots ??
+        [
+          for (var i = 0; i < input.length; i++)
+            if (input.row(i).title.toLowerCase().contains(q.text)) i,
+        ];
+    c.complete(MessageReply(q.snapshot, q.id, matches.length, matches.take(messageLimit).toList()));
   }
 
   @override
@@ -55,8 +61,8 @@ void main() {
   late List<InboxMessage> history;
   setUp(() {
     history = [item('1', 'Alpha'), item('2', 'Beta')];
-    CommandPalette.debugSearchWorker = (input, {required native}) {
-      final w = _Delayed(input, native);
+    CommandPalette.debugSearchWorker = (input) {
+      final w = _Delayed(input);
       workers.add(w);
       return w;
     };
@@ -113,18 +119,85 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('a malformed batch retries the complete query on Dart and a timeout retires the handle', (t) async {
+  testWidgets('narrow mobile search restricts the worker and recovery to the selected chat', (t) async {
+    final network = await openSearchPilot(t, {
+      '0': history,
+      '1': [item('3', 'Beta from another chat')],
+    }, mobile: true);
+    await type(t, 'alpha');
+    final broad = workers.single;
+    broad.answer();
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('command-related')));
+    await t.pump();
+    expect(broad.closed, isTrue);
+    final scoped = workers.last;
+    expect(scoped.input.length, 2);
+    await type(t, 'beta');
+    scoped.answer(slots: [999]);
+    await t.pump();
+    expect(labels(), ['Beta']);
+    await closeSearchPilot(t, network);
+  });
+
+  testWidgets('extending the cache replaces the recent snapshot and searches older messages', (t) async {
+    final network = await openSearchPilot(t, {
+      '0': [item('old', 'Older text'), for (var i = 0; i < 30; i++) item('$i', 'Recent text')],
+    });
+    await type(t, 'older');
+    final recent = workers.single;
+    expect(recent.input.length, 30);
+    recent.answer();
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('command-extend-empty')));
+    await t.pump();
+    expect(recent.closed, isTrue);
+    expect(workers.last.input.length, 31);
+    workers.last.answer();
+    await t.pump();
+    expect(workers.last.input.snapshot, isNot(recent.input.snapshot));
+    expect(labels(), ['Older text']);
+    await closeSearchPilot(t, network);
+  });
+
+  testWidgets('an unavailable native asset keeps the current search usable', (t) async {
+    var attempts = 0;
+    CommandPalette.debugSearchWorker = (_) {
+      attempts++;
+      throw StateError('Library unavailable');
+    };
+    final network = await openSearchPilot(t, {'0': history});
+    await type(t, 'beta');
+    expect(labels(), ['Beta']);
+    await type(t, 'alpha');
+    expect(labels(), ['Alpha']);
+    expect(attempts, 1);
+    await closeSearchPilot(t, network);
+  });
+
+  testWidgets('a rejected synchronous query retires the index and retries immediately', (t) async {
+    final network = await openSearchPilot(t, {'0': history});
+    final native = workers.single..reject = true;
+    await type(t, 'beta');
+    expect(native.closed, isTrue);
+    expect(labels(), ['Beta']);
+    await closeSearchPilot(t, network);
+  });
+
+  testWidgets('a malformed batch retries using the general palette', (t) async {
     final network = await openSearchPilot(t, {'0': history});
     await type(t, 'beta');
     final native = workers.single;
     native.answer(slots: [0, 0]);
     await t.pump();
     expect(native.closed, isTrue);
-    expect(workers.last.native, isFalse);
-    expect(workers.last.calls.last.$1.text, 'beta');
-    workers.last.answer();
-    await t.pump();
+    expect(workers, hasLength(1));
     expect(labels(), ['Beta']);
+    await closeSearchPilot(t, network);
+  });
+
+  testWidgets('timeout retires the handle and recovers the active query', (t) async {
+    final network = await openSearchPilot(t, {'0': history});
     await type(t, 'alpha');
     await t.pump(const Duration(seconds: 4));
     expect(workers.last.closed, isTrue);
@@ -207,8 +280,6 @@ void main() {
       expect(network.read, isEmpty);
       if (fail) {
         workers.single.answer(slots: [999]);
-        await t.pump();
-        workers.last.answer(slots: [999]);
       } else {
         workers.single.answer();
       }

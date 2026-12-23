@@ -107,7 +107,7 @@ extension _QuickControls on _CommandPreviewState {
     if (_panel != null) {
       final needle = fold(_text.text.trim());
       return _panelRows()
-          .where((h) => _panel == _Panel.save || h.id == 'quick:create-tag' || needle.isEmpty || h.foldedSearch.contains(needle))
+          .where((h) => _panel == _Panel.save || h.id == 'quick:create-tag' || needle.isEmpty || h._search.contains(needle))
           .take(60)
           .toList();
     }
@@ -133,10 +133,16 @@ extension _QuickControls on _CommandPreviewState {
       SearchEffect.remind => _library.reminders.keys.toSet(),
       _ => null,
     };
-    if (_kind == _Kind.messages && _scope == null && _chosen.isEmpty && refs == null && !_index.deep && _canRankAside) {
-      return _rankMessages(keep: keep);
-    }
-    return _index.find(_kind, _plain, _scope, filters: _chosen, refs: refs, extra: extra);
+    final messages = _kind == _Kind.messages && _chosen.isEmpty && refs == null;
+    return _index.find(
+      _kind,
+      _plain,
+      _scope,
+      filters: _chosen,
+      refs: refs,
+      extra: extra,
+      rankMessages: messages && _canRankAside ? () => _rankMessages(keep: keep) : null,
+    );
   }
 
   void _pick(Facet key) {

@@ -260,6 +260,7 @@ const out = join(ROOT, 'build/release');
 mkdirSync(out, { recursive: true });
 copyFileSync(built, join(out, APK));
 const contents = capture('unzip', ['-Z1', built]).split('\n');
+if (!contents.includes('lib/arm64-v8a/libuplink_compute.so')) fail('Missing Android message search in the APK.');
 if (!contents.includes('lib/arm64-v8a/libuplink_update.so')) fail('Missing Android update engine in the APK.');
 for (const h of helpers) if (contents.some((f) => f.endsWith('/' + h.file))) fail(`The APK carries ${h.name}'s helper, which it is to fetch.`);
 const apkChunks = writeChunkMap(join(out, APK), out);

@@ -32,7 +32,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
   /// everything; that one's [_PaletteIndex.generation] as it was begun; and whether there has been more news since.
   _PaletteIndex? _next;
   _MessageSession? _session;
-  bool _windowed = false, _ranking = false, _useDart = false, _useInline = false, _retainSession = false;
+  bool _windowed = false, _ranking = false, _workerFailed = false, _retainSession = false;
   int _requestId = 0;
   int _nextAt = 0;
   bool _again = false;
@@ -642,24 +642,27 @@ class _CommandPreviewState extends State<_CommandPreview> {
                               if (quickBar && (_advanced || _choosing)) _quickBar(t, narrow),
                               const _Rule(),
                               Expanded(
-                                child: IgnorePointer(ignoring: _ranking, child: Flex(
-                                  direction: narrow ? Axis.vertical : Axis.horizontal,
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                                  children: [
-                                    Expanded(flex: 57, child: _list(t)),
-                                    if (selected != null && !narrow && selected.id.startsWith('quick:value:')) ...[
-                                      const _Rule(vertical: true),
-                                      Expanded(flex: 43, child: _filterPreview(t, selected)),
+                                child: IgnorePointer(
+                                  ignoring: _ranking,
+                                  child: Flex(
+                                    direction: narrow ? Axis.vertical : Axis.horizontal,
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      Expanded(flex: 57, child: _list(t)),
+                                      if (selected != null && !narrow && selected.id.startsWith('quick:value:')) ...[
+                                        const _Rule(vertical: true),
+                                        Expanded(flex: 43, child: _filterPreview(t, selected)),
+                                      ],
+                                      if (selected != null && !_choosing && preview) ...[
+                                        _Rule(vertical: !narrow),
+                                        if (narrow)
+                                          SizedBox(height: 110, child: _preview(t, selected, true))
+                                        else
+                                          Expanded(flex: 43, child: _preview(t, selected, false)),
+                                      ],
                                     ],
-                                    if (selected != null && !_choosing && preview) ...[
-                                      _Rule(vertical: !narrow),
-                                      if (narrow)
-                                        SizedBox(height: 110, child: _preview(t, selected, true))
-                                      else
-                                        Expanded(flex: 43, child: _preview(t, selected, false)),
-                                    ],
-                                  ],
-                                )),
+                                  ),
+                                ),
                               ),
                               if (footer) ...[const _Rule(), _footer(t, box.maxWidth)],
                             ],

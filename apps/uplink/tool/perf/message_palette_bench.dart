@@ -1,5 +1,5 @@
 // Run as a separate Flutter release entry point with a synthetic inbox.
-// Keep the same UI and Flutter engine for both backends. See docs/rust-port/search-v1.md.
+// See docs/rust-port/search-v1.md for the measured workload and sample layout.
 // ignore_for_file: invalid_use_of_visible_for_testing_member
 import 'dart:async';
 import 'dart:convert';
@@ -66,16 +66,13 @@ class _Network extends InboxNetwork {
   Future<void> signOut() async {}
 }
 
-final mode = Platform.environment['UPLINK_BENCH'];
-final rust = mode == 'rust';
-final inline = mode == 'inline';
 final binding = WidgetsFlutterBinding.ensureInitialized();
 final timings = <ui.FrameTiming>[];
 final samples = <List<int>>[];
-final complete = StreamController<MessageReply>.broadcast();
+final complete = StreamController<MessageReply?>.broadcast();
 
 class _Measured implements MessageWorker {
-  _Measured(SearchInput input) : inner = platformSearch!(input, native: rust) {
+  _Measured(SearchInput input) : inner = platformSearch!(input) {
     if (input.length != 50010) throw StateError('unexpected size ${input.length}');
   }
   final MessageWorker inner;
@@ -86,7 +83,7 @@ class _Measured implements MessageWorker {
   @override
   Future<MessageReply?> find(MessageQuery query) async {
     final r = await inner.find(query);
-    if (r != null) complete.add(r);
+    complete.add(r);
     return r;
   }
 }
@@ -106,19 +103,19 @@ Element pick(bool Function(Element) matches) {
 }
 
 Future<void> measure(int id, void Function() edit) async {
-  final done = inline ? null : complete.stream.first;
+  final done = complete.stream.first;
   final start = Timeline.now;
   edit();
   final sync = Timeline.now - start;
-  final r = done == null ? null : await done.timeout(const Duration(seconds: 12));
+  final r = await done.timeout(const Duration(seconds: 12));
   final reply = Timeline.now - start;
-  if (r != null && r.native != rust) throw StateError('unexpected fallback');
+  if (r == null) throw StateError('Rust did not serve this request');
   await binding.endOfFrame;
   final frame = binding.platformDispatcher.frameData.frameNumber;
   final drawn = Timeline.now - start;
   final rows = CommandPalette.live!.rows;
-  if (r != null && rows.length != r.slots.length) throw StateError('unexpected result');
-  // Verify what was published even for the synchronous palette. The synthetic
+  if (rows.length != r.slots.length) throw StateError('unexpected result');
+  // Verify what the palette actually published. The synthetic
   // workload assigns a unique (flight, seat) to each title.
   int position(String label) {
     if (label == 'Missing boarding pass') return 30;
@@ -126,11 +123,10 @@ Future<void> measure(int id, void Function() edit) async {
     return 30 * int.parse(m[1]!) + int.parse(m[2]!);
   }
 
-  samples.add([id, start, sync, reply, drawn, frame, r?.total ?? -1, for (final row in rows) position(row.command.label)]);
+  samples.add([id, start, sync, reply, drawn, frame, r.total, for (final row in rows) position(row.command.label)]);
 }
 
 Future<void> main() async {
-  if (!{'inline', 'dart', 'rust'}.contains(mode)) throw ArgumentError('Set UPLINK_BENCH to inline, dart or rust');
   binding.platformDispatcher.onError = (error, stack) {
     stderr.writeln('$error\n$stack');
     exit(6);
@@ -163,7 +159,7 @@ Future<void> main() async {
   final state = AppState()
     ..setTheme('dark')
     ..set(NavStyle.pref, NavStyle.rail.name);
-  if (!inline) CommandPalette.debugSearchWorker = (input, {required native}) => _Measured(input);
+  CommandPalette.debugSearchWorker = _Measured.new;
   runApp(
     AppScope(
       state: state,
@@ -183,14 +179,7 @@ Future<void> main() async {
   AppShellState.live!.quickSwitch();
   await Future<void>.delayed(const Duration(milliseconds: 500));
   final tab = pick((e) => e.widget.key == const ValueKey('command-filter-messages')).widget as GlacierPressable;
-  if (inline) {
-    // The original scanner has no completion signal. Only compare warm edits.
-    tab.onPressed!();
-    await Future<void>.delayed(const Duration(seconds: 2));
-    if (!CommandPalette.live!.rows.first.command.label.contains('flight 1666, seat 30.')) throw StateError('incomplete scan');
-  } else {
-    await measure(-1, tab.onPressed!);
-  }
+  await measure(-1, tab.onPressed!);
   final field = (pick((e) => e.widget is EditableText) as StatefulElement).state as EditableTextState;
   var id = 0;
   for (var run = 0; run < 7; run++) {
@@ -208,10 +197,8 @@ Future<void> main() async {
     }
   }
   histories['0']!.last = InboxMessage(id: '30', text: 'Missing boarding pass', date: DateTime.utc(2026), mine: false);
-  if (!inline) {
-    await measure(-2, () => net.notifyChat('0'));
-    if (CommandPalette.live!.rows.single.command.label != 'Missing boarding pass') throw StateError('refresh failed');
-  }
+  await measure(-2, () => net.notifyChat('0'));
+  if (CommandPalette.live!.rows.single.command.label != 'Missing boarding pass') throw StateError('refresh failed');
   await Future<void>.delayed(const Duration(milliseconds: 1500));
   final frames = {for (final t in timings) t.frameNumber: t};
   int raster(List<int> sample) => frames[sample[5]]!.timestampInMicroseconds(ui.FramePhase.rasterFinish) - sample[1];
@@ -221,18 +208,18 @@ Future<void> main() async {
     return times[(times.length * .95).ceil() - 1];
   }
 
-  if (samples.length != (inline ? 56 : 58) || samples.any((s) => !frames.containsKey(s[5]) || raster(s) < s[3])) {
+  if (samples.length != 58 || samples.any((s) => !frames.containsKey(s[5]) || raster(s) < s[3])) {
     throw StateError('Missing frame or mismatched clock');
   }
   final data = jsonEncode({
-    'mode': mode,
-    if (!inline) 'coldUs': raster(samples.first),
+    'mode': 'rust',
+    'coldUs': raster(samples.first),
     'p95EditUs': p95((s) => s[2]),
-    if (!inline) 'p95WorkerUs': p95((s) => s[3]),
+    'p95WorkerUs': p95((s) => s[3]),
     'p95ToRasterUs': p95(raster),
     'p95BuildUs': p95((s) => frames[s[5]]!.buildDuration.inMicroseconds),
     'p95RasterUs': p95((s) => frames[s[5]]!.rasterDuration.inMicroseconds),
-    if (!inline) 'refreshUs': raster(samples.last),
+    'refreshUs': raster(samples.last),
     'peakRss': ProcessInfo.maxRss,
     'samples': samples,
     'frames': [

@@ -4,48 +4,72 @@ import 'dart:isolate';
 import 'message_search.dart';
 import 'native_search_io.dart';
 
-WorkerFactory? get platformSearch => SearchIsolate.new;
+WorkerFactory? get platformSearch => _open;
 
-/// One isolate per active snapshot. Never send Flutter objects, action closures
-/// or the whole index through a port. Keep at most one waiting edit.
+// A bounded native call avoids isolate startup for small lists. Large rows
+// still take the worker route even if there are very few of them.
+MessageWorker _open(SearchInput input) {
+  if (input.length <= 96) {
+    final rows = List.generate(input.length, input.row, growable: false);
+    final size = rows.fold<int>(0, (n, r) => n + r.title.length + r.detail.length + r.keywords.length);
+    if (size <= 16384) {
+      final index = NativeSearch(input.snapshot, rows.length);
+      try {
+        index.append(0, rows);
+        return index;
+      } catch (_) {
+        index.close();
+        rethrow;
+      }
+    }
+  }
+  return SearchIsolate(input);
+}
+
+/// Keep one pending edit and one batch of strings in transit. No Flutter
+/// objects or arbitrary closures travel to the worker.
 class SearchIsolate implements MessageWorker {
-  SearchIsolate(this._input, {required bool native}) {
+  SearchIsolate(this._input) {
     _replies.listen(_receive);
-    unawaited(_start(native));
+    unawaited(_start());
   }
 
   final SearchInput _input;
   final _replies = ReceivePort();
   SendPort? _commands;
-  CancelToken? _cancel;
+  int? _handle;
+  int _sent = 0;
   bool _closed = false, _ready = false;
   MessageQuery? _latest;
   int? _running;
   Completer<MessageReply?>? _answer;
 
-  Future<void> _start(bool native) async {
+  Future<void> _start() async {
     final port = _replies.sendPort;
     try {
-      await Isolate.spawn(_serve, (port, _input.snapshot, native), onExit: port, onError: port, debugName: 'Message search');
+      await Isolate.spawn(_serve, (port, _input.snapshot, _input.length), onExit: port, onError: port, debugName: 'Message search');
     } catch (_) {
       _replies.close();
       close();
     }
   }
 
-  Future<void> _sendRows(SendPort port) async {
+  void _sendBatch() {
+    if (_closed) return;
+    if (_sent == _input.length) {
+      _commands!.send(true);
+      return;
+    }
     try {
-      final watch = Stopwatch()..start();
-      for (var start = 0; start < _input.length; start += 1024) {
-        if (_closed) return;
-        final end = (start + 1024).clamp(0, _input.length);
-        port.send([for (var i = start; i < end; i++) _input.row(i)]);
-        if (watch.elapsedMicroseconds >= 1500) {
-          await Future<void>.delayed(Duration.zero);
-          watch.reset();
-        }
+      final end = (_sent + 1024).clamp(0, _input.length);
+      final batch = <SearchRow>[];
+      var units = 0;
+      while (_sent < end && units < 128 << 10) {
+        final row = _input.row(_sent++);
+        batch.add(row);
+        units += row.title.length + row.detail.length + row.keywords.length;
       }
-      if (!_closed) port.send(true);
+      _commands!.send(batch);
     } catch (_) {
       close();
     }
@@ -58,10 +82,12 @@ class SearchIsolate implements MessageWorker {
         event.send(null);
         _replies.close();
       } else {
-        unawaited(_sendRows(event));
+        _sendBatch();
       }
-    } else if (event is CancelToken || event == true) {
-      if (event is CancelToken) _cancel = event;
+    } else if (event == true) {
+      _sendBatch();
+    } else if (event is int) {
+      _handle = event;
       _ready = true;
       _dispatch();
     } else if (event is MessageReply || event == false) {
@@ -99,7 +125,7 @@ class SearchIsolate implements MessageWorker {
   @override
   void cancel() {
     if (_running case final id?) {
-      if (_cancel case final token?) cancelNative(token, id);
+      if (_handle case final handle?) cancelNative(handle, id);
     }
     _latest = null;
     _answer?.complete(null);
@@ -119,49 +145,31 @@ class SearchIsolate implements MessageWorker {
   }
 }
 
-Future<void> _serve((SendPort, Snapshot, bool) config) async {
-  const shadow = String.fromEnvironment('UPLINK_SEARCH') == 'shadow';
-  final (replies, snapshot, native) = config;
+Future<void> _serve((SendPort, Snapshot, int) config) async {
+  final (replies, snapshot, count) = config;
   final commands = ReceivePort();
   replies.send(commands.sendPort);
-  final rows = <PreparedMessage>[];
   NativeSearch? index;
   try {
+    index = NativeSearch(snapshot, count);
+    var first = 0;
     await for (final event in commands) {
       if (event == null) break;
       if (event is List<SearchRow>) {
-        rows.addAll(event.map(PreparedMessage.new));
+        index.append(first, event);
+        first += event.length;
+        replies.send(true);
       } else if (event == true) {
-        if (native) index = NativeSearch.open(snapshot, rows);
-        if (index != null && !shadow) rows.clear();
-        replies.send(index?.token ?? true);
+        if (first != count) break;
+        replies.send(index.handle);
       } else if (event is MessageQuery) {
-        final reply = index?.find(event);
-        if (index == null || shadow) {
-          final dart = dartMatches(rows, event);
-          if (shadow && reply != null && !_same(reply, dart)) {
-            // Never publish the native answer in comparison builds.
-            index?.close();
-            index = null;
-            replies.send(false);
-          } else {
-            replies.send(dart);
-          }
-        } else {
-          replies.send(reply ?? false);
-        }
+        replies.send(index.find(event) ?? false);
       }
     }
+  } on FormatException {
+    // The exit signal abandons the entire snapshot and requests a retry.
   } finally {
     index?.close();
     commands.close();
   }
-}
-
-bool _same(MessageReply a, MessageReply b) {
-  if (a.snapshot != b.snapshot || a.id != b.id || a.total != b.total || a.slots.length != b.slots.length) return false;
-  for (var i = 0; i < a.slots.length; i++) {
-    if (a.slots[i] != b.slots[i]) return false;
-  }
-  return true;
 }
