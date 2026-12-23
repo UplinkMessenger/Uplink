@@ -1,3 +1,4 @@
+import '../effects.dart' show sentWith;
 import '../sms.dart';
 
 /// Reactions sent as plain texts, the way phones send them to a phone that can't take them natively:
@@ -167,6 +168,13 @@ bool quoteMatches(String quote, String body) {
   return q.length >= 2 && same(q, b);
 }
 
+/// The same of words said loud (lib/ui/loud.dart), quoted with or without what says so.
+bool _quotes(String quote, String body) {
+  if (quoteMatches(quote, body)) return true;
+  final said = sentWith(body).text;
+  return said.length != body.length && quoteMatches(quote, said);
+}
+
 /// One person's reaction on a message. [by] is their number, or '' for you.
 class Reaction {
   const Reaction({required this.emoji, required this.by, required this.date});
@@ -206,7 +214,7 @@ Folded foldReactions(List<Message> newestFirst) {
     for (var j = i - 1; j >= 0 && j >= i - 400; j--) {
       final c = oldestFirst[j];
       if (hidden.contains(c.key)) continue;
-      if (r.media ? c.attachments.isNotEmpty : quoteMatches(r.quote!, c.body)) {
+      if (r.media ? c.attachments.isNotEmpty : _quotes(r.quote!, c.body)) {
         found = c;
         break;
       }
@@ -247,7 +255,7 @@ bool _samePerson(String a, String b) {
 String? reactionSnippet(String text) {
   final r = parseReaction(text);
   if (r == null) return null;
-  final what = r.media ? 'a picture' : '“${r.quote}”';
+  final what = r.media ? 'a picture' : '“${sentWith(r.quote ?? '').text}”';
   return r.removed ? 'Removed ${r.emoji} from $what' : 'Reacted ${r.emoji} to $what';
 }
 

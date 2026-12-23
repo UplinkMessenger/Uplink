@@ -14,6 +14,7 @@ import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/invite_people.dart';
 import 'package:ghost_messaging/ui/poll_card.dart';
+import 'package:ghost_messaging/ui/standing.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/mention_alerts.dart';
@@ -495,11 +496,14 @@ void main() {
       Widget bubble(HangoutMessage p) => GatheringBubble(room: room, message: p, maxWidth: 450);
       await show(tester, content: bubble(poll));
       expect(find.textContaining('Group ready'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget, reason: 'how many it takes');
+      expect(find.byType(StandingFace), findsNWidgets(2));
       await tester.runAsync(room.close);
       await settle(tester);
       expect(find.textContaining('Connecting…'), findsOneWidget);
       await show(tester, content: bubble(plan(now - 1000)));
       expect(find.textContaining('Ended'), findsOneWidget);
+      expect(find.byType(StandingFace), findsNothing);
     });
 
     testWidgets('the call card highlights the current speaker and follows mute state', (tester) async {

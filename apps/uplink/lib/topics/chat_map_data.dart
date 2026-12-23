@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../app_state.dart';
+import '../effects.dart' show sentWith;
 import '../friends/buddies.dart' show Buddies;
 import '../friends/file_card.dart' show FileCard;
 import '../inbox/inbox.dart';
@@ -78,15 +79,15 @@ abstract final class ChatMapData {
 
   /// [blocked]: whether whoever sent it is blocked, where the caller has asked ([Buddies.isBlockedAddress]).
   static RailMark text(Message m, String sender, {bool? blocked}) {
-    final preview = FileCard.preview(m.body);
-    final file = preview != m.body;
+    final words = sentWith(m.body).text, preview = FileCard.preview(words);
+    final file = preview != words;
     return RailMark(
       id: m.key,
       at: m.date.millisecondsSinceEpoch,
       who: m.outgoing ? 'me' : m.address,
       mine: m.outgoing,
       name: m.outgoing ? 'You' : sender,
-      text: isNotice(m) || file ? '' : m.body,
+      text: isNotice(m) || file ? '' : words,
       attachment: file ? preview : m.attachments.firstOrNull?.name ?? '',
       quiet: isNotice(m),
       summarize: m.notice == null && (m.outgoing || !(blocked ?? Buddies.instance.isBlockedAddress(m.address))),

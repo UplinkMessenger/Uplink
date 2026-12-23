@@ -99,9 +99,9 @@ void main() {
 
   String assembled(SpaceFile f) => '${dir.path}/cache/${f.id}/${f.name}';
 
-  FileStream streamOf({int readAhead = 8 << 20, SpaceFile? f}) {
+  FileStream streamOf({int readAhead = 8 << 20, SpaceFile? f, void Function(String path)? onWhole}) {
     final ff = f ?? file;
-    final s = FileStream(file: ff, cacheDir: Directory('${dir.path}/cache'), assembledPath: assembled(ff), read: (a, z) => api.read(ff.id, start: a, end: z), readAhead: readAhead);
+    final s = FileStream(file: ff, cacheDir: Directory('${dir.path}/cache'), assembledPath: assembled(ff), read: (a, z) => api.read(ff.id, start: a, end: z), readAhead: readAhead, onWhole: onWhole);
     opened.add(s);
     return s;
   }
@@ -199,18 +199,17 @@ void main() {
   });
 
   test('the whole file from the top, as a player first asks: 200 and every byte, then put together as the download', () async {
-    final s = streamOf();
+    final whole = Completer<String>();
+    final s = streamOf(onWhole: whole.complete);
     final url = await s.open();
     final all = await get(url);
     expect(all.status, 200);
     expect(all.headers.value(HttpHeaders.contentLengthHeader), '$size');
     expect(all.body, data);
     // Every chunk here: the file put together where Save and Open look, byte for byte, and the parts let go.
-    final path = assembled(file);
-    final end = DateTime.now().add(const Duration(seconds: 10));
-    while (!File(path).existsSync() && DateTime.now().isBefore(end)) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
+    // Wait to be told: the file has its name a moment before the parts are gone.
+    final path = await whole.future.timeout(const Duration(seconds: 10));
+    expect(path, assembled(file));
     expect(File(path).readAsBytesSync(), data);
     expect(File(s.dataPath).existsSync(), isFalse);
     expect(File(s.indexPath).existsSync(), isFalse);

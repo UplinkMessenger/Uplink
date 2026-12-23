@@ -29,6 +29,11 @@ const List<ReleaseNotes> changelog = [
     'Tap the notes around your profile picture to hear them one at a time. Regenerate your callsign or undo the change on the spot.',
     'Your new callsign follows you across your devices, even if one was offline when you changed it.',
     'TL;DR has a new front page, and calls have a new light and voice animation.',
+    'Hold Send to say it louder. Your words grow as you hold and arrive that size. Slide up to the clock to send them later instead.',
+    'New polls show who chose what, and a gathering fills up with the people who are coming.',
+    'Busy days in a chat open with the date and when you talked. On a computer, long chats have a timeline in place of the scroll bar.',
+    'Photos light the space around them, payments are engraved once they go through, and long threads look thicker.',
+    'When you and a friend both have your chat open, a soft light falls on it. You can turn this off in Settings › Privacy & security.',
   ]),
   ReleaseNotes('0.15.22', '2026-12-22', [
     'Your callsign is a four-note tune with a matching ring of light. Play it from your profile picture or in profile settings.',

@@ -8,6 +8,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/poll_card.dart';
+import 'package:ghost_messaging/ui/standing.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -136,5 +137,57 @@ void main() {
     expect(sent['w'], 'When?');
     expect(sent['pl'], {'o': ['Today', 'Tomorrow']});
     await tester.pump(const Duration(seconds: 7));
+  });
+
+  test('who chose what goes beside the poll and not in it, and an older app’s poll names nobody', () {
+    final spec = PollSpec.of(['Yes', 'No'], shown: true)!;
+    final said = HangoutMessage(id: 'p', from: _maya, name: 'Maya', text: 'Tonight?', at: 1, poll: spec).toJson();
+    expect(said['pw'], 1);
+    expect(said['pl'], PollSpec.of(['Yes', 'No'])!.toJson(), reason: 'what is signed is what an older app keeps');
+    expect(HangoutMessage.fromJson(said, _maya)!.poll!.shown, isTrue);
+    expect(HangoutMessage.fromJson({...said}..remove('pw'), _maya)!.poll!.shown, isFalse);
+  });
+
+  test('the people of a poll stand in the order they came, once each, under the device they last voted with', () {
+    final tally = tallyPoll(PollSpec.of(['a', 'b'])!, {
+      'phone': const PollVote([0], 10),
+      'desk': const PollVote([1], 30),
+      'sam': const PollVote([1], 20),
+      'leo': const PollVote([], 40),
+      'mine2': const PollVote([0], 5),
+    }, personOf: (id) => switch (id) { 'phone' || 'desk' => 'maya', 'mine' || 'mine2' => 'me', _ => id }, me: 'mine');
+    expect(tally.people, [['mine'], ['sam', 'desk']]);
+    expect(tally.counts, [1, 2]);
+    expect(tally.voters, 3);
+    expect(tally.mine, [0]);
+  });
+
+  testWidgets('its bars are the people in it, and you cross from one answer to another', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final (:room, route: _) = _room();
+    await room.open();
+    expect(room.sendPoll('Tonight?', PollSpec.of(['Yes', 'No'], shown: true)!), isTrue);
+    await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'space-poll-people');
+    final poll = room.messages.last;
+    Finder option(int i) => find.byKey(ValueKey('poll-${poll.id}-option-$i'));
+    Finder faces(int i) => find.descendant(of: option(i), matching: find.byType(StandingFace));
+    expect(find.text('Everyone here sees who chose what.'), findsOneWidget);
+    expect(find.byType(StandingFace), findsNothing);
+    await tester.tap(option(0));
+    await tester.pumpAndSettle();
+    expect(faces(0), findsOneWidget);
+    expect(find.text('Everyone here sees who chose what.'), findsNothing);
+    final from = tester.getTopLeft(faces(0));
+    await tester.tap(option(1));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    // On the way: the one that crosses, and the place kept for it.
+    expect(find.descendant(of: find.byType(Flow), matching: find.byType(StandingFace)), findsOneWidget);
+    expect(faces(1), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(faces(0), findsNothing);
+    expect(faces(1), findsOneWidget);
+    expect(tester.getTopLeft(faces(1)).dy, greaterThan(from.dy));
+    expect(tester.hasRunningAnimations, isFalse);
   });
 }

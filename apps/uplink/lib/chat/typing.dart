@@ -22,9 +22,10 @@ import '../l10n/words.dart';
 
 /// Who is typing where: each chat by its key ([friendChat], [groupChat], [roomChat]), and in it each person by id.
 class Typing extends ChangeNotifier {
-  Typing({DateTime Function()? now}) : _now = now ?? DateTime.now;
+  Typing({DateTime Function()? now, Duration life = life}) : _now = now ?? DateTime.now, _life = life;
   static final instance = Typing();
   final DateTime Function() _now;
+  final Duration _life;
 
   /// How long one `on` is believed without another, and how often a box with words in it says so again.
   static const life = Duration(seconds: 6);
@@ -48,7 +49,7 @@ class Typing extends ChangeNotifier {
     final people = _until[chat] ??= {};
     final had = people.containsKey(id);
     if (on) {
-      people[id] = now.add(life);
+      people[id] = now.add(_life);
     } else {
       people.remove(id);
     }
@@ -112,6 +113,9 @@ class TypingOut {
   final DateTime Function() _now;
   bool _on = false;
   DateTime? _last;
+
+  /// Whether it was last said to be so.
+  bool get on => _on;
 
   /// The box's words are now [text].
   void changed(String text) {

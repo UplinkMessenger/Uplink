@@ -9,6 +9,8 @@
 ///   ([BesideThread]).
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -16,6 +18,7 @@ import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import 'chat_rail.dart';
 import 'common.dart';
+import 'dialup/bevel.dart' show isBevelChrome;
 import 'motion/motion.dart';
 import 'shell.dart';
 
@@ -93,7 +96,7 @@ class ThreadLine extends StatelessWidget {
         alignment: end ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: most),
-          child: GlacierPressable(
+          child: _Sheets(count: count, open: open, child: GlacierPressable(
             onPressed: onOpen,
             onLongPress: () => threadMenu(context, open: onOpen, jump: onJump, write: onWrite),
             semanticLabel: who.isEmpty ? 'Open the thread, $replies' : 'Open the thread, $replies, the newest from $who',
@@ -136,11 +139,77 @@ class ThreadLine extends StatelessWidget {
                 ]),
               ),
             ),
-          ),
+          )),
         ),
       ),
     );
   }
+}
+
+/// A thread is as thick as it is long: sheets under the card, one more as it doubles and doubles again, which the
+/// pointer fans out a little. They are painted alone, so the card on them is as it was.
+class _Sheets extends StatefulWidget {
+  const _Sheets({required this.count, required this.open, required this.child});
+  final int count;
+  final bool open;
+  final Widget child;
+
+  /// How many there are under the card for [count] replies.
+  static int of(int count) => count < 2 ? 0 : count < 5 ? 1 : count < 12 ? 2 : count < 30 ? 3 : 4;
+  static const rest = 4.0;
+
+  @override
+  State<_Sheets> createState() => _SheetsState();
+}
+
+class _SheetsState extends State<_Sheets> {
+  bool _over = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (isBevelChrome(context.tokens)) return widget.child;
+    final t = context.tokens, sheets = _Sheets.of(widget.count);
+    return MouseRegion(
+      opaque: false,
+      onEnter: (_) => setState(() => _over = true),
+      onExit: (_) => setState(() => _over = false),
+      child: TweenAnimationBuilder<Offset>(
+        // How many, and how far they are fanned, in one.
+        tween: Tween(end: Offset(sheets.toDouble(), _over ? 1 : 0)),
+        duration: Pace.time(context, Pace.medium),
+        curve: Pace.arrive,
+        builder: (context, v, child) => CustomPaint(
+          key: const ValueKey('thread-sheets'),
+          painter: v.dx <= 0 ? null : _SheetsPainter(v.dx, v.dy, corner: t.radius('md'), top: t.color(widget.open ? 'app-paper-3' : 'app-paper-2'), ground: t.color('app-paper'), edge: Color.lerp(t.color('app-rule'), t.color('app-accent'), .3)!),
+          child: Padding(padding: EdgeInsets.only(bottom: _Sheets.rest * v.dx), child: child),
+        ),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+class _SheetsPainter extends CustomPainter {
+  const _SheetsPainter(this.sheets, this.fan, {required this.corner, required this.top, required this.ground, required this.edge});
+  final double sheets, fan, corner;
+  final Color top, ground, edge;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final foot = size.height - _Sheets.rest * sheets, line = Paint()..style = PaintingStyle.stroke..strokeWidth = 1;
+    for (var i = sheets.ceil(); i >= 1; i--) {
+      // The last of them may still be coming out from under the one before.
+      final at = i > sheets ? sheets : i.toDouble(), there = (sheets - i + 1).clamp(0.0, 1.0);
+      final down = at * (_Sheets.rest + 3.5 * fan), side = at * (6 - 2.5 * fan);
+      if (size.width - side * 2 < corner * 2) continue;
+      final sheet = RRect.fromLTRBR(side + .5, math.max(.5, foot + down - 24), size.width - side - .5, foot + down - .5, Radius.circular(corner));
+      canvas.drawRRect(sheet, Paint()..color = Color.lerp(top, ground, (.2 * at).clamp(0, .8))!.withValues(alpha: there));
+      canvas.drawRRect(sheet, line..color = edge.withValues(alpha: edge.a * there * (1 - .16 * at)));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SheetsPainter old) => old.sheets != sheets || old.fan != fan || old.top != top || old.ground != ground || old.edge != edge;
 }
 
 /// A thread's own mark: two speech bubbles, one behind the other, as a thread is replies under a message.

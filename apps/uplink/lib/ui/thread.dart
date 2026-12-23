@@ -20,6 +20,7 @@ import '../art/pixel_emoji.dart';
 import '../appearance/backgrounds.dart';
 import '../chat/composer_handoff.dart';
 import '../chat/dm_reply.dart';
+import '../chat/here.dart';
 import '../drop/host.dart';
 import '../drop/screen.dart';
 import '../chat/edits.dart';
@@ -90,12 +91,17 @@ import 'emoji_picker.dart';
 import 'emoji_suggestions.dart';
 import 'encryption.dart';
 import 'files_space/file_badge.dart' show FileBadge;
+import 'day_chapter.dart';
+import 'person_light.dart' show LitByPerson;
 import 'flat_line.dart' show FlatQuote, FlatLine, faceOfPicture;
 import 'followed_topics.dart';
 import 'interaction_motion.dart';
 import 'motion/motion.dart';
 import 'motion/ticks.dart';
 import 'jump_to_latest.dart';
+import 'loud.dart';
+import 'both_here.dart';
+import 'dialup/bevel.dart' show isBevelChrome;
 import 'markdown_field.dart';
 import 'media_menu.dart';
 import 'mention_field.dart' show mentionStyle;
@@ -355,6 +361,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
   });
 
+  /// This chat being open, told to the friend it is with (lib/chat/here.dart): one friend's chat alone.
+  late final _hereOut = HereOut((here) => unawaited(Friends.instance.sendHere(_people.first.address, here, typing: _typingOut.on)),
+    may: () => _currentThread && AppSeen.inFront && _friendAlone && Here.shared(AppState.of(context)));
+  bool get _friendAlone => !_isGhost && !_notes && _typingChat != null;
+
   /// Written to by username (`@name`, lib/standalone): words alone go that way, no pictures, stickers or voice yet.
   bool get _byName => _gmGroup == null && _people.isNotEmpty && _people.every((p) => p.address.startsWith('@'));
 
@@ -485,6 +496,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         if (!mounted) return;
         setState(() => _people = p);
         _loadE2e();
+        _hereOut.look();
       });
     }
     _changes = Sms.instance.changes.stream.listen((t) {
@@ -545,6 +557,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     _pending.forEach(_letPartsGo);
     if (_editing == null && widget.validateDraft == null) Sms.instance.setDraft(widget.thread, _text.text);
     _typingOut.dispose();
+    _hereOut.leave();
     // The spot itself was kept by the arrow (JumpToLatest) as it went; how many messages it took to get there goes with it.
     ScrollMemory.hold(_spot, _limit);
     _scroll.dispose();
@@ -568,12 +581,15 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       // No longer in front: what comes now is unread until the person is back, on this device and the others.
       Sms.instance.setOpenThread(null);
     }
+    _hereOut.look();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _around++;
+    // The switch for it is among the app's (Here.shared).
+    WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _hereOut.look() : null);
     final fold = AppState.of(context).foldReactions;
     if (fold == _foldOn) return;
     _foldOn = fold;
@@ -628,6 +644,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   void _friendsChanged() {
     if (mounted) _loadE2e();
+    if (mounted) _hereOut.look();
   }
 
   /// Add friend.
@@ -717,11 +734,14 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   bool _older = false;
   bool _readingOlder = false;
 
-  /// Holds [_step] more messages and reads the conversation again; one reading at a time.
-  Future<void> _readOlder() async {
+  /// How many more the bar at the edge reads in at a time, which is to be the whole of the conversation (ChatSpine).
+  static const _stride = 3000;
+
+  /// Holds [step] more messages and reads the conversation again; one reading at a time.
+  Future<void> _readOlder([int step = _step]) async {
     if (_readingOlder || !_older) return;
     _readingOlder = true;
-    _limit += _step;
+    _limit += step;
     try {
       await _load();
     } finally {
@@ -1055,7 +1075,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// Send: what is written and the pictures picked go, drawn at once as sending. If nothing went, the words and
   /// pictures are put back in the composer.
-  Future<void> _send() async {
+  Future<void> _send({BubbleEffect? loud}) async {
     _shortcodes.finishFaces();
     final typed = _text.text.trim();
     if ((typed.isEmpty && _attachments.isEmpty) || _sending) return;
@@ -1093,7 +1113,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     var filesDelivered = false;
     // An answer (GMFB-93) goes with the start of the message it answers quoted over it; words are needed to answer.
     final replying = _replying;
-    final body = replying != null && typed.isNotEmpty ? dmReplyBody(sentWith(replying.body).text, typed) : typed;
+    final body = loudWords(replying != null && typed.isNotEmpty ? dmReplyBody(sentWith(replying.body).text, typed) : typed, typed.isEmpty ? null : loud);
     if (googleGroup == null && replying != null) _quietly(() => _replying = null);
     final usage = {'chat': 'thread', 'kind': widget.usagePage.split('/').last, 'files': files.length, 'reply': replying != null, 'acceptance': 'transport'};
     // Keep the draft and quote intact until the selected conversation accepts the reply.
@@ -1453,8 +1473,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (_editing == null) _draftBeforeEdit = _text.value;
       _replying = null;
       _editing = m;
-      _text.text = m.body;
-      _text.selection = TextSelection.collapsed(offset: m.body.length);
+      // The words alone: how loud they were said is not for changing here.
+      final words = sentWith(m.body).text;
+      _text.text = words;
+      _text.selection = TextSelection.collapsed(offset: words.length);
     });
     _focus.requestFocus();
   }
@@ -1472,8 +1494,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   Future<void> _saveEdit() async {
     final m = _editing;
     if (m == null) return;
-    final body = _text.text.trim();
-    if (body.isEmpty || body == m.body.trim()) {
+    final words = _text.text.trim(), was = sentWith(m.body);
+    final body = '$words${m.body.substring(was.text.length)}';
+    if (words.isEmpty || words == was.text.trim()) {
       _cancelEdit();
       return;
     }
@@ -1494,7 +1517,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     _cancelEdit();
     try {
       await Sms.instance.editMessage(m, body);
-      if (send) await _sendWords(correctionText(body));
+      if (send) await _sendWords(correctionText(sentWith(body).text));
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t edit: $e', tone: GlacierToastTone.danger);
     }
@@ -2184,6 +2207,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       ],
       body: Stack(children: [
         if (!background.isNone) Positioned.fill(child: ChatBackgroundLayer(background: background)),
+        if (_friendAlone && !isBevelChrome(t)) Positioned.fill(child: BothHere(chat: _typingChat!, person: _people.first)),
         // Dial-Up writes the conversation as a chat room's transcript (lib/ui/message_line.dart); every other look draws
         // its bubbles, untouched.
         Positioned.fill(
@@ -2359,6 +2383,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           chat: _spot,
           follow: (id) => followTextChoice(context, widget.thread, msgs.where((m) => m.key == id).firstOrNull),
           marks: _marksOf(msgs),
+          photos: () => _photosOf(msgs),
+          person: _group || _people.length != 1 ? null : _people.first,
+          whole: _older ? () => _readOlder(_stride) : null,
           face: (who, name, mine, size) => Avatar(people: [mine ? const Person(address: '', name: 'You') : (_senders[who] ?? _people.where((p) => p.address == who).firstOrNull ?? (_people.length == 1 ? _people.first : Person(address: who)))], size: size, presence: false),
           // The list that can go straight to a row (lib/ui/chat_rows.dart): the map sends it to a message in one frame,
           // and it keeps someone reading far back where they are when a message comes.
@@ -2405,7 +2432,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         final card = vaultMessage(context, m.body, _soulsFriend, m.outgoing);
         if (card != null) {
           items.add(card);
-          if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+          if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
           return items;
         }
       }
@@ -2420,17 +2447,17 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             child: _fileCard(t, filed, m, maxWidth: PhotoStack.maxAcross(context), ground: m.outgoing && !flat ? mineBg : theirBubble(t, onBackground: !background.isNone), ink: m.outgoing && !flat ? mineInk : t.color('app-ink')),
           ),
         ));
-        if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+        if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
         return items;
       }
       // Souls a friend sent, or you sent them: the card, on the side of whoever sent (lib/ui/souls_send.dart; GMFB-39).
       final souls = _soulsCardOf(m);
       if (souls != null) {
         items.add(Padding(
-          padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
+          padding: EdgeInsetsDirectional.fromSTEB(flat ? FlatLine.wordsLeft(t) : t.space(3), t.space(1), t.space(3), t.space(1)),
           child: Align(alignment: m.outgoing && !flat ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart, child: _soulsCard(souls, msgs, i, maxWidth: MediaQuery.sizeOf(context).width * 0.8)),
         ));
-        if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+        if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
         return items;
       }
       // The Wallet plugin's cards (an ask, an address, a payment), on the side of whoever sent
@@ -2438,23 +2465,23 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       final coins = _walletCard(m, msgs, i, maxWidth: MediaQuery.sizeOf(context).width * 0.8);
       if (coins != null) {
         items.add(Padding(
-          padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
+          padding: EdgeInsetsDirectional.fromSTEB(flat ? FlatLine.wordsLeft(t) : t.space(3), t.space(1), t.space(3), t.space(1)),
           child: Align(alignment: m.outgoing && !flat ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart, child: coins),
         ));
-        if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+        if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
         return items;
       }
       if (m.notice == 'moved' || m.notice == 'contested') {
         // A friend who started over with new keys (lib/net/moves.dart): pressed to compare the safety number.
         items.add(_moveLine(m, busy: busy));
-        if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+        if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
         return items;
       }
       if (m.notice == 'device') {
         // A friend's account using a device not seen before (A2): quiet, and pressed, where there is a safety number
         // with them, it opens to compare.
         items.add(_deviceLine(m, busy: busy));
-        if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+        if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
         return items;
       }
       if (_isLine(m)) {
@@ -2468,7 +2495,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           busy: busy,
           onLongPress: () => _messageMenu(m),
         ));
-        if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+        if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
         return items;
       }
       final firstOfRun = !joins(older, m) || !_sameDay(older!.date, m.date);
@@ -2573,8 +2600,36 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         thread: widget.thread,
       ))))));
       if (_group && m.key == _firstNewKey) items.add(Padding(key: const ValueKey('new-messages'), padding: EdgeInsets.symmetric(horizontal: t.space(3)), child: NewMessagesDivider(mark: m.key)));
-      if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+      if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
     return items;
+  }
+
+  /// The photos along the conversation, by their message's place in [msgs].
+  Map<int, Future<Uint8List?> Function()> _photosOf(List<Message> msgs) {
+    final photos = <int, Future<Uint8List?> Function()>{};
+    for (final (i, m) in msgs.indexed) {
+      final part = m.attachments.where((a) => a.isImage && !a.isSticker).firstOrNull;
+      if (part != null) {
+        photos[i] = () => Sms.instance.part(part.id);
+      } else if (_fileCardOf(m)?.files.where((f) => f.thumb != null).firstOrNull case final file?) {
+        photos[i] = () async => file.thumb;
+      }
+    }
+    return photos;
+  }
+
+  /// The day over its first message, at [i]: a chapter where there was a conversation in it, in the colour of whoever it
+  /// is with.
+  Widget _dayOver(List<Message> msgs, int i, {required bool busy}) {
+    final quiet = _DayHeading(date: msgs[i].date, busy: busy);
+    // Over a picture its words stand on a pill; and the oldest day held may go on in what is not read yet.
+    if (busy || (_older && i == msgs.length - 1)) return quiet;
+    final talk = DayTalk.of(i, (k) => msgs[k].date.millisecondsSinceEpoch, quiet: (k) => _isLine(msgs[k]));
+    if (_group || _people.length != 1) return DayOver(chat: _spot, talk: talk, quiet: quiet);
+    return LitByPerson(person: _people.first, builder: (context, light) {
+      final t = context.tokens;
+      return DayOver(chat: _spot, talk: talk, quiet: quiet, color: light.heard(t.color('app-paper'), t.color('app-accent')));
+    });
   }
 
   /// What [p]'s face is now that this page is not told of: a friend's picture, whose profile a press on it opens, and
@@ -3073,6 +3128,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               onEmoji: emoji,
               send: editing ? IconTap(key: const ValueKey('composer-send'), icon: Lucide.check, label: 'Save edit', filled: true, size: 16, box: composerButtonSize(t), onPressed: canSend ? _saveEdit : null) : null,
               onSendMenu: editing || _replying != null || _attachments.isNotEmpty || _scheduleTarget == null || _text.text.trim().isEmpty ? null : _sendMenu,
+              // To friends on Uplink alone: another phone would show the note it goes with.
+              loud: (_byName || _isGhost) && !_notes && _attachments.isEmpty && _text.text.trim().isNotEmpty ? (() => _text.text.trim(), (e) => _send(loud: e)) : null,
               // The Wallet plugin's wallet, in a chat with a friend: its panel of balances, Send and Request.
               onVault: !editing && !_notes && !_sending && _scheduleTarget != null &&
                   (_isGhost || !_byName || friend != null) && vaultPlugin(AppState.of(context)) != null ? _shareVault : null,
@@ -3088,7 +3145,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               // Who is typing here (lib/chat/typing.dart): a friend, or members of a group of friends.
               if (_typingChat case final chat? when !editing) TypingLine(chat: chat, nameOf: _typistName),
               if (!editing) ScheduledStrip(to: _scheduleTarget),
-              ComposerBox(draft: (_text, _focus), asksFeedback: true, field: field, typing: typing, plus: buttons.plus, ends: buttons.ends, below: buttons.below),
+              LoudGround(child: ComposerBox(draft: (_text, _focus), asksFeedback: true, field: field, typing: typing, plus: buttons.plus, ends: buttons.ends, below: buttons.below)),
             ]);
           })),
           if (!isMms && !editing && parts > 1)
@@ -3343,6 +3400,7 @@ class _Bubble extends StatelessWidget {
     final emojis = m.attachments.isEmpty && !unopened && app.bigEmoji ? emojiOnly(body) : 0;
     final jumbo = emojis >= 1 && emojis <= 3;
     final photos = _phonePhotos(m);
+    final loud = unopened ? 0.0 : loudness(sent.bubble);
 
     final content = <Widget>[
       for (final a in m.attachments)
@@ -3413,7 +3471,9 @@ class _Bubble extends StatelessWidget {
                   body,
                   ink: ink,
                   // Settings › Appearance › Text size.
-                  style: pageText(t, t.chatTextSize * app.textScale * (t.graphite ? 1.0 : size), color: ink, height: 1.35),
+                  style: loud == 0
+                      ? pageText(t, t.chatTextSize * app.textScale * (t.graphite ? 1.0 : size), color: ink, height: 1.35)
+                      : loudStyle(t, body, loud, t.chatTextSize * app.textScale * (t.graphite ? 1.0 : size), ink),
                   // An "@username" pressed opens who it is on Uplink.
                   mentions: handleMentions(body),
                   after: [if (shown != null) translationMark(shown!, ink)],
@@ -3457,7 +3517,7 @@ class _Bubble extends StatelessWidget {
       );
     }
     if (sent.bubble != null && sent.bubble != BubbleEffect.invisibleInk) {
-      bubble = BubbleEntrance(effect: sent.bubble!, play: playEntrance, child: bubble);
+      bubble = BubbleEntrance(effect: sent.bubble!, play: playEntrance, large: loud > 0, child: bubble);
     }
     if (highlighted) {
       bubble = DecoratedBox(

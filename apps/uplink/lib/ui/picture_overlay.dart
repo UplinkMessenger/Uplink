@@ -15,6 +15,7 @@ import '../l10n/words.dart';
 import '../platform_info.dart';
 import '../sms.dart' show Sms;
 import 'common.dart';
+import 'picture_light.dart';
 
 /// Materialize the full picture only after a Copy or Save command.
 Future<String> pictureFile(Uint8List bytes) async {
@@ -73,12 +74,15 @@ Future<void> showPictureOverlay(BuildContext context, {Uint8List? bytes, String?
 /// Move only the image. The delegate sees its fitted size after layout, so
 /// a portrait image and a landscape thumbnail can share the same transition.
 class _PictureFlight extends FlowDelegate {
-  _PictureFlight(this.origin, this.animation) : super(repaint: animation);
+  _PictureFlight(this.origin, this.animation, this.round) : super(repaint: animation);
   final Rect? origin;
+
+  /// Kept free round the picture.
+  final EdgeInsets round;
   final Animation<double> animation;
 
   @override
-  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) => constraints.loosen();
+  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) => constraints.loosen().deflate(round);
 
   @override
   void paintChildren(FlowPaintingContext context) {
@@ -97,6 +101,9 @@ class _PictureFlight extends FlowDelegate {
 
   @override
   bool shouldRepaint(_PictureFlight old) => old.origin != origin || old.animation != animation;
+
+  @override
+  bool shouldRelayout(_PictureFlight old) => old.round != round;
 }
 
 /// The overlay's page ([showPictureOverlay] raises it): the picture from [bytes], or the file at [path] once there.
@@ -128,6 +135,9 @@ class PictureOverlay extends StatefulWidget implements UsagePage {
 class _PictureOverlayState extends State<PictureOverlay> {
   String? _path;
   bool _failed = false;
+
+  /// Something of the picture is on the screen, small or whole: it gives its light from then on.
+  bool _seen = false;
   final _focus = FocusNode();
 
   @override
@@ -210,6 +220,17 @@ class _PictureOverlayState extends State<PictureOverlay> {
     }
   }
 
+  /// [child] is a frame of the picture itself.
+  Widget _shows(Widget child) {
+    if (!_seen) {
+      _seen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    }
+    return child;
+  }
+
   @override
   Widget build(BuildContext context) {
     final pad = MediaQuery.paddingOf(context);
@@ -217,14 +238,16 @@ class _PictureOverlayState extends State<PictureOverlay> {
     const loading = FractionallySizedBox(widthFactor: 0.9, child: AspectRatio(aspectRatio: 4 / 3, child: SkeletonPicture(radius: 12)));
     const unavailable = Tr("Can't show this picture here", style: TextStyle(color: Color(0xE6FFFFFF)));
     final small = thumb == null ? null : Image.memory(thumb, fit: BoxFit.contain, filterQuality: FilterQuality.medium,
-      frameBuilder: (_, child, frame, _) => frame == null ? loading : child,
+      frameBuilder: (_, child, frame, _) => frame == null ? loading : _shows(child),
       errorBuilder: (_, _, _) => unavailable);
     final ImageProvider? source = widget.bytes != null ? MemoryImage(widget.bytes!) : localPictureSource(_path);
     final shown = source == null ? small ?? (_failed ? unavailable : loading) : Image(
       image: source, fit: BoxFit.contain,
-      frameBuilder: (_, child, frame, _) => frame == null ? small ?? loading : child,
+      frameBuilder: (_, child, frame, _) => frame == null ? small ?? loading : _shows(child),
       errorBuilder: (_, _, _) => small ?? unavailable,
     );
+    // On a computer some of the dark is left on every side, for the picture's light. A phone's screen is all picture.
+    final window = MediaQuery.sizeOf(context), round = window.width < 900 ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: 56, vertical: window.height < 600 ? 24 : 56);
     // Copy and Save once the picture itself is here, not its small stand-in.
     final have = source != null;
     return Focus(
@@ -251,8 +274,10 @@ class _PictureOverlayState extends State<PictureOverlay> {
               key: const ValueKey('picture-overlay'),
               maxScale: 6,
               child: Flow(
-                delegate: _PictureFlight(widget.origin, ModalRoute.of(context)?.animation ?? kAlwaysCompleteAnimation),
-                children: [Stack(alignment: Alignment.center, children: [
+                delegate: _PictureFlight(widget.origin, ModalRoute.of(context)?.animation ?? kAlwaysCompleteAnimation, round),
+                children: [Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
+                  // From its small stand-in where there is one: the same colours, and here already.
+                  if (_seen) Positioned.fill(child: PictureLight(bytes: thumb ?? widget.bytes, path: _path)),
                   ConstrainedBox(constraints: BoxConstraints(minWidth: widget.least, minHeight: widget.least), child: shown),
                   if (small != null && !have && !_failed && widget.coming != null) const GhostSpinner(size: 24),
                 ])],

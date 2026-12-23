@@ -20,7 +20,9 @@ import '../art/app_icon.dart';
 import 'common.dart' show Choice, editingMenu, RightClick, MenuTarget, showChoices, IconTap;
 import 'nav_bar.dart' show NavPill;
 import 'shell.dart' show pillScrolledScale;
+import '../effects.dart' show BubbleEffect;
 import 'feedback_tab.dart' show FeedbackTab;
+import 'loud.dart' show LoudSend;
 import 'github_suggestion.dart';
 import '../sms.dart' show Sms;
 import '../native_client.dart';
@@ -576,7 +578,7 @@ class _ComposerAdd extends StatelessWidget {
 
 /// Keep Add and Send at opposite ends. Typing changes readiness without replacing
 /// the tools or moving the caret. A custom [send] can save an edit or stop a task.
-/// [onSendMenu] opens Send later on a long press or secondary click.
+/// [onSendMenu] opens Send later on a long press or secondary click, [loud] says the words louder on the press.
 ({Widget plus, List<Widget> ends, List<Widget> below}) composerButtons(
   Tokens t, {
   required bool hasSomething,
@@ -588,6 +590,7 @@ class _ComposerAdd extends StatelessWidget {
   bool emoji = false,
   Widget? send,
   VoidCallback? onSendMenu,
+  (String Function(), void Function(BubbleEffect?))? loud,
   bool attachmentMenu = false,
   VoidCallback? onVault,
   List<Widget> extra = const [],
@@ -599,7 +602,16 @@ class _ComposerAdd extends StatelessWidget {
   Widget tap(LucideIcon icon, String label, VoidCallback? on, {String? key}) => IconTap(key: key == null ? null : ValueKey(key), icon: icon, label: label, size: 19, box: box, color: ink, onPressed: on);
   final ready = hasSomething ? onSend : null;
   final sendTap = send ?? IconTap(key: const ValueKey('composer-send'), icon: t.graphite ? Lucide.send : Lucide.arrowUp, label: 'Send', filled: true, size: 19, box: box, onPressed: ready);
-  final sendButton = send != null || onSendMenu == null || ready == null ? sendTap : MenuTarget(open: onSendMenu, child: GestureDetector(key: const ValueKey('composer-send-hold'), onLongPress: onSendMenu, child: sendTap));
+  // Held, it says the words louder where they can be ([loud]: the words, and how they are sent), and Send later is
+  // slid onto from there; else holding it is Send later. A mouse's other button is Send later in both.
+  final hold = send != null || ready == null
+      ? null
+      : loud != null
+      ? LoudSend(words: loud.$1, onSend: loud.$2, later: onSendMenu, child: sendTap)
+      : onSendMenu != null
+      ? GestureDetector(key: const ValueKey('composer-send-hold'), onLongPress: onSendMenu, child: sendTap)
+      : null;
+  final sendButton = hold == null ? sendTap : onSendMenu == null ? hold : MenuTarget(open: onSendMenu, child: hold);
   final actions = <Widget>[
     if (onVault != null) tap(_vaultSafe, 'Share secret', onVault, key: 'composer-vault'),
     ...extra,

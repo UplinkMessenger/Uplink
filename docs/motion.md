@@ -15,7 +15,7 @@ Uplink moves so a person can tell where something came from, where it went and w
 ## Rules
 
 - **One curve for arriving**, `Cubic(.16, 1, .3, 1)`. It leaves quickly and lands without a bounce. Leaving uses `Cubic(.4, 0, 1, 1)` and takes 60% of the time.
-- **Four lengths.** 120 ms for a touch, 200 for something small, 280 for a row or a bar, 380 for a panel or a page. One-shots, stagger included, end within 600 ms. The four that may take longer are named under [The moments people wait for](#the-moments-people-wait-for).
+- **Four lengths.** 120 ms for a touch, 200 for something small, 280 for a row or a bar, 380 for a panel or a page. One-shots, stagger included, end within 600 ms. The few that may take longer are named under [The moments people wait for](#the-moments-people-wait-for) and [What a chat shows of the people in it](#what-a-chat-shows-of-the-people-in-it).
 - **Tone before colour, and never a wobble.** Emphasis is light passing over a surface. No bounce, squash or spin.
 - **Only one thing leads.** Everything else follows it on the same clock or stays still.
 - **Nothing runs at rest.** A screen nobody is touching schedules no frames. Trace loops only while real work is pending. The two stars of the invite pass are the one ornament that keeps moving, at half the screen's rate and only where they are seen.
@@ -53,8 +53,27 @@ A few things are done rarely and matter when they are: calling someone, sending 
 
 - **Three may last longer than 600 ms**: something sent over (1150 ms), what comes up behind a circle that has just been joined (about 1100 ms), and the invite pass as it opens (780 ms for the star, and the light closes at 1160). Nothing waits for them. The page underneath is ready and can be pressed from the first frame.
 - **It says what is true.** Something sets out when it was sent and not before. Its card is only closed once the payment is. Where the card it was to land in is not on the screen, what was sent fades on its way and does not land on nothing.
+- **The card it lands in is then engraved** (1100 ms, `Engraved`): the lines of a banknote are drawn behind the amount, once, when the payment is known to have gone through. One that had gone through before the chat was opened has them already.
 - **Each has a place at both ends.** Where one of the ends is not on the page there is no flight: the thing is simply there, or comes up where it stands.
 - **It is rare or it is not here.** A thing done twenty times a day gets one of the five verbs in its usual size.
+
+## What a chat shows of the people in it
+
+These say something true about who is there and how much was said. None of them runs at rest.
+
+| Where | What is seen |
+| --- | --- |
+| A photo opened (`PictureLight`) | The dark round it takes the photo's own colours, from the side they are on. It comes with the photo and goes with it. |
+| A day with five messages or more (`DayChapter`) | The date stands large, with a line of when in the day people wrote. The line rises once, as it comes into sight. |
+| A long chat on a computer (`ChatSpine`) | In place of the scroll bar, the whole chat as a line that is thick where there was much talk. Under the pointer it opens and names the month. |
+| A poll (`Standing`) | Its bars are the people who chose each answer. Someone who changes their mind walks across (380 ms). Only polls asked since this came show who chose what; the older ones were answered without being told. |
+| A gathering | A poster with the number needed, filled from the foot by the colours of those who are in (600 ms). |
+| A thread's line | It lies on sheets, one more each time it has about doubled. They fan out a little under the pointer (280 ms), and nothing round them moves. |
+| Send held down (`LoudSend`) | The words grow for as long as it is held, 1400 ms to the loudest. They are sent as loud as they got and stand that large on both sides. Slid away, nothing is sent; slid onto the clock, they are sent later. |
+| A friend has the chat open too (`BothHere`) | A faint light from each side. It takes 1800 ms to come, so that it is never seen arriving, and 1200 to answer their typing. |
+
+- **`BothHere` is the slowest thing in the app and the faintest.** It is a change of light in the room. It is at most 17% of someone's colour and is out before the head and foot of the page. It goes both ways or not at all: with Settings › Privacy & security › Both here off, or shown as Invisible, nothing is told and nothing is seen.
+- **Loudness goes with the words** as an iPhone's Loud and Slam do, so an Uplink from before plays the effect. It is offered to friends on Uplink alone.
 
 ## Building blocks
 
@@ -99,6 +118,7 @@ Things to keep in mind:
 - A `setState` below a `LayoutBuilder` lays that whole box out again and paints the layer it is in. Do not call it at every frame, and where something below one must, put a `RepaintBoundary` round the `LayoutBuilder`.
 - `test/hover_ground_test.dart` holds the hover to what is said above.
 - `test/stardust_pass_test.dart` holds the invite pass to what is said above.
+- `test/both_here_test.dart` holds the light two people share to what is said above.
 - `test/key_moments_test.dart` holds the moments people wait for to what is said above.
 - `test/motion_cost_test.dart` holds the building blocks to this, and that they still move.
 

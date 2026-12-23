@@ -14,7 +14,7 @@ typedef Gathering = ({int needed, int until});
 /// device, from the votes it has: no server counts anything.
 @immutable
 class PollSpec {
-  const PollSpec({required this.options, this.multi = false, this.gathering});
+  const PollSpec({required this.options, this.multi = false, this.gathering, this.shown = false});
 
   static const gatheringOptions = ['Count me in', 'Can’t make it'];
   static const maxGroup = 12;
@@ -37,6 +37,13 @@ class PollSpec {
   /// Whether more than one answer may be chosen.
   final bool multi;
 
+  /// Everyone here sees who chose what, as whoever answers is told. A poll from before, or handed on by an app from
+  /// before, is not: it shows how many chose each and no names.
+  ///
+  /// It goes as the message's own `pw` and not in `pl`: an older app keeps only what it knows of `pl`, and the poll it
+  /// handed on would no longer be what its author signed (space_seals.dart).
+  final bool shown;
+
   // How many answers a poll may have, and the most characters in an answer and in the question.
   static const least = 2;
   static const most = 10;
@@ -50,7 +57,7 @@ class PollSpec {
   };
 
   /// From what came, or null where it is not a poll this app can show.
-  static PollSpec? fromJson(Object? j) {
+  static PollSpec? fromJson(Object? j, {bool shown = false}) {
     if (j is! Map || j['o'] is! List) return null;
     final options = [
       for (final o in (j['o'] as List).take(most))
@@ -60,6 +67,7 @@ class PollSpec {
     return PollSpec(
       options: options,
       multi: j['m'] == 1,
+      shown: shown,
       gathering: switch (j['g']) {
         [int needed, int until] => (needed: needed, until: until),
         _ => null,
@@ -69,19 +77,19 @@ class PollSpec {
 
   /// [options] as written, tidied: blank ones left out, each cut to [optionMost], no more than [most]; null where
   /// fewer than [least] are left.
-  static PollSpec? of(List<String> options, {bool multi = false}) {
+  static PollSpec? of(List<String> options, {bool multi = false, bool shown = false}) {
     final kept = [
       for (final o in options)
         if (o.trim().isNotEmpty) o.trim().length > optionMost ? o.trim().substring(0, optionMost) : o.trim(),
     ].take(most).toList();
-    return kept.length < least ? null : PollSpec(options: kept, multi: multi);
+    return kept.length < least ? null : PollSpec(options: kept, multi: multi, shown: shown);
   }
 
   @override
-  bool operator ==(Object other) => other is PollSpec && other.multi == multi && other.gathering == gathering && listEquals(other.options, options);
+  bool operator ==(Object other) => other is PollSpec && other.multi == multi && other.shown == shown && other.gathering == gathering && listEquals(other.options, options);
 
   @override
-  int get hashCode => Object.hash(multi, gathering, Object.hashAll(options));
+  int get hashCode => Object.hash(multi, shown, gathering, Object.hashAll(options));
 }
 
 /// One person's vote: the answers they chose (their indexes) and when.
@@ -114,10 +122,14 @@ class PollVote {
 /// A poll's answers counted: how many chose each, how many voted, and what this device's person chose.
 @immutable
 class PollTally {
-  const PollTally({required this.counts, required this.voters, required this.mine});
+  const PollTally({required this.counts, required this.voters, required this.mine, this.people = const []});
   final List<int> counts;
   final int voters;
   final List<int> mine;
+
+  /// Who chose each answer, whoever did so first at the front: by the id they last voted under, [mine]'s by this
+  /// device's own.
+  final List<List<String>> people;
 
   /// The share of [voters] who chose answer [i], from 0 to 1.
   double share(int i) => voters == 0 ? 0 : counts[i] / voters;
@@ -127,22 +139,28 @@ class PollTally {
 /// voted ([personOf]: a voter's id to who they are, their username where known), their latest vote theirs; [me] is
 /// this device's person.
 PollTally tallyPoll(PollSpec spec, Map<String, PollVote> votes, {required String Function(String id) personOf, required String me}) {
-  final latest = <String, PollVote>{};
+  final latest = <String, PollVote>{}, under = <String, String>{};
   for (final e in votes.entries) {
     final who = personOf(e.key);
     final had = latest[who];
-    if (had == null || e.value.at > had.at) latest[who] = e.value;
+    if (had == null || e.value.at > had.at) {
+      latest[who] = e.value;
+      under[who] = e.key;
+    }
   }
-  final counts = List<int>.filled(spec.options.length, 0);
+  final self = personOf(me), people = [for (final _ in spec.options) <String>[]];
   var voters = 0;
-  for (final v in latest.values) {
-    final chosen = PollVote.valid(spec, v.choices);
+  for (final who in latest.keys.toList()..sort((a, b) {
+    final by = latest[a]!.at.compareTo(latest[b]!.at);
+    return by != 0 ? by : a.compareTo(b);
+  })) {
+    final chosen = PollVote.valid(spec, latest[who]!.choices);
     if (chosen.isEmpty) continue;
     voters++;
     for (final c in chosen) {
-      counts[c]++;
+      people[c].add(who == self ? me : under[who]!);
     }
   }
-  final mine = latest[personOf(me)];
-  return PollTally(counts: counts, voters: voters, mine: mine == null ? const [] : PollVote.valid(spec, mine.choices));
+  final mine = latest[self];
+  return PollTally(counts: [for (final p in people) p.length], people: people, voters: voters, mine: mine == null ? const [] : PollVote.valid(spec, mine.choices));
 }

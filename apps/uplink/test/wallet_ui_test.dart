@@ -29,6 +29,7 @@ import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:ghost_messaging/wallet/wc/wc_relay.dart';
 
+import 'support/card_says.dart';
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 import 'support/wallet_harness.dart';
@@ -359,9 +360,9 @@ void main() {
     expect(find.textContaining(mayaAddress), findsOneWidget);
     expect(find.textContaining('Receives MON and USDC on Monad'), findsOneWidget);
     expect(book.of('maya-id')!.card, theirAddress, reason: 'a friend\'s address is learned as its card is drawn');
-    expect(find.text('Maya sent you 0.05 MON on Monad'), findsOneWidget);
+    expect(cardSays('Maya sent you 0.05 MON on Monad'), findsOneWidget);
     expect(find.text('for the pizza'), findsOneWidget);
-    expect(find.text('1 MON on Monad from Maya'), findsOneWidget);
+    expect(cardSays('1 MON on Monad from Maya'), findsOneWidget);
     expect(find.textContaining('On its way'), findsOneWidget);
     expect(find.text('Not confirmed'), findsOneWidget);
     expect(find.textContaining('This says Maya sent you 9 MON on Monad'), findsOneWidget);
@@ -372,10 +373,10 @@ void main() {
     now = now.add(const Duration(seconds: 5));
     await tester.pump(const Duration(seconds: 5));
     await settle(tester);
-    expect(find.text('Maya sent you 1 MON on Monad'), findsOneWidget);
+    expect(cardSays('Maya sent you 1 MON on Monad'), findsOneWidget);
     expect(find.text('Confirmed on Monad.'), findsOneWidget);
     // A press on a payment offers its page on the explorer.
-    await tester.tap(find.text('Maya sent you 0.05 MON on Monad'));
+    await tester.tap(cardSays('Maya sent you 0.05 MON on Monad'));
     await settle(tester);
     await tester.tap(find.text('Look at it on Monadscan'));
     await settle(tester);
@@ -878,7 +879,7 @@ void main() {
       final app = AppState()..set('plugin_wallet', 'on');
       await pumpScreen(tester, sheet, const ThreadScreen(thread: 61, people: [Person(address: '@maya', name: 'Maya')]), app);
       await settle(tester);
-      expect(find.text('Maya sent you 0.05 MON on Monad'), findsOneWidget, reason: 'looked up, and found');
+      expect(cardSays('Maya sent you 0.05 MON on Monad'), findsOneWidget, reason: 'looked up, and found');
       expect(find.text('Maya\'s wallet address'), findsOneWidget);
       expect(find.text('You asked Maya for a wallet address'), findsOneWidget);
       expect(find.textContaining('Wallet payment:'), findsNothing, reason: 'the cards, not their words');
@@ -913,7 +914,7 @@ void main() {
       await pumpScreen(tester, sheet, const ThreadScreen(thread: 62, people: [Person(address: '@maya', name: 'Maya')]), AppState());
       await settle(tester);
       expect(find.text('Maya says 0.05 MON on Monad was sent to you'), findsOneWidget);
-      expect(find.text('Maya sent you 0.05 MON on Monad'), findsNothing);
+      expect(cardSays('Maya sent you 0.05 MON on Monad'), findsNothing);
       expect(find.textContaining('Add the Wallet plugin in Settings › Plugins to answer'), findsOneWidget);
       expect(chain.asked, isEmpty);
       expect(find.byKey(const ValueKey('composer-wallet')), findsNothing, reason: 'no wallet in the bar without the plugin');
@@ -932,7 +933,7 @@ void main() {
       ];
       await pumpScreen(tester, sheet, const ThreadScreen(thread: 63, people: [Person(address: '+15551230042', name: 'Dad')]), AppState()..set('plugin_wallet', 'on'));
       await settle(tester);
-      expect(find.text('Dad sent you 0.05 MON on Monad'), findsNothing);
+      expect(cardSays('Dad sent you 0.05 MON on Monad'), findsNothing);
       expect(find.textContaining('Wallet payment:', findRichText: true), findsOneWidget);
       expect(chain.asked, isEmpty);
       await done(tester);

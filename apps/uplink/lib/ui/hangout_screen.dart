@@ -96,6 +96,7 @@ import 'space_thread.dart';
 import 'thread_aside.dart';
 import 'export_ui.dart';
 import 'discord_archive_view.dart' show DiscordArchiveBar;
+import 'day_chapter.dart';
 import 'flat_line.dart';
 import 'voice_screen.dart';
 import 'jump_to_latest.dart';
@@ -1473,6 +1474,7 @@ class _HangoutChatState extends State<HangoutChat> {
         // Where each message is now: a row keeps its place in the tree, and what it holds, as others come in under it.
         final places = _places;
         final now = SpaceLine.rulesNow(room);
+        DayTalk? talkOf(int i) => DayTalk.of(i, (k) => _atOf(rows[k]), quiet: (k) => rows[k] is! HangoutMessage);
         final chat = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // The message the owner or an admin pinned, over everything (GMFB-134).
           _PinnedBar(room: room, onShow: _showMessage),
@@ -1513,6 +1515,11 @@ class _HangoutChatState extends State<HangoutChat> {
                     chat: _spot,
                     follow: (id) => followSpaceChoice(context, room.channel, room.messages.where((m) => m.id == id).firstOrNull),
                     marks: _marksFor(rows, room.me),
+                    photos: () => {
+                      for (final (i, row) in rows.indexed)
+                        if (row is HangoutMessage)
+                          if (row.files.where((f) => f.thumb != null).firstOrNull case final file?) i: () async => file.thumb,
+                    },
                     face: (who, name, mine, size) => SpaceFace(room: room, id: mine ? room.me : who, name: name, size: size),
                     lead: going.length,
                     // The list that can go straight to a row (lib/ui/chat_rows.dart).
@@ -1555,7 +1562,7 @@ class _HangoutChatState extends State<HangoutChat> {
                             : CircleSystemLine(note: row);
                         if (!newDay) return line;
                         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          DayTurn(dayHeading(at)),
+                          DayOver(chat: _spot, talk: talkOf(i), quiet: DayTurn(dayHeading(at))),
                           line,
                         ]);
                       }
@@ -1578,12 +1585,12 @@ class _HangoutChatState extends State<HangoutChat> {
                       // Its thread's line under it, where it has one (GMFB-36): on the left under the words.
                       final thread = threads?[m.id];
                       final open = openThreadId == m.id, sought = m.id == _shownId, puffing = _poofing.contains(m.id);
-                      final day = newDay ? dayHeading(at) : null;
+                      final day = newDay ? dayHeading(at) : null, talk = newDay ? talkOf(i) : null;
                       // Drawn again only where something of its own changed: the message and what is told of it, its place in
                       // its run, its thread, its day; or anything told round the messages ([_around], HangoutRoom.changes).
                       final bubble = DrawnFor(
                         of: [
-                          ...SpaceLine.drawnFrom(room, m), now, first, day, open, sought, puffing, t, _around,
+                          ...SpaceLine.drawnFrom(room, m), now, first, day, talk, open, sought, puffing, t, _around,
                           if (thread != null) ...[thread.count, thread.last, thread.last.name.isEmpty ? Voice.instance.nameOf(thread.last.from) : null, ago(DateTime.fromMillisecondsSinceEpoch(thread.last.at))],
                         ],
                         builder: (context) {
@@ -1621,7 +1628,7 @@ class _HangoutChatState extends State<HangoutChat> {
                           final found = sought ? KeyedSubtree(key: _shownKey, child: LightPass(value: m.id, onInsert: true, color: t.chosen, strength: .22, hold: .7, ms: 1200, child: shown)) : shown;
                           if (day == null) return found;
                           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                            DayTurn(day),
+                            DayOver(chat: _spot, talk: talk, quiet: DayTurn(day)),
                             found,
                           ]);
                         },

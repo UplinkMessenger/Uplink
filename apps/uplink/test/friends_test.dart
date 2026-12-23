@@ -7,6 +7,7 @@ import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/net/carrier.dart' show Peer;
 import 'package:ghost_messaging/net/packet.dart';
 import 'package:ghost_messaging/sms.dart' show E2eState;
+import 'package:ghost_messaging/chat/here.dart';
 import 'package:ghost_messaging/chat/typing.dart';
 
 import 'support/fake_friends.dart';
@@ -156,6 +157,36 @@ void main() {
     await annsPhone.sendTyping(ben, false);
     await settle();
     expect(Typing.instance.inChat(Typing.friendChat(ann)), isEmpty);
+  });
+
+  test('having a friend\'s chat open is told to them as their typing is, and an Uplink from before reads only that', () async {
+    final was = Friends.hereNow;
+    addTearDown(() {
+      Friends.hereNow = was;
+      Typing.instance.clear();
+      Here.open.clear();
+    });
+    await two(annIs: 'yes', benIs: 'yes');
+    Friends.hereNow = (_) => false;
+    await annsPhone.sendHere(ben, true, typing: false);
+    await settle();
+    expect(a.sent, isEmpty, reason: 'they are not using the app');
+    Friends.hereNow = (_) => true;
+    await annsPhone.sendHere(ben, true, typing: false);
+    await settle();
+    final sent = a.sent.single;
+    expect((sent.envelope.kind, sent.envelope.ack, sent.sealed), ('typing', false, true));
+    expect(sent.envelope.body, {'on': false, 'here': true});
+    final chat = Typing.friendChat(ann);
+    expect(Here.open.inChat(chat), [bensPhone.idOf(ann)]);
+    expect(Typing.instance.inChat(chat), isEmpty);
+    // Typing says nothing of it, and leaves it as it was.
+    await annsPhone.sendTyping(ben, true);
+    await settle();
+    expect((Here.open.inChat(chat).length, Typing.instance.inChat(chat).length), (1, 1));
+    await annsPhone.sendHere(ben, false, typing: true);
+    await settle();
+    expect((Here.open.inChat(chat).length, Typing.instance.inChat(chat).length), (0, 1));
   });
 
   test('what a friend writes goes by the routes and is kept on both phones', () async {
