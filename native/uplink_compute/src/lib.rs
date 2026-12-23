@@ -13,6 +13,20 @@ mod palette;
     target_os = "android"
 ))]
 mod history;
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+mod thumbnails;
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+mod topics;
 
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};

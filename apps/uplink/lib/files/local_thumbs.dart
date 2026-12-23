@@ -10,6 +10,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../compute/thumbnails_types.dart' show thumbnailSourceLimit;
 import 'files_store.dart';
 
 /// A file's list row and grid tile share one job. Only those views are
@@ -33,7 +34,7 @@ class LocalThumbs {
     if (f.thumb != null) return f.thumb;
     if (_made.containsKey(f.id)) return _made[f.id];
     if (f.kind != FileKind.image && f.kind != FileKind.video) return null;
-    if (f.kind == FileKind.image && f.size > 40 << 20) return null;
+    if (f.kind == FileKind.image && f.size > thumbnailSourceLimit) return null;
     final pending = _pending[f.id];
     if (pending != null) return pending.future;
     if (FilesStore.instance.browser) return null;
