@@ -9,6 +9,13 @@
     target_os = "android"
 ))]
 mod digest;
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+mod file_chunk;
 
 #[allow(unsafe_code)]
 mod ffi;
