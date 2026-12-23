@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
+import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
@@ -15,11 +16,7 @@ import '../sounds.dart';
 import 'call_sign.dart';
 import 'computers.dart' show PairButton;
 import 'profile_card.dart' show ProfileFace;
-import 'signal_entry.dart';
-
-const _mist = Color(0xff90faff);
-const _night = Color(0xff0d194a);
-const _white = Color(0xffefffff);
+import 'signal_entry.dart' show SignalLink;
 
 /// Only the four pitches and their timing are displayed. A rename doesn't
 /// change a signed-in account's tune. A local profile can use its handle.
@@ -44,10 +41,10 @@ Future<void> showYourCallsign(NavigatorState navigator, {bool welcome = false, b
     transitionsBuilder: (context, animation, _, child) =>
         MediaQuery.disableAnimationsOf(context) || context.tokens.reducedMotion
             ? child : FadeTransition(opacity: animation, child: child),
-    pageBuilder: (_, _, _) => OrbitEntryTheme(builder: (_) => SafeArea(
+    pageBuilder: (_, _, _) => SafeArea(
       key: const ValueKey('callsign-popup'),
       child: _Reveal(sign: CallSign(key), name: name, welcome: welcome),
-    )),
+    ),
   ));
   // Claim the introduction synchronously so the signup and delayed app
   // startup paths cannot present it twice. Manual replays are always allowed.
@@ -70,6 +67,7 @@ class YourCallsign extends StatelessWidget implements PaneFindable {
 
   Widget _tile(BuildContext context) {
     final t = context.tokens;
+    final accent = t.color('app-accent');
     final me = Me.instance;
     final sign = CallSign(myCallsignKey);
     return SettingsFindableMark(name: 'Your callsign'.t, child: GlacierPressable(
@@ -82,22 +80,22 @@ class YourCallsign extends StatelessWidget implements PaneFindable {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: state.pressed ? _mist : const Color(0x445ebaff)),
-            gradient: const LinearGradient(colors: [Color(0xff1e3973), _night, Color(0xff181f55)]),
+            color: t.color('app-paper-2'),
+            border: Border.all(color: state.pressed ? accent : t.controlRule),
           ),
           child: Row(children: [
-            SignMark(name: sign.name, size: 66, colour: _mist, still: true,
+            SignMark(name: sign.name, size: 66, colour: accent, still: true,
               child: ProfileFace(name: me.shownName, picture: me.pictureSharp, size: 44)),
             const SizedBox(width: 16),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Your callsign'.t, style: pageText(t, 16, weight: 'bold', color: _white)),
+              Text('Your callsign'.t, style: pageText(t, 16, weight: 'bold', color: t.color('app-ink'))),
               const SizedBox(height: 6),
-              _Score(sign),
+              _Score(sign, accent),
             ])),
             const SizedBox(width: 12),
-            const DecoratedBox(
-              decoration: BoxDecoration(shape: BoxShape.circle, color: _mist),
-              child: Padding(padding: EdgeInsets.all(11), child: AppIcon(Lucide.play, size: 18, color: _night, wash: false)),
+            DecoratedBox(
+              decoration: BoxDecoration(shape: BoxShape.circle, color: accent),
+              child: Padding(padding: const EdgeInsets.all(11), child: AppIcon(Lucide.play, size: 18, color: t.color('app-on-accent'), wash: false)),
             ),
           ]),
         ),
@@ -253,43 +251,44 @@ class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final accent = t.color('app-accent');
     final still = _still;
     return LayoutBuilder(builder: (context, box) {
       final size = (box.maxHeight * .33).clamp(144.0, 242.0).clamp(0.0, box.maxWidth * .64);
       return Center(child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
         child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: Container(
+          key: const ValueKey('callsign-panel'),
           padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
           decoration: BoxDecoration(
-            gradient: const RadialGradient(center: Alignment(0, -.57), radius: .84,
-              colors: [Color(0xff223754), Color(0xff1b2331)]),
+            color: t.color('app-raised'),
             borderRadius: BorderRadius.circular(32),
-            border: Border.all(color: const Color(0x4290faff)),
-            boxShadow: const [BoxShadow(color: Color(0x55030b29), blurRadius: 48)],
+            border: Border.all(color: t.controlRule),
+            boxShadow: t.shadow('glacier-shadow-2'),
           ),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Semantics(header: true, child: Text('Your callsign'.t, textAlign: TextAlign.center,
-                style: pageText(t, 16, weight: 'semibold', color: _mist))),
+                style: pageText(t, 16, weight: 'semibold', color: t.color('app-ink')))),
             SizedBox(width: double.infinity, height: size + 36, child: Stack(
               alignment: Alignment.center,
               children: [
-                Positioned.fill(child: RepaintBoundary(child: CustomPaint(painter: _OrbitDust(_dust, _clock, _sign, _solo, still)))),
+                Positioned.fill(child: RepaintBoundary(child: CustomPaint(painter: _OrbitDust(_dust, _clock, _sign, _solo, still, accent)))),
                 SignMark(
-                  key: ValueKey(_play), name: _sign.name, size: size, colour: _white,
+                  key: ValueKey(_play), name: _sign.name, size: size, colour: accent,
                   still: still || _play == 0, showTracks: true,
                   solo: _solo,
                 ),
               ],
             )),
             Text(widget.name, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: pageText(t, 32, height: 1.15, weight: 'bold', color: _white)),
+                style: pageText(t, 32, height: 1.15, weight: 'bold', color: t.color('app-ink'))),
             const SizedBox(height: 10),
             _Keys(sign: _sign, clock: still || _play == 0 ? null : _clock, solo: _solo, press: _ready ? _note : null),
             const SizedBox(height: 16),
             Text('These four notes are your audio fingerprint. Friends hear them when you send a direct message on Uplink.'.t,
-                textAlign: TextAlign.center, style: pageText(t, 15, height: 1.45, color: const Color(0xffd5e5ff))),
+                textAlign: TextAlign.center, style: pageText(t, 15, height: 1.45, color: t.color('app-ink-2'))),
             const SizedBox(height: 18),
-            if (_muted) Text('Sounds are off'.t, style: pageText(t, 14, color: _white)),
+            if (_muted) Text('Sounds are off'.t, style: pageText(t, 14, color: t.color('app-ink-2'))),
             Wrap(alignment: WrapAlignment.center, spacing: 18, children: [
               SignalLink(key: const ValueKey('callsign-replay'), label: 'Replay'.t, onPressed: _ready ? _replay : null),
               SignalLink(key: const ValueKey('callsign-regenerate'), label: 'Regenerate callsign'.t, onPressed: _ready ? () => _change() : null),
@@ -309,11 +308,12 @@ class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
 /// A quiet band of dust behind the pitch rings.
 /// Build the point clouds once and draw each brightness in a single batch.
 class _OrbitDust extends CustomPainter {
-  _OrbitDust(this.drift, this.phrase, this.sign, this.solo, this.still) : super(repaint: Listenable.merge([drift, phrase]));
+  _OrbitDust(this.drift, this.phrase, this.sign, this.solo, this.still, this.accent) : super(repaint: Listenable.merge([drift, phrase]));
   final Animation<double> drift, phrase;
   final CallSign sign;
   final int? solo;
   final bool still;
+  final Color accent;
 
   static final _clouds = _scatter();
 
@@ -336,9 +336,9 @@ class _OrbitDust extends CustomPainter {
     canvas.save();
     canvas.translate(size.width / 2, size.height / 2);
     canvas.scale(size.shortestSide / 300);
-    canvas.drawCircle(Offset.zero, 150, Paint()..shader = const RadialGradient(
-      colors: [Color(0x9a3584e3), Color(0x60447bd7), Color(0x00447bd7)],
-      stops: [0, .5, 1],
+    canvas.drawCircle(Offset.zero, 150, Paint()..shader = RadialGradient(
+      colors: [accent.withValues(alpha: .12), accent.withValues(alpha: .06), accent.withValues(alpha: 0)],
+      stops: const [0, .5, 1],
     ).createShader(const Rect.fromLTWH(-150, -150, 300, 300)));
     final turn = drift.value * 2 * math.pi;
     var pulse = 0.0;
@@ -356,14 +356,14 @@ class _OrbitDust extends CustomPainter {
       final shimmer = .84 + .16 * math.sin(i * 2 + turn * (12 + i));
       canvas.drawRawPoints(PointMode.points, points, Paint()
         ..strokeWidth = .36 + i * .13 + pulse * .3
-        ..color = const Color(0xff90dfff).withValues(alpha: (.08 + i * .105) * shimmer + pulse * .2));
+        ..color = accent.withValues(alpha: (.08 + i * .105) * shimmer + pulse * .2));
       canvas.restore();
     }
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_OrbitDust old) => old.sign != sign || old.solo != solo || old.still != still;
+  bool shouldRepaint(_OrbitDust old) => old.sign != sign || old.solo != solo || old.still != still || old.accent != accent;
 }
 
 /// Keep a separate key for each beat, even when a pitch occurs twice.
@@ -387,13 +387,13 @@ class _Keys extends StatelessWidget {
             semanticLabel: CallSign.pitchNames[n.step],
             builder: (context, state) {
               final lit = state.pressed || state.focused || (solo == null ? time >= n.at && time < n.at + n.long : solo == i);
-              final ink = lit ? _night : _white;
+              final ink = t.color(lit ? 'app-on-accent' : 'app-ink');
               return Container(
                 constraints: const BoxConstraints(minWidth: 52, minHeight: 52),
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
                 decoration: BoxDecoration(
-                  color: lit ? _mist : const Color(0x10ffffff),
-                  borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x33ffffff)),
+                  color: t.color(lit ? 'app-accent' : 'app-paper-3'),
+                  borderRadius: BorderRadius.circular(12), border: Border.all(color: t.controlRule),
                 ),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   SizedBox(width: 40, height: 19, child: Align(alignment: Alignment(0, 1 - n.step / 3.5),
@@ -412,8 +412,9 @@ class _Keys extends StatelessWidget {
 
 /// A static copy of the four notes for the profile tile.
 class _Score extends StatelessWidget {
-  const _Score(this.sign);
+  const _Score(this.sign, this.accent);
   final CallSign sign;
+  final Color accent;
 
   @override
   Widget build(BuildContext context) => ConstrainedBox(
@@ -424,7 +425,7 @@ class _Score extends StatelessWidget {
           alignment: Alignment(0, 1 - n.step / 3.5),
           child: Container(
             margin: const EdgeInsets.symmetric(horizontal: 2), height: 4,
-            decoration: BoxDecoration(color: _mist, borderRadius: BorderRadius.circular(2)),
+            decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(2)),
           ),
         )),
     ])),
