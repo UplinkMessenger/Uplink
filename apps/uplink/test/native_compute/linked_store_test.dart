@@ -21,7 +21,7 @@ void main() {
   test('writer preserves exact bytes, UTF-16 length and atomic replacement', () {
     final dir = Directory.systemTemp.createTempSync('linked');
     addTearDown(() => dir.deleteSync(recursive: true));
-    final file = File('${dir.path}/deep/messages.json');
+    final file = File.fromUri(dir.uri.resolve('deep/messages.json'));
     final data = {
       'messages': {
         'chat': [
