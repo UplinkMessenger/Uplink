@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart' show RenderProxyBox, ShaderMaskLayer;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -16,7 +15,6 @@ import '../window_chrome.dart';
 
 part 'orbit_motion.dart';
 part 'orbit_launch.dart';
-part 'orbit_leaving.dart';
 part 'orbit_shore.dart';
 
 /// The islands float above one continuous view of the lake. Only the form scrolls.
@@ -392,17 +390,16 @@ class _Islands extends FlowDelegate {
   void paintChildren(FlowPaintingContext context) {
     for (int i = 0; i < layers.length; i++) {
       final layer = layers[i];
-      final point = layer.rect(world).topLeft + layer.shift(clock.value) + const Offset(-26, -34) * layer.gone;
+      final point = layer.rect(world).topLeft + layer.shift(clock.value);
       final matrix = Matrix4.translationValues(point.dx, point.dy, 0);
       if (layer.asteroid) {
         final half = layer.width / 2;
         matrix
           ..translateByDouble(half, half, 0, 1)
-          ..rotateZ(.35 * math.sin(_turn * clock.value + layer.phase) - 1.1 * layer.gone)
-          ..scaleByDouble(1 - .8 * layer.gone, 1 - .8 * layer.gone, 1, 1)
+          ..rotateZ(.35 * math.sin(_turn * clock.value + layer.phase))
           ..translateByDouble(-half, -half, 0, 1);
       }
-      context.paintChild(i, transform: matrix, opacity: 1 - layer.gone * layer.gone);
+      context.paintChild(i, transform: matrix);
     }
   }
 
@@ -503,16 +500,12 @@ class _Layer {
     this.right = false,
     this.cell,
     this.beacon = Offset.zero,
-    this.gone = 0,
   });
   final String asset;
   final double x, y, width, height, depth, phase;
   final bool right;
   final Alignment? cell;
   final Offset beacon;
-
-  /// How far a rock has tumbled off into the distance.
-  final double gone;
 
   bool get cloud => asset == 'cirrus';
   bool get asteroid => asset == 'debris';

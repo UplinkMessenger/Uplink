@@ -9,114 +9,65 @@ import '../../account/account.dart';
 import '../../app_state.dart';
 import '../../art/loading_logo.dart';
 import '../../kit/settings_type.dart' show pageText;
-import '../../ui/motion/motion.dart' show Pace;
-import '../../ui/orbit/orbit_scene.dart' show LaunchVeil, OrbitLaunch;
+import '../../ui/orbit/orbit_scene.dart' show OrbitLaunch;
 import '../updates.dart';
 import '../window_size.dart';
 
 /// What the launch splash says, and how far a download has got (0 to 1; null for no bar).
 typedef SplashStep = ({String words, double? progress});
 
-/// Keep the original scene mounted while the Mac switches to the full
-/// transparent frame. Mount the real desktop once, behind the expanding sky.
+/// From the launch splash to the app on a Mac: the small window goes and the app is there, with nothing played between.
 ///
-/// The way out is one movement: the scene widens to the window, goes on widening by a hair, and opens on the app from
-/// its middle outwards, each piece of it going in its own way. Nothing new comes into it.
-///
-/// The scene always plays and clears. It stands for at least [hold], which a slow load uses up by
-/// itself, and the way out moves at most [longestStep] a frame: the app's first frames are its heaviest, and a clock
-/// that ran on through them left the clouds gone by the next frame drawn.
+/// The Mac's window has the app's own size by then, clear all round the scene ([DeskWindow.expandSplash]), so [app] is
+/// put up and laid out behind it unseen. The two change places in one frame, and only once the app has drawn is the
+/// window told so ([onRevealed]), which gives it its ground, its shadow and its three buttons.
 class LaunchHandoff extends StatefulWidget {
   const LaunchHandoff({super.key, required this.splash, this.app, this.onRevealed});
-  final Widget Function(Animation<double>) splash;
+  final Widget splash;
   final Widget? app;
   final Future<void> Function()? onRevealed;
 
-  /// How long the small scene is seen at the least, from its first frame.
-  static const hold = Duration(milliseconds: 1200);
-
-  /// How long the scene takes to widen over the window and clear off the app.
-  static const reveal = Duration(milliseconds: 1600);
-
-  /// How wide the scene is at [t] of its way out: 0 is the small window, 1 the app's own. It is carried a little past
-  /// that, so it is still opening as it goes and never comes to a stop first.
-  static double widened(double t) => 1.07 * const Interval(0, .68, curve: Pace.follow).transform(t);
-
-  /// How far the scene has gone at [t]. It begins to once it covers the window.
-  static double leaving(double t) => const Interval(.465, 1).transform(t);
-
-  /// The most the way out moves in one frame, however long that frame took.
-  static const longestStep = Duration(milliseconds: 34);
+  /// How long the app has behind the scene before it is shown, as on a phone (LaunchGate.settle): its first frames are
+  /// its heaviest, and its faces are read in them.
+  static const settle = Duration(milliseconds: 200);
 
   @override
   State<LaunchHandoff> createState() => _LaunchHandoffState();
 }
 
-class _LaunchHandoffState extends State<LaunchHandoff> with TickerProviderStateMixin {
-  late final _exit = AnimationController(vsync: this);
-  late final _ticker = createTicker(_tick);
-  Duration _last = Duration.zero, _played = Duration.zero;
-  Timer? _holding;
-  bool _held = false, _laidOut = false, _done = false;
+class _LaunchHandoffState extends State<LaunchHandoff> {
+  Timer? _settling;
+  bool _open = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _holding = Timer(LaunchHandoff.hold, () {
-        _held = true;
-        _reveal();
-      });
-    });
-    if (widget.app != null) _afterLayout();
+    if (widget.app != null) _settle();
   }
 
   @override
   void didUpdateWidget(LaunchHandoff oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.app == null && widget.app != null) _afterLayout();
+    if (oldWidget.app == null && widget.app != null) _settle();
   }
 
-  void _afterLayout() {
-    // Start after desktop layout so first-frame work can't skip the animation.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _laidOut = true;
-      _reveal();
-    });
-  }
+  // From the first frame that has the app in it, however long that one takes.
+  void _settle() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted) _settling = Timer(LaunchHandoff.settle, _show);
+  });
 
-  void _reveal() {
-    if (!_laidOut || _done || _ticker.isActive) return;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _exit.value = 1;
-      unawaited(_finish());
-    } else if (_held) {
-      unawaited(_ticker.start());
-    }
-  }
-
-  void _tick(Duration now) {
-    final step = now - _last;
-    _last = now;
-    _played += step < LaunchHandoff.longestStep ? step : LaunchHandoff.longestStep;
-    _exit.value = _played.inMicroseconds / LaunchHandoff.reveal.inMicroseconds;
-    if (_exit.value < 1) return;
-    _ticker.stop();
-    unawaited(_finish());
-  }
-
-  Future<void> _finish() async {
-    setState(() => _done = true);
-    await widget.onRevealed?.call();
+  Future<void> _show() async {
+    final revealed = widget.onRevealed;
+    setState(() => _open = true);
+    // A ground, a shadow and buttons any sooner would stand round the small scene for a moment.
+    await WidgetsBinding.instance.endOfFrame;
+    await WidgetsBinding.instance.endOfFrame;
+    await revealed?.call();
   }
 
   @override
   void dispose() {
-    _holding?.cancel();
-    _ticker.dispose();
-    _exit.dispose();
+    _settling?.cancel();
     super.dispose();
   }
 
@@ -125,14 +76,9 @@ class _LaunchHandoffState extends State<LaunchHandoff> with TickerProviderStateM
     fit: StackFit.expand,
     textDirection: TextDirection.ltr,
     children: [
-      if (widget.app != null)
-        // Mount and lay out the desktop immediately. Painting it at 1/255
-        // opacity also allocated a full-window layer behind the splash.
-        // Paint at full opacity once the sky covers the window, just
-        // before it starts to go.
-        FadeTransition(opacity: _exit.drive(Animatable.fromCallback((t) => LaunchHandoff.widened(t) < 1 ? 0.0 : 1.0)), child: widget.app),
-      if (!_done)
-        AbsorbPointer(key: const ValueKey('launch-overlay'), child: widget.splash(_exit)),
+      // Laid out and not painted until it is shown.
+      if (widget.app != null) Opacity(opacity: _open ? 1 : 0, child: widget.app),
+      if (!_open) AbsorbPointer(key: const ValueKey('launch-overlay'), child: widget.splash),
     ],
   );
 }
@@ -142,76 +88,59 @@ class _LaunchHandoffState extends State<LaunchHandoff> with TickerProviderStateM
 /// app, then gives the window its size back and opens the app in it (lib/desktop/main.dart). The window is made small
 /// by the Mac's and Windows' own halves (MainFlutterWindow.swift, splash.cpp) before anything is drawn.
 class LaunchSplash extends StatelessWidget {
-  const LaunchSplash({super.key, required this.step, this.inset = 0, this.exit = kAlwaysDismissedAnimation});
+  const LaunchSplash({super.key, required this.step, this.inset = 0});
 
   final ValueListenable<SplashStep> step;
+
+  /// The clear room each side of the scene for its islands, in a Mac's window. None: the scene is the whole window.
   final double inset;
-  final Animation<double> exit;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     const white = Color(0xffffffff);
-    return LayoutBuilder(builder: (context, box) => AnimatedBuilder(
-      animation: exit,
-      builder: (context, child) {
-        final leave = inset > 0 ? LaunchHandoff.leaving(exit.value) : 0.0;
-        final wide = LaunchHandoff.widened(exit.value), grow = math.min(wide, 1.0);
-        // Tiling compositors give us the full window from the first frame.
-        // Keep the scene's aspect ratio equal to the window's, scaling down
-        // only when the logo and progress controls would no longer fit.
-        if (box.biggest.isEmpty) return const SizedBox.shrink();
-        final fit = math.min(box.maxWidth / 300, box.maxHeight / 340);
-        final world = inset > 0
-            ? Size.lerp(Size(300 + 2 * inset, 340), box.biggest, grow)!
-            : box.biggest / math.min(1.0, fit);
-        final logo = inset > 0 ? 149 + 64 * grow : (149 * fit).clamp(149.0, 213.0);
-        // Past the window's own size the finished picture is carried on at the speed its edges had.
-        final beyond = 1 + (wide - grow) * (1 - 300 / box.maxWidth);
-        return ColoredBox(
-          color: inset > 0 ? const Color(0x00000000) : const Color(0xff06091b),
-          child: Center(child: FittedBox(child: Transform.scale(scale: beyond, child: SizedBox.fromSize(size: world, child: Stack(children: [
-              Positioned.fill(child: RepaintBoundary(child: OrbitLaunch(
-                inset: inset, world: world, grow: grow, leave: leave,
-              ))),
-              Positioned(top: 62 + (world.height - 340) * .37 - (logo - 149) / LoadingLogo.shape / 2, left: (world.width - logo) / 2,
-                // Light passes through it from the bubble's tail to its tip and takes it along. It is the first to go,
-                // so it is never read through the app's own words.
-                child: LaunchVeil.sweep(gone: inset > 0 ? const Interval(.41, .64, curve: Curves.easeInOut).transform(exit.value) : 0,
-                  from: const Alignment(-.7, 1), to: const Alignment(.7, -1), soft: .7,
-                  child: LoadingLogo(key: const ValueKey('splash-logo'), width: logo, color: white, turning: !t.reducedMotion))),
-              Positioned(left: inset + 16, right: inset + 16, bottom: 28,
-                child: Opacity(opacity: 1 - const Interval(0, .24).transform(exit.value), child: child!)),
-            ]),
-          )))),
-        );
-      },
-      child: ValueListenableBuilder<SplashStep>(
-        valueListenable: step,
-        builder: (context, now, _) {
-          final progress = now.progress;
-          return Column(mainAxisSize: MainAxisSize.min, children: [
-            SizedBox(height: 24, child: Center(child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text(now.words, key: const ValueKey('splash-words'),
-                  style: pageText(t, 13, weight: 'semibold', color: white)),
-                if (progress != null) ...[
-                  const SizedBox(width: 10),
-                  ExcludeSemantics(child: Text('${(progress * 100).round()}%',
-                    style: pageText(t, 12, weight: 'medium', color: const Color(0xffcdd6ff)))),
-                ],
-              ]),
-            ))),
-            const SizedBox(height: 10),
-            SizedBox(width: 198, height: 4, child: progress == null ? null : GlacierScope(
-              classes: const {'launchProgress'},
-              child: GlacierProgressBar(value: progress * 100, ariaLabel: 'Downloading the update'),
-            )),
-          ]);
-        },
-      ),
-    ));
+    return LayoutBuilder(builder: (context, box) {
+      // Tiling compositors give us the full window from the first frame.
+      // Keep the scene's aspect ratio equal to the window's, scaling down
+      // only when the logo and progress controls would no longer fit.
+      if (box.biggest.isEmpty) return const SizedBox.shrink();
+      final fit = math.min(box.maxWidth / 300, box.maxHeight / 340);
+      final world = inset > 0 ? Size(300 + 2 * inset, 340) : box.biggest / math.min(1.0, fit);
+      final logo = inset > 0 ? 149.0 : (149 * fit).clamp(149.0, 213.0);
+      return ColoredBox(
+        color: inset > 0 ? const Color(0x00000000) : const Color(0xff06091b),
+        child: Center(child: FittedBox(child: SizedBox.fromSize(size: world, child: Stack(children: [
+          Positioned.fill(child: RepaintBoundary(child: OrbitLaunch(inset: inset, world: world))),
+          Positioned(top: 62 + (world.height - 340) * .37 - (logo - 149) / LoadingLogo.shape / 2, left: (world.width - logo) / 2,
+            child: LoadingLogo(key: const ValueKey('splash-logo'), width: logo, color: white, turning: !t.reducedMotion)),
+          Positioned(left: inset + 16, right: inset + 16, bottom: 28, child: ValueListenableBuilder<SplashStep>(
+            valueListenable: step,
+            builder: (context, now, _) {
+              final progress = now.progress;
+              return Column(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(height: 24, child: Center(child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(now.words, key: const ValueKey('splash-words'),
+                      style: pageText(t, 13, weight: 'semibold', color: white)),
+                    if (progress != null) ...[
+                      const SizedBox(width: 10),
+                      ExcludeSemantics(child: Text('${(progress * 100).round()}%',
+                        style: pageText(t, 12, weight: 'medium', color: const Color(0xffcdd6ff)))),
+                    ],
+                  ]),
+                ))),
+                const SizedBox(height: 10),
+                SizedBox(width: 198, height: 4, child: progress == null ? null : GlacierScope(
+                  classes: const {'launchProgress'},
+                  child: GlacierProgressBar(value: progress * 100, ariaLabel: 'Downloading the update'),
+                )),
+              ]);
+            },
+          )),
+        ])))),
+      );
+    });
   }
 }
 

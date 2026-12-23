@@ -8,7 +8,6 @@ import 'package:ghost_messaging/art/loading_logo.dart';
 import 'package:ghost_messaging/desktop/main.dart' show DesktopSplashApp;
 import 'package:ghost_messaging/desktop/ui/launch_splash.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostLogo;
-import 'package:ghost_messaging/ui/orbit/orbit_scene.dart' show LaunchVeil, OrbitLaunch;
 import 'package:glacier/glacier.dart';
 
 import 'support/drawn_ink.dart';
@@ -49,7 +48,7 @@ void main() {
     final state = AppState();
     for (final inset in [0.0, 24.0]) {
       step.value = (words: 'Starting Uplink', progress: null);
-      await tester.pumpWidget(DesktopSplashApp(sheet: sheet, state: state, step: step, inset: inset, exit: const AlwaysStoppedAnimation(0.0)));
+      await tester.pumpWidget(DesktopSplashApp(sheet: sheet, state: state, step: step, inset: inset));
       expect(find.text('Starting Uplink'), findsOneWidget);
       expect(tester.widget<LaunchSplash>(find.byType(LaunchSplash)).inset, inset);
       step.value = (words: 'Updating Uplink', progress: .6);
@@ -137,199 +136,78 @@ void main() {
     });
   }
 
-  testWidgets('Mac handoff is seen for a moment and plays in full, whatever the app holds up', (tester) async {
-    final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
-    final up = ValueNotifier(false);
-    var completed = 0;
-    await pumpScreen(tester, await loadSheet(tester), ValueListenableBuilder<bool>(
-      valueListenable: up,
-      builder: (context, show, _) => !show ? const SizedBox() : LaunchHandoff(
-        splash: (exit) => LaunchSplash(step: step, inset: 30, exit: exit),
-        app: const ColoredBox(key: ValueKey('desktop'), color: Color(0xff292c34)),
-        onRevealed: () async { completed++; },
-      ),
-    ), AppState(), size: const Size(1024, 640), platform: 'desktop');
-    double sky() => tester.getRect(find.byKey(const ValueKey('launch-sky')).first).width;
-    double shown() => tester.widget<FadeTransition>(find.ancestor(of: find.byKey(const ValueKey('desktop')), matching: find.byType(FadeTransition)).first).opacity.value;
-    // The desktop is laid out but does not paint underneath the compact panel.
-    up.value = true;
-    await tester.pump();
-    final small = sky();
-    for (var at = 0; at < LaunchHandoff.hold.inMilliseconds - 50; at += 50) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    expect(sky(), small);
-    expect(tester.getSize(find.byKey(const ValueKey('desktop'))), const Size(1024, 640));
-    expect(shown(), 0);
-    // Frames the app's own work holds up for a second each move the scene on by one step and no more, so it is drawn
-    // all the way through.
-    var frames = 0;
-    while (find.byType(LaunchSplash).evaluate().isNotEmpty && frames < 200) {
-      await tester.pump(const Duration(seconds: 1));
-      frames++;
-    }
-    expect(frames, greaterThanOrEqualTo(LaunchHandoff.reveal.inMilliseconds ~/ LaunchHandoff.longestStep.inMilliseconds));
-    expect(frames, lessThan(60));
-    expect(completed, 1);
-    expect(shown(), 1);
-  });
-
   for (final reduced in [false, true]) {
-    testWidgets('Mac handoff fills the desktop before revealing it (reduced: $reduced)', (tester) async {
+    testWidgets('on a Mac the small window stands until the app is laid out, then the app is there in one frame (reduced: $reduced)', (tester) async {
       final ready = ValueNotifier(false);
       final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
-      var completed = 0;
-      const desktop = ColoredBox(key: ValueKey('desktop'), color: Color(0xff292c34));
+      addTearDown(ready.dispose);
+      addTearDown(step.dispose);
+      var told = 0;
       await pumpScreen(tester, await loadSheet(tester), ValueListenableBuilder<bool>(
         valueListenable: ready,
-        builder: (context, show, _) => MediaQuery(
+        builder: (context, up, _) => MediaQuery(
           data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
           child: LaunchHandoff(
-            splash: (exit) => LaunchSplash(step: step, inset: 30, exit: exit),
-            app: show ? desktop : null,
-            onRevealed: () async { completed++; },
+            splash: LaunchSplash(step: step, inset: 30),
+            app: up ? const ColoredBox(key: ValueKey('desktop'), color: Color(0xff292c34)) : null,
+            onRevealed: () async { told++; },
           ),
         ),
       ), AppState(), size: const Size(360, 340), platform: 'desktop');
-      final splash = find.byType(LaunchSplash);
-      final original = tester.element(splash);
-      final config = createLocalImageConfiguration(original);
-      final launchKeys = [
+      final splash = find.byType(LaunchSplash), desktop = find.byKey(const ValueKey('desktop'));
+      final first = tester.element(splash);
+      final config = createLocalImageConfiguration(first);
+      final art = [
         for (final name in ['sky', 'cloudbank'])
           await AssetImage('assets/art/orbit/launch-$name.webp').obtainKey(config),
       ];
-      expect(launchKeys.every(imageCache.containsKey), isTrue);
-      Rect sky() => tester.getRect(find.byKey(const ValueKey('launch-sky')).first);
-      expect(sky().width, 300);
+      expect(art.every(imageCache.containsKey), isTrue);
+      // However long the loading takes, nothing goes before there is an app to show.
+      await tester.pump(const Duration(seconds: 3));
+      expect(tester.getRect(find.byKey(const ValueKey('launch-sky'))), const Rect.fromLTWH(30, 0, 300, 340));
+
+      // The window is the app's size and clear, and the app is loaded.
       tester.view.physicalSize = const Size(2048, 1280);
       ready.value = true;
       await tester.pump();
-      await tester.pump();
-      final app = tester.element(find.byKey(const ValueKey('desktop')));
-      Future<void> play(int ms) async {
-        for (var at = 0; at < ms; at += 10) {
-          await tester.pump(const Duration(milliseconds: 10));
-        }
+      double shown() => tester.widget<Opacity>(find.ancestor(of: desktop, matching: find.byType(Opacity)).first).opacity;
+      final app = tester.element(desktop);
+      expect(tester.getSize(desktop), const Size(1024, 640));
+      const small = Rect.fromLTWH(362, 150, 300, 340);
+      var frames = 0;
+      while (splash.evaluate().isNotEmpty && frames < 100) {
+        expect(tester.element(splash), same(first));
+        expect(tester.getRect(find.byKey(const ValueKey('launch-sky'))), small, reason: 'it neither grows nor moves');
+        expect(find.ancestor(of: splash, matching: find.byType(FadeTransition)), findsNothing);
+        expect(shown(), 0, reason: 'the app is not seen round it');
+        expect(told, 0, reason: 'the window has no ground or shadow yet');
+        await tester.pump(const Duration(milliseconds: 10));
+        frames++;
       }
-
-      if (!reduced) {
-        expect(tester.element(splash), same(original));
-        // Through what is left of the scene's moment.
-        for (var at = 0; sky().width == 300 && at < 2000; at += 10) {
-          await play(10);
-        }
-        double opacity() => tester.widget<FadeTransition>(find.ancestor(
-          of: find.byKey(const ValueKey('desktop')), matching: find.byType(FadeTransition)).first).opacity.value;
-        const window = Rect.fromLTWH(0, 0, 1024, 640);
-        final logo = find.byType(LoadingLogo);
-        final pieces = {
-          'in the sky': find.byWidgetPredicate((w) => w is CustomPaint && w.key is ValueKey<(String, int)>),
-          // A rock is one cell of a sheet, cut out of it.
-          'outside it': find.descendant(of: find.byType(Flow), matching: find.byWidgetPredicate((w) => w is ClipRect || w is LaunchVeil)),
-        };
-        List<Element> there() => [for (final f in pieces.values) ...f.evaluate()];
-        List<Offset> places() => [for (final f in pieces.values) for (var i = 0; i < f.evaluate().length; i++) tester.getCenter(f.at(i))];
-        double gone(Finder of) => tester.widget<LaunchVeil>(find.ancestor(of: of, matching: find.byType(LaunchVeil)).first).gone;
-        final night = find.descendant(of: find.byKey(const ValueKey('launch-sky')), matching: find.byType(LaunchVeil));
-        final islands = find.descendant(of: find.byType(Flow), matching: find.byType(LaunchVeil));
-        double leaving() => tester.widget<OrbitLaunch>(find.byType(OrbitLaunch)).leave;
-        // How far each of these has gone: the logo, the sky, the island to the left and the one to the right.
-        List<double> now() => [gone(logo), for (final veil in [night, islands.at(0), islands.at(1)]) tester.widget<LaunchVeil>(veil).gone];
-        final first = there();
-        expect(first, hasLength(6 + 1 + 4));
-
-        var width = sky().width, left = 0.0, going = 0, wide = 0, was = now();
-        List<Offset>? from;
-        while (splash.evaluate().isNotEmpty && wide + going < 300) {
-          final covered = sky().width >= window.width && sky().height >= window.height, here = now();
-          expect(opacity(), covered ? 1 : 0, reason: 'the app is there once the scene covers all of its window');
-          if (!covered) {
-            expect(leaving(), 0, reason: 'and only then does the scene begin to go');
-            expect(here.skip(1), everyElement(0));
-          }
-          expect(sky().width, greaterThanOrEqualTo(width), reason: 'it opens and never closes');
-          expect(sky().center.dx, closeTo(window.center.dx, .01));
-          expect(leaving(), greaterThanOrEqualTo(left));
-          for (var i = 0; i < here.length; i++) {
-            expect(here[i], greaterThanOrEqualTo(was[i]), reason: 'what goes never comes back');
-          }
-          expect(there(), first, reason: 'nothing comes into the scene');
-          if (here[1] > .25) expect(here[0], 1, reason: 'the logo is not read through the app');
-          if (leaving() > .3 && leaving() < .6) {
-            expect({...here}, hasLength(4), reason: 'each has a time of its own: $here');
-          }
-          if (leaving() > 0) {
-            // Each goes where it is: none is thrown across the window.
-            final at = places();
-            from ??= at;
-            for (var i = 0; i < at.length; i++) {
-              expect((at[i] - from[i]).distance, lessThan(window.width * .1), reason: 'piece $i');
-            }
-          }
-          width = sky().width;
-          left = leaving();
-          was = here;
-          left > 0 ? going++ : wide++;
-          await play(10);
-        }
-        expect(left, greaterThan(.95));
-        expect(was, everyElement(1), reason: 'the last frame has nothing to snap away');
-        expect(width, inExclusiveRange(window.width, window.width * 1.08), reason: 'still opening, by a hair, as it goes');
-        expect(wide, greaterThan(50));
-        expect(going, greaterThan(60));
-      }
-      expect(splash, findsNothing);
-      expect(launchKeys.any(imageCache.containsKey), isFalse);
-      expect(completed, 1);
-      expect(tester.element(find.byKey(const ValueKey('desktop'))), same(app));
+      expect(frames * 10, closeTo(LaunchHandoff.settle.inMilliseconds, 20));
+      // The very frame without it has the whole app, and the window is told after that.
+      expect(shown(), 1);
+      expect(told, 0);
+      expect(art.any(imageCache.containsKey), isFalse);
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.pump(const Duration(milliseconds: 10));
+      expect(told, 1);
+      expect(tester.element(desktop), same(app));
+      await tester.pumpAndSettle();
+      expect(told, 1);
+      expect(tester.takeException(), isNull);
     });
   }
 
-  testWidgets('each piece of the launch scene goes in its own way, and all of it is gone by the end', (tester) async {
-    const ground = Color(0xff292c34), size = Size(1024, 640);
+  testWidgets('closed while the app is still behind the scene, it leaves nothing waiting', (tester) async {
     final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
-    final exit = AnimationController(vsync: tester);
     addTearDown(step.dispose);
-    addTearDown(exit.dispose);
-    await pumpScreen(tester, await loadSheet(tester), ColoredBox(color: ground, child: LaunchSplash(step: step, inset: 30, exit: exit)),
-        AppState(), platform: 'desktop', size: size);
-    await filmShown(tester, find.descendant(of: find.byType(LoadingLogo), matching: find.byType(RawImage)));
-    await _artReady(tester);
-    Future<Drawn> at(double leaving) async {
-      exit.value = .465 + .535 * leaving;
-      await tester.pump();
-      final drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
-      drawn.keep('build/themes/launch-splash/leaving-${(leaving * 100).round()}.png');
-      return drawn;
-    }
-
-    // What there is of the app in the middle of the window, high in the corner over the sky, and low in the clouds.
-    const places = {
-      'middle': Rect.fromLTWH(480, 240, 60, 40),
-      'corner': Rect.fromLTWH(980, 4, 36, 24),
-      'clouds': Rect.fromLTWH(480, 560, 60, 40),
-    };
-    double shown(Drawn drawn, String place) {
-      final box = places[place]!;
-      var far = 0.0, dots = 0;
-      for (var y = box.top; y < box.bottom; y += 4) {
-        for (var x = box.left; x < box.right; x += 4) {
-          final c = drawn.at(Offset(x, y));
-          far += (c.r - ground.r).abs() + (c.g - ground.g).abs() + (c.b - ground.b).abs();
-          dots++;
-        }
-      }
-      return far / dots;
-    }
-
-    final whole = await at(0), half = await at(.5), end = await at(1);
-    for (final place in places.keys) {
-      expect(shown(whole, place), greaterThan(.15), reason: '$place: the scene covers the app');
-    }
-    double much(String place) => shown(half, place) / shown(whole, place);
-    expect(much('middle'), lessThan(much('corner')), reason: 'the sky opens from its middle');
-    expect(much('middle'), lessThan(much('clouds')), reason: 'and the clouds are the last to go');
-    expect(end.not(Offset.zero & size, ground), 0, reason: 'nothing is left to snap away');
+    await pumpScreen(tester, await loadSheet(tester), LaunchHandoff(
+      splash: LaunchSplash(step: step, inset: 30),
+      app: const ColoredBox(key: ValueKey('desktop'), color: Color(0xff292c34)),
+    ), AppState(), size: const Size(1024, 640), platform: 'desktop');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
   });
 

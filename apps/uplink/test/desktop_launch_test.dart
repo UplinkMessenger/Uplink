@@ -249,7 +249,7 @@ void main() {
     final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
     for (final inset in [0.0, 28.0]) {
       step.value = (words: 'Starting Uplink', progress: null);
-      await tester.pumpWidget(DesktopSplashApp(sheet: sheet, state: app, step: step, inset: inset, exit: kAlwaysDismissedAnimation));
+      await tester.pumpWidget(DesktopSplashApp(sheet: sheet, state: app, step: step, inset: inset));
       await settle(tester);
       expect(find.text('Starting Uplink'), findsOneWidget);
       step.value = (words: 'Downloading 2.1', progress: 0.4);
