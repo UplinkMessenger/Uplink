@@ -1,11 +1,23 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:image/image.dart' as img;
+
+import '../compute/native_compute.dart' show nativeStickerCutout, useNativeCompute;
 
 /// The input is a decoded, size-limited sticker (at most 512 px per side).
 /// Keep genuine alpha and ambiguous backgrounds on the original encoding path.
 Uint8List? stickerCutout(({Uint8List rgba, int width, int height}) input) {
+  if (useNativeCompute) {
+    final result = nativeStickerCutout(input.rgba, input.width, input.height);
+    if (result != null) return result.png;
+  }
+  return stickerCutoutInDart(input);
+}
+
+@visibleForTesting
+Uint8List? stickerCutoutInDart(({Uint8List rgba, int width, int height}) input) {
   final (:rgba, :width, :height) = input;
   final side = math.min(width, height);
   if (side < 32) return null;

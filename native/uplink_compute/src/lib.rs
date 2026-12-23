@@ -20,6 +20,22 @@ mod assistant_picture;
     target_os = "android"
 ))]
 mod history;
+
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+mod profile_image;
+
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+mod sticker;
 #[cfg(any(
     test,
     target_os = "macos",
