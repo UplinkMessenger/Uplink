@@ -41,7 +41,8 @@ void main() {
     await _until(() => hub.state.value == CarrierState.up);
     await _until(() => pushes.registered == 1);
     hub.push = {'apns': 'cd' * 80, 'sandbox': false};
-    await _until(() => File('${dir.path}/pushes.json').readAsStringSync().contains('cd' * 80));
+    final kept = File('${dir.path}/pushes.json');
+    await _until(() => kept.existsSync() && kept.readAsStringSync().contains('cd' * 80));
     hub.push = null;
     await _until(() => pushes.registered == 0);
     await hub.stop();

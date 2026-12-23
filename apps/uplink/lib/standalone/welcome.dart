@@ -288,6 +288,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
           StardustPass(
             key: const ValueKey('welcome-pass'),
             compact: true,
+            arrives: true,
             headline: 'Invited by @{name}'.tf({'name': addLinkUsername(_pass)!}),
             detail: addLinkRelay(_pass) == null
                 ? 'New accounts get 1,000 locked Stardust. Your friend earns Stardust too.'.t

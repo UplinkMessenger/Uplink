@@ -110,8 +110,20 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('referral-enter-go')));
     await tester.pump();
     await tester.pump();
-    expect(find.byKey(const ValueKey('referral-enter')), findsNothing, reason: 'one code, once');
     expect(find.text('Invited by @maya'), findsOneWidget);
+    // The friend's star goes to them, and only then is their mark there.
+    final mark = find.descendant(of: find.byKey(const ValueKey('referral-by')), matching: find.byType(AnimatedOpacity));
+    double shown() => tester.widget<AnimatedOpacity>(mark.first).opacity;
+    expect(shown(), 0);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(shown(), 0);
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(shown(), 1);
+    expect(find.byKey(const ValueKey('referral-enter')), findsNothing, reason: 'one code, once');
     expect(asked.map((a) => a['dir']), ['referral?', 'referral-claim', 'referral-claim']);
     await h.again(tester, 'referral');
   });

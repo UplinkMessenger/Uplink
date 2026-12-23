@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/art/stardust_icon.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/ui/motion/motion.dart';
 import 'package:ghost_messaging/ui/referral_page.dart';
 
 import 'support/list_harness.dart';
@@ -29,6 +31,7 @@ void main() {
     phone = ListPhone([])..install();
     me.seed(links: {});
     me.asking = (_) async => _standing;
+    ReferralPage.forget();
   });
   tearDown(() {
     me.asking = null;
@@ -118,6 +121,54 @@ void main() {
     await press(tester, keyed('invite-card-open'));
     expect(find.byType(ReferralPage), findsOneWidget);
     expect(keyed('referral-code'), findsOneWidget);
+  });
+
+  testWidgets('opened again, the page stands at once with what the relay said last, and is brought up to date', (tester) async {
+    await drawSettings(tester, const ReferralPage());
+    await tester.pumpWidget(const SizedBox());
+    final answer = Completer<Map<String, dynamic>>();
+    me.asking = (_) => answer.future;
+    await drawSettings(tester, const ReferralPage());
+    expect(keyed('referral-loading'), findsNothing);
+    expect(find.descendant(of: keyed('referral-earned'), matching: find.text('50')), findsOneWidget);
+    answer.complete({..._standing, 'earned': 250});
+    await settle(tester);
+    expect(find.descendant(of: keyed('referral-earned'), matching: find.text('250')), findsOneWidget);
+    // One nobody answers keeps what it knows.
+    await tester.pumpWidget(const SizedBox());
+    me.asking = (_) async => throw StateError('offline');
+    await drawSettings(tester, const ReferralPage());
+    expect(keyed('referral-code'), findsOneWidget);
+    // Another number has a standing of its own.
+    await tester.pumpWidget(const SizedBox());
+    final other = Completer<Map<String, dynamic>>();
+    me.asking = (_) => other.future;
+    me.seed(links: {'phone': '+15550000001'});
+    await drawSettings(tester, const ReferralPage());
+    expect(keyed('referral-loading'), findsOneWidget);
+    other.complete(_standing);
+    await settle(tester);
+    expect(keyed('referral-loading'), findsNothing);
+  });
+
+  testWidgets('opened from a smaller pass, its stars are carried to the page and nothing is asked for twice', (tester) async {
+    await _signIn(tester);
+    await drawSettings(tester, const SingleChildScrollView(child: InviteCodeCard()));
+    final jewels = find.byWidgetPredicate((w) => w is StardustIcon && w.size > 60);
+    final from = tester.getCenter(jewels);
+    await tester.tap(keyed('invite-card-open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    final page = find.descendant(of: find.byType(ReferralPage), matching: jewels);
+    expect(page, findsOneWidget, reason: 'the page stands at once');
+    final passes = find.descendant(of: find.byType(ReferralPage), matching: find.byType(CarriedIn));
+    expect(passes, findsOneWidget);
+    final first = tester.getCenter(page);
+    await settle(tester);
+    final home = tester.getCenter(page);
+    expect((first - from).distance, lessThan((first - home).distance), reason: 'it sets out from the one that was pressed');
+    expect(tester.widget<StardustIcon>(page).away, isNull, reason: 'both stars came with it');
+    expect(find.descendant(of: find.byType(ReferralPage), matching: find.byType(Rises)), findsOneWidget);
   });
 
   testWidgets('mobile invite uses the native share sheet and offers separate copy actions on failure', (tester) async {
