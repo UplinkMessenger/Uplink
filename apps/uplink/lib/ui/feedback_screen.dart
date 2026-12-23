@@ -26,7 +26,7 @@ import 'skeleton.dart' show SkeletonPicture;
 import 'composer_box.dart' show composerSemantics;
 import 'drawer_head.dart' show DrawerHead;
 import 'dialup/bevel.dart' show isBevelChrome;
-import 'settings_panes.dart' show appVersion;
+import '../app_version.dart' show appVersion;
 import '../l10n/words.dart';
 import '../analytics/analytics.dart';
 import '../store_build.dart';

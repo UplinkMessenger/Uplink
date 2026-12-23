@@ -7,7 +7,7 @@ library;
 import 'analytics/analytics.dart';
 import 'app_state.dart';
 import 'ui/circles/alpha_invite.dart' show alphaInviteForNewInstall;
-import 'ui/settings_panes.dart' show appVersion;
+import 'app_version.dart' show appVersion;
 import 'ui/whats_new.dart' show changelogSeenKey;
 
 /// Set at a new install's first start: the username and password are asked for next (lib/main.dart), once. An install

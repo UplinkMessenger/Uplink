@@ -5,7 +5,7 @@ import 'dart:io';
 
 
 import '../app_state.dart';
-import 'inbox.dart';
+import 'inbox_network.dart';
 import '../site.dart';
 
 /// Mastodon's direct messages, read and answered from here.

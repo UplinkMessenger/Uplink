@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'desktop/linux_voice.dart' show LinuxVoice;
 import 'files/file_kinds.dart';
 import 'kept_lists.dart';
+import 'memory_policy.dart';
 import 'analytics/analytics.dart';
 import 'store_build.dart';
 import 'net/required_version.dart';
@@ -948,14 +949,25 @@ class VoicePlayback {
 
 /// The native side (android/.../MainActivity.kt): Android's SMS database, sending, the SMS role.
 class Sms {
-  Sms._();
+  Sms._() {
+    // This singleton lives for the process. Trim already-loaded attachments
+    // on pressure even if the user never opens another message.
+    MemoryPolicy.constrained.addListener(_trimParts);
+  }
   static final Sms instance = Sms._();
 
   static SmsCalls _calls = const _ChannelCalls();
   static const _events = EventChannel('ghost_messaging/events');
 
   /// The Mac sets this to its link to the phone before anything is drawn (lib/desktop/remote.dart).
-  static set calls(SmsCalls calls) => _calls = calls;
+  static set calls(SmsCalls calls) {
+    if (identical(_calls, calls)) return;
+    // A part number only identifies a file within its source. Old completions
+    // are ignored by part() after the matching future leaves the cache.
+    instance._parts.removeWhere((id, _) => id > 0);
+    instance._partFiles.clear();
+    _calls = calls;
+  }
 
   /// These screens are not on the Android phone: no texts here, so what only the phone can do is not offered. True on
   /// a computer and on an iPhone, paired or not.
@@ -1847,9 +1859,9 @@ class Sms {
   final _parts = <int, Future<Uint8List?>>{};
   static const _partsKept = 40;
 
-  /// And no more than this many bytes of them on the phone, which reads one again from its own store at once (a computer
-  /// would have to ask its phone for it): forty photos can be a hundred megabytes.
-  static const _partBytesKept = 16 << 20;
+  /// Keep more on a linked computer, where a miss can require a network round trip.
+  static const _localPartBytes = 16 << 20;
+  static const _remotePartBytes = 48 << 20;
 
   /// Those read, for as long as anything has them. One no longer kept but still on the screen, or decoded in the image
   /// cache, is taken from here: read anew it would be another picture to them, decoded again and blinking.
@@ -1871,22 +1883,29 @@ class Sms {
     bytes.then((b) {
       if (b == null && identical(_parts[id], bytes)) _parts.remove(id);
       // Not of one being sent (its number is below nothing), which the phone does not have yet.
-      if (b != null && id > 0 && !remote) _weighParts(id, b);
+      if (b != null && id > 0 && identical(_parts[id], bytes)) _weighParts(id, b);
     }, onError: (_) {
       if (identical(_parts[id], bytes)) _parts.remove(id);
     });
     return bytes;
   }
 
-  /// The part [id] is here, in [bytes]: those asked for longest ago go where there is now more than [_partBytesKept].
+  /// The part [id] is here, in [bytes]: those asked for longest ago go when over budget.
   /// The last of them stays however large it is, and one still being read is left alone.
   void _weighParts(int id, Uint8List bytes) {
     _partFiles[id] = WeakReference(bytes);
+    _trimParts();
+  }
+
+  void _trimParts() {
+    final budget = MemoryPolicy.constrained.value
+        ? (remote ? 16 : 8) << 20
+        : remote ? _remotePartBytes : _localPartBytes;
     var held = 0;
     for (final part in _parts.keys.toList().reversed) {
       final size = _partFiles[part]?.target?.length;
       if (size == null) continue;
-      if (held > 0 && held + size > _partBytesKept) {
+      if (held > 0 && held + size > budget) {
         _parts.remove(part);
       } else {
         held += size;

@@ -21,6 +21,8 @@ import '../appearance/backgrounds.dart';
 import '../chat/composer_handoff.dart';
 import '../chat/dm_reply.dart';
 import '../chat/here.dart';
+import '../chat/pending_reconciliation.dart';
+import '../chat/thread_read_queue.dart';
 import '../drop/host.dart';
 import '../drop/screen.dart';
 import '../chat/edits.dart';
@@ -853,32 +855,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   String? _firstNewKey;
   bool _newKnown = false;
 
-  Future<void>? _reading;
-  bool _again = false, _wantRead = false;
+  late final _reads = ThreadReadQueue(canRun: () => mounted, run: (markRead) => _loadOnce(markRead: markRead));
 
-  Future<void> _load({bool markRead = false}) {
-    _again = true;
-    _wantRead |= markRead;
-    return _reading ??= _drainReads();
-  }
-
-  Future<void> _drainReads() async {
-    try {
-      while (mounted && _again) {
-        _again = false;
-        final mark = _wantRead;
-        _wantRead = false;
-        try {
-          await _loadOnce(markRead: mark);
-        } catch (_) {
-          if (!_again) rethrow;
-          _wantRead |= mark;
-        }
-      }
-    } finally {
-      _reading = null;
-    }
-  }
+  Future<void> _load({bool markRead = false}) => _reads.request(markRead: markRead);
 
   /// Reads the newest [_limit] messages and folds them for drawing; run as the conversation opens and at every
   /// change to it. [markRead] also marks what came as read, once where the unread began has been noted.
@@ -889,10 +868,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     if (!mounted) return;
     // A larger window requested while waiting replaces this one. Do
     // publish same-size reads under continuous traffic to avoid starvation.
-    if (_again && asked < _limit) {
-      _wantRead |= markRead;
-      return;
-    }
+    if (_reads.shouldDeferForLargerWindow(askedLimit: asked, currentLimit: _limit, markRead: markRead)) return;
     final edits = foldCorrections(list);
     // Tip lines first, onto the messages they name; only in a chat by username, where this app writes them.
     final tipped = _foldOn && _byName ? foldTips(edits.messages) : (messages: edits.messages, tips: const <String, List<TipSaid>>{});
@@ -953,25 +929,20 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Pair them oldest first so two identical texts keep their own rows.
   void _settlePending(List<Message> list) {
     if (_pending.isEmpty) return;
-    final now = time.clock.now();
-    final known = {for (final m in _messages ?? const <Message>[]) m.key};
-    final fresh = [for (final m in list.reversed) if (m.outgoing && !known.contains(m.key)) m];
-    for (final p in _pending.reversed.toList()) {
-      final sent = fresh.where((m) =>
-          m.body.trim() == p.body &&
-          (p.attachments.isEmpty || m.attachments.isNotEmpty) &&
-          !m.date.isBefore(p.date.subtract(const Duration(minutes: 1)))).firstOrNull;
-      if (sent != null) {
-        _confirmedRows[sent.key] = p.key;
-        _placedIn = null;
-        fresh.remove(sent);
-        _pending.remove(p);
-        _letPartsGo(p);
-      } else if (now.difference(p.date) > Duration(minutes: p.attachments.isEmpty ? 2 : 5)) {
-        _pending.remove(p);
-        _letPartsGo(p);
-      }
+    final settled = reconcilePendingMessages(
+      previous: _messages ?? const <Message>[],
+      latest: list,
+      pending: _pending,
+      now: time.clock.now(),
+    );
+    if (settled.confirmedRows.isNotEmpty) {
+      _confirmedRows.addAll(settled.confirmedRows);
+      _placedIn = null;
     }
+    _pending
+      ..clear()
+      ..addAll(settled.remaining);
+    settled.released.forEach(_letPartsGo);
   }
 
   /// [body], and the pictures [files], drawn at once as your newest message, sending.

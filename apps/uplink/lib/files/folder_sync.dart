@@ -46,7 +46,7 @@ import 'dart:math' as math;
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 
-import '../desktop/store.dart' show DeskStore;
+import '../desktop/profile.dart' show DeskProfile;
 import '../analytics/analytics.dart';
 import '../aside.dart';
 import '../net/file_seal.dart';
@@ -54,7 +54,8 @@ import '../platform_info.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/voice.dart' show SpaceKind, VoiceChannel;
 import 'drive.dart';
-import 'files_store.dart';
+import 'file_digest.dart' show shaOfFileAside;
+import 'files_store.dart' hide shaOfFileAside;
 
 /// A file in the drive, as a pass sees it: its path from the drive's top ("Papers/lease.pdf").
 class DriveFile {
@@ -1017,9 +1018,10 @@ typedef DriveWatch = Future<void Function()?> Function(void Function() changed);
 /// drive's files change elsewhere: GMFB-74, @kevin, "When a file is added to the server, for it to sync with the folder
 /// on my desktop I have to open the folder in the server to nudge the app to sync it").
 class FolderSync extends ChangeNotifier {
-  FolderSync({Directory Function()? data, Future<SyncDrive?> Function()? drive, String? Function()? home, List<String> Function()? own, DriveWatch? watch, this.every = const Duration(minutes: 4), this.quiet = const Duration(seconds: 5), this.settle = const Duration(seconds: 1), this.space, this.driveName = Drive.name})
+  FolderSync({DeskProfile? profile, Directory Function()? data, Future<SyncDrive?> Function()? drive, String? Function()? home, List<String> Function()? own, DriveWatch? watch, this.every = const Duration(minutes: 4), this.quiet = const Duration(seconds: 5), this.settle = const Duration(seconds: 1), this.space, this.driveName = Drive.name})
       : assert(space == null || RegExp(r'^[0-9A-Za-z_-]{1,128}$').hasMatch(space)),
-        _data = data ?? (() => Directory('${DeskStore.defaultDir().path}${PlatformInfo.pathSeparator}folder-sync')),
+        _profile = profile,
+        _data = data ?? (() => (profile ?? DeskProfile.current).folderSyncDir),
         // The app's own drives are watched in the app's own store; a drive given (a test's) only where a watch is too.
         _watch = watch ?? (drive != null ? null : (changed) => _storeWatch(space == null ? Drive.mine : () async => _spaceChannel(space), changed)),
         _drive = drive ?? (space == null ? _appDrive : () => _spaceDrive(space)),
@@ -1032,8 +1034,22 @@ class FolderSync extends ChangeNotifier {
   /// Whether folders are synced here at all: a computer's app, never a phone or a browser.
   static bool get here => enabled && !kIsWeb && (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux);
 
+  static DeskProfile? _activeProfile;
+  static FolderSync _instance = FolderSync();
+
   /// My files' own.
-  static final FolderSync instance = FolderSync();
+  static FolderSync get instance => _instance;
+
+  /// Binds [instance] and per-space [FolderSync] stores created by [forSpace] to [profile].
+  static void useProfile(DeskProfile? profile) {
+    _activeProfile = profile;
+    _instance.dispose();
+    _instance = FolderSync(profile: profile);
+    for (final s in _spaces.values) {
+      s.dispose();
+    }
+    _spaces.clear();
+  }
 
   /// Which Files space this is the folder of, as the relay names its files' room (never its seed: this is a file's
   /// name, [_choice]); null for My files, whose choice stays where it was before spaces had folders.
@@ -1046,7 +1062,13 @@ class FolderSync extends ChangeNotifier {
 
   /// The folder of the Files space [c] (GMFB-38: "a Files space or the personal drive"): one for each space, kept
   /// apart from My files' and from every other space's.
-  static FolderSync forSpace(VoiceChannel c) => _spaces.putIfAbsent(FileSeal.filesRoom(c.seed), () => FolderSync(space: FileSeal.filesRoom(c.seed), driveName: c.name));
+  static FolderSync forSpace(VoiceChannel c, {DeskProfile? profile}) {
+    final room = FileSeal.filesRoom(c.seed);
+    if (profile != null && profile != _activeProfile) {
+      return FolderSync(profile: profile, space: room, driveName: c.name);
+    }
+    return _spaces.putIfAbsent(room, () => FolderSync(profile: _activeProfile, space: room, driveName: c.name));
+  }
 
   static Future<SyncDrive?> _appDrive() async {
     final c = await Drive.mine();
@@ -1100,11 +1122,12 @@ class FolderSync extends ChangeNotifier {
           final j = jsonDecode(e.readAsStringSync());
           if (j is Map && j['name'] is String && (j['name'] as String).isNotEmpty) name = j['name'] as String;
         } catch (_) {}
-        _spaces.putIfAbsent(m.group(1)!, () => FolderSync(space: m.group(1), driveName: name)).load();
+        _spaces.putIfAbsent(m.group(1)!, () => FolderSync(profile: _profile ?? _activeProfile, space: m.group(1), driveName: name)).load();
       }
     } catch (_) {}
   }
 
+  final DeskProfile? _profile;
   final Directory Function() _data;
   final Future<SyncDrive?> Function() _drive;
   final String? Function() _home;
@@ -1119,8 +1142,11 @@ class FolderSync extends ChangeNotifier {
   List<String> _ownFolders() {
     final own = _own;
     if (own != null) return own();
-    final home = PlatformInfo.environment['HOME'];
-    return [DeskStore.defaultDir().path, _data().path, if (PlatformInfo.isMacOS && home != null) '$home/Library/Caches/Ghost Messaging'];
+    final profile = _profile ?? DeskProfile.current;
+    return <String>{
+      ...profile.protectedFolders(),
+      _data().path,
+    }.toList(growable: false);
   }
 
   File get _choice => File('${_data().path}${PlatformInfo.pathSeparator}${space == null ? 'choice' : 'space-$space'}.json');

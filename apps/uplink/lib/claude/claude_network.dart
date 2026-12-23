@@ -24,7 +24,7 @@ import '../app_state.dart';
 import '../circles/claude.dart' show ClaudeHost;
 import '../friends/buddies.dart';
 import '../friends/file_card.dart';
-import '../inbox/inbox.dart';
+import '../inbox/inbox_network.dart';
 import '../l10n/words.dart';
 import '../net/carrier.dart' show LiveLinks;
 import '../net/hub_carrier.dart';

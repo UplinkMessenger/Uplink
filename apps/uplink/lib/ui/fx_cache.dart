@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/painting.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 
+import '../memory_policy.dart';
+
 /// One program for each plate or cosmetic asset. Loading a decoration only
 /// wakes the widgets waiting for that decoration. Each paint owns its shader.
 class FxProgram extends ChangeNotifier {
@@ -37,7 +39,10 @@ abstract final class FxCache {
   /// How many bytes of pictures are kept, the oldest let go first: a plate's is under one megabyte, but a profile card's
   /// frame is eight or more, and there is one for each height of card. What the frame being drawn has used stays,
   /// however much it is, or each copy of it would be drawn anew.
-  static const _most = 32 << 20;
+  static int get _most => MemoryPolicy.effectBytes;
+
+  /// Current byte ceiling enforced by [FxCache].
+  static int get maxBytes => _most;
 
   static final _held = <Object, ({Object tick, ui.Image image, Duration used})>{};
 
@@ -95,6 +100,15 @@ abstract final class FxCache {
       Rect.fromLTWH(out.left, out.top, img.width / dpr, img.height / dpr),
       Paint()..filterQuality = FilterQuality.low,
     );
+  }
+
+  /// Lets the oldest pictures go until the cache fits within [limitBytes] (defaults to [MemoryPolicy.effectBytes]).
+  static void trim([int? limitBytes]) {
+    final limit = limitBytes ?? _most;
+    if (limit <= 0) return clear();
+    while (_held.isNotEmpty && bytes > limit) {
+      _release(_held.remove(_held.keys.first)!.image);
+    }
   }
 
   /// Lets every picture go: the app is put away, memory is short (lib/pictures_away.dart), or a test. What is on the

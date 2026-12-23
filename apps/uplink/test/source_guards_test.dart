@@ -18,6 +18,22 @@ import 'support/named_call.dart';
 /// those are the web build's own (test/web_build_test.dart, run by tool/build/build-web.mjs), so a phone's or a computer's
 /// release never waits on them.
 void main() {
+  test('adapters, file readers and app metadata stay independent of their consumers', () {
+    final dependencies = RegExp(r'''^(?:import|export)\s+['"]([^'"]+)['"]''', multiLine: true);
+    for (final (source, forbidden) in [
+      for (final name in ['inbox_network', 'account_helper', 'bluesky', 'mastodon', 'matrix', 'office_flutter', 'signal', 'telegram', 'whatsapp'])
+        ('inbox/$name.dart', 'inbox.dart'),
+      ('claude/claude_network.dart', 'inbox.dart'),
+      ('files/file_stream.dart', 'files_store.dart'),
+      ('files/file_digest.dart', 'files_store.dart'),
+      ('app_version.dart', 'settings_panes.dart'),
+    ]) {
+      final code = File('lib/$source').readAsStringSync();
+      final targets = dependencies.allMatches(code).map((match) => match[1]!.split('/').last);
+      expect(targets, isNot(contains(forbidden)), reason: source);
+    }
+  });
+
   test('chat and appearance stay independent of screens and their own barrels', () {
     final directive = RegExp(r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''', multiLine: true);
     for (final feature in ['chat', 'appearance']) {

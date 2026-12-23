@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/files/file_cache_manager.dart';
 import 'package:ghost_messaging/files/files_api.dart';
 import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_store.dart';
@@ -362,6 +363,14 @@ void main() {
       stores.add(again);
       expect(again.of(space).files.values.single.name, 'report.pdf');
       expect(again.cached(f), path);
+
+      // Purging this device's cached copy keeps the list, relay and sender intact.
+      expect(b.cachedSeen(f), path);
+      expect((await b.diskCache.clear(DiskGroup.downloads)).removed, data.length);
+      expect(b.cachedSeen(f), isNull);
+      expect(b.of(space).files.containsKey(f.id), isTrue);
+      expect(await File(a.cached(f)!).readAsBytes(), data);
+      expect(await File(await b.fetch(space, f)).readAsBytes(), data);
     });
 
     // A chat space's files go up sealed under its own seed, as a Files space's do, and in no list.

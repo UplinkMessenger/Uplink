@@ -27,7 +27,7 @@ import '../../net/net.dart';
 import '../../plugins/pack/pack.dart';
 import '../common.dart';
 import '../plugins_page/plugin_art.dart';
-import '../settings_panes.dart' show appVersion;
+import '../../app_version.dart' show appVersion;
 import '../shell.dart';
 import 'market_forms.dart';
 import 'submit_screen.dart';

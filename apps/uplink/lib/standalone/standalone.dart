@@ -17,6 +17,7 @@ import '../sms.dart';
 import 'bookkeeping.dart';
 import 'chat_notice.dart';
 import 'chats.dart';
+import 'history_codec.dart';
 import 'store.dart';
 import 'store_files.dart';
 
@@ -111,25 +112,32 @@ class StandaloneCalls implements SmsCalls {
   Future<void> load() async {
     await store.open();
     _historyFields = null;
+    _historyVersion++;
+    _held = const {};
     _whole = true;
     _revised = false;
     var split = false;
-    final text = await store.readState();
-    if (text != null) {
+    final files = store;
+    final path = files is StandaloneFiles && !kIsWeb ? files.largeStatePath(_long) : null;
+    final text = path == null ? await store.readState() : null;
+    if (path != null || text != null) {
       try {
-        final j = jsonDecode(text) as Map;
-        _prefs = {for (final e in ((j['prefs'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'};
-        _buddies = (j['buddies'] as String?) ?? '[]';
-        split = j['history'] == 1 && !j.containsKey('threads');
+        final (record, length) = path != null
+            ? await _decodeFileAside(path)
+            : (!kIsWeb && text!.length >= _long ? await _decodeStringAside(text) : (jsonDecode(text!) as Map, text.length));
+        _prefs = {for (final e in ((record['prefs'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'};
+        _buddies = (record['buddies'] as String?) ?? '[]';
+        split = record['history'] == 1 && !record.containsKey('threads');
         if (!split) {
-          chats.load(j);
-          final revision = j['rev'] is String ? j['rev'] as String : null;
+          chats.load(record);
+          final revision = record['rev'] is String ? record['rev'] as String : null;
           _revised = revision != null;
-          _record = _Record(revision, Map.of(_prefs), _buddies, text.length);
+          _record = _Record(revision, Map.of(_prefs), _buddies, length);
           _whole = false;
         }
-      } catch (_) {
-        // Read, and it makes no sense: kept aside (a browser's store is lost instead), and the app starts without it.
+      } catch (error) {
+        // I/O failures must abort startup without moving or replacing the original.
+        if (error is! FormatException && error is! TypeError) rethrow;
         _prefs = {};
         _buddies = '[]';
         chats.load(const {});
@@ -200,7 +208,16 @@ class StandaloneCalls implements SmsCalls {
 
   bool _queued = false;
   Timer? _preferences;
-  Future<String>? _historyFields;
+  String? _historyFields;
+  int _historyVersion = 0;
+
+  /// Maximum encoded history snapshot size retained in memory between writes.
+  /// Larger histories are streamed on demand off the drawing thread instead of pinning megabytes in Dart heap.
+  static const historySnapshotCacheMax = _long;
+
+  /// For tests: whether a serialized history snapshot is currently retained in memory.
+  @visibleForTesting
+  bool get hasCachedHistorySnapshot => _historyFields != null;
 
   /// The record as it was last read or written; and whether the next write is the record whatever has changed since: a
   /// conversation did, there is no record yet, or the write before failed.
@@ -241,17 +258,25 @@ class StandaloneCalls implements SmsCalls {
     return null;
   }
 
-  // Keep the original top-level next and threads fields on every durable
-  // write. Reuse their encoded JSON until a conversation actually changes.
+  // Keep the original top-level next and threads fields on every durable write.
+  // Cache small encoded snapshots for repeated pref saves, but never retain large histories in memory.
   Future<String> _encodeFields() async {
+    final cached = _historyFields;
+    if (cached != null) return cached;
+    final version = _historyVersion;
     final json = await chats.encodeHistory();
-    return json.substring(1, json.length - 1);
+    final fields = json.substring(1, json.length - 1);
+    if (!_closed && version == _historyVersion && fields.length <= historySnapshotCacheMax) {
+      _historyFields = fields;
+    }
+    return fields;
   }
 
   void _save({bool history = true}) {
     if (_closed) return;
     if (history) {
       _historyFields = null;
+      _historyVersion++;
       _whole = true;
     }
     if (_queued) return;
@@ -327,6 +352,33 @@ class StandaloneCalls implements SmsCalls {
   /// From how many characters a folder's record is made by a worker. A shorter one is made here sooner than one starts.
   static const _long = 256 * 1024;
 
+  // The SDK handles JSON syntax, UTF-8 boundaries and legacy escaping. Pack
+  // completed conversations as they arrive, so their row maps can be collected
+  // before the next conversation is decoded.
+  static Object? _reviveThread(Object? key, Object? value) {
+    if (key is int && value is Map && value['id'] is num && value['a'] is String && value['rows'] is List) {
+      return ChatThread.fromJson(value);
+    }
+    return value;
+  }
+
+  static Future<(Map, int)> _decodeFileAside(String path) => runAside(() async {
+    final file = File(path);
+    final record = await file.openRead().transform(utf8.decoder).transform(const JsonDecoder(_reviveThread)).single;
+    return (record as Map, await file.length());
+  });
+
+  static Future<(Map, int)> _decodeStringAside(String text) =>
+      runAside(() => (jsonDecode(text, reviver: _reviveThread) as Map, text.length));
+
+  // Build isolate closures outside the write queue so the captured context
+  // cannot include the store or its pending futures.
+  static Future<int> _writeHistoryAside(String path, Map<String, String> prefs, String buddies, String? revision, HistoryWriteSnapshot snapshot) =>
+      runAside(() => writeStandaloneStateToFile(path, prefs, buddies, revision, snapshot));
+
+  static Future<Uint8List> _historyBytesAside(Map<String, String> prefs, String buddies, String? revision, HistoryWriteSnapshot snapshot) =>
+      runAside(() => encodeStandaloneStateBytes(prefs, buddies, revision, snapshot));
+
   void _queueWrite() {
     _preferences?.cancel();
     _preferences = null;
@@ -345,13 +397,32 @@ class StandaloneCalls implements SmsCalls {
           return;
         }
         final revision = _revised ? NetCrypto.hex(NetCrypto.randomBytes(8)) : null;
-        final fields = await (_historyFields ??= _encodeFields());
-        final length = prefs.values.fold(buddies.length + fields.length, (n, value) => n + value.length);
         final folder = _folder;
-        if (folder != null && length >= _long) {
-          await folder.writeStateBytes(await _composeAside(prefs, buddies, revision, fields));
+        final estimated = prefs.values.fold(buddies.length + chats.estimatedJsonLength(), (n, value) => n + value.length);
+        final int length;
+        if (folder != null && estimated >= _long) {
+          _historyFields = null;
+          _held = const {};
+          final snapshot = chats.snapshotForWrite();
+          if (folder is StandaloneFiles && !kIsWeb) {
+            length = await folder.writeStateStreaming(
+              (path) => _writeHistoryAside(path, prefs, buddies, revision, snapshot),
+            );
+          } else {
+            final bytes = await _historyBytesAside(prefs, buddies, revision, snapshot);
+            length = bytes.length;
+            await folder.writeStateBytes(bytes);
+          }
         } else {
-          await store.writeState(_compose(prefs, buddies, revision, fields));
+          final fields = await _encodeFields();
+          length = prefs.values.fold(buddies.length + fields.length, (n, value) => n + value.length);
+          if (folder != null && length >= _long) {
+            _historyFields = null;
+            _held = const {};
+            await folder.writeStateBytes(await _composeAside(prefs, buddies, revision, fields));
+          } else {
+            await store.writeState(_compose(prefs, buddies, revision, fields));
+          }
         }
         _record = _Record(revision, prefs, buddies, length);
       } catch (_) {
@@ -385,6 +456,7 @@ class StandaloneCalls implements SmsCalls {
     _preferences?.cancel();
     _preferences = null;
     _historyFields = null;
+    _historyVersion++;
     _held = const {};
     store.close();
   }
@@ -400,6 +472,7 @@ class StandaloneCalls implements SmsCalls {
     _preferences = null;
     await _last.catchError((_) {});
     _historyFields = null;
+    _historyVersion++;
     _held = const {};
     await store.wipe();
     endNote = note;

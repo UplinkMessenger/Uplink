@@ -22,6 +22,7 @@ import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/pictures_away.dart';
+import 'package:ghost_messaging/memory_policy.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleBanner;
 import 'package:ghost_messaging/ui/files_space/file_badge.dart' show FileTilePicture;
@@ -126,13 +127,15 @@ void _phone(Uint8List Function(int id) file, {List<int>? asked}) {
 
 /// A computer linked to a phone, which has the pictures of its texts.
 class _LinkedComputer implements SmsCalls {
+  _LinkedComputer({this.size = _megabyte});
+  final int size;
   int asked = 0;
 
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
     if (method != 'part') return null;
     asked++;
-    return Uint8List(_megabyte) as T;
+    return Uint8List(size) as T;
   }
 }
 
@@ -147,6 +150,7 @@ void main() {
 
   group('decoded pictures while the app is put away', () {
     const seen = 48, onScreen = 6;
+    const retained = MemoryPolicy.lowMemory ? 35 : seen; // 48 MiB fits 35 decoded 560 × 640 images.
 
     /// A chat's pictures looked at, [onScreen] at a time, the last of them left on the screen. They are numbered after
     /// [from], so that none is among the forty Sms still keeps from an earlier test: such a one never comes, that test's
@@ -169,7 +173,7 @@ void main() {
         await _until(tester, () => _drawn(tester) == onScreen, 'the pictures to be decoded');
       }
       await settle(tester);
-      expect(decoded.pictures, hasLength(pictures));
+      expect(decoded.pictures, hasLength(pictures > retained ? retained : pictures));
       return decoded;
     }
 
@@ -226,24 +230,24 @@ void main() {
       });
     }
 
-    testWidgets('memory21: away for four minutes, nothing goes', (tester) async {
+    testWidgets('memory21: a short time away keeps the pictures', (tester) async {
       _start();
       final decoded = await lookAt(tester);
       final kept = PaintingBinding.instance.imageCache.currentSize;
       _go(tester, [AppLifecycleState.inactive, AppLifecycleState.hidden]);
-      await tester.pump(const Duration(minutes: 4));
+      await tester.pump(PicturesAway.after - const Duration(seconds: 10));
       expect(await back(tester, decoded, [AppLifecycleState.inactive, AppLifecycleState.resumed]), 0);
-      expect(decoded.pictures, hasLength(seen));
+      expect(decoded.pictures, hasLength(retained));
       expect(PaintingBinding.instance.imageCache.currentSize, kept);
       // The next time away is counted from its own beginning, and once: hidden, then paused.
       _go(tester, [AppLifecycleState.inactive, AppLifecycleState.hidden]);
-      await tester.pump(const Duration(minutes: 4));
-      expect(decoded.pictures, hasLength(seen));
+      await tester.pump(PicturesAway.after - const Duration(seconds: 10));
+      expect(decoded.pictures, hasLength(retained));
       _go(tester, [AppLifecycleState.paused]);
-      await tester.pump(const Duration(minutes: 1));
+      await tester.pump(const Duration(seconds: 10));
       expect(decoded.pictures, hasLength(11));
       final limit = PaintingBinding.instance.imageCache.maximumSizeBytes;
-      expect(limit, 100 << 20, reason: 'as many are kept as ever once the app is back');
+      expect(limit, (MemoryPolicy.lowMemory ? 48 : 100) << 20, reason: 'as many are kept as ever once the app is back');
       await back(tester, decoded, [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
     });
 
@@ -575,6 +579,51 @@ void main() {
   });
 
   group('the pictures of texts', () {
+    test('switching linked sources drops strong and weak references to the previous parts', () async {
+      final calls = Sms.calls;
+      addTearDown(() => Sms.calls = calls);
+      Sms.calls = _LinkedComputer();
+      final old = await Sms.instance.part(7017);
+      final next = _LinkedComputer();
+      Sms.calls = next;
+      expect(await Sms.instance.part(7017), isNot(same(old)));
+      expect(next.asked, 1);
+    });
+
+    testWidgets('OS pressure releases linked attachments without waiting for another read', (tester) async {
+      final original = Sms.calls;
+      addTearDown(() => Sms.calls = original);
+      _start();
+      final computer = _LinkedComputer(size: 4 * _megabyte);
+      Sms.calls = computer;
+      for (var id = 7201; id <= 7208; id++) {
+        await Sms.instance.part(id);
+      }
+      final before = await Sms.instance.partsHeld();
+      expect(before.bytes, (MemoryPolicy.lowMemory ? 16 : 32) * _megabyte);
+      tester.binding.handleMemoryPressure();
+      expect(MemoryPolicy.constrained.value, isTrue);
+      expect(await Sms.instance.partsHeld(), (pictures: 4, bytes: 16 * _megabyte));
+      expect(computer.asked, 8);
+      PicturesAway.stop();
+    });
+
+    test('a linked computer bounds large attachments and reuses a visible evicted picture', () async {
+      final calls = Sms.calls;
+      addTearDown(() => Sms.calls = calls);
+      final computer = _LinkedComputer(size: 4 * _megabyte);
+      Sms.calls = computer;
+      final visible = await Sms.instance.part(7001);
+      for (var id = 7002; id <= 7016; id++) {
+        await Sms.instance.part(id);
+      }
+      const count = MemoryPolicy.lowMemory ? 4 : 12;
+      expect(await Sms.instance.partsHeld(), (pictures: count, bytes: count * 4 * _megabyte));
+      expect(await Sms.instance.part(7001), same(visible));
+      expect(computer.asked, 16);
+      expect(await Sms.instance.partsHeld(), (pictures: count, bytes: count * 4 * _megabyte));
+    });
+
     test('memory24: forty of a megabyte asked for on the phone', () async {
       final asked = <int>[];
       _phone((_) => Uint8List(_megabyte), asked: asked);
@@ -586,12 +635,12 @@ void main() {
       _perf('memory24', 'megabytes of texts\' pictures the phone app holds after forty of a megabyte were seen', _tenth(held.bytes / _megabyte), 'MB');
       _perf('memory24', 'texts\' pictures the phone app holds after forty of a megabyte were seen', held.pictures, 'pictures');
       expect(asked, hasLength(40));
-      for (var id = 5030; id <= 5040; id++) {
+      const count = MemoryPolicy.lowMemory ? 8 : 16;
+      for (var id = 5041 - count; id <= 5040; id++) {
         await Sms.instance.part(id);
       }
       expect(asked, hasLength(40), reason: 'the newest are not asked for again');
-      // Budget: sixteen megabytes.
-      expect(held, (pictures: 16, bytes: 16 * _megabyte));
+      expect(held, (pictures: count, bytes: count * _megabyte));
     });
 
     testWidgets('memory24: more of them on the screen than are kept are drawn on, asked for and decoded once', (tester) async {
@@ -639,6 +688,9 @@ void main() {
       final read = Sms.instance.part(5201);
       final sending = Uint8List(3 * _megabyte);
       Sms.instance.holdPart(-7, Future.value(sending));
+      addTearDown(() {
+        Sms.instance.dropPart(-7);
+      });
       for (var id = 5202; id <= 5230; id++) {
         await Sms.instance.part(id);
       }
@@ -665,7 +717,10 @@ void main() {
       final held = await Sms.instance.partsHeld();
       _perf('memory24', 'texts\' pictures a linked computer holds after forty were seen twice', held.pictures, 'pictures');
       _perf('memory24', 'times a linked computer asked its phone for forty pictures seen twice', computer.asked, 'calls');
-      expect((held.pictures, held.bytes, computer.asked), (40, 40 * _megabyte, 40));
+      const count = MemoryPolicy.lowMemory ? 16 : 40;
+      expect((held.pictures, held.bytes), (count, count * _megabyte));
+      // A file that still has another owner can be recovered via a weak reference.
+      expect(computer.asked, MemoryPolicy.lowMemory ? inInclusiveRange(40, 80) : equals(40));
     });
   });
 }

@@ -18,7 +18,7 @@ import '../presence.dart';
 import '../sms.dart';
 import '../ui/common.dart' show toast;
 import '../ui/inbox_ui.dart' show InboxChatScreen;
-import '../ui/settings_panes.dart' show appVersion;
+import '../app_version.dart' show appVersion;
 import '../ui/shell.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart' show HangoutMessage;

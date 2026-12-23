@@ -41,7 +41,7 @@ import '../common.dart';
 import '../skeleton.dart' show SkeletonPicture;
 import '../plugins_page/market_parts.dart' show MarketChip;
 import '../plugins_page/plugin_art.dart';
-import '../settings_panes.dart' show appVersion;
+import '../../app_version.dart' show appVersion;
 import '../shell.dart';
 import 'market_forms.dart';
 import 'my_submissions.dart';

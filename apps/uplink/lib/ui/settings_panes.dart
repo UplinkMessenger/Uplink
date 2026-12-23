@@ -19,26 +19,20 @@ import '../api/server.dart';
 import '../app_state.dart';
 import '../chat/here.dart';
 import '../art/app_icon.dart';
-import '../appearance/appearance.dart';
 import '../desktop/platform.dart' show computerWord;
-import '../effects.dart';
 import '../emoji/emoji.dart';
 import '../files/file_kinds.dart' show fileSize;
 import '../inbox/inbox.dart';
-import '../keep_running.dart';
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
-import '../me/me.dart' show Me;
 import '../net/net.dart' show Net;
 import '../net/tunnel/tunnel.dart' show Tunnel, TunnelWay;
-import '../packs/resource_pack.dart';
 import '../platform_info.dart';
 import '../plugins/catalog.dart';
 import '../plugins/registry.dart' show PluginRegistry, AppStore;
 import '../plugins/settings.dart';
 import '../safety/abuse_report.dart' show MadeReport;
 import '../sms.dart';
-import '../sounds.dart';
 import '../store_build.dart';
 import '../summaries.dart';
 import '../voice/voice_settings.dart';
@@ -46,48 +40,41 @@ import 'account_screens.dart' show DevicesScreen;
 import 'agents_pane.dart';
 import 'api_pane.dart';
 import 'app_lock_ui.dart' show AppLockPane, appLockSummary;
-import 'background_picker.dart';
 import 'blocking.dart';
 import 'boned.dart';
 import 'common.dart';
 import 'computers.dart';
 import 'conversations.dart';
-import 'custom_css_editor.dart';
-import 'custom_theme_editor.dart';
 import 'encryption.dart';
 import 'gm_guide_screen.dart';
 import 'gm_web_screen.dart';
-import 'hangout_screen.dart' show ChatFace;
 import 'hide_from_relay.dart';
 import 'host_relay.dart' show hostRelayPage, hostRelaySummary;
 import 'ip_mask.dart';
-import 'look_picker.dart';
 import 'market/dev_plugins.dart' show devPluginsPane;
 import 'me.dart';
-import 'message_banner.dart' show NoticeWords;
-import 'motion/motion.dart' show Unfold;
 import 'nav_style.dart';
 import 'network.dart';
 import 'post_quantum.dart';
-import 'profile_card.dart' show ProfileFace;
 import 'rcs_setup.dart';
 import 'report_sheet.dart' show ReportsMadeList, reportsMadeKey;
-import 'resource_packs_ui.dart';
 import 'security_page.dart';
-import 'settings.dart';
+import 'settings_appearance.dart';
+import 'settings_cache.dart';
+import 'settings_model.dart';
+import 'settings_notifications.dart';
 import 'settings_shortcuts.dart';
-import 'settings_sound_previews.dart';
 import 'setup.dart' show TextsStep;
 import 'sync_watch.dart' show chooseSync;
 import 'test_status_pane.dart' show testStatusHue, testStatusPane, testStatusSummary;
-import 'text_scale.dart';
-import 'theme_picker.dart';
 import 'tips_ui.dart' show PayToDmPane, payToDmHere, payToDmSummary;
 import 'voice_pane.dart';
-import 'voice_screen.dart' show VolumeSlider;
 import 'vpn_page.dart';
 import 'wallet/wallet_screen.dart' show WalletScreen, walletSummary;
 import 'whats_new.dart' show showWhatsNew;
+
+export 'settings_model.dart' show appVersion, oldModelsKept;
+export 'settings_notifications.dart' show bubblesKey, bubbleSettingHint, bubbleSettingWords, reachSection;
 
 /// A row's icon at the size every settings row uses.
 Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
@@ -147,6 +134,7 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
   }
   final callFeatures = [for (final id in FeatureHome.calls.pages) ?part(id, 'voice')];
   final voice = each.remove('voice')!;
+  final storageIds = ['file-cache', ...FeatureHome.storage.pages];
   listed.addAll([
     folder('you', 'Profile & account', Lucide.userRound, 'me', ['me', 'friends-joining', 'wallet'], inline: {'me'}),
     if (FeatureHome.presence.pages.any(each.containsKey))
@@ -160,8 +148,8 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
       ]),
     folder('look', 'Appearance', Lucide.palette, 'preferences', ['appearance'], inline: {'appearance'}),
     folder('security', 'Privacy & security', Lucide.shieldCheck, 'system', ['security-switches', ...FeatureHome.safety.pages, 'encryption', if (Sms.browser) 'vpn', 'blocked', 'pay-to-dm', 'reports', 'both-here', 'usage'], inline: {'security-switches', 'both-here', 'usage'}),
-    if (FeatureHome.storage.pages.any(each.containsKey))
-      folder('storage', 'Storage', Lucide.trash2, 'system', FeatureHome.storage.pages.toList()),
+    if (storageIds.any(each.containsKey))
+      folder('storage', 'Storage', Lucide.trash2, 'system', storageIds),
     folder('devices', StoreBuild.on ? 'Devices' : 'Devices & chat apps', Lucide.link, 'system', ['computers', 'phone', 'account-sessions', 'rcs', 'gmessages', 'connections', 'agents', 'keyboard']),
     folder('network', StoreBuild.on ? 'Routes' : 'Routes & VPN', Lucide.route, 'system', ['routes-switches', 'vpn', 'host-relay'], inline: {'routes-switches'}),
     folder('about-app', 'General', Lucide.slidersHorizontal, 'system', ['language', 'shortcuts', 'kept', 'updates', 'mac-updates', 'about', 'mac-about', 'browser-about', 'developer']),
@@ -214,47 +202,18 @@ List<SettingsSection> _sectionsEach() => [
     summary: friendsSummary,
     page: friendsPane,
   ),
-  SettingsSection(
-    id: 'manage-looks', label: 'Manage looks', icon: _icon(Lucide.palette), hue: 'graphite', group: 'preferences', page: _manageLooks,
-  ),
+  ...appearanceSettings(openSection: _openSection),
+  ...notificationsSettings(openSection: _openSection),
+  ...fileCacheSettings(),
   SettingsSection(
     id: 'message-marks', label: 'What the marks mean', icon: _icon(Lucide.checkCheck), hue: 'graphite', group: 'preferences',
     where: SettingsWhere.phone, page: _messageMarks,
-  ),
-  SettingsSection(
-    id: 'android-alerts', label: 'Android alerts', icon: _icon(Lucide.smartphone), hue: 'graphite', group: 'preferences',
-    where: SettingsWhere.phone, page: _androidAlerts,
   ),
   if (!StoreBuild.on)
     SettingsSection(
       id: 'rcs', label: 'Phone messaging', icon: _icon(Lucide.messageSquare), hue: 'graphite', group: 'system',
       where: SettingsWhere.phone, page: _rcs,
     ),
-  SettingsSection(
-    id: 'appearance',
-    label: 'Appearance',
-    icon: _icon(Lucide.sunMoon),
-    hue: 'indigo',
-    group: 'look',
-    summary: (m) {
-      final look = m.app.look;
-      final own = CustomTheme.used(m.app);
-      if (own != null) return [own.name, if (m.app.font == 'readable') 'Readable font', if (m.app.textPercent != 100) '${m.app.textPercent}% text'].join(' · ');
-      // The look, then the pack it is drawn with: one of its own (Uplink's Mist), or a resource pack's name.
-      final used = ResourcePacks.instance.usedBy(m.app)?.entry;
-      final pictures = used == null ? null : ResourcePacks.nameOf(used);
-      return [
-        if (look.family != Look.ghost) look.family.label,
-        if (look.isPack) look.label,
-        ?pictures,
-        if (look.forced == null) switch (m.app.theme) { 'light' => 'Light', 'dark' => 'Dark', _ => 'System theme' },
-        '${m.app.bubble == 'theme' ? (look == Look.ghost ? 'White' : look.label) : bubbleColor(m.app.bubble).name} bubbles',
-        if (m.app.font == 'readable') 'Readable font',
-        if (m.app.textPercent != 100) '${m.app.textPercent}% text',
-      ].join(' · ');
-    },
-    page: _appearance,
-  ),
   // The app's language, a section of its own, now that there are twenty.
   SettingsSection(
     id: 'language',
@@ -266,38 +225,6 @@ List<SettingsSection> _sectionsEach() => [
     page: _language,
   ),
   SettingsSection(
-    id: 'background',
-    label: 'Chat background',
-    icon: _icon(Lucide.image),
-    hue: 'purple',
-    group: 'look',
-    summary: (m) => ChatBackground.everyChat(m.app).label,
-    page: (context, m) => const [],
-    screen: (context, m) => const BackgroundPicker(),
-  ),
-  SettingsSection(
-    id: 'emoji-effects', label: 'Emoji & effects', icon: _icon(Lucide.sparkles), hue: 'graphite', group: 'look',
-    page: (context, m) => [..._emoji(context, m), ..._effects(context, m)],
-  ),
-  SettingsSection(
-    id: 'emoji',
-    label: 'Emoji',
-    icon: _icon(LucideMore.smile),
-    hue: 'amber',
-    group: 'look',
-    summary: (m) => emojiSetInUse(m.app.emoji).name,
-    page: _emoji,
-  ),
-  SettingsSection(
-    id: 'effects',
-    label: 'Effects',
-    icon: _icon(Lucide.sparkles),
-    hue: 'magenta',
-    group: 'look',
-    summary: (m) => m.app.effects ? 'On · ${ScreenEffect.values.length} effects' : 'Off',
-    page: _effects,
-  ),
-  SettingsSection(
     id: 'shortcuts',
     label: 'Keyboard shortcuts',
     icon: _icon(LucideMore.keyboard),
@@ -305,17 +232,6 @@ List<SettingsSection> _sectionsEach() => [
     group: 'me',
     summary: shortcutsSummary,
     page: shortcutsPane,
-  ),
-  SettingsSection(
-    id: 'sounds',
-    label: 'Sounds',
-    icon: _icon(Lucide.audioLines),
-    hue: 'mint',
-    group: 'look',
-    summary: (m) => !Sounds.instance.on
-        ? 'Off'
-        : 'On · ${Sounds.instance.quiet}%',
-    page: _sounds,
   ),
   SettingsSection(
     id: 'messages',
@@ -336,17 +252,6 @@ List<SettingsSection> _sectionsEach() => [
     group: 'messages',
     summary: (m) => 'Delivery ${_onOff(m.app.flag('delivery_reports')).toLowerCase()} · read ${_onOff(m.app.readReports).toLowerCase()}',
     page: _receipts,
-  ),
-  SettingsSection(
-    id: 'notifications',
-    // Android's notifications: the phone's own.
-    where: SettingsWhere.phone,
-    label: 'Notifications',
-    icon: _icon(Lucide.bell),
-    hue: 'coral',
-    group: 'messages',
-    summary: (m) => m.status == null ? (m.waiting('status') ? settingsWaiting : '') : (m.status!.notifications ? (m.app.flag('notif_preview') ? 'Allowed · previews shown' : 'Allowed · previews hidden') : 'Off in Android'),
-    page: _notifications,
   ),
   // Calls (lib/voice/voice_settings.dart), on the phone and on a computer alike.
   SettingsSection(
@@ -712,11 +617,6 @@ String sealedWords(String hubUrl) {
   return 'Your texts stay on this phone. Friends, circles and spaces go through $through, sealed so it can\'t read them.';
 }
 
-/// The version this build is, where Android has not said (the screens drawn in tests). What's New is shown once this
-/// differs from the last version seen (lib/ui/whats_new.dart), so it goes with pubspec.yaml's version: a release
-/// refuses one where they differ (tool/lib/notes.mjs; 0.12.55 and 0.12.56 went out still saying 0.12.54).
-const appVersion = '0.16.1';
-
 // --- Language ---------------------------------------------------------------------------------------------------------
 
 /// Settings › Language (GMFB-32, lib/l10n/words.dart): Automatic (the device's own where the app has it) or one of
@@ -740,401 +640,6 @@ List<Widget> _language(BuildContext context, SettingsModel m) {
         for (final e in Words.languages.entries) row(e.key, e.value),
       ],
     ),
-  ];
-}
-
-// --- Appearance -------------------------------------------------------------------------------------------------------
-
-/// A short transcript in the desktop layout. Custom backgrounds and looks use
-/// the full conversation preview so their wallpaper and bubbles stay visible.
-class _ConversationSample extends StatelessWidget {
-  const _ConversationSample();
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final app = AppState.of(context);
-    final (mine, onMine) = myBubble(t, app);
-    Widget line(String name, String time, String message, {bool outgoing = false}) {
-      final tint = outgoing && app.bubble != 'white';
-      return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        ProfileFace(name: name, picture: outgoing ? Me.instance.pictureSharp : null, size: 32),
-        const SizedBox(width: 10),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Wrap(spacing: 7, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            Text(name, style: pageText(t, 13, weight: 'semibold')),
-            Text(time, style: pageText(t, 11.5, color: t.color('app-ink-3'))),
-            if (outgoing) AppIcon(Lucide.checkCheck, size: 14, color: t.color('app-ink-3'), wash: false),
-          ]),
-          const SizedBox(height: 2),
-          Container(
-            decoration: tint ? BoxDecoration(color: mine, borderRadius: BorderRadius.circular(8)) : null,
-            padding: tint ? const EdgeInsets.symmetric(horizontal: 8, vertical: 3) : null,
-            child: Text(message, style: pageText(t, 14, color: tint ? onMine : t.color('app-ink-2'))),
-          ),
-        ])),
-      ]);
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: t.color('app-rule')),
-        color: t.isDark ? const Color(0xff101010) : t.color('app-paper-2'),
-      ),
-      child: Column(children: [
-        line('Maya', '6:48', 'The desktop version is ready.'.t),
-        const SizedBox(height: 10),
-        line('You'.t, '6:49', 'Great, I’ll share it in the launch room.'.t, outgoing: true),
-      ]),
-    );
-  }
-}
-
-List<Widget> _appearance(BuildContext context, SettingsModel m) {
-  final app = m.app;
-  final t = context.tokens;
-  final compact = settingsDesktop(t);
-  final size = compact ? GlacierSegmentedSize.sm : GlacierSegmentedSize.md;
-  final background = ChatBackground.everyChat(app);
-  final palette = PhonePalette.current != null;
-  final look = app.look;
-  // A look of one's own in use (GMFB-41, lib/appearance/custom_theme.dart): it has one brightness, as some of the app's do.
-  final own = CustomTheme.used(app);
-  return [
-    ThemePicker(app: app),
-    PaneSection(title: 'Display', children: [
-      if (own != null)
-        SettingRow(
-          label: 'Mode',
-          hint: Text('${own.name} is always ${own.dark ? 'dark' : 'light'}, whatever the phone is set to.'),
-        )
-      else if (look.forced == null || app.choice(Look.pref, '').isEmpty)
-        SettingRow(
-          label: 'Mode',
-          layout: SettingRowLayout.adaptive,
-          control: GlacierSegmentedControl(
-            size: size,
-            fullWidth: true,
-            value: app.theme,
-            onValueChange: app.setTheme,
-            options: [
-              const GlacierSegmentedOption(value: 'system', label: Tr('System')),
-              const GlacierSegmentedOption(value: 'light', label: Tr('Light')),
-              const GlacierSegmentedOption(value: 'dark', label: Tr('Dark')),
-            ],
-          ),
-        )
-      else if (Look.themes.contains(look))
-        SettingRow(
-          label: 'Mode',
-          value: Text(look.dark ? 'Dark'.t : 'Light'.t),
-          control: RowAction(
-            onPress: () {
-              CustomTheme.chooseLook(app, Look.ghost);
-              app.setTheme('system');
-              app.set(Look.pref, '');
-            },
-            child: const Tr('Use system'),
-          ),
-        )
-      else
-        SettingRow(
-          label: 'Mode',
-          hint: Text('${look.label} is always ${look.forced}, whatever the phone is set to.'),
-        ),
-      SettingRow(
-        key: const ValueKey('settings-part-manage-looks'),
-        label: 'Look',
-        value: Text(own?.name ?? look.label),
-        onPress: () => _openSection(context, m, 'manage-looks'),
-      ),
-      SettingRow(
-        label: 'Font',
-        layout: SettingRowLayout.adaptive,
-        control: GlacierSegmentedControl(
-          key: const ValueKey('font-choice'),
-          size: size,
-          fullWidth: true,
-          value: app.font,
-          onValueChange: app.setFont,
-          options: const [
-            GlacierSegmentedOption(value: 'default', label: Tr('Default')),
-            GlacierSegmentedOption(value: 'readable', label: Tr('Readable')),
-          ],
-        ),
-      ),
-      // Every word in the app, 80% to 150% (GMFB-41: "a text-size slider"; lib/ui/text_scale.dart). A size chosen
-      // from the four there were before stands until this is moved.
-      SettingRow(
-        label: 'Text size',
-        layout: SettingRowLayout.adaptive,
-        control: Row(children: [
-          Expanded(child: TextSizeSlider(key: const ValueKey('text-size'), percent: app.textPercent, onChanged: app.setTextPercent)),
-          SizedBox(width: t.space(3)),
-          // Its own width, whatever the size chosen: the track must not move under the finger that drags it.
-          SizedBox(width: 48, child: Text('${app.textPercent}%', textAlign: TextAlign.end, textScaler: TextScaler.noScaling, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
-        ]),
-      ),
-      SettingRow(
-        key: const ValueKey('interface-motion'),
-        label: 'Animations',
-        hint: const Tr('Your device’s reduced motion setting takes priority.'),
-        layout: SettingRowLayout.adaptive,
-        control: GlacierSegmentedControl(
-          size: size,
-          fullWidth: true,
-          value: app.motion,
-          onValueChange: app.setMotion,
-          options: const [
-            GlacierSegmentedOption(value: 'off', label: Tr('Off')),
-            GlacierSegmentedOption(value: 'subtle', label: Tr('Subtle')),
-            GlacierSegmentedOption(value: 'playful', label: Tr('Playful')),
-          ],
-        ),
-      ),
-    ]),
-    if (compact && background.isNone && own == null && look == Look.ghost)
-      const _ConversationSample()
-    else
-      BackgroundPreview(background: background),
-    PaneSection(title: 'Chats', children: [
-      SettingRow(
-        label: 'Your bubbles',
-        layout: SettingRowLayout.adaptive,
-        control: BubbleSwatches(compact: compact, chosen: app.bubble == 'wallpaper' && !palette ? 'white' : app.bubble, onPick: app.setBubble),
-      ),
-      SettingRow(
-        key: const ValueKey('settings-part-background'),
-        label: 'Chat background',
-        value: Text(ChatBackground.everyChat(app).label),
-        onPress: () => push<void>(context, (_) => const BackgroundPicker()),
-      ),
-      SettingRow(label: 'Emoji & effects', value: Text(emojiSetInUse(app.emoji).name), onPress: () => _openSection(context, m, 'emoji-effects')),
-      SettingRow(
-        label: 'Profile picture borders',
-        control: GlacierSwitch(key: const ValueKey('chat-picture-frames'), checked: app.flag(ChatFace.framesKey), onCheckedChange: (v) => app.setFlag(ChatFace.framesKey, v), ariaLabel: 'Profile picture borders in chats'),
-      ),
-    ]),
-  ];
-}
-
-List<Widget> _manageLooks(BuildContext context, SettingsModel m) {
-  final app = m.app;
-  final own = CustomTheme.used(app);
-  return [
-    PaneSection(
-      title: 'Look',
-      footer: const Tr('How the whole app looks. Each look brings its own colour for your bubbles, which you can change in Appearance. Make your own from four colours and a font, and share it as a code or a file.'),
-      children: [
-        SettingRowBox(child: LookPicker(app: app)),
-        // Your own looks (GMFB-41, from the Uplink gap review: "custom CSS-style themes"): made from four colours, or
-        // taken in from a code someone shared.
-        SettingRow(
-          key: const ValueKey('make-own-look'),
-          icon: _icon(Lucide.palette),
-          label: 'Make your own look',
-          hint: const Tr('Choose the background, surface, text and accent colours'),
-          onPress: () => push<void>(context, (_) => CustomThemeEditor(app: app)),
-        ),
-        SettingRow(
-          key: const ValueKey('paste-look'),
-          icon: _icon(Lucide.clipboardPaste),
-          label: 'Paste a look\'s code',
-          hint: const Tr('One someone shared with you'),
-          onPress: () => pasteTheme(context, app),
-        ),
-        // A look kept as a file (GMFB-41, "Custom themes as a file you can import/share (colours and fonts)"):
-        // saved from the look's own menu or its editor, taken in here.
-        if (lookFilesHere)
-          SettingRow(
-            key: const ValueKey('import-look'),
-            icon: _icon(Lucide.folderOpen),
-            label: 'Open a look from a file',
-            hint: const Tr('A .uplinklook someone sent you, or one you saved'),
-            onPress: () => importLook(context, app),
-          ),
-        // CSS of one's own over the look (GMFB-41): the label and hint carry the words a search would be made with.
-        SettingRow(
-          key: const ValueKey('custom-css'),
-          icon: _icon(Lucide.braces),
-          label: 'Custom CSS',
-          hint: Text(CustomCss.on(app) ? 'Your own styles are in use over this theme' : 'Write your own styles over this theme'),
-          onPress: () => push<void>(context, (_) => CustomCssEditor(app: app)),
-        ),
-      ],
-    ),
-    // What the look in use is drawn with (lib/ui/resource_packs_ui.dart): its own, or one of its packs. A look of
-    // one's own has none.
-    if (own == null) texturesSection(context, app),
-  ];
-}
-
-// --- Emoji ------------------------------------------------------------------------------------------------------------
-
-List<Widget> _emoji(BuildContext context, SettingsModel m) {
-  final t = context.tokens;
-  final app = m.app;
-  final selected = emojiSetInUse(app.emoji);
-  return [
-    PaneSection(
-      title: 'Emoji set',
-      footer: const Tr('How emoji are drawn in this app. What the other person sees is drawn by their own phone.'),
-      children: [
-        for (final set in offeredEmojiSets)
-          SettingRow(
-            label: set.name,
-            hint: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(set.about),
-              SizedBox(height: t.space(1)),
-              // Each row in its own set, whichever is chosen: no fallback but the set's (or the phone's). Onto a second
-              // line where a narrow page has no room for them all (Dial-Up at 360 wide).
-              _EmojiFont(set.family, child: Wrap(children: [
-                for (final e in emojiSample)
-                  Padding(
-                    padding: EdgeInsetsDirectional.only(end: t.space(2)),
-                    child: Text(e, style: TextStyle(inherit: false, fontFamily: set.family, fontFamilyFallback: const [], fontSize: t.lenOf('1.35rem'), height: 1.3, color: t.color('app-ink'))),
-                  ),
-              ])),
-            ]),
-            control: Pick(checked: selected.id == set.id, label: 'Use ${set.name} emoji', onPress: () => app.setEmoji(set.id)),
-          ),
-      ],
-    ),
-    PaneSection(title: 'In a conversation', children: [
-      SettingRow(
-        icon: _icon(LucideMore.smile),
-        label: 'Large emoji',
-        hint: const Tr('A message of one to three emoji and nothing else is drawn large, with no bubble.'),
-        control: GlacierSwitch(checked: app.bigEmoji, onCheckedChange: (v) => app.setFlag('big_emoji', v), ariaLabel: 'Large emoji'),
-      ),
-
-    ]),
-  ];
-}
-
-/// Asks for [family]'s font as [child], drawn in it, is built. A browser fetches it then, and never for a page only read
-/// through, as the search reads every one: the four are eleven megabytes. On devices with bundled fonts the loader
-/// does nothing. The system set has no font to request.
-class _EmojiFont extends StatelessWidget {
-  const _EmojiFont(this.family, {required this.child});
-  final String? family;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (family case final family?) unawaited(ensureEmojiFont(family));
-    return child;
-  }
-}
-
-// --- Effects ----------------------------------------------------------------------------------------------------------
-
-/// Settings › Effects: the switch for message effects, and every effect listed.
-List<Widget> _effects(BuildContext context, SettingsModel m) {
-  final app = m.app;
-  return [
-    PaneSection(children: [
-      SettingRow(
-        icon: _icon(Lucide.sparkles),
-        label: 'Message effects',
-        hint: const Tr('Confetti for "Congratulations", balloons for "Happy birthday", and more, as a message arrives or is sent.'),
-        control: GlacierSwitch(checked: app.effects, onCheckedChange: app.setEffects, ariaLabel: 'Message effects'),
-      ),
-    ]),
-    PaneSection(
-      title: 'Every effect',
-      description: const Tr('Each with what sets it off. Tap one to play it here.'),
-      footer: const Tr('An effect plays once, as its message arrives or is sent while the conversation is open. A message\'s menu can play it again.'),
-      children: [
-        for (final effect in ScreenEffect.values)
-          SettingRow(
-            label: effectLabel(effect),
-            hint: Text(effectTriggers(effect)),
-            onPress: () => EffectsHost.maybeOf(context)?.play(effect),
-          ),
-      ],
-    ),
-  ];
-}
-
-// --- Sounds -----------------------------------------------------------------------------------------------------------
-
-SettingRow _previewSwitch(AppState app) => SettingRow(
-  label: 'Message previews',
-  hint: app.flag('notif_preview') ? null : const Tr('The sender’s name stays visible.'),
-  control: GlacierSwitch(checked: app.flag('notif_preview'), onCheckedChange: (v) => app.setFlag('notif_preview', v), ariaLabel: 'Message previews'),
-);
-
-List<SettingRow> _activitySwitches(AppState app) => [
-  SettingRow(
-    label: 'Mentions in spaces',
-    control: GlacierSwitch(checked: app.flag('notif_mentions'), onCheckedChange: (v) => app.setFlag('notif_mentions', v), ariaLabel: 'Mentions in spaces'),
-  ),
-  SettingRow(
-    label: 'Joins in circles',
-    control: GlacierSwitch(checked: app.flag('notif_joins'), onCheckedChange: (v) => app.setFlag('notif_joins', v), ariaLabel: 'Joins in circles'),
-  ),
-];
-
-List<Widget> _sounds(BuildContext context, SettingsModel m) {
-  final s = Sounds.instance;
-  final t = context.tokens;
-  final quiet = pluginPages().where((p) => p.id == 'plugin-quiet' && settingsHere(p, m)).firstOrNull;
-  return [
-    if (Sms.remote) ...[
-      _NotificationSample(showMessage: m.app.flag('notif_preview')),
-      PaneSection(title: 'Notifications', children: [
-        _previewSwitch(m.app),
-        ..._activitySwitches(m.app),
-        SettingRow(
-          label: 'In-app notifications',
-          control: GlacierSwitch(checked: m.app.flag('notif_island'), onCheckedChange: (v) => m.app.setFlag('notif_island', v), ariaLabel: 'In-app notifications'.t),
-        ),
-      ]),
-    ],
-    PaneSection(title: 'Sounds', children: [
-      SettingRow(
-        label: 'In-app sounds',
-        control: GlacierSwitch(checked: s.on, onCheckedChange: s.setOn, ariaLabel: 'In-app sounds'),
-      ),
-      if (s.on) SettingRow(
-        label: 'Stereo motion',
-        hint: const Tr('Bounce alternates speakers. Orbit pans smoothly between them.'),
-        layout: SettingRowLayout.adaptive,
-        control: GlacierSegmentedControl(
-          key: const ValueKey('sound-motion'),
-          fullWidth: true,
-          size: GlacierSegmentedSize.sm,
-          ariaLabel: 'Stereo motion'.t,
-          value: s.motion.name,
-          onValueChange: (value) => s.setMotion(SoundMotion.values.byName(value)),
-          options: const [
-            GlacierSegmentedOption(value: 'center', label: Tr('Center')),
-            GlacierSegmentedOption(value: 'bounce', label: Tr('Bounce')),
-            GlacierSegmentedOption(value: 'orbit', label: Tr('Orbit')),
-          ],
-        ),
-      ),
-      if (s.on) SettingRow(
-        label: 'Other sounds',
-        hint: const Tr('Other sounds are relative to new messages and ringing.'),
-        layout: SettingRowLayout.adaptive,
-        control: Row(children: [
-          Expanded(child: VolumeSlider(value: s.quiet / 100, max: 1, label: 'Loudness of the other sounds', onChanged: (x) => s.setQuiet((x * 100).round()))),
-          SizedBox(width: t.space(3)),
-          SizedBox(width: t.lenOf('3rem'), child: Text('${s.quiet}%', textAlign: TextAlign.end, style: pageText(t, 13, color: t.color('app-ink-3')))),
-        ]),
-      ),
-      if (quiet != null)
-        SettingRow(
-          label: 'Quiet hours', icon: _icon(Lucide.clock),
-          value: Text(quiet.summary?.call(m) ?? ''),
-          onPress: () => _openSection(context, m, quiet.id),
-        ),
-    ]),
-    Unfold(from: Alignment.topCenter, child: s.on ? SoundPreviews(motion: s.motion) : null),
   ];
 }
 
@@ -1262,8 +767,6 @@ PaneSection _summaries(BuildContext context, AppState app) {
   );
 }
 
-/// Whether a device that needs no model of its own still keeps some from before: Messages has a card to remove them.
-bool get oldModelsKept => !Qwen.deviceRunsIt && Qwen.canManageFiles && QwenModel.values.any(_modelKept);
 bool _modelKept(QwenModel m) => Qwen.instance.stateOf(m) == QwenState.ready || Qwen.instance.partialBytes(m) > 0;
 
 /// Messages' card for the models that run on this device, or for those it still keeps ([oldModelsKept]).
@@ -1483,29 +986,6 @@ List<Widget> _messageMarks(BuildContext context, SettingsModel m) {
   ];
 }
 
-// --- Notifications ----------------------------------------------------------------------------------------------------
-
-/// Settings › Notifications › Bubbles' switch (android Bubbles.PREF): on unless switched off.
-const bubblesKey = 'notif_bubbles';
-
-/// Android's own bubble setting for the app ([SmsStatus.bubbles]), in a word or two.
-String bubbleSettingWords(String? system) => switch (system) {
-      'all' => 'All conversations',
-      'selected' => 'Chosen conversations',
-      'none' => 'Off',
-      _ => '',
-    };
-
-/// What Android's bubble setting means for Uplink's bubbles, under its row.
-String bubbleSettingHint(String? system, {required bool on}) {
-  if (!on) return 'Uplink\'s bubbles are switched off above. This is Android\'s page for them, where it decides which conversations may bubble.';
-  return switch (system) {
-    'all' => 'Every conversation can bubble. Tap to change it on Android\'s page.',
-    'none' => 'Android has bubbles off for Uplink, so none show. Tap to turn them on.',
-    _ => 'Only the conversations you choose bubble: press a notification\'s bubble button. Tap to let every one bubble.',
-  };
-}
-
 /// What the Language row says it is set to: Automatic, or the language chosen, named in itself.
 String languageWords(String choice) => choice == Words.automatic || !Words.languages.containsKey(choice) ? 'Automatic'.t : Words.languages[choice]!;
 
@@ -1513,189 +993,6 @@ String languageWords(String choice) => choice == Words.automatic || !Words.langu
 String languageHint(String language) => language == 'en'
     ? 'The words of the app. Automatic follows your device\'s language where the app has it.'.t
     : 'The words of the app. What it puts together as it goes, like a name or a count, stays in English for now.'.t;
-
-/// Settings › Notifications › While the app is closed (GMFB-28; lib/keep_running.dart): the switch that keeps the app
-/// connected after its screen is closed, so a friend's call rings, and beside it, once it is on, whether Android lets
-/// the app run while the phone sleeps ([battery]; null where that can't be told), with a press that asks.
-PaneSection reachSection(AppState app, {required bool? battery, required void Function() askBattery}) {
-  final on = KeepRunning.wanted(app);
-  return PaneSection(
-    title: 'While the app is closed',
-    children: [
-      SettingRow(
-        key: const ValueKey('stay-reachable'),
-        icon: _icon(LucideMore.phoneCall),
-        label: KeepRunning.reachLabel,
-        hint: const Text(KeepRunning.reachHint),
-        control: GlacierSwitch(
-          checked: on,
-          ariaLabel: KeepRunning.reachLabel,
-          onCheckedChange: (v) {
-            app.setFlag(KeepRunning.key, v);
-            // Asked at once where Android would hold the app back: without its leave a call can't ring on a sleeping phone.
-            if (v && battery == false) askBattery();
-          },
-        ),
-      ),
-      if (on && battery != null)
-        SettingRow(
-          key: const ValueKey('stay-reachable-sleep'),
-          icon: _icon(Lucide.sunMoon),
-          label: KeepRunning.sleepLabel,
-          hint: Text(battery ? KeepRunning.sleepAllowedHint : KeepRunning.sleepHint),
-          value: Text(battery ? 'Allowed' : 'Not allowed'),
-          onPress: battery ? null : askBattery,
-        ),
-    ],
-  );
-}
-
-List<Widget> _notifications(BuildContext context, SettingsModel m) {
-  final app = m.app;
-  final s = m.status;
-  return [
-    if (!StoreBuild.on && s?.notifications == false)
-      PaneSection(children: [
-        SettingRow(
-          icon: _icon(Lucide.bell),
-          label: 'Open Android settings',
-          hint: const Tr('Off in Android'),
-          onPress: () => Sms.instance.notificationSettings(),
-        ),
-      ])
-    else
-      _NotificationSample(showMessage: app.flag('notif_preview')),
-    PaneSection(
-      title: 'Notifications',
-      children: [
-        _previewSwitch(app),
-        SettingRow(
-          label: 'Copy code button',
-          control: GlacierSwitch(checked: app.flag('notif_code'), onCheckedChange: (v) => app.setFlag('notif_code', v), ariaLabel: 'Copy code button'),
-        ),
-        ..._activitySwitches(app),
-        if (!StoreBuild.on)
-          SettingRow(
-            label: 'Android alerts', icon: _icon(Lucide.smartphone),
-            value: s == null ? null : Text((s.notifications ? 'Allowed' : 'Off').t),
-            onPress: () => _openSection(context, m, 'android-alerts'),
-          ),
-      ],
-    ),
-
-    if (s != null && !Sms.remote && PlatformInfo.isAndroid) reachSection(app, battery: s.battery, askBattery: () => Sms.instance.askBattery()),
-    if (m.status?.beside ?? false)
-      PaneSection(
-        title: 'Beside Google Messages',
-        footer: const Tr('Keep Google Messages\' notifications allowed (set them to Silent): Uplink reads them to see RCS chats. Turned off completely, Uplink sees nothing new.'),
-        children: [
-          SettingRow(
-            icon: _icon(Lucide.bell),
-            label: 'Uplink\'s notifications in place of Google Messages\'',
-            hint: const Tr('Each Google Messages notification is hidden as it comes and Uplink shows its own. Replying from it goes through Google Messages, as RCS where the chat is RCS.'),
-            control: GlacierSwitch(checked: app.flag('gm_proxy', fallback: true), onCheckedChange: (v) => app.setFlag('gm_proxy', v), ariaLabel: 'Uplink\'s notifications in place of Google Messages\''),
-          ),
-          SettingRow(
-            icon: _icon(LucideMore.vibrate),
-            label: 'Make Google Messages\' silent',
-            hint: const Tr('Which of its notifications still make a sound, as of their last message, each with the way to silence it: its Incoming messages, and any conversation with a sound of its own.'),
-            onPress: () => push(context, (_) => const RcsSetupScreen()),
-          ),
-        ],
-      ),
-  ];
-}
-
-class _NotificationSample extends StatelessWidget {
-  const _NotificationSample({required this.showMessage});
-  final bool showMessage;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final sounds = Sounds.instance;
-    return Semantics(
-      liveRegion: true,
-      label: 'Message previews'.t,
-      child: Container(
-        key: const ValueKey('settings-notification-preview'),
-        padding: EdgeInsets.all(t.space(4)),
-        decoration: BoxDecoration(
-          color: t.color('app-paper-2'),
-          borderRadius: BorderRadius.circular(t.radius('lg')),
-          border: Border.all(color: t.color('app-rule')),
-        ),
-        child: Row(children: [
-          ProfileFace(name: 'Maya', size: 38, ground: t.color('app-paper-3')),
-          SizedBox(width: t.space(3)),
-          Expanded(child: NoticeWords(title: 'Maya Chen', body: showMessage ? 'The desktop version is ready.'.t : 'New message'.t)),
-          if (sounds.on && sounds.enabled(UiSound.messageIn))
-            ValueListenableBuilder(
-              valueListenable: sounds.previewing,
-              builder: (context, playing, _) => IconTap(
-                key: const ValueKey('notification-sample-play'),
-                label: '${'Preview'.t} ${'New message'.t}',
-                icon: playing == UiSound.messageIn ? Lucide.square : Lucide.volume2,
-                onPressed: () => sounds.preview(UiSound.messageIn),
-                filled: true,
-              ),
-            ),
-        ]),
-      ),
-    );
-  }
-}
-
-List<Widget> _androidAlerts(BuildContext context, SettingsModel m) {
-  final app = m.app;
-  final s = m.status;
-  return [
-    PaneSection(title: 'Android', children: [
-      SettingRow(
-        icon: _icon(Lucide.bell),
-        label: 'Notifications',
-        hint: s != null && !s.notifications ? const Tr('Android isn\'t letting this app notify you. Tap to allow it.') : null,
-        value: s == null && m.waiting('status') ? const BonedText('Allowed', label: null) : Text(s == null ? '' : (s.notifications ? 'Allowed' : 'Off')),
-        onPress: s == null || s.notifications
-            ? null
-            : () async {
-                await Sms.instance.requestPermissions();
-                m.refresh();
-              },
-      ),
-      SettingRow(
-        icon: _icon(LucideMore.vibrate),
-        label: 'Sound and vibration',
-        hint: const Tr('Android\'s own page for this app: the sound, vibration, the lock screen and Do Not Disturb.'),
-        onPress: () => Sms.instance.notificationSettings(),
-      ),
-    ]),
-    // Android 11 and later, where system notifications may bubble.
-    if (s?.bubbles != null)
-      PaneSection(
-        title: 'Bubbles',
-        footer: const Tr('A conversation\'s notification has a bubble button: press it to keep that conversation on the side of the screen. Drag a bubble to the X to put it away.'),
-        children: [
-          SettingRow(
-            icon: _icon(LucideMore.messageCircle),
-            label: 'Conversation bubbles',
-            hint: const Tr('A conversation can sit on the side of the screen as a bubble and open over whatever you\'re doing.'),
-            control: GlacierSwitch(checked: app.flag(bubblesKey), onCheckedChange: (v) => app.setFlag(bubblesKey, v), ariaLabel: 'Conversation bubbles'),
-          ),
-          SettingRow(
-            icon: _icon(Lucide.settings),
-            label: 'Android\'s bubble setting',
-            hint: Text(bubbleSettingHint(s!.bubbles, on: app.flag(bubblesKey))),
-            value: Text(bubbleSettingWords(s.bubbles)),
-            // Asked again as the app comes back from Android's page (SettingsScreen.didChangeAppLifecycleState).
-            onPress: () => Sms.instance.bubbleSettings(),
-          ),
-        ],
-      ),
-    // Beside Google Messages (android GmBridge.kt).
-
-  ];
-}
 
 // --- Encryption -------------------------------------------------------------------------------------------------------
 

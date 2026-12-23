@@ -13,6 +13,7 @@ import 'package:ghost_messaging/desktop/notices.dart';
 import 'package:ghost_messaging/desktop/remote.dart';
 import 'package:ghost_messaging/desktop/store.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/memory_policy.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_relay/relay.dart';
 
@@ -594,6 +595,45 @@ void main() {
     final requests = phone.askedMessages.length;
     expect(await Sms.instance.messages(7, limit: 1500, localOnly: true), isNotEmpty);
     expect(phone.askedMessages, hasLength(requests));
+  });
+
+  test('cold conversations leave RAM only and reopen offline, even with concurrent readers', () async {
+    final link = mac(MemoryStore());
+    await pair(link, 'local');
+    final dir = Directory.systemTemp.createTempSync('cold-threads');
+    final bridge = LinkCalls(link, DeskStore(dir, keychain: false));
+    addTearDown(MemoryPolicy.resetForTest);
+    await bridge.init();
+    final previous = Sms.calls;
+    addTearDown(() async {
+      Sms.calls = previous;
+      await bridge.cache.settled();
+      bridge.dispose();
+      dir.deleteSync(recursive: true);
+    });
+    Sms.calls = bridge;
+    await Sms.instance.setOpenThread(1);
+    const count = LinkCalls.residentThreads + 5;
+    const target = MemoryPolicy.lowMemory ? LinkCalls.ahead : LinkCalls.residentThreads;
+    for (var id = 1; id <= count; id++) {
+      fill(id, id);
+      expect(await Sms.instance.messages(id), hasLength(id));
+    }
+    await bridge.cache.settled();
+    expect(bridge.residentForTest, hasLength(target));
+    expect(bridge.residentForTest, contains(1));
+    expect(bridge.residentForTest, isNot(contains(2)));
+    MemoryPolicy.recordPressure();
+    expect(bridge.residentForTest, hasLength(LinkCalls.ahead));
+    expect(bridge.residentForTest, contains(1));
+    await phone.leaveLocal();
+    final requests = phone.askedMessages.length;
+    await Future.wait([for (var id = 1; id <= count; id++)
+      Sms.instance.messages(id, localOnly: true).then((rows) => expect(rows, hasLength(id)))]);
+    expect(phone.askedMessages, hasLength(requests));
+    expect(bridge.residentForTest, hasLength(LinkCalls.ahead));
+    expect(bridge.residentForTest, contains(1));
+    expect((await bridge.cache.size()).conversations, count);
   });
 
   test('what is kept is sealed on the disk, is there when the app opens with the phone away, and goes with the pairing', () async {

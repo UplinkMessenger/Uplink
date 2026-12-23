@@ -13,6 +13,10 @@ import '../friends/buddies.dart';
 import '../friends/friends.dart';
 import '../net/crypto.dart';
 import '../sms.dart';
+import 'chat_row.dart';
+import 'history_codec.dart';
+
+export 'chat_row.dart' show ChatRow;
 
 /// Conversations with friends by username. Kept here in Dart, since no store of the
 /// phone's has room for someone with no number: on an iPhone of its own as all its conversations
@@ -85,31 +89,38 @@ class UsernameChats {
     _nextRow = (j['next'] as num?)?.toInt() ?? base + 1;
     _lastKept = 0;
     for (final t in (j['threads'] as List?) ?? const []) {
-      final thread = ChatThread.fromJson(t as Map);
+      final thread = t is ChatThread ? t : ChatThread.fromJson(t as Map);
       // Kept by a build from before read marks: a conversation that is read is read up to its newest message.
       if (!thread.unread && thread.readAt == 0) thread.readAt = thread.newest;
       threads[thread.id] = thread;
       // Kept times go on from the last one given ([_keptNow]). Only from those: a row from before them has none, and
       // when it was written is its friend's clock's word, which may be tomorrow.
-      for (final r in thread.rows) {
-        final k = r.kept;
-        if (k != null && k > _lastKept) _lastKept = k;
-      }
+      if (thread._maxExplicitKept > _lastKept) _lastKept = thread._maxExplicitKept;
     }
   }
 
   Map<String, Object?> toJson() => {'next': _nextRow, 'threads': [for (final t in threads.values) t.toJson()]};
 
+  /// Cheap estimate of the serialized history JSON byte length without materializing cold pages.
+  int estimatedJsonLength() => 32 + threads.values.fold<int>(0, (n, t) => n + t._estimatedJsonLength);
+
+  /// Captures an isolate-sendable snapshot of every thread without materializing cold pages.
+  HistoryWriteSnapshot snapshotForWrite() => HistoryWriteSnapshot(
+        nextRow: _nextRow,
+        threads: [for (final t in threads.values) t._writeSnapshot()],
+      );
+
   /// For large histories, serialize a worker's copy of the rows. Keep
   /// the callback and its platform store out of the isolate message.
   Future<String> encodeHistory() {
-    final rows = threads.values.fold<int>(0, (n, t) => n + t.rows.length);
-    if (kIsWeb || rows < 1000) return Future.value(jsonEncode(toJson()));
-    return _encodeAside(_nextRow, threads.values.toList());
+    final rows = threads.values.fold<int>(0, (n, t) => n + t._rowCount);
+    final snapshot = snapshotForWrite();
+    if (kIsWeb || rows < 1000) return Future.value(encodeHistorySnapshotToString(snapshot));
+    return _encodeAside(snapshot);
   }
 
-  static Future<String> _encodeAside(int next, List<ChatThread> threads) =>
-      runAside(() => jsonEncode({'next': next, 'threads': [for (final t in threads) t.toJson()]}));
+  static Future<String> _encodeAside(HistoryWriteSnapshot snapshot) =>
+      runAside(() => encodeHistorySnapshotToString(snapshot));
 
   /// Joins each conversation kept under `@name@relay` into `@name`'s where the friend is kept as plain `name` now and
   /// nobody as `name@relay`. A
@@ -341,18 +352,9 @@ class UsernameChats {
     return made;
   }
 
-  ChatRow? _row(int id) {
-    for (final t in threads.values) {
-      for (final r in t.rows) {
-        if (r.id == id) return r;
-      }
-    }
-    return null;
-  }
-
   ChatThread? _threadOfRow(int id) {
     for (final t in threads.values) {
-      if (t.rows.any((r) => r.id == id)) return t;
+      if (t._hasRow(id)) return t;
     }
     return null;
   }
@@ -365,7 +367,7 @@ class UsernameChats {
 
   /// A thread as a row of the conversation list, in the shape the phone's own conversations have.
   Map<String, Object?> conversation(ChatThread t) {
-    final last = t.rows.isEmpty ? null : t.rows.last;
+    final last = t._lastRow;
     // Never later than now: a friend whose clock runs ahead wrote "tomorrow", and their conversation would stand over
     // everything that is said until then.
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -388,7 +390,7 @@ class UsernameChats {
   }
 
   /// When a thread last had something written in it, or was made: what the list is sorted by.
-  int _at(ChatThread t) => t.rows.isEmpty ? t.made : t.rows.last.at;
+  int _at(ChatThread t) => t._lastRow?.at ?? t.made;
 
   /// The conversations shown (those with something in them), newest first.
   /// Notes to self (GMFB-88) are always there, empty or not, pinned to the top when first made (unpinned after if the
@@ -401,7 +403,7 @@ class UsernameChats {
     }
     final list = [
       for (final t in threads.values)
-        if (t.archived == archived && (t.rows.isNotEmpty || t.draft != null || (keepsNotes && isNotes(t.address)))) t,
+        if (t.archived == archived && (t._hasRows || t.draft != null || (keepsNotes && isNotes(t.address)))) t,
     ];
     list.sort((a, b) => _at(b).compareTo(_at(a)));
     return list;
@@ -411,7 +413,7 @@ class UsernameChats {
   List<Map<String, Object?>> messages(int thread, int limit) {
     final t = threads[thread];
     if (t == null) return const [];
-    final rows = limit > 0 && t.rows.length > limit ? t.rows.sublist(t.rows.length - limit) : t.rows;
+    final rows = t._recentRows(limit);
     return [
       for (final r in rows.reversed)
         {'id': r.id, 'kind': 'sms', 'address': t.address, 'body': r.body, 'date': r.at, 'outgoing': r.out, 'state': r.state, 'encrypted': true, 'via': 'net', 'notice': ?r.notice},
@@ -428,21 +430,81 @@ class UsernameChats {
   /// [state], where the message is not this device's to send (a copy of what another device of the account sent,
   /// Friends._mine): what one of ours that never went becomes, in place of being on its way again.
   ChatRow? _held(ChatThread t, String mid, String body, int at, {required bool out, String? state}) {
-    ChatRow? near;
-    Set<int>? times;
-    for (final r in t.rows) {
+    if (t.isMaterialized) {
+      ChatRow? near;
+      Set<int>? times;
+      for (final r in t._tail) {
+        if (r.mid == mid) return r;
+        if (r.mid != null || r.notice != null || r.out != out || r.body != body) continue;
+        if (!_sameMoment(r.at, at, out: out, times: () => times ??= {for (final x in t._tail) x.at})) continue;
+        if (near == null || (r.at - at).abs() < (near.at - at).abs()) near = r;
+      }
+      if (near == null) return null;
+      near.mid = mid;
+      // One of ours that never went is on its way again as this message: what becomes of it is said next ([textState]),
+      // or it is taken back ([dropRow]). Or it went from another device of the account, and is kept from now.
+      if (out && near.state == 'failed') {
+        near.state = state ?? 'sending';
+        if (near.handed) near.kept = _keptNow();
+      }
+      save();
+      return near;
+    }
+
+    // Paged fast path: check tail first, then only cold pages whose Bloom filter may contain [mid],
+    // and finally only cold pages whose time range overlaps the deduplication window.
+    for (final r in t._tail) {
       if (r.mid == mid) return r;
+    }
+    final pages = t._pages!;
+    for (var p = pages.length - 1; p >= 0; p--) {
+      if (!pages[p].mightContainMid(mid)) continue;
+      for (final r in pages[p].decodeRows()) {
+        if (r.mid == mid) return r;
+      }
+    }
+
+    final window = out ? sameMessageWithin : sameIncomingWithin;
+    final minWindow = at - window;
+    final maxWindow = at + window;
+    Set<int>? times;
+    Set<int> windowTimes() => times ??= t._timestampsInRange(minWindow - 1, maxWindow);
+
+    ChatRow? near;
+    var nearPage = -1;
+    List<ChatRow>? nearPageRows;
+
+    for (var p = 0; p < pages.length; p++) {
+      final page = pages[p];
+      if (page.maxAt < minWindow || page.minAt > maxWindow) continue;
+      final decoded = page.decodeRows();
+      for (final r in decoded) {
+        if (r.mid != null || r.notice != null || r.out != out || r.body != body) continue;
+        if (!_sameMoment(r.at, at, out: out, times: windowTimes)) continue;
+        if (near == null || (r.at - at).abs() < (near.at - at).abs()) {
+          near = r;
+          nearPage = p;
+          nearPageRows = decoded;
+        }
+      }
+    }
+    for (final r in t._tail) {
       if (r.mid != null || r.notice != null || r.out != out || r.body != body) continue;
-      if (!_sameMoment(r.at, at, out: out, times: () => times ??= {for (final x in t.rows) x.at})) continue;
-      if (near == null || (r.at - at).abs() < (near.at - at).abs()) near = r;
+      if (!_sameMoment(r.at, at, out: out, times: windowTimes)) continue;
+      if (near == null || (r.at - at).abs() < (near.at - at).abs()) {
+        near = r;
+        nearPage = -1;
+        nearPageRows = null;
+      }
     }
     if (near == null) return null;
     near.mid = mid;
-    // One of ours that never went is on its way again as this message: what becomes of it is said next ([textState]),
-    // or it is taken back ([dropRow]). Or it went from another device of the account, and is kept from now.
     if (out && near.state == 'failed') {
       near.state = state ?? 'sending';
-      if (near._handed) near.kept = _keptNow();
+      if (near.handed) near.kept = _keptNow();
+    }
+    if (nearPage >= 0 && nearPageRows != null) {
+      t._replacePage(nearPage, nearPageRows);
     }
     save();
     return near;
@@ -485,11 +547,10 @@ class UsernameChats {
       return had.id;
     }
     final row = ChatRow(id: _nextRow++, body: body, at: at ?? DateTime.now().millisecondsSinceEpoch, out: true, state: state ?? 'sending', mid: name, kept: _keptNow());
-    final before = at == null ? -1 : t.rows.indexWhere((r) => r.at > at);
-    if (before < 0) {
-      t.rows.add(row);
+    if (at == null) {
+      t._appendRow(row);
     } else {
-      t.rows.insert(before, row);
+      t._insertRowByTime(row);
     }
     t.draft = null;
     // Answered, here or on another device of the account (a copy, [at]): what came before the answer has been read.
@@ -508,26 +569,32 @@ class UsernameChats {
   /// A row is kept from when it first went ([_keptNow], given again): until then it is handed to no other device
   /// ([history]), and an answer made while it was on its way would have passed it over for good, as kept before it.
   void textState(int id, String state) {
-    final row = _row(id);
-    if (row == null) return;
-    if (state == 'sent' && row.state != 'sending') return;
-    final was = row._handed;
-    row.state = state;
-    if (!was && row._handed) row.kept = _keptNow();
-    _changed(_threadOfRow(id)!.id);
+    final interned = internChatRowState(state);
+    for (final t in threads.values) {
+      final result = t._updateRowState(id, interned, _keptNow);
+      if (result.found) {
+        if (result.changed) _changed(t.id);
+        return;
+      }
+    }
   }
 
   /// Takes back a row [textOut] made for words no route then took (Friends.sendText). Only one still on its way:
   /// where [textOut] answered with a row that was here already, that message went before, and it stays.
   void dropRow(int id) {
-    if (_row(id)?.state == 'sending') deleteRow(id);
+    for (final t in threads.values) {
+      if (t._dropSendingRow(id)) {
+        _changed(t.id);
+        return;
+      }
+    }
   }
 
   /// A line about a call with [address] (GMFB-28: a missed call, a declined one, no answer). A missed call is unread.
   void callNote(String address, String body, int at, {required bool out}) {
     final t = threadWith(address);
     if (!out) at = _newsAt(t, at);
-    t.rows.add(ChatRow(id: _nextRow++, body: body, at: at, out: out, state: out ? 'sent' : 'received', notice: 'call'));
+    t._appendRow(ChatRow(id: _nextRow++, body: body, at: at, out: out, state: out ? 'sent' : 'received', notice: 'call'));
     if (!out) _came(t, at);
     _changed(t.id);
   }
@@ -552,12 +619,7 @@ class UsernameChats {
     if (fresh) at = _newsAt(t, at);
     // In its place by when it was written: a copy from another device of the account may come late (GMFB-21).
     final row = ChatRow(id: _nextRow++, body: body, at: at, out: false, state: 'received', mid: name, kept: _keptNow());
-    final before = t.rows.indexWhere((r) => r.at > at);
-    if (before < 0) {
-      t.rows.add(row);
-    } else {
-      t.rows.insert(before, row);
-    }
+    t._insertRowByTime(row);
     _came(t, at);
     _changed(t.id);
     return (at: at, added: true);
@@ -642,17 +704,13 @@ class UsernameChats {
     if (most != null && most <= 0) return out;
     for (final t in threads.values) {
       if (!isUsername(t.address) || (buddyAt(t.address) == null && !_notesHere(t.address))) continue;
-      var held = [
-        for (final r in t.rows)
-          if (r._handed && (keptSince == null || r._keptAt >= keptSince) && (keptBefore == null || r._keptAt < keptBefore)) r,
-      ];
+      final held = t._historyRows(most: most, keptSince: keptSince, keptBefore: keptBefore);
       if (held.isEmpty) continue;
-      if (most != null && held.length > most) held = held.sublist(held.length - most);
       out.add((
         address: t.address,
         rows: [for (final r in held) (t: r.body, at: r.at, o: r.out)],
         ids: [for (final r in held) r.mid],
-        kept: [for (final r in held) r._keptAt],
+        kept: [for (final r in held) r.keptAt],
       ));
     }
     return out;
@@ -750,11 +808,58 @@ class UsernameChats {
       return 0;
     }
     final t = threadWith(address);
+    final limit = rows.length < most ? rows.length : most;
+
+    // For paged threads, skip untouched leading pages strictly older than the handover's dedup window
+    // and without any matching message id.
+    var fromPage = -1;
+    late final List<ChatRow> targetRows;
+    if (t.isMaterialized) {
+      targetRows = t._tail;
+    } else {
+      int? minInAt;
+      final incomingIds = <String>[];
+      for (var i = 0; i < limit; i++) {
+        final p = rows[i];
+        if (p.t.isEmpty) continue;
+        if (minInAt == null || p.at < minInAt) minInAt = p.at;
+        final said = ids != null && i < ids.length ? ids[i] : null;
+        if (said != null && said.isNotEmpty) incomingIds.add(said);
+      }
+      if (minInAt == null) {
+        if (readAt != null && t.readTo(readAt)) _changed(t.id);
+        return 0;
+      }
+      final pages = t._pages!;
+      final windowFloor = minInAt - sameIncomingWithin - 1;
+      fromPage = pages.length;
+      for (var p = 0; p < pages.length; p++) {
+        final page = pages[p];
+        var overlaps = page.maxAt >= windowFloor;
+        if (!overlaps && incomingIds.isNotEmpty && page.midBloom != null) {
+          for (final id in incomingIds) {
+            if (page.mightContainMid(id)) {
+              overlaps = true;
+              break;
+            }
+          }
+        }
+        if (overlaps) {
+          fromPage = p;
+          break;
+        }
+      }
+      targetRows = [
+        for (var p = fromPage; p < pages.length; p++) ...pages[p].decodeRows(),
+        ...t._tail,
+      ];
+    }
+
     // What is here, by its name and by its words and way: looked up, not searched for every row. A line about a call
     // is no message.
     final named = <String, ChatRow>{};
     final alike = <String, List<ChatRow>>{};
-    for (final r in t.rows) {
+    for (final r in targetRows) {
       if (r.notice != null) continue;
       final name = r.mid;
       if (name != null) named[name] = r;
@@ -767,8 +872,8 @@ class UsernameChats {
     // When each row here, and each handed over, was written: a time a millisecond after one of them is a time this
     // app made ([_sameMoment]).
     Set<int>? written;
-    Set<int> times() => written ??= {for (final r in t.rows) r.at, for (var i = 0; i < rows.length && i < most; i++) rows[i].at};
-    for (var i = 0; i < rows.length && i < most; i++) {
+    Set<int> times() => written ??= {for (final r in targetRows) r.at, for (var i = 0; i < limit; i++) rows[i].at};
+    for (var i = 0; i < limit; i++) {
       final p = rows[i];
       if (p.t.isEmpty) continue;
       final said = ids != null && i < ids.length ? ids[i] : null;
@@ -787,7 +892,7 @@ class UsernameChats {
       // Cut short, and the message it is cut from is here (whole, or cut elsewhere): this device's own, handed back
       // by the device it was handed to. Looked for among every row: a message that long is rare.
       if (near == null && _cutShort(p.t)) {
-        for (final r in t.rows) {
+        for (final r in targetRows) {
           if (r.notice != null || r.out != p.o || taken.contains(r) || !_cutOf(p.t, r.body) || !_sameMoment(r.at, p.at, out: p.o, times: times)) continue;
           if (near == null || (r.at - p.at).abs() < (near.at - p.at).abs()) near = r;
         }
@@ -816,6 +921,7 @@ class UsernameChats {
     }
     final marked = readAt != null && t.readTo(readAt);
     if (fresh.isEmpty) {
+      if (renamed && fromPage >= 0) t._replaceFromPage(fromPage, targetRows);
       // Nothing new: the mark that moved is told to the screens, a name taken is only kept.
       if (marked) {
         _changed(t.id);
@@ -825,12 +931,16 @@ class UsernameChats {
       return 0;
     }
     // In their places, once: put together and sorted by time (a stable sort keeps what was here before what came).
-    final all = [...t.rows, ...fresh];
+    final all = [...targetRows, ...fresh];
     final order = {for (var i = 0; i < all.length; i++) all[i]: i};
     all.sort((x, y) => x.at != y.at ? x.at.compareTo(y.at) : order[x]!.compareTo(order[y]!));
-    t.rows
-      ..clear()
-      ..addAll(all);
+    if (fromPage >= 0) {
+      t._replaceFromPage(fromPage, all);
+    } else {
+      t._tail
+        ..clear()
+        ..addAll(all);
+    }
     // Said by a build with read marks: what is new from the friend is unread where the account has not read that far.
     // Open in front of the person, it is read as it comes.
     if (readAt != null && fresh.any((r) => !r.out)) {
@@ -865,7 +975,7 @@ class UsernameChats {
     }
     // Not taken by any route: nothing was kept on the way, so a failed row is kept here for it to show.
     if (!taken) {
-      t.rows.add(ChatRow(id: _nextRow++, body: body, at: DateTime.now().millisecondsSinceEpoch, out: true, state: 'failed'));
+      t._appendRow(ChatRow(id: _nextRow++, body: body, at: DateTime.now().millisecondsSinceEpoch, out: true, state: 'failed'));
       _changed(t.id);
     }
     return t.id;
@@ -894,10 +1004,12 @@ class UsernameChats {
 
   /// The person takes a message away, whatever became of it.
   void deleteRow(int id) {
-    final t = _threadOfRow(id);
-    if (t == null) return;
-    t.rows.removeWhere((r) => r.id == id);
-    _changed(t.id);
+    for (final t in threads.values) {
+      if (t._deleteRow(id)) {
+        _changed(t.id);
+        return;
+      }
+    }
   }
 
   void archive(int thread, bool on) {
@@ -946,6 +1058,7 @@ class UsernameChats {
 /// One conversation with a friend by username, and everything written in it. Kept as JSON under short keys.
 class ChatThread {
   ChatThread({required this.id, required this.address, int? made}) : made = made ?? DateTime.now().millisecondsSinceEpoch;
+
   final int id;
 
   /// The friend's `@username`.
@@ -954,8 +1067,431 @@ class ChatThread {
   /// When the thread was made, in milliseconds: its place in the list until something is written.
   final int made;
 
-  /// What was written, oldest first.
-  final List<ChatRow> rows = [];
+  /// Cold older rows packed into compact pages (null once materialized or for small threads).
+  /// Invariant: whenever [_pages] is non-null, both `_pages!` and `_tail` are non-empty.
+  List<ChatRowPage>? _pages;
+
+  /// All rows when [_pages] is null; newest tail rows when [_pages] is non-null.
+  List<ChatRow> _tail = [];
+
+  int _coldRowCount = 0;
+  int _coldMinId = 0;
+  int _coldMaxId = 0;
+  int _coldMaxAt = 0;
+  int _coldNewestInAt = 0;
+  int _coldRawBytes = 0;
+  int _maxExplicitKept = 0;
+
+  /// What was written, oldest first. Accessing this materializes any cold pages into a single mutable list.
+  List<ChatRow> get rows {
+    final pages = _pages;
+    if (pages == null) return _tail;
+    final all = <ChatRow>[];
+    for (final page in pages) {
+      all.addAll(page.decodeRows());
+    }
+    all.addAll(_tail);
+    _tail = all;
+    _pages = null;
+    _coldRowCount = _coldMinId = _coldMaxId = _coldMaxAt = _coldNewestInAt = _coldRawBytes = 0;
+    return _tail;
+  }
+
+  /// Whether all rows of this thread are materialized as [ChatRow] instances in RAM.
+  @visibleForTesting
+  bool get isMaterialized => _pages == null;
+
+  /// Number of cold pages currently held off the materialized row list.
+  @visibleForTesting
+  int get coldPageCount => _pages?.length ?? 0;
+
+  /// Number of rows currently held in cold pages.
+  @visibleForTesting
+  int get coldRowCount => _coldRowCount;
+
+  /// Total number of rows without materializing cold pages.
+  int get _rowCount => _coldRowCount + _tail.length;
+  bool get _hasRows => _coldRowCount > 0 || _tail.isNotEmpty;
+  ChatRow? get _lastRow => _tail.isEmpty ? null : _tail.last;
+
+  int get _estimatedJsonLength {
+    var n = 128 + address.length + (draft?.length ?? 0) + _coldRawBytes;
+    for (final r in _tail) {
+      n += 72 + r.body.length + (r.mid?.length ?? 0);
+    }
+    return n;
+  }
+
+  ThreadWriteSnapshot _writeSnapshot() => ThreadWriteSnapshot(
+        id: id,
+        address: address,
+        made: made,
+        unread: unread,
+        readAt: readAt,
+        archived: archived,
+        pinned: pinned,
+        muted: muted,
+        draft: draft,
+        pages: _pages == null ? null : List<ChatRowPage>.of(_pages!),
+        tail: List<ChatRow>.of(_tail),
+      );
+
+  void _recomputeColdSummary() {
+    final pages = _pages;
+    if (pages == null || pages.isEmpty) {
+      _pages = null;
+      _coldRowCount = _coldMinId = _coldMaxId = _coldMaxAt = _coldNewestInAt = _coldRawBytes = 0;
+      return;
+    }
+    final first = pages.first;
+    var count = 0;
+    var minId = first.minId, maxId = first.maxId;
+    var maxAt = first.maxAt;
+    var newestIn = 0;
+    var rawBytes = 0;
+    for (final p in pages) {
+      count += p.count;
+      if (p.minId < minId) minId = p.minId;
+      if (p.maxId > maxId) maxId = p.maxId;
+      if (p.maxAt > maxAt) maxAt = p.maxAt;
+      if (p.newestInAt > newestIn) newestIn = p.newestInAt;
+      rawBytes += p.rawByteLength;
+    }
+    _coldRowCount = count;
+    _coldMinId = minId;
+    _coldMaxId = maxId;
+    _coldMaxAt = maxAt;
+    _coldNewestInAt = newestIn;
+    _coldRawBytes = rawBytes;
+  }
+
+  void _ensureTail() {
+    final pages = _pages;
+    if (pages == null || _tail.isNotEmpty) return;
+    if (pages.isEmpty) {
+      _pages = null;
+      _coldRowCount = _coldMinId = _coldMaxId = _coldMaxAt = _coldNewestInAt = _coldRawBytes = 0;
+      return;
+    }
+    _tail = pages.removeLast().decodeRows();
+    _recomputeColdSummary();
+  }
+
+  void _maybeCompactTail() {
+    final pages = _pages;
+    if (pages == null || _tail.length < chatRowTailCompactAt) return;
+    final chunk = _tail.sublist(0, chatRowPageSize);
+    if (anyRowHasLoneSurrogate(chunk)) return;
+    pages.add(ChatRowPage.fromRows(chunk));
+    _tail.removeRange(0, chatRowPageSize);
+    _recomputeColdSummary();
+  }
+
+  void _appendRow(ChatRow row) {
+    final k = row.kept;
+    if (k != null && k > _maxExplicitKept) _maxExplicitKept = k;
+    _tail.add(row);
+    _maybeCompactTail();
+  }
+
+  void _insertRowByTime(ChatRow row) {
+    final k = row.kept;
+    if (k != null && k > _maxExplicitKept) _maxExplicitKept = k;
+    final pages = _pages;
+    if (pages == null || row.at >= _coldMaxAt) {
+      final before = _tail.indexWhere((r) => r.at > row.at);
+      if (before < 0) {
+        _tail.add(row);
+      } else {
+        _tail.insert(before, row);
+      }
+      _maybeCompactTail();
+      return;
+    }
+    // Insert into the earliest cold page containing a row with `r.at > row.at`.
+    for (var p = 0; p < pages.length; p++) {
+      if (pages[p].maxAt <= row.at) continue;
+      final list = pages[p].decodeRows();
+      final before = list.indexWhere((r) => r.at > row.at);
+      if (before < 0) continue;
+      list.insert(before, row);
+      _replacePage(p, list);
+      return;
+    }
+    final before = _tail.indexWhere((r) => r.at > row.at);
+    if (before < 0) {
+      _tail.add(row);
+    } else {
+      _tail.insert(before, row);
+    }
+    _maybeCompactTail();
+  }
+
+  void _replacePage(int index, List<ChatRow> updated) {
+    final pages = _pages;
+    if (pages == null) return;
+    if (updated.isEmpty) {
+      pages.removeAt(index);
+      _recomputeColdSummary();
+      _ensureTail();
+      return;
+    }
+    if (anyRowHasLoneSurrogate(updated)) {
+      // Fall back to full materialization if a lone surrogate enters a cold page.
+      final all = <ChatRow>[];
+      for (var i = 0; i < pages.length; i++) {
+        all.addAll(i == index ? updated : pages[i].decodeRows());
+      }
+      all.addAll(_tail);
+      _tail = all;
+      _pages = null;
+      _coldRowCount = _coldMinId = _coldMaxId = _coldMaxAt = _coldNewestInAt = _coldRawBytes = 0;
+      return;
+    }
+    if (updated.length > chatRowPageSize * 2) {
+      final mid = updated.length ~/ 2;
+      pages
+        ..removeAt(index)
+        ..insertAll(index, [
+          ChatRowPage.fromRows(updated.sublist(0, mid)),
+          ChatRowPage.fromRows(updated.sublist(mid)),
+        ]);
+    } else {
+      pages[index] = ChatRowPage.fromRows(updated);
+    }
+    _recomputeColdSummary();
+  }
+
+  void _replaceFromPage(int fromPage, List<ChatRow> updated) {
+    final pages = _pages;
+    if (pages == null) return;
+    if (anyRowHasLoneSurrogate(updated)) {
+      final all = <ChatRow>[];
+      for (var i = 0; i < fromPage; i++) {
+        all.addAll(pages[i].decodeRows());
+      }
+      all.addAll(updated);
+      _tail = all;
+      _pages = null;
+      _coldRowCount = _coldMinId = _coldMaxId = _coldMaxAt = _coldNewestInAt = _coldRawBytes = 0;
+      return;
+    }
+    pages.removeRange(fromPage, pages.length);
+    if (updated.isEmpty) {
+      _tail = [];
+      _recomputeColdSummary();
+      _ensureTail();
+      return;
+    }
+    final keep = updated.length > chatRowTailKeep ? chatRowTailKeep : 1;
+    final splitAt = updated.length > chatRowTailKeep * 2 ? updated.length - keep : 0;
+    for (var i = 0; i < splitAt; i += chatRowPageSize) {
+      final end = i + chatRowPageSize < splitAt ? i + chatRowPageSize : splitAt;
+      pages.add(ChatRowPage.fromRows(updated.sublist(i, end)));
+    }
+    _tail = splitAt == 0 ? updated : updated.sublist(splitAt);
+    _recomputeColdSummary();
+  }
+
+  bool _hasRow(int id) {
+    for (final r in _tail) {
+      if (r.id == id) return true;
+    }
+    final pages = _pages;
+    if (pages == null || id < _coldMinId || id > _coldMaxId) return false;
+    for (final p in pages) {
+      if (id < p.minId || id > p.maxId) continue;
+      for (final r in p.decodeRows()) {
+        if (r.id == id) return true;
+      }
+    }
+    return false;
+  }
+
+  ({bool found, bool changed}) _updateRowState(int id, String state, int Function() keptNow) {
+    for (final r in _tail) {
+      if (r.id != id) continue;
+      if (state == 'sent' && r.state != 'sending') return (found: true, changed: false);
+      final was = r.handed;
+      r.state = state;
+      if (!was && r.handed) {
+        final k = keptNow();
+        r.kept = k;
+        if (k > _maxExplicitKept) _maxExplicitKept = k;
+      }
+      return (found: true, changed: true);
+    }
+    final pages = _pages;
+    if (pages == null || id < _coldMinId || id > _coldMaxId) return (found: false, changed: false);
+    for (var p = pages.length - 1; p >= 0; p--) {
+      final page = pages[p];
+      if (id < page.minId || id > page.maxId) continue;
+      final list = page.decodeRows();
+      for (final r in list) {
+        if (r.id != id) continue;
+        if (state == 'sent' && r.state != 'sending') return (found: true, changed: false);
+        final was = r.handed;
+        r.state = state;
+        if (!was && r.handed) {
+          final k = keptNow();
+          r.kept = k;
+          if (k > _maxExplicitKept) _maxExplicitKept = k;
+        }
+        _replacePage(p, list);
+        return (found: true, changed: true);
+      }
+    }
+    return (found: false, changed: false);
+  }
+
+  bool _dropSendingRow(int id) {
+    for (var i = 0; i < _tail.length; i++) {
+      if (_tail[i].id != id) continue;
+      if (_tail[i].state != 'sending') return false;
+      _tail.removeAt(i);
+      _ensureTail();
+      return true;
+    }
+    final pages = _pages;
+    if (pages == null || id < _coldMinId || id > _coldMaxId) return false;
+    for (var p = pages.length - 1; p >= 0; p--) {
+      final page = pages[p];
+      if (id < page.minId || id > page.maxId) continue;
+      final list = page.decodeRows();
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id != id) continue;
+        if (list[i].state != 'sending') return false;
+        list.removeAt(i);
+        _replacePage(p, list);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _deleteRow(int id) {
+    final before = _tail.length;
+    _tail.removeWhere((r) => r.id == id);
+    if (_tail.length != before) {
+      _ensureTail();
+      return true;
+    }
+    final pages = _pages;
+    if (pages == null || id < _coldMinId || id > _coldMaxId) return false;
+    for (var p = pages.length - 1; p >= 0; p--) {
+      final page = pages[p];
+      if (id < page.minId || id > page.maxId) continue;
+      final list = page.decodeRows();
+      final pageBefore = list.length;
+      list.removeWhere((r) => r.id == id);
+      if (list.length != pageBefore) {
+        _replacePage(p, list);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Returns the newest [limit] rows (all rows when [limit] <= 0), oldest first, without materializing cold pages.
+  List<ChatRow> _recentRows(int limit) {
+    final pages = _pages;
+    if (pages == null) {
+      return limit > 0 && _tail.length > limit ? _tail.sublist(_tail.length - limit) : _tail;
+    }
+    if (limit > 0) {
+      if (_tail.length >= limit) return _tail.sublist(_tail.length - limit);
+      var need = limit - _tail.length;
+      final slices = <List<ChatRow>>[_tail];
+      for (var p = pages.length - 1; p >= 0 && need > 0; p--) {
+        final decoded = pages[p].decodeRows();
+        if (decoded.length > need) {
+          slices.add(decoded.sublist(decoded.length - need));
+          need = 0;
+        } else {
+          slices.add(decoded);
+          need -= decoded.length;
+        }
+      }
+      final out = <ChatRow>[];
+      for (var i = slices.length - 1; i >= 0; i--) {
+        out.addAll(slices[i]);
+      }
+      return out;
+    }
+    final all = <ChatRow>[];
+    for (final p in pages) {
+      all.addAll(p.decodeRows());
+    }
+    all.addAll(_tail);
+    return all;
+  }
+
+  Set<int> _timestampsInRange(int minAt, int maxAt) {
+    final out = <int>{};
+    final pages = _pages;
+    if (pages != null) {
+      for (final p in pages) {
+        if (p.maxAt < minAt || p.minAt > maxAt) continue;
+        for (final r in p.decodeRows()) {
+          out.add(r.at);
+        }
+      }
+    }
+    for (final r in _tail) {
+      out.add(r.at);
+    }
+    return out;
+  }
+
+  List<ChatRow> _historyRows({int? most, int? keptSince, int? keptBefore}) {
+    final pages = _pages;
+    if (pages == null) {
+      var held = [
+        for (final r in _tail)
+          if (r.handed && (keptSince == null || r.keptAt >= keptSince) && (keptBefore == null || r.keptAt < keptBefore)) r,
+      ];
+      if (most != null && held.length > most) held = held.sublist(held.length - most);
+      return held;
+    }
+
+    // Initial handover (`most` bounded, no time filter): scan backwards from tail/newest pages until [most] rows found.
+    if (keptSince == null && keptBefore == null && most != null) {
+      final rev = <ChatRow>[];
+      for (var i = _tail.length - 1; i >= 0 && rev.length < most; i--) {
+        final r = _tail[i];
+        if (r.handed) rev.add(r);
+      }
+      for (var p = pages.length - 1; p >= 0 && rev.length < most; p--) {
+        if (pages[p].handedCount == 0) continue;
+        final decoded = pages[p].decodeRows();
+        for (var i = decoded.length - 1; i >= 0 && rev.length < most; i--) {
+          final r = decoded[i];
+          if (r.handed) rev.add(r);
+        }
+      }
+      return rev.reversed.toList();
+    }
+
+    // Catch-up sync (`keptSince` / `keptBefore`): skip every page whose kept bounds cannot overlap.
+    var held = <ChatRow>[];
+    for (final p in pages) {
+      if (p.handedCount == 0) continue;
+      if (keptSince != null && p.maxKept < keptSince) continue;
+      if (keptBefore != null && p.minKept >= keptBefore) continue;
+      for (final r in p.decodeRows()) {
+        if (r.handed && (keptSince == null || r.keptAt >= keptSince) && (keptBefore == null || r.keptAt < keptBefore)) {
+          held.add(r);
+        }
+      }
+    }
+    for (final r in _tail) {
+      if (r.handed && (keptSince == null || r.keptAt >= keptSince) && (keptBefore == null || r.keptAt < keptBefore)) {
+        held.add(r);
+      }
+    }
+    if (most != null && held.length > most) held = held.sublist(held.length - most);
+    return held;
+  }
 
   /// Something from the friend is here that has not been read, on this device or (as far as it has been told) any
   /// other of the account.
@@ -967,12 +1503,21 @@ class ChatThread {
   int readAt = 0;
 
   /// When the newest thing in it was written; when it was made, where nothing is.
-  int get newest => rows.isEmpty ? made : rows.fold(rows.last.at, (n, r) => r.at > n ? r.at : n);
+  int get newest {
+    if (_pages == null) {
+      return _tail.isEmpty ? made : _tail.fold(_tail.last.at, (n, r) => r.at > n ? r.at : n);
+    }
+    var n = _coldMaxAt;
+    for (final r in _tail) {
+      if (r.at > n) n = r.at;
+    }
+    return n;
+  }
 
   /// When the newest thing from the friend was written; 0 where nothing is.
   int get newestIn {
-    var at = 0;
-    for (final r in rows) {
+    var at = _pages == null ? 0 : _coldNewestInAt;
+    for (final r in _tail) {
       if (!r.out && r.at > at) at = r.at;
     }
     return at;
@@ -1002,7 +1547,12 @@ class ChatThread {
         'p': pinned,
         'mu': muted,
         'd': draft,
-        'rows': [for (final r in rows) r.toJson()],
+        'rows': _pages == null
+            ? [for (final r in _tail) r.toJson()]
+            : [
+                for (final p in _pages!) ...p.decodeJsonList(),
+                for (final r in _tail) r.toJson(),
+              ],
       };
 
   factory ChatThread.fromJson(Map j) {
@@ -1013,54 +1563,20 @@ class ChatThread {
     t.pinned = j['p'] == true;
     t.muted = j['mu'] == true;
     t.draft = j['d'] as String?;
-    for (final r in (j['rows'] as List?) ?? const []) {
-      t.rows.add(ChatRow.fromJson(r as Map));
+    final rawRows = (j['rows'] as List?) ?? const [];
+    final decoded = <ChatRow>[];
+    var maxExplicitKept = 0;
+    for (final r in rawRows) {
+      final row = ChatRow.fromJson(r as Map);
+      final k = row.kept;
+      if (k != null && k > maxExplicitKept) maxExplicitKept = k;
+      decoded.add(row);
     }
+    t._maxExplicitKept = maxExplicitKept;
+    final packed = packRowsIfLarge(decoded);
+    t._pages = packed.pages;
+    t._tail = packed.tail;
+    if (t._pages != null) t._recomputeColdSummary();
     return t;
   }
-}
-
-/// One message of a [ChatThread].
-class ChatRow {
-  ChatRow({required this.id, required this.body, required this.at, required this.out, required this.state, this.notice, this.mid, this.kept});
-  final int id;
-  final String body;
-
-  /// When it was written or came in, in milliseconds.
-  final int at;
-
-  /// Whether it is ours.
-  final bool out;
-
-  /// 'sending', 'sent', 'delivered' or 'failed' for ours; 'received' for theirs.
-  String state;
-
-  /// A line about the conversation rather than a message: `call` for a call's (GMFB-28).
-  final String? notice;
-
-  /// The message's own name: its envelope's id, the same on every device of the account, so its copy or a handover of
-  /// it is known for the message that is here, whenever each device holds it ([UsernameChats.textOut], `textIn`,
-  /// `keepHistory`). Null for one kept by a build from before names, or handed over by one, until it is handed over
-  /// with its name; and for one that was handed over cut short, which is not the whole message.
-  String? mid;
-
-  /// When this device kept it, by its own clock in milliseconds, never the same for two rows of one store
-  /// ([UsernameChats._keptNow]): what a device catching up is answered by ([UsernameChats.history]), which [at] can't
-  /// be, since a message may reach a device long after it was written. Null for a row from before kept times: when it
-  /// was written stands for it.
-  int? kept;
-
-  /// When it was kept, for what is asked by that: for a row from before kept times, when it was written.
-  int get _keptAt => kept ?? at;
-
-  /// Whether it is a message another device of the account is handed ([UsernameChats.history]): not a line about a
-  /// call, nor one that never went or is still on its way.
-  bool get _handed => notice == null && state != 'failed' && state != 'sending' && body.isNotEmpty;
-
-  /// `m` and `k` are written only where there is one, and read where they are: a file from before has neither, and a
-  /// build from before reads everything else of a file that has them.
-  Map<String, Object?> toJson() => {'i': id, 'b': body, 't': at, 'o': out, 's': state, 'n': ?notice, 'm': ?mid, 'k': ?kept};
-
-  factory ChatRow.fromJson(Map j) =>
-      ChatRow(id: (j['i'] as num).toInt(), body: '${j['b']}', at: (j['t'] as num).toInt(), out: j['o'] == true, state: '${j['s']}', notice: j['n'] as String?, mid: j['m'] as String?, kept: (j['k'] as num?)?.toInt());
 }

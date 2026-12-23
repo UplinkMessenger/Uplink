@@ -26,7 +26,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../aside.dart';
-import '../desktop/store.dart' show DeskStore;
+import '../desktop/profile.dart' show DeskProfile;
 import '../l10n/words.dart';
 import '../platform_info.dart';
 import '../friends/file_card.dart';
@@ -142,7 +142,8 @@ abstract class ClaudeTaskLog {
 
 /// A file a task, in the app's own folder.
 class ClaudeTaskFiles implements ClaudeTaskLog {
-  ClaudeTaskFiles([Directory? dir, Assistant assistant = Assistant.claude]) : dir = dir ?? Directory('${DeskStore.defaultDir().path}/${assistant.name}-tasks');
+  ClaudeTaskFiles([Directory? dir, Assistant assistant = Assistant.claude, DeskProfile? profile])
+      : dir = dir ?? (profile ?? DeskProfile.current).taskLogsDir(assistant.name);
   final Directory dir;
 
   static String _safe(String task) => task.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
@@ -356,6 +357,7 @@ class ClaudeRunner extends ChangeNotifier {
     required this.device,
     required this.setup,
     required this.key,
+    DeskProfile? profile,
     ClaudeApiSend? send,
     ClaudeTaskLog? log,
     ClaudeShell Function(String dir)? shellFor,
@@ -370,7 +372,7 @@ class ClaudeRunner extends ChangeNotifier {
     this.readyEvery = ClaudeDm.readyEvery,
     this.reachWait = ClaudeAgent.reachWaitOf,
   })  : _send = send ?? ClaudeAgent.http,
-        _log = log ?? ClaudeTaskFiles(null, setup().assistant),
+        _log = log ?? ClaudeTaskFiles(null, setup().assistant, profile),
         _shellFor = shellFor ?? ClaudeShell.new,
         _notes = notes,
         _browserFor = browserFor,
