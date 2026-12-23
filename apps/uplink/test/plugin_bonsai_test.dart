@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,8 +14,10 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/ui/bonsai_3d.dart';
 import 'package:ghost_messaging/ui/bonsai_canvas.dart';
 import 'package:ghost_messaging/ui/bonsai_ui.dart';
+import 'package:ghost_messaging/ui/hangout_screen.dart' show SpaceComposer;
 
 import 'support/list_harness.dart';
+import 'support/space_call_harness.dart';
 
 class _RecordingHost implements PluginHost {
   _RecordingHost(this.prefs);
@@ -590,6 +594,197 @@ void main() {
       final freshPrefs = registry.prefsOf(plugin, AppStore(freshApp));
       await pumpScreen(tester, sheet, BonsaiSheet(prefs: freshPrefs), freshApp);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('covers full Bonsai UI interactions, dark palette, animations and SpaceComposer share', (tester) async {
+      final day = DateTime(2026, 12, 10, 9, 0);
+      BonsaiStorage.clock = () => day;
+      const plugin = BonsaiPlugin();
+      final registry = PluginRegistry([plugin]);
+      final store = MemoryStore({'plugin_bonsai': 'on'});
+      final prefs = registry.prefsOf(plugin, store);
+      final sheet = await loadSheet(tester);
+
+      // 1. Dark theme ASCII with water/prune animations + Vector with thirsty bionic pulse + 3D idle repeat animation.
+      final bionicThirsty = BonsaiState(
+        seed: 777,
+        plantedDay: '2026-10-01',
+        lastWateredDay: '2026-12-09',
+        growthDays: 46,
+        streak: 12,
+        bestStreak: 12,
+        overgrowth: 6,
+      );
+      final darkApp = AppState();
+      await pumpScreen(
+        tester,
+        sheet,
+        SingleChildScrollView(
+          child: Column(
+            children: [
+              BonsaiAsciiView(state: bionicThirsty, now: day, waterAnim: 0.4, pruneAnim: 0.4),
+              BonsaiVectorCanvas(state: bionicThirsty, now: day, allowTestPulse: true),
+              Bonsai3dCanvas(state: bionicThirsty, now: day, interactive: true, allowTestAnimation: true),
+            ],
+          ),
+        ),
+        darkApp,
+        theme: 'dark',
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.takeException(), isNull);
+      expect(BonsaiSheet(prefs: prefs).usagePage, 'drawer/bonsai');
+
+      // BonsaiDiscoverPreview with a saved bonsai in AppState (in light theme so light palette branches run too).
+      final discoverApp = AppState()..set('theme', 'light');
+      final discoverPlugin = PluginRegistry.instance.plugins.firstWhere((p) => p.id == BonsaiPlugin.pluginId);
+      BonsaiStorage.save(PluginRegistry.instance.prefsOf(discoverPlugin, AppStore(discoverApp)), bionicThirsty);
+      await pumpScreen(tester, sheet, const BonsaiDiscoverPreview(), discoverApp, theme: 'light');
+      expect(find.byType(BonsaiAsciiView), findsOneWidget);
+
+      // 2. BonsaiListCard inline prune & replant + BonsaiSettingsPreview Care button.
+      BonsaiStorage.save(prefs, bionicThirsty);
+      await pumpScreen(
+        tester,
+        sheet,
+        Column(
+          children: [
+            BonsaiListCard(prefs: prefs),
+            BonsaiSettingsPreview(prefs: prefs),
+          ],
+        ),
+        AppState(),
+      );
+      await tester.tap(find.byKey(const ValueKey('bonsai-card-prune')));
+      await tester.pump();
+      expect(BonsaiStorage.load(prefs).overgrowth, 0);
+
+      // Open sheet from settings preview Care button and close it via Close button.
+      await tester.tap(find.byKey(const ValueKey('bonsai-settings-open')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('bonsai-sheet-close')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('bonsai-sheet-close')));
+      await tester.pumpAndSettle();
+
+      // Dead card inline replant.
+      BonsaiStorage.save(
+        prefs,
+        const BonsaiState(
+          seed: 777,
+          plantedDay: '2026-10-01',
+          lastWateredDay: '2026-12-01',
+          growthDays: 46,
+          dead: true,
+        ),
+      );
+      await pumpScreen(tester, sheet, BonsaiListCard(prefs: prefs), AppState());
+      await tester.tap(find.byKey(const ValueKey('bonsai-card-replant')));
+      await tester.pump(const Duration(seconds: 5));
+      expect(BonsaiStorage.load(prefs).dead, isFalse);
+
+      // 3. BonsaiSheet: all trim states, keyboard w/c/r/Esc, rename, copy, new seed -> confirm replant, dead replant.
+      BonsaiStorage.save(
+        prefs,
+        const BonsaiState(
+          seed: 55,
+          plantedDay: '2026-11-20',
+          lastWateredDay: '2026-12-09',
+          growthDays: 10,
+          streak: 3,
+          bestStreak: 3,
+          overgrowth: 2,
+        ),
+      );
+      await pumpScreen(tester, sheet, BonsaiSheet(prefs: prefs), AppState(), size: const Size(900, 900));
+      expect(find.text('Light shoots'), findsOneWidget);
+      // Key 'w' waters.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyW);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyW);
+      await tester.pump();
+      expect(BonsaiStorage.load(prefs).growthDays, 11);
+      // Key 'c' copies ASCII snapshot.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyC);
+      await tester.pump();
+      // Rename inline & submit.
+      await tester.tap(find.byKey(const ValueKey('bonsai-rename-button')));
+      await tester.pump();
+      await tester.enterText(find.byKey(const ValueKey('bonsai-rename-field')), 'Matsu');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(BonsaiStorage.load(prefs).name, 'Matsu');
+      // New seed -> Confirm replant (danger button).
+      final askReplant = find.byKey(const ValueKey('bonsai-ask-replant'));
+      await tester.ensureVisible(askReplant);
+      await tester.tap(askReplant);
+      await tester.pump();
+      final confirmReplant = find.byKey(const ValueKey('bonsai-confirm-replant'));
+      await tester.ensureVisible(confirmReplant);
+      await tester.tap(confirmReplant);
+      await tester.pump();
+      expect(BonsaiStorage.load(prefs).growthDays, 0);
+
+      // Overgrown trim label & Esc key.
+      BonsaiStorage.save(
+        prefs,
+        const BonsaiState(
+          seed: 55,
+          plantedDay: '2026-11-20',
+          lastWateredDay: '2026-12-10',
+          growthDays: 10,
+          overgrowth: 7,
+        ),
+      );
+      await pumpScreen(tester, sheet, BonsaiSheet(key: const ValueKey('esc-sheet'), prefs: prefs), AppState(), size: const Size(900, 900));
+      expect(find.text('Overgrown'), findsOneWidget);
+      // Hover an unselected style toggle and secondary sheet button to exercise hover states.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.byKey(const ValueKey('bonsai-style-vector'))));
+      await tester.pump();
+      await mouse.moveTo(tester.getCenter(find.byKey(const ValueKey('bonsai-copy-button'))));
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+
+      // Dead tree sheet + 'r' shortcut replant.
+      BonsaiStorage.save(
+        prefs,
+        const BonsaiState(
+          seed: 55,
+          plantedDay: '2026-11-20',
+          lastWateredDay: '2026-12-01',
+          growthDays: 10,
+          dead: true,
+        ),
+      );
+      await pumpScreen(tester, sheet, BonsaiSheet(key: const ValueKey('dead-sheet'), prefs: prefs), AppState(), size: const Size(900, 900));
+      expect(find.byKey(const ValueKey('bonsai-replant-button')), findsOneWidget);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyR);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyR);
+      await tester.pump();
+      expect(BonsaiStorage.load(prefs).dead, isFalse);
+
+      // 4. SpaceComposer Share bonsai inserts snapshot into the space draft (covers hangout_screen.dart composerFor callback).
+      final spaceHarness = await SpaceHarness.load(tester);
+      final room = spaceHarness.room();
+      addTearDown(room.close);
+      final spaceApp = AppState()..set('plugin_bonsai', 'on');
+      await pumpScreen(
+        tester,
+        spaceHarness.sheet,
+        Center(child: SpaceComposer(room: room)),
+        spaceApp,
+        size: const Size(800, 640),
+      );
+      final shareBtn = find.bySemanticsLabel('Share bonsai');
+      expect(shareBtn, findsOneWidget);
+      await tester.tap(shareBtn);
+      await tester.pump();
+      final field = tester.widget<EditableText>(find.byType(EditableText).first);
+      expect(field.controller.text, contains('— bonsai '));
     });
   });
 }

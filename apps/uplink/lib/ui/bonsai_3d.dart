@@ -21,12 +21,13 @@ class Bonsai3dCanvas extends StatefulWidget {
     this.compact = false,
     this.waterAnim = 0,
     this.pruneAnim = 0,
+    this.allowTestAnimation = false,
   });
 
   final BonsaiState state;
   final DateTime now;
   final double width, height, waterAnim, pruneAnim;
-  final bool compact, interactive;
+  final bool compact, interactive, allowTestAnimation;
 
   @override
   State<Bonsai3dCanvas> createState() => _Bonsai3dCanvasState();
@@ -77,7 +78,7 @@ class _Bonsai3dCanvasState extends State<Bonsai3dCanvas> with SingleTickerProvid
     if (!_interactive ||
         (_dragged && !activeLights) ||
         UiMotion.of(context) == UiMotion.off ||
-        WidgetsBinding.instance is! WidgetsFlutterBinding) {
+        (!widget.allowTestAnimation && WidgetsBinding.instance is! WidgetsFlutterBinding)) {
       _sway.stop();
     } else if (!_sway.isAnimating) {
       _sway.repeat();
@@ -256,8 +257,7 @@ class _Scene {
     BonsaiHealth.thriving => form.bionic ? const Color(0xff258569) : const Color(0xff569656),
     BonsaiHealth.thirsty => const Color(0xff7c9951),
     BonsaiHealth.parched => const Color(0xffc29946),
-    BonsaiHealth.wilting => const Color(0xffb76b39),
-    BonsaiHealth.dead => const Color(0xff816654),
+    BonsaiHealth.wilting || BonsaiHealth.dead => const Color(0xffb76b39),
   };
 
   static Vector3 _radial(double angle, double radius) => Vector3(math.cos(angle) * radius, 0, math.sin(angle) * radius);

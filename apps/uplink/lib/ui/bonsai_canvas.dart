@@ -562,12 +562,13 @@ class BonsaiVectorCanvas extends StatelessWidget {
     this.compact = false,
     this.waterAnim = 0,
     this.pruneAnim = 0,
+    this.allowTestPulse = false,
   });
 
   final BonsaiState state;
   final DateTime now;
   final double width, height, waterAnim, pruneAnim;
-  final bool compact;
+  final bool compact, allowTestPulse;
 
   @override
   Widget build(BuildContext context) {
@@ -590,7 +591,7 @@ class BonsaiVectorCanvas extends StatelessWidget {
               ),
             ),
           ),
-          if (state.isBionic) _RimLights(health, compact),
+          if (state.isBionic) _RimLights(health, compact, allowTestPulse: allowTestPulse),
         ],
       ),
     );
@@ -599,10 +600,11 @@ class BonsaiVectorCanvas extends StatelessWidget {
 
 // Keep the expensive foliage cached while only the thirsty LEDs pulse.
 class _RimLights extends StatefulWidget {
-  const _RimLights(this.health, this.compact);
+  const _RimLights(this.health, this.compact, {this.allowTestPulse = false});
 
   final BonsaiHealth health;
   final bool compact;
+  final bool allowTestPulse;
 
   @override
   State<_RimLights> createState() => _RimLightsState();
@@ -634,7 +636,7 @@ class _RimLightsState extends State<_RimLights> with SingleTickerProviderStateMi
         widget.health == BonsaiHealth.thirsty &&
         !widget.compact &&
         UiMotion.of(context) != UiMotion.off &&
-        WidgetsBinding.instance is WidgetsFlutterBinding;
+        (widget.allowTestPulse || WidgetsBinding.instance is WidgetsFlutterBinding);
     if (animate && !pulse.isAnimating) pulse.repeat();
     if (!animate && pulse.isAnimating) pulse.stop();
   }

@@ -360,7 +360,7 @@ class _BonsaiSheetState extends State<BonsaiSheet> with SingleTickerProviderStat
                                             controller: _nameController,
                                             focusNode: _nameFocus,
                                             autofocus: true,
-                                            style: pageText(t, t.fontSize('base'), weight: 'semibold', color: t.color('app-ink')),
+                                            style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink')),
                                             cursorColor: t.color('app-accent'),
                                             backgroundCursorColor: t.color('app-ink-3'),
                                             onSubmitted: (_) => _saveName(),
