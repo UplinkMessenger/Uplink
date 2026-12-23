@@ -1,16 +1,32 @@
-# Native message search
+# Native command and inbox search
 
-The Graphite command palette uses Rust for plain Messages searches on macOS,
-Windows, Linux, Android and iOS. This includes recent messages, extended
-local history and a search within a chat. The old Dart ranking worker,
-comparison mode, size gate and build switches are gone. Flutter still owns
-the field, focus, preview, navigation, scrolling and selection animation.
+On macOS, Windows, Linux, Android and iOS, Rust selects and orders results
+for both command palettes and the conversation list. Web uses the Dart
+implementations selected at compile time. Flutter still owns the available
+data, access checks, operator parsing, case and quote normalization, local
+dates, cursor, previews, highlighting, actions and animation.
 
-The All tab combines different result kinds. It shares the general Dart
-matcher with facets, collections, custom lists, saved rules and web. If
-native setup fails, a string contains unpaired UTF-16, a reply is invalid
-or a request takes over three seconds, the open palette retires its worker
-and uses this same matcher. The next opening can try Rust again.
+| Request | Matching and result handling |
+| --- | --- |
+| Messages and scoped or extended history | Reuse a compact native index for the active message set. |
+| All, files, people, spaces, plugins and actions | Rank changing rows by relevance, kind, time, title and encounter order. Merge up to 60 message winners with the other kinds and carry forward the full match count. |
+| Classic commands | Match every term. Sort by band, worst term tier and original position. Glacier renders groups and keyword context. |
+| Facets and collections | Union alternatives within a field, intersect fields starting with the smallest set and count values excluding the current field. Preserve the first four examples. |
+| Saved rules | Use all eligible matches in encounter order, including matches beyond the display limit. Flutter applies actions to current references. |
+| Conversation list | Match snippets, drafts, names, linked aliases, spaces and phone digits after the existing visibility checks. |
+
+The stateless Rust operation borrows UTF-16 fields for one call. The Dart
+adapter batches dynamic rows at 1,024 entries or 65,536 code units and
+keeps the previous winners ahead of new candidates to preserve stable ties.
+A classic menu sorts its complete command list. Uncapped rule scans append
+matches in source order. No native pointer outlives its call.
+
+If a compact index fails, a string cannot round-trip through UTF-8, a reply
+is invalid or the three-second timeout expires, the palette retires that
+index and retries with the stateless Rust operation. Unpaired surrogates
+survive as their original code units. If Rust itself is unavailable, the
+preview displays a retry message, classic and inbox lists return no matches
+and failed saved searches stay due. There is no native Dart fallback.
 
 ## Setup and memory
 
@@ -68,12 +84,15 @@ make doctor
 make bootstrap
 (cd native/uplink_compute && cargo test --release --locked)
 cd apps/uplink
-flutter test --no-pub test/command_search_v1_test.dart test/command_worker_test.dart test/message_worker_test.dart test/command_palette_sources_test.dart
+flutter test --no-pub test/command_search_v1_test.dart test/command_worker_test.dart test/message_worker_test.dart test/command_palette_sources_test.dart test/palette_engine_test.dart
 ```
 
 The Flutter tests load the packaged library, force both execution paths
 and exercise profile changes, rapid edits, stale replies, malformed input,
-timeouts, mobile layout, scope changes and extended history.
+timeouts, mobile layout, scope changes and extended history. The parity
+suite explicitly imports the browser matcher as a test oracle. It compares
+mixed ordering, counts, classic command tiers, Unicode, malformed input,
+phone digits and uncapped results across batches.
 
 ## Shared fixture
 
@@ -89,9 +108,8 @@ space in the keyword field.
   joins title, detail and keywords with a newline between fields.
 - Each query has the original `typed` value, trimmed and folded text, the exact
   terms to send, expected ordered IDs and the total before limiting.
-- Rust consumes the supplied strings and terms directly. Any unpaired
-  surrogate stays on Dart. The `dartOnly` cases use UTF-16 code units to
-  avoid silent replacement in a text codec.
+- The compact index takes UTF-8. The fixture's historical `dartOnly`
+  cases also exercise the stateless native UTF-16 path in the parity suite.
 - Score an exact folded title 4, prefix 3, substring 2 and presence of every
   term across the full text 1. Empty input scores 0. Exclude misses.
 - Return up to 60 IDs by descending score, descending epoch milliseconds,
@@ -126,9 +144,11 @@ and ordered synthetic result positions. The end-to-end metric pairs the
 result frame with Flutter's raster-finish timestamp. It excludes physical
 display scanout and OS keyboard delivery.
 
-### Comparison on one Mac
+### Messages benchmark before extending the matcher
 
-These are synthetic results on Apple M5, macOS 27, Flutter 3.47.6 release
+These measurements are for the Messages implementation at `027185fdb`
+before the remaining palette and inbox paths moved to Rust. They do not
+measure mixed search or filters. The synthetic runs used Apple M5, macOS 27, Flutter 3.47.6 release
 AOT, Impeller and a 1240 × 850 window. A minimal local macOS host loaded
 the Flutter app frameworks without production plugins. The workload has
 1,667 chats with 30 recent English messages each. Eight warm-up edits are
@@ -143,7 +163,7 @@ Every run returned the same ordered results across all 56 edits. All
 three worker implementations also agreed on totals, the opening result
 and the refresh.
 
-| Metric | Original inline | Dart worker | Earlier Rust | Current Rust |
+| Metric | Original inline | Dart worker | Earlier Rust | Compact Rust |
 | --- | ---: | ---: | ---: | ---: |
 | Open Messages to complete rendered results | — | 232.61 ms | 263.70 ms | 227.10 ms |
 | Peak process RSS | 295.06 MiB | 313.41 MiB | 333.88 MiB | 277.56 MiB |
@@ -156,7 +176,7 @@ and the refresh.
 Compared with the earlier Rust build, peak process memory fell by 56.32 MiB
 (17%) and opening fell by 36.60 ms (14%). The warm Rust p95 ranges overlap
 (29.28–30.77 ms before, 29.19–30.84 ms now). The improvement here is in
-setup, refresh and memory. Compared with inline search, current Rust
+setup, refresh and memory. Compared with inline search, compact Rust
 shortened warm p95 by 13.19 ms (30%) and lowered the process peak by
 17.50 MiB. Inline startup and refresh were unmeasured.
 

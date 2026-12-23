@@ -160,7 +160,7 @@ void main() {
     await closeSearchPilot(t, network);
   });
 
-  testWidgets('an unavailable native asset keeps the current search usable', (t) async {
+  testWidgets('an unavailable index still permits stateless Rust searches', (t) async {
     var attempts = 0;
     CommandPalette.debugSearchWorker = (_) {
       attempts++;
@@ -184,7 +184,7 @@ void main() {
     await closeSearchPilot(t, network);
   });
 
-  testWidgets('a malformed batch retries using the general palette', (t) async {
+  testWidgets('a malformed batch retries via the stateless Rust matcher', (t) async {
     final network = await openSearchPilot(t, {'0': history});
     await type(t, 'beta');
     final native = workers.single;
@@ -218,6 +218,41 @@ void main() {
     workers.single.answer();
     await t.pump();
     expect(labels(), isEmpty);
+    expect(AppShellState.live!.paletteOpen, isTrue);
+    await closeSearchPilot(t, network);
+  });
+
+  testWidgets('All merges message winners with live chats and preserves the uncapped total', (t) async {
+    CommandPalette.debugSearchWorker = null;
+    final network = await openSearchPilot(t, {
+      for (var c = 0; c < 3; c++) '$c': [for (var i = 0; i < 30; i++) item('$i', 'Harbor $c:$i')],
+    });
+    await t.tap(find.byKey(const ValueKey('command-filter-all')));
+    await t.pump();
+    await type(t, 'harbor');
+    expect(labels(), hasLength(60));
+    expect(labels().take(3), ['Harbor', 'Harbor', 'Harbor']);
+    expect(find.text('93 results', findRichText: true), findsOneWidget);
+    await type(t, 'harbor is:read');
+    await t.pump(const Duration(milliseconds: 100));
+    expect(labels(), hasLength(60));
+    expect(labels(), isNot(contains('Harbor')));
+    expect(find.text('90 results', findRichText: true), findsOneWidget);
+    await closeSearchPilot(t, network);
+  });
+
+  testWidgets('switching to All reuses the pending message query but drops its Enter', (t) async {
+    final network = await openSearchPilot(t, {'0': history});
+    await type(t, 'beta');
+    final first = workers.single;
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.tap(find.byKey(const ValueKey('command-filter-all')));
+    await t.pump();
+    expect(workers, hasLength(1));
+    first.answer();
+    await t.pump();
+    await t.pump();
+    expect(labels(), contains('Beta'));
     expect(AppShellState.live!.paletteOpen, isTrue);
     await closeSearchPilot(t, network);
   });

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'dart:io' show Directory, File;
 
 import '../app_state.dart';
+import '../compute/palette.dart';
 import '../files/files_store.dart';
 import '../files/received_file.dart';
 import '../friends/file_card.dart';
@@ -172,8 +173,8 @@ class MergedChats extends InboxNetwork {
   /// Whether any of [person]'s chats is called something [query] finds: a search for the name they have on one network
   /// finds the chat they are drawn in.
   bool answers(String person, String query) {
-    final q = query.toLowerCase();
-    return membersOf(person).any((m) => (m.text?.title ?? m.chat!.title).toLowerCase().contains(q));
+    return filterInbox(membersOf(person), query.toLowerCase(),
+        (m) => MatchFields((m.text?.title ?? m.chat!.title).toLowerCase())).isNotEmpty;
   }
 
   static DateTime _dateOf(({String address, InboxNetwork? network, String chatId, InboxChat? chat, Conversation? text}) m) => m.text?.date ?? m.chat!.date;

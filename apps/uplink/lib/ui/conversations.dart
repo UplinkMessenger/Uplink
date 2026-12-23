@@ -17,6 +17,7 @@ import '../appearance/backgrounds.dart' show inkOn, lookCorner, lookRim;
 import '../circles/circles.dart';
 import '../claude/claude_network.dart';
 import '../chat/chat.dart';
+import '../compute/palette.dart';
 import '../files/drive.dart' show Drive;
 import '../friends/buddies.dart' show Buddies;
 import '../friends/file_card.dart';
@@ -240,7 +241,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   List<Conversation> saying(String query) {
     final q = fold(query.trim());
     if (q.isEmpty) return const [];
-    return [for (final c in _all ?? const <Conversation>[]) if (!c.archived && _folded(c).$1.contains(q)) c];
+    return filterInbox(every, q, (c) => MatchFields(_folded(c).$1));
   }
 
   @override
@@ -804,24 +805,26 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       // The linked chats are made from the texts just told of.
       _linked = null;
     }
-    final chats = [
+    final chats = filterInbox([
       for (final n in [...Inbox.instance.ready, if (folding) merged, if (folding) ...ClaudeNetwork.visible])
         for (final c in identical(n, merged) ? _linkedHere : widget.archived ? n.archivedChats : n.shownChats)
           if ((workspaceChatsHere || !workspaceOnly(c)) &&
               !(folding && merged.folds(c)) &&
-              (q.isEmpty || c.title.toLowerCase().contains(q) || c.snippet.toLowerCase().contains(q) || (c.network == MergedChats.networkId && merged.answers(c.id, q))) &&
               switch (_section) {
                 CodesPlugin.section => (codes && inboxCode(c) != null) || sorted(c),
                 _ => !(codes && inboxCode(c) != null) && sorted(c),
               })
             c,
-    ];
+    ], q, (c) => MatchFields(c.title.toLowerCase(), other: c.snippet.toLowerCase(),
+        group: c.network == MergedChats.networkId && merged.answers(c.id, q) ? 1 : 0));
     // Spaces: in Messages among the conversations, by their newest message (or now, while anyone is in the call), each
     // with a preview of it. A group's own is not one of them: its conversation stands for it.
     // An archived one is in Archive instead (Voice.archive). A circle's spaces are in their circle (the Circles tab).
     final spaces = _section != null ? const <(DateTime, Object)>[] : [
-      for (final v in Voice.instance.channels)
-        if (v.hangout && v.circle == null && Voice.instance.archived(v) == widget.archived && (q.isEmpty || v.name.toLowerCase().contains(q) || (Voice.instance.lastMessage(v)?.summary.toLowerCase().contains(q) ?? false))) (_spaceDate(v), v as Object),
+      for (final v in filterInbox(
+        Voice.instance.channels.where((v) => v.hangout && v.circle == null && Voice.instance.archived(v) == widget.archived),
+        q, (v) => MatchFields(v.name.toLowerCase(), other: Voice.instance.lastMessage(v)?.summary.toLowerCase() ?? ''),
+      )) (_spaceDate(v), v as Object),
     ];
     // In a section its own conversations stand newest first whether pinned or not; in the main list the pinned ones
     // head it, a network's among the texts'.
@@ -1084,10 +1087,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final digits = q.replaceAll(_notDigit, '');
     // Each conversation's words and numbers are folded once for as long as it is held, not at every key pressed
     // (docs/performance-audit.md, finding 8): a search of thousands is then a look through strings made already.
-    return list.where((c) {
+    return filterInbox(list, q, (c) {
       final (said, names, numbers) = _folded(c);
-      return said.contains(q) || names.contains(q) || (digits.length >= 3 && numbers.contains(digits));
-    }).toList();
+      return MatchFields(said, other: names, title: numbers);
+    }, digits: digits);
   }
 
   /// What the search looks through of [c], folded once for as long as it is held: what was last said in it and what is
@@ -1844,14 +1847,13 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // What the list holds: conversations, the voice channels in their tab, or a network's chats in its.
     final List<Object> rows = inbox != null
         // A network's own tab leaves out what the filters hide from Messages, as Messages does; a search finds it.
-        ? [
+        ? filterInbox<InboxChat>([
             for (final c in inbox.state == InboxState.ready ? (_tabChats = inbox.chats) : const <InboxChat>[])
               // Held by the Human check (lib/inbox/human_check.dart, GMFB-23): on its page, from the filter's menu, not here.
               if (!inbox.heldIds.contains(c.id) &&
-                  (_query.isEmpty || c.title.toLowerCase().contains(_query.toLowerCase()) || c.snippet.toLowerCase().contains(_query.toLowerCase())) &&
                   !_plugins.hidesChat('${c.network}:${c.id}', searching: _query.isNotEmpty))
                 c,
-          ]
+          ], _query.toLowerCase(), (c) => MatchFields(c.title.toLowerCase(), other: c.snippet.toLowerCase()))
         : _section == circlesTab
             // Circles offered and not yet joined at the top (lib/ui/circles/circle_invite_card.dart), then each circle.
             ? _circlesTabRows()

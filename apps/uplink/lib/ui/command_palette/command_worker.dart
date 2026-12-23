@@ -3,12 +3,13 @@ part of 'command_palette.dart';
 /// One immutable row order for the lifetime of the worker. Only strings and
 /// dates cross the isolate boundary. Actions remain attached to the live hits.
 class _MessageSession {
-  _MessageSession(this.snapshot, this.rows, WorkerFactory factory) {
+  _MessageSession(this.snapshot, this.rows, this.filtered, WorkerFactory factory) {
     worker = factory((snapshot: snapshot, length: rows.length, row: (int i) => rows[i].searchRow));
   }
 
   final Snapshot snapshot;
   final List<_Hit> rows;
+  final bool filtered;
   late final MessageWorker worker;
   MessageQuery? query;
   MessageReply? reply;
@@ -89,14 +90,16 @@ extension _MessageRanking on _CommandPreviewState {
     }
   }
 
-  List<_Hit>? _rankMessages({required bool keep}) {
+  List<_Hit>? _rankMessages(List<_Hit>? subset, {required bool keep}) {
     _index.asked = true;
     if ((_reload?.isActive ?? false) || _next != null || _again) return null;
     final snapshot = (epoch: widget.owner._tasks._epoch, revision: _index.revision);
     try {
-      if (_session?.snapshot != snapshot) {
+      if (_session?.snapshot != snapshot ||
+          _session!.filtered != (subset != null) ||
+          (subset != null && !listEquals(_session!.rows, subset))) {
         _retireSession();
-        _session = _MessageSession(snapshot, _index._messages.values.toList(growable: false), _factory!);
+        _session = _MessageSession(snapshot, subset ?? _index._messages.values.toList(growable: false), subset != null, _factory!);
       }
       _retainSession = true;
       final session = _session!;
@@ -110,11 +113,11 @@ extension _MessageRanking on _CommandPreviewState {
         if (result is Future<MessageReply?>) {
           unawaited(_resolve(session, q, result, keep: keep));
         } else if (!_accept(session, q, result)) {
-          return _recover();
+          return _recover(subset);
         }
       }
     } catch (_) {
-      return _recover();
+      return _recover(subset);
     }
     final session = _session!;
     final reply = session.reply;
@@ -123,12 +126,12 @@ extension _MessageRanking on _CommandPreviewState {
     return [for (final slot in reply.slots) session.rows[slot]];
   }
 
-  // The general palette still serves web, filters and mixed kinds. Reuse it
-  // on an unavailable library, an unsupported string, or a failed request.
-  List<_Hit>? _recover() {
+  // Retry via the stateless UTF-16 Rust operation, including malformed
+  // strings that cannot round-trip through the compact UTF-8 index.
+  List<_Hit> _recover(List<_Hit>? subset) {
     _workerFailed = true;
     _retireSession();
-    return _index.find(_Kind.messages, _plain, _scope);
+    return _index.rank(subset ?? _index._messages.values, fold(_plain.trim()));
   }
 
   bool _accept(_MessageSession session, MessageQuery q, MessageReply? reply) {

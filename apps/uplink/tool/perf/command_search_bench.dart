@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/command_search.dart';
+import 'package:ghost_messaging/compute/palette.dart';
 
 /// Run with flutter test --no-pub tool/perf/command_search_bench.dart.
 /// Times only the warm rank and match operations on synthetic input.
@@ -13,13 +14,7 @@ void main() {
       final input = List<int>.generate(size, (i) => i)..shuffle(random);
       int compare(int a, int b) => b.compareTo(a);
       List<int> sort() => (input.toList()..sort(compare)).take(60).toList();
-      List<int> bounded() {
-        final top = BestMatches<int>(60, compare);
-        for (final item in input) {
-          top.add(item);
-        }
-        return top.items;
-      }
+      List<int> bounded() => selectRows(input, MatchMode.ranked, '', (i) => MatchFields('', date: i), limit: 60).items;
 
       const sender = FilterValue(Facet.from, 'p0', 'Sender 0');
       final index = FacetIndex<int>();

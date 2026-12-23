@@ -26,7 +26,7 @@ Future<void> main(List<String> args) => build(args, (input, output) async {
     _ => throw UnsupportedError('Unsupported search platform: $os'),
   };
   final crate = input.packageRoot.resolve('../../native/uplink_compute/');
-  for (final file in ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'src/lib.rs', 'src/ffi.rs']) {
+  for (final file in ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'src/lib.rs', 'src/ffi.rs', 'src/palette.rs']) {
     output.dependencies.add(crate.resolve(file));
   }
   final out = input.outputDirectory.resolve('cargo/');

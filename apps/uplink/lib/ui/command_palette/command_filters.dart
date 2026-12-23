@@ -106,10 +106,9 @@ extension _QuickControls on _CommandPreviewState {
     if (_panel == _Panel.picker) return _values(_picker!, fold(_text.text.trim()));
     if (_panel != null) {
       final needle = fold(_text.text.trim());
-      return _panelRows()
-          .where((h) => _panel == _Panel.save || h.id == 'quick:create-tag' || needle.isEmpty || h._search.contains(needle))
-          .take(60)
-          .toList();
+      if (_panel == _Panel.save || needle.isEmpty) return _panelRows().take(messageLimit).toList();
+      return selectRows(_panelRows(), MatchMode.phrase, needle,
+          (h) => MatchFields(h._search, group: h.id == 'quick:create-tag' ? 1 : 0), limit: messageLimit).items;
     }
     final extra = <_Hit>[];
     if ((_kind == _Kind.actions || _kind == _Kind.all) && _scope == null && _chosen.isEmpty && _collection == null) {
@@ -133,7 +132,7 @@ extension _QuickControls on _CommandPreviewState {
       SearchEffect.remind => _library.reminders.keys.toSet(),
       _ => null,
     };
-    final messages = _kind == _Kind.messages && _chosen.isEmpty && refs == null;
+    final messages = _kind == _Kind.messages || _kind == _Kind.all;
     return _index.find(
       _kind,
       _plain,
@@ -141,7 +140,7 @@ extension _QuickControls on _CommandPreviewState {
       filters: _chosen,
       refs: refs,
       extra: extra,
-      rankMessages: messages && _canRankAside ? () => _rankMessages(keep: keep) : null,
+      rankMessages: messages && _canRankAside ? (subset) => _rankMessages(subset, keep: keep) : null,
     );
   }
 
@@ -152,7 +151,7 @@ extension _QuickControls on _CommandPreviewState {
 
   List<_Hit> _values(Facet key, String needle) {
     _index.prepare(_scope);
-    final q = fold(_plain), terms = CommandPaletteState._termsOf(fold(_plain));
+    final q = fold(_plain);
     final chosen = _chosen;
     final examples = <FilterValue, List<_Hit>>{};
     final counts = _index.facets.counts(
@@ -160,20 +159,19 @@ extension _QuickControls on _CommandPreviewState {
       chosen,
       (hit) =>
           (_kind == _Kind.all || hit.kind == _kind) &&
-          hit.rank(q, terms) >= 0 &&
           (_collection == null ||
               (_index.available(hit) &&
                   (_collection == SearchEffect.digest ? _library.digest.contains(hit.ref) : _library.reminders.containsKey(hit.ref)))),
+      search: (rows) => _index.matchingText(rows, q),
       examples: examples,
     );
-    final values = BestMatches<FilterValue>(60, (a, b) {
-      if (chosen.contains(a) != chosen.contains(b)) return chosen.contains(a) ? -1 : 1;
-      final delta = (counts[b] ?? 0) - (counts[a] ?? 0);
-      return delta != 0 ? delta : a.label.compareTo(b.label);
-    });
-    for (final v in {..._index.options(key), ...chosen.where((v) => v.field == key)}) {
-      if (needle.isEmpty || fold(v.label).contains(needle) || v.id == needle) values.add(v);
-    }
+    final values = selectRows(
+      {..._index.options(key), ...chosen.where((v) => v.field == key)},
+      MatchMode.options,
+      needle,
+      (v) => MatchFields(fold(v.label), other: v.id, title: v.label, group: chosen.contains(v) ? 0 : 1, date: counts[v] ?? 0),
+      limit: messageLimit,
+    );
     if (key == Facet.tag && values.total == 0 && needle.isEmpty) {
       return [
         _action(
@@ -212,11 +210,16 @@ extension _QuickControls on _CommandPreviewState {
   // A read phone snippet has no sender information. Offer an explicit
   // thread search instead of counting an outgoing text as an incoming one.
   Iterable<_Hit> _checkSender(String needle) sync* {
-    for (final place in _index.destinations) {
+    final eligible = _index.destinations.where((place) {
       final c = place.row.conversation;
-      if (c == null || c.group || c.unread || c.people.isEmpty || !_index.visible(place)) continue;
-      final person = c.people.first;
-      if (needle.isNotEmpty && !fold(person.label).contains(needle) && !person.address.contains(needle)) continue;
+      return c != null && !c.group && !c.unread && c.people.isNotEmpty && _index.visible(place);
+    });
+    final candidates = needle.isEmpty ? eligible : selectRows(eligible, MatchMode.phrase, needle, (place) {
+      final person = place.row.conversation!.people.first;
+      return MatchFields(fold(person.label), other: person.address);
+    }).items;
+    for (final place in candidates) {
+      final person = place.row.conversation!.people.first;
       final from = _index.sender(place, person.address, person.label);
       if (_index.facets.matching([from]).isNotEmpty) continue;
       yield _action('check:${place.id}', person.label, Lucide.search, () {

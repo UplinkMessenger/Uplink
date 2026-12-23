@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/compute/native_search.dart' as native;
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_store.dart' show FilesStore, SpaceFile;
@@ -619,6 +620,24 @@ void main() {
     await settle(tester);
     expect(shell.paletteOpen, isFalse);
     expect(_palette.rows, isEmpty);
+  });
+
+  testWidgets('classic results disappear on native failure and recover on the next edit', (tester) async {
+    final shell = await open(tester);
+    shell.quickSwitch();
+    await settle(tester);
+    await type(tester, 'Mina');
+    expect(_one('c:2'), isNotNull);
+    native.debugRejectPalette = true;
+    addTearDown(() => native.debugRejectPalette = false);
+    await type(tester, 'Min');
+    expect(_palette.rows, isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(shell.paletteOpen, isTrue);
+    native.debugRejectPalette = false;
+    await type(tester, 'Mina');
+    expect(_one('c:2'), isNotNull);
   });
 
   testWidgets('typed: people, circles, spaces, friends and contacts by name, a name that starts with it first; then what answers among the rest', (tester) async {

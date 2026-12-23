@@ -1,14 +1,21 @@
 @DefaultAsset('package:ghost_messaging/compute/native_search_io.dart')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:meta/meta.dart';
 
 import '../kit/fold.dart';
 import 'message_search.dart';
+import 'palette_types.dart';
+
+part 'palette_io.dart';
+part 'search_io.dart';
 
 @Native<Uint64 Function(Uint64, Uint64, Size)>(symbol: 'uplink_search_v2_create')
 external int _create(int epoch, int revision, int count);
@@ -68,8 +75,7 @@ class _Packet {
 }
 
 Uint8List _encode(String value) {
-  // UTF-8 would silently replace a lone surrogate. Let the palette handle it
-  // with its ordinary string comparison instead of changing a result.
+  // Reject a lossy UTF-8 conversion so the UTF-16 Rust operation can retry.
   if (_unpaired.hasMatch(value)) throw const FormatException();
   return utf8.encode(value);
 }

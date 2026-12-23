@@ -298,7 +298,7 @@ jobs:
       - name: Verify message ranking and the packaged search library
         run: |
           (cd ../../native/uplink_compute && cargo test --release --locked)
-          flutter test --no-pub test/message_worker_test.dart
+          flutter test --no-pub test/message_worker_test.dart test/palette_engine_test.dart
 
   app-test:
     defaults:

@@ -1,8 +1,4 @@
-import 'dart:async';
-import 'dart:isolate';
-
-import 'message_search.dart';
-import 'native_search_io.dart';
+part of 'native_search_io.dart';
 
 WorkerFactory? get platformSearch => _open;
 

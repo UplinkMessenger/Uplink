@@ -196,17 +196,10 @@ class _Hit {
           _ => id.startsWith('go:') || id.startsWith('settings:') ? 'Open'.t : 'Run command'.t,
         };
 
-  late final String _name = fold(title);
   String get keywords => row.command.keywords ?? '';
   late final String _messageKeywords = '$title ';
-  late final String _search = fold('$title\n$detail\n$keywords');
-  int rank(String query, List<String> terms) {
-    if (query.isEmpty) return 0;
-    if (_name == query) return 4;
-    if (_name.startsWith(query)) return 3;
-    if (_name.contains(query)) return 2;
-    return terms.every(_search.contains) ? 1 : -1;
-  }
+  String get _search => fold('$title\n$detail\n$keywords');
+  MatchFields get fields => MatchFields(fold(title), other: _search, title: title, group: kind.index, date: date?.millisecondsSinceEpoch ?? 0);
 
   SearchRow get searchRow => (title: title, detail: detail, keywords: keywords, date: date?.millisecondsSinceEpoch ?? 0);
 
@@ -475,11 +468,13 @@ class _PaletteIndex {
       );
       actions.insert(2, _Hit.destination(row));
     }
-    final top = BestMatches<_Hit>(4, (a, b) => b.date!.compareTo(a.date!));
-    for (final entry in destinations) {
-      if (entry.date != null) top.add(entry);
+    try {
+      recent.addAll(selectRows(destinations.where((h) => h.date != null), MatchMode.ranked, '',
+          (h) => MatchFields('', date: h.date!.microsecondsSinceEpoch), limit: 4).items);
+    } on SearchUnavailable {
+      // Opening the palette still allows its static navigation actions.
+      return;
     }
-    recent.addAll(top.items);
     if (recent.length < 4) {
       recent.addAll(destinations.where((h) => h.date == null).take(4 - recent.length));
     }
@@ -837,15 +832,23 @@ class _PaletteIndex {
     return c?.blocked != true;
   }
 
-  Iterable<_Hit> matches(SearchSpec spec) sync* {
-    final query = fold(spec.text.trim());
-    final terms = CommandPaletteState._termsOf(query);
+  Iterable<_Hit> matchingText(Iterable<_Hit> rows, String query) {
+    if (query.isEmpty) return rows;
+    return selectRows(rows, MatchMode.allMatches, query, (h) => h.fields).items;
+  }
+
+  Iterable<_Hit> matches(SearchSpec spec) {
     final pool = spec.filters.isEmpty ? content : facets.matching(spec.filters);
-    for (final h in pool) {
-      if (spec.kind != 'all' && spec.kind != h.kind.name) continue;
-      if (spec.scope != null && spec.scope != h.parent?.placeId) continue;
-      if (h.rank(query, terms) >= 0 && available(h)) yield h;
-    }
+    final rows = pool.where((h) =>
+        (spec.kind == 'all' || spec.kind == h.kind.name) &&
+        (spec.scope == null || spec.scope == h.parent?.placeId));
+    return matchingText(rows, fold(spec.text.trim())).where(available);
+  }
+
+  List<_Hit> rank(Iterable<_Hit> rows, String query, {int hidden = 0}) {
+    final result = selectRows(rows, MatchMode.ranked, query, (h) => h.fields, limit: CommandPalette.peopleMost);
+    total = result.total + hidden;
+    return result.items;
   }
 
   late final _settings = (owner._pages ??= owner._settingsPages()).map(_Hit.destination).toList();
@@ -856,12 +859,17 @@ class _PaletteIndex {
     Set<FilterValue> filters = const {},
     List<_Hit> extra = const [],
     Set<String>? refs,
-    List<_Hit>? Function()? rankMessages,
+    List<_Hit>? Function(List<_Hit>? subset)? rankMessages,
   }) {
     final query = fold(typed.trim());
     final filtered = filters.isNotEmpty || refs != null;
     if (!filtered && kind == _Kind.all && query.isEmpty && scope == null) return [...recent, ...extra, ...actions];
     final pools = <Iterable<_Hit>>[];
+    var hidden = 0;
+    bool eligible(_Hit h) =>
+        (kind == _Kind.all || kind == h.kind) &&
+        (scope == null || h.parent?.id == scope.id) &&
+        (refs == null || (refs.contains(h.ref) && available(h)));
     if (!filtered && scope == null) {
       if (kind == _Kind.all || kind == _Kind.people || kind == _Kind.spaces) pools.addAll([destinations, _contacts()]);
       if (kind == _Kind.plugins || kind == _Kind.all) pools.add(plugins);
@@ -879,39 +887,26 @@ class _PaletteIndex {
       } else if (_scope != null) {
         resetContent(older: deep);
       }
-      if (rankMessages != null) {
-        // prepare() resets the map whenever the scope or history depth changes.
-        // Never rank an incomplete list on each keystroke while scanning.
-        if (scanning || resolving || _messages.isEmpty) {
-          total = 0;
-          return const [];
+      final candidates = filters.isEmpty ? null : facets.matching(filters).where(eligible).toList(growable: false);
+      if (kind == _Kind.messages || kind == _Kind.all) {
+        // A message outside its own top 60 cannot enter a mixed top 60.
+        // Rank the stable corpus once per edit, then merge only its winners
+        // with changing actions, files, contacts and destinations.
+        final subset = candidates?.where((h) => h.kind == _Kind.messages).toList(growable: false) ??
+            (refs == null ? null : _messages.values.where(eligible).toList(growable: false));
+        if (rankMessages != null && (subset ?? _messages.values).isNotEmpty && !scanning && !resolving) {
+          final messages = rankMessages(subset);
+          if (messages == null || kind == _Kind.messages) return messages;
+          hidden = total - messages.length;
+          pools.add(messages);
+        } else if (rankMessages == null || (!scanning && !resolving)) {
+          pools.add(subset ?? _messages.values);
         }
-        return rankMessages();
       }
-      if (filters.isNotEmpty) {
-        pools.add(facets.matching(filters));
-      } else {
-        if (kind == _Kind.messages || kind == _Kind.all) pools.add(_messages.values);
-        if (kind == _Kind.files || kind == _Kind.all) pools.add(_files.values);
+      if (kind == _Kind.files || kind == _Kind.all) {
+        pools.add(candidates?.where((h) => h.kind == _Kind.files) ?? _files.values);
       }
     }
-    final terms = CommandPaletteState._termsOf(query);
-    final top = BestMatches<(_Hit, int)>(CommandPalette.peopleMost, (x, y) {
-      final a = x.$1, b = y.$1;
-      if (x.$2 != y.$2) return y.$2.compareTo(x.$2);
-      if (a.kind != b.kind) return a.kind.index.compareTo(b.kind.index);
-      final time = (b.date?.millisecondsSinceEpoch ?? 0).compareTo(a.date?.millisecondsSinceEpoch ?? 0);
-      return time != 0 ? time : a.title.compareTo(b.title);
-    });
-    for (final pool in pools) {
-      for (final hit in pool) {
-        if (kind != _Kind.all && kind != hit.kind || scope != null && hit.parent?.id != scope.id) continue;
-        if (refs != null && (!refs.contains(hit.ref) || !available(hit))) continue;
-        final rank = hit.rank(query, terms);
-        if (rank >= 0) top.add((hit, rank));
-      }
-    }
-    total = top.total;
-    return [for (final item in top.items) item.$1];
+    return rank(pools.expand((p) => p).where(eligible), query, hidden: hidden);
   }
 }

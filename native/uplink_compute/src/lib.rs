@@ -3,6 +3,7 @@
 
 #[allow(unsafe_code)]
 mod ffi;
+mod palette;
 
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};

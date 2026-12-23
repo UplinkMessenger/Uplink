@@ -4,6 +4,11 @@ A copy of `packages/glacier` from InfamousVague/glyph (Ghost.md), taken from Gho
 Ghost.md at commit c10a10b, 2026-11-05), tests left out. Edit the kit upstream in Ghost.md and copy it back here,
 rather than diverging.
 
+Local addition (2026-12-23). The command palette takes an optional matcher
+and exposes its keyword snippet formatter. Uplink supplies the native matcher
+on desktop and mobile. The default remains the original Dart matcher. Copy
+this extension upstream with the next sync.
+
 Local addition (2026-11-18), optional and off unless an app sets it: `GlacierOverrides.segmentedSegment` with
 `GlacierSegmentLook`, which lets an app draw each segment of a `GlacierSegmentedControl` itself in place of the track
 and sliding thumb (Uplink's Dial-Up look draws them as push buttons). Copy it upstream with the next sync.

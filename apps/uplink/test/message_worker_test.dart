@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/compute/search_factory.dart';
-import 'package:ghost_messaging/compute/search_web.dart' as web;
+import 'package:ghost_messaging/compute/native_search_web.dart' as web;
 
 const _snapshot = (epoch: 2, revision: 7);
 MessageWorker _worker(List<SearchRow> rows, {bool isolate = false}) {
@@ -64,7 +64,7 @@ void main() {
     });
   }
 
-  test('unpaired UTF-16 stays on Dart and embedded NUL survives both paths', () async {
+  test('unpaired UTF-16 bypasses the compact UTF-8 index and embedded NUL survives both paths', () async {
     final raw = String.fromCharCodes([65, 55296]);
     final rows = [(title: raw, date: 0, detail: '', keywords: '')];
     expect(() => _worker(rows), throwsFormatException);

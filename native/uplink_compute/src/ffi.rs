@@ -214,6 +214,53 @@ pub extern "C" fn uplink_search_v2_drop(key: u64) {
     });
 }
 
+/// Dynamic palette operations. Lengths are in u32 words, including any
+/// padding for UTF-16. No pointers are retained. -1 denotes a rejected packet.
+///
+/// # Safety
+/// The caller owns disjoint aligned input and output arrays for this call,
+/// readable for len u32s and writable for capacity u32s respectively.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn uplink_search_v2_palette(
+    op: u32,
+    data: *const u32,
+    len: usize,
+    out: *mut u32,
+    capacity: usize,
+) -> i32 {
+    catch_unwind(|| {
+        if data.is_null()
+            || out.is_null()
+            || !data.is_aligned()
+            || !out.is_aligned()
+            || len > MAX_BYTES / 4
+            || capacity > MAX_BYTES / 4
+        {
+            return None;
+        }
+        // SAFETY: bounded aligned arrays owned by the caller for the duration of this call.
+        let result = unsafe { std::slice::from_raw_parts_mut(out, capacity) };
+        let n = if op == 0 {
+            // SAFETY: the first word is the used length in u16 units. Exclude padding.
+            let units = unsafe { std::slice::from_raw_parts(data.cast::<u16>(), len * 2) };
+            let used = *units.first()? as usize | ((*units.get(1)? as usize) << 16);
+            crate::palette::select(units.get(2..)?.get(..used)?, result)?
+        } else {
+            // SAFETY: data and result are disjoint arrays from the caller.
+            let input = unsafe { std::slice::from_raw_parts(data, len) };
+            match op {
+                1 => crate::palette::facets(input, result)?,
+                2 => crate::palette::counts(input, result)?,
+                _ => return None,
+            }
+        };
+        i32::try_from(n).ok()
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(-1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

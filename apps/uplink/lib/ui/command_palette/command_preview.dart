@@ -72,6 +72,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
   Future<VoiceChannel?>? _drive;
   (_PaletteIndex, int)? _driveFor;
   String? _problem;
+  bool _unavailable = false;
   _Hit? get _selected => _cursor < 0 ? null : _hits[_cursor];
 
   /// The row that was chosen and is not among those found while its place is still being read.
@@ -330,8 +331,20 @@ class _CommandPreviewState extends State<_CommandPreview> {
     final was = _selected, wanted = keep ? _wanted ?? was?.id : null;
     _examples.clear();
     _index.asked = false;
+    // A tab or filter change may reuse the same in-flight query. An Enter
+    // intended for the old view must not open a row from the new one.
+    if (!keep) _session?.submit = false;
     _retainSession = false;
-    final results = _results(keep: keep);
+    List<_Hit>? results;
+    _unavailable = false;
+    try {
+      results = _results(keep: keep);
+    } on SearchUnavailable {
+      _unavailable = true;
+      _index.total = 0;
+      _retainSession = false;
+      results = const [];
+    }
     if (!_retainSession) _retireSession();
     _ranking = results == null;
     if (results == null) {
@@ -339,7 +352,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
       _continueScan();
       return;
     }
-    _windowed = _session?.reply != null && results.length > 16;
+    _windowed = _kind == _Kind.messages && _session?.reply != null && results.length > 16;
     _hits = results;
     _reads = _index.asked || _hits.any((h) => h.content);
     _restoreKept();
@@ -912,7 +925,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
               const SizedBox(height: 12),
               _line(
                 t,
-                _problem ??
+                _unavailable ? 'That did not work. Try again.'.t : _problem ??
                     (_choosing
                         ? 'No matching options'.t
                         : _advanced && !_index.deep && _scope == null

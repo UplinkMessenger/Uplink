@@ -91,6 +91,8 @@ void main() {
       }
     }
     expect(choosers, {
+      'lib/compute/native_search.dart',
+      'lib/compute/classic.dart',
       'lib/platform_info.dart',
       // The voice engine's own (it can't reach the app's): the same choice, for the package.
       '../../packages/uplink_voice/lib/src/platform_info.dart',
@@ -169,6 +171,7 @@ void main() {
   test('dart:ffi is named only by the halves a browser\'s build leaves out', () {
     // Each is the `_io` half of a pair chosen by a conditional export; its `_web` half is what a browser gets.
     const allowed = {
+      'lib/compute/native_search_io.dart': 'Rust command and inbox matching (lib/compute/native_search.dart)',
       'lib/inbox/td_json_io.dart': 'TDLib (lib/inbox/td_json.dart)',
       'lib/desktop/update_native_io.dart': 'Package staging and SHA-256 (lib/desktop/update_native.dart)',
       'lib/desktop/system_vault_io.dart': 'Windows\' DPAPI and Linux\'s Secret Service, for the account\'s secrets (lib/desktop/system_vault.dart)',

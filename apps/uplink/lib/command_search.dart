@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import 'compute/palette.dart';
 import 'kit/fold.dart';
 
 /// Never put a room seed, file key or message body in a saved reference.
@@ -95,72 +96,71 @@ class SearchSpec {
 /// Per-snapshot inverted lists. Start with the smallest candidate set and
 /// count the requested dimension over matches before the display limit.
 class FacetIndex<T extends Object> {
-  final _rows = <T, Set<FilterValue>>{};
-  final _lookup = <FilterValue, Set<T>>{};
+  final _rows = <T>[];
+  final _values = <T, Set<FilterValue>>{};
+  final _lookup = <FilterValue, Set<int>>{};
   final _options = <Facet, Set<FilterValue>>{};
-  Iterable<T> get all => _rows.keys;
+  Iterable<T> get all => _rows;
   Iterable<FilterValue> options(Facet key) => _options[key] ?? const <FilterValue>{};
-  Set<FilterValue> values(T row) => _rows[row] ?? const {};
+  Set<FilterValue> values(T row) => _values[row] ?? const {};
   void add(T row, Iterable<FilterValue> values) {
     final fields = values.toSet();
-    _rows[row] = fields;
+    final slot = _values.containsKey(row) ? _rows.indexOf(row) : _rows.length;
+    if (slot == _rows.length) {
+      _rows.add(row);
+    } else {
+      for (final previous in _values[row]!) {
+        _lookup[previous]?.remove(slot);
+      }
+    }
+    _values[row] = fields;
     for (final value in fields) {
-      (_lookup[value] ??= {}).add(row);
+      (_lookup[value] ??= {}).add(slot);
       (_options[value.field] ??= {}).add(value);
     }
   }
 
   Iterable<T> matching(Iterable<FilterValue> filters, {Facet? except}) {
-    final groups = <Facet, List<Set<T>>>{};
+    final groups = <Facet, List<Set<int>>>{};
     for (final value in filters) {
-      if (value.field != except) (groups[value.field] ??= []).add(_lookup[value] ?? <T>{});
+      if (value.field != except) (groups[value.field] ??= []).add(_lookup[value] ?? const <int>{});
     }
     if (groups.isEmpty) return all;
-    final sets = groups.values.map((group) => group.length == 1 ? group.first : group.expand((s) => s).toSet()).toList()
-      ..sort((a, b) => a.length.compareTo(b.length));
-    if (sets.length == 1) return sets.first;
-    return sets.first.where((item) {
-      for (var i = 1; i < sets.length; i++) {
-        if (!sets[i].contains(item)) return false;
-      }
-      return true;
-    });
+    // A single posting is already in encounter order. No set operation needed.
+    if (groups.length == 1 && groups.values.single.length == 1) {
+      return groups.values.single.single.map((i) => _rows[i]);
+    }
+    return intersectPostings(_rows.length, groups.values.toList()).map((i) => _rows[i]);
   }
 
-  Map<FilterValue, int> counts(Facet key, Iterable<FilterValue> filters, bool Function(T) accepts, {Map<FilterValue, List<T>>? examples}) {
-    final totals = <FilterValue, int>{};
-    for (final row in matching(filters, except: key)) {
-      if (!accepts(row)) continue;
-      for (final value in values(row)) {
+  Map<FilterValue, int> counts(
+    Facet key,
+    Iterable<FilterValue> filters,
+    bool Function(T) accepts, {
+    Map<FilterValue, List<T>>? examples,
+    Iterable<T> Function(Iterable<T>)? search,
+  }) {
+    final eligible = matching(filters, except: key).where(accepts);
+    final rows = (search?.call(eligible) ?? eligible).toList(growable: false);
+    final ids = <FilterValue, int>{};
+    final pairs = <int>[];
+    for (var i = 0; i < rows.length; i++) {
+      for (final value in values(rows[i])) {
         if (value.field != key) continue;
-        final count = totals[value] = (totals[value] ?? 0) + 1;
-        if (examples != null && count <= 4) (examples[value] ??= []).add(row);
+        pairs.add(ids.putIfAbsent(value, () => ids.length));
+        pairs.add(i);
+      }
+    }
+    final counts = countValues(pairs, ids.length);
+    final totals = <FilterValue, int>{};
+    for (final entry in ids.entries) {
+      final at = entry.value * 5;
+      final count = totals[entry.key] = counts[at];
+      if (examples != null) {
+        examples[entry.key] = [for (var i = 1; i <= count && i <= 4; i++) rows[counts[at + i]]];
       }
     }
     return totals;
-  }
-}
-
-class BestMatches<T> {
-  BestMatches(this.limit, this.compare);
-  final int limit;
-  final Comparator<T> compare;
-  final List<T> items = [];
-  int total = 0;
-  void add(T item) {
-    total++;
-    if (items.length == limit && compare(item, items.last) >= 0) return;
-    var low = 0, high = items.length;
-    while (low < high) {
-      final mid = (low + high) ~/ 2;
-      if (compare(item, items[mid]) < 0) {
-        high = mid;
-      } else {
-        low = mid + 1;
-      }
-    }
-    items.insert(low, item);
-    if (items.length > limit) items.removeLast();
   }
 }
 
@@ -179,7 +179,13 @@ class ParsedSearch {
       final field = Facet.values.firstWhere((f) => f.prefix == m[1]!.toLowerCase());
       final value = fold(m[2]!.replaceAll('"', '').replaceFirst(RegExp(r'^#'), ''));
       if (value.isNotEmpty) {
-        final exact = options(field).where((v) => fold(v.label) == value || v.id == value).toList();
+        final exact = selectRows(
+          options(field),
+          MatchMode.exact,
+          value,
+          (v) => MatchFields(fold(v.label), other: v.id),
+          limit: 2,
+        ).items;
         if (exact.length == 1) {
           filters.add(exact.single);
           return ' ';
