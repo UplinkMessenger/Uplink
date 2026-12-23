@@ -19,6 +19,7 @@ import 'referral_page.dart' show ReferralPage;
 import 'souls.dart' show soulsCount;
 import 'stardust_pass.dart';
 import '../l10n/words.dart';
+import 'call_sign.dart';
 
 /// Profile › Your add-me link (GMFB-34: "A gogho.st/add/USERNAME link and QR code that opens a friend request"):
 /// the link, copied or shared, and its QR code to show someone in person. It carries the start of this account's name
@@ -56,7 +57,11 @@ void showAddMeCode(BuildContext context, String username) {
     header: Padding(
       padding: EdgeInsets.all(t.space(4)),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        QrView(key: const ValueKey('add-me-code'), data: addMeLink(username, id: Net.instance.id, relay: relayHostForLinks(Net.instance.hubUrl)), size: t.lenOf('15rem'), label: 'Your add-me link, as a QR code'),
+        if (CallSign.on) ...[
+          SignMark(name: username, size: t.lenOf('13rem'), wait: 320),
+          SizedBox(height: t.space(4)),
+        ],
+        QrView(key: const ValueKey('add-me-code'), data: addMeLink(username, id: Net.instance.id, relay: relayHostForLinks(Net.instance.hubUrl)), size: t.lenOf(CallSign.on ? '7rem' : '15rem'), label: 'Your add-me link, as a QR code'),
         SizedBox(height: t.space(3)),
         Text('@$username', style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
         Text('Scan to add me on Uplink', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
