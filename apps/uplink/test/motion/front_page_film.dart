@@ -49,6 +49,8 @@ void main() {
       ..['snippet'] = 'I have the keys. Who can bring wood?'
       ..['unread'] = true;
     Sms.calls = _Phone(data.phone);
+    // Read here, where the clock is real: one read under a film's clock never lands in the next film.
+    await Sms.instance.part(77);
   });
 
   for (final (name, slots, size) in const [

@@ -42,7 +42,14 @@ void main() {
     await _until(() => pushes.registered == 1);
     hub.push = {'apns': 'cd' * 80, 'sandbox': false};
     final kept = File('${dir.path}/pushes.json');
-    await _until(() => kept.existsSync() && kept.readAsStringSync().contains('cd' * 80));
+    await _until(() {
+      try {
+        return kept.readAsStringSync().contains('cd' * 80);
+      } on FileSystemException {
+        // Not written yet, or being put in the place of the one before it.
+        return false;
+      }
+    });
     hub.push = null;
     await _until(() => pushes.registered == 0);
     await hub.stop();
