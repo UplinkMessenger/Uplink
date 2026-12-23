@@ -8,7 +8,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import '../aside.dart';
-import '../compute/native_compute.dart' show HistoryRead, nativeHistoryUnread, nativePeerKeys, useNativeCompute;
+import '../compute/native_compute.dart' show HistoryRead, nativeChronology, nativeHistoryUnread, nativePeerKeys, useNativeCompute;
 
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
@@ -965,9 +965,12 @@ class UsernameChats {
       return 0;
     }
     // In their places, once: put together and sorted by time (a stable sort keeps what was here before what came).
-    final all = [...targetRows, ...fresh];
-    final order = {for (var i = 0; i < all.length; i++) all[i]: i};
-    all.sort((x, y) => x.at != y.at ? x.at.compareTo(y.at) : order[x]!.compareTo(order[y]!));
+    final combined = [...targetRows, ...fresh];
+    final all = nativeChronology(combined, (row) => row.at) ?? combined;
+    if (identical(all, combined)) {
+      final order = {for (var i = 0; i < all.length; i++) all[i]: i};
+      all.sort((x, y) => x.at != y.at ? x.at.compareTo(y.at) : order[x]!.compareTo(order[y]!));
+    }
     if (fromPage >= 0) {
       t._replaceFromPage(fromPage, all);
     } else {

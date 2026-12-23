@@ -16,6 +16,7 @@ export 'thumbnails_types.dart';
 
 part 'restore_bindings.dart';
 part 'encoded_bindings.dart';
+part 'chronology_bindings.dart';
 part 'history_bindings.dart';
 part 'assistant_picture_bindings.dart';
 part 'profile_image_bindings.dart';
