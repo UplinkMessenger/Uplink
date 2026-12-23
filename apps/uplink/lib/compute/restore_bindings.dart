@@ -1,7 +1,7 @@
 part of 'native_compute_io.dart';
 
-@Native<Size Function(Pointer<Uint8>, Size, Pointer<Uint8>)>(symbol: 'uplink_restore_v1')
-external int _restore(Pointer<Uint8> input, int length, Pointer<Uint8> output);
+@Native<Size Function(Pointer<Uint8>, Size)>(symbol: 'uplink_restore_v2')
+external int _restore(Pointer<Uint8> buffer, int length);
 
 /// Read only on the storage isolate. [unpack] must copy the page bytes that
 /// outlive this call. Very large files stay on the streaming Dart path.
@@ -21,11 +21,12 @@ external int _restore(Pointer<Uint8> input, int length, Pointer<Uint8> output);
         at += n;
       }
       if (source.lengthSync() != length) return null;
-      final output = arena<Uint8>(length);
+      // Rust repacks the scratch bytes in place. A rejected packet is
+      // discarded and the caller reopens the untouched file for recovery.
       try {
-        final n = _restore(input, length, output);
+        final n = _restore(input, length);
         if (n < 4 || n > length) return null;
-        return (unpack(output.asTypedList(n)), length);
+        return (unpack(input.asTypedList(n)), length);
       } catch (_) {
         // Only the original parser may classify a record as unreadable.
         return null;

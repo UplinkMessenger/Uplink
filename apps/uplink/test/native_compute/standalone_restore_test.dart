@@ -19,7 +19,7 @@ void main() {
   test('native restore matches every field and the encoded snapshot at page and tail boundaries', () {
     if (!useNativeCompute) return;
     final original = UsernameChats(save: () {}, buddies: () => const []);
-    for (final n in [0, 1, 64, 65, 271, 272, 273, 900]) {
+    for (final n in [0, 1, 64, 65, 271, 272, 273, 527, 528, 529, 900]) {
       final thread = ChatThread(id: n, address: '@room$n', made: 55)
         ..readAt = 120
         ..archived = n.isOdd
@@ -62,6 +62,9 @@ void main() {
       expect(thread.notificationRows(8).total, old.notificationRows(8).total);
     }
     for (final t in loaded.snapshotForWrite().threads) {
+      final expectedLayout = packRowsIfLarge(original.threads[t.id]!.rows);
+      expect(t.pages?.map((p) => p.count), expectedLayout.pages?.map((p) => p.count));
+      expect(t.tail.map((r) => r.id), expectedLayout.tail.map((r) => r.id));
       for (final p in t.pages ?? const <ChatRowPage>[]) {
         final rows = p.decodeRows();
         final expected = ChatRowPage.fromRows(rows);
@@ -85,9 +88,16 @@ void main() {
     expect(file.readAsBytesSync(), data);
   });
 
+  test('outgrowing the scratch buffer leaves the original snapshot intact', () {
+    // A compact empty record cannot accommodate the output length trailer.
+    const raw = '{"prefs":{},"buddies":"[]","next":1,"threads":[]}';
+    file.writeAsStringSync(raw);
+    expect(restorePackedHistory(file.path), isNull);
+    expect(file.readAsStringSync(), raw);
+  });
+
   test('rejects unknown schema, malformed files and lone surrogates for the original reader', () {
-    final t = ChatThread(id: 1, address: '@r')
-      ..rows.addAll([for (var i = 0; i < 500; i++) ChatRow(id: i, body: 'where?', at: i, out: false, state: 'received')]);
+    final t = ChatThread(id: 1, address: '@r')..rows.addAll([for (var i = 0; i < 500; i++) ChatRow(id: i, body: 'where?', at: i, out: false, state: 'received')]);
     final record = {
       'prefs': {},
       'next': 1,
@@ -100,6 +110,11 @@ void main() {
       jsonEncode({...record, 'v2': true}),
       jsonEncode(record).replaceFirst('where?', r'\ud800'),
       jsonEncode(record).replaceFirst('"i":0', '"i":false'),
+      // Fail only after one page was completed. Nothing can escape the scratch buffer.
+      jsonEncode(record).replaceFirst('"i":499', '"i":false'),
+      jsonEncode(record).replaceFirst(jsonEncode(t.rows.last.toJson()), '[499,"where?",499,false,"received",null,null,null]'),
+      jsonEncode({...record, 'threads': [t.toJson().values.toList()]}),
+      jsonEncode(record).replaceFirst('"i":499', r'"i":499,"m":"\udfff"'),
     ]) {
       file.writeAsStringSync(raw);
       expect(restorePackedHistory(file.path), isNull);
