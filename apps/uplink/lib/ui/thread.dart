@@ -98,6 +98,7 @@ import 'interaction_motion.dart';
 import 'motion/motion.dart';
 import 'motion/ticks.dart';
 import 'jump_to_latest.dart';
+import 'loud.dart';
 import 'markdown_field.dart';
 import 'media_menu.dart';
 import 'mention_field.dart' show mentionStyle;
@@ -1060,7 +1061,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// Send: what is written and the pictures picked go, drawn at once as sending. If nothing went, the words and
   /// pictures are put back in the composer.
-  Future<void> _send() async {
+  Future<void> _send({BubbleEffect? loud}) async {
     _shortcodes.finishFaces();
     final typed = _text.text.trim();
     if ((typed.isEmpty && _attachments.isEmpty) || _sending) return;
@@ -1098,7 +1099,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     var filesDelivered = false;
     // An answer (GMFB-93) goes with the start of the message it answers quoted over it; words are needed to answer.
     final replying = _replying;
-    final body = replying != null && typed.isNotEmpty ? dmReplyBody(sentWith(replying.body).text, typed) : typed;
+    final body = loudWords(replying != null && typed.isNotEmpty ? dmReplyBody(sentWith(replying.body).text, typed) : typed, typed.isEmpty ? null : loud);
     if (googleGroup == null && replying != null) _quietly(() => _replying = null);
     final usage = {'chat': 'thread', 'kind': widget.usagePage.split('/').last, 'files': files.length, 'reply': replying != null, 'acceptance': 'transport'};
     // Keep the draft and quote intact until the selected conversation accepts the reply.
@@ -1458,8 +1459,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (_editing == null) _draftBeforeEdit = _text.value;
       _replying = null;
       _editing = m;
-      _text.text = m.body;
-      _text.selection = TextSelection.collapsed(offset: m.body.length);
+      // The words alone: how loud they were said is not for changing here.
+      final words = sentWith(m.body).text;
+      _text.text = words;
+      _text.selection = TextSelection.collapsed(offset: words.length);
     });
     _focus.requestFocus();
   }
@@ -1477,8 +1480,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   Future<void> _saveEdit() async {
     final m = _editing;
     if (m == null) return;
-    final body = _text.text.trim();
-    if (body.isEmpty || body == m.body.trim()) {
+    final words = _text.text.trim(), was = sentWith(m.body);
+    final body = '$words${m.body.substring(was.text.length)}';
+    if (words.isEmpty || words == was.text.trim()) {
       _cancelEdit();
       return;
     }
@@ -1499,7 +1503,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     _cancelEdit();
     try {
       await Sms.instance.editMessage(m, body);
-      if (send) await _sendWords(correctionText(body));
+      if (send) await _sendWords(correctionText(sentWith(body).text));
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t edit: $e', tone: GlacierToastTone.danger);
     }
@@ -3109,6 +3113,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               onEmoji: emoji,
               send: editing ? IconTap(key: const ValueKey('composer-send'), icon: Lucide.check, label: 'Save edit', filled: true, size: 16, box: composerButtonSize(t), onPressed: canSend ? _saveEdit : null) : null,
               onSendMenu: editing || _replying != null || _attachments.isNotEmpty || _scheduleTarget == null || _text.text.trim().isEmpty ? null : _sendMenu,
+              // To friends on Uplink alone: another phone would show the note it goes with.
+              loud: (_byName || _isGhost) && !_notes && _attachments.isEmpty && _text.text.trim().isNotEmpty ? (() => _text.text.trim(), (e) => _send(loud: e)) : null,
               // The Wallet plugin's wallet, in a chat with a friend: its panel of balances, Send and Request.
               onVault: !editing && !_notes && !_sending && _scheduleTarget != null &&
                   (_isGhost || !_byName || friend != null) && vaultPlugin(AppState.of(context)) != null ? _shareVault : null,
@@ -3124,7 +3130,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               // Who is typing here (lib/chat/typing.dart): a friend, or members of a group of friends.
               if (_typingChat case final chat? when !editing) TypingLine(chat: chat, nameOf: _typistName),
               if (!editing) ScheduledStrip(to: _scheduleTarget),
-              ComposerBox(draft: (_text, _focus), asksFeedback: true, field: field, typing: typing, plus: buttons.plus, ends: buttons.ends, below: buttons.below),
+              LoudGround(child: ComposerBox(draft: (_text, _focus), asksFeedback: true, field: field, typing: typing, plus: buttons.plus, ends: buttons.ends, below: buttons.below)),
             ]);
           })),
           if (!isMms && !editing && parts > 1)
@@ -3379,6 +3385,7 @@ class _Bubble extends StatelessWidget {
     final emojis = m.attachments.isEmpty && !unopened && app.bigEmoji ? emojiOnly(body) : 0;
     final jumbo = emojis >= 1 && emojis <= 3;
     final photos = _phonePhotos(m);
+    final loud = unopened ? 0.0 : loudness(sent.bubble);
 
     final content = <Widget>[
       for (final a in m.attachments)
@@ -3449,7 +3456,9 @@ class _Bubble extends StatelessWidget {
                   body,
                   ink: ink,
                   // Settings › Appearance › Text size.
-                  style: pageText(t, t.chatTextSize * app.textScale * (t.graphite ? 1.0 : size), color: ink, height: 1.35),
+                  style: loud == 0
+                      ? pageText(t, t.chatTextSize * app.textScale * (t.graphite ? 1.0 : size), color: ink, height: 1.35)
+                      : loudStyle(t, body, loud, t.chatTextSize * app.textScale * (t.graphite ? 1.0 : size), ink),
                   // An "@username" pressed opens who it is on Uplink.
                   mentions: handleMentions(body),
                   after: [if (shown != null) translationMark(shown!, ink)],
@@ -3493,7 +3502,7 @@ class _Bubble extends StatelessWidget {
       );
     }
     if (sent.bubble != null && sent.bubble != BubbleEffect.invisibleInk) {
-      bubble = BubbleEntrance(effect: sent.bubble!, play: playEntrance, child: bubble);
+      bubble = BubbleEntrance(effect: sent.bubble!, play: playEntrance, large: loud > 0, child: bubble);
     }
     if (highlighted) {
       bubble = DecoratedBox(

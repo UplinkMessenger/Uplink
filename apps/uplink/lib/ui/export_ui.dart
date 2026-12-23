@@ -8,6 +8,7 @@ import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
 import '../chat/export_chat.dart';
+import '../effects.dart' show sentWith;
 import '../files/file_platform.dart';
 import '../files/files_store.dart';
 import '../sms.dart';
@@ -36,7 +37,7 @@ Future<void> exportTexts(BuildContext context, int thread, String title, List<Pe
       (
         at: m.date,
         who: m.outgoing ? 'You' : (byAddress[m.address] ?? (people.length == 1 ? people.first.label : m.address)),
-        text: m.body,
+        text: sentWith(m.body).text,
         files: [for (final a in m.attachments) a.name ?? a.type],
         replyTo: null,
         edited: m.edited,

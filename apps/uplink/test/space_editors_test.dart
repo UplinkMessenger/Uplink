@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -78,6 +79,26 @@ void main() {
     expect(find.text('?'), findsOneWidget);
     await tester.tap(find.text('M'));
     expect(opened, ['  maya']);
+  });
+  testWidgets('a thread is as thick as it is long, and fans out under the pointer', (tester) async {
+    Future<double> tall(int count) async {
+      await _show(tester, Center(child: ThreadLine(count: count, who: 'Maya', at: DateTime.now(), words: 'Any news?', onOpen: () {})));
+      await tester.pumpAndSettle();
+      return tester.getSize(_key('thread-sheets')).height;
+    }
+
+    final one = await tall(1);
+    expect([for (final n in [2, 5, 12, 30, 400]) await tall(n) - one], [4, 8, 12, 16, 16]);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    final card = tester.getSize(_key('thread-sheets'));
+    CustomPainter? sheets() => tester.widget<CustomPaint>(_key('thread-sheets')).painter;
+    final still = sheets()!;
+    await mouse.moveTo(tester.getCenter(_key('thread-sheets')));
+    await tester.pumpAndSettle();
+    expect(sheets()!.shouldRepaint(still), isTrue);
+    expect(tester.getSize(_key('thread-sheets')), card, reason: 'nothing round it moves');
+    await mouse.removePointer();
   });
   testWidgets('the store build shows both legal links before account creation', (tester) async {
     StoreBuild.testAs(true);

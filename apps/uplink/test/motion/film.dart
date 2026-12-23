@@ -267,6 +267,15 @@ class Film {
     _pressed.value = false;
   }
 
+  /// Holds the button down for [ms].
+  Future<void> hold(int ms) async {
+    _pressed.value = true;
+    await _mouse!.down(_pointer.value!);
+    await roll(ms);
+    await _mouse!.up();
+    _pressed.value = false;
+  }
+
   /// Takes [what] and lets it go at [to].
   Future<void> drag(Finder what, Offset to, {int ms = 700}) async {
     await moveTo(tester.getCenter(what.first), ms: 340);

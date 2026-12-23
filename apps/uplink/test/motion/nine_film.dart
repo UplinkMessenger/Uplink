@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
@@ -54,6 +55,30 @@ class _Line extends LocalRoute {
   final heard = StreamController<({String room, String from, Uint8List bytes})>.broadcast(sync: true);
   @override
   Stream<({String room, String from, Uint8List bytes})> get packets => heard.stream;
+}
+
+/// Friends who take whatever is sent.
+class _Sends extends Friends {
+  _Sends(this.sent) : super(_NoPort());
+  final void Function(String words) sent;
+  @override
+  bool isFriend(String address) => address.startsWith('@');
+  @override
+  bool get available => true;
+  @override
+  Future<void> look() async {}
+  @override
+  Future<void> sendTyping(String address, bool on) async {}
+  @override
+  Future<bool> sendText(String address, String words) async {
+    sent(words);
+    return true;
+  }
+}
+
+class _NoPort extends Fake implements FriendsPort {
+  @override
+  bool get internet => true;
 }
 
 const stage = Rect.fromLTWH(0, 0, 1180, 760);
@@ -229,6 +254,50 @@ void main() {
       await f.roll(900);
       vote('p4', 'plan', [0]);
       await f.roll(1300);
+    });
+  }, () => data);
+
+  film('loud', 'Held down, Send says it louder', (f) async {
+    final sam = Buddy(username: 'samrivera', id: 'sam', key: '', name: names[1], picture: base64Encode(studioFace(1)!), state: 'yes');
+    Buddies.instance.all = [sam];
+    final row = data.phone.rows.firstWhere((r) => r['id'] == 2), was = row['people'];
+    row['people'] = [{...person(1), 'address': '@samrivera'}];
+    Friends.instance = _Sends((words) => data.phone.history[2]!.insert(0, said(null, words, 0)));
+    addTearDown(() {
+      Buddies.instance.all = [];
+      Friends.instance = null;
+      row['people'] = was;
+    });
+    data.phone.history[2] = [said(1, 'They put the result up. Go and look', 1), said(null, 'I can not look', 2), said(1, 'Look!', 3), said(null, 'Any news?', 40)];
+    await chat(f, 1, address: '@samrivera');
+    await f.click(find.byType(EditableText).last);
+    await f.tester.enterText(find.byType(EditableText).last, 'We got it!');
+    await f.rest();
+    await f.shoot('loud', stage, () async {
+      await f.moveTo(f.tester.getCenter(find.byKey(const ValueKey('composer-send'))), ms: 420);
+      await f.hold(1500);
+      await f.roll(1300);
+    });
+  }, () => data);
+
+  film('thread', 'A thread is as thick as it is long', (f) async {
+    HangoutMessage says(String id, int who, String words, int minutes, {String? thread}) => HangoutMessage(id: id, from: 'p$who', name: names[who], text: words, at: ago(minutes), thread: thread);
+    await launch(f, [
+      says('soup', 0, 'Soup on Thursday: lentil, or the green one?', 34),
+      for (var i = 0; i < 3; i++) says('soup$i', i + 1, ['Green', 'The green one', 'Green, with the bread'][i], 30 - i, thread: 'soup'),
+      says('lamp', 2, 'Who has the good lamp?', 20),
+      for (var i = 0; i < 34; i++) says('lamp$i', [0, 1, 4, 2][i % 4], i == 33 ? 'It was in the boat the whole time' : talk[i % 20], 18 - i ~/ 3, thread: 'lamp'),
+    ], {});
+    f.place(const Offset(1000, 300));
+    await f.shoot('thread', stage, () async {
+      await f.roll(400);
+      final lines = find.byKey(const ValueKey('thread-sheets'));
+      await f.moveTo(f.tester.getCenter(lines.last), ms: 500);
+      await f.roll(700);
+      await f.moveTo(f.tester.getCenter(lines.at(lines.evaluate().length - 2)), ms: 420);
+      await f.roll(600);
+      await f.moveTo(const Offset(1000, 300), ms: 420);
+      await f.roll(500);
     });
   }, () => data);
 }

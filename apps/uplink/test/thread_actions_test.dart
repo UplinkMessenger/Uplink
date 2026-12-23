@@ -4,12 +4,15 @@ import 'dart:io';
 
 import 'package:clock/clock.dart' as time;
 import 'package:flutter/gestures.dart' show kSecondaryButton, PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart' hide group;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
+import 'package:ghost_messaging/chat/dm_reply.dart' show dmReplyShown;
 import 'package:ghost_messaging/chat/notes_to_self.dart';
+import 'package:ghost_messaging/chat/reactions.dart' show reactionSnippet;
 import 'package:ghost_messaging/chat/scheduled.dart';
 import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/chat/typing.dart';
@@ -28,6 +31,7 @@ import 'package:ghost_messaging/ui/chat_rail.dart';
 import 'package:ghost_messaging/ui/common.dart' show Avatar, IconTap, RightClick;
 import 'package:ghost_messaging/ui/emoji_picker.dart' show EmojiSheet;
 import 'package:ghost_messaging/ui/jump_to_latest.dart' show JumpToLatest, ScrollMemory;
+import 'package:ghost_messaging/ui/loud.dart' show ToneBox;
 import 'package:ghost_messaging/ui/message_line.dart';
 import 'package:ghost_messaging/ui/picture_overlay.dart' show PictureOverlay;
 import 'package:ghost_messaging/ui/report_sheet.dart' show ReportForm;
@@ -315,6 +319,70 @@ void main() {
 
   String words(WidgetTester t) => t.widget<EditableText>(find.byType(EditableText)).controller.text;
   const groupWriter = Person(address: _mayaAddress, name: 'Maya', gmGroup: 'gm:shortcut:chosen');
+  const friend = Person(address: '@maya', name: 'Maya');
+  {
+    final hold = _key('send-hold'), growing = find.byKey(const ValueKey('loud-words'));
+    Future<TestGesture> held(WidgetTester t, int ms) async {
+      final g = await t.startGesture(t.getCenter(_key('send')));
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump(Duration(milliseconds: ms));
+      return g;
+    }
+
+    for (final (ms, said) in [(100, 'We won'), (700, 'We won (sent with Loud effect)'), (1500, 'We won (sent with Slam effect)')]) {
+      testWidgets('Send held for $ms ms says it louder or not', (t) async {
+        await open(t, person: friend, draft: 'We won');
+        final g = await held(t, ms);
+        expect(growing, findsOneWidget);
+        await g.up();
+        await settle(t);
+        expect(friends.routed, [('@maya', said)]);
+        expect(growing, findsNothing);
+        expect(words(t), '');
+        await close(t);
+      });
+    }
+
+    testWidgets('slid away it is not sent, and slid onto the clock it is sent later', (t) async {
+      await open(t, person: friend, draft: 'We won');
+      var g = await held(t, 700);
+      await g.moveBy(const Offset(-220, -260));
+      await t.pump();
+      await g.up();
+      await settle(t);
+      expect(friends.routed, isEmpty);
+      expect(words(t), 'We won');
+      g = await held(t, 200);
+      await g.moveTo(t.getCenter(find.byType(ToneBox)));
+      await t.pump();
+      await g.up();
+      await settle(t);
+      expect(friends.routed, isEmpty);
+      expect(find.text('Send later'), findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('a text to a number has Send later alone', (t) async {
+      await open(t, draft: 'We won');
+      await t.longPress(hold);
+      await settle(t);
+      expect(growing, findsNothing);
+      expect(find.text('Send later'), findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('it stands large in the chat, and is edited and quoted by its words alone', (t) async {
+      final lines = [_line('We won (sent with Slam effect)', id: 1), _line('We won again', id: 2)];
+      await open(t, person: friend, lines: lines);
+      double size(String of) => t.renderObject<RenderParagraph>(find.descendant(of: find.text(of, findRichText: true), matching: find.byType(RichText), matchRoot: true).first).text.style!.fontSize!;
+      expect(size('We won'), greaterThan(size('We won again') * 2.5));
+      expect(dmReplyShown('We won (sent with Slam effect)'), 'We won');
+      expect(reactionSnippet('Loved “We won (sent with Slam effect)”'), 'Reacted ❤️ to “We won”');
+      await choose(t, 'We won', 'Edit');
+      expect(words(t), 'We won');
+      await close(t);
+    });
+  }
   for (final accepted in [true, false]) {
     testWidgets('a delayed Google group reply leaves the next draft intact (accepted $accepted)', (t) async {
       await open(t, person: groupWriter, draft: 'First reply');

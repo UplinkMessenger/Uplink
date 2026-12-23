@@ -978,9 +978,12 @@ class EffectPainter extends CustomPainter {
 /// A bubble arriving the way the iPhone sent it: slammed down, loud, or gentle. Plays once when [play] is true as it
 /// is first built; otherwise the bubble simply stands.
 class BubbleEntrance extends StatefulWidget {
-  const BubbleEntrance({super.key, required this.effect, required this.play, required this.child});
+  const BubbleEntrance({super.key, required this.effect, required this.play, this.large = false, required this.child});
   final BubbleEffect effect;
   final bool play;
+
+  /// Its words are drawn large as it is (lib/ui/loud.dart): it comes to its size, and neither shakes nor swells past it.
+  final bool large;
   final Widget child;
 
   @override
@@ -1023,6 +1026,11 @@ class _BubbleEntranceState extends State<BubbleEntrance> with SingleTickerProvid
       builder: (context, child) {
         final t = _c.value;
         double scale = 1, turn = 0;
+        if (widget.large) {
+          final slam = widget.effect == BubbleEffect.slam;
+          final v = (t / (slam ? .3 : .55)).clamp(0.0, 1.0);
+          return Transform.scale(scale: slam ? 1.22 - .22 * Curves.easeInCubic.transform(v) : .74 + .26 * const Cubic(.16, 1, .3, 1).transform(v), child: child);
+        }
         switch (widget.effect) {
           case BubbleEffect.slam:
             // From large, down hard, with a shudder as it lands.

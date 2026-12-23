@@ -2,6 +2,8 @@
 /// display the quote as written and Uplink renders it above the reply.
 library;
 
+import '../effects.dart' show sentWith;
+
 /// How much of the message answered is quoted: its first line, cut to this many characters.
 const dmReplyMost = 80;
 
@@ -42,4 +44,8 @@ DmReply? dmReplyOf(String body) {
 
 /// [body] as a line that stands for it (the conversation's line in the list, a notification): a reply by its answer,
 /// anything else as it is.
-String dmReplyShown(String body) => dmReplyOf(body)?.text ?? body;
+String dmReplyShown(String body) {
+  // Nor how loud it was said, which is for the chat (lib/ui/loud.dart).
+  final said = sentWith(body).text;
+  return dmReplyOf(said)?.text ?? said;
+}

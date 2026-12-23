@@ -1,3 +1,4 @@
+import '../effects.dart' show sentWith;
 import '../sms.dart';
 
 /// What an edit sends, when it is sent: SMS can't change a text on the other person's phone, so the new words go as a
@@ -30,7 +31,7 @@ EditFold foldCorrections(List<Message> newestFirst) {
     final said = c.body.substring(correctionPrefix.length).trim();
     for (var j = i + 1; j < newestFirst.length; j++) {
       final m = newestFirst[j];
-      if (m.outgoing && m.edited && !corrected.contains(m.key) && m.body.trim() == said) {
+      if (m.outgoing && m.edited && !corrected.contains(m.key) && (m.body.trim() == said || sentWith(m.body).text.trim() == said)) {
         hidden.add(c.key);
         corrected.add(m.key);
         break;
