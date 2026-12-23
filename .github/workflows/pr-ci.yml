@@ -285,6 +285,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
@@ -295,6 +296,16 @@ jobs:
 
       - name: Resolve dependencies
         run: flutter pub get --enforce-lockfile
+
+      - name: Review new Dart processing on the PR
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        working-directory: apps/uplink/tool/ci/quality
+        run: |
+          dart pub get --enforce-lockfile
+          dart dart_processing_test.dart
+          cd ../../..
+          dart tool/ci/quality/dart_processing.dart HEAD^1
 
       - name: Analyze app and tests
         run: flutter analyze --no-pub --no-fatal-infos lib test

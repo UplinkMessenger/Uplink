@@ -203,3 +203,11 @@ The [results page](https://uplinkmessenger.com/tests/?repo=sdk) reads the genera
 - Preview locally with `node tool/ci/project_status.mjs build/project-status`. Use `GH_TOKEN` for higher API limits.
 - To change artwork, follow the [link artwork setup](../apps/website/src/share/README.md), install `cwebp`, then run `node apps/website/src/share/projects.mjs sdk`. Omit the repository name to redraw every background.
 - Deploy changed website files under `apps/website/public/tests/` and run the workflow on main to republish the repository graphics.
+
+## Reviewing new Dart processing
+
+On pull requests, App analyze compares the merge result with its first parent. The advisory step annotates up to 12 added lines in the Flutter client's library. It looks for worker dispatch, whole-file synchronous reads, image conversion, and selected operations inside loops or render methods. It skips generated suffixes, web implementations and stubs. These syntax hints do not measure cost or block merging.
+
+Check how often the call runs and how large its inputs get. First eliminate repeated work. For expensive batches, compare the existing Dart path with a shared native implementation including copies, setup and peak memory. Keep small work in Dart when it wins. Keep platform codecs and model providers where they already perform well.
+
+To reproduce locally from `apps/uplink` with Flutter's Dart SDK, resolve the tools in `tool/ci/quality` with `dart pub get --enforce-lockfile`, then run `dart tool/ci/quality/dart_processing.dart BASE_COMMIT` from the app directory. The comparison ends at committed HEAD.
