@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_api.dart';
+import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/file_seal.dart';
@@ -64,6 +65,31 @@ Future<void> until(bool Function() test, {String? reason, Duration most = const 
 Uint8List bytesOf(int n, int seed) {
   final r = Random(seed);
   return Uint8List.fromList(List.generate(n, (_) => r.nextInt(256)));
+}
+
+// Even a fast loopback relay must leave the transfer open long enough to
+// observe a real progress notification before the last bytes arrive.
+class _WaitForProgress extends IoFilesHttp {
+  final progress = Completer<void>();
+
+  @override
+  Future<FilesAnswer> send(String method, Uri url, Map<String, String> headers, List<int>? body) async {
+    final response = await super.send(method, url, headers, body);
+    if (method != 'GET' || !headers.containsKey('range')) return response;
+    return (status: response.status, body: _paced(response.body));
+  }
+
+  Stream<List<int>> _paced(Stream<List<int>> input) async* {
+    await for (final piece in input) {
+      if (!progress.isCompleted && piece.length > 2) {
+        yield piece.sublist(0, 2);
+        await progress.future.timeout(const Duration(seconds: 5));
+        yield piece.sublist(2);
+      } else {
+        yield piece;
+      }
+    }
+  }
 }
 
 void main() {
@@ -274,8 +300,8 @@ void main() {
       base = Uri.parse('http://127.0.0.1:${await relay.start(port: 0)}/files');
     }
 
-    FilesStore device(KeysSigner who, String name, {List<String>? said}) {
-      final s = FilesStore.forTest(base: base, signer: who, data: Directory('${dir.path}/$name'), route: FakeRoute(hub, who.id), name: name, piece: 2, announce: said == null ? null : (c, w) => said.add(w));
+    FilesStore device(KeysSigner who, String name, {List<String>? said, FilesHttp Function()? http}) {
+      final s = FilesStore.forTest(base: base, signer: who, data: Directory('${dir.path}/$name'), route: FakeRoute(hub, who.id), name: name, piece: 2, http: http, announce: said == null ? null : (c, w) => said.add(w));
       stores.add(s);
       return s;
     }
@@ -399,7 +425,8 @@ void main() {
 
     // GMFB-116: a file of several lots comes down a few lots at once, written in order, the bar moving as it comes.
     test('a download of several lots reads them at once by Range, writes them in order, and moves as it comes', () async {
-      final a = device(maya, 'Maya'), b = device(sam, 'Sam');
+      final transport = _WaitForProgress();
+      final a = device(maya, 'Maya'), b = device(sam, 'Sam', http: () => transport);
       final data = bytesOf(FileSeal.chunk * 16 * 3 + 12345, 9);
       a.upload(space, [fileOf('long.mov', data).path]);
       await until(() => a.of(space).files.isNotEmpty, most: const Duration(seconds: 60));
@@ -411,7 +438,10 @@ void main() {
       final seen = <int>[];
       final going = b.fetch(space, f);
       final t = b.downloading(f)!;
-      void told() => seen.add(t.done);
+      void told() {
+        seen.add(t.done);
+        if (t.done > 5 * FileSeal.chunk && !transport.progress.isCompleted) transport.progress.complete();
+      }
       b.addListener(told);
       final path = await going;
       b.removeListener(told);
