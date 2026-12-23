@@ -27,6 +27,7 @@ import 'shell.dart' show AppShell;
 import '../me/cosmetics.dart' show CosmeticKind;
 import 'shop/shop_page.dart' show ShopCta;
 import 'profile_card.dart' show ProfileFace;
+import 'your_callsign.dart';
 import 'settings_profile.dart';
 import 'sign_up_from.dart';
 import 'special_badges.dart';
@@ -323,6 +324,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const SizedBox(height: 24),
                     ],
                     if (basics) ...[
+                      if (myCallsignKey.isNotEmpty) ...[
+                        const YourCallsign(),
+                        SizedBox(height: t.space(6)),
+                      ],
                       // Before a username is claimed, the profile can be filled in from an account the person has:
                       // the username, name and status put in the fields to look over, the picture set.
                       if (me.username == null) ...[

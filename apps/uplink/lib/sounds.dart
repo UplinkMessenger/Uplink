@@ -63,6 +63,7 @@ class Sounds {
   final previewing = ValueNotifier<UiSound?>(null);
   Timer? _previewEnd;
   int _generation = 0;
+  bool _callsign = false;
 
   /// The sound playing over and over now, where one is.
   UiSound? _looping;
@@ -103,7 +104,7 @@ class Sounds {
 
   void setQuiet(int v) {
     if (v <= 0) {
-      if (previewing.value?.loud == false) stopPreview();
+      if (_callsign || previewing.value?.loud == false) stopPreview();
       if (_looping?.loud == false) stopLoop();
     }
     _app?.set('sound_quiet', '${v.clamp(0, 100)}');
@@ -127,7 +128,8 @@ class Sounds {
   }
 
   void stopPreview() {
-    if (previewing.value == null) return;
+    if (previewing.value == null && !_callsign) return;
+    _callsign = false;
     _previewEnd?.cancel();
     previewing.value = null;
     _stop();
@@ -198,27 +200,47 @@ class Sounds {
     return _peaks[sound] = [for (final p in peaks) p / max];
   }
 
+  /// The callsign shares the audition slot. It can never take over a real ring.
+  void playCallsign(Uint8List wav) {
+    if (!on || quiet == 0 || _looping != null) return;
+    stopPreview();
+    _callsign = true;
+    final generation = _generation;
+    _previewEnd = Timer(Duration(microseconds: _pcm(wav).lengthInBytes * 1000000 ~/ 176400), () => _callsign = false);
+    unawaited(_dispatch('callsign', wav, quiet / 100, generation, loop: false, preview: true, recording: wav)
+        .catchError((_) { if (generation == _generation) _callsign = false; }));
+  }
+
+  void stopCallsign() {
+    if (_callsign) stopPreview();
+  }
+
+  Future<void> _dispatch(String name, Uint8List wav, double volume, int generation,
+      {required bool loop, required bool preview, Uint8List? recording}) async {
+    final linux = _linux, page = _page;
+    if (linux != null) {
+      await linux.play(name, volume, loop: loop, preview: preview, recording: recording);
+    } else if (page != null) {
+      await page.play(scaled(wav, volume), loop: loop, preview: preview, output: output);
+    } else {
+      try {
+        await _channel.invokeMethod<void>('play', {
+          'name': name, 'bytes': scaled(wav, volume), 'loop': loop, 'preview': preview, 'output': output,
+        });
+      } on MissingPluginException {
+        if (!PlatformInfo.isLinux || generation != _generation) rethrow;
+        await (_linux ??= LinuxSounds()).play(name, volume, loop: loop, preview: preview, recording: recording);
+      }
+    }
+  }
+
   Future<void> _play(UiSound sound, {bool loop = false, bool preview = false}) async {
     final generation = _generation;
     try {
       final wav = await _load(sound);
       if ((loop || preview) && generation != _generation) return;
       if (!on || (!preview && !enabled(sound)) || _volume(sound) == 0) return;
-      final linux = _linux, page = _page;
-      if (linux != null) {
-        await linux.play(sound.file, _volume(sound), loop: loop, preview: preview);
-      } else if (page != null) {
-        await page.play(scaled(wav, _volume(sound)), loop: loop, preview: preview, output: output);
-      } else {
-        try {
-          await _channel.invokeMethod<void>('play', {
-            'name': sound.file, 'bytes': scaled(wav, _volume(sound)), 'loop': loop, 'preview': preview, 'output': output,
-          });
-        } on MissingPluginException {
-          if (!PlatformInfo.isLinux || generation != _generation) rethrow;
-          await (_linux ??= LinuxSounds()).play(sound.file, _volume(sound), loop: loop, preview: preview);
-        }
-      }
+      await _dispatch(sound.file, wav, _volume(sound), generation, loop: loop, preview: preview);
       if (preview && generation == _generation) {
         _previewEnd = Timer(Duration(microseconds: _pcm(wav).lengthInBytes * 1000000 ~/ 88200), () => previewing.value = null);
       }

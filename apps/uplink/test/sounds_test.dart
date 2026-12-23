@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/sounds.dart';
+import 'package:ghost_messaging/ui/call_sign.dart';
 
 /// An uncompressed mono WAV in the same format as the interface sounds.
 Uint8List _wav(List<int> samples) {
@@ -46,6 +47,48 @@ void main() {
       played.add(call);
       return null;
     });
+  });
+
+  test('Orbit uses the studio score and alternates clean stereo attacks', () async {
+    final sign = CallSign('Maya Chen');
+    expect(sign.notes.map((n) => n.step), [5, 2, 7, 2]);
+    expect(sign.notes.map((n) => n.long), [.24, .12, .24, .46]);
+    final wav = await sign.render();
+    final data = ByteData.sublistView(wav);
+    expect(data.getUint16(22, Endian.little), 2);
+    expect(data.getUint32(24, Endian.little), 44100);
+    expect(data.getUint32(40, Endian.little), wav.length - 44);
+    final samples = Int16List.sublistView(wav, 44);
+    expect(samples.every((s) => s.abs() < 32767), isTrue);
+    for (final (i, note) in sign.notes.indexed) {
+      final start = (note.at * 44100).round() * 2;
+      final energy = [0, 0];
+      for (var j = 0; j < 3500; j++) {
+        energy[j % 2] += samples[start + j].abs();
+      }
+      expect(energy[i % 2], greaterThan(energy[1 - i % 2] * 1.5));
+    }
+  });
+
+  test('a callsign respects mute, preview volume, and a ringing call', () async {
+    final s = Sounds.instance..start(AppState());
+    final wav = await CallSign('Zoe Ellis').render();
+    s.setOn(false);
+    s.playCallsign(wav);
+    s.setOn(true);
+    s.setQuiet(0);
+    s.playCallsign(wav);
+    expect(played, isEmpty);
+    s.setQuiet(33);
+    s.playCallsign(wav);
+    expect(played.single.arguments['bytes'], Sounds.scaled(wav, .33));
+    s.loop(UiSound.ringIn);
+    s.playCallsign(wav);
+    s.stopCallsign();
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(played.map((c) => c.method), ['play', 'stop', 'play']);
+    expect(played.last.arguments['name'], 'incoming-call');
+    s.stopLoop();
   });
 
   test('a sound is scaled to its loudness in its samples, and nothing else in the file changes', () {

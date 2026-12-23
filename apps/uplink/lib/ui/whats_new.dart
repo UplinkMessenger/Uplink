@@ -69,6 +69,9 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['your callsign is'], Lucide.waves),
+  (['watch your callsign'], Lucide.circleUser),
+  (['the opening animation on mac'], Lucide.laptop),
   (['point at the uplink logo'], Lucide.waves),
   (['a busy chat does far less work'], Lucide.gauge),
   (['long member lists'], Lucide.users),

@@ -9,6 +9,8 @@ import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/common.dart' show Avatar;
+import 'package:ghost_messaging/ui/call_sign.dart';
+import 'package:ghost_messaging/ui/your_callsign.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/pack_gift.dart' show packGiftSeenKey;
 import 'package:ghost_messaging/ui/profile.dart';
@@ -140,7 +142,7 @@ void main() {
       await frame(tester, platform: 'desktop', dark: dark);
       await tester.tap(_key('rail-profile'));
       await settle(tester);
-      if (dark) await settleProfileArt(tester);
+      await settleProfileArt(tester);
       expect(_key('profile-peek-mark-online'), findsOneWidget);
       await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-card-rail-${dark ? 'dark' : 'light'}.png'));
     });
@@ -211,6 +213,44 @@ void main() {
     expect(_key('profile-peek-name'), findsNothing);
   });
 
+  testWidgets('the callsign opens from the profile menu, replays, and returns to the app', (tester) async {
+    await SpaceHarness.load(tester);
+    await frame(tester);
+    await tester.tap(_key('rail-profile'));
+    await settle(tester);
+    await tester.tap(_key('profile-peek-callsign'));
+    await settle(tester);
+    expect(_key('profile-peek-callsign'), findsNothing);
+    expect(find.text('Your callsign'), findsOneWidget);
+    expect(find.text('Matt'), findsOneWidget);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(_key('callsign-replay'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1400));
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/callsign/reveal.png'));
+    await tester.tap(_key('callsign-done'));
+    await settle(tester);
+    expect(_key('callsign-done'), findsNothing);
+    expect(_key('rail-profile'), findsOneWidget);
+  });
+
+  testWidgets('reduced motion keeps all four arcs visible on a short phone', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await frame(tester, size: const Size(340, 540));
+    final nav = Navigator.of(tester.element(find.byType(AppShell)), rootNavigator: true);
+    final done = showYourCallsign(nav, welcome: true);
+    await settle(tester);
+    expect(tester.widget<SignMark>(find.byType(SignMark)).still, isTrue);
+    expect(find.text('Matt'), findsOneWidget);
+    await tester.ensureVisible(_key('callsign-done'));
+    await tester.tap(_key('callsign-done'));
+    await settle(tester);
+    await done;
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('All profile settings opens the profile in a window of its own and puts the card away', (tester) async {
     await frame(tester);
     await tester.tap(_key('rail-profile'));
@@ -218,6 +258,7 @@ void main() {
     await tester.tap(_key('profile-peek-all'));
     await settle(tester);
     expect(find.descendant(of: _key('profile-modal'), matching: find.byType(ProfileScreen)), findsOneWidget);
+    expect(_key('profile-callsign'), findsOneWidget);
     expect(_key('profile-peek-name'), findsNothing);
     expect(profileEditorOpen.value, isTrue);
     // Its cross closes it.
