@@ -24,6 +24,11 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.16.1', '2026-12-23', [
+    'Your callsign now matches your theme, from the rings on your profile to the glow when you play a note.',
+    'On Mac, a signal sweeps out from the Uplink logo to reveal your chats as the app opens.',
+    'When a new message arrives, Uplink keeps the first message of the day in place without redrawing it.',
+  ]),
   ReleaseNotes('0.16.0', '2026-12-23', [
     'Orbit brings 17 new sounds to messages, calls and controls. Choose Center, Bounce or Orbit under Sounds to change how they move between speakers.',
     'Hear a friend’s four-note callsign when they send you a direct message on Uplink.',
