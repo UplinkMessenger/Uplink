@@ -79,6 +79,10 @@ class ReferralPage extends StatefulWidget {
   const ReferralPage({super.key, this.initialCode});
   final String? initialCode;
 
+  /// As on a device where no pass has been shown yet.
+  @visibleForTesting
+  static void forget() => _Said._for = null;
+
   @override
   State<ReferralPage> createState() => _ReferralPageState();
 }
