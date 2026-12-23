@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'dart:io' show Directory, File;
 
 import '../app_state.dart';
+import '../compute/native_compute.dart' show nativeChronology;
 import '../compute/palette.dart';
 import '../files/files_store.dart';
 import '../files/received_file.dart';
@@ -391,6 +392,11 @@ class MergedChats extends InboxNetwork {
       }
     }
     // Oldest first, by when each was written; one network's own order kept where two share a moment.
+    final sorted = nativeChronology(all, (x) => x.date.microsecondsSinceEpoch);
+    if (sorted != null) {
+      _made[chatId] = (key, sorted);
+      return sorted;
+    }
     final order = {for (final (i, x) in all.indexed) x.id: i};
     all.sort((a, b) {
       final c = a.date.compareTo(b.date);

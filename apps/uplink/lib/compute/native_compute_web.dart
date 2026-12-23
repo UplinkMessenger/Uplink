@@ -1,5 +1,6 @@
 export 'restore_stub.dart';
 export 'encoded_stub.dart';
+export 'chronology_stub.dart';
 export 'history_stub.dart';
 export 'history_types.dart';
 export 'assistant_picture_stub.dart';
