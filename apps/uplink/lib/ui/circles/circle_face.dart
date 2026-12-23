@@ -19,6 +19,7 @@ import '../../files/files_store.dart';
 import '../../kit/settings_kit.dart';
 import '../../sms.dart' show Sms;
 import '../../voice/voice.dart';
+import '../decorative_motion.dart';
 import '../dialup/bevel.dart';
 import '../interaction_motion.dart';
 import '../skeleton.dart' show SkeletonPicture;
@@ -244,7 +245,8 @@ class CircleFace extends StatelessWidget {
     }
     final file = SpaceFile.fromJson(metadata, by: c.manifest.by ?? '');
     if (file == null || file.size > 32 * 1024 * 1024) return _face(context, null);
-    return _face(context, ResizeImage.resizeIfNeeded(pixels.ceil(), null, CircleFulls(c, file)));
+    final face = _face(context, ResizeImage.resizeIfNeeded(pixels.ceil(), null, CircleFulls(c, file)));
+    return animated ? DecorativeMotion(child: face) : face;
   }
 
   Widget _face(BuildContext context, ImageProvider? full) => Semantics(

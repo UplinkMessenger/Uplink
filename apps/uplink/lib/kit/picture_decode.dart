@@ -1,4 +1,3 @@
-import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -66,24 +65,20 @@ class _FittedPicture extends ResizeImage {
 /// The bytes a base64 picture is, the same run of bytes each time it is asked for (the newest [_most] kept): what the
 /// image cache knows a picture by. Null where it is not base64.
 Uint8List? pictureBytes(String base64) {
-  final had = _pictures.remove(base64);
-  if (had != null) {
-    _pictures[base64] = had;
-    return had;
-  }
+  final had = _pictures.get(base64);
+  if (had != null) return had;
   final Uint8List bytes;
   try {
     bytes = base64Decode(base64);
   } catch (_) {
     return null;
   }
-  _pictures[base64] = bytes;
-  if (_pictures.length > _most) _pictures.remove(_pictures.keys.first);
+  _pictures.put(base64, bytes);
   return bytes;
 }
 
 const _most = 96;
-final LinkedHashMap<String, Uint8List> _pictures = LinkedHashMap();
+final _pictures = _PictureStore(_most, 16 << 20);
 
 /// A file's bytes, read once for as long as the file is as it was (its size and when it changed): for a picture
 /// shown from its bytes on the first frame, which was read from the disk again at every build. The newest few kept.
@@ -91,15 +86,50 @@ Uint8List? fileBytes(String path) {
   try {
     final stat = File(path).statSync();
     final key = '$path|${stat.size}|${stat.modified.microsecondsSinceEpoch}';
-    final had = _files[key];
+    final had = _files.get(key);
     if (had != null) return had;
     final bytes = File(path).readAsBytesSync();
-    _files[key] = bytes;
-    if (_files.length > 4) _files.remove(_files.keys.first);
+    _files.put(key, bytes);
     return bytes;
   } catch (_) {
     return null;
   }
 }
 
-final LinkedHashMap<String, Uint8List> _files = LinkedHashMap();
+final _files = _PictureStore(4, 16 << 20);
+
+/// Keep exact bytes and cache keys while bounding the cost of large photos.
+/// Large files can occupy one slot alone so a rebuild never re-reads the
+/// same file every frame. A live MemoryImage owns its bytes independently.
+class _PictureStore {
+  _PictureStore(this.count, this.limit);
+  final int count, limit;
+  final _items = <String, Uint8List>{};
+  int _bytes = 0;
+
+  Uint8List? get(String key) {
+    final bytes = _items.remove(key);
+    if (bytes != null) _items[key] = bytes;
+    return bytes;
+  }
+
+  void put(String key, Uint8List bytes) {
+    _items[key] = bytes;
+    _bytes += key.length + bytes.length;
+    while (_items.length > count || (_bytes > limit && _items.length > 1)) {
+      final first = _items.keys.first;
+      _bytes -= first.length + _items.remove(first)!.length;
+    }
+  }
+
+  void clear() {
+    _items.clear();
+    _bytes = 0;
+  }
+}
+
+/// Drop only the cache's references. Existing images and painters stay valid.
+void clearPictureBytes() {
+  _pictures.clear();
+  _files.clear();
+}

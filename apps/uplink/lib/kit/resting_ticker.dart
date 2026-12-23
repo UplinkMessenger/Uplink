@@ -5,13 +5,14 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../app_seen.dart';
+
 /// As [SingleTickerProviderStateMixin], for something small that moves for a long time: the ticker rests after each step,
 /// so it takes about thirty steps a second whatever the screen's rate, and asks for no frame in between. A plain ticker
 /// asks for one at every refresh, 60 or 120 a second, and each is the whole window drawn again.
 ///
 /// A step is a whole number of refreshes: thirty a second at 60, 90 or 120 Hz, but 25 at 75 or 100. Where there are thirty
-/// it steps in the same frames as the clock of the names and plates (IonClock), elsewhere in many of them. It has no rule
-/// of its own about other windows, where that clock stops: it goes on for as long as its animation is let. It keeps a
+/// it steps in the same frames as the clock of the names and plates (IonClock), elsewhere in many of them. It keeps a
 /// ticker's own time, so an animation is at each step where it would have been.
 mixin RestingTicker<T extends StatefulWidget> on State<T> implements TickerProvider {
   _RestingTicker? _ticker;
@@ -20,6 +21,10 @@ mixin RestingTicker<T extends StatefulWidget> on State<T> implements TickerProvi
   /// Whether it stands while nobody sees what it moves: a list builds its rows up to 250 points past its edge and paints
   /// none of those. A step that was not [painted] is then the last until something is, and it goes on from there.
   bool get standsUnseen => false;
+
+  /// Decorative motion can rest while another app has the keyboard. Status
+  /// indicators, such as the typing indicator, remain live.
+  bool get restsWithoutFocus => false;
 
   /// What it moves is being painted, for one that [standsUnseen].
   void painted() => _ticker?.painted();
@@ -31,6 +36,10 @@ mixin RestingTicker<T extends StatefulWidget> on State<T> implements TickerProvi
   Ticker createTicker(TickerCallback onTick) {
     assert(_ticker == null, 'One ticker for one state.');
     final ticker = _ticker = _RestingTicker(onTick, standsUnseen: standsUnseen);
+    if (restsWithoutFocus) {
+      AppSeen.follow();
+      AppSeen.front.addListener(_mute);
+    }
     _follow();
     return ticker;
   }
@@ -46,7 +55,7 @@ mixin RestingTicker<T extends StatefulWidget> on State<T> implements TickerProvi
   }
 
   void _mute() => _ticker
-    ?..muted = !_mode!.value.enabled
+    ?..muted = !_mode!.value.enabled || (restsWithoutFocus && !AppSeen.front.value)
     ..forceFrames = _mode!.value.forceFrames;
 
   @override
@@ -59,6 +68,7 @@ mixin RestingTicker<T extends StatefulWidget> on State<T> implements TickerProvi
   @override
   void dispose() {
     assert(!(_ticker?.isActive ?? false), 'Its animation is disposed of first.');
+    if (restsWithoutFocus && _ticker != null) AppSeen.front.removeListener(_mute);
     _mode?.removeListener(_mute);
     super.dispose();
   }

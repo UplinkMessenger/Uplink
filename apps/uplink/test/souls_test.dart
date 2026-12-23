@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
+import 'package:ghost_messaging/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/feedback_screen.dart' show FeedbackScreen;
@@ -215,6 +216,32 @@ void main() {
     expect(Me.instance.gifts.value, isEmpty, reason: 'taken, and the relay told');
     await h.again(tester, 'souls-away');
     Me.instance.seedSouls(0);
+  });
+
+  testWidgets('stardust rests without focus and plays a balance increase on return', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final front = AppSeen.front.value;
+    addTearDown(() {
+      AppSeen.front.value = front;
+      Me.instance.seedSouls(0);
+    });
+    Me.instance.seedSouls(1250);
+    await h.shoot(tester, GhostPage(title: 'Messages', actions: const [SoulsChip()], body: const SizedBox.expand()), 'souls-chip', dark: true);
+    final mark = find.byType(SoulFlame);
+    double scale() => tester.widget<Transform>(find.descendant(of: mark, matching: find.byType(Transform)).last).transform.getMaxScaleOnAxis();
+    AppSeen.front.value = false;
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(scale(), closeTo(1, 0.001));
+    Me.instance.seedSouls(1300);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(scale(), closeTo(1, 0.001));
+    AppSeen.front.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(scale(), greaterThan(1.05));
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('the Jewel balance icon keeps its colours and twinkles on an increase', (tester) async {

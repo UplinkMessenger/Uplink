@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../me/cosmetics.dart';
+import 'decorative_motion.dart';
 
 /// Draw the animation at its native pixel scale before fitting the result.
 /// That keeps the end caps intact at any size and lets Flutter share the
@@ -25,7 +26,7 @@ class _SlicedArt extends StatelessWidget {
           moving: !MediaQuery.disableAnimationsOf(context),
         );
         if (file == null) return const SizedBox.shrink();
-        return RepaintBoundary(
+        final picture = RepaintBoundary(
           child: FittedBox(
             fit: BoxFit.fill,
             child: Image.asset(
@@ -40,6 +41,7 @@ class _SlicedArt extends StatelessWidget {
             ),
           ),
         );
+        return file == piece.animated ? DecorativeMotion(child: picture) : picture;
       },
     );
   }

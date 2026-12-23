@@ -10,6 +10,7 @@ import '../kit/resting_ticker.dart';
 import '../kit/picture_decode.dart';
 import '../me/cosmetics.dart';
 import 'crystal_valley.dart';
+import 'decorative_motion.dart';
 import 'ion_name.dart';
 import 'name_tags/name_tags.dart' show CodedCardFrame, LotusDecoration, ProfileFramePainter;
 import 'shader_cosmetics.dart';
@@ -65,7 +66,11 @@ class DressedFace extends StatelessWidget {
           // Art that plays is on a layer of its own, as the coded decorations are: its frames (24 a second) repaint it
           // alone, not the message or card it is on. So while it is held still, too, or it would be taken out and put
           // back as its motion stops and starts. Art that only stands still needs none.
-          if (file != null && art.artOf(d, moving: true) == d.animated) around = RepaintBoundary(child: around);
+          if (file == null) {
+            around = DecorativeMotion(child: around);
+          } else if (art.artOf(d, moving: true) == d.animated) {
+            around = DecorativeMotion(child: RepaintBoundary(child: around));
+          }
         }
         return SizedBox.square(
           dimension: size,
@@ -269,6 +274,9 @@ class _NameEffectTextState extends State<NameEffectText> with RestingTicker {
   bool get standsUnseen => true;
 
   @override
+  bool get restsWithoutFocus => true;
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _animate();
@@ -440,7 +448,10 @@ class _ProfileEffectLayerState extends State<ProfileEffectLayer> with SingleTick
         listenable: CosmeticArt.instance,
         builder: (context, _) {
           final file = CosmeticArt.instance.artOf(piece, moving: !MediaQuery.disableAnimationsOf(context));
-          if (file != null) return Image.asset(file, fit: BoxFit.cover, gaplessPlayback: true, key: ValueKey('effect-${piece.id}'));
+          if (file != null) {
+            final image = Image.asset(file, fit: BoxFit.cover, gaplessPlayback: true, key: ValueKey('effect-${piece.id}'));
+            return file == piece.animated ? DecorativeMotion(child: image) : image;
+          }
           return AnimatedBuilder(
             key: ValueKey('effect-${piece.id}'),
             animation: _drift,

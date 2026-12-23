@@ -33,7 +33,7 @@ class _Programs {
   }
 }
 
-final _masks = NameRasterCache();
+final _masks = NameRasterCache.masks;
 
 /// For a test: how many names are kept drawn, and forgetting them.
 @visibleForTesting
