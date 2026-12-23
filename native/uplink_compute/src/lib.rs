@@ -1,6 +1,29 @@
 //! Uplink's native compute library. Keep the C boundary separate from safe computation.
 #![deny(unsafe_code)]
 
+// The file worker calls back into Dart for reads on the same thread.
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+mod digest;
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+mod file_chunk;
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+mod peers;
+
 #[allow(unsafe_code)]
 mod ffi;
 mod palette;

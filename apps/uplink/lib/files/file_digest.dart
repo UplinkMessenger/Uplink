@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../aside.dart';
+import '../compute/native_compute.dart' show nativeFileDigest;
 import '../desktop/update_native.dart' show nativeUpdateDigest;
 import '../net/crypto.dart';
 import '../platform_info.dart';
@@ -16,22 +17,36 @@ import 'apple_sha.dart';
 /// The SHA-256 of the file at [path], in hex, read four MiB at a time: run on another isolate.
 String shaOfFile(String path, {void Function(int read)? told, @visibleForTesting bool plain = false}) {
   // [plain]: the Dart reader even where the device has its own, for a test of it on a Mac.
-  final hash = (plain ? null : _AppleSha.open()) ?? _DartSha();
   final raf = File(path).openSync();
   try {
-    final buf = Uint8List(4 << 20);
     var read = 0;
-    while (true) {
+    int next(Uint8List buf) {
       final n = raf.readIntoSync(buf);
-      if (n <= 0) break;
-      hash.add(buf, n);
-      read += n;
-      told?.call(read);
+      if (n > 0) {
+        read += n;
+        told?.call(read);
+      }
+      return n;
     }
-    return NetCrypto.hex(hash.end());
+
+    if (!plain && (PlatformInfo.isAndroid || PlatformInfo.isWindows)) {
+      final digest = nativeFileDigest(next);
+      if (digest != null) return NetCrypto.hex(digest);
+    }
+    final hash = (plain ? null : _AppleSha.open()) ?? _DartSha();
+    try {
+      final buf = Uint8List(4 << 20);
+      while (true) {
+        final n = next(buf);
+        if (n <= 0) break;
+        hash.add(buf, n);
+      }
+      return NetCrypto.hex(hash.end());
+    } finally {
+      hash.close();
+    }
   } finally {
     raf.closeSync();
-    hash.close();
   }
 }
 
@@ -55,7 +70,9 @@ Future<String> shaOfFileAside(String path, {void Function(int read)? told}) asyn
     } else if (m is String) {
       done.complete(m);
     } else if (!done.isCompleted) {
-      done.completeError(m is List && m.isNotEmpty ? FileSystemException('${m.first}', path) : FileSystemException('The file could not be read.', path));
+      done.completeError(
+        m is List && m.isNotEmpty ? FileSystemException('${m.first}', path) : FileSystemException('The file could not be read.', path),
+      );
     }
   });
   try {
@@ -72,11 +89,14 @@ void _shaTelling((String, SendPort) job) {
   final (path, port) = job;
   final clock = Stopwatch()..start();
   var last = 0;
-  final sha = shaOfFile(path, told: (read) {
-    if (clock.elapsedMilliseconds - last < 250) return;
-    last = clock.elapsedMilliseconds;
-    port.send(read);
-  });
+  final sha = shaOfFile(
+    path,
+    told: (read) {
+      if (clock.elapsedMilliseconds - last < 250) return;
+      last = clock.elapsedMilliseconds;
+      port.send(read);
+    },
+  );
   Isolate.exit(port, sha);
 }
 
