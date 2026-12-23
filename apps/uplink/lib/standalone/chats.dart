@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import '../aside.dart';
+import '../compute/native_compute.dart' show HistoryRead, nativeHistoryUnread, useNativeCompute;
 
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
@@ -1392,6 +1393,29 @@ class ChatThread {
     return false;
   }
 
+  /// Count incoming messages since [readAt], retaining at most [limit] for
+  /// the notification. Walk backwards in storage order. An older page may
+  /// contain a late arrival, so timestamps never justify stopping early.
+  HistoryRead notificationRows(int limit) {
+    if (!useNativeCompute) return selectHistoryRows(rows, limit, readAt);
+    final tail = nativeHistoryUnread(_tail, readAt, limit) ?? selectHistoryRows(_tail, limit, readAt);
+    final pages = _pages;
+    if (pages == null || _coldNewestInAt <= readAt) return tail;
+    final shown = tail.rows;
+    var total = tail.total;
+    for (final page in pages.reversed) {
+      if (page.newestInAt <= readAt || page.incomingMessages == 0) continue;
+      if (shown.length == limit && page.minAt > readAt) {
+        total += page.incomingMessages;
+        continue;
+      }
+      final older = page.readRows(take: limit - shown.length, readAt: readAt);
+      total += older.total;
+      shown.insertAll(0, older.rows);
+    }
+    return (total: total, rows: shown);
+  }
+
   /// Returns the newest [limit] rows (all rows when [limit] <= 0), oldest first, without materializing cold pages.
   List<ChatRow> _recentRows(int limit) {
     final pages = _pages;
@@ -1403,14 +1427,9 @@ class ChatThread {
       var need = limit - _tail.length;
       final slices = <List<ChatRow>>[_tail];
       for (var p = pages.length - 1; p >= 0 && need > 0; p--) {
-        final decoded = pages[p].decodeRows();
-        if (decoded.length > need) {
-          slices.add(decoded.sublist(decoded.length - need));
-          need = 0;
-        } else {
-          slices.add(decoded);
-          need -= decoded.length;
-        }
+        final decoded = pages[p].readRows(take: need).rows;
+        slices.add(decoded);
+        need -= decoded.length;
       }
       final out = <ChatRow>[];
       for (var i = slices.length - 1; i >= 0; i--) {

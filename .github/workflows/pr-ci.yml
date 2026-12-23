@@ -49,6 +49,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       app: ${{ steps.detect.outputs.app }}
+      compute: ${{ steps.detect.outputs.compute }}
       relay: ${{ steps.detect.outputs.relay }}
       p2p: ${{ steps.detect.outputs.p2p }}
       has_apps: ${{ steps.detect.outputs.has_apps }}
@@ -238,6 +239,13 @@ jobs:
 
           outputs = {
               "app": b(run_app),
+              "compute": b(any_prefix((
+                  "native/uplink_compute/", "apps/uplink/hook/", "apps/uplink/lib/compute/",
+                  "apps/uplink/lib/standalone/",
+                  "apps/uplink/test/native_history_test.dart",
+                  "apps/uplink/test/compute_asset_test.dart",
+                  "apps/uplink/pubspec.yaml", "apps/uplink/pubspec.lock", ".github/workflows/pr-ci.yml",
+              ))),
               "relay": b(run_relay),
               "p2p": b(run_p2p),
               "has_apps": b(bool(apps_matrix)),
@@ -365,6 +373,28 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  windows-compute:
+    name: Windows native compute
+    needs: changes
+    if: needs.changes.outputs.compute == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/uplink
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Verify the bundled DLL and compare native results with Dart
+        run: flutter test --no-pub test/compute_asset_test.dart test/native_history_test.dart
+
   mac-native:
     defaults:
       run:
@@ -387,6 +417,9 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get --enforce-lockfile
+      - name: Verify the bundled compute library and compare native results with Dart
+        if: needs.changes.outputs.compute == 'true'
+        run: flutter test --no-pub test/compute_asset_test.dart test/native_history_test.dart
       - name: Verify the published library against the app's pin
         run: flutter test --no-pub tool/ci/prepare_tdlib_test.dart
       - name: Verify the bundled media frameworks
@@ -773,7 +806,7 @@ jobs:
 
   summary:
     name: PR CI Gate
-    needs: [changes, app-analyze, app-test, mac-native, browser, ui-coverage, benchmark, relay, apps, packages, p2p]
+    needs: [changes, app-analyze, app-test, windows-compute, mac-native, browser, ui-coverage, benchmark, relay, apps, packages, p2p]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -781,6 +814,7 @@ jobs:
       RES_CHANGES: ${{ needs.changes.result }}
       RES_APP_ANALYZE: ${{ needs.app-analyze.result }}
       RES_APP_TEST: ${{ needs.app-test.result }}
+      RES_WINDOWS_COMPUTE: ${{ needs.windows-compute.result }}
       RES_MAC: ${{ needs.mac-native.result }}
       RES_BROWSER: ${{ needs.browser.result }}
       RES_UI: ${{ needs.ui-coverage.result }}
@@ -801,6 +835,7 @@ jobs:
           for pair in \
             "app-analyze:$RES_APP_ANALYZE" \
             "app-test:$RES_APP_TEST" \
+            "windows-compute:$RES_WINDOWS_COMPUTE" \
             "mac-native:$RES_MAC" \
             "browser:$RES_BROWSER" \
             "ui-coverage:$RES_UI" \

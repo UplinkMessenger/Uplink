@@ -106,8 +106,7 @@ class ChatNotice {
   /// the first one's place), how many are unread in all, and their own picture where they have one. `body` is what
   /// has just come, for where no line is unread.
   Map<String, Object?> of(ChatThread t, String body) {
-    final unread = [for (final r in t.rows) if (!r.out && r.notice == null && r.at > t.readAt) r];
-    final shown = unread.length > lines ? unread.sublist(unread.length - lines) : unread;
+    final unread = t.notificationRows(lines);
     Uint8List? picture;
     try {
       final kept = chats.buddyAt(t.address)?.picture ?? '';
@@ -119,8 +118,8 @@ class ChatNotice {
       'thread': t.id,
       'who': chats.person(t.address)['name'] as String? ?? t.address,
       'body': words(body),
-      'lines': [for (final r in shown) {'body': words(r.body), 'at': r.at}],
-      'unread': unread.length,
+      'lines': [for (final r in unread.rows) {'body': words(r.body), 'at': r.at}],
+      'unread': unread.total,
       'picture': ?picture,
     };
   }

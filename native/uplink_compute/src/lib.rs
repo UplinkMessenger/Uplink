@@ -1,9 +1,18 @@
-//! Messages ranking. Keep the C boundary separate from the safe ranking code.
+//! Uplink's native compute library. Keep the C boundary separate from safe computation.
 #![deny(unsafe_code)]
 
 #[allow(unsafe_code)]
 mod ffi;
 mod palette;
+
+// Limit these operations to the supported platforms. Other targets keep native search.
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+mod history;
 
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
