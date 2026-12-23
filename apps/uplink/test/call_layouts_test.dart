@@ -642,7 +642,8 @@ void main() {
         expect(tester.takeException(), isNull, reason: why);
         d = await picture();
         for (final at in const [Offset(3, 3), Offset(3, 446), Offset(3, 889), Offset(409, 889)]) {
-          expect(d.at(at), black, reason: 'a friend\'s call, $at: $why');
+          // Black, but for what falls on it of the light of whoever is talking (lib/ui/person_light.dart).
+          expect(d.at(at).computeLuminance(), lessThan(.002), reason: 'a friend\'s call, $at: $why');
         }
         expect(tester.element(find.byType(CallDock)).tokens.isDark, isTrue, reason: why);
         Voice.instance.session = null;
