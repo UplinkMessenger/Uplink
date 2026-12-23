@@ -1,8 +1,8 @@
 /// Bonsai: a daily-care desktop & mobile bonsai inspired by late.sh.
 ///
 /// Water it once each day to help it grow and keep your streak alive, and prune
-/// unruly shoots whenever the canopy gets overgrown. Choose between late.sh
-/// monospace ASCII art and a custom illustrated vector canvas in Settings, and
+/// unruly shoots whenever the canopy gets overgrown. Choose ASCII art,
+/// a botanical illustration or a 3D tree in Settings, and
 /// share an ASCII snapshot straight into any chat from the composer.
 ///
 /// Purely local on this device: state is kept in plugin preferences and nothing
@@ -12,6 +12,7 @@ library;
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
+import '../bonsai/bonsai_model.dart';
 import '../bonsai/bonsai_store.dart';
 import '../bonsai/bonsai_tree.dart';
 import '../ui/bonsai_ui.dart';
@@ -29,7 +30,7 @@ class BonsaiPlugin extends UplinkPlugin {
 
   @override
   String get description =>
-      'Grow a personal bonsai tree inspired by late.sh: water it every day to keep it thriving, prune overgrown shoots, switch between ASCII art and vector illustration, and share ASCII snapshots in chat.';
+      'Water and prune a bonsai inspired by late.sh. See it evolve into a Bionic Bonsai in ASCII, Vector or 3D.';
 
   @override
   LucideIcon get icon => BonsaiIcons.sprout;
@@ -42,13 +43,14 @@ class BonsaiPlugin extends UplinkPlugin {
 
   @override
   String get pitch =>
-      'A calm daily ritual inspired by late.sh. Give your bonsai water each day, trim wild shoots when it gets overgrown, switch between terminal ASCII and illustrated styles, and drop snapshots into chat.';
+      'A calm daily ritual inspired by late.sh. Give your bonsai water each day, trim wild shoots when it gets overgrown, rotate it in 3D, and drop snapshots into chat.';
 
   @override
   List<String> get adds => const [
         'A compact bonsai card above your chat list with quick Water and Prune buttons',
         'An interactive care sheet with w/p/c shortcuts, renaming and replanting',
-        'Both late.sh ASCII art and painted vector illustration, selectable in settings',
+        'Terminal ASCII art, a vector illustration and an interactive 3D view',
+        'A Bionic Bonsai with glowing branches and an extra day of drought resilience after ${BonsaiState.bionicDay} days of care',
         'A composer button to insert an ASCII snapshot of your bonsai into any chat',
       ];
 
@@ -83,12 +85,13 @@ class BonsaiPlugin extends UplinkPlugin {
         PluginSetting.choice(
           key: BonsaiPrefsKeys.style,
           label: 'Appearance',
-          hint: 'Switch between classic late.sh monospace ASCII art and a painted vector illustration.',
+          hint: 'Choose ASCII art, a vector illustration or an interactive 3D tree.',
           icon: Lucide.palette,
           choice: 'ascii',
           options: [
             SettingOption('ascii', 'ASCII (late.sh)', 'Monospace terminal frame with w/p keyboard shortcuts'),
-            SettingOption('vector', 'Illustrated', 'Custom painted vector bonsai canvas'),
+            SettingOption('vector', 'Vector', 'Hand-painted botanical illustration'),
+            SettingOption('3d', '3D', 'Interactive 3D bonsai you can rotate'),
           ],
         ),
         PluginSetting.toggle(

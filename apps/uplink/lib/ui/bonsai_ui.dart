@@ -1,6 +1,6 @@
 /// UI widgets for the Bonsai plugin:
 /// - [BonsaiListCard]: compact card shown above the conversation list ([Slots.aboveList]).
-/// - [BonsaiSheet]: full interactive panel with ASCII/vector switcher, keyboard shortcuts (w/p/c),
+/// - [BonsaiSheet]: full interactive panel with style switcher, keyboard shortcuts (w/p/c),
 ///   care actions, rename, copy snapshot, and replant.
 /// - [BonsaiSettingsPreview]: live preview & quick care row for Settings › Plugins › Bonsai.
 /// - [BonsaiDiscoverPreview]: sample preview shown on the Discover detail page before adding.
@@ -23,6 +23,7 @@ import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart' show PaneRow;
 import '../kit/settings_type.dart';
 import '../plugins/registry.dart';
+import 'bonsai_3d.dart';
 import 'bonsai_canvas.dart';
 import 'common.dart';
 
@@ -80,7 +81,6 @@ class _BonsaiListCardState extends State<BonsaiListCard> with SingleTickerProvid
     final now = BonsaiStorage.now();
     final state = BonsaiStorage.load(widget.prefs, at: now);
     final style = BonsaiStorage.styleOf(widget.prefs);
-    final health = state.healthAt(now);
     final needsWater = state.needsWaterAt(now);
     final needsPrune = state.needsPrune;
 
@@ -89,7 +89,7 @@ class _BonsaiListCardState extends State<BonsaiListCard> with SingleTickerProvid
       child: GlacierPressable(
         key: const ValueKey('bonsai-list-card'),
         onPressed: () => showBonsaiSheet(context, prefs: widget.prefs),
-        semanticLabel: '${state.name}, day ${state.growthDays}, ${state.careHint(now)}',
+        semanticLabel: '${state.name}, ${state.stage.label}, day ${state.growthDays}, ${state.careHint(now)}',
         builder: (context, press) => Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
@@ -109,28 +109,7 @@ class _BonsaiListCardState extends State<BonsaiListCard> with SingleTickerProvid
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  if (style == BonsaiStyle.ascii)
-                    SizedBox(
-                      width: 136,
-                      child: BonsaiAsciiView(
-                        state: state,
-                        now: now,
-                        compact: true,
-                        showFooter: false,
-                        waterAnim: waterAnim,
-                        pruneAnim: pruneAnim,
-                      ),
-                    )
-                  else
-                    BonsaiVectorCanvas(
-                      state: state,
-                      now: now,
-                      width: 108,
-                      height: 88,
-                      compact: true,
-                      waterAnim: waterAnim,
-                      pruneAnim: pruneAnim,
-                    ),
+                  _bonsaiView(style, state, now, compact: true, waterAnim: waterAnim, pruneAnim: pruneAnim),
                   SizedBox(width: t.space(3)),
                   Expanded(
                     child: Column(
@@ -154,18 +133,7 @@ class _BonsaiListCardState extends State<BonsaiListCard> with SingleTickerProvid
                           ],
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          state.careHint(now),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: pageText(
-                            t,
-                            t.fontSize('xs'),
-                            color: health == BonsaiHealth.wilting || health == BonsaiHealth.dead
-                                ? t.danger
-                                : t.color('app-ink-3'),
-                          ),
-                        ),
+                        _CareLine(state, now, compact: true),
                         SizedBox(height: t.space(2)),
                         Wrap(
                           spacing: 6,
@@ -341,7 +309,6 @@ class _BonsaiSheetState extends State<BonsaiSheet> with SingleTickerProviderStat
     final now = BonsaiStorage.now();
     final state = BonsaiStorage.load(widget.prefs, at: now);
     final style = BonsaiStorage.styleOf(widget.prefs);
-    final health = state.healthAt(now);
 
     final trimLabel = switch (state.trim) {
       BonsaiTrim.tidy => 'Tidy',
@@ -446,45 +413,17 @@ class _BonsaiSheetState extends State<BonsaiSheet> with SingleTickerProviderStat
                         ],
                       ),
                       SizedBox(height: t.space(1)),
-                      Text(
-                        '${state.stage.label} · ${state.careHint(now)}',
-                        style: pageText(
-                          t,
-                          t.fontSize('xs'),
-                          color: health == BonsaiHealth.wilting || health == BonsaiHealth.dead
-                              ? t.danger
-                              : t.color('app-ink-3'),
-                        ),
-                      ),
+                      _CareLine(state, now),
                       SizedBox(height: t.space(3)),
 
-                      // Main bonsai stage (ASCII or Vector)
                       AnimatedBuilder(
                         animation: _fx,
-                        builder: (context, _) {
-                          final waterAnim = _fxKind == 'water' ? _fx.value : 0.0;
-                          final pruneAnim = _fxKind == 'prune' ? _fx.value : 0.0;
-                          if (style == BonsaiStyle.ascii) {
-                            return BonsaiAsciiView(
-                              key: const ValueKey('bonsai-ascii-view'),
-                              state: state,
-                              now: now,
-                              waterAnim: waterAnim,
-                              pruneAnim: pruneAnim,
-                            );
-                          }
-                          return Center(
-                            child: BonsaiVectorCanvas(
-                              key: const ValueKey('bonsai-vector-view'),
-                              state: state,
-                              now: now,
-                              width: 320,
-                              height: 220,
-                              waterAnim: waterAnim,
-                              pruneAnim: pruneAnim,
-                            ),
-                          );
-                        },
+                        builder: (context, _) => _bonsaiView(
+                          style, state, now,
+                          interactive: true,
+                          waterAnim: _fxKind == 'water' ? _fx.value : 0,
+                          pruneAnim: _fxKind == 'prune' ? _fx.value : 0,
+                        ),
                       ),
 
                       if (_statusBanner != null) ...[
@@ -616,12 +555,7 @@ class _BonsaiSettingsPreviewState extends State<BonsaiSettingsPreview> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (style == BonsaiStyle.ascii)
-            BonsaiAsciiView(state: state, now: now, compact: false)
-          else
-            Center(
-              child: BonsaiVectorCanvas(state: state, now: now, width: 260, height: 185),
-            ),
+          _bonsaiView(style, state, now),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -675,11 +609,67 @@ class BonsaiDiscoverPreview extends StatelessWidget {
 
     return Padding(
       padding: EdgeInsets.symmetric(vertical: t.space(1)),
-      child: style == BonsaiStyle.ascii
-          ? BonsaiAsciiView(state: sample, now: now, compact: false)
-          : Center(child: BonsaiVectorCanvas(state: sample, now: now, width: 260, height: 185)),
+      child: _bonsaiView(style, sample, now),
     );
   }
+}
+
+Widget _bonsaiView(
+  BonsaiStyle style,
+  BonsaiState state,
+  DateTime now, {
+  bool compact = false,
+  bool interactive = false,
+  double waterAnim = 0,
+  double pruneAnim = 0,
+}) {
+  final key = interactive ? ValueKey('bonsai-${style.id}-view') : null;
+  final size = compact
+      ? const Size(108, 88)
+      : interactive
+      ? const Size(320, 220)
+      : const Size(260, 185);
+  return switch (style) {
+    BonsaiStyle.ascii => SizedBox(
+      width: compact ? 136 : null,
+      child: BonsaiAsciiView(
+        key: key,
+        state: state,
+        now: now,
+        compact: compact,
+        showFooter: !compact,
+        waterAnim: waterAnim,
+        pruneAnim: pruneAnim,
+      ),
+    ),
+    BonsaiStyle.vector => Center(
+      heightFactor: 1,
+      child: BonsaiVectorCanvas(
+        key: key,
+        state: state,
+        now: now,
+        compact: compact,
+        width: size.width,
+        height: size.height,
+        waterAnim: waterAnim,
+        pruneAnim: pruneAnim,
+      ),
+    ),
+    BonsaiStyle.threeD => Center(
+      heightFactor: 1,
+      child: Bonsai3dCanvas(
+        key: key,
+        state: state,
+        now: now,
+        compact: compact,
+        width: size.width,
+        height: size.height,
+        interactive: interactive,
+        waterAnim: waterAnim,
+        pruneAnim: pruneAnim,
+      ),
+    ),
+  };
 }
 
 class _StyleToggle extends StatelessWidget {
@@ -692,27 +682,32 @@ class _StyleToggle extends StatelessWidget {
     final t = context.tokens;
     Widget item(BonsaiStyle value, String label) {
       final selected = style == value;
-      return GlacierPressable(
-        key: ValueKey('bonsai-style-${value.id}'),
-        onPressed: () => onChanged(value),
-        semanticLabel: 'Style $label',
-        builder: (context, state) => Container(
-          padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
-          decoration: BoxDecoration(
-            color: selected
-                ? t.color('app-accent')
-                : state.hovered || state.pressed
-                    ? t.color('app-paper-3')
-                    : null,
-            borderRadius: BorderRadius.circular(t.radius('full')),
-          ),
-          child: Text(
-            label,
-            style: pageText(
-              t,
-              t.fontSize('xs'),
-              weight: selected ? 'semibold' : 'medium',
-              color: selected ? t.color('app-on-accent') : t.color('app-ink-3'),
+      return Semantics(
+        selected: selected,
+        child: GlacierPressable(
+          key: ValueKey('bonsai-style-${value.id}'),
+          onPressed: () => onChanged(value),
+          semanticLabel: 'Style $label',
+          builder: (context, state) => Container(
+            constraints: const BoxConstraints(minWidth: 42, minHeight: 28),
+            alignment: Alignment.center,
+            padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
+            decoration: BoxDecoration(
+              color: selected
+                  ? t.color('app-accent')
+                  : state.hovered || state.pressed
+                  ? t.color('app-paper')
+                  : null,
+              borderRadius: BorderRadius.circular(t.radius('full')),
+            ),
+            child: Text(
+              label,
+              style: pageText(
+                t,
+                t.fontSize('xs'),
+                weight: selected ? 'semibold' : 'medium',
+                color: selected ? t.color('app-on-accent') : t.color('app-ink-3'),
+              ),
             ),
           ),
         ),
@@ -731,8 +726,50 @@ class _StyleToggle extends StatelessWidget {
         children: [
           item(BonsaiStyle.ascii, 'ASCII'),
           item(BonsaiStyle.vector, 'Vector'),
+          item(BonsaiStyle.threeD, '3D'),
         ],
       ),
+    );
+  }
+}
+
+class _CareLine extends StatelessWidget {
+  const _CareLine(this.state, this.now, {this.compact = false});
+
+  final BonsaiState state;
+  final DateTime now;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final health = state.healthAt(now);
+    final warning = health == BonsaiHealth.wilting || health == BonsaiHealth.dead;
+    final care = state.careHint(now);
+    final hint = Text(
+      compact || state.isBionic ? care : '${state.stage.label} · $care',
+      maxLines: compact ? (state.isBionic ? 2 : 1) : null,
+      overflow: TextOverflow.ellipsis,
+      style: pageText(t, t.fontSize('xs'), color: warning ? t.danger : t.color('app-ink-3')),
+    );
+    if (!state.isBionic) return hint;
+    final ink = state.dead ? t.color('app-ink-3') : BonsaiPalette.of(t, health).conduit;
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: ink.withValues(alpha: .1),
+            borderRadius: BorderRadius.circular(t.radius('full')),
+          ),
+          child: Text(
+            state.stage.label,
+            style: pageText(t, 10.5, weight: 'semibold', color: ink),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Flexible(child: hint),
+      ],
     );
   }
 }

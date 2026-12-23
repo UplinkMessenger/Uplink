@@ -2,12 +2,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/bonsai/bonsai_form.dart';
 import 'package:ghost_messaging/bonsai/bonsai_model.dart';
 import 'package:ghost_messaging/bonsai/bonsai_store.dart';
 import 'package:ghost_messaging/bonsai/bonsai_tree.dart';
 import 'package:ghost_messaging/plugins/bonsai.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
+import 'package:ghost_messaging/ui/bonsai_3d.dart';
 import 'package:ghost_messaging/ui/bonsai_canvas.dart';
 import 'package:ghost_messaging/ui/bonsai_ui.dart';
 
@@ -146,6 +148,73 @@ void main() {
       expect(redundant.changed, isFalse);
     });
 
+    test('Day 45 evolves exactly once, even with tangled shoots and a broken streak', () {
+      var tree = BonsaiState.fresh(DateTime(2026, 1, 1), seed: 42);
+      for (var day = 1; day <= 44; day++) {
+        tree = tree.water(DateTime(2026, 1, day)).state;
+        expect(tree.isBionic, isFalse);
+        expect(tree.stage, switch (day) {
+          <= 3 => BonsaiStage.sprout,
+          <= 10 => BonsaiStage.juvenile,
+          <= 24 => BonsaiStage.mature,
+          _ => BonsaiStage.ancient,
+        });
+      }
+      final now = DateTime(2026, 1, 46);
+      expect(tree.needsPrune, isTrue);
+      final result = tree.water(now);
+      final evolved = result.state;
+      expect(result.changed, isTrue);
+      expect(result.message, contains('Day 45'));
+      expect(result.message, contains('Bionic'));
+      expect(evolved.growthDays, 45);
+      expect(evolved.streak, 1);
+      expect(evolved.isBionic, isTrue);
+      expect(evolved.stage, BonsaiStage.bionic);
+      expect(evolved.water(now).changed, isFalse);
+      final tidy = evolved.prune(now).state;
+      expect(tidy.overgrowth, 0);
+      final next = tidy.water(DateTime(2026, 1, 47));
+      expect(next.message, isNot(contains('evolved')));
+      expect(next.state.isBionic, isTrue);
+      expect(next.state.canPrune, isTrue);
+      expect(next.state.replant(now).state.isBionic, isFalse);
+      expect(BonsaiState.decode(evolved.encode()), evolved);
+      final legacy = BonsaiState.decode('{"v":1,"seed":42,"planted":"2026-01-01","growth":45}');
+      expect(legacy?.stage, BonsaiStage.bionic);
+    });
+
+    test('Bionic trees can recover on day four of drought and power down on day five', () {
+      final start = DateTime(2026, 6, 1);
+      final ancient = BonsaiState.fresh(start).water(start).state.copyWith(growthDays: 44);
+      final evolved = ancient.copyWith(growthDays: 45, overgrowth: 4);
+      expect(ancient.fatalMissThreshold, 4);
+      expect(evolved.fatalMissThreshold, 5);
+      for (final (gap, expected) in [
+        BonsaiHealth.thriving,
+        BonsaiHealth.thirsty,
+        BonsaiHealth.parched,
+        BonsaiHealth.wilting,
+        BonsaiHealth.wilting,
+        BonsaiHealth.dead,
+      ].indexed) {
+        final now = DateTime(2026, 6, 1 + gap);
+        final current = evolved.evaluate(now);
+        expect(evolved.healthAt(now), expected);
+        expect(current.dead, gap == 5);
+        expect(current.streak, gap >= 2 ? 0 : 1);
+        expect(current.causeOfDeath, gap == 5 ? contains('5 days') : isNull);
+      }
+      final lastChance = DateTime(2026, 6, 5);
+      expect(ancient.evaluate(lastChance).dead, isTrue);
+      expect(ancient.water(lastChance).changed, isFalse);
+      expect(evolved.water(lastChance).changed, isTrue);
+      final offline = evolved.evaluate(DateTime(2026, 6, 10));
+      expect(offline.causeOfDeath, contains('powered down after 5 days'));
+      expect(offline.water(DateTime(2026, 6, 10)).changed, isFalse);
+      expect(offline.prune(DateTime(2026, 6, 10)).changed, isFalse);
+    });
+
     test('JSON encode/decode round-trips state and ignores corrupt input', () {
       final now = DateTime(2026, 8, 10);
       final state = BonsaiState.fresh(now, seed: 2026, name: 'hinoki', bestStreak: 12)
@@ -192,6 +261,26 @@ void main() {
       expect(vectorAfter.shoots, isEmpty);
     });
 
+    test('Bionic ASCII has a reinforced planter, living conduits and removable sparks', () {
+      final now = DateTime(2026, 10, 5);
+      final tree = BonsaiState.fresh(now, seed: 777).water(now).state.copyWith(growthDays: 45, overgrowth: 4);
+      final snap = BonsaiGenerator.chatSnapshot(tree, now);
+      expect(snap.split('\n').reversed.elementAt(1), contains('bionic'));
+      expect(snap, contains('[<=====>]'));
+      expect(snap, matches(RegExp(r'^[ -~\n]+$')));
+      for (final (width, height) in [(27, 14), (23, 11), (17, 7)]) {
+        BonsaiAsciiArt art(BonsaiState state) => BonsaiGenerator.ascii(state, now, width: width, height: height);
+        Iterable<BonsaiCellKind> kinds(BonsaiState state) => art(state).grid.expand((row) => row).map((c) => c.kind);
+        expect(art(tree).lines.last.trim(), width == 17 ? '[==+==]' : '[<=====>]');
+        expect(kinds(tree), containsAll([BonsaiCellKind.alloy, BonsaiCellKind.conduit, BonsaiCellKind.spark]));
+        expect(kinds(tree.prune(now).state), isNot(contains(BonsaiCellKind.spark)));
+        final offline = kinds(tree.copyWith(dead: true));
+        expect(offline, contains(BonsaiCellKind.alloy));
+        expect(offline, isNot(contains(BonsaiCellKind.conduit)));
+        expect(offline, isNot(contains(BonsaiCellKind.spark)));
+      }
+    });
+
     test('chatSnapshot formats a fenced monospace block with tree and metadata', () {
       final now = DateTime(2026, 10, 5);
       final tree = BonsaiState(
@@ -208,6 +297,202 @@ void main() {
       expect(snap, contains('[=======]'));
       expect(snap, contains('day 15 · alive · 7d streak'));
       expect(snap.endsWith('\n```'), isTrue);
+    });
+  });
+
+  group('Bonsai painted views', () {
+    final now = DateTime(2026, 12, 1);
+    final fresh = BonsaiState.fresh(now, seed: 104729);
+    final mature = fresh.water(now).state.copyWith(growthDays: 14);
+
+    test('3D style survives a fresh preference reader and unknown IDs keep the ASCII default', () {
+      const plugin = BonsaiPlugin();
+      final registry = PluginRegistry([plugin]);
+      final store = MemoryStore({'plugin_bonsai': 'on'});
+      expect(BonsaiStyle.fromId('3d'), BonsaiStyle.threeD);
+      expect(BonsaiStyle.fromId('unknown'), BonsaiStyle.ascii);
+      BonsaiStorage.setStyle(registry.prefsOf(plugin, store), BonsaiStyle.threeD);
+      final prefs = registry.prefsOf(plugin, store);
+      expect(prefs.get(BonsaiPrefsKeys.style), '3d');
+      expect(BonsaiStorage.styleOf(prefs), BonsaiStyle.threeD);
+    });
+
+    test('blossoms, branches and wild shoots follow the same care state in both views', () {
+      BonsaiForm form(BonsaiState s) => BonsaiForm(s, s.healthAt(now));
+      expect(form(mature.copyWith(growthDays: 13)).blooming, isFalse);
+      expect(form(mature).blooming, isTrue);
+      final pads = form(mature).pads;
+      expect(pads.any((pad) => pad.center.z > 20), isTrue);
+      expect(pads.any((pad) => pad.center.z < -20), isTrue);
+      final wild = mature.copyWith(overgrowth: BonsaiState.pruneThreshold);
+      expect(form(wild).blooming, isFalse);
+      expect(form(wild).shoots, isNotEmpty);
+      final trimmed = form(wild.prune(now).state);
+      expect(trimmed.shoots, isEmpty);
+      expect(trimmed.blooming, isTrue);
+      expect(trimmed.pads, pads);
+      expect(form(wild.copyWith(dead: true)).shoots, isEmpty);
+    });
+
+    testWidgets('Vector and 3D paint saplings, blossoms, shoots, drought and bare trees at both sizes', (tester) async {
+      final sheet = await loadSheet(tester);
+      for (final state in [
+        fresh,
+        mature,
+        mature.copyWith(overgrowth: 8),
+        mature.copyWith(lastWateredDay: '2026-11-29'),
+        mature.copyWith(lastWateredDay: '2026-11-28'),
+        mature.copyWith(dead: true),
+      ]) {
+        await pumpScreen(
+          tester,
+          sheet,
+          Column(
+            children: [
+              BonsaiVectorCanvas(state: state, now: now, width: 320, height: 220, pruneAnim: .4),
+              Bonsai3dCanvas(state: state, now: now, waterAnim: .63),
+              BonsaiVectorCanvas(state: state, now: now, width: 108, height: 88, compact: true, waterAnim: .68),
+              Bonsai3dCanvas(state: state, now: now, width: 108, height: 88, compact: true, pruneAnim: .45),
+            ],
+          ),
+          AppState(),
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.byType(BonsaiVectorCanvas), findsNWidgets(2));
+        expect(find.byType(Bonsai3dCanvas), findsNWidgets(2));
+        expect(find.text('Drag to orbit'), findsNothing);
+      }
+    });
+
+    testWidgets('Bionic ASCII, vector and 3D paint at both sizes throughout the care cycle', (tester) async {
+      final sheet = await loadSheet(tester);
+      final bionic = mature.copyWith(growthDays: 45);
+      for (final state in [
+        bionic,
+        bionic.copyWith(overgrowth: 8),
+        bionic.copyWith(lastWateredDay: '2026-11-30'),
+        bionic.copyWith(lastWateredDay: '2026-11-29'),
+        bionic.copyWith(lastWateredDay: '2026-11-27'),
+        bionic.copyWith(dead: true),
+      ]) {
+        final form = BonsaiForm(state, state.healthAt(now));
+        expect(form.sleeves, isNotEmpty);
+        expect(form.shoots.isNotEmpty, state.canPrune);
+        await pumpScreen(
+          tester,
+          sheet,
+          Column(
+            children: [
+              Row(
+                children: [
+                  SizedBox(
+                    width: 320,
+                    height: 300,
+                    child: BonsaiAsciiView(state: state, now: now),
+                  ),
+                  SizedBox(
+                    width: 108,
+                    height: 88,
+                    child: BonsaiAsciiView(state: state, now: now, compact: true, showFooter: false),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  BonsaiVectorCanvas(state: state, now: now, width: 320, height: 220, waterAnim: state.dead ? 0 : .4),
+                  BonsaiVectorCanvas(
+                    state: state,
+                    now: now,
+                    width: 108,
+                    height: 88,
+                    compact: true,
+                    pruneAnim: state.dead ? 0 : .5,
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  Bonsai3dCanvas(state: state, now: now, interactive: true, waterAnim: state.dead ? 0 : .3),
+                  Bonsai3dCanvas(
+                    state: state,
+                    now: now,
+                    width: 108,
+                    height: 88,
+                    compact: true,
+                    pruneAnim: state.dead ? 0 : .5,
+                  ),
+                ],
+              ),
+            ],
+          ),
+          AppState(),
+          size: const Size(460, 840),
+          theme: state.dead ? 'dark' : 'light',
+        );
+        await tester.drag(find.byType(Bonsai3dCanvas).first, const Offset(95, 34));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(BonsaiAsciiView), findsNWidgets(2));
+        expect(find.byType(BonsaiVectorCanvas), findsNWidgets(2));
+        expect(find.byType(Bonsai3dCanvas), findsNWidgets(2));
+      }
+    });
+
+    testWidgets('Bionic stage and offline hints appear on the list card and read-only sheet', (tester) async {
+      final sheet = await loadSheet(tester);
+      BonsaiStorage.clock = () => now;
+      const plugin = BonsaiPlugin();
+      final app = AppState();
+      final prefs = PluginRegistry([plugin]).prefsOf(plugin, AppStore(app));
+      BonsaiStorage.setStyle(prefs, BonsaiStyle.vector);
+      const legacy = '{"v":1,"seed":42,"planted":"2026-10-18","growth":44,"watered":"2026-11-30"}';
+      prefs.set(BonsaiPrefsKeys.state, legacy);
+      await pumpScreen(tester, sheet, BonsaiSheet(prefs: prefs), app);
+      expect(prefs.get(BonsaiPrefsKeys.state), legacy);
+      expect(find.text('Bionic'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('bonsai-water-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Bionic'), findsOneWidget);
+      expect(find.textContaining('evolved into a Bionic Bonsai'), findsOneWidget);
+      expect(BonsaiStorage.load(prefs).growthDays, 45);
+
+      for (final dead in [false, true]) {
+        final state = mature.copyWith(growthDays: 45, dead: dead);
+        BonsaiStorage.save(prefs, state);
+        for (final view in [BonsaiListCard(prefs: prefs), BonsaiSheet(prefs: prefs)]) {
+          await pumpScreen(tester, sheet, view, app);
+          expect(find.text('Bionic'), findsOneWidget);
+          expect(find.textContaining(dead ? 'Offline' : 'circuits online'), findsOneWidget);
+          expect(prefs.get(BonsaiPrefsKeys.state), state.encode());
+          expect(tester.takeException(), isNull);
+        }
+      }
+    });
+
+    testWidgets('3D card and previews use the saved style without starting an orbit', (tester) async {
+      final sheet = await loadSheet(tester);
+      const plugin = BonsaiPlugin();
+      final app = AppState();
+      final prefs = PluginRegistry([plugin]).prefsOf(plugin, AppStore(app));
+      BonsaiStorage.setStyle(prefs, BonsaiStyle.threeD);
+      await pumpScreen(
+        tester,
+        sheet,
+        Column(
+          children: [
+            BonsaiListCard(prefs: prefs),
+            BonsaiSettingsPreview(prefs: prefs),
+            const BonsaiDiscoverPreview(),
+          ],
+        ),
+        app,
+      );
+      expect(find.byType(Bonsai3dCanvas), findsNWidgets(3));
+      expect(tester.widgetList<Bonsai3dCanvas>(find.byType(Bonsai3dCanvas)).first.compact, isTrue);
+      expect(find.text('Drag to orbit'), findsNothing);
+      await tester.tap(find.byType(Bonsai3dCanvas).first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('bonsai-3d-view')), findsOneWidget);
     });
   });
 
@@ -279,6 +564,19 @@ void main() {
       await tester.pump();
       expect(BonsaiStorage.styleOf(prefs), BonsaiStyle.vector);
       expect(find.byKey(const ValueKey('bonsai-vector-view')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('bonsai-style-3d')));
+      await tester.pumpAndSettle();
+      final view = find.byKey(const ValueKey('bonsai-3d-view'));
+      expect(tester.widget<Bonsai3dCanvas>(view).interactive, isTrue);
+      expect(BonsaiStorage.styleOf(prefs), BonsaiStyle.threeD);
+      expect(find.text('Drag to orbit'), findsOneWidget);
+      await tester.drag(view, const Offset(95, 55));
+      await tester.pumpAndSettle();
+      expect(find.text('Drag to orbit'), findsNothing);
+      await tester.drag(view, const Offset(0, -180));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
 
       // Press 'p' to prune overgrown shoots via keyboard shortcut.
       await tester.sendKeyDownEvent(LogicalKeyboardKey.keyP);

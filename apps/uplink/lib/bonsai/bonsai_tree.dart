@@ -19,6 +19,9 @@ enum BonsaiCellKind {
   shoot,
   pot,
   soil,
+  alloy,
+  conduit,
+  spark,
   dead,
 }
 
@@ -155,13 +158,16 @@ abstract final class BonsaiGenerator {
 
     // Pot on the bottom row: classic late.sh `[=====]` (wider on mature full canvas).
     final potInner = width >= 23 && state.growthDays >= 10 ? '=======' : '=====';
-    final pot = '[$potInner]';
+    final bionic = state.isBionic;
+    final powered = bionic && health != BonsaiHealth.dead;
+    final pot = bionic ? (width >= 23 ? '[<=====>]' : '[==+==]') : '[$potInner]';
     final potStart = cx - (pot.length ~/ 2);
     for (var i = 0; i < pot.length; i++) {
       final px = potStart + i;
       if (px >= 0 && px < width) {
         final isRim = i == 0 || i == pot.length - 1;
-        grid[potRow][px] = BonsaiCell(pot[i], isRim ? BonsaiCellKind.pot : BonsaiCellKind.soil);
+        final metal = powered && '<+>'.contains(pot[i]) ? BonsaiCellKind.conduit : BonsaiCellKind.alloy;
+        grid[potRow][px] = BonsaiCell(pot[i], bionic ? metal : isRim ? BonsaiCellKind.pot : BonsaiCellKind.soil);
       }
     }
 
@@ -198,7 +204,16 @@ abstract final class BonsaiGenerator {
         final t = i / steps;
         final gx = (x1 + dx * t).round();
         final gy = (y1 + dy * t).round();
-        put(gx, gy, glyph, kind);
+        if (bionic && seg.depth == 0) {
+          put(gx, gy, i == 0 ? '+' : glyph, powered ? BonsaiCellKind.conduit : BonsaiCellKind.alloy);
+          put(gx - 1, gy, glyph, BonsaiCellKind.alloy, overwrite: false);
+        } else if (bionic) {
+          final joint = i == 0 || i == steps;
+          final line = gy == (y1 + dy * ((i - 1) / steps)).round() ? '=' : glyph;
+          put(gx, gy, joint ? '+' : line, joint && powered ? BonsaiCellKind.conduit : BonsaiCellKind.alloy);
+        } else {
+          put(gx, gy, glyph, kind);
+        }
         if (seg.depth == 0 && seg.thickness >= 0.042 && gy >= baseRow - 1) {
           put(gx - 1, gy, '/', kind, overwrite: false);
           put(gx + 1, gy, '\\', kind, overwrite: false);
@@ -206,12 +221,20 @@ abstract final class BonsaiGenerator {
       }
     }
     // Anchor stem neatly above the pot center.
-    put(cx, baseRow, state.growthDays >= 12 ? '|' : '|', trunkKind);
+    if (bionic) {
+      for (var y = (vector.segments.first.y1 * baseRow).round(); y <= baseRow; y++) {
+        put(cx - 1, y, '[', BonsaiCellKind.alloy);
+        put(cx, y, y == baseRow ? '|' : '+', powered ? BonsaiCellKind.conduit : BonsaiCellKind.alloy);
+        put(cx + 1, y, ']', BonsaiCellKind.alloy);
+      }
+    } else {
+      put(cx, baseRow, '|', trunkKind);
+    }
 
     // 2. Rasterize foliage clouds (unless dead).
     if (health != BonsaiHealth.dead) {
       final leafChars = switch (health) {
-        BonsaiHealth.thriving => const ['&', '&', '@', '*', '~', '%'],
+        BonsaiHealth.thriving => bionic ? const ['&', '%', '@', '&', '~'] : const ['&', '&', '@', '*', '~', '%'],
         BonsaiHealth.thirsty => const ['&', '*', '~', '&', '@'],
         BonsaiHealth.parched => const ['*', '~', ';', ','],
         BonsaiHealth.wilting => const [';', '.', ','],
@@ -250,12 +273,13 @@ abstract final class BonsaiGenerator {
             put(x, y, ch, kind);
           }
         }
+        if (powered) put(ccx.round(), ccy.round(), 'o', BonsaiCellKind.conduit);
         // Blossoms on mature/ancient healthy trees.
         if (health == BonsaiHealth.thriving) {
           for (final (bx, by) in cluster.blossoms) {
             final gx = (bx * (width - 1)).round();
             final gy = (by * (potRow - 1)).round();
-            put(gx, gy, '*', BonsaiCellKind.blossom);
+            put(gx, gy, '*', powered ? BonsaiCellKind.conduit : BonsaiCellKind.blossom);
           }
         }
       }
@@ -273,8 +297,13 @@ abstract final class BonsaiGenerator {
             : dx > 0
                 ? (dy < -0.02 ? '/' : '~')
                 : (dy < -0.02 ? '\\' : '~');
-        put(mx, my, tipGlyph, BonsaiCellKind.shoot, overwrite: false);
-        put(sx, sy, rng.nextInt(2) == 0 ? tipGlyph : "'", BonsaiCellKind.shoot);
+        if (powered) {
+          put(mx, my, tipGlyph, BonsaiCellKind.conduit, overwrite: false);
+          put(sx, sy, '*', BonsaiCellKind.spark);
+        } else {
+          put(mx, my, tipGlyph, BonsaiCellKind.shoot, overwrite: false);
+          put(sx, sy, rng.nextInt(2) == 0 ? tipGlyph : "'", BonsaiCellKind.shoot);
+        }
       }
     } else {
       // Fallen dry specks beside the withered trunk.
@@ -285,7 +314,7 @@ abstract final class BonsaiGenerator {
     return BonsaiAsciiArt(grid: grid, width: width, height: height);
   }
 
-  /// Generates normalized vector geometry shared by the Canvas painter and ASCII rasterizer.
+  /// Generates normalized vector geometry for the ASCII rasterizer.
   static BonsaiVectorTree buildVector(BonsaiState state, DateTime now) {
     final health = state.healthAt(now);
     const potY = 0.88;
@@ -329,7 +358,10 @@ abstract final class BonsaiGenerator {
     // Smooth logarithmic maturity curve: rapid early progress, graceful ancient silhouette by day 30+.
     final maturity = (math.log(state.growthDays + 1) / math.log(36)).clamp(0.16, 1.0);
     final lean = (rng.nextDouble() - 0.5) * 0.16;
-    final trunkHeight = 0.16 + maturity * 0.36;
+    // Separate the cybernetic tiers so even the chat grid has space for
+    // couplers between the pads and the main conduit.
+    final bionic = state.isBionic;
+    final trunkHeight = bionic ? .64 : 0.16 + maturity * 0.36;
     final trunkSteps = state.growthDays < 3 ? 2 : (state.growthDays < 8 ? 3 : 4);
     final baseThick = 0.024 + maturity * 0.034;
 
@@ -352,7 +384,7 @@ abstract final class BonsaiGenerator {
         thickness: thick,
         depth: 0,
       ));
-      if (i >= 2 || trunkSteps == 2) {
+      if (bionic || i >= 2 || trunkSteps == 2) {
         final side = (i.isEven ? 1.0 : -1.0) * (lean >= 0 ? 1.0 : -1.0);
         branchAnchors.add((nextX, nextY, side));
       }
@@ -361,8 +393,8 @@ abstract final class BonsaiGenerator {
     }
 
     // Crown apex pad.
-    final crownRx = 0.09 + maturity * 0.14;
-    final crownRy = 0.055 + maturity * 0.065;
+    final crownRx = bionic ? .18 : 0.09 + maturity * 0.14;
+    final crownRy = bionic ? .085 : 0.055 + maturity * 0.065;
     final hasBlossoms = health == BonsaiHealth.thriving && state.growthDays >= 14 && !state.needsPrune;
 
     List<(double, double)> makeBlossoms(double cx, double cy, double rx, double ry, int maxCount) {
@@ -389,7 +421,7 @@ abstract final class BonsaiGenerator {
     ));
 
     // Lateral branches and foliage pads.
-    final branchCount = state.growthDays < 2
+    final branchCount = bionic ? 3 : state.growthDays < 2
         ? 1
         : state.growthDays < 5
             ? 2
@@ -399,11 +431,11 @@ abstract final class BonsaiGenerator {
 
     for (var b = 0; b < branchCount; b++) {
       final anchor = branchAnchors[b % branchAnchors.length];
-      final side = b.isEven ? anchor.$3 : -anchor.$3;
+      final side = bionic || b.isEven ? anchor.$3 : -anchor.$3;
       final reach = (0.11 + maturity * 0.21) * (0.78 + rng.nextDouble() * 0.35);
       final rise = (0.04 + maturity * 0.09) * (0.65 + rng.nextDouble() * 0.45);
-      final endX = (anchor.$1 + side * reach).clamp(0.14, 0.86);
-      final endY = (anchor.$2 - rise).clamp(0.16, 0.74);
+      final endX = bionic ? .5 + side * (.33 - b * .035) : (anchor.$1 + side * reach).clamp(0.14, 0.86);
+      final endY = (anchor.$2 - (bionic ? .06 : rise)).clamp(0.16, 0.74);
 
       segments.add(BonsaiBranchSegment(
         x1: anchor.$1,
@@ -415,7 +447,7 @@ abstract final class BonsaiGenerator {
       ));
 
       // Secondary sub-twig on juvenile+ trees.
-      if (state.growthDays >= 5) {
+      if (state.growthDays >= 5 && !bionic) {
         final midX = (anchor.$1 + endX) * 0.55;
         final midY = (anchor.$2 + endY) * 0.55;
         final subX = (midX + side * reach * 0.42).clamp(0.12, 0.88);
@@ -430,8 +462,8 @@ abstract final class BonsaiGenerator {
         ));
       }
 
-      final padRx = (0.075 + maturity * 0.115) * (0.85 + rng.nextDouble() * 0.25);
-      final padRy = (0.045 + maturity * 0.05) * (0.85 + rng.nextDouble() * 0.2);
+      final padRx = bionic ? .15 : (0.075 + maturity * 0.115) * (0.85 + rng.nextDouble() * 0.25);
+      final padRy = bionic ? .08 : (0.045 + maturity * 0.05) * (0.85 + rng.nextDouble() * 0.2);
       clusters.add(BonsaiCanopyCluster(
         cx: endX,
         cy: (endY - 0.015).clamp(0.14, 0.74),
@@ -474,15 +506,16 @@ abstract final class BonsaiGenerator {
     final art = ascii(evaluated, now, width: 23, height: 11);
     final title = evaluated.name;
     final dashCount = math.max(3, 21 - title.length - 4);
-    final header = '— $title ${'─' * dashCount}';
+    final header = evaluated.isBionic ? '- $title ${'-' * dashCount}' : '— $title ${'─' * dashCount}';
 
     final parts = <String>[
       'day ${evaluated.growthDays}',
+      if (evaluated.isBionic) 'bionic',
       evaluated.statusWord(now),
       if (evaluated.streak > 0) '${evaluated.streak}d streak',
       if (evaluated.needsPrune) 'needs trim',
     ];
-    final footer = parts.join(' · ');
+    final footer = parts.join(evaluated.isBionic ? ' | ' : ' · ');
 
     final buf = StringBuffer()
       ..writeln('```')

@@ -74,7 +74,7 @@ abstract final class BonsaiStorage {
     prefs.set(BonsaiPrefsKeys.state, state.encode());
   }
 
-  /// Reads the selected visual style (`ascii` or `vector`).
+  /// Reads the selected visual style.
   static BonsaiStyle styleOf(PluginPrefs prefs) => BonsaiStyle.fromId(prefs.get(BonsaiPrefsKeys.style));
 
   /// Saves the selected visual style.

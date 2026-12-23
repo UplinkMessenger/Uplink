@@ -22,10 +22,10 @@ enum BonsaiHealth {
   /// Missed one full day of watering — streak broken, leaves beginning to fade.
   parched,
 
-  /// Missed two full days — critical condition, water today or it will wither.
+  /// Missed at least two full days — critical condition.
   wilting,
 
-  /// Missed three or more full days — withered; plant a new seed to start over.
+  /// Reached the fatal drought threshold — withered; plant a new seed to start over.
   dead,
 }
 
@@ -50,7 +50,10 @@ enum BonsaiStyle {
   ascii('ascii', 'ASCII (late.sh)'),
 
   /// Custom vector illustration painted on a Flutter canvas.
-  vector('vector', 'Illustrated');
+  vector('vector', 'Vector'),
+
+  /// An orbitable, procedural three-dimensional tree.
+  threeD('3d', '3D');
 
   const BonsaiStyle(this.id, this.label);
   final String id;
@@ -58,6 +61,7 @@ enum BonsaiStyle {
 
   static BonsaiStyle fromId(String? raw) => switch (raw) {
         'vector' => BonsaiStyle.vector,
+        '3d' => BonsaiStyle.threeD,
         _ => BonsaiStyle.ascii,
       };
 }
@@ -68,7 +72,8 @@ enum BonsaiStage {
   sprout('Young sprout'),
   juvenile('Shaping'),
   mature('Mature'),
-  ancient('Ancient');
+  ancient('Ancient'),
+  bionic('Bionic');
 
   const BonsaiStage(this.label);
   final String label;
@@ -110,6 +115,10 @@ class BonsaiState {
 
   /// Days without water before the tree dies (missed 3 full calendar days -> day 4).
   static const fatalMissDays = 4;
+  static const bionicDay = 45;
+
+  bool get isBionic => growthDays >= bionicDay;
+  int get fatalMissThreshold => isBionic ? fatalMissDays + 1 : fatalMissDays;
 
   final int seed;
   final String name;
@@ -215,11 +224,11 @@ class BonsaiState {
   BonsaiState evaluate(DateTime now) {
     if (dead) return this;
     final gap = daysSinceCare(now);
-    if (gap >= fatalMissDays) {
+    if (gap >= fatalMissThreshold) {
       return copyWith(
         dead: true,
         streak: 0,
-        causeOfDeath: 'dried out after $gap days without water',
+        causeOfDeath: '${isBionic ? 'powered down' : 'dried out'} after $fatalMissThreshold days without water',
       );
     }
     if (gap >= 2 && streak > 0) {
@@ -232,7 +241,7 @@ class BonsaiState {
   BonsaiHealth healthAt(DateTime now) {
     if (dead) return BonsaiHealth.dead;
     final gap = daysSinceCare(now);
-    if (gap >= fatalMissDays) return BonsaiHealth.dead;
+    if (gap >= fatalMissThreshold) return BonsaiHealth.dead;
     if (wateredToday(now)) return BonsaiHealth.thriving;
     if (gap <= 1) return BonsaiHealth.thirsty;
     if (gap == 2) return BonsaiHealth.parched;
@@ -268,7 +277,7 @@ class BonsaiState {
     if (growthDays <= 3) return BonsaiStage.sprout;
     if (growthDays <= 10) return BonsaiStage.juvenile;
     if (growthDays <= 24) return BonsaiStage.mature;
-    return BonsaiStage.ancient;
+    return isBionic ? BonsaiStage.bionic : BonsaiStage.ancient;
   }
 
   /// Short late.sh-style status word (`alive`, `thirsty`, `parched`, `wilting`, `dead`).
@@ -283,11 +292,12 @@ class BonsaiState {
   /// Concise human-readable summary of what the bonsai needs right now.
   String careHint(DateTime now) {
     final h = healthAt(now);
-    if (h == BonsaiHealth.dead) return 'Withered · replant a fresh seed';
+    if (h == BonsaiHealth.dead) return isBionic ? 'Offline · plant a new seed' : 'Withered · replant a fresh seed';
     if (h == BonsaiHealth.wilting) return 'Wilting! Water today to save it';
     if (h == BonsaiHealth.parched) return 'Parched · needs water soon';
     if (h == BonsaiHealth.thirsty && needsPrune) return 'Needs water & pruning today';
     if (h == BonsaiHealth.thirsty) return 'Needs its daily water';
+    if (isBionic) return needsPrune ? 'Trim stray filaments' : 'Hydrated · circuits online';
     if (needsPrune) return trim == BonsaiTrim.overgrown ? 'Tangled · time to prune' : 'Ready for a trim';
     return 'Watered & thriving';
   }
@@ -332,6 +342,13 @@ class BonsaiState {
       overgrowth: nextOvergrowth,
     );
 
+    if (nextGrowth == bionicDay) {
+      return BonsaiActionResult(
+        state: next,
+        changed: true,
+        message: 'Day $bionicDay! Your tree evolved into a Bionic Bonsai!',
+      );
+    }
     final msg = next.needsPrune
         ? 'Watered! Day ${next.growthDays} · wild shoots could use a trim.'
         : nextStreak > 1
@@ -368,7 +385,9 @@ class BonsaiState {
     return BonsaiActionResult(
       state: next,
       changed: true,
-      message: wasUrgent ? 'Pruned overgrown shoots — silhouette restored.' : 'Snipped a few stray shoots.',
+      message: current.isBionic
+          ? 'Trimmed the stray fiber-optic shoots.'
+          : wasUrgent ? 'Pruned overgrown shoots — silhouette restored.' : 'Snipped a few stray shoots.',
     );
   }
 
