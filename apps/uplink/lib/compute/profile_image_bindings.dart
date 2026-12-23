@@ -22,3 +22,49 @@ external int _profileImage(Pointer<Uint8> source, int length, int side, Pointer<
     return (sharp: jpg.sublist(12, 12 + sharp), small: jpg.sublist(12 + sharp, 12 + sharp + small), full: jpg.sublist(12 + sharp + small));
   });
 }
+
+@Native<Int32 Function(Pointer<Uint8>, Size, Uint32, Uint32, Pointer<Uint8>, Size, Uint8, Pointer<Uint8>, Size)>(
+  symbol: 'uplink_picture_jpeg_v1',
+)
+external int _pictureJpeg(
+  Pointer<Uint8> rgba,
+  int length,
+  int width,
+  int height,
+  Pointer<Uint8> qualities,
+  int count,
+  int bounded,
+  Pointer<Uint8> output,
+  int capacity,
+);
+
+/// A packet's [most] is measured in base64 characters. A full cut has no
+/// packet budget. Empty means no quality fits, null requests a codec fallback.
+Uint8List? nativePictureJpeg(Uint8List rgba, int width, int height, List<int> qualities, {int? most}) {
+  if (!useNativeCompute ||
+      width < 1 ||
+      width > 3840 ||
+      height < 1 ||
+      height > 2048 ||
+      width * height > 5000000 ||
+      rgba.length != width * height * 4 ||
+      qualities.isEmpty ||
+      qualities.length > 16) {
+    return null;
+  }
+  if (most != null && most < 4) return Uint8List(0);
+  final bound = rgba.length + 65536;
+  final capacity = most == null ? bound : (most ~/ 4 * 3).clamp(1, bound);
+  return using((arena) {
+    final source = arena<Uint8>(rgba.length);
+    source.asTypedList(rgba.length).setAll(0, rgba);
+    final levels = arena<Uint8>(qualities.length);
+    for (var i = 0; i < qualities.length; i++) {
+      levels[i] = qualities[i].clamp(1, 100);
+    }
+    final output = arena<Uint8>(capacity);
+    final n = _pictureJpeg(source, rgba.length, width, height, levels, qualities.length, most == null ? 0 : 1, output, capacity);
+    if (n < 0 || n > capacity || (n == 0 && most == null)) return null;
+    return Uint8List.fromList(output.asTypedList(n));
+  });
+}
