@@ -198,6 +198,23 @@ void main() {
     expect(play(UiSound.notification).onPressed, isNull);
     expect(play(UiSound.messageFailed).onPressed, isNull);
   });
+  testWidgets('Stereo motion switches all Orbit previews and remembers the selection on a narrow phone', (tester) async {
+    final s = Sounds.instance..start(app);
+    addTearDown(() => s.start(AppState()));
+    await show(tester, 'sounds', size: const Size(360, 900));
+    expect(s.motion, SoundMotion.bounce);
+    final control = keyed('sound-motion');
+    for (final mix in SoundMotion.values) {
+      final label = mix.name[0].toUpperCase() + mix.name.substring(1);
+      await press(tester, find.descendant(of: control, matching: find.text(label)).first);
+      expect(app.choice('sound_motion', ''), mix.name);
+      expect(tester.widget<SoundPreviews>(find.byType(SoundPreviews)).motion, mix);
+      expect(tester.takeException(), isNull);
+    }
+    s.start(app);
+    expect(s.motion, SoundMotion.orbit);
+  });
+
   testWidgets('Quiet hours opens its plugin settings from Sounds', (tester) async {
     await show(tester, 'sounds');
     await selectText(tester, 'Quiet hours');

@@ -260,7 +260,8 @@ void main() {
       for (final key in ['security-shield', 'security-pq', 'security-ip-mask', 'security-tor', 'security-hop', 'security-lock', 'settings-part-encryption']) {
         expect(find.byKey(ValueKey(key)), findsOneWidget, reason: '$key is on Security\'s page');
       }
-      expect(find.byType(GlacierSwitch), findsNWidgets(5), reason: 'one switch for each protection');
+      expect(find.byWidgetPredicate((w) => w is GlacierSwitch && w.ariaLabel == 'Both here'), findsOneWidget);
+      expect(find.byType(GlacierSwitch), findsNWidgets(6), reason: 'five protections and the Both here privacy switch');
       expect(find.text('Privacy & security'), findsWidgets, reason: 'the page is Security\'s');
       for (final id in ['encryption-method', 'ip-mask', 'app-lock']) {
         expect(find.byKey(ValueKey('settings-part-$id')), findsNothing, reason: '$id is opened by its switch\'s row, not a row of its own');

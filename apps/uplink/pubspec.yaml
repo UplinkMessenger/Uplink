@@ -150,6 +150,8 @@ flutter:
       platforms: [macos]
     - assets/l10n/
     - assets/sounds/
+    - assets/sounds/center/
+    - assets/sounds/orbit/
     - assets/callsign/
     - assets/soundboard/
     - assets/cosmetics/decorations/

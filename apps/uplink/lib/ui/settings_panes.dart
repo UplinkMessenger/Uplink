@@ -1100,6 +1100,24 @@ List<Widget> _sounds(BuildContext context, SettingsModel m) {
         control: GlacierSwitch(checked: s.on, onCheckedChange: s.setOn, ariaLabel: 'In-app sounds'),
       ),
       if (s.on) SettingRow(
+        label: 'Stereo motion',
+        hint: const Tr('Bounce alternates speakers. Orbit pans smoothly between them.'),
+        layout: SettingRowLayout.adaptive,
+        control: GlacierSegmentedControl(
+          key: const ValueKey('sound-motion'),
+          fullWidth: true,
+          size: GlacierSegmentedSize.sm,
+          ariaLabel: 'Stereo motion'.t,
+          value: s.motion.name,
+          onValueChange: (value) => s.setMotion(SoundMotion.values.byName(value)),
+          options: const [
+            GlacierSegmentedOption(value: 'center', label: Tr('Center')),
+            GlacierSegmentedOption(value: 'bounce', label: Tr('Bounce')),
+            GlacierSegmentedOption(value: 'orbit', label: Tr('Orbit')),
+          ],
+        ),
+      ),
+      if (s.on) SettingRow(
         label: 'Other sounds',
         hint: const Tr('Other sounds are relative to new messages and ringing.'),
         layout: SettingRowLayout.adaptive,
@@ -1116,7 +1134,7 @@ List<Widget> _sounds(BuildContext context, SettingsModel m) {
           onPress: () => _openSection(context, m, quiet.id),
         ),
     ]),
-    Unfold(from: Alignment.topCenter, child: s.on ? const SoundPreviews() : null),
+    Unfold(from: Alignment.topCenter, child: s.on ? SoundPreviews(motion: s.motion) : null),
   ];
 }
 

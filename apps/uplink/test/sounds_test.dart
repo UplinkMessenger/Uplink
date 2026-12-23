@@ -136,13 +136,15 @@ void main() {
     expect(Sounds.scaled(wav, 1), same(wav));
   });
 
-  test('every sound is in the app, and nothing that is not one of them', () async {
-    for (final s in UiSound.values) {
-      expect((await rootBundle.load('assets/sounds/${s.file}.wav')).lengthInBytes, greaterThan(1000), reason: s.file);
+  test('all 17 Orbit events have a bundled Center, Bounce and Orbit recording', () async {
+    expect(UiSound.values, hasLength(17));
+    final assets = {for (final m in SoundMotion.values) for (final s in UiSound.values) 'assets/sounds/${m.asset(s)}.wav'};
+    expect(assets, hasLength(51));
+    final files = Directory('assets/sounds').listSync(recursive: true).whereType<File>().map((f) => f.path.replaceAll('\\', '/'));
+    expect(files.toSet(), assets);
+    for (final path in assets) {
+      expect((await rootBundle.load(path)).lengthInBytes, greaterThan(1000), reason: path);
     }
-    final files = {for (final f in Directory('assets/sounds').listSync()) f.uri.pathSegments.last};
-    expect(files, {for (final s in UiSound.values) '${s.file}.wav'});
-    expect(UiSound.values.length, 17);
   });
 
   test('a new message and ringing at full loudness, the rest at a third; off is silent', () async {
@@ -176,31 +178,75 @@ void main() {
     s.setOn(true);
   });
 
-  test('the Satellite HUD recordings retain their metadata and preview only the audio', () async {
-    for (final sound in UiSound.values) {
-      final wav = await rootBundle.load('assets/sounds/${sound.file}.wav');
-      final bytes = Uint8List.sublistView(wav);
-      int word(int offset) => wav.getUint16(offset, Endian.little);
-      expect([word(20), word(22), word(34)], [1, 1, 16], reason: sound.file);
-      expect(wav.getUint32(24, Endian.little), 44100);
-      expect(String.fromCharCodes(bytes.sublist(36, 40)), 'LIST', reason: sound.file);
-      final chunk = 44 + wav.getUint32(40, Endian.little);
-      expect(String.fromCharCodes(bytes.sublist(chunk, chunk + 4)), 'data');
-      final start = chunk + 8;
-      expect(wav.getUint32(chunk + 4, Endian.little), bytes.length - start);
-      final silent = Sounds.scaled(bytes, 0);
-      expect(silent.sublist(0, start), bytes.sublist(0, start));
-      expect(silent.skip(start).every((v) => v == 0), isTrue);
-      final samples = Int16List.sublistView(bytes, start);
-      final peaks = List.filled(36, 0);
-      for (var i = 0; i < samples.length; i++) {
-        final j = i * 36 ~/ samples.length;
-        if (samples[i].abs() > peaks[j]) peaks[j] = samples[i].abs();
+  test('Orbit uses stereo PCM, preserves loop gaps and previews both channels at the correct duration', () async {
+    final s = Sounds.instance..start(AppState());
+    for (final motion in SoundMotion.values) {
+      s.setMotion(motion);
+      for (final sound in UiSound.values) {
+        final path = 'assets/sounds/${motion.asset(sound)}.wav';
+        final wav = await rootBundle.load(path);
+        final bytes = Uint8List.sublistView(wav);
+        int word(int offset) => wav.getUint16(offset, Endian.little);
+        expect([word(20), word(22), word(34)], [1, 2, 16], reason: path);
+        expect(wav.getUint32(24, Endian.little), 44100);
+        expect(String.fromCharCodes(bytes.sublist(36, 40)), 'data');
+        expect(wav.getUint32(40, Endian.little), bytes.length - 44);
+        final silent = Sounds.scaled(bytes, 0);
+        expect(silent.sublist(0, 44), bytes.sublist(0, 44));
+        expect(silent.skip(44).every((v) => v == 0), isTrue);
+        final samples = Int16List.sublistView(bytes, 44);
+        final frames = samples.length ~/ 2;
+        expect(Sounds.duration(bytes).inMicroseconds, frames * 1000000 ~/ 44100);
+        if (sound == UiSound.ringIn || sound == UiSound.ringOut) {
+          expect(Sounds.duration(bytes).inMilliseconds, sound == UiSound.ringIn ? 3450 : 3920);
+          expect(samples.skip(samples.length - 88200).every((v) => v == 0), isTrue, reason: path);
+        }
+        final peaks = List.filled(36, 0);
+        var stereo = false;
+        for (var i = 0; i < samples.length; i += 2) {
+          if (samples[i] != samples[i + 1]) stereo = true;
+          final bar = i * 36 ~/ samples.length;
+          for (var j = i; j <= i + 1; j++) {
+            if (samples[j].abs() > peaks[bar]) peaks[bar] = samples[j].abs();
+          }
+        }
+        // A single push-to-talk tap has no second strike to bounce to.
+        final singleTap = sound == UiSound.pushToTalkOn || sound == UiSound.pushToTalkOff;
+        final centered = motion == SoundMotion.center || (motion == SoundMotion.bounce && singleTap);
+        expect(stereo, !centered, reason: path);
+        final max = peaks.reduce((a, b) => a > b ? a : b);
+        expect(max, inInclusiveRange(1, 32766), reason: path);
+        expect(await s.waveform(sound), [for (final peak in peaks) peak / max], reason: path);
       }
-      final max = peaks.reduce((a, b) => a > b ? a : b);
-      expect(max, inInclusiveRange(1, 32766), reason: sound.file);
-      expect(await Sounds.instance.waveform(sound), [for (final peak in peaks) peak / max], reason: sound.file);
     }
+  });
+
+  test('changing stereo motion replaces a preview, persists and leaves a real ring alone', () async {
+    final app = AppState()..set('sound_motion', 'unknown');
+    final s = Sounds.instance..start(app);
+    expect(s.motion, SoundMotion.bounce);
+    s.setEnabled(UiSound.messageIn, false);
+    s.preview(UiSound.messageIn);
+    s.setMotion(SoundMotion.orbit);
+    await pumpEventQueue();
+    final orbit = await rootBundle.load('assets/sounds/orbit/new-message.wav');
+    expect(played.where((c) => c.method == 'play').single.arguments['bytes'], Uint8List.sublistView(orbit));
+    expect(s.enabled(UiSound.messageIn), isFalse);
+    s.start(app);
+    expect(s.motion, SoundMotion.orbit);
+    played.clear();
+    s.loop(UiSound.ringIn);
+    await pumpEventQueue();
+    s.setMotion(SoundMotion.center);
+    expect(played.single.arguments['name'], 'orbit/incoming-call');
+    expect(played.single.arguments['loop'], isTrue);
+    s.stopLoop();
+    s.setEnabled(UiSound.messageIn, true);
+    s.play(UiSound.messageIn);
+    await pumpEventQueue();
+    expect(played.last.arguments['name'], 'center/new-message');
+    expect(played.last.arguments['bytes'], Uint8List.sublistView(await rootBundle.load('assets/sounds/center/new-message.wav')));
+    s.start(AppState());
   });
 
   test('an event can be silenced and auditioned without changing its setting or interrupting a call', () async {
