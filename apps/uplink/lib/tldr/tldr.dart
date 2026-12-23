@@ -21,6 +21,7 @@ import '../local_ai.dart';
 import '../chat/message_format.dart';
 import '../perf/profile.dart';
 import '../chat/scheduled.dart' show ScheduledMessage;
+import '../files/files_store.dart' show SpaceFile;
 import '../sms.dart';
 import '../chat/snooze.dart';
 import '../standalone/chat_notice.dart' show ChatNotice;
@@ -106,12 +107,18 @@ class TldrEvent {
 }
 
 class TldrAsset {
-  const TldrAsset(this.kind, this.label, {this.path, this.thumb, this.part});
+  const TldrAsset(this.kind, this.label, {this.path, this.thumb, this.part, this.file});
   final String kind, label;
   final String? path;
   final Uint8List? thumb;
   final int? part;
-  bool same(TldrAsset o) => kind == o.kind && label == o.label && path == o.path && identical(thumb, o.thumb) && part == o.part;
+
+  /// A space's file itself, which may be on this device already: [thumb] is its small picture.
+  final SpaceFile? file;
+
+  /// Whether there is anything of it here to draw.
+  bool get shows => thumb != null || part != null || (path?.isNotEmpty ?? false);
+  bool same(TldrAsset o) => kind == o.kind && label == o.label && path == o.path && identical(thumb, o.thumb) && part == o.part && file?.id == o.file?.id;
 }
 
 /// All there is of a chat's row and of a space, to hold one against another. A card opens it, so a field that either is
@@ -1202,7 +1209,7 @@ class TldrDay extends ChangeNotifier {
             replyTo: m.reply?.id,
             thread: m.thread,
             tagged: room?.mentionsMe(m) ?? false,
-            assets: [for (final f in m.files) TldrAsset(InboxMedia.kindOf(f.mime), f.name, thumb: f.thumb)],
+            assets: [for (final f in m.files) TldrAsset(InboxMedia.kindOf(f.mime), f.name, thumb: f.thumb, file: f)],
           ),
     ];
     final lines = events.map((e) => e.line).toList();

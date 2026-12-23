@@ -6,6 +6,7 @@ import '../../tldr/chat_plan.dart';
 import '../conversations.dart' show ConversationsScreen;
 import 'dart:io' show File;
 import 'dart:math' as math;
+import 'dart:ui' as ui show Gradient, ImageFilter;
 
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:flutter/gestures.dart';
@@ -41,10 +42,16 @@ import '../../sms.dart' show Conversation, Person, Sms;
 import '../../chat/snooze.dart';
 import '../../summaries.dart';
 import '../../tldr.dart';
+import '../../tldr/front_page.dart';
 import '../../tldr/visual_insights.dart';
 import '../../topics/followed_topics.dart';
 import '../../voice/recorder.dart' show CallRecorder, Recording;
 import '../../voice/scribe.dart' show CallScribe, SaidLine, Transcript;
+import '../../files/files_store.dart' show FilesStore;
+import '../../kit/picture_decode.dart' show fittedPicture;
+import '../dialup/bevel.dart' show isDialup;
+import '../person_light.dart';
+import '../picture_overlay.dart' show localPictureSource;
 import '../motion/motion.dart';
 import '../recording_float.dart' show showRecordingPlayback;
 import '../../chat/typing.dart' show Typing;
@@ -56,7 +63,7 @@ import '../circles/circle_screen.dart' show CircleRowFace, pressCircleSpace;
 import '../circles/circle_view.dart' show CircleSpaceView;
 import '../circles/members_drawer.dart' show showMembersDrawer;
 import '../command_palette/command_palette.dart' show SearchDigestStrip;
-import '../common.dart' show push, MenuTarget, showChoices, Choice, Avatar, IconTap, UnreadBadge, listWhen, messageWhen, shortDateRange, toast;
+import '../common.dart' show push, MenuTarget, showChoices, Choice, Avatar, IconTap, UnreadBadge, listWhen, messageWhen, shortDateRange, toast, longDay;
 import '../followed_topics.dart';
 import '../inbox_ui.dart' show inboxTab, inboxMark, openInboxChat, InboxChatScreen;
 import '../interaction_motion.dart';
@@ -77,6 +84,7 @@ part 'tldr_activity.dart';
 part 'tldr_visuals.dart';
 part 'tldr_plots.dart';
 part 'tldr_moments.dart';
+part 'tldr_front_page.dart';
 
 /// The idle conversation pane shows TL;DR until the person switches back to the logo.
 const tldrChoice = 'tldr_dashboard';
@@ -642,6 +650,7 @@ class _TldrDashboardState extends State<TldrDashboard> {
           child: Builder(builder: (context) => _Decisions(day.app, items, options, !editing && Summaries.chosen(day.app) && TickerMode.valuesOf(context).enabled)),
         ),
         TldrWidget.media => _Media(items, options),
+        TldrWidget.frontPage => _FrontPage(cards: filtered(id), day: day, options: options, still: editing),
       };
     }
 

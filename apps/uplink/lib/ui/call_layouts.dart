@@ -34,6 +34,7 @@ import '../l10n/words.dart';
 import '../voice/friend_calls.dart' show FriendRung;
 import 'common.dart' show IconTap;
 import 'connecting_banner.dart';
+import 'dialup/bevel.dart' show isBevelChrome;
 import 'dialup/parts.dart' show voiceCorner;
 import 'flat_line.dart' show pictureOfSpace;
 import 'headset_line.dart';
@@ -44,8 +45,9 @@ import 'skeleton.dart';
 import 'space_designs/space_design.dart';
 import 'spotify_panel.dart' show SongCover;
 import 'tile_grid.dart';
-import 'voice_screen.dart' show LinkBadge, TileTool, TileTools, callFace, ownVideoTools;
+import 'voice_screen.dart' show LinkBadge, TileTool, TileTools, callFace, callLight, ownVideoTools;
 import 'motion/motion.dart';
+import 'person_light.dart';
 
 /// The ways a call's people are laid out, each with the name, the line and the icon the call's view menu shows for it
 /// ([CallViewMenu], which draws the name and the line in the language the app is in).
@@ -925,13 +927,36 @@ class _VoiceLevelBuilderState extends State<VoiceLevelBuilder> {
   Widget build(BuildContext context) => widget.builder(context, _level);
 }
 
+/// Someone's light in the call (lib/ui/person_light.dart), from the picture their face is drawn with. None for the
+/// music, for someone still in bones, and in a look of square faces, which keeps its own grounds and green.
+class _Lit extends StatelessWidget {
+  const _Lit({required SpaceCall call, required this.person, required this.builder}) : spaceCall = call;
+  final SpaceCall spaceCall;
+  final SpacePerson person;
+  final Widget Function(BuildContext context, PersonLight? light) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = person, room = spaceCall.room;
+    if (p.music || isBevelChrome(context.tokens) || Boned.within(context)) return builder(context, null);
+    if (room != null) return SpacePicture(room: room, id: p.me ? room.me : p.id, builder: (context, picture) => LitBy(picture: picture, builder: builder));
+    return callLight(context, spaceCall.channel, p.id, username: p.username, builder: builder);
+  }
+}
+
+/// How strongly someone's light is up: out while they are quiet, and never faint once they talk.
+double _lampOf(SpacePerson p, double level) => !p.muted && level > SpaceCall.talking ? (.45 + level).clamp(0.0, 1.0) : 0;
+
 /// Someone's face with the app's rings going out from it while they talk: their picture as the space keeps it, or in
 /// a friend's call as they sent it (lib/ui/voice_screen.dart's callFace), and the music's cover.
 class _Face extends StatelessWidget {
-  const _Face({required SpaceCall call, required this.person, required this.size}) : spaceCall = call;
+  const _Face({required SpaceCall call, required this.person, required this.size, this.light}) : spaceCall = call;
   final SpaceCall spaceCall;
   final SpacePerson person;
   final double size;
+
+  /// Their own light (lib/ui/person_light.dart), which the rings are drawn in.
+  final PersonLight? light;
 
   @override
   Widget build(BuildContext context) {
@@ -945,13 +970,15 @@ class _Face extends StatelessWidget {
         if (p.music) return RippleAvatar(name: p.name, level: level, size: size, isolate: true, child: SongCover(url: p.cover, size: size));
         final loud = p.muted ? 0.0 : level;
         final room = call.room;
+        // On a look with square faces the rings are its own green, and there is no light.
+        final color = light?.ring;
         // How this device's connection to them stands, where it isn't simply through (GMFB-4).
         return LinkBadge(
           id: p.id,
           size: size,
           child: room != null
-              ? SpacePicture(room: room, id: p.me ? room.me : p.id, builder: (context, picture) => RippleAvatar(name: name, level: loud, muted: p.muted, size: size, isolate: true, child: pictureOfSpace(context, picture, size)))
-              : callFace(context, call.channel, p.id, name: name, username: p.username, level: loud, muted: p.muted, size: size, isolate: true),
+              ? SpacePicture(room: room, id: p.me ? room.me : p.id, builder: (context, picture) => RippleAvatar(name: name, level: loud, muted: p.muted, size: size, isolate: true, color: color, child: pictureOfSpace(context, picture, size)))
+              : callFace(context, call.channel, p.id, name: name, username: p.username, level: loud, muted: p.muted, size: size, isolate: true, color: color),
         ).onActivation(context, ControlEffect.speaker, loud > SpaceCall.talking, onInsert: true);
       },
     );
@@ -1013,27 +1040,34 @@ class _PersonTile extends StatelessWidget {
           // where the words are drawn larger.
           final above = math.max(0.0, box.maxHeight - 26 - _grown(context, t.fontSize('xs')));
           final face = (math.min(box.maxWidth, above) * 0.6).clamp(24.0, faceMost);
-          return VoiceLevelBuilder(
+          return _Lit(call: call, person: p, builder: (context, light) => VoiceLevelBuilder(
             levels: call.levels,
             id: p.id,
             builder: (context, level) {
               final talking = !p.muted && !p.music && level > SpaceCall.talking;
-              final edge = talking ? 2.5 : 1.0;
+              // Their light is the tile's ground where there is no picture over it: it says who talks, so the edge
+              // need not thicken.
+              final ground = pictured ? null : light;
+              final edge = talking && ground == null ? 2.5 : 1.0;
+              Widget lit(Widget tile) => ground == null ? tile : VoiceLight(light: ground, level: _lampOf(p, level), corner: corner, child: tile);
               // Rings round the whole tile where there is a picture in it and so no face to ring.
               return VoiceRipples(
                 level: pictured ? level : 0,
                 muted: p.muted,
-                color: green,
+                color: light?.ring ?? green,
                 reach: small ? 8 : 14,
                 corner: corner,
                 // The edge warms as they start and cools as they stop.
-                child: AnimatedContainer(
+                child: lit(AnimatedContainer(
                   duration: Pace.time(context, talking ? Pace.touch : Pace.medium),
                   curve: Pace.arrive,
                   decoration: BoxDecoration(
-                    color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
+                    color: ground != null ? t.color('app-ink').withValues(alpha: state.pressed ? .06 : 0) : t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
                     borderRadius: BorderRadius.circular(corner),
-                    border: Border.all(color: talking ? green : t.color('app-rule'), width: edge),
+                    border: Border.all(
+                      color: ground != null ? ground.vivid.withValues(alpha: talking ? .6 : .12) : talking ? light?.ring ?? green : t.color('app-rule'),
+                      width: edge,
+                    ),
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(math.max(0, corner - edge)),
@@ -1043,7 +1077,7 @@ class _PersonTile extends StatelessWidget {
                       else if (pictured)
                         SpaceVideo(call: call, person: p, whole: whole)
                       else
-                        PositionedDirectional(start: 0, end: 0, top: 0, height: above, child: Center(child: ExcludeSemantics(child: _Face(call: call, person: p, size: face)))),
+                        PositionedDirectional(start: 0, end: 0, top: 0, height: above, child: Center(child: ExcludeSemantics(child: _Face(call: call, person: p, size: face, light: light)))),
                       PositionedDirectional(
                         start: inset,
                         end: inset,
@@ -1078,10 +1112,10 @@ class _PersonTile extends StatelessWidget {
                       ),
                     ]),
                   ),
-                ),
+                )),
               );
             },
-          );
+          ));
         }))),
       ),
     )));
@@ -1122,26 +1156,31 @@ class _FaceCell extends StatelessWidget {
           child: Stack(clipBehavior: Clip.none, children: [
             if (pictured)
               // Their picture in the face's place, ringed as a face is.
-              VoiceLevelBuilder(
+              _Lit(call: call, person: p, builder: (context, light) => VoiceLevelBuilder(
                 levels: call.levels,
                 id: p.id,
                 builder: (context, level) {
                   final talking = !p.muted && level > SpaceCall.talking;
+                  final ring = light?.ring ?? t.online;
                   return VoiceRipples(
                     level: level,
                     muted: p.muted,
-                    color: t.online,
+                    color: ring,
                     reach: face / 2 * 0.85,
                     isolate: true,
                     child: Container(
-                      foregroundDecoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: talking ? t.online : t.color('app-rule'), width: talking ? 2.5 : 1)),
+                      foregroundDecoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: talking ? ring : t.color('app-rule'), width: talking ? 2.5 : 1)),
                       child: ClipOval(child: SizedBox.square(dimension: face, child: stand ?? SpaceVideo(call: call, person: p))),
                     ),
                   );
                 },
-              )
+              ))
             else
-              ExcludeSemantics(child: _Face(call: call, person: p, size: face)),
+              ExcludeSemantics(child: _Lit(call: call, person: p, builder: (context, light) {
+                final shown = _Face(call: call, person: p, size: face, light: light);
+                if (light == null) return shown;
+                return VoiceLevelBuilder(levels: call.levels, id: p.id, builder: (context, level) => VoiceLight(light: light, level: _lampOf(p, level), child: shown));
+              })),
             PositionedDirectional(
               end: -2,
               bottom: -2,
@@ -1276,7 +1315,11 @@ class _Rung extends StatelessWidget {
         Text(rung.ringing ? 'Calling…'.t : 'Connecting…'.t, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: video ? ink : t.color('app-ink-3'))),
       ])),
     ]);
-    if (!video) return Center(child: body);
+    if (!video) {
+      final seen = Center(child: body);
+      if (isBevelChrome(t)) return seen;
+      return RungLight(picture: buddy.picture, ringing: rung.ringing, child: SizedBox.fromSize(size: room, child: seen));
+    }
     final h = math.min(room.height, room.width / tileAspect);
     return Center(child: SizedBox(width: math.min(room.width, h * tileAspect).floorToDouble(), height: h.floorToDouble(), child: Stack(alignment: Alignment.center, children: [
       Positioned.fill(child: Seat(id: me.id, child: _PersonTile(key: const ValueKey('call-tile-me'), call: call, person: me, whole: whole))),

@@ -43,6 +43,7 @@ extension _WidgetLabels on TldrWidget {
     TldrWidget.callRewind => 'Call rewind'.t,
     TldrWidget.topicTides => 'Topic tides'.t,
     TldrWidget.contextZoom => 'Context zoom'.t,
+    TldrWidget.frontPage => 'Front page'.t,
   };
 
   LucideIcon get icon => switch (this) {
@@ -74,6 +75,7 @@ extension _WidgetLabels on TldrWidget {
     TldrWidget.callRewind => Lucide.play,
     TldrWidget.topicTides => Lucide.waves,
     TldrWidget.contextZoom => Lucide.zoomIn,
+    TldrWidget.frontPage => Lucide.bookOpenText,
   };
 }
 

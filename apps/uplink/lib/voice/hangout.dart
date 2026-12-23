@@ -21,6 +21,7 @@ import '../circles/circle_keys.dart';
 import 'roles.dart';
 import 'web_roster.dart';
 import 'voice.dart';
+import 'voice_shape.dart';
 import '../me/me.dart' show Me;
 import '../me/pictures.dart';
 import 'message_card.dart';
@@ -1258,7 +1259,7 @@ class HangoutRoom extends ChangeNotifier {
   /// [thread]: the message whose thread this goes in (GMFB-36); it quotes that message where nothing else is answered.
   /// [byName]: the name it is written under, where not this device's own (Claude's answers: lib/circles/claude.dart).
   /// [agent]: signed delegation attribution when writing as a delegated agent (lib/agents/agent.dart).
-  bool sendWith({String text = '', List<SpaceFile> files = const [], String? sticker, bool voice = false, String? id, int? at, List<Mention> mentions = const [], PluginChatNote? note, SpaceReply? reply, String? thread, String? byName, AgentAttribution? agent, List<MessageCard> cards = const []}) {
+  bool sendWith({String text = '', List<SpaceFile> files = const [], String? sticker, bool voice = false, VoiceShape? shape, String? id, int? at, List<Mention> mentions = const [], PluginChatNote? note, SpaceReply? reply, String? thread, String? byName, AgentAttribution? agent, List<MessageCard> cards = const []}) {
     var words = text.trim();
     if (sticker != null && !HangoutMessage.stickerPattern.hasMatch(sticker)) return false;
     final extra = files.isNotEmpty || sticker != null || cards.isNotEmpty;
@@ -1275,6 +1276,7 @@ class HangoutRoom extends ChangeNotifier {
       files: sticker != null ? const [] : files.take(HangoutMessage.mostFiles).toList(),
       sticker: sticker,
       voice: voice && files.length == 1 && sticker == null,
+      shape: voice && files.length == 1 && sticker == null ? shape : null,
       // Counted in the words as sent: trimmed, and cut short where too long (a mention past the cut goes).
       mentions: Mention.checked(Mention.trimmed(mentions, text), words),
       note: extra ? null : note,
@@ -1837,7 +1839,7 @@ class HangoutRoom extends ChangeNotifier {
   /// Sends [picked] (files on this device) up, sealed, with [text], and the message once they are all there; null where
   /// this device may not write here or nothing could be read. [voice]: the one file is a voice message. [thread]: the
   /// message whose thread it goes in ([sendWith]).
-  OutgoingMessage? sendFiles(List<({String path, bool owned})> picked, ChatUploads uploads, {String text = '', bool voice = false, List<Mention> mentions = const [], SpaceReply? reply, String? thread}) {
+  OutgoingMessage? sendFiles(List<({String path, bool owned})> picked, ChatUploads uploads, {String text = '', bool voice = false, VoiceShape? shape, List<Mention> mentions = const [], SpaceReply? reply, String? thread}) {
     if (!mayWriteIn(thread)) return null;
     final files = <OutgoingFile>[];
     for (final p in picked.take(HangoutMessage.mostFiles)) {
@@ -1854,7 +1856,7 @@ class HangoutRoom extends ChangeNotifier {
     if (files.isEmpty) return null;
     var words = text.trim();
     if (words.length > HangoutMessage.mostWordsWith) words = words.substring(0, HangoutMessage.mostWordsWith);
-    final o = OutgoingMessage(id: NetCrypto.hex(NetCrypto.randomBytes(8)), text: words, files: files, at: DateTime.now().millisecondsSinceEpoch, voice: voice && files.length == 1, mentions: Mention.trimmed(mentions, text), reply: reply, thread: thread);
+    final o = OutgoingMessage(id: NetCrypto.hex(NetCrypto.randomBytes(8)), text: words, files: files, at: DateTime.now().millisecondsSinceEpoch, voice: voice && files.length == 1, shape: shape, mentions: Mention.trimmed(mentions, text), reply: reply, thread: thread);
     outgoing.add(o);
     _said(came: true);
     unawaited(_push(o, uploads));
@@ -1902,7 +1904,7 @@ class HangoutRoom extends ChangeNotifier {
           }(),
     ]);
     if (!outgoing.contains(o) || o.files.any((f) => f.file == null)) return;
-    if (sendWith(id: o.id, text: o.text, files: [for (final f in o.files) f.file!], voice: o.voice, mentions: o.mentions, reply: o.reply, thread: o.thread)) {
+    if (sendWith(id: o.id, text: o.text, files: [for (final f in o.files) f.file!], voice: o.voice, shape: o.shape, mentions: o.mentions, reply: o.reply, thread: o.thread)) {
       outgoing.remove(o);
     } else {
       o.error = putOut ?? 'Your role can\'t send messages here.';
@@ -3712,7 +3714,7 @@ class HangoutPerson {
 ///
 /// **On the wire** `{id, x, at, n}`, and with something besides words `w` (the words), `a` (the files, each a
 /// [SpaceFile]'s description less who and when, which the message says), `st` (a sticker's name, `love-03`: the
-/// sticker is in every app already, so nothing goes up) and `vo` (the one file is a voice message). A build from before
+/// sticker is in every app already, so nothing goes up) and `vo` (the one file is a voice message) with `wf` ([VoiceShape], how loud it is as it goes). A build from before
 /// reads only `x`, so there it is a line saying what came ([fallback]: "📎 photo.jpg", "Sticker"), the words under it.
 ///
 /// Since 2026-11-19 `mn`, who its words mention ([Mention]: `[start, length, id]` each, counted in the words): a build
@@ -3722,7 +3724,7 @@ class HangoutPerson {
 /// (lib/files/files_store.dart, [ChatUploads]), but never written in its list: only the message knows of them.
 @immutable
 class HangoutMessage {
-  const HangoutMessage({required this.id, required this.from, required this.name, required this.text, required this.at, this.files = const [], this.sticker, this.voice = false, this.mentions = const [], this.poll, this.note, this.edited, this.reply, this.thread, this.circle, this.paid, this.cards = const [], this.agent, this.seal, this.sealedWords, this.editSeal});
+  const HangoutMessage({required this.id, required this.from, required this.name, required this.text, required this.at, this.files = const [], this.sticker, this.voice = false, this.shape, this.mentions = const [], this.poll, this.note, this.edited, this.reply, this.thread, this.circle, this.paid, this.cards = const [], this.agent, this.seal, this.sealedWords, this.editSeal});
   final String id;
 
   /// Its writer's seal on it (`sl`, lib/voice/space_seals.dart: their key and signature, in base64), so that any device
@@ -3760,6 +3762,10 @@ class HangoutMessage {
 
   /// Its one file is a voice message, recorded in the chat.
   final bool voice;
+
+  /// How loud that voice message is from start to end, as the microphone heard it (`wf`, since 2026-12-22): what it is
+  /// drawn as. Not in its seal: whoever hands it on could only draw it wrong. A build from before reads none of it.
+  final VoiceShape? shape;
 
   /// Who its words mention, by where each "@Name" is in [text]; only ones that check out against it (Mention.checked).
   final List<Mention> mentions;
@@ -3844,6 +3850,7 @@ class HangoutMessage {
         files: files ?? this.files,
         sticker: sticker,
         voice: voice,
+        shape: shape,
         mentions: mentions ?? this.mentions,
         poll: poll,
         note: note,
@@ -3870,6 +3877,7 @@ class HangoutMessage {
         files: files,
         sticker: sticker,
         voice: voice,
+        shape: shape,
         mentions: mentions,
         poll: poll,
         note: note,
@@ -3897,6 +3905,7 @@ class HangoutMessage {
         files: files,
         sticker: sticker,
         voice: voice,
+        shape: shape,
         mentions: mentions,
         poll: poll,
         note: note,
@@ -3919,6 +3928,7 @@ class HangoutMessage {
         files: files,
         sticker: sticker,
         voice: voice,
+        shape: shape,
         mentions: mentions,
         poll: poll,
         note: note,
@@ -3942,6 +3952,7 @@ class HangoutMessage {
         if (files.isNotEmpty) 'a': [for (final f in files) f.toJson()..remove('u')..remove('at')],
         'st': ?sticker,
         if (voice && files.isNotEmpty) 'vo': 1,
+        if (voice && files.isNotEmpty) 'wf': ?shape?.said,
         if (mentions.isNotEmpty) 'mn': [for (final m in mentions) m.toJson()],
         if (poll != null) 'pl': poll!.toJson(),
         if (note != null) 'pn': note!.toJson(),
@@ -3993,6 +4004,7 @@ class HangoutMessage {
       files: sticker != null ? const [] : files,
       sticker: sticker,
       voice: j['vo'] == 1 && files.length == 1 && sticker == null,
+      shape: j['vo'] == 1 && files.length == 1 && sticker == null ? VoiceShape.read(j['wf']) : null,
       mentions: Mention.checked(mentions, kept),
       poll: poll,
       // A plugin's note is words with a card over them: never with files, a sticker or a poll.
@@ -4059,7 +4071,7 @@ class OutgoingFile {
 /// take, to the row that shows them (lib/ui/space_chat_files.dart SpaceOutgoing): the room, which tells everyone, says
 /// only that one starts, is up, stopped or is let go of. Never disposed of: it goes with the last row that holds it.
 class OutgoingMessage extends ChangeNotifier {
-  OutgoingMessage({required this.id, required this.text, required this.files, required this.at, this.voice = false, this.mentions = const [], this.reply, this.thread});
+  OutgoingMessage({required this.id, required this.text, required this.files, required this.at, this.voice = false, this.shape, this.mentions = const [], this.reply, this.thread});
   final String id;
 
   /// The message whose thread it goes in (GMFB-36), or null for one of the space's own: shown in that thread while it
@@ -4075,6 +4087,9 @@ class OutgoingMessage extends ChangeNotifier {
   final List<OutgoingFile> files;
   final int at;
   final bool voice;
+
+  /// How loud it is from start to end, where it is a voice message.
+  final VoiceShape? shape;
 
   /// Why it wasn't sent, where all its files went up and the message itself was refused.
   String? error;

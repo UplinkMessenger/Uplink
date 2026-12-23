@@ -634,7 +634,8 @@ void main() {
         d = await picture();
         final call = tester.getRect(keyed('tg-voice-panel'));
         expect(d.at(call.bottomLeft + const Offset(3, -3)), black, reason: why);
-        expect(d.at(call.centerLeft + const Offset(3, 0)), black, reason: why);
+        // Black, but for the little that falls this far of the light of whoever is talking (lib/ui/person_light.dart).
+        expect(d.at(call.centerLeft + const Offset(3, 0)).computeLuminance(), lessThan(.002), reason: why);
         expect(tester.element(keyed('tg-chat-panel')).tokens.isDark, tester.element(find.byType(TelegramCall)).tokens.isDark, reason: 'the chat is not on the call\'s ground: $why');
         // A friend's or a group's call.
         Voice.instance.session = crowdSession(6);
