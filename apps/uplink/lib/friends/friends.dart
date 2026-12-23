@@ -18,6 +18,7 @@ import '../net/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
 import '../sounds.dart';
+import '../chat/here.dart';
 import '../chat/typing.dart';
 import 'buddies.dart' show Buddies;
 import 'own_devices.dart';
@@ -608,7 +609,11 @@ class Friends extends ChangeNotifier {
     // A friend typing (lib/chat/typing.dart): shown in their chat; from anyone else, passed over without a word.
     if (kind == 'typing') {
       final who = _whose(r.peer.id);
-      if (who != null) Typing.instance.heard(Typing.friendChat(who.address), r.peer.id, on: r.envelope.body['on'] == true, at: r.envelope.at);
+      if (who == null) return;
+      final chat = Typing.friendChat(who.address);
+      Typing.instance.heard(chat, r.peer.id, on: r.envelope.body['on'] == true, at: r.envelope.at);
+      // And whether they have the chat open, where they say (lib/chat/here.dart).
+      if (r.envelope.body['here'] case final bool here) Here.open.heard(chat, r.peer.id, on: here, at: r.envelope.at);
       return;
     }
     if (kind != 'friend' && kind != 'text') return;
@@ -2402,12 +2407,18 @@ class Friends extends ChangeNotifier {
 
   /// Tells a friend this device is typing to them ([on]) or stopped (lib/chat/typing.dart): no answer asked, nothing kept,
   /// nothing at all where they aren't using the app now or no route that costs nothing is up.
-  Future<void> sendTyping(String address, bool on) async {
+  Future<void> sendTyping(String address, bool on) => _sayNow(address, {'on': on});
+
+  /// The same of their chat being open on this device ([here], lib/chat/here.dart), with whether it is being typed in: an
+  /// Uplink from before reads that alone.
+  Future<void> sendHere(String address, bool here, {required bool typing}) => _sayNow(address, {'on': typing, 'here': here});
+
+  Future<void> _sayNow(String address, Map<String, Object?> body) async {
     if (!_started || !isFriend(address) || !_port.internet) return;
     final peer = _peerFor(address);
     if (peer == null || !hereNow(peer.id)) return;
     try {
-      await _port.send(peer, Envelope(kind: 'typing', ack: false, body: {'on': on}));
+      await _port.send(peer, Envelope(kind: 'typing', ack: false, body: body));
     } catch (_) {}
   }
 

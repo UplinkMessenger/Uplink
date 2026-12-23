@@ -20,6 +20,7 @@ import '../art/pixel_emoji.dart';
 import '../appearance/backgrounds.dart';
 import '../chat/composer_handoff.dart';
 import '../chat/dm_reply.dart';
+import '../chat/here.dart';
 import '../drop/host.dart';
 import '../drop/screen.dart';
 import '../chat/edits.dart';
@@ -99,6 +100,8 @@ import 'motion/motion.dart';
 import 'motion/ticks.dart';
 import 'jump_to_latest.dart';
 import 'loud.dart';
+import 'both_here.dart';
+import 'dialup/bevel.dart' show isBevelChrome;
 import 'markdown_field.dart';
 import 'media_menu.dart';
 import 'mention_field.dart' show mentionStyle;
@@ -358,6 +361,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
   });
 
+  /// This chat being open, told to the friend it is with (lib/chat/here.dart): one friend's chat alone.
+  late final _hereOut = HereOut((here) => unawaited(Friends.instance.sendHere(_people.first.address, here, typing: _typingOut.on)),
+    may: () => _currentThread && AppSeen.inFront && _friendAlone && Here.shared(AppState.of(context)));
+  bool get _friendAlone => !_isGhost && !_notes && _typingChat != null;
+
   /// Written to by username (`@name`, lib/standalone): words alone go that way, no pictures, stickers or voice yet.
   bool get _byName => _gmGroup == null && _people.isNotEmpty && _people.every((p) => p.address.startsWith('@'));
 
@@ -488,6 +496,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         if (!mounted) return;
         setState(() => _people = p);
         _loadE2e();
+        _hereOut.look();
       });
     }
     _changes = Sms.instance.changes.stream.listen((t) {
@@ -548,6 +557,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     _pending.forEach(_letPartsGo);
     if (_editing == null && widget.validateDraft == null) Sms.instance.setDraft(widget.thread, _text.text);
     _typingOut.dispose();
+    _hereOut.leave();
     // The spot itself was kept by the arrow (JumpToLatest) as it went; how many messages it took to get there goes with it.
     ScrollMemory.hold(_spot, _limit);
     _scroll.dispose();
@@ -571,12 +581,15 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       // No longer in front: what comes now is unread until the person is back, on this device and the others.
       Sms.instance.setOpenThread(null);
     }
+    _hereOut.look();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _around++;
+    // The switch for it is among the app's (Here.shared).
+    WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _hereOut.look() : null);
     final fold = AppState.of(context).foldReactions;
     if (fold == _foldOn) return;
     _foldOn = fold;
@@ -631,6 +644,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   void _friendsChanged() {
     if (mounted) _loadE2e();
+    if (mounted) _hereOut.look();
   }
 
   /// Add friend.
@@ -2193,6 +2207,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       ],
       body: Stack(children: [
         if (!background.isNone) Positioned.fill(child: ChatBackgroundLayer(background: background)),
+        if (_friendAlone && !isBevelChrome(t)) Positioned.fill(child: BothHere(chat: _typingChat!, person: _people.first)),
         // Dial-Up writes the conversation as a chat room's transcript (lib/ui/message_line.dart); every other look draws
         // its bubbles, untouched.
         Positioned.fill(

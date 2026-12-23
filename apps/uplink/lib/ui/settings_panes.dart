@@ -17,6 +17,7 @@ import '../analytics/analytics.dart';
 import '../api/remote.dart';
 import '../api/server.dart';
 import '../app_state.dart';
+import '../chat/here.dart';
 import '../art/app_icon.dart';
 import '../appearance/appearance.dart';
 import '../desktop/platform.dart' show computerWord;
@@ -158,7 +159,7 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
         ...voice.page(context, model),
       ]),
     folder('look', 'Appearance', Lucide.palette, 'preferences', ['appearance'], inline: {'appearance'}),
-    folder('security', 'Privacy & security', Lucide.shieldCheck, 'system', ['security-switches', ...FeatureHome.safety.pages, 'encryption', if (Sms.browser) 'vpn', 'blocked', 'pay-to-dm', 'reports', 'usage'], inline: {'security-switches', 'usage'}),
+    folder('security', 'Privacy & security', Lucide.shieldCheck, 'system', ['security-switches', ...FeatureHome.safety.pages, 'encryption', if (Sms.browser) 'vpn', 'blocked', 'pay-to-dm', 'reports', 'both-here', 'usage'], inline: {'security-switches', 'both-here', 'usage'}),
     if (FeatureHome.storage.pages.any(each.containsKey))
       folder('storage', 'Storage', Lucide.trash2, 'system', FeatureHome.storage.pages.toList()),
     folder('devices', StoreBuild.on ? 'Devices' : 'Devices & chat apps', Lucide.link, 'system', ['computers', 'phone', 'account-sessions', 'rcs', 'gmessages', 'connections', 'agents', 'keyboard']),
@@ -475,6 +476,25 @@ List<SettingsSection> _sectionsEach() => [
       return n == 0 ? 'None' : '$n ${n == 1 ? 'person' : 'people'}';
     },
     page: _blocked,
+  ),
+  // A friend and this account having their chat open at once (lib/chat/here.dart): told both ways, or neither.
+  SettingsSection(
+    id: 'both-here',
+    label: 'Both here',
+    icon: _icon(LucideMore.sunMedium),
+    hue: 'amber',
+    group: 'privacy',
+    summary: (m) => _onOff(m.app.flag(Here.setting)),
+    page: (context, m) => [
+      PaneSection(children: [
+        SettingRow(
+          icon: _icon(LucideMore.sunMedium),
+          label: 'Both here',
+          hint: const Tr('A soft light falls on a chat while you and your friend both have it open. Off, neither of you is told.'),
+          control: GlacierSwitch(checked: m.app.flag(Here.setting), onCheckedChange: (v) => m.app.setFlag(Here.setting, v), ariaLabel: 'Both here'),
+        ),
+      ]),
+    ],
   ),
   // Usage events to PostHog are opt-in on the App Store.
   SettingsSection(

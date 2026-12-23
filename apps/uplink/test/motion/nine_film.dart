@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/chat/here.dart';
+import 'package:ghost_messaging/chat/typing.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/sms.dart';
@@ -257,9 +259,9 @@ void main() {
     });
   }, () => data);
 
-  film('loud', 'Held down, Send says it louder', (f) async {
-    final sam = Buddy(username: 'samrivera', id: 'sam', key: '', name: names[1], picture: base64Encode(studioFace(1)!), state: 'yes');
-    Buddies.instance.all = [sam];
+  /// The second chat as one with a friend by username, who takes whatever is sent.
+  void friendly() {
+    Buddies.instance.all = [Buddy(username: 'samrivera', id: 'sam', key: '', name: names[1], picture: base64Encode(studioFace(1)!), state: 'yes')];
     final row = data.phone.rows.firstWhere((r) => r['id'] == 2), was = row['people'];
     row['people'] = [{...person(1), 'address': '@samrivera'}];
     Friends.instance = _Sends((words) => data.phone.history[2]!.insert(0, said(null, words, 0)));
@@ -268,6 +270,10 @@ void main() {
       Friends.instance = null;
       row['people'] = was;
     });
+  }
+
+  film('loud', 'Held down, Send says it louder', (f) async {
+    friendly();
     data.phone.history[2] = [said(1, 'They put the result up. Go and look', 1), said(null, 'I can not look', 2), said(1, 'Look!', 3), said(null, 'Any news?', 40)];
     await chat(f, 1, address: '@samrivera');
     await f.click(find.byType(EditableText).last);
@@ -299,5 +305,26 @@ void main() {
       await f.moveTo(const Offset(1000, 300), ms: 420);
       await f.roll(500);
     });
+  }, () => data);
+
+  film('both-here', 'Both of you have the chat open', (f) async {
+    friendly();
+    data.phone.history[2] = [said(1, 'Then I am definitely coming', 1), said(null, 'The good one', 2), said(1, 'The good one or the loud one?', 3), said(null, 'Lee is bringing the lamp', 4), said(1, 'Perfect, I can make eight', 9), said(null, 'I moved the reading to eight', 10)];
+    await chat(f, 1, address: '@samrivera');
+    f.hideHand();
+    final room = Typing.friendChat('@samrivera');
+    await f.shoot('both-here', stage, () async {
+      await f.roll(500);
+      Here.open.heard(room, 'sam', on: true);
+      await f.roll(2200);
+      Typing.instance.heard(room, 'sam', on: true);
+      await f.roll(1700);
+      Typing.instance.heard(room, 'sam', on: false);
+      await f.roll(1300);
+      Here.open.heard(room, 'sam', on: false);
+      await f.roll(1200);
+    });
+    Here.open.clear();
+    Typing.instance.clear();
   }, () => data);
 }
