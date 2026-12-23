@@ -374,8 +374,8 @@ class _RenderHover extends RenderProxyBox {
   Color _tone(Color? ground) {
     final dark = _ink.computeLuminance() > .5, on = ground ?? state._page;
     final light = on == null ? !dark : on.computeLuminance() > .4;
-    if (light == dark) return light ? const Color(0x2E000000) : const Color(0x2EFFFFFF);
-    return light ? const Color(0x12000000) : const Color(0x1AFFFFFF);
+    if (light == dark) return light ? const Color(0x17000000) : const Color(0x17FFFFFF);
+    return light ? const Color(0x09000000) : const Color(0x0DFFFFFF);
   }
 
   Rect _wash(Canvas canvas) {

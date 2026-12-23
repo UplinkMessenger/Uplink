@@ -76,7 +76,7 @@ void main() {
     await settle(tester);
     final [on, edge, next] = await tone(tester, [middle, corner, beside]);
     expect(on, greaterThan(first));
-    expect(on, inInclusiveRange(30, 50), reason: 'a tone, not a light');
+    expect(on, inInclusiveRange(24, 34), reason: 'a quiet tone, not a light');
     expect((edge, next), (16, 16), reason: 'its corners are the row\'s, and the next row has none');
     expect(hoverGround(key('0')), tester.getRect(key('0')));
     still();
@@ -154,21 +154,21 @@ void main() {
     final (white0, white1) = await change('solid', mouse);
     final (dark0, dark1) = await change('dark', mouse);
     final (bare0, bare1) = await change('bare', mouse);
-    expect(white0 - white1, inInclusiveRange(30, 60));
-    expect(dark1 - dark0, inInclusiveRange(12, 40));
-    expect(bare1 - bare0, inInclusiveRange(12, 40));
+    expect(white0 - white1, inInclusiveRange(15, 30));
+    expect(dark1 - dark0, inInclusiveRange(7, 18));
+    expect(bare1 - bare0, inInclusiveRange(7, 18));
 
     // A black page in a light theme, as a call is: light on the dark still.
     await stage(tester, pair, theme: 'light', page: const Color(0xFF000000));
     await to(tester, mouse, const Offset(700, 560));
     await settle(tester);
     final (call0, call1) = await change('bare', mouse);
-    expect(call1 - call0, greaterThan(12));
+    expect(call1 - call0, inInclusiveRange(15, 30));
     await stage(tester, pair, theme: 'light', page: white);
     await to(tester, mouse, const Offset(700, 560));
     await settle(tester);
     final (page0, page1) = await change('bare', mouse);
-    expect(page0 - page1, inInclusiveRange(10, 30));
+    expect(page0 - page1, inInclusiveRange(5, 14));
   });
 
   testWidgets('it leaves a solid button in that one\'s own tone, and crosses the gap in the page\'s', (tester) async {
@@ -178,9 +178,9 @@ void main() {
     await settle(tester);
     await to(tester, mouse, const Offset(160, 20), 100);
     final [left, gap, right] = await tone(tester, const [Offset(94, 6), Offset(105, 6), Offset(124, 6)]);
-    expect(left, lessThan(230));
+    expect(left, inInclusiveRange(225, 240));
     expect(right, left);
-    expect(gap, inInclusiveRange(20, 60));
+    expect(gap, inInclusiveRange(23, 34));
     await settle(tester);
     expect(await tone(tester, const [Offset(94, 6), Offset(105, 6)]), [255, 16]);
     still();
