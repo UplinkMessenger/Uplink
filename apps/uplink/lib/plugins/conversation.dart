@@ -127,6 +127,22 @@ class ConversationPlugins {
     ];
   }
 
+  /// Composer actions from enabled device plugins for chats outside SMS threads (such as Circle spaces).
+  static List<Widget> composerFor(
+    BuildContext context, {
+    required String text,
+    required void Function(String text) write,
+    PluginRegistry? registry,
+  }) {
+    final plugins = ConversationPlugins(
+      thread: -1,
+      people: () => const [],
+      write: write,
+      registry: registry,
+    );
+    return plugins.composer(context, text: text);
+  }
+
   /// What the plugins put under [m]'s bubble: a link's card, things to do with what it says.
   List<Widget> under(BuildContext context, Message m) {
     final store = AppStore(AppState.of(context));

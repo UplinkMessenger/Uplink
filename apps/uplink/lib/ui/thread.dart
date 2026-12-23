@@ -3105,6 +3105,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               onVault: !editing && !_notes && !_sending && _scheduleTarget != null &&
                   (_isGhost || !_byName || friend != null) && vaultPlugin(AppState.of(context)) != null ? _shareVault : null,
               extra: [
+                if (!editing) ..._plugins.composer(context, text: _text.text),
                 if (friend case final buddy? when !editing && !_notes && transferPlugin(AppState.of(context), location: true) != null)
                   IconTap(key: const ValueKey('composer-share-location'), icon: Lucide.mapPin, label: 'Share Location', size: 19, box: composerButtonSize(t), color: t.color('app-ink-2'), onPressed: () => openTransfer(context, friend: buddy, pin: true)),
                 if (!editing && friend != null && walletOn(context))

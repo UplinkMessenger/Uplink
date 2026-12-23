@@ -32,6 +32,7 @@ Generated from the shipping registry. Run `flutter test --dart-define=UPDATE_PLU
 | spotify | Spotify | Plugins | Off | circle | No |
 | wallet | Wallet | Wallet | Off | device | No |
 | discordcloner | Discord cloner | Plugins | Off | device | No |
+| bonsai | Bonsai | Plugins | Off | device | Yes |
 | nettelegram | Telegram | Connections | Off | device | No |
 | netsignal | Signal | Connections | Off | device | No |
 | netwhatsapp | WhatsApp | Connections | Off | device | No |

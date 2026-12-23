@@ -34,6 +34,7 @@ import '../common.dart';
 import '../dialup/bevel.dart';
 import '../dialup/title_bar.dart';
 import '../translated_card.dart' show TranslatePreview;
+import '../bonsai_ui.dart' show BonsaiDiscoverPreview;
 import 'market_parts.dart';
 import 'plugin_art.dart';
 import '../../l10n/words.dart';
@@ -41,6 +42,7 @@ import '../../l10n/words.dart';
 /// A sample of the plugin in use, such as an inline translation.
 Widget? pluginPreview(GhostPlugin plugin) => switch (plugin.id) {
       'translate' => const TranslatePreview(),
+      'bonsai' => const BonsaiDiscoverPreview(),
       _ => null,
     };
 

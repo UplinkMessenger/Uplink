@@ -8,6 +8,7 @@ import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 import '../circles/claude.dart' show ClaudePlugin, CodexPlugin;
 import 'actions.dart';
 import 'auto_leveler.dart';
+import 'bonsai.dart';
 import 'cleaner.dart';
 import 'codes.dart';
 import 'discord_cloner.dart';
@@ -63,5 +64,6 @@ const List<UplinkPlugin> shippedPlugins = [
   SpotifyPlugin(),
   WalletPlugin(),
   DiscordClonerPlugin(),
+  BonsaiPlugin(),
   ...networkPlugins,
 ];

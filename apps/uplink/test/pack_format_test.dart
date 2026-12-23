@@ -190,7 +190,8 @@ void main() {
         expectError(check(bills()..['id'] = id), 'id_reserved', 'id');
       }
       expect(reservedPackIds, contains('github'));
-      expect(reservedPackIds, hasLength(39));
+      expect(reservedPackIds, contains('bonsai'));
+      expect(reservedPackIds, hasLength(40));
       expect(check(bills()..['id'] = 'bills').ok, isTrue);
       expectError(check(bills(), submission: true), 'id_example', 'id');
     });

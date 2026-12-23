@@ -51,6 +51,7 @@ import 'connecting_banner.dart';
 import 'emoji_picker.dart';
 import 'emoji_suggestions.dart';
 import 'message_card_view.dart';
+import '../plugins/conversation.dart' show ConversationPlugins;
 import 'plugin_note_card.dart';
 import 'profile_card.dart';
 import 'report_sheet.dart' show reportSpaceMessage;
@@ -4175,6 +4176,16 @@ class SpaceComposerState extends State<SpaceComposer> {
               box: composerButtonSize(t),
               onPressed: _text.text.trim().isEmpty && _editing!.files.isEmpty ? null : _send,
             ),
+      extra: _editing == null && !waiting && room.mayWrite
+          ? ConversationPlugins.composerFor(
+              context,
+              text: _text.text,
+              write: (value) {
+                _text.value = TextEditingValue(text: value, selection: TextSelection.collapsed(offset: value.length));
+                _focus.requestFocus();
+              },
+            )
+          : const [],
     );
     _text.style = mentionStyle(t);
     return VoiceRoom(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [

@@ -5,7 +5,7 @@ library;
 /// packFold of every plugin Uplink ships with, its name and each of its sections' labels: a pack's name may fold to
 /// none of these (name_reserved).
 const Set<String> reservedPluginNames = {
-  'appointments', 'autoleveler', 'claude', 'cleaner', 'codes', 'debtcollectors', 'deliveriestracking', 'discord',
+  'appointments', 'autoleveler', 'bonsai', 'claude', 'cleaner', 'codes', 'debtcollectors', 'deliveriestracking', 'discord',
   'codex', 'discordcloner',
   'fooddelivery', 'gameactivity', 'github', 'googlechat', 'humancheck', 'instagram', 'kindsoftext', 'likelyscams', 'linkpreviews',
   'livecaptions', 'matrix', 'messenger', 'microsoftteams', 'musicactivity', 'notificationsreceipts', 'notion', 'paymentreminders',

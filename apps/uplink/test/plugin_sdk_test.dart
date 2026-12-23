@@ -29,7 +29,7 @@ PluginPack _timer() => parsePackJson(starterTool('roundtable'), appVersion: '0.1
 
 void main() {
   test('every shipped entry uses the current SDK and future SDK versions fail closed', () {
-    expect(shippedPlugins, hasLength(39));
+    expect(shippedPlugins, hasLength(40));
     expect(shippedPlugins.every((p) => p.apiVersion == UplinkPlugin.currentApi), isTrue);
     expect(() => PluginRegistry(const [_FuturePlugin()]), throwsArgumentError);
     expect(PluginRegistry([]).install(const _FuturePlugin()), 'unsupported_sdk');

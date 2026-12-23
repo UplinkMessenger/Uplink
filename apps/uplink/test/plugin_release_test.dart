@@ -18,7 +18,7 @@ void main() {
     final features = shippedPlugins.where((p) => p is! NetworkPlugin);
     expect(features.map((p) => p.id), unorderedEquals(featureHomes.keys));
     expect(features.where((p) => p.home.inSettings), hasLength(17));
-    expect(features.where((p) => p.home == FeatureHome.optional), hasLength(11));
+    expect(features.where((p) => p.home == FeatureHome.optional), hasLength(12));
     expect(shippedPlugins.whereType<NetworkPlugin>(), hasLength(11));
     final rows = [
       for (final p in shippedPlugins)
