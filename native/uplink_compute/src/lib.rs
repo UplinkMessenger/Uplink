@@ -1,11 +1,7 @@
 //! Uplink's native compute library. Keep the C boundary separate from safe computation.
 #![deny(unsafe_code)]
 
-#[allow(unsafe_code)]
-mod ffi;
-mod palette;
-
-// Limit these operations to the supported platforms. Other targets keep native search.
+// The file worker calls back into Dart for reads on the same thread.
 #[cfg(any(
     test,
     target_os = "macos",
@@ -13,6 +9,12 @@ mod palette;
     target_os = "android"
 ))]
 mod digest;
+
+#[allow(unsafe_code)]
+mod ffi;
+mod palette;
+
+// Limit these operations to the supported platforms. Other targets keep native search.
 #[cfg(any(
     test,
     target_os = "macos",
