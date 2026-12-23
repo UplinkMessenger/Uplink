@@ -24,6 +24,12 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.23', '2026-12-23', [
+    'Hear a friend’s four-note callsign when they send you a direct message on Uplink.',
+    'Tap the notes around your profile picture to hear them one at a time. Regenerate your callsign or undo the change on the spot.',
+    'Your new callsign follows you across your devices, even if one was offline when you changed it.',
+    'TL;DR has a new front page, and calls have a new light and voice animation.',
+  ]),
   ReleaseNotes('0.15.22', '2026-12-22', [
     'Your callsign is a four-note tune with a matching ring of light. Play it from your profile picture or in profile settings.',
     'When you create an account, watch your callsign light up one note at a time.',

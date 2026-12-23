@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/call_sign.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chat_notice.dart';
 import 'package:ghost_messaging/standalone/overlay.dart';
@@ -67,6 +68,18 @@ void main() {
     root.deleteSync(recursive: true);
     ChatNotice.resetTiming();
     UsernameOverlay.replyEvery = const Duration(seconds: 1);
+  });
+
+  test('Android receives the callsign WAV once, rendered locally for an unread DM', () async {
+    final sign = CallSign('orbit-222');
+    final wav = await sign.render();
+    final message = {'address': '@bee', 'body': 'hi', 'at': 9000, 'mid': 'm1', 'score': sign.score};
+    await calls.invokeMethod('netTextIn', message);
+    await calls.invokeMethod('netTextIn', message);
+    await pumpEventQueue();
+    expect(phone.notices.single['callsign'], wav);
+    await calls.invokeMethod('netTextIn', {...message, 'mid': 'm2', 'score': '08990'});
+    expect(phone.notices.last.containsKey('callsign'), isFalse);
   });
 
   test('it stands on the phone: the phone\'s screens stay the phone\'s', () {

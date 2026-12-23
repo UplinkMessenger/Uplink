@@ -54,12 +54,16 @@ object Sounds {
         }
     }
 
-    private fun play(bytes: ByteArray, loop: Boolean, preview: Boolean = false) {
+    private fun play(bytes: ByteArray, loop: Boolean, preview: Boolean = false, message: Boolean = false) {
         if (loop || preview) stop()
         val player = MediaPlayer()
         try {
             player.setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(if (loop) AudioAttributes.USAGE_NOTIFICATION_RINGTONE else AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setUsage(when {
+                    loop -> AudioAttributes.USAGE_NOTIFICATION_RINGTONE
+                    message -> AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT
+                    else -> AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
+                })
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build())
             player.setDataSource(Wav(bytes))
@@ -89,12 +93,12 @@ object Sounds {
      * The new message sound (lib/sounds.dart), played by the phone itself: a text arrived in the conversation
      * open in front, where no notification is shown (Notifier.incoming).
      */
-    fun messageIn(context: Context) {
+    fun messageIn(context: Context, callsign: ByteArray? = null) {
         if (!enabled(context, Notifier.Tone.MESSAGE)) return
         try {
             // Read whole rather than by file descriptor, which needs the file stored uncompressed in the APK.
-            val bytes = context.assets.open("flutter_assets/assets/sounds/new-message.wav").use { it.readBytes() }
-            play(bytes, loop = false)
+            val bytes = callsign ?: context.assets.open("flutter_assets/assets/sounds/new-message.wav").use { it.readBytes() }
+            play(bytes, loop = false, message = callsign != null)
         } catch (_: Exception) {}
     }
 }

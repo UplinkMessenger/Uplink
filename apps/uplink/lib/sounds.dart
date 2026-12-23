@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'app_state.dart';
+import 'call_sign.dart';
 import 'desktop/linux_sounds.dart';
 import 'platform_info.dart';
 import 'web/page_sound.dart';
@@ -114,6 +115,21 @@ class Sounds {
 
   void play(UiSound sound) {
     if (on && enabled(sound) && _volume(sound) > 0) unawaited(_play(sound));
+  }
+
+  /// Incoming callsigns use the normal message mix and output. They never
+  /// occupy the preview player or stop a ringing call.
+  Future<void> playMessage(CallSign sign) async {
+    final app = _app;
+    if (!on || !enabled(UiSound.messageIn)) return;
+    try {
+      final wav = await sign.render();
+      if (app != _app || !on || !enabled(UiSound.messageIn)) return;
+      await _dispatch('message-callsign', wav, _volume(UiSound.messageIn), _generation,
+          loop: false, preview: false, recording: wav);
+    } catch (_) {
+      if (app == _app) play(UiSound.messageIn);
+    }
   }
 
   /// An explicit audition works even for a disabled event, without enabling

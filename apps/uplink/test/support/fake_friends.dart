@@ -382,15 +382,17 @@ class FakePort implements FriendsPort {
   final cameIds = <String>{};
 
   @override
-  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id}) async {
+  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id, String? score}) async {
     if (id != null && !cameIds.add(id)) return null;
     came.add((address: address, words: words));
     cameFresh.add(fresh);
+    cameScores.add(score);
     return at;
   }
 
   /// Whether each of [came] was said to be news (from the friend) or a copy passed on by a device of the account.
   final List<bool> cameFresh = [];
+  final List<String?> cameScores = [];
   @override
   Listenable get changed => _changed;
   @override

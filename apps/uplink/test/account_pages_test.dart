@@ -8,6 +8,7 @@ import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/standalone/welcome.dart';
 import 'package:ghost_messaging/ui/orbit/orbit_scene.dart';
 import 'package:ghost_messaging/ui/secure_reminder.dart';
+import 'package:ghost_messaging/ui/shell.dart' show AppShell;
 import 'package:ghost_messaging/ui/account_screens.dart';
 import 'package:ghost_relay/accounts.dart';
 import 'package:ghost_relay/handles.dart';
@@ -437,7 +438,11 @@ void main() {
       Me.instance.ready = false;
     });
     var done = 0;
-    await h.shoot(tester, StandaloneWelcome(onDone: () => done++), 'account-pages-sign-up', dir: '../build/test-shots');
+    // Switch to the app as the real home does, with the non-opaque callsign above it.
+    await h.shoot(tester, StatefulBuilder(builder: (context, update) {
+      if (done > 0) return const AppShell();
+      return StandaloneWelcome(onDone: () => update(() => done++));
+    }), 'account-pages-sign-up', dir: '../build/test-shots');
     // The relay answering (the stand-in above is it).
     Me.instance.ready = true;
     Me.instance.notifyListeners();
@@ -450,8 +455,10 @@ void main() {
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
+    expect(find.byType(AppShell), findsOneWidget);
+    expect(find.byType(OrbitScene), findsNothing);
     expect(find.text('Your callsign'), findsOneWidget);
-    expect(find.text('maya'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('callsign-popup')), matching: find.text('maya')), findsOneWidget);
     expect(find.text('Continue'), findsOneWidget);
     if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/callsign/intro.png'));
     await tester.ensureVisible(find.byKey(const ValueKey('callsign-done')));

@@ -1486,8 +1486,8 @@ class Buddies extends ChangeNotifier {
     _profileTimers[part] = Timer(const Duration(seconds: 2), () {
       _profileTimers.remove(part);
       unawaited(tellOwnProfile(part));
-      // The words kept on the relay as well, for a device that isn't on now (Me.syncOwnWords).
-      if (part == 'words' && !_remote) unawaited(Me.instance.syncOwnWords());
+      // The words and callsign kept on the relay as well, for a device that isn't on now (Me.syncOwnWords).
+      if (Me.sealedParts.contains(part) && !_remote) unawaited(Me.instance.syncOwnWords());
     });
   }
 
@@ -1558,7 +1558,9 @@ class Buddies extends ChangeNotifier {
     }
     final part = body['m'], at = body['t'], i = body['i'], of = body['of'];
     if (part is! String || !Me.ownParts.contains(part) || at is! int || i is! int || of is! int || of < 1 || of > 4 || i < 0 || i >= of) return;
-    if (at <= Me.instance.ownAt(part)) return;
+    final local = Me.instance.ownAt(part);
+    if (at < local || (at == local && part != 'callsign')) return;
+    if (part == 'callsign' && of != 1) return;
     final key = '$part/$at';
     final held = _profilePieces[key] ??= <String, Object?>{'_got': <int>{}};
     (held['_got'] as Set<int>).add(i);

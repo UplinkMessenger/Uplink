@@ -353,7 +353,7 @@ void main() {
     expect(both, [counted, counted]);
   });
 
-  test('what the profile wears, chosen on one device, is found by another that comes later, through the relay; the sign-ins kept there stay', () async {
+  test('a callsign and what the profile wears, chosen on one device, is found by another that comes later, through the relay; the sign-ins kept there stay', () async {
     final keys = NetKeys.generate();
     // Each with a way back on: both connect with no device name, so the relay takes the second for the first come back
     // and lets the first go.
@@ -368,7 +368,7 @@ void main() {
       await connect();
       final routes = ValueNotifier(0);
       final me = Me.forTest();
-      await me.start(MemoryMeStore(), routes, () => hub);
+      await me.start(MemoryMeStore()..set('acct_address', 'ACCOUNT-one'), routes, () => hub);
       return (me, () async {
         await connect();
         routes.value++;
@@ -383,6 +383,7 @@ void main() {
     };
     await mac.curlKeep({'v': 1, 'entries': signIns}).timeout(const Duration(seconds: 5));
     mac.setCosmetics(const Cosmetics(nameplate: 'galaxy-5-moonfae-filigree', frame: 'space-station'));
+    mac.setCallsignKey(mac.callsignOwner, 'orbit-372');
     mac.setChoicesFor(galaxy, ['moonfae', 'filigree']);
     await mac.syncOwnWords().timeout(const Duration(seconds: 10));
 
@@ -391,12 +392,15 @@ void main() {
     expect(phone.cosmetics.isEmpty, isTrue);
     await phone.syncOwnWords().timeout(const Duration(seconds: 10));
     expect((phone.cosmetics.nameplate, phone.cosmetics.frame), ('galaxy-5-moonfae-filigree', 'space-station'));
+    expect(phone.callsignKey(phone.callsignOwner), 'orbit-372');
     expect(phone.choicesFor(galaxy), ['moonfae', 'filigree']);
     final kept = await phone.curlKept(strict: true).timeout(const Duration(seconds: 5));
     expect(kept!['entries'], signIns, reason: 'the sign-ins kept beside it are as they were');
 
     // A change on the phone after goes back the other way; the Mac's older words don't undo it.
     await Future<void>.delayed(const Duration(milliseconds: 2));
+    // Independent offline edits merge in both directions.
+    mac.setCallsignKey(mac.callsignOwner, 'orbit-914');
     phone.setCosmetics(const Cosmetics(nameplate: 'brackets'));
     await phone.syncOwnWords().timeout(const Duration(seconds: 10));
     await macBack();
@@ -406,6 +410,12 @@ void main() {
     await phoneBack();
     await phone.syncOwnWords().timeout(const Duration(seconds: 10));
     expect(phone.cosmetics.nameplate, 'brackets');
+    expect(phone.callsignKey(phone.callsignOwner), 'orbit-914');
+    phone.setCallsignKey(phone.callsignOwner, phone.callsignOwner);
+    await phone.syncOwnWords().timeout(const Duration(seconds: 10));
+    await macBack();
+    await mac.syncOwnWords().timeout(const Duration(seconds: 10));
+    expect(mac.callsignKey(mac.callsignOwner), mac.callsignOwner);
   });
 
   test('a sign-in a device already holds is kept for the account at the next pull, and another device signs in with it; a newer one kept from elsewhere is left alone', () async {

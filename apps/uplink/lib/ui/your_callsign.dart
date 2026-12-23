@@ -1,18 +1,19 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' show PointMode;
 
-import 'package:flutter/services.dart' show Uint8List;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../account/account.dart';
 import '../art/app_icon.dart';
+import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
 import '../me/me.dart';
 import '../sounds.dart';
 import 'call_sign.dart';
 import 'computers.dart' show PairButton;
-import 'orbit/orbit_scene.dart';
 import 'profile_card.dart' show ProfileFace;
 import 'signal_entry.dart';
 
@@ -22,27 +23,36 @@ const _white = Color(0xffefffff);
 
 /// Only the four pitches and their timing are displayed. A rename doesn't
 /// change a signed-in account's tune. A local profile can use its handle.
-String get myCallsignKey => Account.instance.address?.toLowerCase() ?? Me.instance.username ?? '';
+String get _callsignOwner => Me.instance.callsignOwner;
+String get myCallsignKey => Me.instance.callsignKey(_callsignOwner);
 
-Future<void> showYourCallsign(NavigatorState navigator, {bool welcome = false}) async {
+Future<void> showYourCallsign(NavigatorState navigator, {bool welcome = false, bool once = false}) async {
   if (!navigator.mounted || myCallsignKey.isEmpty) return;
   final key = myCallsignKey;
   final me = Me.instance;
+  final owner = _callsignOwner;
+  if ((once || welcome) && me.hasSeenCallsign(owner)) return;
   final name = me.shownName.isEmpty ? me.username ?? 'You'.t : me.shownName;
-  await navigator.push(PageRouteBuilder<void>(
+  final closed = navigator.push(PageRouteBuilder<void>(
     settings: const RouteSettings(name: 'your-callsign'),
+    opaque: false,
+    barrierColor: navigator.context.tokens.sheetScrim,
+    barrierDismissible: !welcome,
+    barrierLabel: welcome ? null : 'Close'.t,
     transitionDuration: const Duration(milliseconds: 220),
     reverseTransitionDuration: const Duration(milliseconds: 160),
     transitionsBuilder: (context, animation, _, child) =>
         MediaQuery.disableAnimationsOf(context) || context.tokens.reducedMotion
             ? child : FadeTransition(opacity: animation, child: child),
-    pageBuilder: (_, _, _) => OrbitEntryTheme(builder: (_) => OrbitScene(
-      child: OrbitFrame(
-        action: null,
-        child: _Reveal(sign: CallSign(key), name: name, picture: me.pictureSharp, welcome: welcome),
-      ),
+    pageBuilder: (_, _, _) => OrbitEntryTheme(builder: (_) => SafeArea(
+      key: const ValueKey('callsign-popup'),
+      child: _Reveal(sign: CallSign(key), name: name, welcome: welcome),
     )),
   ));
+  // Claim the introduction synchronously so the signup and delayed app
+  // startup paths cannot present it twice. Manual replays are always allowed.
+  me.markCallsignSeen(owner);
+  await closed;
 }
 
 /// The same miniature score is used in the editor and Settings › Me.
@@ -53,7 +63,12 @@ class YourCallsign extends StatelessWidget implements PaneFindable {
   List<(String, String)> get findable => [('Your callsign'.t, 'Play callsign'.t)];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Me.instance,
+    builder: (context, _) => _tile(context),
+  );
+
+  Widget _tile(BuildContext context) {
     final t = context.tokens;
     final me = Me.instance;
     final sign = CallSign(myCallsignKey);
@@ -92,19 +107,26 @@ class YourCallsign extends StatelessWidget implements PaneFindable {
 }
 
 class _Reveal extends StatefulWidget {
-  const _Reveal({required this.sign, required this.name, required this.picture, required this.welcome});
+  const _Reveal({required this.sign, required this.name, required this.welcome});
   final CallSign sign;
   final String name;
-  final String? picture;
   final bool welcome;
 
   @override
   State<_Reveal> createState() => _RevealState();
 }
 
-class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
-  late final _clock = AnimationController(vsync: this, duration: Duration(milliseconds: (widget.sign.length * 1000).round()));
-  Uint8List? _wav;
+class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
+  late CallSign _sign = widget.sign;
+  late final _clock = AnimationController(vsync: this, duration: _duration);
+  Duration get _duration => Duration(milliseconds: (_sign.length * 1000).round());
+  final _owner = _callsignOwner;
+  final _history = <CallSign>[];
+  final _random = math.Random();
+  late final _dust = AnimationController(vsync: this, duration: const Duration(seconds: 48));
+  ({Uint8List phrase, List<Uint8List> strikes})? _audio;
+  int? _solo;
+  Timer? _release;
   Timer? _start;
   int _play = 0;
   bool _ready = false;
@@ -114,40 +136,116 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    _start = Timer(const Duration(milliseconds: 260), _prepare);
+    Me.instance.addListener(_syncSign);
+    unawaited(_prepare(initial: true));
   }
 
-  Future<void> _prepare() async {
-    // Let the page settle before striking the first note. A missing sound
-    // must never keep someone out of their account.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_still) {
+      _dust.stop();
+    } else if (!_dust.isAnimating) {
+      _dust.repeat();
+    }
+  }
+
+  Future<void> _prepare({bool initial = false}) async {
+    final current = _sign;
+    ({Uint8List phrase, List<Uint8List> strikes})? audio;
     try {
-      _wav = await widget.sign.render();
+      audio = await current.prepare();
     } catch (_) {
       // The mark remains available offline even if the sample could not load.
     }
-    if (!mounted) return;
-    if (ModalRoute.of(context)?.isCurrent != true) {
-      setState(() => _ready = true);
-      return;
+    if (!mounted || !identical(current, _sign) || !_ownsSign) return;
+    setState(() {
+      _audio = audio;
+      _ready = true;
+    });
+    // Only automatic playback waits for the entrance transition. Pressing a
+    // key or replaying cancels that timer and plays the prepared PCM directly.
+    if (initial) {
+      _start = Timer(const Duration(milliseconds: 260), _replay);
+    } else {
+      _replay();
     }
-    _replay();
+  }
+
+  void _note(int index) {
+    if (!_ready || !_ownsSign) return;
+    _start?.cancel();
+    _release?.cancel();
+    _clock.stop();
+    final strike = _audio?.strikes[index];
+    if (strike != null && !_muted) Sounds.instance.playCallsign(strike);
+    setState(() {
+      _solo = index;
+      _play = 0;
+    });
+    _release = Timer(const Duration(milliseconds: 320), () => setState(() => _solo = null));
+  }
+
+  bool get _ownsSign => _owner == _callsignOwner && myCallsignKey == _sign.name;
+
+  void _change({bool undo = false}) {
+    if (!_ready || !_ownsSign || (undo && _history.isEmpty)) return;
+    late CallSign next;
+    if (undo) {
+      next = _history.removeLast();
+    } else {
+      // A different seed can yield the same melody. Require a pitch change.
+      do {
+        next = CallSign('orbit-${_random.nextInt(1 << 30)}');
+      } while (next.notes.indexed.every((pair) => pair.$2.step == _sign.notes[pair.$1].step));
+      if (_history.length >= 20) _history.removeAt(0);
+      _history.add(_sign);
+    }
+    _replaceSign(next, local: true);
+  }
+
+  void _syncSign() {
+    if (!mounted || _owner != _callsignOwner || _sign.name == myCallsignKey) return;
+    _history.clear();
+    _replaceSign(CallSign(myCallsignKey), local: false);
+  }
+
+  void _replaceSign(CallSign next, {required bool local}) {
+    _start?.cancel();
+    _release?.cancel();
+    Sounds.instance.stopCallsign();
+    _clock.stop();
+    setState(() {
+      _sign = next;
+      _clock.duration = _duration;
+      _solo = null;
+      _audio = null;
+      _ready = false;
+    });
+    if (local) Me.instance.setCallsignKey(_owner, next.name);
+    unawaited(_prepare());
   }
 
   void _replay() {
-    if (myCallsignKey != widget.sign.name) return;
+    if (!_ownsSign || ModalRoute.of(context)?.isCurrent != true) return;
+    _start?.cancel();
+    _release?.cancel();
     setState(() {
-      _ready = true;
+      _solo = null;
       _play++;
     });
     if (!_still) _clock.forward(from: 0);
-    final wav = _wav;
+    final wav = _audio?.phrase;
     if (wav != null && !_muted) Sounds.instance.playCallsign(wav);
   }
 
   @override
   void dispose() {
+    Me.instance.removeListener(_syncSign);
     _start?.cancel();
-    if (_play > 0) Sounds.instance.stopCallsign();
+    _release?.cancel();
+    if (_play > 0 || _solo != null) Sounds.instance.stopCallsign();
+    _dust.dispose();
     _clock.dispose();
     super.dispose();
   }
@@ -157,14 +255,14 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
     final t = context.tokens;
     final still = _still;
     return LayoutBuilder(builder: (context, box) {
-      final size = (box.maxHeight * .33).clamp(128.0, 226.0).clamp(0.0, box.maxWidth * .64);
+      final size = (box.maxHeight * .33).clamp(144.0, 242.0).clamp(0.0, box.maxWidth * .64);
       return Center(child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 36),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
         child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: Container(
           padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
           decoration: BoxDecoration(
             gradient: const RadialGradient(center: Alignment(0, -.57), radius: .84,
-              colors: [Color(0xf02a528d), Color(0xf7081444)]),
+              colors: [Color(0xff223754), Color(0xff1b2331)]),
             borderRadius: BorderRadius.circular(32),
             border: Border.all(color: const Color(0x4290faff)),
             boxShadow: const [BoxShadow(color: Color(0x55030b29), blurRadius: 48)],
@@ -172,24 +270,32 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Semantics(header: true, child: Text('Your callsign'.t, textAlign: TextAlign.center,
                 style: pageText(t, 16, weight: 'semibold', color: _mist))),
-            const SizedBox(height: 20),
-            if (!still && !_ready)
-              SizedBox.square(dimension: size, child: Center(child: ProfileFace(
-                name: widget.name, picture: widget.picture, size: size * .66, ground: _night)))
-            else
-              SignMark(key: ValueKey(_play), name: widget.sign.name, size: size, still: still || _play == 0, colour: _mist,
-                child: ProfileFace(name: widget.name, picture: widget.picture, size: size * .66, ground: _night)),
-            const SizedBox(height: 18),
+            SizedBox(width: double.infinity, height: size + 36, child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Positioned.fill(child: RepaintBoundary(child: CustomPaint(painter: _OrbitDust(_dust, _clock, _sign, _solo, still)))),
+                SignMark(
+                  key: ValueKey(_play), name: _sign.name, size: size, colour: _white,
+                  still: still || _play == 0, showTracks: true,
+                  solo: _solo,
+                ),
+              ],
+            )),
             Text(widget.name, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
                 style: pageText(t, 32, height: 1.15, weight: 'bold', color: _white)),
             const SizedBox(height: 10),
-            _Score(widget.sign, clock: still ? null : _clock),
+            _Keys(sign: _sign, clock: still || _play == 0 ? null : _clock, solo: _solo, press: _ready ? _note : null),
             const SizedBox(height: 16),
-            Text('These four notes are your sound on Uplink. Each arc lights up with a note. You can play it again from your profile.'.t,
+            Text('These four notes are your audio fingerprint. Friends hear them when you send a direct message on Uplink.'.t,
                 textAlign: TextAlign.center, style: pageText(t, 15, height: 1.45, color: const Color(0xffd5e5ff))),
             const SizedBox(height: 18),
             if (_muted) Text('Sounds are off'.t, style: pageText(t, 14, color: _white)),
-            SignalLink(key: const ValueKey('callsign-replay'), label: 'Replay'.t, onPressed: _ready ? _replay : null),
+            Wrap(alignment: WrapAlignment.center, spacing: 18, children: [
+              SignalLink(key: const ValueKey('callsign-replay'), label: 'Replay'.t, onPressed: _ready ? _replay : null),
+              SignalLink(key: const ValueKey('callsign-regenerate'), label: 'Regenerate callsign'.t, onPressed: _ready ? () => _change() : null),
+              if (_history.isNotEmpty)
+                SignalLink(key: const ValueKey('callsign-undo'), label: 'Undo'.t, onPressed: _ready ? () => _change(undo: true) : null),
+            ]),
             const SizedBox(height: 12),
             PairButton(key: const ValueKey('callsign-done'), label: widget.welcome ? 'Continue'.t : 'Done'.t,
                 icon: widget.welcome ? Lucide.arrowRight : Lucide.check, onPressed: () => Navigator.of(context).pop()),
@@ -200,30 +306,127 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
   }
 }
 
-/// Width encodes duration and height encodes pitch, in playback order.
-class _Score extends StatelessWidget {
-  const _Score(this.sign, {this.clock});
+/// A quiet band of dust behind the pitch rings.
+/// Build the point clouds once and draw each brightness in a single batch.
+class _OrbitDust extends CustomPainter {
+  _OrbitDust(this.drift, this.phrase, this.sign, this.solo, this.still) : super(repaint: Listenable.merge([drift, phrase]));
+  final Animation<double> drift, phrase;
+  final CallSign sign;
+  final int? solo;
+  final bool still;
+
+  static final _clouds = _scatter();
+
+  static List<Float32List> _scatter() {
+    final random = math.Random(108);
+    final groups = List.generate(6, (_) => <double>[]);
+    for (var i = 0; i < 8800; i++) {
+      final a = random.nextDouble() * math.pi * 2;
+      final r = 94 + 63 * math.pow(random.nextDouble(), 1.7).toDouble();
+      final d = r + 9 * math.sin(2 * a + r / 18) + 3 * math.cos(3 * a);
+      if (d >= 149) continue;
+      final light = math.pow(random.nextDouble(), 2) * ((149 - d) / 51).clamp(0.0, 1.0);
+      groups[(light * 5).round()].addAll([d * math.cos(a), .88 * d * math.sin(a)]);
+    }
+    return groups.map(Float32List.fromList).toList();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.scale(size.shortestSide / 300);
+    canvas.drawCircle(Offset.zero, 150, Paint()..shader = const RadialGradient(
+      colors: [Color(0x9a3584e3), Color(0x60447bd7), Color(0x00447bd7)],
+      stops: [0, .5, 1],
+    ).createShader(const Rect.fromLTWH(-150, -150, 300, 300)));
+    final turn = drift.value * 2 * math.pi;
+    var pulse = 0.0;
+    if (!still && solo != null) {
+      pulse = .65;
+    } else if (!still && phrase.isAnimating) {
+      final time = phrase.value * sign.length;
+      final note = sign.notes.lastWhere((note) => note.at <= time);
+      pulse = math.exp(-9 * (time - note.at));
+    }
+    for (final (i, points) in _clouds.indexed) {
+      canvas.save();
+      canvas.rotate(turn * (i.isEven ? 1 : -2));
+      canvas.scale(.964 + .025 * math.sin(i + turn * 4) + .036 * pulse);
+      final shimmer = .84 + .16 * math.sin(i * 2 + turn * (12 + i));
+      canvas.drawRawPoints(PointMode.points, points, Paint()
+        ..strokeWidth = .36 + i * .13 + pulse * .3
+        ..color = const Color(0xff90dfff).withValues(alpha: (.08 + i * .105) * shimmer + pulse * .2));
+      canvas.restore();
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_OrbitDust old) => old.sign != sign || old.solo != solo || old.still != still;
+}
+
+/// Keep a separate key for each beat, even when a pitch occurs twice.
+class _Keys extends StatelessWidget {
+  const _Keys({required this.sign, required this.clock, required this.solo, required this.press});
   final CallSign sign;
   final Animation<double>? clock;
+  final int? solo;
+  final ValueChanged<int>? press;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return AnimatedBuilder(animation: clock ?? kAlwaysCompleteAnimation, builder: (context, _) {
+      final time = (clock?.value ?? 1) * sign.length;
+      return Wrap(alignment: WrapAlignment.center, textDirection: TextDirection.ltr, spacing: 7, runSpacing: 6, children: [
+        for (final (i, n) in sign.notes.indexed)
+          GlacierPressable(
+            key: ValueKey('callsign-note-$i'),
+            onPressed: press == null ? null : () => press!(i),
+            semanticLabel: CallSign.pitchNames[n.step],
+            builder: (context, state) {
+              final lit = state.pressed || state.focused || (solo == null ? time >= n.at && time < n.at + n.long : solo == i);
+              final ink = lit ? _night : _white;
+              return Container(
+                constraints: const BoxConstraints(minWidth: 52, minHeight: 52),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+                decoration: BoxDecoration(
+                  color: lit ? _mist : const Color(0x10ffffff),
+                  borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0x33ffffff)),
+                ),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  SizedBox(width: 40, height: 19, child: Align(alignment: Alignment(0, 1 - n.step / 3.5),
+                    child: Container(width: 10 + 52 * n.long, height: 3.5,
+                      decoration: BoxDecoration(color: ink, borderRadius: BorderRadius.circular(2))))),
+                  const SizedBox(height: 5),
+                  Text(CallSign.pitchNames[n.step], style: pageText(t, 13, weight: 'semibold', color: ink)),
+                ]),
+              );
+            },
+          ),
+      ]);
+    });
+  }
+}
+
+/// A static copy of the four notes for the profile tile.
+class _Score extends StatelessWidget {
+  const _Score(this.sign);
+  final CallSign sign;
 
   @override
   Widget build(BuildContext context) => ConstrainedBox(
     constraints: const BoxConstraints(maxWidth: 204),
-    child: AnimatedBuilder(animation: clock ?? kAlwaysCompleteAnimation, builder: (context, _) {
-      final now = (clock?.value ?? 1) * sign.length;
-      return SizedBox(height: 24, child: Row(textDirection: TextDirection.ltr, children: [
-        for (final n in sign.notes)
-          Expanded(flex: (n.long * 100).round(), child: Align(
-            alignment: Alignment(0, 1 - n.step / 3.5),
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 2), height: 4,
-              decoration: BoxDecoration(
-                color: now < n.at ? const Color(0x5587c8ff) : now < n.at + n.long ? _white : _mist,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          )),
-      ]));
-    }),
+    child: SizedBox(height: 24, child: Row(textDirection: TextDirection.ltr, children: [
+      for (final n in sign.notes)
+        Expanded(flex: (n.long * 100).round(), child: Align(
+          alignment: Alignment(0, 1 - n.step / 3.5),
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 2), height: 4,
+            decoration: BoxDecoration(color: _mist, borderRadius: BorderRadius.circular(2)),
+          ),
+        )),
+    ])),
   );
 }

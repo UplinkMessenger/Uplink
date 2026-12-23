@@ -14,6 +14,7 @@ void main() {
   late List<String> cleared;
   late List<int> opened;
   late int sounds;
+  late List<String> tunes;
   late int activity;
   late List<String> destinations;
   late bool words;
@@ -27,6 +28,7 @@ void main() {
         clear: (key) async => cleared.add(key),
         words: () => words,
         sound: () => sounds++,
+        callsign: (sign) => tunes.add(sign.score),
         activity: () => activity++,
         openOther: destinations.add,
         open: opened.add,
@@ -38,6 +40,7 @@ void main() {
     cleared = [];
     opened = [];
     sounds = 0;
+    tunes = [];
     activity = 0;
     destinations = [];
     words = true;
@@ -46,6 +49,25 @@ void main() {
   tearDown(() {
     DeskNotices.use(null);
     IslandNotices.latest.value = null;
+  });
+
+  test('callsigns share message throttling and fall back for hidden or old messages', () {
+    final n = notices();
+    void incoming([Object? score]) => n.friend({'thread': 7, 'who': 'Maya', 'body': 'Hi', 'score': score});
+    incoming('15272');
+    incoming('12345');
+    expect(tunes, ['15272']);
+    expect(sounds, 0);
+    clock = clock.add(DeskNotices.soundEvery);
+    words = false;
+    incoming('15272');
+    words = true;
+    clock = clock.add(DeskNotices.soundEvery);
+    incoming();
+    clock = clock.add(DeskNotices.soundEvery);
+    incoming('99999');
+    expect(tunes, ['15272']);
+    expect(sounds, 3);
   });
 
   test('network chats and mentions have independent chimes, counts and destinations', () {
