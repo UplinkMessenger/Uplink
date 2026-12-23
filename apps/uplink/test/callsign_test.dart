@@ -12,12 +12,46 @@ import 'package:ghost_messaging/ui/add_me.dart';
 import 'package:ghost_messaging/ui/call_sign.dart';
 import 'package:ghost_messaging/ui/message_banner.dart';
 import 'package:ghost_messaging/ui/your_callsign.dart';
+import 'package:ghost_messaging/ui/shell.dart';
 
 import 'support/list_harness.dart';
 
 void main() {
   setUp(() {
     ListPhone([]).install();
+  });
+
+  testWidgets('a returning account gets its callsign once across shell restarts', (tester) async {
+    final store = MemoryMeStore()..set('acct_address', 'ACCOUNT-One')..set('me_username', 'maya');
+    Account.instance.store = store;
+    addTearDown(() => Account.instance = null);
+    await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
+    addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final sheet = await loadSheet(tester);
+    final app = AppState();
+    final popup = find.byKey(const ValueKey('callsign-popup'));
+    Future<void> launch(int n) async {
+      await pumpScreen(tester, sheet, AppShell(key: ValueKey(n)), app);
+      await settle(tester);
+      await settle(tester);
+    }
+    await launch(1);
+    expect(Account.instance.signedIn, isTrue);
+    expect(tester.binding.lifecycleState, AppLifecycleState.resumed);
+    expect(popup, findsOneWidget);
+    expect(Me.instance.hasSeenCallsign('account-one'), isTrue);
+    expect(Me.instance.hasSeenCallsign('account-two'), isFalse);
+    await tester.tap(find.byKey(const ValueKey('callsign-done')));
+    await settle(tester);
+    await launch(2);
+    expect(popup, findsNothing);
+    final nav = Navigator.of(tester.element(find.byType(AppShell)));
+    unawaited(showYourCallsign(nav));
+    await settle(tester);
+    expect(popup, findsOneWidget, reason: 'manual playback still works');
+    nav.pop();
+    await settle(tester);
   });
 
   testWidgets('a rename keeps the same score, and muted playback is visual', (tester) async {
@@ -40,6 +74,7 @@ void main() {
     await tester.tap(tile);
     await settle(tester);
     expect(tile, findsOneWidget, reason: 'the underlying screen stays visible');
+    expect(Me.instance.hasSeenCallsign('account-one'), isTrue);
     expect(find.text('Maya Chen'), findsOneWidget);
     expect(find.text('Sounds are off'), findsOneWidget);
     expect(find.textContaining('account-one'), findsNothing);
@@ -70,6 +105,14 @@ void main() {
       await settle(tester);
     }
     await press(tile);
+    for (var i = 0; i < 4; i++) {
+      final key = find.byKey(ValueKey('callsign-note-$i'));
+      expect(find.descendant(of: key, matching: find.text(CallSign.pitchNames[CallSign(original).notes[i].step])), findsOneWidget);
+      await tester.ensureVisible(key);
+      await tester.tap(key);
+      await tester.pump();
+      expect(tester.widget<SignMark>(popup).solo, i);
+    }
     await press(find.byKey(const ValueKey('callsign-regenerate')));
     final changed = myCallsignKey;
     expect(CallSign(changed).notes.map((n) => n.step), isNot(orderedEquals(CallSign(original).notes.map((n) => n.step))));

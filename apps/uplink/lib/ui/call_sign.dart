@@ -32,38 +32,63 @@ class CallSign {
   /// Eight notes of the A major pentatonic scale in the Orbit sample bank.
   static double hertz(int step) => 440 * math.pow(2, const [0, 2, 4, 7, 9, 12, 14, 16][step] / 12).toDouble();
 
-  /// Each bank is eight 320 ms stereo strikes in ascending pitch order. The first
-  /// has the attack of take 007, the second lets 249 ring out on the last beat.
-  /// Alternating the channels moves the accents from ear to ear. Mix the tails
-  /// before playing so timing is independent of frame rate and device latency.
-  Future<Uint8List> render() async {
-    const rate = 44100, frames = 14112, header = 44;
-    final bank = await rootBundle.load('assets/callsign/orbit.wav');
-    final end = (notes.last.at * rate).round() + frames;
-    final wav = Uint8List(header + end * 4);
-    wav.setRange(0, header, Uint8List.sublistView(bank, 0, header));
+  static const pitchNames = ['A4', 'B4', 'C♯5', 'E5', 'F♯5', 'A5', 'B5', 'C♯6'];
+  static const _frames = 14112, _header = 44;
+  static ByteData? _bank;
+  static final _strikes = <int, Uint8List>{};
+
+  static Uint8List _blank(ByteData bank, int frames) {
+    final wav = Uint8List(_header + frames * 4);
+    wav.setRange(0, _header, Uint8List.sublistView(bank, 0, _header));
     final data = ByteData.sublistView(wav);
     data.setUint32(4, wav.length - 8, Endian.little);
-    data.setUint32(40, end * 4, Endian.little);
-    for (final (i, note) in notes.indexed) {
-      final slot = note.step + (i == 3 ? 8 : 0);
-      final start = header + (note.at * rate).round() * 4;
-      final source = header + slot * frames * 4;
-      for (var j = 0; j < frames * 4; j += 2) {
+    data.setUint32(40, frames * 4, Endian.little);
+    return wav;
+  }
+
+  /// Stereo placement belongs to the note's position in the phrase. The
+  /// fourth note uses the second set of eight strikes, with take 249's decay.
+  static Uint8List _strike(ByteData bank, int step, int i) {
+    final slot = step + (i == 3 ? 8 : 0);
+    return _strikes.putIfAbsent(slot * 2 + (i % 2), () {
+      final wav = _blank(bank, _frames);
+      final data = ByteData.sublistView(wav);
+      final source = _header + slot * _frames * 4;
+      for (var j = 0; j < _frames * 4; j += 2) {
         final sample = bank.getInt16(source + (i.isOdd ? j ^ 2 : j), Endian.little);
-        final mixed = sample + data.getInt16(start + j, Endian.little);
+        data.setInt16(_header + j, sample, Endian.little);
+      }
+      return wav;
+    });
+  }
+
+  /// Prepare all four playable keys before the popup becomes interactive.
+  /// The mixed phrase uses the very same buffers, including overlapping tails.
+  Future<({Uint8List phrase, List<Uint8List> strikes})> prepare() async {
+    final bank = _bank ??= await rootBundle.load('assets/callsign/orbit.wav');
+    final strikes = [for (final (i, n) in notes.indexed) _strike(bank, n.step, i)];
+    final wav = _blank(bank, (notes.last.at * 44100).round() + _frames);
+    final data = ByteData.sublistView(wav);
+    for (final (i, note) in notes.indexed) {
+      final start = _header + (note.at * 44100).round() * 4;
+      final strike = ByteData.sublistView(strikes[i]);
+      for (var j = 0; j < _frames * 4; j += 2) {
+        final mixed = strike.getInt16(_header + j, Endian.little) + data.getInt16(start + j, Endian.little);
         data.setInt16(start + j, mixed.clamp(-32768, 32767), Endian.little);
       }
     }
-    return wav;
+    return (phrase: wav, strikes: strikes);
   }
+
+  Future<Uint8List> render() async => (await prepare()).phrase;
 }
 
 /// The mark, round [child] where there is one. It sounds once as it first shows: each arc is lit with its note.
 class SignMark extends StatefulWidget {
-  const SignMark({super.key, required this.name, required this.size, this.child, this.colour, this.wait = 0, this.still = false, this.showTracks = false});
+  const SignMark({super.key, required this.name, required this.size, this.child, this.colour, this.wait = 0, this.still = false, this.showTracks = false, this.solo});
   final bool still;
-  /// Leave room for the eight pitches around a portrait in the full popup.
+  final int? solo;
+  /// Give all eight pitch guides extra contrast in the popup.
   final bool showTracks;
   final String name;
   final double size;
@@ -115,20 +140,21 @@ class _SignMarkState extends State<SignMark> with SingleTickerProviderStateMixin
   Widget build(BuildContext context) {
     final t = context.tokens;
     return CustomPaint(
-      painter: _SignPainter(_sign, _clock, widget.wait, widget.child != null, widget.showTracks, widget.colour ?? t.color('app-ink'), widget.colour ?? t.color('app-ink')),
+      painter: _SignPainter(_sign, _clock, widget.wait, widget.child != null, widget.showTracks, widget.solo, widget.colour ?? t.color('app-ink'), widget.colour ?? t.color('app-ink')),
       child: SizedBox.square(dimension: widget.size, child: widget.child == null ? null : Center(child: widget.child)),
     );
   }
 }
 
 class _SignPainter extends CustomPainter {
-  _SignPainter(this.sign, this.clock, this.wait, this.round, this.showTracks, this.colour, this.ink) : super(repaint: clock);
+  _SignPainter(this.sign, this.clock, this.wait, this.round, this.showTracks, this.solo, this.colour, this.ink) : super(repaint: clock);
   final CallSign sign;
   final Animation<double> clock;
   final int wait;
 
   /// Round a face: all of it in the rim. By itself it has the whole circle.
   final bool round;
+  final int? solo;
   final bool showTracks;
   final Color colour, ink;
 
@@ -150,9 +176,10 @@ class _SignPainter extends CustomPainter {
     }
     if (!round) canvas.drawCircle(middle, out * .05, Paint()..color = ink.withValues(alpha: .8));
     const gap = .16;
-    for (final n in sign.notes) {
+    for (final (index, n) in sign.notes.indexed) {
       final from = -math.pi / 2 + n.at / sign.length * math.pi * 2 + gap / 2, sweep = n.long / sign.length * math.pi * 2 - gap;
-      final said = ((now - n.at) / (n.long * .8)).clamp(0.0, 1.0), rung = now < n.at ? 0.0 : math.exp(-(now - n.at) * 4.2);
+      final said = solo != null ? 1.0 : ((now - n.at) / (n.long * .8)).clamp(0.0, 1.0);
+      final rung = solo != null ? (solo == index ? 1.0 : 0.0) : now < n.at ? 0.0 : math.exp(-(now - n.at) * 4.2);
       final box = Rect.fromCircle(center: middle, radius: ring(n.step) + (round ? 0 : 1.6 * rung));
       Paint pen(double w, Color c) => Paint()..style = PaintingStyle.stroke..strokeWidth = w..strokeCap = StrokeCap.round..color = c;
       if (said <= 0) continue;
@@ -163,7 +190,7 @@ class _SignPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SignPainter old) => old.sign != sign || old.colour != colour || old.round != round || old.showTracks != showTracks;
+  bool shouldRepaint(_SignPainter old) => old.sign != sign || old.colour != colour || old.round != round || old.showTracks != showTracks || old.solo != solo;
 }
 
 /// The same numbers for the same words on every device, so a sign is the same wherever it is heard.

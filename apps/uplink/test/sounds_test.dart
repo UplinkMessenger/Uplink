@@ -70,6 +70,19 @@ void main() {
     }
   });
 
+  test('callsign keys reuse the exact preloaded strikes, including the landing', () async {
+    final sign = CallSign('Maya Chen');
+    final first = await sign.prepare(), second = await sign.prepare();
+    expect(first.strikes, hasLength(4));
+    for (var i = 0; i < 4; i++) {
+      expect(identical(first.strikes[i], second.strikes[i]), isTrue);
+      expect(first.strikes[i].length, 44 + 14112 * 4);
+    }
+    // Maya's second and last notes have the same pitch but different voices.
+    expect(identical(first.strikes[1], first.strikes[3]), isFalse);
+    expect(first.strikes.first.sublist(44, 4044), first.phrase.sublist(44, 4044));
+  });
+
   test('a callsign respects mute, preview volume, and a ringing call', () async {
     final s = Sounds.instance..start(AppState());
     final wav = await CallSign('Zoe Ellis').render();

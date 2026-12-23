@@ -1113,6 +1113,14 @@ class Me extends ChangeNotifier {
     return u.isEmpty ? null : u;
   }
 
+  /// The introduction is per local account, independent of renaming or
+  /// regenerating a callsign. Merely building a profile tile does not count.
+  bool hasSeenCallsign(String owner) => _app?.flag('me_callsign_seen_$owner', fallback: false) ?? false;
+
+  void markCallsignSeen(String owner) {
+    if (owner.isNotEmpty && !hasSeenCallsign(owner)) _app?.keep('me_callsign_seen_$owner', 'on');
+  }
+
   /// A local variation belongs to one account. Clearing it restores that
   /// account's original four notes. The account ID and profile stay unchanged.
   String callsignKey(String owner) {

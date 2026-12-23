@@ -98,7 +98,8 @@ import 'username_prompt.dart' show maybePromptUsername;
 import 'voice_screen.dart';
 import 'watched.dart' show Look;
 import 'wallet/wallet_home.dart' show WalletHome;
-import 'whats_new.dart' show showWhatsNewIfUpdated;
+import 'whats_new.dart' show changelogSeenKey, showWhatsNewIfUpdated;
+import 'your_callsign.dart' show showYourCallsign;
 import 'window_chrome.dart';
 import 'window_title.dart' show WindowTitle;
 import 'workspace/workspace_screen.dart';
@@ -891,7 +892,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       // Not over the recovery words just after signing up, which the app opens under: once they close.
       await MacChrome.afterOnboarding();
       if (!mounted) return;
+      // The welcome flow handles new accounts. A username-only installation
+      // that has run the app before also qualifies for the introduction.
+      final returning = Account.instance.signedIn || AppState.of(context).choice(changelogSeenKey, '').isNotEmpty;
       await showWhatsNewIfUpdated(context);
+      if (!mounted || !returning || !Me.instance.started || Account.instance.ended || Sms.followsPhone) return;
+      if (AppLock.instance.locked || Voice.instance.session != null || ModalRoute.of(context)?.isCurrent != true) return;
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      await showYourCallsign(Navigator.of(context, rootNavigator: true), once: true);
     });
     // The circles' invite words this device may change, claimed again so the relay keeps them (it lets one go a year
     // after it was last set; lib/circles/invite_word.dart): once the hub is likely reached.
