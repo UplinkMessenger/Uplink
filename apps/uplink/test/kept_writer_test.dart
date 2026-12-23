@@ -52,6 +52,9 @@ void main() {
     await w.settled;
     expect(file.existsSync(), isTrue, reason: 'a change every 30 ms never lets the 100 ms wait run out; `most` does');
     w.flush();
+    // The last timer can fire while the earlier writes settle. In that case
+    // flush has no timer to drain and the final snapshot is already queued.
+    await w.settled;
     expect((jsonDecode(file.readAsStringSync()) as Map)['n'], n);
   });
 

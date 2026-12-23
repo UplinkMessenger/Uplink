@@ -101,6 +101,30 @@ void main() {
     });
   }
 
+  testWidgets('oversized effects draw directly without retaining a raster or losing other entries', (tester) async {
+    FxCache.clear();
+    addTearDown(FxCache.clear);
+    var draws = 0;
+    await tester.pumpWidget(Builder(builder: (_) {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      void paint(Size size) => FxCache.paint(canvas, size, look: 'scope', tick: 1, dpr: 1, bleed: EdgeInsets.zero,
+          draw: (c, bounds) {
+            draws++;
+            c.drawRect(Offset.zero & bounds, Paint());
+          });
+      paint(const Size.square(8));
+      paint(const Size.square(4097));
+      paint(const Size.square(4097));
+      paint(const Size.square(8));
+      recorder.endRecording().dispose();
+      return const SizedBox();
+    }));
+    expect(draws, 3, reason: 'the small effect is reused and both large requests draw directly');
+    expect(FxCache.held, 1);
+    expect(FxCache.bytes, 8 * 8 * 4);
+  });
+
   testWidgets('twenty of one person\'s plates and frames: each look drawn once, not twenty times', (tester) async {
     NameTag.debugTime = 1.0;
     addTearDown(() {

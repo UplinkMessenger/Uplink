@@ -393,25 +393,28 @@ void main() {
   testWidgets('VoiceBubble decodes its attachment waveform after playback begins', (tester) async {
     final sheet = await loadSheet(tester);
     final partId = DateTime.now().microsecondsSinceEpoch;
-    final wav = _wavBytes();
     final decoded = <String>[];
+    final playback = <String>[];
     final cacheDir = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}ghost-text-files${Platform.pathSeparator}$partId');
     expect(cacheDir.existsSync(), isFalse);
+    // Start with a downloaded attachment so platform quarantine and network I/O
+    // cannot delay the waveform request beyond the widget's test clock.
+    final audio = File('${cacheDir.path}/voice-$partId.wav');
+    cacheDir.createSync(recursive: true);
     addTearDown(() {
-      final audio = File('${cacheDir.path}/voice-$partId.wav');
       if (audio.existsSync()) audio.deleteSync();
       if (cacheDir.existsSync()) cacheDir.deleteSync();
     });
 
+    audio.writeAsBytesSync(_wavBytes());
     RecordingPlayback.opensHereForTest = true;
     messenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      playback.add(call.method);
       switch (call.method) {
         case 'voiceLength':
           return 2000;
         case 'voicePlay':
           return null;
-        case 'part':
-          return wav;
       }
       return null;
     });
@@ -452,7 +455,8 @@ void main() {
     }
     await settle(tester);
 
-    expect(decoded, hasLength(1));
+    expect(playback, contains('voicePlay'));
+    expect(decoded, hasLength(1), reason: 'Playback $playback, file present ${cacheDir.existsSync()}');
     final shape = tester.widget<VoiceStrands>(find.byType(VoiceStrands)).shape;
     expect(shape.levels.first, 0);
     expect(shape.levels.last, 1);
