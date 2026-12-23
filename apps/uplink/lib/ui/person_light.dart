@@ -6,14 +6,21 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
+import '../friends/buddies.dart' show Buddies;
 import '../kit/picture_decode.dart' show fileBytes, pictureBytes;
+import '../me/me.dart' show Me;
+import '../platform_info.dart';
+import '../sms.dart';
+import '../standalone/chats.dart' show UsernameChats;
 import 'motion/motion.dart';
+import 'watched.dart' show Watched;
 
 class PersonLight {
   PersonLight._(this.vivid, {this.wash, this.halo, this.room});
@@ -36,6 +43,9 @@ class PersonLight {
     final c = HSLColor.fromColor(vivid);
     return c.withLightness(math.min(c.lightness, .4)).toColor();
   }
+
+  /// The colour of what has been heard of their voice, on [ground]: [ink] where they have no picture to take one from.
+  Color heard(Color ground, Color ink) => identical(this, plain) ? ink : on(ground);
 
   /// How much of [halo]'s side is its soft edge.
   static const _edge = 15 / _side, _side = 96.0;
@@ -126,9 +136,12 @@ class PersonLight {
 /// Hands [builder] the light of [picture], base64 as a profile keeps one or the path of a file as a linked network's
 /// are kept, and [PersonLight.plain] until it is made.
 class LitBy extends StatefulWidget {
-  const LitBy({super.key, required this.picture, this.file = false, required this.builder});
+  const LitBy({super.key, required this.picture, this.file = false, this.bytes, required this.builder});
   final String? picture;
   final bool file;
+
+  /// The picture itself, where whoever draws it holds it: the same bytes each time.
+  final Uint8List? bytes;
   final Widget Function(BuildContext context, PersonLight light) builder;
 
   @override
@@ -148,12 +161,12 @@ class _LitByState extends State<LitBy> {
   @override
   void didUpdateWidget(LitBy old) {
     super.didUpdateWidget(old);
-    if (old.picture != widget.picture || old.file != widget.file) _look();
+    if (old.picture != widget.picture || old.file != widget.file || !identical(old.bytes, widget.bytes)) _look();
   }
 
   void _look() {
     final picture = widget.picture;
-    final bytes = picture == null || picture.isEmpty ? null : widget.file ? fileBytes(picture) : pictureBytes(picture);
+    final bytes = widget.bytes ?? (picture == null || picture.isEmpty ? null : widget.file ? fileBytes(picture) : pictureBytes(picture));
     if (identical(bytes, _of) && bytes != null) return;
     _of = bytes;
     if (bytes == null || bytes.isEmpty) {
@@ -173,6 +186,28 @@ class _LitByState extends State<LitBy> {
 
   @override
   Widget build(BuildContext context) => widget.builder(context, _light);
+}
+
+/// Hands [builder] the light of [person], from the picture their face is drawn with (lib/ui/common/avatar.dart); of you
+/// where there is no [person].
+class LitByPerson extends StatelessWidget {
+  const LitByPerson({super.key, this.person, required this.builder});
+  final Person? person;
+  final Widget Function(BuildContext context, PersonLight light) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final who = person;
+    if (who == null) return Watched(listenable: Me.instance, of: () => [Me.instance.pictureSharp], builder: (context) => LitBy(picture: Me.instance.pictureSharp, builder: builder));
+    final photo = who.photo;
+    if (photo == null || photo.startsWith('https://')) return LitBy(picture: null, builder: builder);
+    if (photo.startsWith(UsernameChats.photoPrefix)) {
+      final id = photo.substring(UsernameChats.photoPrefix.length);
+      return Watched(listenable: Buddies.instance, of: () => [Buddies.instance.byId(id)?.picture], builder: (context) => LitBy(picture: Buddies.instance.byId(id)?.picture, builder: builder));
+    }
+    if (photo.startsWith('/') || (PlatformInfo.isWindows && File(photo).isAbsolute)) return LitBy(picture: photo, file: true, builder: builder);
+    return FutureBuilder<Uint8List?>(future: Sms.instance.photo(photo), builder: (context, snap) => LitBy(picture: null, bytes: snap.data, builder: builder));
+  }
 }
 
 /// Someone's light under [child] in a call. On a tile ([corner]) it is the ground of it, and falls past its edge as

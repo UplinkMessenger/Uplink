@@ -39,6 +39,7 @@ import '../voice/roles.dart';
 import '../voice/open_space.dart';
 import '../voice/voice.dart';
 import '../voice/voice_changer.dart';
+import '../voice/voice_shape.dart';
 import 'call_float.dart' show CallPageMark;
 import 'boned.dart';
 import 'held_space.dart';
@@ -2378,7 +2379,7 @@ extension on _Message {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       if (m.reply != null && !(inThread && m.reply!.id == m.thread)) Padding(padding: EdgeInsets.only(bottom: t.space(1)), child: SpaceQuote(reply: m.reply!, me: room.me, ink: ink)),
       if (m.files.isNotEmpty) ...[
-        SpaceChatFiles(channel: room.channel, message: m, mine: false, maxWidth: maxWidth, ground: theirBubble(t, onBackground: false), ink: ink, rim: t.messageStroke(false) ?? theirRim(t)),
+        SpaceChatFiles(channel: room.channel, room: room, message: m, mine: false, maxWidth: maxWidth, ground: theirBubble(t, onBackground: false), ink: ink, rim: t.messageStroke(false) ?? theirRim(t)),
         if (m.text.isNotEmpty) SizedBox(height: t.space(1)),
       ],
       if (m.text.isNotEmpty) _words(t, shown, pageText(t, t.chatTextSize, color: ink, height: 1.4), ink),
@@ -4015,10 +4016,15 @@ class SpaceComposerState extends State<SpaceComposer> {
     }
   }
 
+  /// How loud the recording being sent was from start to end, as its recorder heard it.
+  VoiceShape? _voiceShape;
+
   /// Stops the recording and sends it as a voice message.
   Future<void> _sendVoice() async {
     final room = widget.room;
     final thread = widget.thread;
+    final shape = _voiceShape;
+    _voiceShape = null;
     setState(() => _recording = null);
     // Both finishing the recording and changing its voice can outlast the
     // composer or a change to the circle's file permissions.
@@ -4036,7 +4042,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       if (VoiceChanger.instance.active && mounted) toast(context, 'Changing your voice…');
       final path = temporary = await VoiceChanger.instance.forSending(recording);
       if (!allowed()) return;
-      if (_queueMessage(() => room.sendFiles([(path: path, owned: true)], _uploads, voice: true, thread: thread) != null, files: 1, kind: 'voice')) {
+      if (_queueMessage(() => room.sendFiles([(path: path, owned: true)], _uploads, voice: true, shape: shape, thread: thread) != null, files: 1, kind: 'voice')) {
         temporary = null; // The upload owns it now.
       } else if (mounted) {
         toast(context, 'Couldn\'t send the voice message.', tone: GlacierToastTone.danger);
@@ -4097,7 +4103,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       }
       return Text('Your role can\'t send messages here.', textAlign: TextAlign.center, style: style);
     }
-    if (_recording != null) return VoiceRoom(recorder: VoiceRecorder(limit: _recording!, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false), child: const SizedBox());
+    if (_recording != null) return VoiceRoom(recorder: VoiceRecorder(limit: _recording!, onDiscard: _discardVoice, onSend: _sendVoice, onShape: (shape) => _voiceShape = shape, note: VoiceChanger.instance.note, carrier: false), child: const SizedBox());
     // The same buttons in the same places as every other conversation (lib/ui/composer_box.dart): files,
     // stickers and, on the phone itself, voice messages, as in other chats. Files
     // only where the circle's roles let this person share them (spaceMayAttach).
