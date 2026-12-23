@@ -15,6 +15,7 @@ import 'package:ghost_messaging/plugins/shown_store.dart';
 import 'package:ghost_messaging/plugins/translate.dart';
 import 'package:ghost_messaging/ui/chat_rail.dart';
 import 'package:ghost_messaging/ui/common.dart' show Avatar, messageWhen;
+import 'package:ghost_messaging/ui/day_chapter.dart' show DayChapter;
 import 'package:ghost_messaging/ui/flat_line.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/photo_stack.dart';
@@ -249,7 +250,9 @@ void main() {
     await _show(tester, InboxChatScreen(network: net, chatId: 'c'), size: const Size(412, 1400));
     final firsts = {for (final l in tester.widgetList<FlatLine>(find.byType(FlatLine))) if (l.first) l.at};
     expect(firsts, {_at(-1440), _at(0), _at(10), _at(12), _at(13), _at(14)});
-    expect(find.byType(DayTurn), findsNWidgets(2));
+    // One said a single thing and has its small line; the other was talked in, and opens as a chapter.
+    expect(find.byType(DayTurn), findsOneWidget);
+    expect(find.byType(DayChapter), findsOneWidget);
     expect(find.byKey(const ValueKey('new-messages')), findsOneWidget);
     expect(find.byKey(const ValueKey('event-e')), findsOneWidget);
     // A line of something that happened is in the middle, with no name over it.

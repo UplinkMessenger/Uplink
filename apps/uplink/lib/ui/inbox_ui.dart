@@ -423,7 +423,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
 
   /// Unchanged rows kept by [InboxMessage.rowId] so [ChatListView.builder] returns the exact same widget instance
   /// and Flutter short-circuits the entire row subtree (including [SendBubble], [Poof], and [MessageHoverBar]).
-  final Map<String, ({List<Object?> of, Widget row, bool newest, Widget wrapped})> _rowCache = {};
+  final Map<String, ({List<Object?> of, Widget row, bool newest, Widget said, String? day, DayTalk? talk, Widget wrapped})> _rowCache = {};
 
   Future<void> _deleteMessage(String id) async {
     final forEveryone = _poofing[id];
@@ -906,7 +906,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                       _n, widget.chatId, app, InboxSaid(m), flat, asLine, group, chat?.title, t,
                       _n.account, _n.canReact, _n.anyReaction, _n.canReply, _n.replyIsThread, _n.hasProfiles,
                       writable, hasThreads, canEdit,
-                      newDay, if (newDay) dayHeading(m.date), talk,
+                      newDay,
                       m.id == newAt,
                       focused, poofing, childThread,
                       if (asLine) ...[newRun, myId, if (newRun) ...inboxRunOf(_n, widget.chatId, m, myId)]
@@ -917,21 +917,30 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                         myId, threadOpen, ...inboxRunOf(_n, widget.chatId, thread.last, myId),
                       ],
                     ];
-                    final cached = _rowCache[m.rowId];
-                    if (cached != null && listEquals(cached.of, of)) {
-                      if (cached.newest == newest) return cached.wrapped;
-                      final wrapped = SendBubble(key: ValueKey(('inbox-row', m.rowId)), newest: newest, child: cached.row);
-                      _rowCache[m.rowId] = (of: of, row: cached.row, newest: newest, wrapped: wrapped);
+                    final day = newDay ? dayHeading(m.date) : null;
+                    // The day is told of every message of it as they come. It stands over its first message and is no part
+                    // of that message's row, which is not made again for them.
+                    Widget keep(Widget row, [Widget? held]) {
+                      final said = held ?? SendBubble(key: const ValueKey('said'), newest: newest, child: row);
+                      final wrapped = Column(key: ValueKey(('inbox-row', m.rowId)), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        if (day != null)
+                          DayOver(chat: _spot, talk: talk, quiet: flat
+                              ? DayTurn(day)
+                              : Padding(
+                                  padding: EdgeInsets.symmetric(vertical: t.space(3)),
+                                  child: Text(day, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'))),
+                                )),
+                        said,
+                      ]);
+                      _rowCache[m.rowId] = (of: of, row: row, newest: newest, said: said, day: day, talk: talk, wrapped: wrapped);
                       return wrapped;
                     }
+                    final cached = _rowCache[m.rowId];
+                    if (cached != null && listEquals(cached.of, of)) {
+                      if (cached.newest == newest && cached.day == day && cached.talk == talk) return cached.wrapped;
+                      return keep(cached.row, cached.newest == newest ? cached.said : null);
+                    }
                     final row = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      if (newDay)
-                        DayOver(chat: _spot, talk: talk, quiet: flat
-                            ? DayTurn(dayHeading(m.date))
-                            : Padding(
-                                padding: EdgeInsets.symmetric(vertical: t.space(3)),
-                                child: Text(dayHeading(m.date), textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'))),
-                              )),
                       if (m.id == newAt) NewMessagesDivider(key: const ValueKey('new-messages'), mark: '${_n.id}:${m.id}'),
                       // Something that happened, not something said: a small line across the middle, as Telegram draws
                       // its own.
@@ -980,9 +989,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                       )),
                       ],
                     ]);
-                    final wrapped = SendBubble(key: ValueKey(('inbox-row', m.rowId)), newest: newest, child: row);
-                    _rowCache[m.rowId] = (of: of, row: row, newest: newest, wrapped: wrapped);
-                    return wrapped;
+                    return keep(row);
                   },
                 ),
                 ),

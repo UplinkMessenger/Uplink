@@ -199,11 +199,15 @@ class DayOver extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens, day = talk;
+    final over = day == null ? quiet : DayChapter(chat: chat, talk: day, color: color ?? t.colorOf('var(--hue, var(--app-accent))'));
+    // In no time at all, which is also what a chat under another page has, a change of size would be over while it is
+    // still being laid out.
+    if (Pace.still(context)) return over;
     return AnimatedSize(
       alignment: Alignment.bottomCenter,
       duration: Pace.time(context, Pace.medium),
       curve: Pace.arrive,
-      child: day == null ? quiet : DayChapter(chat: chat, talk: day, color: color ?? t.colorOf('var(--hue, var(--app-accent))')),
+      child: over,
     );
   }
 }

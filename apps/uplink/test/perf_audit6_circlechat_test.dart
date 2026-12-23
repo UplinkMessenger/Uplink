@@ -15,6 +15,7 @@ import 'package:ghost_messaging/topics/chat_map_data.dart';
 import 'package:ghost_messaging/ui/chat_rail.dart';
 import 'package:ghost_messaging/ui/chat_rows.dart' show ChatListView;
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
+import 'package:ghost_messaging/ui/day_chapter.dart' show DayOver, DayTalk;
 import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
@@ -432,6 +433,28 @@ void main() {
       await change((x) => circles.setGreetSpace(x, c.general.seed));
       shows(greetings: 1);
       await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('a message more in the day draws the day again, and not the message it stands over', (tester) async {
+      final at = DateTime.now().millisecondsSinceEpoch;
+      final w = await open(tester, friends: 2, messages: [for (final (i, m) in _said(6).indexed) HangoutMessage(id: m.id, from: m.from, name: m.name, text: m.text, at: at - (6 - i) * 100)]);
+      DayTalk talk() => tester.widget<DayOver>(find.byType(DayOver)).talk!;
+      // Someone's first words are told to every row, for their name.
+      await _does(tester, w.peer.open);
+      await _does(tester, () => w.peer.send('First words'));
+      expect(talk().count, 7);
+      final drawn = <String>[];
+      debugOnRebuildDirtyWidget = (e, _) {
+        // A message's row, whose class is the chat's own.
+        if ('${e.widget.runtimeType}' == '_Message') drawn.add((e.widget as dynamic).message.id as String);
+      };
+      try {
+        await _does(tester, () => w.peer.send('One more'));
+      } finally {
+        debugOnRebuildDirtyWidget = null;
+      }
+      expect(talk().count, 8);
+      expect(drawn.toSet(), {w.room.messages.last.id}, reason: 'the new one alone');
     });
 
     testWidgets('messages of one moment stand as the room has them once the space greets nobody', (tester) async {
