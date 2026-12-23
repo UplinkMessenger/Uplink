@@ -35,14 +35,23 @@ mod palette;
     target_os = "windows",
     target_os = "android"
 ))]
-mod history;
+mod assistant_picture;
 #[cfg(any(
     test,
     target_os = "macos",
     target_os = "windows",
     target_os = "android"
 ))]
-mod thumbnails;
+mod history;
+
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+mod profile_image;
+
 #[cfg(any(
     test,
     target_os = "macos",
@@ -50,6 +59,20 @@ mod thumbnails;
     target_os = "android"
 ))]
 mod recording;
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+mod sticker;
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+mod thumbnails;
 #[cfg(any(
     test,
     target_os = "macos",
