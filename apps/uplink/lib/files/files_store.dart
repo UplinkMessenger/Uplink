@@ -1264,7 +1264,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       final total = FileSeal.chunks(t.size);
       // Each piece is read and sealed on its own (its own handle on the file, so one sealed ahead while another goes up
       // never shares a position), across several cores (_sealParallel).
-      Future<Uint8List> sealPiece(int first) async {
+      Future<UploadBody> sealPiece(int first) async {
         final count = math.min(piece, total - first);
         final from = first * FileSeal.chunk;
         final length = math.min(t.size - from, count * FileSeal.chunk);
@@ -1272,7 +1272,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
           // A browser's: the piece read from the picked file, sealed by the browser's own AES-GCM (SealAsync).
           final plain = await src!.read(from, length);
           if (plain.length != length) throw const FileSystemException('The file changed while it was going up.');
-          return SealAsync.sealRun(SealRun(key: t.fileKey!, prefix: t.prefix!, fileId: t.blob!, size: t.size, first: first, plain: plain));
+          return UploadBody.raw(await SealAsync.sealRun(SealRun(key: t.fileKey!, prefix: t.prefix!, fileId: t.blob!, size: t.size, first: first, plain: plain)));
         }
         final raf = await file.open();
         try {
@@ -1280,7 +1280,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
           final plain = await raf.read(length);
           if (plain.length != length) throw const FileSystemException('The file changed while it was going up.');
           final run = SealRun(key: t.fileKey!, prefix: t.prefix!, fileId: t.blob!, size: t.size, first: first, plain: plain);
-          return run.plain.length > 64 * 1024 ? await sealUploadBatch(run) : sealFileRun(run);
+          if (useNativeCompute && length >= 256 * 1024) return await UploadBody.prepare(run);
+          return UploadBody.raw(length > 64 * 1024 ? await sealUploadBatch(run) : sealFileRun(run));
         } finally {
           await raf.close();
         }
@@ -1288,13 +1289,13 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
       // The next piece is sealed while this one goes up, so
       // sealing and sending overlap rather than take turns.
-      Future<Uint8List>? ahead;
+      Future<UploadBody>? ahead;
       var aheadFirst = -1;
       try {
         while (have < sealed) {
           if (t._cancel) break;
           final first = have ~/ step;
-          final Uint8List sealedRun;
+          final UploadBody sealedRun;
           if (ahead != null && aheadFirst == first) {
             sealedRun = await ahead;
           } else {
@@ -1310,9 +1311,9 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
           // Where the relay has part of a chunk (a restart in the middle of a write), the rest of it: sealing the same
           // chunk again under the same nonce gives the same bytes, so what was there joins up with what follows.
           final skip = have - first * step;
-          final bytes = skip > 0 ? Uint8List.sublistView(sealedRun, skip) : sealedRun;
+          final pieceToSend = sealedRun.skipping(skip);
           try {
-            have = await api.put(t.blob!, have, bytes);
+            have = await api.putPrepared(t.blob!, have, pieceToSend);
           } on FilesError catch (e) {
             if (e.status == HttpStatus.conflict && e.have != null) {
               // Told to go back (the relay kept less than was sent): what is sealed again must be what was.
