@@ -18,3 +18,18 @@ test:
 
 web:
 	node tool/build/build-web.mjs $(ARGS)
+
+.PHONY: doctor check dev run-low-memory
+export AREA
+
+doctor:
+	@bash tool/dev/doctor.sh
+
+check:
+	@bash tool/dev/check.sh
+
+dev:
+	@node tool/dev/desktop.mjs
+
+run-low-memory:
+	cd apps/uplink && MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072 flutter run --no-pub -d linux --release --dart-define=UPLINK_LOW_MEMORY=true $(ARGS)

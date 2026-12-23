@@ -7,16 +7,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import '../platform_info.dart';
-import 'dart:isolate';
 import '../aside.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:crypto/crypto.dart' as crypto;
 
-import '../desktop/store.dart' show DeskStore;
+import '../desktop/profile.dart' show DeskProfile;
 import '../inbox/kept_writer.dart';
 import '../me/me.dart';
 import '../net/crypto.dart';
@@ -29,7 +27,8 @@ import '../voice/seal_check.dart' show signSeal;
 import '../voice/hangout.dart' show ChatUploads, OutgoingFile;
 import '../voice/voice.dart';
 import '../net/file_seal_async.dart';
-import 'apple_sha.dart';
+import 'file_digest.dart';
+import 'file_cache_manager.dart';
 import 'drive.dart';
 import 'file_kinds.dart';
 import 'file_sink.dart';
@@ -42,6 +41,7 @@ import 'kept_log.dart';
 import 'received_file.dart' show markFromInternet;
 import '../analytics/analytics.dart';
 
+export 'file_digest.dart' show shaOfFile, shaOfFileAside;
 export 'file_kinds.dart';
 export 'file_stream.dart' show FileStream, StreamedMedia;
 export 'files_api.dart' show FilesError, FilesInfo, FilesPart;
@@ -103,12 +103,15 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// browser ([sharedHubHere]); null off the hub.
   static Uri? baseOn(VoiceRoute? r) => r is HubVoiceRoute ? FilesApi.baseFor(sharedHubHere(r.hub.url)) : null;
 
-  factory FilesStore._live() => FilesStore._(
+  /// A live store bound to an explicit desktop [profile] resolved at startup.
+  factory FilesStore.forProfile(DeskProfile profile) => FilesStore._live(profile);
+
+  factory FilesStore._live([DeskProfile? profile]) => FilesStore._(
         base: () => baseOn(Voice.instance.route),
         signer: () => Voice.instance.signer,
         me: () => Voice.instance.me,
-        data: () => Directory('${_appDir().path}/space-files'),
-        cache: () => Directory('${_cacheDir().path}/space-files'),
+        data: () => Directory('${_appDir(profile).path}/space-files'),
+        cache: () => Directory('${_cacheDir(profile).path}/space-files'),
         route: () => Voice.instance.route,
         rules: (c) {
           final room = Voice.instance.hangoutFor(c);
@@ -349,20 +352,19 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     return me.shownName;
   }
 
-  /// Where the app keeps what must last (the lists, the upload queue): its files folder on Android, the desktop
-  /// store's folder elsewhere.
-  static Directory _appDir() {
+  /// Where the app keeps what must last (the lists, the upload queue): its files folder on Android, the active
+  /// desktop profile's data folder elsewhere.
+  static Directory _appDir([DeskProfile? profile]) {
     if (PlatformInfo.isAndroid) return Directory('${Directory.systemTemp.parent.path}/files');
-    return DeskStore.defaultDir();
+    return (profile ?? DeskProfile.current).dataDir;
   }
 
-  /// Where files that came down are kept, since they can be brought down again: the app's cache folder on Android and
-  /// a Mac, a cache folder inside the desktop store's elsewhere.
-  static Directory _cacheDir() {
+  /// Where files that came down are kept, since they can be brought down again: the app's cache folder on Android,
+  /// and the active desktop profile's cache folder elsewhere (preserving `$HOME/Library/Caches/Ghost Messaging` on
+  /// macOS when no profile override is active).
+  static Directory _cacheDir([DeskProfile? profile]) {
     if (PlatformInfo.isAndroid) return Directory.systemTemp;
-    final home = PlatformInfo.environment['HOME'];
-    if (PlatformInfo.isMacOS && home != null) return Directory('$home/Library/Caches/Ghost Messaging');
-    return Directory('${DeskStore.defaultDir().path}/cache');
+    return (profile ?? DeskProfile.current).cacheDir;
   }
 
   final Map<String, FilesSpace> _spaces = {};
@@ -370,6 +372,22 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// Files going up and coming down, oldest first.
   final List<Transfer> transfers = [];
   bool _started = false;
+
+  late final diskCache = FileCacheManager(
+    data: _data,
+    cache: _cache,
+    browser: browser,
+    changed: notifyListeners,
+    busy: _cacheInUse,
+  );
+
+  bool _cacheInUse(String id) {
+    if (_downloads.containsKey(id) || _streams.containsKey(id)) return true;
+    // An upload may be a re-share of a previous download. Keep its source
+    // available even if it is waiting to resume after a failed connection.
+    return transfers.any((t) => t.up && t.state != TransferState.done &&
+        (t.blob == id || t.path?.replaceAll('\\', '/').contains('/$id/') == true));
+  }
 
   /// The space [c]'s files as this device has them.
   FilesSpace of(VoiceChannel c) => _spaces.putIfAbsent(c.seed, () => FilesSpace._(c, this).._load());
@@ -424,6 +442,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   /// isolate has it: lib/inbox/kept_writer.dart) has landed.
   @visibleForTesting
   Future<void> clear() async {
+    final stopped = diskCache.stop();
+    if (_started && identical(this, instance)) Voice.instance.removeListener(_voiceChanged);
     final gone = _spaces.values.toList();
     for (final s in gone) {
       s._dispose();
@@ -435,7 +455,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     transfers.clear();
     _started = false;
     notifyListeners();
-    await Future.wait([for (final s in gone) s._settled]);
+    await Future.wait([stopped, for (final s in gone) s._settled]);
   }
 
   /// Everything of the Files spaces this device keeps deleted (lib/account/account.dart: signed out with everything
@@ -566,7 +586,9 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       _pump();
     }
     // The relay coming (or a computer's own hub connecting): what waited for it goes on.
+    if (!_started) return;
     if (identical(this, instance)) Voice.instance.addListener(_voiceChanged);
+    await diskCache.start();
   }
 
   /// Voice changed (the relay came, a roster moved): open spaces listen and read again, and uploads that waited for
@@ -1411,6 +1433,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       } else if (t.size <= 64 << 20) {
         await File(t.path!).copy(at.path);
       }
+      diskCache.added();
     } catch (_) {}
   }
 
@@ -1601,9 +1624,13 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         if (api == null) throw FilesError(0, 'Not connected to the relay yet.');
         return api.read(f.id, start: start, end: end);
       },
+      trimPartials: diskCache.trimStreams,
       onWhole: (_) => notifyListeners(),
       onClosed: () {
-        if (identical(_streams[f.id], s)) _streams.remove(f.id);
+        if (identical(_streams[f.id], s)) {
+          _streams.remove(f.id);
+          diskCache.added();
+        }
       },
     );
     _streams[f.id] = s;
@@ -1807,7 +1834,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       return;
     }
     final out = HeldFiles.sink();
-    final hash = _ShaSink();
+    final hash = FileDigestSink();
     try {
       final chunks = FileSeal.chunks(f.size, chunkSize: f.chunk);
       final step = f.chunk + FileSeal.tag;
@@ -1866,6 +1893,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     if (done.isCompleted) return;
     if (path != null) {
       done.complete(path);
+      diskCache.added();
     } else {
       // Nobody may be waiting: the error is still taken, so it is not one nobody handled.
       done.future.ignore();
@@ -1953,134 +1981,6 @@ Future<Uint8List> _sealParallel(SealRun run) async {
 }
 Future<Uint8List?> _openAside(OpenRun run) => runAside(() => FileSeal.openRun(run));
 Future<List<LoggedOp>> _checkAside(List<LoggedOp> log, String space) => runAside(() => checkAll(log, space));
-
-/// The SHA-256 of the file at [path], in hex, read a megabyte at a time: run on another isolate.
-String shaOfFile(String path, {void Function(int read)? told, @visibleForTesting bool plain = false}) {
-  // [plain]: the Dart reader even where the device has its own, for a test of it on a Mac.
-  final hash = (plain ? null : _AppleSha.open()) ?? _DartSha();
-  final raf = File(path).openSync();
-  try {
-    final buf = Uint8List(4 << 20);
-    var read = 0;
-    while (true) {
-      final n = raf.readIntoSync(buf);
-      if (n <= 0) break;
-      hash.add(buf, n);
-      read += n;
-      told?.call(read);
-    }
-    return NetCrypto.hex(hash.end());
-  } finally {
-    raf.closeSync();
-    hash.close();
-  }
-}
-
-/// [shaOfFile] off the screen's thread, saying how far it has read as it goes ([told], a few times a second at most).
-/// A big file takes minutes even at its fastest, so it has to be able to say where it is.
-Future<String> shaOfFileAside(String path, {void Function(int read)? told}) async {
-  if (told == null) return runAside(() => shaOfFile(path));
-  final port = ReceivePort();
-  final done = Completer<String>();
-  port.listen((m) {
-    if (m is int) {
-      told(m);
-    } else if (m is String) {
-      done.complete(m);
-    } else if (!done.isCompleted) {
-      done.completeError(m is List && m.isNotEmpty ? FileSystemException('${m.first}', path) : FileSystemException('The file could not be read.', path));
-    }
-  });
-  try {
-    await Isolate.spawn(_shaTelling, (path, port.sendPort), onError: port.sendPort, errorsAreFatal: true);
-    return await done.future;
-  } finally {
-    port.close();
-  }
-}
-
-/// The isolate's side of [shaOfFileAside]: sends how many bytes are read, four times a second at most, and ends by
-/// sending the hash.
-void _shaTelling((String, SendPort) job) {
-  final (path, port) = job;
-  final clock = Stopwatch()..start();
-  var last = 0;
-  final sha = shaOfFile(path, told: (read) {
-    if (clock.elapsedMilliseconds - last < 250) return;
-    last = clock.elapsedMilliseconds;
-    port.send(read);
-  });
-  Isolate.exit(port, sha);
-}
-
-/// A browser download's SHA-256, taken as its chunks come ([FilesStore._runHeldDownload]).
-class _ShaSink {
-  final _out = _DigestSink();
-  late final ByteConversionSink _in = crypto.sha256.startChunkedConversion(_out);
-  void add(Uint8List bytes) => _in.add(bytes);
-  String hex() {
-    _in.close();
-    return NetCrypto.hex(Uint8List.fromList(_out.value!.bytes));
-  }
-}
-
-/// SHA-256 a piece at a time. The plain Dart one (package:crypto) reads about 100 MB a second, five times what
-/// pointycastle's did (19 MB/s: twenty minutes and more for a 26 GB file); a Mac's and an iPhone's own, on the
-/// processor's SHA instructions, reads faster than the disk gives it.
-abstract class _Sha {
-  // Takes the first [length] bytes of [bytes]; [end] gives the 32 bytes of the hash; [close] frees what it held.
-  void add(Uint8List bytes, int length);
-  Uint8List end();
-  void close() {}
-}
-
-/// package:crypto's, in Dart: what every device has.
-class _DartSha implements _Sha {
-  _DartSha() {
-    _in = crypto.sha256.startChunkedConversion(_out);
-  }
-  final _DigestSink _out = _DigestSink();
-  late final ByteConversionSink _in;
-
-  @override
-  void add(Uint8List bytes, int length) => _in.addSlice(bytes, 0, length, false);
-  @override
-  Uint8List end() {
-    _in.close();
-    return Uint8List.fromList(_out.value!.bytes);
-  }
-
-  @override
-  void close() {}
-}
-
-/// Holds the one digest package:crypto hands over as its input is closed.
-class _DigestSink implements Sink<crypto.Digest> {
-  crypto.Digest? value;
-  @override
-  void add(crypto.Digest data) => value = data;
-  @override
-  void close() {}
-}
-
-/// CommonCrypto's, which every Mac and iPhone has (libSystem): CC_SHA256_Init, _Update, _Final. They are reached
-/// through `dart:ffi`, which a browser's build can't name, so the calls themselves are in apple_sha.dart's two halves.
-class _AppleSha implements _Sha {
-  _AppleSha._(this._own);
-  final AppleSha _own;
-
-  static _AppleSha? open() {
-    final own = AppleSha.open();
-    return own == null ? null : _AppleSha._(own);
-  }
-
-  @override
-  void add(Uint8List bytes, int length) => _own.add(bytes, length);
-  @override
-  Uint8List end() => _own.end();
-  @override
-  void close() => _own.close();
-}
 
 /// What the roster of a space's chat room says of its files (lib/voice/roles.dart): adding needs Add files; renaming,
 /// moving and removing someone else's needs Manage files and a higher role, or being the owner. A space from before

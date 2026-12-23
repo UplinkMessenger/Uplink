@@ -7,12 +7,12 @@ import '../files/received_file.dart';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../desktop/store.dart';
+import '../desktop/profile.dart';
 import '../sms.dart';
 import 'helper_start.dart';
 import 'helper_store.dart';
 import 'helper_watch.dart';
-import 'inbox.dart';
+import 'inbox_network.dart';
 import 'kept_writer.dart';
 import 'signal.dart' show signalReactions;
 
@@ -107,7 +107,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   /// The eight-letter code to type on the phone instead, once asked for ([pairWithPhone]).
   String? get pairCode => _pairCode;
 
-  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/whatsapp' : '${DeskStore.defaultDir().path}/whatsapp');
+  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/whatsapp' : '${DeskProfile.current.dataDir.path}/whatsapp');
   File get _file => File('$_dir/chats.json');
 
   @override

@@ -43,7 +43,7 @@ import 'settings.dart';
 import 'store.dart';
 import '../l10n/words.dart';
 import '../analytics/analytics.dart';
-import '../ui/settings_panes.dart' show appVersion;
+import '../app_version.dart' show appVersion;
 import '../ui/motion/motion.dart' show ThemeWash;
 
 /// Uplink in a web page (Matt: "the full web client"; docs/OPEN_NETWORK.md, part 6): one more device of an

@@ -27,7 +27,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
-import '../desktop/store.dart' show DeskStore;
+import '../desktop/profile.dart' show DeskProfile;
 import '../plugins/voice_changer.dart' show VoiceChangerPlugin;
 
 /// One voice of the account's.
@@ -150,7 +150,7 @@ class VoiceChanger extends ChangeNotifier {
   /// Asking ElevenLabs now (its list, or a recording).
   bool busy = false;
 
-  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/voicechanger' : '${DeskStore.defaultDir().path}/voicechanger');
+  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/voicechanger' : DeskProfile.current.subdir('voicechanger').path);
   File get _file => File('$_dir/elevenlabs.json');
 
   /// Reads the file, once: every getter calls it first, so nothing is read until something is asked for.

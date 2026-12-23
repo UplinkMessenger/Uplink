@@ -290,10 +290,10 @@ jobs:
       - name: Analyze app and tests
         run: flutter analyze --no-pub --no-fatal-infos lib test
 
-      - name: Exercise the desktop updater with the bundled Rust library
+      - name: Exercise the desktop updater and file reader with the bundled Rust library
         run: |
           (cd ../../native/uplink-update && cargo build --locked --release --lib)
-          flutter test --no-pub --dart-define="UPLINK_UPDATE_TEST_LIBRARY=$GITHUB_WORKSPACE/native/uplink-update/target/release/libuplink_update.so" test/desk_update_chunks_test.dart
+          flutter test --no-pub --dart-define="UPLINK_UPDATE_TEST_LIBRARY=$GITHUB_WORKSPACE/native/uplink-update/target/release/libuplink_update.so" test/desk_update_chunks_test.dart test/files_sha_test.dart
 
   app-test:
     defaults:

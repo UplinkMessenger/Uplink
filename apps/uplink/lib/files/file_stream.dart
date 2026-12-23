@@ -12,7 +12,7 @@ import '../net/file_seal.dart';
 import 'file_sink.dart' show heldType;
 import 'files_api.dart';
 import 'files_model.dart';
-import 'files_store.dart' show shaOfFile;
+import 'file_digest.dart' show shaOfFileAside;
 import 'received_file.dart' show markFromInternet;
 
 /// The sealed bytes [start] to [end] (inclusive) of a file's blob on the relay, as they come: FilesApi.read in the app.
@@ -70,6 +70,7 @@ class FileStream implements StreamedMedia {
     this.partialAge = const Duration(days: 14),
     this.onWhole,
     this.onClosed,
+    this.trimPartials,
   }) : _read = read;
 
   final SpaceFile file;
@@ -93,6 +94,9 @@ class FileStream implements StreamedMedia {
   /// Told once the file is whole on the device (the store lets its list know), and once it is let go.
   final void Function(String path)? onWhole;
   final VoidCallback? onClosed;
+
+  /// A store knows every active player, including streams opened during a scan.
+  final Future<void> Function()? trimPartials;
 
   // A chunk's plain size and how many the file has; then where the chunks opened so far are kept, and the index
   // that says which slot each is in.
@@ -216,7 +220,8 @@ class FileStream implements StreamedMedia {
     try {
       data.setLastModifiedSync(DateTime.now());
     } catch (_) {}
-    unawaited(evict(cacheDir, keep: {file.id}, limit: partialLimit, age: partialAge).catchError((Object _) {}));
+    final trim = trimPartials?.call() ?? evict(cacheDir, keep: {file.id}, limit: partialLimit, age: partialAge);
+    unawaited(trim.catchError((Object _) {}));
     if (_stopped) {
       await _data?.close();
       await _index?.close();
@@ -907,7 +912,7 @@ class _Changes extends ChangeNotifier {
 // The heavy work on isolates of their own, from functions at the top, so what crosses is the arguments and nothing of
 // the stream (its server and open files can't cross).
 Future<Uint8List?> _openAside(OpenRun run) => runAside(() => FileSeal.openRun(run));
-Future<String> _shaAside(String path) => runAside(() => shaOfFile(path));
+Future<String> _shaAside(String path) => shaOfFileAside(path);
 Future<void> _inOrderAside(String from, String to, Int32List slots, int size, int chunk) => runAside(() => _inOrder(from, to, slots, size, chunk));
 Future<void> _evictAside(String dirPath, List<String> keep, int limit, int ageMs) => runAside(() => _evictSync(dirPath, keep, limit, ageMs));
 

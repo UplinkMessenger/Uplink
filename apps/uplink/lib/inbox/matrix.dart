@@ -6,13 +6,13 @@ import '../files/received_file.dart';
 
 
 import '../app_state.dart';
-import '../desktop/store.dart';
+import '../desktop/profile.dart';
 import '../sms.dart';
 import '../net/crypto.dart' show NetCrypto;
 import 'helper_start.dart';
 import 'helper_store.dart';
 import 'helper_watch.dart';
-import 'inbox.dart';
+import 'inbox_network.dart';
 import 'kept_writer.dart';
 
 /// What the Matrix helper is to the app: lines out, lines in. A process in the app; a stand-in in a test.
@@ -96,7 +96,7 @@ class Matrix extends InboxNetwork with HelperWatch {
   /// Whether the recovery key has signed this device ([unlock]).
   bool get verified => _verified;
 
-  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/matrix' : '${DeskStore.defaultDir().path}/matrix');
+  String get _dir => folder ?? (PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/matrix' : '${DeskProfile.current.dataDir.path}/matrix');
   File get _file => File('$_dir/chats.json');
 
   @override

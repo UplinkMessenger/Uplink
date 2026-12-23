@@ -10,7 +10,7 @@ import '../sms.dart' show Sms;
 import 'circles/members_drawer.dart' show showMembersDrawer;
 import 'common.dart' show GhostLogo;
 import 'drawer_head.dart' show DrawerHead, DrawerHeading;
-import 'settings_panes.dart' show appVersion;
+import '../app_version.dart' show appVersion;
 import 'special_badges.dart' show uplinkLogoIcon;
 import '../store_build.dart';
 

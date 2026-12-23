@@ -5,17 +5,17 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 
-/// A file's checksum before it goes up (lib/files/files_store.dart; Matt, 2026-11-21, of a 26 GB file: "it's taking a
+/// A file's checksum before it goes up (lib/files/file_digest.dart; Matt, 2026-11-21, of a 26 GB file: "it's taking a
 /// long time to 'getting file ready'"): the same words as before from a faster reader, which says how far it is.
 void main() {
   late Directory dir;
   setUp(() => dir = Directory.systemTemp.createTempSync('sha'));
   tearDown(() => dir.deleteSync(recursive: true));
 
-  test('the checksum is SHA-256, for nothing, a few bytes, and a file of several reads', () {
+  test('the checksum is SHA-256, for nothing, a few bytes, and a file of several reads', () async {
     final empty = File('${dir.path}/empty')..writeAsBytesSync(const []);
     expect(shaOfFile(empty.path), 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
-    final abc = File('${dir.path}/abc')..writeAsStringSync('abc');
+    final abc = File('${dir.path}/résumé 測試')..writeAsStringSync('abc');
     expect(shaOfFile(abc.path), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
     // Past two reads of four megabytes, and not a whole number of them.
     final bytes = Uint8List(9 * 1024 * 1024 + 123);
@@ -26,6 +26,7 @@ void main() {
     expect(shaOfFile(big.path), crypto.sha256.convert(bytes).toString());
     // The Dart reader (Android, Windows, Linux) and the Mac's own say the same.
     for (final f in [empty, abc, big]) {
+      expect(await shaOfFileAside(f.path), shaOfFile(f.path, plain: true));
       expect(shaOfFile(f.path, plain: true), shaOfFile(f.path));
     }
   });
@@ -47,6 +48,7 @@ void main() {
   });
 
   test('a file that is not there is an error, not a wait for ever', () async {
+    await expectLater(shaOfFileAside('${dir.path}/none'), throwsA(isA<FileSystemException>()));
     await expectLater(shaOfFileAside('${dir.path}/none', told: (_) {}), throwsA(isA<FileSystemException>()));
   });
 }

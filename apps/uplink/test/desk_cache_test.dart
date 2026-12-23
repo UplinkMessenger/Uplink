@@ -37,6 +37,35 @@ void main() {
     if (dir.existsSync()) dir.deleteSync(recursive: true);
   });
 
+  test('clearing a pairing leaves the independent file and media caches alone', () async {
+    final other = File('${dir.path}/space-files/a/download');
+    await other.create(recursive: true);
+    await cache.saveConversations([]);
+    await cache.saveMessages(7, makeMessages(1), 20);
+    await cache.clear();
+    expect(other.existsSync(), isTrue);
+    expect(await cache.messages(7), isNull);
+    expect(await cache.conversations(), isNull);
+  });
+
+  test('only committed payloads can be released from memory', () async {
+    final saved = <int>[];
+    Future<void> save(int id) => cache.saveMessages(7, makeMessages(id), 20, onSaved: () => saved.add(id));
+    await Future.wait([save(1), save(2)]);
+    expect(saved, [2]);
+    await cache.clear();
+    File(dir.path).writeAsStringSync('unwritable directory');
+    try {
+      await save(3);
+      key = null;
+      await save(4);
+      expect(saved, [2]);
+    } finally {
+      File(dir.path).deleteSync();
+      dir.createSync();
+    }
+  });
+
   test('preserves sealed on-disk format and round-trips edits and deletions identically', () async {
     final initial = makeMessages(25, prefix: 'v1');
     await cache.saveConversations([

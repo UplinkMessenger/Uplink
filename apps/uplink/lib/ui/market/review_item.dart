@@ -40,7 +40,7 @@ import '../common.dart';
 import '../skeleton.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
 import '../plugins_page/plugin_art.dart';
-import '../settings_panes.dart' show appVersion;
+import '../../app_version.dart' show appVersion;
 import 'market_flows.dart' show packGrew;
 import 'market_forms.dart';
 import 'try_pack.dart';
