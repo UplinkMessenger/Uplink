@@ -3955,6 +3955,7 @@ class HangoutMessage {
         if (voice && files.isNotEmpty) 'wf': ?shape?.said,
         if (mentions.isNotEmpty) 'mn': [for (final m in mentions) m.toJson()],
         if (poll != null) 'pl': poll!.toJson(),
+        if (poll?.shown ?? false) 'pw': 1,
         if (note != null) 'pn': note!.toJson(),
         'ed': ?edited,
         if (reply != null) 'rp': reply!.toJson(),
@@ -3983,7 +3984,7 @@ class HangoutMessage {
     final st = j['st'];
     final sticker = st is String && stickerPattern.hasMatch(st) ? st : null;
     // A poll is its question and answers alone: no files or sticker with it.
-    final poll = sticker == null && files.isEmpty ? PollSpec.fromJson(j['pl']) : null;
+    final poll = sticker == null && files.isEmpty ? PollSpec.fromJson(j['pl'], shown: j['pw'] == 1) : null;
     // An app's cards (lib/voice/message_card.dart) go with words alone: a message may be cards and no words.
     final cards = sticker == null && files.isEmpty && poll == null ? MessageCard.listFromJson(j['em']) : const <MessageCard>[];
     final extras = files.isNotEmpty || sticker != null || poll != null || cards.isNotEmpty;

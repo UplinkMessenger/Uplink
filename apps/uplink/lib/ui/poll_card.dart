@@ -11,6 +11,7 @@ import 'common.dart';
 import 'circles/live_chat_card.dart';
 import '../l10n/words.dart';
 import 'motion/motion.dart';
+import 'standing.dart';
 
 // Polls in a space's chat (lib/voice/polls.dart): the card a poll
 // is shown as, and the page one is asked from.
@@ -60,7 +61,10 @@ class PollCard extends StatelessWidget {
             SizedBox(height: t.space(2)),
             Text(message.text, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: ink, height: 1.3)),
             SizedBox(height: t.space(3)),
-            for (final (i, option) in spec.options.indexed) ...[
+            if (spec.shown)
+              _Ballot(room: room, message: message, tally: tally, onPress: may ? press : null)
+            else
+              for (final (i, option) in spec.options.indexed) ...[
               _Answer(
                 key: ValueKey('poll-${message.id}-option-$i'),
                 words: option,
@@ -78,11 +82,175 @@ class PollCard extends StatelessWidget {
               key: ValueKey('poll-${message.id}-voters'),
               style: pageText(t, t.fontSize('xs'), color: soft),
             ),
+            // Said before you answer, and not after.
+            if (spec.shown && may)
+              Unfold(from: Alignment.topCenter, child: tally.mine.isNotEmpty ? null : Padding(
+                padding: EdgeInsets.only(top: t.space(1)),
+                child: Tr('Everyone here sees who chose what.', style: pageText(t, t.fontSize('xs'), color: soft)),
+              )),
           ]),
         );
       },
     );
   }
+}
+
+/// The answers of a poll whose bars are the people in it: each stands in the line of what they chose, which has their
+/// colours, and one who thinks again goes across to another. The answer most of them stand in is the bright one.
+class _Ballot extends StatefulWidget {
+  const _Ballot({required this.room, required this.message, required this.tally, this.onPress});
+  final HangoutRoom room;
+  final HangoutMessage message;
+  final PollTally tally;
+  final ValueChanged<int>? onPress;
+
+  @override
+  State<_Ballot> createState() => _BallotState();
+}
+
+class _BallotState extends State<_Ballot> with SingleTickerProviderStateMixin {
+  static const face = 28.0;
+  late final _clock = AnimationController(vsync: this, duration: const Duration(milliseconds: Pace.large))
+    ..addStatusListener((s) {
+      if (s.isCompleted) setState(() => _across = const []);
+    });
+  final _here = GlobalKey();
+  final _keys = <(int, String), GlobalKey>{};
+
+  /// Who is on the way to another answer, and from where.
+  List<({String who, int to, Offset from})> _across = const [];
+
+  GlobalKey _keyOf(int answer, String who) => _keys[(answer, who)] ??= GlobalKey();
+
+  Offset? _placeOf(int answer, String who) {
+    final box = _keys[(answer, who)]?.currentContext?.findRenderObject(), here = _here.currentContext?.findRenderObject();
+    return box is RenderBox && here is RenderBox && box.hasSize && box.attached ? box.localToGlobal(Offset.zero, ancestor: here) : null;
+  }
+
+  @override
+  void didUpdateWidget(_Ballot old) {
+    super.didUpdateWidget(old);
+    if (old.message.id != widget.message.id || identical(old.tally, widget.tally) || Pace.still(context)) return;
+    final was = old.tally.people, now = widget.tally.people, moved = <({String who, int to, Offset from})>[];
+    if (was.length != now.length) return;
+    for (var to = 0; to < now.length && moved.length < 6; to++) {
+      for (final who in now[to]) {
+        if (was[to].contains(who)) continue;
+        final left = [for (var i = 0; i < was.length; i++) if (was[i].contains(who) && !now[i].contains(who)) i].firstOrNull;
+        final from = left == null ? null : _placeOf(left, who);
+        if (from != null && !moved.any((m) => m.who == who)) moved.add((who: who, to: to, from: from));
+      }
+    }
+    _keys.removeWhere((k, _) => k.$1 >= now.length || !now[k.$1].contains(k.$2));
+    if (moved.isEmpty) return;
+    _across = moved;
+    _clock.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens, spec = widget.message.poll!, tally = widget.tally, ground = t.color('app-paper-2'), ink = t.color('app-ink');
+    final lead = tally.counts.fold(0, math.max);
+    return LayoutBuilder(builder: (context, box) {
+      const pad = 4.0;
+      final fit = standingIn(box.maxWidth - pad * 2, face);
+      return Stack(key: _here, clipBehavior: Clip.none, children: [
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          for (final (i, option) in spec.options.indexed) ...[
+            Semantics(
+              button: widget.onPress != null,
+              selected: tally.mine.contains(i),
+              label: '$option, ${tally.counts[i]} ${tally.counts[i] == 1 ? 'vote' : 'votes'}',
+              excludeSemantics: true,
+              child: GlacierPressable(
+                key: ValueKey('poll-${widget.message.id}-option-$i'),
+                onPressed: widget.onPress == null ? null : () => widget.onPress!(i),
+                builder: (context, state) => Padding(
+                  padding: EdgeInsets.symmetric(vertical: t.space(1) + 2),
+                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Padding(padding: const EdgeInsets.symmetric(horizontal: pad), child: Row(children: [
+                      _Mark(chosen: tally.mine.contains(i), multi: spec.multi),
+                      SizedBox(width: t.space(2)),
+                      Expanded(child: Text(option, style: pageText(t, t.fontSize('sm'), weight: tally.counts[i] == lead && lead > 0 ? 'semibold' : 'medium', color: tally.counts[i] == lead ? ink : t.color('app-ink-2')))),
+                      SizedBox(width: t.space(2)),
+                      RollText('${tally.counts[i]}', align: TextAlign.end, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: tally.counts[i] == lead && lead > 0 ? ink : t.color('app-ink-3'))),
+                    ])),
+                    Unfold(from: Alignment.topCenter, child: tally.counts[i] == 0 ? null : Padding(
+                      padding: EdgeInsets.only(top: t.space(1) + 2),
+                      child: _line(t, i, fit, pad, ground, lead),
+                    )),
+                  ]),
+                ),
+              ),
+            ),
+          ],
+        ]),
+        if (_across.isNotEmpty)
+          Positioned.fill(child: IgnorePointer(child: ExcludeSemantics(child: Flow(
+            clipBehavior: Clip.none,
+            delegate: _Across(_clock, [for (final m in _across) (m.from, () => _placeOf(m.to, m.who))], rtl: Directionality.of(context) == TextDirection.rtl),
+            children: [for (final m in _across) StandingFace(key: ValueKey(m.who), room: widget.room, id: m.who, size: face, ring: ground)],
+          )))),
+      ]);
+    });
+  }
+
+  /// The line of answer [i], as long as the people in it; where there are more than fit, as long as its share of them.
+  Widget _line(Tokens t, int i, int fit, double pad, Color ground, int lead) {
+    final people = widget.tally.people[i], leads = people.length == lead;
+    final most = lead <= fit ? fit : math.max(1, (fit * people.length / lead).ceil());
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(face),
+        child: AnimatedSize(
+          duration: Pace.time(context, Pace.medium), curve: Pace.arrive, alignment: AlignmentDirectional.centerStart,
+          child: ColoredBox(
+            color: t.color('app-paper-3').withValues(alpha: .7),
+            child: Padding(
+              padding: EdgeInsets.all(pad),
+              child: Standing(
+                room: widget.room, ids: people, face: face, ring: ground, most: most, lit: leads ? .42 : .2,
+                keyOf: (id) => _keyOf(i, id),
+                away: (id) => _across.any((m) => m.who == id && m.to == i),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Carries each of the faces from where it was to where it is wanted, wherever the answers have moved to meanwhile.
+class _Across extends FlowDelegate {
+  _Across(this.clock, this.ways, {required this.rtl}) : super(repaint: clock);
+  final Animation<double> clock;
+  final List<(Offset, Offset? Function())> ways;
+  final bool rtl;
+
+  @override
+  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) => constraints.loosen();
+
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    final v = Curves.easeInOutCubic.transform(clock.value);
+    for (final (i, (from, to)) in ways.indexed) {
+      final end = to() ?? from;
+      // A little out of the straight way, as someone goes round and not through.
+      final at = Offset.lerp(from, end, v)! + Offset(math.sin(v * math.pi) * (rtl ? -14 : 14), 0);
+      context.paintChild(i, transform: Matrix4.translationValues(at.dx, at.dy, 0));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Across old) => true;
 }
 
 /// One answer of a poll: its words and count over a bar of its [share] (0 to 1), marked where it is yours.
@@ -203,7 +371,7 @@ class _NewPollScreenState extends State<NewPollScreen> {
     super.dispose();
   }
 
-  PollSpec? get _spec => PollSpec.of([for (final a in _answers) a.text], multi: _multi);
+  PollSpec? get _spec => PollSpec.of([for (final a in _answers) a.text], multi: _multi, shown: true);
 
   bool get _ready => _question.text.trim().isNotEmpty && _spec != null;
 
@@ -275,7 +443,7 @@ class _NewPollScreenState extends State<NewPollScreen> {
                 key: const ValueKey('poll-ask'),
                 icon: AppIcon(Lucide.check, size: 18),
                 label: 'Ask',
-                hint: Text(_ready ? 'Everyone here can vote.' : 'Write a question and at least two answers.'),
+                hint: Tr(_ready ? 'Everyone here can vote, and sees who chose what.' : 'Write a question and at least two answers.'),
                 disabled: !_ready,
                 onPress: _ready ? _ask : null,
               ),

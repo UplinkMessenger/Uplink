@@ -1,12 +1,19 @@
 // The nine ideas Matt picked, on film from the app's own screens.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/net/crypto.dart' show NetCrypto;
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/souls/souls_send.dart';
+import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:ghost_messaging/voice/roles.dart';
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
 
 import '../studio/fixtures.dart';
 import 'film.dart';
@@ -39,6 +46,14 @@ class _Receipts extends SoulsReceipts {
   Future<bool> check(SoulsCard card, {required String from, required String to, SoulsApi? api}) async => known.contains(card.id);
   @override
   void keep(SoulsReceipt r) {}
+}
+
+/// The studio's own line, on which others can be heard.
+class _Line extends LocalRoute {
+  _Line(super.me);
+  final heard = StreamController<({String room, String from, Uint8List bytes})>.broadcast(sync: true);
+  @override
+  Stream<({String room, String from, Uint8List bytes})> get packets => heard.stream;
 }
 
 const stage = Rect.fromLTWH(0, 0, 1180, 760);
@@ -161,6 +176,59 @@ void main() {
       await f.roll(700);
       await f.moveTo(const Offset(760, 420), ms: 420);
       await f.roll(700);
+    });
+  }, () => data);
+
+  /// The launch room, with [said] at its end and [votes] in, and a way for someone to vote.
+  Future<void Function(String who, String poll, List<int> choices)> launch(Film f, List<HangoutMessage> said, Map<String, Map<String, PollVote>> votes) async {
+    final was = data.room, ch = was.channel, line = _Line(data.keys.id);
+    final store = MemoryHangoutStore()
+      ..keepRoster(ch.chatRoom, Roster.first(ch.owner, kind: ch.kind))
+      ..keepMessages(ch.chatRoom, [for (final m in was.messages) if (m.thread == null) m, ...said])
+      ..keepVotes(ch.chatRoom, jsonEncode({for (final p in votes.entries) p.key: {for (final v in p.value.entries) v.key: v.value.toJson()}}));
+    final room = HangoutRoom(channel: ch, route: line, name: names[3], signer: KeysSigner(data.keys), store: store)..present.addAll(was.present);
+    Voice.instance.putHangout(room);
+    addTearDown(() => Voice.instance.putHangout(was));
+    await f.open(size: const Size(1180, 760));
+    await f.tester.runAsync(room.open);
+    f.app.openSpace(ch);
+    await f.rest();
+    return (who, poll, choices) => line.heard.add((room: ch.chatRoom, from: who, bytes: NetCrypto.seal(ch.key, utf8.encode(jsonEncode({'t': 'vote', 'p': poll, 'c': choices, 'at': DateTime.now().millisecondsSinceEpoch})))));
+  }
+
+  PollVote ago3(int choice, int seconds) => PollVote([choice], DateTime.now().millisecondsSinceEpoch - seconds * 1000);
+
+  film('votes', 'A poll whose bars are the people in it', (f) async {
+    final vote = await launch(f, [
+      HangoutMessage(id: 'where', from: 'p0', name: names[0], text: 'Where do we read on Thursday?', at: ago(1), poll: PollSpec.of(['The long table, upstairs', 'Lee’s kitchen', 'The library steps'], shown: true)),
+    ], {'where': {'p0': ago3(0, 50), 'p2': ago3(0, 40), 'p1': ago3(1, 30), data.keys.id: ago3(1, 12), 'p4': ago3(1, 20)}});
+    f.place(const Offset(900, 640));
+    await f.shoot('votes', stage, () async {
+      await f.roll(500);
+      await f.click(find.byKey(const ValueKey('poll-where-option-0')), ms: 500);
+      await f.moveTo(const Offset(900, 680), ms: 300);
+      await f.roll(700);
+      vote('p5', 'where', [2]);
+      await f.roll(800);
+      vote('p4', 'where', [0]);
+      await f.roll(1100);
+    });
+  }, () => data);
+
+  film('poster', 'A gathering is a poster, filled by those who are in', (f) async {
+    final until = DateTime.now().millisecondsSinceEpoch + 25 * 60000;
+    final vote = await launch(f, [
+      HangoutMessage(id: 'plan', from: 'p0', name: names[0], text: 'Reading group on the long table, soup first', at: ago(2), poll: PollSpec(options: PollSpec.gatheringOptions, gathering: (needed: 5, until: until))),
+    ], {'plan': {'p0': ago3(0, 100), 'p2': ago3(0, 60)}});
+    f.place(const Offset(900, 660));
+    await f.shoot('poster', stage, () async {
+      await f.roll(500);
+      vote('p1', 'plan', [0]);
+      await f.roll(900);
+      await f.click(find.text('Count me in'), ms: 500);
+      await f.roll(900);
+      vote('p4', 'plan', [0]);
+      await f.roll(1300);
     });
   }, () => data);
 }
