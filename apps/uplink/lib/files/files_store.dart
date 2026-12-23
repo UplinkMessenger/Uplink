@@ -20,6 +20,7 @@ import '../inbox/kept_writer.dart';
 import '../me/me.dart';
 import '../net/crypto.dart';
 import '../net/file_seal.dart';
+import 'transfer_crypto.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import '../net/official_relays.dart' show sharedHubHere;
 import '../voice/channels.dart';
@@ -1279,7 +1280,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
           final plain = await raf.read(length);
           if (plain.length != length) throw const FileSystemException('The file changed while it was going up.');
           final run = SealRun(key: t.fileKey!, prefix: t.prefix!, fileId: t.blob!, size: t.size, first: first, plain: plain);
-          return run.plain.length > 64 * 1024 ? await _sealParallel(run) : FileSeal.sealRun(run);
+          return run.plain.length > 64 * 1024 ? await sealUploadBatch(run) : sealFileRun(run);
         } finally {
           await raf.close();
         }
@@ -1816,7 +1817,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       await Future<void>.delayed(Duration(milliseconds: 400 * (tries + 1)));
     }
     final run = OpenRun(key: f.key, prefix: f.prefix, fileId: f.id, size: f.size, first: first, sealed: sealed, chunkSize: f.chunk);
-    final plain = need > 64 * 1024 ? await _openAside(run) : FileSeal.openRun(run);
+    final plain = need > 64 * 1024 ? await _openAside(run) : openFileRun(run);
     if (plain == null) throw FilesError(-2, 'The file didn\'t open: it was changed on the way, or isn\'t whole.');
     return plain;
   }
@@ -1978,14 +1979,15 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 Future<String> _shaAside(String path, {void Function(int read)? told}) => shaOfFileAside(path, told: told);
 Future<Uint8List> _sealAside(SealRun run) => runAside(() => FileSeal.sealRun(run));
 
-/// [run] sealed on as many isolates as there are cores to spare (up to four), each a share of its chunks: AES on one
-/// core runs at about 25 MB/s, under most connections.
 /// How many lots a download reads and opens at once: as uploads seal, two in a call and four at most otherwise, and
 /// never more than the cores spare. Two at least, so reading goes on while a lot is opened.
 @visibleForTesting
 int downloadWays() => math.max(2, math.min(Voice.instance.session != null ? 2 : 4, PlatformInfo.numberOfProcessors - 1));
 
-Future<Uint8List> _sealParallel(SealRun run) async {
+/// Native transfers use one worker per batch to keep cores available for calls.
+/// Other platforms retain their existing parallelism.
+Future<Uint8List> sealUploadBatch(SealRun run, {@visibleForTesting bool plainDart = false}) async {
+  if (useNativeCompute && !plainDart) return runAside(() => sealFileRun(run));
   final n = FileSeal.chunks(run.size, chunkSize: run.chunkSize);
   final count = (run.plain.length + run.chunkSize - 1) ~/ run.chunkSize;
   // In a call, two at most: the call's sound and pictures need the cores more than an upload needs to be quick
@@ -2006,7 +2008,7 @@ Future<Uint8List> _sealParallel(SealRun run) async {
   }
   return out.takeBytes();
 }
-Future<Uint8List?> _openAside(OpenRun run) => runAside(() => FileSeal.openRun(run));
+Future<Uint8List?> _openAside(OpenRun run) => runAside(() => openFileRun(run));
 Future<List<LoggedOp>> _checkAside(List<LoggedOp> log, String space) => runAside(() => checkAll(log, space));
 
 /// What the roster of a space's chat room says of its files (lib/voice/roles.dart): adding needs Add files; renaming,

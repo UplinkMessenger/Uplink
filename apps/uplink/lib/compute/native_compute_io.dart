@@ -17,6 +17,8 @@ export 'thumbnails_types.dart';
 part 'history_bindings.dart';
 part 'thumbnails_bindings.dart';
 part 'topics_bindings.dart';
+part 'peers_bindings.dart';
+part 'file_chunk_bindings.dart';
 part 'digest_bindings.dart';
 
 /// Keep in sync with the target dependencies in native/uplink_compute.
