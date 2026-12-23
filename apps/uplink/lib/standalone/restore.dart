@@ -23,8 +23,10 @@ Map _unpack(Uint8List bytes) {
 
   for (var i = 0; i < threads.length; i++) {
     final info = threads[i] as Map;
+    final packed = info['rows'] as Map;
+    info['rows'] = packed['tail'];
     final pages = <ChatRowPage>[];
-    for (final page in (info['pages'] as List).cast<Map>()) {
+    for (final page in (packed['pages'] as List).cast<Map>()) {
       final size = page['size'] as int, raw = page['raw'] as int, count = page['count'] as int;
       if (count < 1 || count > chatRowPageSize || size > raw) throw const FormatException('Bad page header');
       pages.add(
@@ -46,7 +48,7 @@ Map _unpack(Uint8List bytes) {
         ),
       );
     }
-    threads[i] = ChatThread.fromPacked(info, pages, info['max_kept'] as int);
+    threads[i] = ChatThread.fromPacked(info, pages, packed['max_kept'] as int);
   }
   if (at != start) throw const FormatException('Unconsumed history pages');
   return record;
