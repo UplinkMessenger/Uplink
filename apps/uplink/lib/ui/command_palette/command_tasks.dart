@@ -73,6 +73,8 @@ class _PaletteTasks with WidgetsBindingObserver {
   late SearchLibrary library;
   AppState? _app;
   String? _bound;
+  static int _nextEpoch = 0;
+  int _epoch = 0;
   final _accounts = FollowedTopics.accounts;
   _Sources? _sourcesHeld;
   Timer? _later, _alarm;
@@ -87,6 +89,7 @@ class _PaletteTasks with WidgetsBindingObserver {
       library.removeListener(_plan);
     }
     _app = app;
+    _epoch = ++_nextEpoch;
     _bound = _profile;
     library = _libraryFor(app)..addListener(_plan);
     _plan();
@@ -213,6 +216,9 @@ class _PaletteTasks with WidgetsBindingObserver {
         final targets = index.matches(rule.spec).map((h) => h.target);
         library.run(rule, targets, now, automatic: true);
       }
+    } on SearchUnavailable {
+      // Leave a failed rule due. Never advance its cursor on incomplete results.
+      return;
     } finally {
       _plan();
       _running = false;

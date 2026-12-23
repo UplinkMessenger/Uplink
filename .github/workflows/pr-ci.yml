@@ -295,6 +295,11 @@ jobs:
           (cd ../../native/uplink-update && cargo build --locked --release --lib)
           flutter test --no-pub --dart-define="UPLINK_UPDATE_TEST_LIBRARY=$GITHUB_WORKSPACE/native/uplink-update/target/release/libuplink_update.so" test/desk_update_chunks_test.dart test/files_sha_test.dart
 
+      - name: Verify message ranking and the packaged search library
+        run: |
+          (cd ../../native/uplink_compute && cargo test --release --locked)
+          flutter test --no-pub test/message_worker_test.dart test/palette_engine_test.dart
+
   app-test:
     defaults:
       run:

@@ -94,6 +94,9 @@ jobs:
         run: flutter build linux --release --build-name="$VERSION" --build-number="$BUILD" --dart-define="GHOST_BUILD=$BUILD" --dart-define="GHOST_VERSION=$VERSION" --dart-define="KLIPY_APP_KEY=$KLIPY_APP_KEY" --dart-define="POSTHOG_KEY=$POSTHOG_KEY" --dart-define="WALLETCONNECT_PROJECT_ID=$WALLETCONNECT_PROJECT_ID" --dart-define="GHOST_TEAMS_CLIENT_ID=$GHOST_TEAMS_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_ID=$GHOST_GCHAT_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_SECRET=$GHOST_GCHAT_CLIENT_SECRET"
         working-directory: apps/uplink
 
+      - name: Verify bundled message search
+        run: test -s apps/uplink/build/linux/x64/release/bundle/lib/libuplink_compute.so
+
       - name: Build the update engine
         uses: ./.github/actions/uplink-rust
         with:

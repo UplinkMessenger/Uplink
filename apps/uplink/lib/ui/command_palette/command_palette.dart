@@ -28,6 +28,7 @@ import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/cupertino.dart' show CupertinoTextField;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -40,6 +41,8 @@ import '../../art/app_icon.dart';
 import '../../art/plugin_icon.dart';
 import '../../circles/circles.dart';
 import '../../command_search.dart';
+import '../../compute/classic.dart';
+import '../../compute/search_factory.dart';
 import '../../files/drive.dart';
 import '../../files/files_store.dart';
 import '../../friends/buddies.dart';
@@ -93,6 +96,7 @@ part 'command_results.dart';
 part 'command_preview.dart';
 part 'command_filters.dart';
 part 'command_tasks.dart';
+part 'command_worker.dart';
 
 /// One row of the palette: what the kit lists ([command]), the icon at its start, and what choosing it does.
 @immutable
@@ -147,7 +151,10 @@ class CommandPalette extends StatefulWidget {
 
   /// The most rows of people, circles and spaces a search lists: more than anyone reads down, with the names that
   /// start with what was typed kept first.
-  static const peopleMost = 60;
+  static const peopleMost = messageLimit;
+
+  @visibleForTesting
+  static WorkerFactory? debugSearchWorker;
 
   /// The most hits in messages a search lists, and the fewest letters it looks for.
   static const messagesMost = 5;
@@ -293,25 +300,24 @@ class CommandPaletteState extends State<CommandPalette> {
     _run(id);
   }
 
-  static List<String> _termsOf(String query) => [for (final t in query.toLowerCase().split(RegExp(r'\s+'))) if (t.isNotEmpty) t];
+  List<PaletteRow> _answering(List<PaletteRow> rows, List<String> terms, {int limit = 0}) =>
+      selectRows(rows, MatchMode.terms, _query,
+          (r) => MatchFields(r.command.label.toLowerCase(), other: (r.command.keywords ?? '').toLowerCase()),
+          terms: terms, limit: limit).items;
 
-  /// Whether every word typed is in [row]'s words or its keywords: the kit's own rule, less the heading.
-  static bool _answers(CommandDescriptor row, List<String> terms) {
-    final hay = '${row.label}\n${row.keywords ?? ''}'.toLowerCase();
-    return terms.every(hay.contains);
-  }
-
-  /// Everything the palette offers for what is typed.
   List<PaletteRow> _list() {
-    final terms = _termsOf(_query);
+    final terms = splitTerms(_query);
     final list = ConversationsScreen.live;
     if (terms.isEmpty) return [..._recent(list), ..._actions(list, typed: false), ..._places()];
-    return [
-      ..._people(list, terms),
-      for (final r in [..._actions(list, typed: true), ..._places(), ...(_pages ??= _settingsPages()), ..._pluginRows()])
-        if (_answers(r.command, terms)) r,
-      ..._inMessages(list),
-    ];
+    try {
+      return [
+        ..._people(list, terms),
+        ..._answering([..._actions(list, typed: true), ..._places(), ...(_pages ??= _settingsPages()), ..._pluginRows()], terms),
+        ..._inMessages(list),
+      ];
+    } on SearchUnavailable {
+      return const [];
+    }
   }
 
   String get _peopleGroup => 'People and circles'.t;
@@ -346,11 +352,18 @@ class CommandPaletteState extends State<CommandPalette> {
     final written = <String>{};
     String keyOf(String address) => address.startsWith('@') ? address.toLowerCase() : numberKey(address);
     if (list != null) {
+      final candidates = <Conversation>[];
       for (final c in list.every) {
         if (after != null && c.date.millisecondsSinceEpoch <= after) continue;
         if (c.people.length == 1 && !c.group) written.add(keyOf(c.people.first.address));
+        candidates.add(c);
+      }
+      final matching = terms.isEmpty ? candidates : selectRows(candidates, MatchMode.terms, _query, (c) {
         final hay = _hay[c] ??= '${c.title}\n${[for (final p in c.people) '${p.label} ${p.address}'].join(' ')}'.toLowerCase();
-        if (terms.every(hay.contains)) out.add(_conversation(list, c, group));
+        return MatchFields(hay);
+      }, terms: terms).items;
+      for (final c in matching) {
+        out.add(_conversation(list, c, group));
       }
     }
     final voice = Voice.instance;
@@ -414,11 +427,7 @@ class CommandPaletteState extends State<CommandPalette> {
       }
     }
     if (!limit && terms.isEmpty) return out;
-    final found = [for (final r in out) if (_answers(r.command, terms)) r];
-    if (!limit || found.length <= CommandPalette.peopleMost) return found;
-    // More than anyone reads down: the names that start with what was typed are kept before the rest are cut.
-    bool leads(PaletteRow r) => r.command.label.toLowerCase().startsWith(terms.first);
-    return [...found.where(leads), ...found.where((r) => !leads(r))].take(CommandPalette.peopleMost).toList();
+    return _answering(out, terms, limit: limit ? CommandPalette.peopleMost : 0);
   }
 
   /// Opens the conversation with [person], made where there is none yet, as a press on them in Contacts does.
@@ -582,13 +591,14 @@ class CommandPaletteState extends State<CommandPalette> {
   List<PaletteRow> _inMessages(ConversationList? list) {
     if (list == null || _query.length < CommandPalette.messagesFrom) return const [];
     final group = 'In messages'.t;
-    final q = fold(_query);
+    final messages = list.saying(_query).take(CommandPalette.messagesMost).toList();
+    final snippets = selectRows(messages, MatchMode.phrase, fold(_query), (c) => MatchFields(fold(c.snippet))).items.toSet();
     return [
-      for (final c in list.saying(_query).take(CommandPalette.messagesMost))
+      for (final c in messages)
         PaletteRow(
           CommandDescriptor(
             id: 'm:${c.id}',
-            label: around(fold(c.snippet).contains(q) ? c.snippet : (c.draft ?? c.snippet), _query),
+            label: around(snippets.contains(c) ? c.snippet : (c.draft ?? c.snippet), _query),
             group: group,
             band: 3,
             // What was typed, so the kit keeps the row where the message says it another way (a curly apostrophe).
@@ -639,6 +649,7 @@ class CommandPaletteState extends State<CommandPalette> {
       onOpenChange: widget.onOpenChange,
       // Its keys are Settings' to change (lib/keys.dart), not the kit's own Cmd+K.
       shortcut: false,
+      matcher: classicMatches,
       placeholder: 'Search or run a command…'.t,
       // The contacts are still being looked through: nothing found isn't known yet.
       emptyLabel: _query.length >= CommandPalette.messagesFrom && _contactsFor != _query ? BonedText(boneWords(22), label: 'Loading', textAlign: TextAlign.center) : const Tr('Nothing found'),

@@ -13,6 +13,7 @@ import 'package:ghost_messaging/ui/circles/live_chat_card.dart' show LiveChats;
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/compose.dart';
 import 'package:ghost_messaging/ui/conversations.dart';
+import 'package:ghost_messaging/ui/inbox_ui.dart' show inboxTab;
 import 'package:ghost_messaging/ui/list_order.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/thread.dart';
@@ -163,6 +164,37 @@ void main() {
     });
     return session;
   }
+
+  testWidgets('Inbox search matches space and network previews and respects the selected tab', (t) async {
+    space();
+    final network = FakeNetwork('telegram', 'Telegram', [
+      InboxChat(network: 'telegram', id: '12', title: 'Taylor', date: DateTime.now(), snippet: 'Hello again'),
+      InboxChat(network: 'telegram', id: '13', title: 'Blair', date: DateTime.now(), snippet: 'Bye'),
+    ], {});
+    Inbox.instance = Inbox.of([network]);
+    await open(t);
+    Future<void> search(String text) async {
+      await t.enterText(find.byType(EditableText).first, text);
+      await settle(t);
+    }
+
+    await search('HELLO');
+    expect(find.text('Painting club'), findsOneWidget);
+    expect(find.text('Taylor'), findsOneWidget);
+    expect(find.text('Blair'), findsNothing);
+    await search('');
+    ConversationsScreen.wantTab.value = inboxTab(network);
+    await settle(t);
+    expect(ConversationsScreen.shownTab.value, inboxTab(network));
+    await search('again');
+    expect(find.text('Taylor'), findsOneWidget);
+    expect(find.text('Blair'), findsNothing);
+    expect(find.text('Painting club'), findsNothing);
+    await search('BLAIR');
+    expect(find.text('Taylor'), findsNothing);
+    expect(find.text('Blair'), findsOneWidget);
+    await close(t);
+  });
 
   testWidgets('Selecting a connected voice space on a phone opens the active call', (t) async {
     final room = space(kind: SpaceKind.voice);

@@ -199,6 +199,8 @@ run('flutter', ['build', 'macos', '--release', `--build-name=${versionName}`, `-
 const built = join(ROOT, 'apps/uplink/build/macos/Build/Products/Release', APP);
 if (!existsSync(join(built, 'Contents/Info.plist'))) fail(`No app at ${built}.`);
 
+if (!existsSync(join(built, 'Contents/Frameworks/uplink_compute.framework/uplink_compute'))) fail('Missing message search framework.');
+
 // A copy is signed, never the build's own output: a second run starts from the same bytes.
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
