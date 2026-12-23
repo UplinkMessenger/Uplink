@@ -24,6 +24,7 @@ import 'common.dart';
 import 'settings_profile.dart';
 import 'profile.dart';
 import 'profile_card.dart' show ProfileFace;
+import 'your_callsign.dart';
 import '../account/account.dart' show Account;
 import 'settings.dart';
 import '../kit/semantic_colors.dart';
@@ -201,6 +202,7 @@ List<Widget> mePane(BuildContext context, SettingsModel m) {
           friends,
         ],
       ),
+    if (!Sms.followsPhone && myCallsignKey.isNotEmpty) const YourCallsign(),
     // An Uplink account: made, signed in to,
     // and looked after wherever friends and circles run under this install's identity, a computer paired with a phone
     // that has taken on the phone's identity among them. A paired

@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
-import 'package:ghost_messaging/me/me.dart' show Me;
+import 'package:ghost_messaging/me/me.dart' show Me, MemoryMeStore;
 import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/standalone/welcome.dart';
 import 'package:ghost_messaging/ui/orbit/orbit_scene.dart';
@@ -424,6 +424,8 @@ void main() {
     final h = await SpaceHarness.load(tester);
     final phone = Device(accounts, handles, hasFriends: true);
     Account.instance = phone.account;
+    await tester.runAsync(() => Me.instance.start(phone.store, ValueNotifier(0), () => null));
+    addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
     final was = Me.instance.asking;
     Me.instance.asking = (what) async {
       if (what['dir'] != 'claim') return const {'ok': false};
@@ -448,6 +450,16 @@ void main() {
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
+    expect(find.text('Your callsign'), findsOneWidget);
+    expect(find.text('maya'), findsOneWidget);
+    expect(find.text('Continue'), findsOneWidget);
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/callsign/intro.png'));
+    await tester.ensureVisible(find.byKey(const ValueKey('callsign-done')));
+    await tester.tap(find.byKey(const ValueKey('callsign-done')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Your callsign'), findsNothing);
+    expect(done, 1);
     expect(find.byType(CreateAccountScreen), findsNothing, reason: 'no recovery words at sign-up');
     expect(phone.account.signedIn, isTrue);
     expect(phone.account.noPasswordYet, isTrue);

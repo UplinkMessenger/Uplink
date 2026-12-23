@@ -11,6 +11,7 @@ import '../desktop/notices.dart';
 import '../island_notice.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
+import 'call_sign.dart';
 import 'common.dart';
 import 'profile_card.dart' show ProfileFace;
 import 'shell.dart' show AppShell;
@@ -146,6 +147,9 @@ class _MessageBannerState extends State<MessageBanner> {
 
   Widget _face(BuildContext context, IslandNotice notice) {
     const size = 38.0;
+    if (CallSign.on && (notice.people?.isNotEmpty ?? false)) {
+      return SignMark(name: notice.who, size: 54, wait: 260, child: Avatar(people: notice.people!, size: size, presence: false));
+    }
     if (notice.people?.isNotEmpty ?? false) return Avatar(people: notice.people!, size: size, presence: false);
     final fallback = ProfileFace(name: notice.who, size: size, ground: context.tokens.color('app-paper-3'));
     final picture = notice.picture;
