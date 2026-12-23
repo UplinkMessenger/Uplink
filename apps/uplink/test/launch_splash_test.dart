@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -136,26 +137,31 @@ void main() {
     });
   }
 
-  for (final reduced in [false, true]) {
-    testWidgets('on a Mac the small window stands until the app is laid out, then the app is there in one frame (reduced: $reduced)', (tester) async {
+  const desktop = ColoredBox(key: ValueKey('desktop'), color: Color(0xff2e7d5b));
+  final theApp = find.byKey(const ValueKey('desktop')), theScene = find.byType(LaunchSplash), sky = find.byKey(const ValueKey('launch-sky'));
+  double shown(WidgetTester tester) => tester.widget<Opacity>(find.ancestor(of: theApp, matching: find.byType(Opacity)).first).opacity;
+
+  for (final (name, still, reduced) in [('a signal', false, false), ('motion off in Uplink', true, false), ('less motion asked of the Mac', false, true)]) {
+    testWidgets('on a Mac the small window stands until the app is laid out, then opens on it: $name', (tester) async {
       final ready = ValueNotifier(false);
       final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
       addTearDown(ready.dispose);
       addTearDown(step.dispose);
       var told = 0;
+      late Animation<double> signal;
       await pumpScreen(tester, await loadSheet(tester), ValueListenableBuilder<bool>(
         valueListenable: ready,
         builder: (context, up, _) => MediaQuery(
           data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
           child: LaunchHandoff(
-            splash: LaunchSplash(step: step, inset: 30),
-            app: up ? const ColoredBox(key: ValueKey('desktop'), color: Color(0xff292c34)) : null,
+            splash: (to) => LaunchSplash(step: step, inset: 30, signal: signal = to),
+            app: up ? desktop : null,
+            still: still,
             onRevealed: () async { told++; },
           ),
         ),
       ), AppState(), size: const Size(360, 340), platform: 'desktop');
-      final splash = find.byType(LaunchSplash), desktop = find.byKey(const ValueKey('desktop'));
-      final first = tester.element(splash);
+      final first = tester.element(theScene);
       final config = createLocalImageConfiguration(first);
       final art = [
         for (final name in ['sky', 'cloudbank'])
@@ -164,52 +170,112 @@ void main() {
       expect(art.every(imageCache.containsKey), isTrue);
       // However long the loading takes, nothing goes before there is an app to show.
       await tester.pump(const Duration(seconds: 3));
-      expect(tester.getRect(find.byKey(const ValueKey('launch-sky'))), const Rect.fromLTWH(30, 0, 300, 340));
+      expect(tester.getRect(sky), const Rect.fromLTWH(30, 0, 300, 340));
 
       // The window is the app's size and clear, and the app is loaded.
       tester.view.physicalSize = const Size(2048, 1280);
       ready.value = true;
       await tester.pump();
-      double shown() => tester.widget<Opacity>(find.ancestor(of: desktop, matching: find.byType(Opacity)).first).opacity;
-      final app = tester.element(desktop);
-      expect(tester.getSize(desktop), const Size(1024, 640));
+      final app = tester.element(theApp);
       const small = Rect.fromLTWH(362, 150, 300, 340);
-      var frames = 0;
-      while (splash.evaluate().isNotEmpty && frames < 100) {
-        expect(tester.element(splash), same(first));
-        expect(tester.getRect(find.byKey(const ValueKey('launch-sky'))), small, reason: 'it neither grows nor moves');
-        expect(find.ancestor(of: splash, matching: find.byType(FadeTransition)), findsNothing);
-        expect(shown(), 0, reason: 'the app is not seen round it');
-        expect(told, 0, reason: 'the window has no ground or shadow yet');
+      var before = 0, after = 0, frames = 0;
+      while (theScene.evaluate().isNotEmpty && frames++ < 300) {
+        final t = signal.value;
+        expect(tester.element(theScene), same(first));
+        expect(tester.getRect(sky), small, reason: 'it neither grows nor moves');
+        expect(tester.getSize(theApp), const Size(1024, 640), reason: 'and the app is its own size from the first');
+        expect(shown(tester), t > LaunchHandoff.solid ? 1 : 0, reason: 'the app is behind a solid ground or not there: $t');
+        if (t <= LaunchHandoff.solid) expect(told, 0, reason: 'the window has no shadow or buttons before that');
+        t > 0 ? after++ : before++;
         await tester.pump(const Duration(milliseconds: 10));
-        frames++;
       }
-      expect(frames * 10, closeTo(LaunchHandoff.settle.inMilliseconds, 20));
-      // The very frame without it has the whole app, and the window is told after that.
-      expect(shown(), 1);
-      expect(told, 0);
+      expect(before * 10, closeTo(LaunchHandoff.settle.inMilliseconds, 20));
+      expect(after * 10, still || reduced ? 0 : closeTo(LaunchHandoff.signal.inMilliseconds, 20));
+      expect(shown(tester), 1);
       expect(art.any(imageCache.containsKey), isFalse);
       await tester.pump(const Duration(milliseconds: 10));
       await tester.pump(const Duration(milliseconds: 10));
       expect(told, 1);
-      expect(tester.element(desktop), same(app));
+      expect(tester.element(theApp), same(app));
       await tester.pumpAndSettle();
       expect(told, 1);
       expect(tester.takeException(), isNull);
     });
   }
 
+  testWidgets('frames the app holds up never skip the signal', (tester) async {
+    final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
+    final ready = ValueNotifier(false);
+    addTearDown(step.dispose);
+    addTearDown(ready.dispose);
+    await pumpScreen(tester, await loadSheet(tester), ValueListenableBuilder<bool>(valueListenable: ready, builder: (_, up, _) =>
+        LaunchHandoff(splash: (to) => LaunchSplash(step: step, inset: 30, signal: to), app: up ? desktop : null)),
+        AppState(), size: const Size(1024, 640), platform: 'desktop');
+    ready.value = true;
+    var frames = 0;
+    while (theScene.evaluate().isNotEmpty && frames < 100) {
+      await tester.pump(const Duration(seconds: 1));
+      frames++;
+    }
+    expect(frames, inInclusiveRange(LaunchHandoff.signal.inMilliseconds ~/ LaunchHandoff.longestStep.inMilliseconds, 40));
+  });
+
   testWidgets('closed while the app is still behind the scene, it leaves nothing waiting', (tester) async {
     final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
     addTearDown(step.dispose);
-    await pumpScreen(tester, await loadSheet(tester), LaunchHandoff(
-      splash: LaunchSplash(step: step, inset: 30),
-      app: const ColoredBox(key: ValueKey('desktop'), color: Color(0xff292c34)),
-    ), AppState(), size: const Size(1024, 640), platform: 'desktop');
+    await pumpScreen(tester, await loadSheet(tester), LaunchHandoff(splash: (to) => LaunchSplash(step: step, inset: 30, signal: to), app: desktop),
+        AppState(), size: const Size(1024, 640), platform: 'desktop');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
   });
+
+  for (final (theme, size) in [('dark', const Size(1024, 640)), ('light', const Size(1024, 640)), ('dark', const Size(1800, 1000))]) {
+    testWidgets('the ground comes up whole, the app is lit from the logo outwards, and nothing is left over it ($theme, $size)', (tester) async {
+      final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
+      final signal = AnimationController(vsync: tester);
+      addTearDown(step.dispose);
+      addTearDown(signal.dispose);
+      final sheet = await loadSheet(tester);
+      late Color ground;
+      await pumpScreen(tester, sheet, Builder(builder: (context) {
+        ground = context.tokens.color('glacier-bg');
+        return Stack(fit: StackFit.expand, children: [desktop, LaunchSplash(step: step, inset: 30, signal: signal)]);
+      }), AppState()..set('theme', theme), platform: 'desktop', size: size);
+      await _artReady(tester);
+      Future<Drawn> at(double t) async {
+        signal.value = t;
+        await tester.pump();
+        final drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
+        drawn.keep('build/themes/launch-splash/signal-$theme-${size.width.round()}-${(t * 100).round()}.png');
+        return drawn;
+      }
+
+      double off(Color a, Color b) => (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs();
+      final app = desktop.color;
+      // How much of the app is seen there: none of it, 0, or all of it, 1.
+      double lit(Drawn drawn, Offset where) => 1 - off(drawn.at(where), app) / off(ground, app);
+      // Beside the scene, half way to the edge, and in the corner.
+      final near = Offset(size.width / 2 + 200, size.height / 2), corner = Offset(size.width - 6, size.height - 6);
+      final between = Offset.lerp(near, corner, .5)!;
+
+      final solid = await at(LaunchHandoff.solid);
+      for (final place in [near, between, corner]) {
+        expect(lit(solid, place), closeTo(0, .02), reason: 'nothing of the app through the ground at $place');
+      }
+      final half = await at(.5);
+      expect(lit(half, near), greaterThanOrEqualTo(lit(half, between)));
+      expect(lit(half, between), greaterThan(lit(half, corner)));
+      expect(lit(half, corner), lessThan(.05));
+      // The line is there to be seen, on a light ground as on a dark one.
+      final early = await at(.35);
+      expect([for (var x = size.width / 2; x < size.width; x++) off(early.at(Offset(x, size.height / 2)), early.at(Offset(math.min(x + 6, size.width - 1), size.height / 2)))],
+          contains(greaterThan(.12)));
+      final end = await at(1);
+      expect(end.not(Offset.zero & size, app), 0, reason: 'nothing is left to snap away');
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   for (final dark in [false, true]) {
     testWidgets('it says what it is doing, with a bar for a download (${dark ? 'dark' : 'light'})', (tester) async {

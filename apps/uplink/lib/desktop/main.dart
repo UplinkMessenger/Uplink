@@ -263,7 +263,8 @@ Future<void> _startDesktop({
   final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
   final inset = await DeskWindow.splashInset();
   final splashSheet = accents.of(state);
-  final splash = DesktopSplashApp(sheet: splashSheet, state: state, step: step, inset: inset);
+  Widget splash(Animation<double> signal) =>
+      DesktopSplashApp(sheet: splashSheet, state: state, step: step, inset: inset, signal: signal);
   runApp(LaunchHandoff(splash: splash));
   // The app's own updates, looked for before anything else, as Discord does: a version found is brought down and
   // restarted into from the splash. Offline, or with nothing new, the app opens as it is and goes on looking every few
@@ -281,7 +282,7 @@ Future<void> _startDesktop({
   // Loaded: the window its own size again, and the app in it; on its own with no username yet, the small window for
   // signing up or in (lib/desktop/window_size.dart).
   // As soon as it is loaded, however little of the logo's film has played. On a Mac the small window stands until the
-  // app is laid out behind it, then goes (LaunchHandoff).
+  // app is laid out behind it, then its logo sends the signal the app comes up on (LaunchHandoff).
   final welcome = alone && state.choice('me_username', '').isEmpty;
   DeskWindow.orbitWelcome.value = DeskWindow.supportsOrbit && welcome;
   final expand = !welcome && inset > 0 && await DeskWindow.expandSplash();
@@ -290,7 +291,7 @@ Future<void> _startDesktop({
   // The title strip bare from the first frame where the app opens on signing up, or on linking a phone again (DeskHome
   // says so for itself after each frame).
   DeskTitleBar.setup.value = alone ? welcome : link.phone == null;
-  runApp(expand ? LaunchHandoff(splash: splash, app: desktop, onRevealed: leaveSplashWindow) : desktop);
+  runApp(expand ? LaunchHandoff(splash: splash, app: desktop, still: state.motion == 'off', onRevealed: leaveSplashWindow) : desktop);
   Analytics.instance.measureFirstFrame();
   WidgetsBinding.instance.addPostFrameCallback((_) => afterLaunch());
 }
@@ -370,13 +371,13 @@ Future<VoidCallback> startDesktopServices(
     debugPrint('Desktop conversation startup failed: $error');
   });
   // Register shared settings and navigation before the networks connect.
-  // A returning Mac session brings its adapters up once the app has drawn its
-  // first frames, its heaviest. Keep the first sync prompt. Register all
-  // switches now so a manual connection still starts at once.
-  final pace = PlatformInfo.isMacOS && !firstSync && inset > 0 &&
+  // The returning Mac session can bring its adapters up as the signal ends.
+  // Keep the first sync and launches without the animation prompt.
+  // Register all switches now so a manual connection still starts at once.
+  final pace = PlatformInfo.isMacOS && !firstSync && inset > 0 && state.motion != 'off' &&
       !(alone && state.choice('me_username', '').isEmpty);
   final networksUp = startAppInbox(state,
-      launchDelay: pace ? const Duration(milliseconds: 600) : Duration.zero,
+      launchDelay: pace ? LaunchHandoff.settle + LaunchHandoff.signal : Duration.zero,
       launchSpacing: PlatformInfo.isIOS ? Duration.zero : Duration(milliseconds: pace ? 500 : 300));
   // The plugin scan below can take longer than a rejected adapter launch.
   // Keep its failure for syncDesktopInbox without reporting it twice.
@@ -987,12 +988,13 @@ class _DeskHomeState extends State<DeskHome> {
 
 /// The launch splash in the app's look, before the app itself is there (lib/desktop/ui/launch_splash.dart).
 class DesktopSplashApp extends StatelessWidget {
-  const DesktopSplashApp({super.key, required this.sheet, required this.state, required this.step, required this.inset});
+  const DesktopSplashApp({super.key, required this.sheet, required this.state, required this.step, required this.inset, this.signal = kAlwaysDismissedAnimation});
 
   final TokenSheet sheet;
   final AppState state;
   final ValueListenable<SplashStep> step;
   final double inset;
+  final Animation<double> signal;
 
   @override
   Widget build(BuildContext context) {
@@ -1004,7 +1006,7 @@ class DesktopSplashApp extends StatelessWidget {
           sheet: sheet,
           attrs: ghostAttrs(state, 'desktop'),
           typography: ghostTypography(state.emoji),
-          child: LaunchSplash(step: step, inset: inset),
+          child: LaunchSplash(step: step, inset: inset, signal: signal),
         )),
       );
     return inset > 0 ? splash : AppScale(child: splash);

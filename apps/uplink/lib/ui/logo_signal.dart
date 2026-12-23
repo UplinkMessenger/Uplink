@@ -23,6 +23,10 @@ class LogoSignal extends StatefulWidget {
   final double far;
   final Widget child;
 
+  /// The line by itself, a little outside a mark [wide] across, on the mark's own [grid] about [middle].
+  static final Path line = _Lines._around(8).$1;
+  static const wide = 246.0, middle = Offset(128, 127.5);
+
   @override
   State<LogoSignal> createState() => _LogoSignalState();
 }
