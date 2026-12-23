@@ -9,6 +9,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../aside.dart';
+import '../compute/native_compute.dart' show useNativeCompute;
+import '../files/file_digest.dart' show shaOfFileAside;
 import '../platform_info.dart';
 import '../claude/local_models.dart' show Ollama;
 import 'qwen.dart' show Qwen;
@@ -47,7 +49,13 @@ Future<void> selectFile(String directory, String name, {bool summaries = false})
 /// server, and no more than it is written (a chunk over, which tells the check that it is not the file).
 /// The fetch goes the way every request of the app goes: through the relay where the person masks their address
 /// (lib/net/tunnel/tunnel.dart's overrides).
-Future<void> fetchInto(String url, String path, {int? most, required void Function(int got, int? whole) got, required bool Function() stop}) async {
+Future<void> fetchInto(
+  String url,
+  String path, {
+  int? most,
+  required void Function(int got, int? whole) got,
+  required bool Function() stop,
+}) async {
   final part = File('$path.part');
   await part.parent.create(recursive: true);
   var have = await part.exists() ? await part.length() : 0;
@@ -99,7 +107,9 @@ Future<void> fetchInto(String url, String path, {int? most, required void Functi
 
 /// The SHA-256 of [path]`.part`, in lower-case hex.
 // Even the streamed digest of the 16.7 GB weights would keep the UI isolate busy.
-Future<String> partSha256(String path) => runAside(() async => (await sha256.bind(File('$path.part').openRead()).first).toString());
+Future<String> partSha256(String path) => useNativeCompute
+    ? shaOfFileAside('$path.part')
+    : runAside(() async => (await sha256.bind(File('$path.part').openRead()).first).toString());
 
 /// Puts [path]`.part` in place as [path].
 Future<void> keepPart(String path) async => File('$path.part').rename(path);

@@ -12,6 +12,13 @@ mod palette;
     target_os = "windows",
     target_os = "android"
 ))]
+mod digest;
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
 mod history;
 #[cfg(any(
     test,
