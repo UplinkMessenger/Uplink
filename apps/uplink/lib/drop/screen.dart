@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../account/account.dart';
+import '../compute/native_compute.dart' show useNativeCompute;
 import '../art/app_icon.dart';
 import '../desktop/platform.dart';
 import '../files/file_platform.dart';
@@ -480,8 +481,10 @@ class _Panel extends State<TransferPanel> with WidgetsBindingObserver {
       file,
     );
     if (!current || !item.active) return;
-    final digest = await sha256.bind(File(path).openRead()).first;
-    if (digest.toString() != file.sha || !current || !item.active) {
+    final digest = useNativeCompute
+        ? await shaOfFileAside(path)
+        : (await sha256.bind(File(path).openRead()).first).toString();
+    if (digest != file.sha || !current || !item.active) {
       status = 'File expired or could not be verified.';
       return;
     }
