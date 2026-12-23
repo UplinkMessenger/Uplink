@@ -2,7 +2,7 @@
 library;
 
 import 'dart:ffi';
-import 'dart:io' show File;
+import 'dart:io' show File, FileMode, RandomAccessFile;
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -16,6 +16,7 @@ export 'thumbnails_types.dart';
 
 part 'history_bindings.dart';
 part 'thumbnails_bindings.dart';
+part 'recording_bindings.dart';
 part 'topics_bindings.dart';
 
 /// Keep in sync with the target dependencies in native/uplink_compute.
