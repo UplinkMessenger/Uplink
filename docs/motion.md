@@ -15,10 +15,10 @@ Uplink moves so a person can tell where something came from, where it went and w
 ## Rules
 
 - **One curve for arriving**, `Cubic(.16, 1, .3, 1)`. It leaves quickly and lands without a bounce. Leaving uses `Cubic(.4, 0, 1, 1)` and takes 60% of the time.
-- **Four lengths.** 120 ms for a touch, 200 for something small, 280 for a row or a bar, 380 for a panel or a page. One-shots, stagger included, end within 600 ms. The three that may take longer are named under [The moments people wait for](#the-moments-people-wait-for).
+- **Four lengths.** 120 ms for a touch, 200 for something small, 280 for a row or a bar, 380 for a panel or a page. One-shots, stagger included, end within 600 ms. The four that may take longer are named under [The moments people wait for](#the-moments-people-wait-for).
 - **Tone before colour, and never a wobble.** Emphasis is light passing over a surface. No bounce, squash or spin.
 - **Only one thing leads.** Everything else follows it on the same clock or stays still.
-- **Nothing runs at rest.** A screen nobody is touching schedules no frames. Trace loops only while real work is pending.
+- **Nothing runs at rest.** A screen nobody is touching schedules no frames. Trace loops only while real work is pending. The two stars of the invite pass are the one ornament that keeps moving, at half the screen's rate and only where they are seen.
 - **Interruptible.** A second tap starts from where the first had got to.
 - **Move the picture, not the thing.** Rows take their final size on the first frame, and what moves is a finished picture in a layer of its own. It is painted as it sets out and as it lands, never between, and what is round it no more than that. At rest the layer is gone.
 - **Stop when there is nothing left to see.** The arriving curve is within a quarter of a point of its end after four fifths of its time. The clock lands there.
@@ -49,8 +49,9 @@ A few things are done rarely and matter when they are: calling someone, sending 
 | Stardust, coins and tips | A coin leaves Send, goes over the chat and lands in the card that says so. Light runs on that card's edge until the payment has settled, and then closes. |
 | A circle joined or made | It goes from its invite to its place on the rail, and its spaces come up after it. |
 | Something bought or raised a level | Stardust goes out of the balance and into the piece, which lights up. |
+| Inviting a friend (Stardust for Two) | The pass has two stars, yours and your friend's. Your friend's comes out from behind yours, and light goes round the edge until it closes. When the link is copied or shared it leaves for that button and becomes the tick there. When a friend's code is used, it goes to their name. |
 
-- **Two may last longer than 600 ms**: something sent over (1150 ms), and what comes up behind a circle that has just been joined (about 1100 ms). Nothing waits for them. The page underneath is ready and can be pressed from the first frame.
+- **Three may last longer than 600 ms**: something sent over (1150 ms), what comes up behind a circle that has just been joined (about 1100 ms), and the invite pass as it opens (780 ms for the star, and the light closes at 1160). Nothing waits for them. The page underneath is ready and can be pressed from the first frame.
 - **It says what is true.** Something sets out when it was sent and not before. Its card is only closed once the payment is. Where the card it was to land in is not on the screen, what was sent fades on its way and does not land on nothing.
 - **Each has a place at both ends.** Where one of the ends is not on the page there is no flight: the thing is simply there, or comes up where it stands.
 - **It is rare or it is not here.** A thing done twenty times a day gets one of the five verbs in its usual size.
@@ -82,6 +83,7 @@ They are in `apps/uplink/lib/ui/motion/`, beside the control effects in `lib/ui/
 | `Rises` | The parts of a page that come up after what leads. With `after`, only where that has just arrived. |
 | `Door` | Something gone into and out of in the same place on the screen, such as a call. It opens out of one place and closes into another. |
 | `sendOver`, `Lands`, `Settled` | Something sent across the page: `sendOver` flies it, `Lands` keeps back what it is to become, and `Settled` is the card it lands in, with light on its edge until it is `done`. |
+| `StardustPass`, `PassGives` | The invite pass, and any button on it that gives the link or the code away. `StardustPass.give` sends the friend's star to a place outside the pass. |
 | `RingOut` | Rings going out from a face while it rings. It is a loop, so it is for nothing else. |
 | `SteadyClock` | The clock under `Door`. It waits for the first frame of what comes next and does not skip ahead after a slow one. |
 | `ThemeWash` | A change of theme, from where it was pressed. |
@@ -96,6 +98,7 @@ Things to keep in mind:
 - A mark or row can be taken out of the tree in the middle of a movement. Measure it while it stands, not as it goes.
 - A `setState` below a `LayoutBuilder` lays that whole box out again and paints the layer it is in. Do not call it at every frame, and where something below one must, put a `RepaintBoundary` round the `LayoutBuilder`.
 - `test/hover_ground_test.dart` holds the hover to what is said above.
+- `test/stardust_pass_test.dart` holds the invite pass to what is said above.
 - `test/key_moments_test.dart` holds the moments people wait for to what is said above.
 - `test/motion_cost_test.dart` holds the building blocks to this, and that they still move.
 

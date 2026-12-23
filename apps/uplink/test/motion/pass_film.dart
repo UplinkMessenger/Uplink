@@ -2,7 +2,10 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/desktop/links.dart';
+import 'package:ghost_messaging/friends/pending_add_link.dart';
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/standalone/welcome.dart';
 import 'package:ghost_messaging/ui/common.dart' show push;
 import 'package:ghost_messaging/ui/referral_page.dart';
 import 'package:ghost_messaging/ui/shell.dart';
@@ -59,6 +62,19 @@ void main() {
       await f.roll(200);
       await f.click(find.byKey(const ValueKey('referral-enter-go')), ms: 380);
       await f.real(60);
+      await f.roll(2600);
+    });
+  }, () => data);
+
+  film('pass-invited', 'Uplink opened by a friend’s invite', (f) async {
+    const phone = Size(412, 780);
+    await f.tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
+    addTearDown(PendingAddLink.take);
+    await f.open(size: phone, platform: 'mobile', screen: StandaloneWelcome(onDone: () {}));
+    await f.rest();
+    await f.shoot('pass-invited', Offset.zero & phone, () async {
+      await f.roll(300);
+      await DeskLinks.opened('ghostmsg://add/mayachen?ref=K7PQ2MXR#0123456789abcdef0123456789abcdef');
       await f.roll(2600);
     });
   }, () => data);
