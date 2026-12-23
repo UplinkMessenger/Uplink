@@ -978,8 +978,8 @@ void main() {
 
       const file = 'lib/tldr/tldr.dart';
       TldrAsset asset(Map<String, Object?> o) =>
-          TldrAsset(or(o, 'kind', 'photo'), or(o, 'label', 'roof.png'), path: or(o, 'path', null), thumb: or(o, 'thumb', null), part: or(o, 'part', null));
-      each(file, 'TldrAsset', asset, {'kind': 'video', 'label': 'gate.png', 'path': '/tmp/roof.png', 'thumb': Uint8List(1), 'part': 2}, (a, b) => a.same(b));
+          TldrAsset(or(o, 'kind', 'photo'), or(o, 'label', 'roof.png'), path: or(o, 'path', null), thumb: or(o, 'thumb', null), part: or(o, 'part', null), file: or(o, 'file', null));
+      each(file, 'TldrAsset', asset, {'kind': 'video', 'label': 'gate.png', 'path': '/tmp/roof.png', 'thumb': Uint8List(1), 'part': 2, 'file': SpaceFile(id: 'f1', name: 'roof.png', size: 1, mime: 'image/png', sha: '', key: Uint8List(0), prefix: Uint8List(0), by: 'jo', byName: 'Jo', at: 1)}, (a, b) => a.same(b));
 
       VoiceChannel space(Map<String, Object?> o) => VoiceChannel(
           seed: or(o, 'seed', 'ae' * 32), name: or(o, 'name', 'Studio'), group: or(o, 'group', null), mine: or(o, 'mine', false), owner: or(o, 'owner', ''), //
