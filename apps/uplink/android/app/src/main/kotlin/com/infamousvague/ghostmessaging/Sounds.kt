@@ -97,7 +97,12 @@ object Sounds {
         if (!enabled(context, Notifier.Tone.MESSAGE)) return
         try {
             // Read whole rather than by file descriptor, which needs the file stored uncompressed in the APK.
-            val bytes = callsign ?: context.assets.open("flutter_assets/assets/sounds/new-message.wav").use { it.readBytes() }
+            val folder = when (context.getSharedPreferences("ui", Context.MODE_PRIVATE).getString("sound_motion", "")) {
+                "center" -> "center/"
+                "orbit" -> "orbit/"
+                else -> ""
+            }
+            val bytes = callsign ?: context.assets.open("flutter_assets/assets/sounds/${folder}new-message.wav").use { it.readBytes() }
             play(bytes, loop = false, message = callsign != null)
         } catch (_: Exception) {}
     }

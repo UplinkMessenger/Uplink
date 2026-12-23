@@ -69,7 +69,9 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
-  (['your callsign is'], Lucide.waves),
+  (['orbit brings 17 new sounds'], LucideMore.headphones),
+  (['your callsign is', 'four-note callsign', 'new callsign follows'], Lucide.waves),
+  (['hold send to say it louder'], Lucide.send),
   (['watch your callsign'], Lucide.circleUser),
   (['the opening animation on mac'], Lucide.laptop),
   (['point at the uplink logo'], Lucide.waves),

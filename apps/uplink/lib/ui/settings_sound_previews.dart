@@ -12,7 +12,8 @@ import '../sounds.dart';
 /// Keep frequent alerts one tap away. Only the selected group's WAV files
 /// are fetched, which matters on the web.
 class SoundPreviews extends StatefulWidget {
-  const SoundPreviews({super.key});
+  const SoundPreviews({super.key, this.motion = SoundMotion.bounce});
+  final SoundMotion motion;
 
   @override
   State<SoundPreviews> createState() => _SoundPreviewsState();
@@ -80,7 +81,8 @@ class _SoundPreviewsState extends State<SoundPreviews> {
               ],
             ),
           ),
-        for (final e in _groups[Sms.callsHere ? _group : 'Messages']!.entries) _SoundRow(key: ValueKey(e.key), sound: e.key, label: e.value.t),
+        for (final e in _groups[Sms.callsHere ? _group : 'Messages']!.entries)
+          _SoundRow(key: ValueKey((widget.motion, e.key)), sound: e.key, label: e.value.t),
       ],
     );
   }

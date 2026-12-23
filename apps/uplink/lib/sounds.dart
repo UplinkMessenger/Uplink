@@ -9,7 +9,15 @@ import 'desktop/linux_sounds.dart';
 import 'platform_info.dart';
 import 'web/page_sound.dart';
 
-/// The 17 Satellite HUD interface sounds in assets/sounds/. File names
+/// The three stereo mixes of the Orbit instruments. Bounce keeps the original
+/// asset paths, which are also used by the Android notification resources.
+enum SoundMotion {
+  center, bounce, orbit;
+
+  String asset(UiSound sound) => this == bounce ? sound.file : '$name/${sound.file}';
+}
+
+/// The 17 Orbit interface sounds in assets/sounds/. File names
 /// are also preference keys, shared with Android's system notifications.
 enum UiSound {
   // Calls
@@ -56,8 +64,8 @@ class Sounds {
   AppState? _app;
 
   /// The sound files read so far, by name, as they are in the app's assets.
-  final Map<UiSound, Uint8List> _files = {};
-  final Map<UiSound, List<double>> _peaks = {};
+  final Map<String, Uint8List> _files = {};
+  final Map<String, List<double>> _peaks = {};
 
   /// An audition occupies the ring player's slot, but plays just once. A real
   /// ring always takes precedence, even while an asset is still loading.
@@ -89,6 +97,20 @@ class Sounds {
       stopLoop();
     }
     _app?.setFlag('sounds', v);
+  }
+
+  SoundMotion get motion => switch (_app?.choice('sound_motion', '')) {
+    'center' => SoundMotion.center,
+    'orbit' => SoundMotion.orbit,
+    _ => SoundMotion.bounce,
+  };
+
+  void setMotion(SoundMotion value) {
+    if (value == motion || _app == null) return;
+    final playing = previewing.value;
+    if (playing != null) stopPreview();
+    _app!.set('sound_motion', value.name);
+    if (playing != null) preview(playing);
   }
 
   bool enabled(UiSound sound) => _app?.flag(sound.preference) ?? true;
@@ -179,11 +201,10 @@ class Sounds {
   /// the system's own.
   String get output => _app?.choice('voice_output', '') ?? '';
 
-  Future<Uint8List> _load(UiSound sound) async =>
-      _files[sound] ??= Uint8List.sublistView(await rootBundle.load('assets/sounds/${sound.file}.wav'));
+  Future<Uint8List> _load(String asset) async =>
+      _files[asset] ??= Uint8List.sublistView(await rootBundle.load('assets/sounds/$asset.wav'));
 
-  /// The HUD recordings include a LIST chunk before the PCM samples. Only
-  /// the data chunk contributes to volume, waveform and preview duration.
+  /// Skip metadata when calculating volume, waveform and preview duration.
   static ByteData _pcm(Uint8List wav) {
     final data = ByteData.sublistView(wav);
     var at = 12;
@@ -199,21 +220,31 @@ class Sounds {
     throw const FormatException('Missing or truncated WAV data chunk');
   }
 
-  /// 44.1 kHz mono PCM reduced to 36 peak values for the preview rows.
+  /// Use the WAV byte rate so stereo previews end with the audio.
+  @visibleForTesting
+  static Duration duration(Uint8List wav) {
+    final rate = ByteData.sublistView(wav).getUint32(28, Endian.little);
+    return Duration(microseconds: _pcm(wav).lengthInBytes * Duration.microsecondsPerSecond ~/ rate);
+  }
+
+  /// Both channels of a stereo frame contribute to the same waveform bar.
   Future<List<double>> waveform(UiSound sound) async {
-    if (_peaks.containsKey(sound)) return _peaks[sound]!;
-    final data = _pcm(await _load(sound));
-    final frames = data.lengthInBytes ~/ 2;
+    final asset = motion.asset(sound);
+    if (_peaks.containsKey(asset)) return _peaks[asset]!;
+    final data = _pcm(await _load(asset));
+    final frames = data.lengthInBytes ~/ 4;
     const count = 36;
     final peaks = List.filled(count, 0);
     var max = 1;
     for (var i = 0; i < frames; i++) {
-      final sample = data.getInt16(i * 2, Endian.little).abs();
+      final left = data.getInt16(i * 4, Endian.little).abs();
+      final right = data.getInt16(i * 4 + 2, Endian.little).abs();
+      final sample = left > right ? left : right;
       final bar = i * count ~/ frames;
       if (sample > peaks[bar]) peaks[bar] = sample;
       if (sample > max) max = sample;
     }
-    return _peaks[sound] = [for (final p in peaks) p / max];
+    return _peaks[asset] = [for (final p in peaks) p / max];
   }
 
   /// The callsign shares the audition slot. It can never take over a real ring.
@@ -222,7 +253,7 @@ class Sounds {
     stopPreview();
     _callsign = true;
     final generation = _generation;
-    _previewEnd = Timer(Duration(microseconds: _pcm(wav).lengthInBytes * 1000000 ~/ 176400), () => _callsign = false);
+    _previewEnd = Timer(duration(wav), () => _callsign = false);
     unawaited(_dispatch('callsign', wav, quiet / 100, generation, loop: false, preview: true, recording: wav)
         .catchError((_) { if (generation == _generation) _callsign = false; }));
   }
@@ -253,12 +284,13 @@ class Sounds {
   Future<void> _play(UiSound sound, {bool loop = false, bool preview = false}) async {
     final generation = _generation;
     try {
-      final wav = await _load(sound);
+      final asset = motion.asset(sound);
+      final wav = await _load(asset);
       if ((loop || preview) && generation != _generation) return;
       if (!on || (!preview && !enabled(sound)) || _volume(sound) == 0) return;
-      await _dispatch(sound.file, wav, _volume(sound), generation, loop: loop, preview: preview);
+      await _dispatch(asset, wav, _volume(sound), generation, loop: loop, preview: preview);
       if (preview && generation == _generation) {
-        _previewEnd = Timer(Duration(microseconds: _pcm(wav).lengthInBytes * 1000000 ~/ 88200), () => previewing.value = null);
+        _previewEnd = Timer(duration(wav), () => previewing.value = null);
       }
     } catch (_) {
       // No player on this device, or no file: the app goes on quietly.
