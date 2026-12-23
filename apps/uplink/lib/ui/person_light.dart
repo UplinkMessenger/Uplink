@@ -51,7 +51,10 @@ class PersonLight {
     // Let go of, not disposed of: a tile may still be drawing with it.
     if (_kept.length > _most) _kept.remove(_kept.keys.first);
     return light;
-  }).whenComplete(() => _making.remove(picture));
+  }).whenComplete(() {
+    // In braces: what a map hands back here is this very future, and it would wait for itself.
+    _making.remove(picture);
+  });
 
   static Future<PersonLight> _make(Uint8List picture) async {
     ui.Image? dots;
@@ -232,11 +235,14 @@ class _VoiceLight extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final level = lamp.value, box = Offset.zero & size, corner = this.corner;
     if (level > .01) {
-      final past = corner == null ? size.shortestSide * (.1 + .16 * level) : 18 + 26 * level;
+      final past = 18 + 26 * level;
       const inside = 1 - PersonLight._edge * 2;
-      final to = Rect.fromCenter(center: box.center, width: (size.width + past * 2) / inside, height: (size.height + past * 2) / inside);
-      final strong = (corner == null ? .62 : .34) * level;
-      if (light.halo case final halo?) {
+      final to = corner == null
+          ? Rect.fromCircle(center: box.center, radius: size.shortestSide * (.9 + .22 * level))
+          : Rect.fromCenter(center: box.center, width: (size.width + past * 2) / inside, height: (size.height + past * 2) / inside);
+      final strong = (corner == null ? .8 : .34) * level;
+      // Round a face it is the round one, which goes out to nothing on every side.
+      if ((corner == null ? light.room : light.halo) case final halo?) {
         canvas.drawImageRect(halo, _whole, to, Paint()
           ..filterQuality = FilterQuality.medium
           ..blendMode = BlendMode.plus
@@ -244,7 +250,7 @@ class _VoiceLight extends CustomPainter {
       } else {
         canvas.drawRect(to, Paint()
           ..blendMode = BlendMode.plus
-          ..shader = ui.Gradient.radial(Offset.zero, 1, [light.vivid.withValues(alpha: strong * .7), light.vivid.withValues(alpha: 0)], const [.2, 1], TileMode.clamp,
+          ..shader = ui.Gradient.radial(Offset.zero, 1, [light.vivid.withValues(alpha: strong * (corner == null ? .45 : .7)), light.vivid.withValues(alpha: 0)], const [.2, 1], TileMode.clamp,
             (Matrix4.translationValues(to.center.dx, to.center.dy, 0)..scaleByDouble(to.width / 2, to.height / 2, 1, 1)).storage));
       }
     }
