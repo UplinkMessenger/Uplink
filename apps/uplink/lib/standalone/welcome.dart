@@ -21,6 +21,7 @@ import '../ui/computers.dart' show PairButton;
 import '../ui/orbit/orbit_scene.dart';
 import '../ui/referral_page.dart' show referralErrorWords;
 import '../ui/signal_entry.dart';
+import '../ui/your_callsign.dart';
 import '../ui/stardust_pass.dart';
 import '../ui/secure_reminder.dart' show startSecureReminder;
 import '../kit/semantic_colors.dart';
@@ -162,6 +163,8 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
       _problem = null;
     });
     final app = AppState.of(context);
+    // Claiming the username can replace this widget before creation finishes.
+    final navigator = Navigator.of(context, rootNavigator: true);
     try {
       await Me.instance.claimUsername(want);
       // The name shown is the username, until it is changed in Settings › Me.
@@ -198,6 +201,9 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     Analytics.instance.capture(UsageEvent.signupDone, {'account': made, 'attempts': _attempts});
     // The claim may already have moved the app past the welcome page.
     if (mounted) widget.onDone();
+    if (made && !Account.instance.ended && Account.instance.signedIn && Me.instance.username == want) {
+      await showYourCallsign(navigator, welcome: true);
+    }
   }
 
   @override

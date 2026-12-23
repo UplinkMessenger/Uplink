@@ -24,6 +24,11 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.15.22', '2026-12-22', [
+    'Your callsign is a four-note tune with a matching ring of light. Play it from your profile picture or in profile settings.',
+    'When you create an account, watch your callsign light up one note at a time.',
+    'The opening animation on Mac is calmer. Invites show two stars, one for you and one for your friend.',
+  ]),
   ReleaseNotes('0.15.21', '2026-12-22', [
     'Point at the Uplink logo and a line climbs around it. Click it and the line goes out like a signal.',
     'A busy chat does far less work for each new message, and spaces with many approved messages open sooner.',

@@ -43,6 +43,8 @@ import 'nav_rail.dart';
 import 'plugins_page/plugin_art.dart' show PluginHues;
 import 'profile.dart' show ModeMark, profileEditorOpen;
 import 'profile_card.dart' show ProfileFace;
+import 'your_callsign.dart';
+import 'call_sign.dart';
 import 'profile_panorama.dart';
 import 'shell.dart' show AppShell;
 import 'souls.dart' show SoulFlame, showSouls;
@@ -423,9 +425,10 @@ class _PeekState extends State<_Peek> {
         final bannerH = t.lenOf('4.75rem');
         final ground = t.color('glacier-bg');
         final hues = PluginHues.of(t, hueFor(me.username ?? (name.isEmpty ? 'me' : name)));
+        final short = t.graphite && MediaQuery.sizeOf(context).height < 560;
         final rule = Container(height: t.len('app-line'), margin: EdgeInsets.symmetric(horizontal: t.space(3)), color: t.color('app-rule'));
         Widget group(List<Widget> rows) => Container(
-              margin: EdgeInsets.only(top: t.space(3)),
+              margin: EdgeInsets.only(top: t.space(short ? 1 : 3)),
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg'))),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -541,7 +544,7 @@ class _PeekState extends State<_Peek> {
                 style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
               ),
               if (_banners) _bannerPick(t),
-              if (!widget.island) SizedBox(height: t.space(3)),
+              if (!widget.island) SizedBox(height: t.space(short ? 1 : 3)),
               // The status, written where it is read: kept at Enter, and as the card goes.
               if (!widget.island) GlacierInput(
                 key: const ValueKey('profile-peek-status'),
@@ -575,6 +578,19 @@ class _PeekState extends State<_Peek> {
                         )),
               ]),
               group([
+                if (myCallsignKey.isNotEmpty)
+                  _PeekRow(
+                    key: const ValueKey('profile-peek-callsign'),
+                    icon: SignMark(name: myCallsignKey, size: 20, still: true,
+                        colour: t.isDark ? const Color(0xff90faff) : const Color(0xff24459a), child: const SizedBox.shrink()),
+                    label: 'Your callsign'.t,
+                    end: AppIcon(Lucide.play, size: 16, color: t.color('app-ink-2')),
+                    onPress: () {
+                      final navigator = Navigator.of(widget.host, rootNavigator: true);
+                      widget.close();
+                      unawaited(showYourCallsign(navigator));
+                    },
+                  ),
                 _PeekRow(
                   key: const ValueKey('profile-peek-picture'),
                   icon: AppIcon(Lucide.image, size: 18, color: t.color('app-ink-2')),
@@ -602,7 +618,7 @@ class _PeekState extends State<_Peek> {
                     onPress: _copyUsername,
                   ),
               ]),
-              SizedBox(height: t.space(3)),
+              SizedBox(height: t.space(short ? 1 : 3)),
               // The whole profile: the username, the picture, what the profile wears, the account key.
               GlacierPressable(
                 key: const ValueKey('profile-peek-all'),

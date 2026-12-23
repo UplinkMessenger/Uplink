@@ -1,12 +1,11 @@
-/// Call signs: a sound and a mark that are only one person's. A draft, waiting for the app's notification sound.
-library;
-
 import 'dart:math' as math;
+import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-/// Someone's call sign: four short notes made from their name, and the same four drawn as arcs round a circle. Read
+/// Four notes from a stable account identifier and the same four drawn as arcs around a circle. Read
 /// round from the top the mark is the tune: further out is higher, longer is longer.
 class CallSign {
   CallSign(this.name) {
@@ -24,21 +23,46 @@ class CallSign {
   }
   final String name;
 
-  /// Off until the app's own notification sound is chosen: the notes are to be rebuilt round that sound, and the app
-  /// plays nothing for them yet. Only the film turns it on (test/motion/call_sign_film.dart).
+  /// The film also previews the mark on banners and QR codes. Those remain an experiment.
   static bool on = false;
 
   final notes = <({double at, double long, int step})>[];
   late final double length;
 
-  /// The pitch of a step: five notes to the octave, so any four of them agree. The scale and the first note are to be
-  /// the notification sound's own.
-  static double hertz(int step) => 392 * math.pow(2, const [0, 2, 4, 7, 9, 12, 14, 16][step] / 12).toDouble();
+  /// Eight notes of the A major pentatonic scale in the Orbit sample bank.
+  static double hertz(int step) => 440 * math.pow(2, const [0, 2, 4, 7, 9, 12, 14, 16][step] / 12).toDouble();
+
+  /// Each bank is eight 320 ms stereo strikes in ascending pitch order. The first
+  /// has the attack of take 007, the second lets 249 ring out on the last beat.
+  /// Alternating the channels moves the accents from ear to ear. Mix the tails
+  /// before playing so timing is independent of frame rate and device latency.
+  Future<Uint8List> render() async {
+    const rate = 44100, frames = 14112, header = 44;
+    final bank = await rootBundle.load('assets/callsign/orbit.wav');
+    final end = (notes.last.at * rate).round() + frames;
+    final wav = Uint8List(header + end * 4);
+    wav.setRange(0, header, Uint8List.sublistView(bank, 0, header));
+    final data = ByteData.sublistView(wav);
+    data.setUint32(4, wav.length - 8, Endian.little);
+    data.setUint32(40, end * 4, Endian.little);
+    for (final (i, note) in notes.indexed) {
+      final slot = note.step + (i == 3 ? 8 : 0);
+      final start = header + (note.at * rate).round() * 4;
+      final source = header + slot * frames * 4;
+      for (var j = 0; j < frames * 4; j += 2) {
+        final sample = bank.getInt16(source + (i.isOdd ? j ^ 2 : j), Endian.little);
+        final mixed = sample + data.getInt16(start + j, Endian.little);
+        data.setInt16(start + j, mixed.clamp(-32768, 32767), Endian.little);
+      }
+    }
+    return wav;
+  }
 }
 
 /// The mark, round [child] where there is one. It sounds once as it first shows: each arc is lit with its note.
 class SignMark extends StatefulWidget {
-  const SignMark({super.key, required this.name, required this.size, this.child, this.colour, this.wait = 0});
+  const SignMark({super.key, required this.name, required this.size, this.child, this.colour, this.wait = 0, this.still = false});
+  final bool still;
   final String name;
   final double size;
   final Widget? child;
@@ -59,7 +83,9 @@ class _SignMarkState extends State<SignMark> with SingleTickerProviderStateMixin
   void _play() {
     _clock
       ..duration = Duration(milliseconds: widget.wait + (_sign.length * 1000).round() + 700)
-      ..forward(from: 0);
+      ..value = widget.still ? 1 : 0;
+    if (widget.still) return;
+    _clock.forward();
     SignMark.sounded?.call(widget.name, widget.wait);
   }
 
@@ -72,7 +98,7 @@ class _SignMarkState extends State<SignMark> with SingleTickerProviderStateMixin
   @override
   void didUpdateWidget(SignMark old) {
     super.didUpdateWidget(old);
-    if (old.name == widget.name) return;
+    if (old.name == widget.name && old.still == widget.still && old.wait == widget.wait) return;
     _sign = CallSign(widget.name);
     _play();
   }
@@ -87,7 +113,7 @@ class _SignMarkState extends State<SignMark> with SingleTickerProviderStateMixin
   Widget build(BuildContext context) {
     final t = context.tokens;
     return CustomPaint(
-      painter: _SignPainter(_sign, _clock, widget.wait, widget.child != null, widget.colour ?? t.color('app-ink'), t.color('app-ink')),
+      painter: _SignPainter(_sign, _clock, widget.wait, widget.child != null, widget.colour ?? t.color('app-ink'), widget.colour ?? t.color('app-ink')),
       child: SizedBox.square(dimension: widget.size, child: widget.child == null ? null : Center(child: widget.child)),
     );
   }
@@ -107,7 +133,7 @@ class _SignPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final now = clock.value * ((clock as AnimationController).duration!.inMilliseconds / 1000) - wait / 1000;
     final middle = size.center(Offset.zero), out = size.shortestSide / 2;
-    final inner = round ? out * .77 : out * .3, thick = round ? 1.7 : out * .062;
+    final inner = round ? out * .77 : out * .3, thick = round ? math.max(1.7, out * .042) : out * .062;
     double ring(int step) => inner + (out - inner - thick / 2) * step / 7;
     if (!round) {
       for (var s = 0; s < 8; s++) {
@@ -139,7 +165,9 @@ class _Seeded {
   static int _of(String s) {
     var h = 0x811c9dc5;
     for (final c in s.codeUnits) {
-      h = ((h ^ c) * 0x01000193) & 0xffffffff;
+      // Split the multiply to stay exact on web, where numbers use 53 bits.
+      final x = h ^ c;
+      h = ((x << 24) + x * 403) & 0xffffffff;
     }
     return h | 1;
   }

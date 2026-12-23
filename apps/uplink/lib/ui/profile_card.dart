@@ -42,6 +42,7 @@ import 'emoji_suggestions.dart';
 import 'inbox_ui.dart' show openInboxChat, inboxMark;
 import 'profile.dart';
 import 'profile_panorama.dart';
+import 'your_callsign.dart';
 import 'shell.dart';
 import 'special_badges.dart';
 import 'username_friends.dart' show acceptRequest;
@@ -600,6 +601,8 @@ class _ProfileCardState extends State<_ProfileCard> {
     // had the panel's padding alone, a thin empty bar under the name).
     final roles = g == null || g.id.isEmpty ? const <CircleRole>[] : profileRoles(widget.who, g.id);
     List<Widget> panelWith(List<SpecialBadge> badges) => <Widget>[
+      if (g?.me == true && myCallsignKey.isNotEmpty)
+        Padding(padding: EdgeInsets.only(top: t.space(3)), child: const YourCallsign()),
       // In the card's own ink: the usual reason is an ordinary one (they changed or gave up the name, and someone took it).
       if (renamed != null)
         section('Their username', Text(friendNameChangedWords(renamed.username, name.isEmpty ? '@${renamed.username}' : name), key: const ValueKey('profile-name-watch'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'), height: 1.4))),
