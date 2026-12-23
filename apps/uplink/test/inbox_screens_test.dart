@@ -329,7 +329,8 @@ void main() {
     // Matt, 2026-11-25: "For channels on slack and other groups please use the same chat UI without the bubbles we use
     // with text channels on circles" (lib/ui/flat_line.dart; test/flat_groups_test.dart).
     final sheet = await loadSheet(tester);
-    final at = now.subtract(const Duration(minutes: 5));
+    // Said now, not minutes ago: just after midnight that is yesterday, and says so.
+    final at = DateTime.now();
     final crew = FakeNetwork('telegram', 'Telegram', [
       InboxChat(network: 'telegram', id: '20', title: 'Weekend crew', date: at, snippet: 'tent is packed', group: true),
     ], {
