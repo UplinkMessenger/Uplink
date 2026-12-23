@@ -111,7 +111,7 @@ class PersonLight {
 
   static Paint _pen(double rich, double blur, TileMode past) => Paint()
     ..filterQuality = FilterQuality.medium
-    ..colorFilter = _rich(rich)
+    ..colorFilter = PersonLight.rich(rich)
     ..imageFilter = ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur, tileMode: past);
 
   static void _wash(Canvas canvas, ui.Image dots, Rect from, Rect all) => canvas.drawImageRect(dots, from, all.inflate(12), _pen(1.5, 9, TileMode.clamp));
@@ -122,7 +122,8 @@ class PersonLight {
       ..blendMode = BlendMode.dstIn
       ..shader = ui.Gradient.radial(all.center, _side / 2, const [Color(0xe6000000), Color(0x99000000), Color(0x38000000), Color(0x00000000)], const [0, .38, .72, 1]));
 
-  static ColorFilter _rich(double s) {
+  /// Every colour [s] times as strong, and no lighter for it.
+  static ColorFilter rich(double s) {
     const r = .213, g = .715, b = .072;
     return ColorFilter.matrix([
       r + (1 - r) * s, g - g * s, b - b * s, 0, 0, //

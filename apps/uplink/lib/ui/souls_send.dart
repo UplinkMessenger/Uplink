@@ -20,6 +20,7 @@ import '../me/me.dart';
 import '../souls/souls_send.dart';
 import '../stardust/stardust_v2.dart';
 import 'common.dart';
+import 'engraved.dart';
 import 'motion/motion.dart';
 import 'souls.dart' show SoulFlame, soulsCount;
 import '../l10n/words.dart';
@@ -377,7 +378,21 @@ class _SoulsSentCardState extends State<SoulsSentCard> {
         final draw = widget.line;
         if (draw != null) return draw(words.line == null ? '${words.title}.' : '${words.title}. ${words.line}');
         final real = state == SoulsCardState.confirmed && !widget.repeat;
-        final box = Container(
+        // One the relay has no record of, or a second card of the same: words, and nothing that looks like money.
+        final plain = state == SoulsCardState.refused || widget.repeat;
+        final box = !plain ? EngravedCard(
+          key: ValueKey('souls-card-${widget.card.id}'),
+          of: widget.card.id,
+          id: Places.money(widget.card.id),
+          done: real,
+          color: stardustLight,
+          mark: real ? const SoulFlame(size: 20) : const StardustIcon(size: 20),
+          who: widget.mine ? (real ? 'You sent ${widget.name}' : 'To ${widget.name}') : (real ? '${widget.name} sent you' : 'From ${widget.name}'),
+          amount: soulsCount(widget.card.souls),
+          unit: 'stardust',
+          line: words.line,
+          maxWidth: widget.maxWidth,
+        ) : Container(
           key: ValueKey('souls-card-${widget.card.id}'),
           constraints: BoxConstraints(maxWidth: math.min(widget.maxWidth, t.lenOf('22rem'))),
           padding: EdgeInsets.all(t.space(3)),

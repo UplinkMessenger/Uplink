@@ -30,6 +30,7 @@ import '../../wallet/pay_card.dart';
 import '../../wallet/payments.dart';
 import '../../wallet/wallet.dart';
 import '../common.dart';
+import '../engraved.dart';
 import '../motion/motion.dart';
 import 'coin_icon.dart';
 import 'wallet_screen.dart';
@@ -323,6 +324,36 @@ class _WalletPaymentCardState extends State<WalletPaymentCard> {
         final words = paymentCardWords(widget.card, state, mine: widget.mine, name: widget.name, checks: widget.checks, repeat: widget.repeat);
         final draw = widget.line;
         if (draw != null) return draw(words.line == null ? '${words.title}.' : '${words.title}. ${words.line}');
+        final sound = widget.checks && !widget.repeat, done = state == PaymentState.confirmed && sound;
+        // Known to have gone through, or on its way: the money itself. Anything else is told in words.
+        if (sound && (done || state == PaymentState.pending || state == PaymentState.unknown)) {
+          final t = context.tokens, id = Places.money(widget.card.tx), label = words.line == null ? words.title : '${words.title}. ${words.line}';
+          final (amount, unit) = switch (widget.card.label.split(' ')) { [final n, ...final rest] when rest.isNotEmpty => (n, rest.join(' ')), _ => (widget.card.label, '') };
+          return Semantics(
+            label: label,
+            button: true,
+            excludeSemantics: true,
+            child: HoverTarget(child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _menu,
+              onLongPress: widget.onLongPress,
+              onSecondaryTap: widget.onLongPress,
+              child: Settled(id: id, waiting: !done, done: done, color: CoinColors.of(widget.card.asset), radius: t.radius('lg'), child: EngravedCard(
+                key: ValueKey('payment-${widget.card.tx}'),
+                of: widget.card.tx,
+                id: id,
+                done: done,
+                color: CoinColors.of(widget.card.asset),
+                mark: CoinIcon(widget.card.asset, size: 22),
+                who: widget.mine ? (done ? 'You sent ${widget.name}' : 'To ${widget.name}') : (done ? '${widget.name} sent you' : 'From ${widget.name}'),
+                amount: amount,
+                unit: unit,
+                line: words.line,
+                maxWidth: widget.maxWidth,
+              )),
+            )),
+          );
+        }
         return _CardBox(
           icon: state == PaymentState.failed ? Lucide.circleX : (state == PaymentState.confirmed && widget.checks && !widget.repeat ? Lucide.circleCheck : LucideMore.circleDollarSign),
           title: words.title,

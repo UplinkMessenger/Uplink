@@ -2427,7 +2427,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       final souls = _soulsCardOf(m);
       if (souls != null) {
         items.add(Padding(
-          padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
+          padding: EdgeInsetsDirectional.fromSTEB(flat ? FlatLine.wordsLeft(t) : t.space(3), t.space(1), t.space(3), t.space(1)),
           child: Align(alignment: m.outgoing && !flat ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart, child: _soulsCard(souls, msgs, i, maxWidth: MediaQuery.sizeOf(context).width * 0.8)),
         ));
         if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
@@ -2438,7 +2438,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       final coins = _walletCard(m, msgs, i, maxWidth: MediaQuery.sizeOf(context).width * 0.8);
       if (coins != null) {
         items.add(Padding(
-          padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
+          padding: EdgeInsetsDirectional.fromSTEB(flat ? FlatLine.wordsLeft(t) : t.space(3), t.space(1), t.space(3), t.space(1)),
           child: Align(alignment: m.outgoing && !flat ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart, child: coins),
         ));
         if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));

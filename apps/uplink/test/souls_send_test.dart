@@ -19,6 +19,7 @@ import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/souls_send.dart';
 import 'package:ghost_messaging/ui/thread.dart';
 
+import 'support/card_says.dart';
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 
@@ -357,7 +358,7 @@ void main() {
       ]),
       'souls-cards',
     );
-    expect(find.text('Maya sent you 20 stardust'), findsOneWidget);
+    expect(cardSays('Maya sent you 20 stardust'), findsOneWidget);
     expect(find.text('Thanks for the fix'), findsOneWidget);
     expect(find.text('Stardust card, repeated'), findsOneWidget);
     expect(find.text('Not confirmed'), findsOneWidget);
@@ -541,7 +542,7 @@ void main() {
       for (final i in [1, 2]) {
         stage.value = i;
         await settle(t);
-        expect(find.text('Maya sent you 20 stardust'), findsOneWidget);
+        expect(cardSays('Maya sent you 20 stardust'), findsOneWidget);
         expect(relay.asked.where((path) => path.endsWith('/receipt')), hasLength(i));
       }
     });
@@ -790,9 +791,9 @@ void main() {
       await settle(tester);
       // No relay in a test answers: the card stands as not confirmed, and never says souls were sent.
       expect(find.byKey(const ValueKey('souls-card-$receipt')), findsOneWidget);
-      expect(find.text('20 stardust from Maya'), findsOneWidget);
+      expect(cardSays('20 stardust from Maya'), findsOneWidget);
       expect(find.textContaining('Not confirmed yet'), findsOneWidget);
-      expect(find.text('Maya sent you 20 stardust'), findsNothing);
+      expect(cardSays('Maya sent you 20 stardust'), findsNothing);
       expect(find.textContaining('Stardust receipt'), findsNothing, reason: 'the card, not its words');
       final plus = tester.widget<IconTap>(find.byKey(const ValueKey('composer-plus')));
       expect(plus.onPressed, isNotNull);
