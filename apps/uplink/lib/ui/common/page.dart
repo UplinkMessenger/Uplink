@@ -96,6 +96,13 @@ class GhostPage extends StatelessWidget implements UsagePage {
     if (isBevelChrome(t)) return _dialup(context, t, pad, inset, back);
     // The top bar: on the Mac the window's own strip is gone and this is where it was, dragged to move the window, with
     // the three buttons centred in it at the window's left (lib/ui/window_chrome.dart).
+    final heading = titleWidget ??
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: pageText(t, (bigTitle ?? !back) ? t.fontSize('2xl') : t.fontSize('lg'), weight: (bigTitle ?? !back) ? 'bold' : 'semibold', color: t.color('app-ink')),
+        );
     final row = WindowDragArea(
       child: SizedBox(
         height: bar,
@@ -111,13 +118,7 @@ class GhostPage extends StatelessWidget implements UsagePage {
             else if (back)
               IconTap(icon: Lucide.arrowLeft, label: 'Back', size: 22, onPressed: onBack ?? () => Navigator.of(context).maybePop()),
             Expanded(
-              child: titleWidget ??
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: pageText(t, (bigTitle ?? !back) ? t.fontSize('2xl') : t.fontSize('lg'), weight: (bigTitle ?? !back) ? 'bold' : 'semibold', color: t.color('app-ink')),
-                  ),
+              child: headerBackground == null ? ColoredBox(color: t.color('glacier-bg'), child: heading) : heading,
             ),
             ...actions,
             SizedBox(width: t.space(2)),
