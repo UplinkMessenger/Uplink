@@ -1,5 +1,8 @@
-//! Standalone Messages ranking pilot. No FFI, persistence or app linkage.
-#![forbid(unsafe_code)]
+//! Messages ranking. Keep the C boundary separate from the safe ranking code.
+#![deny(unsafe_code)]
+
+#[allow(unsafe_code)]
+mod ffi;
 
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
@@ -73,13 +76,21 @@ impl Index {
     /// Call from a worker. The caller retains a per-request flag that another
     /// thread can set, and must check all reply identifiers before publishing.
     pub fn find(&self, query: &Query<'_>, cancel: &AtomicBool) -> Result<Matches, Interrupted> {
+        self.scan(query, || cancel.load(Relaxed))
+    }
+
+    fn scan(
+        &self,
+        query: &Query<'_>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Matches, Interrupted> {
         if query.snapshot != self.snapshot {
             return Err(Interrupted::WrongSnapshot);
         }
         let mut best = BinaryHeap::with_capacity(LIMIT);
         let mut total = 0;
         for (position, row) in self.messages.iter().enumerate() {
-            if position % 64 == 0 && cancel.load(Relaxed) {
+            if position % 64 == 0 && cancelled() {
                 return Err(Interrupted::Cancelled);
             }
             let Some(score) = row.rank(query) else {
@@ -99,7 +110,7 @@ impl Index {
                 *best.peek_mut().unwrap() = hit;
             }
         }
-        if cancel.load(Relaxed) {
+        if cancelled() {
             return Err(Interrupted::Cancelled);
         }
         Ok(Matches {

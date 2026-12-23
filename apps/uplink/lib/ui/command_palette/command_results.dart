@@ -101,7 +101,7 @@ class ChatSearch {
   }
 }
 
-class _Hit {
+class _Hit with SearchableText {
   _Hit(
     this.row,
     this.kind,
@@ -195,15 +195,13 @@ class _Hit {
           _ => id.startsWith('go:') || id.startsWith('settings:') ? 'Open'.t : 'Run command'.t,
         };
 
-  late final String _name = fold(title);
-  late final String _search = fold('$title\n$detail\n${row.command.keywords ?? ''}');
-  int rank(String query, List<String> terms) {
-    if (query.isEmpty) return 0;
-    if (_name == query) return 4;
-    if (_name.startsWith(query)) return 3;
-    if (_name.contains(query)) return 2;
-    return terms.every(_search.contains) ? 1 : -1;
-  }
+  @override
+  late final String foldedTitle = fold(title);
+  @override
+  late final String foldedSearch = fold('$title\n$detail\n${row.command.keywords ?? ''}');
+
+  SearchRow get searchRow =>
+      (title: title, detail: detail, keywords: row.command.keywords ?? '', date: date?.millisecondsSinceEpoch ?? 0);
 
   factory _Hit.storedFile(
     BuildContext context,
@@ -290,6 +288,12 @@ class _PaletteIndex {
   final _senders = <(String, String?, String), String>{};
   final _resolved = <String>{};
   int generation = 0;
+
+  // generation belongs to the scan timers. A worker also needs to distinguish
+  // overlapping indexes and same-sized replacements within the same scan.
+  static int _nextRevision = 0;
+  int? _revision;
+  int get revision => _revision ??= ++_nextRevision;
   bool resolving = false, resolved = false;
   Iterable<_Hit> missingThreads(Set<String> refs) sync* {
     final missing = {
@@ -328,6 +332,7 @@ class _PaletteIndex {
   DateTime _day = DateTime.now();
 
   void invalidate() {
+    _revision = null;
     _facets = null;
     _backlog = null;
     _cursor = 0;
@@ -483,6 +488,7 @@ class _PaletteIndex {
       stampKey: row.conversation == null ? key : null,
     );
     if (_messages.containsKey(id)) invalidate();
+    _revision = null;
     _messages[id] = hit;
     _record(hit);
   }

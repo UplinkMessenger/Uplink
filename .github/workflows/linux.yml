@@ -14,6 +14,11 @@ on:
         description: The direct network's core (no leaves it out, and the app has no direct route)
         required: false
         default: 'yes'
+      search:
+        description: Message search backend for large desktop inboxes
+        type: choice
+        options: [inline, dart, shadow, rust]
+        default: inline
       rebuild_native:
         description: Recompile Rust libraries with no cache reads or writes
         type: boolean
@@ -85,14 +90,27 @@ jobs:
 
       - name: Build the app
         env:
+          UPLINK_SEARCH: ${{ inputs.search || 'inline' }}
           KLIPY_APP_KEY: ${{ secrets.KLIPY_APP_KEY }}
           POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}
           WALLETCONNECT_PROJECT_ID: ${{ secrets.WALLETCONNECT_PROJECT_ID }}
           GHOST_TEAMS_CLIENT_ID: ${{ secrets.GHOST_TEAMS_CLIENT_ID }}
           GHOST_GCHAT_CLIENT_ID: ${{ secrets.GHOST_GCHAT_CLIENT_ID }}
           GHOST_GCHAT_CLIENT_SECRET: ${{ secrets.GHOST_GCHAT_CLIENT_SECRET }}
-        run: flutter build linux --release --build-name="$VERSION" --build-number="$BUILD" --dart-define="GHOST_BUILD=$BUILD" --dart-define="GHOST_VERSION=$VERSION" --dart-define="KLIPY_APP_KEY=$KLIPY_APP_KEY" --dart-define="POSTHOG_KEY=$POSTHOG_KEY" --dart-define="WALLETCONNECT_PROJECT_ID=$WALLETCONNECT_PROJECT_ID" --dart-define="GHOST_TEAMS_CLIENT_ID=$GHOST_TEAMS_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_ID=$GHOST_GCHAT_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_SECRET=$GHOST_GCHAT_CLIENT_SECRET"
+        run: flutter build linux --release --dart-define="UPLINK_SEARCH=$UPLINK_SEARCH" --build-name="$VERSION" --build-number="$BUILD" --dart-define="GHOST_BUILD=$BUILD" --dart-define="GHOST_VERSION=$VERSION" --dart-define="KLIPY_APP_KEY=$KLIPY_APP_KEY" --dart-define="POSTHOG_KEY=$POSTHOG_KEY" --dart-define="WALLETCONNECT_PROJECT_ID=$WALLETCONNECT_PROJECT_ID" --dart-define="GHOST_TEAMS_CLIENT_ID=$GHOST_TEAMS_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_ID=$GHOST_GCHAT_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_SECRET=$GHOST_GCHAT_CLIENT_SECRET"
         working-directory: apps/uplink
+
+      - name: Build the message search library
+        if: inputs.search == 'rust' || inputs.search == 'shadow'
+        uses: ./.github/actions/uplink-rust
+        with:
+          crate: native/uplink_compute
+          library: libuplink_compute.so
+          rebuild: ${{ inputs.rebuild_native || false }}
+
+      - name: Include the message search library
+        if: inputs.search == 'rust' || inputs.search == 'shadow'
+        run: cp native/uplink_compute/target/release/libuplink_compute.so apps/uplink/build/linux/x64/release/bundle/lib/libuplink_compute.so
 
       - name: Build the update engine
         uses: ./.github/actions/uplink-rust

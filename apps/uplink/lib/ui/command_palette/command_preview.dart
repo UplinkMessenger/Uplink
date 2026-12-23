@@ -31,6 +31,9 @@ class _CommandPreviewState extends State<_CommandPreview> {
   /// The index made anew from the latest news, read beside the one on the screen, which stays until this has read
   /// everything; that one's [_PaletteIndex.generation] as it was begun; and whether there has been more news since.
   _PaletteIndex? _next;
+  _MessageSession? _session;
+  bool _windowed = false, _ranking = false, _useDart = false, _useInline = false, _retainSession = false;
+  int _requestId = 0;
   int _nextAt = 0;
   bool _again = false;
 
@@ -135,6 +138,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   @override
   void dispose() {
+    _retireSession();
     _updates.dispose();
     _library.removeListener(_libraryChanged);
     _batch?.cancel();
@@ -150,6 +154,12 @@ class _CommandPreviewState extends State<_CommandPreview> {
   void _redraw({bool keep = false}) => setState(() => _refresh(keep: keep));
 
   void _sourceChanged() {
+    // A source change invalidates a pending reply immediately, before the
+    // 300 ms rebuild timer fires.
+    if (_session != null) {
+      _retireSession();
+      _ranking = true;
+    }
     if (_reload?.isActive ?? false) return;
     _reload = Timer(const Duration(milliseconds: 300), () {
       if (!mounted || _scope?.results != null) return;
@@ -288,13 +298,14 @@ class _CommandPreviewState extends State<_CommandPreview> {
   }
 
   void _close() {
+    _retireSession();
     widget.owner.widget.onOpenChange(false);
     final prev = _opener;
     if (prev != null && prev.context != null && prev.canRequestFocus) prev.requestFocus();
   }
 
   void _run(_Hit? hit) {
-    if (hit == null || !hit.enabled) return;
+    if (_ranking || hit == null || !hit.enabled) return;
     if (_library != widget.owner._tasks.library || _profile != widget.owner._tasks._bound) return;
     if (hit.id.startsWith('quick:')) {
       hit.row.run();
@@ -319,7 +330,17 @@ class _CommandPreviewState extends State<_CommandPreview> {
     final was = _selected, wanted = keep ? _wanted ?? was?.id : null;
     _examples.clear();
     _index.asked = false;
-    _hits = _results();
+    _retainSession = false;
+    final results = _results(keep: keep);
+    if (!_retainSession) _retireSession();
+    _ranking = results == null;
+    if (results == null) {
+      _reads = true;
+      _continueScan();
+      return;
+    }
+    _windowed = _session?.reply != null && results.length > 16;
+    _hits = results;
     _reads = _index.asked || _hits.any((h) => h.content);
     _restoreKept();
     _continueScan();
@@ -478,7 +499,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   /// The person chooses row [i]: one drawn before the rows were made again may be there no more.
   void _choose(int i) {
-    if (i >= _hits.length) return;
+    if (_ranking || i >= _hits.length) return;
     setState(() {
       _cursor = i;
       _wanted = null;
@@ -486,6 +507,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
   }
 
   void _move(int delta, {bool edge = false}) {
+    if (_ranking) return;
     int next = edge ? (delta > 0 ? -1 : 0) : _cursor;
     for (var count = 0; count < _hits.length; count++) {
       next = (next + delta) % _hits.length;
@@ -493,7 +515,9 @@ class _CommandPreviewState extends State<_CommandPreview> {
       final wrapped = delta > 0 ? next < _cursor : next > _cursor;
       _choose(next);
       final target = _keys[_hits[next].id]?.currentContext;
-      if (target != null) {
+      if (target == null && _windowed) {
+        _revealMessage(next);
+      } else if (target != null) {
         if (edge || wrapped) {
           Scrollable.ensureVisible(target, alignment: next == 0 ? 0 : 1);
         } else {
@@ -508,7 +532,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
   KeyEventResult _key(KeyEvent e) {
     if (!mounted || !_focus.hasFocus || e is KeyUpEvent || !_text.value.composing.isCollapsed) return KeyEventResult.ignored;
     final k = e.logicalKey;
-    if (menuKey(e) && _selected != null && _selected!.kind != _Kind.actions && _selected!.enabled) {
+    if (!_ranking && menuKey(e) && _selected != null && _selected!.kind != _Kind.actions && _selected!.enabled) {
       final row = _keys[_selected!.id]?.currentContext?.findRenderObject();
       if (row is RenderBox) RightClick.openAt(row.localToGlobal(row.size.bottomLeft(Offset.zero)), () => _menu(_selected!), keyboard: true);
     } else if (k == LogicalKeyboardKey.escape && _choosing) {
@@ -529,7 +553,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
     } else if (k == LogicalKeyboardKey.home || k == LogicalKeyboardKey.end) {
       _move(k == LogicalKeyboardKey.home ? 1 : -1, edge: true);
     } else if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter) {
-      if (e is KeyDownEvent) _run(_entered);
+      if (e is KeyDownEvent) _submit();
     } else if (k == LogicalKeyboardKey.backspace && _text.text.isEmpty && !_home) {
       _reset();
     } else {
@@ -618,7 +642,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                               if (quickBar && (_advanced || _choosing)) _quickBar(t, narrow),
                               const _Rule(),
                               Expanded(
-                                child: Flex(
+                                child: IgnorePointer(ignoring: _ranking, child: Flex(
                                   direction: narrow ? Axis.vertical : Axis.horizontal,
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
@@ -635,7 +659,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                                         Expanded(flex: 43, child: _preview(t, selected, false)),
                                     ],
                                   ],
-                                ),
+                                )),
                               ),
                               if (footer) ...[const _Rule(), _footer(t, box.maxWidth)],
                             ],
@@ -754,7 +778,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
                 autocorrect: false,
                 enableSuggestions: false,
                 onChanged: (_) => _change(),
-                onSubmitted: (_) => _run(_entered),
+                onSubmitted: (_) => _submit(),
                 onEditingComplete: () {},
               ),
             ),
@@ -850,6 +874,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
   Widget _list(Tokens t) {
     if (_hits.isEmpty) {
       final waiting =
+          _ranking ||
           _index.scanning ||
           _index.resolving ||
           _waiting ||
@@ -907,6 +932,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
       );
     }
     final now = DateTime.now(), today = DateTime(now.year, now.month, now.day);
+    if (_windowed) return _messageList(t, today);
     return SingleChildScrollView(
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(9, 1, 9, 10),

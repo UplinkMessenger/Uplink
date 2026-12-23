@@ -40,6 +40,7 @@ import '../../art/app_icon.dart';
 import '../../art/plugin_icon.dart';
 import '../../circles/circles.dart';
 import '../../command_search.dart';
+import '../../compute/search_factory.dart';
 import '../../files/drive.dart';
 import '../../files/files_store.dart';
 import '../../friends/buddies.dart';
@@ -93,6 +94,7 @@ part 'command_results.dart';
 part 'command_preview.dart';
 part 'command_filters.dart';
 part 'command_tasks.dart';
+part 'command_worker.dart';
 
 /// One row of the palette: what the kit lists ([command]), the icon at its start, and what choosing it does.
 @immutable
@@ -147,7 +149,10 @@ class CommandPalette extends StatefulWidget {
 
   /// The most rows of people, circles and spaces a search lists: more than anyone reads down, with the names that
   /// start with what was typed kept first.
-  static const peopleMost = 60;
+  static const peopleMost = messageLimit;
+
+  @visibleForTesting
+  static WorkerFactory? debugSearchWorker;
 
   /// The most hits in messages a search lists, and the fewest letters it looks for.
   static const messagesMost = 5;
@@ -293,7 +298,7 @@ class CommandPaletteState extends State<CommandPalette> {
     _run(id);
   }
 
-  static List<String> _termsOf(String query) => [for (final t in query.toLowerCase().split(RegExp(r'\s+'))) if (t.isNotEmpty) t];
+  static List<String> _termsOf(String query) => splitTerms(query);
 
   /// Whether every word typed is in [row]'s words or its keywords: the kit's own rule, less the heading.
   static bool _answers(CommandDescriptor row, List<String> terms) {

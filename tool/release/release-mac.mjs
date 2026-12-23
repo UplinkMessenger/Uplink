@@ -172,6 +172,9 @@ for (const arch of ['mac-arm64', 'mac-x64']) {
   for (const name of staleFor(pins, arch, ROOT)) if (name !== 'gm') missingAdapters.add(name);
 }
 if (missingAdapters.size) fail('Publish matching adapters first: ' + [...missingAdapters].join(', '));
+const search = process.env.UPLINK_SEARCH || 'inline';
+if (!['inline', 'dart', 'shadow', 'rust'].includes(search)) fail('Unknown UPLINK_SEARCH mode');
+const nativeSearch = search === 'rust' || search === 'shadow';
 const clientArgs = ['GHOST_TEAMS_CLIENT_ID', 'GHOST_GCHAT_CLIENT_ID', 'GHOST_GCHAT_CLIENT_SECRET']
   .filter(key => process.env[key])
   .map(key => '--dart-define=' + key + '=' + process.env[key]);
@@ -181,6 +184,11 @@ const clientArgs = ['GHOST_TEAMS_CLIENT_ID', 'GHOST_GCHAT_CLIENT_ID', 'GHOST_GCH
 // DeepFilterNet for calls (native/voicefx/deepfilter), built fresh so the app carries it; without it, RNNoise alone.
 say('> Building DeepFilterNet for calls');
 run('sh', [join(ROOT, 'native/voicefx/deepfilter/build.sh')], { cwd: ROOT });
+if (search !== 'inline') clientArgs.push('--dart-define=UPLINK_SEARCH=' + search);
+if (nativeSearch) {
+  say('> Building the message search library');
+  run('sh', [join(ROOT, 'tool/build/build-compute.sh')], { cwd: ROOT });
+}
 say('> Building the update engine');
 run('sh', [join(ROOT, 'tool/build/build-update.sh'), 'mac'], { cwd: ROOT });
 // The direct network's core (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), for both kinds of Mac in one file.
@@ -221,6 +229,9 @@ if (existsSync(sidecarSource) && !fetched('gm')) {
 }
 
 mkdirSync(join(app, 'Contents/Frameworks'), { recursive: true });
+if (nativeSearch) {
+  run('ditto', [join(ROOT, 'build/uplink-compute/mac/libuplink_compute.dylib'), join(app, 'Contents/Frameworks/libuplink_compute.dylib')]);
+}
 run('ditto', [join(ROOT, 'build/uplink-update/mac/libuplink_update.dylib'), join(app, 'Contents/Frameworks/libuplink_update.dylib')]);
 // The direct network's core beside it, where lib/net/p2p/node_ffi_io.dart opens it; signed with the rest below (its
 // own signature is nobody's: tool/build/build-p2p.sh). Left out with --no-p2p, and the app finds none.

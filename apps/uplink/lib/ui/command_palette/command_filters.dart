@@ -95,7 +95,7 @@ extension _QuickControls on _CommandPreviewState {
     );
   }
 
-  List<_Hit> _results() {
+  List<_Hit>? _results({required bool keep}) {
     final parsed = _panel == null && _advanced && ParsedSearch.hasOperator(_raw);
     if (parsed) _index.prepare(_scope);
     _parsed = parsed ? ParsedSearch.parse(_raw, _index.options) : null;
@@ -107,7 +107,7 @@ extension _QuickControls on _CommandPreviewState {
     if (_panel != null) {
       final needle = fold(_text.text.trim());
       return _panelRows()
-          .where((h) => _panel == _Panel.save || h.id == 'quick:create-tag' || needle.isEmpty || h._search.contains(needle))
+          .where((h) => _panel == _Panel.save || h.id == 'quick:create-tag' || needle.isEmpty || h.foldedSearch.contains(needle))
           .take(60)
           .toList();
     }
@@ -133,6 +133,9 @@ extension _QuickControls on _CommandPreviewState {
       SearchEffect.remind => _library.reminders.keys.toSet(),
       _ => null,
     };
+    if (_kind == _Kind.messages && _scope == null && _chosen.isEmpty && refs == null && !_index.deep && _canRankAside) {
+      return _rankMessages(keep: keep);
+    }
     return _index.find(_kind, _plain, _scope, filters: _chosen, refs: refs, extra: extra);
   }
 
@@ -676,7 +679,7 @@ extension _QuickControls on _CommandPreviewState {
               padding: const EdgeInsets.symmetric(horizontal: 6),
               child: _line(
                 t,
-                _index.scanning || _index.resolving
+                _ranking || _index.scanning || _index.resolving
                     ? '…'
                     : narrow
                     ? _index.total.toString()
