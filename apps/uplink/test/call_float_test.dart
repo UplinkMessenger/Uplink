@@ -117,7 +117,7 @@ class _Renderers {
   final overlaps = <String>[];
   final made = <int>[];
   final disposed = <int>[];
-  Completer<void>? firstCreation;
+  Completer<void>? firstCreation, lettingGo;
   bool unavailable = false;
   final log = <String>[];
 
@@ -140,6 +140,7 @@ class _Renderers {
           live[tex] = id;
         case 'videoRendererDispose':
           disposed.add(args['textureId'] as int);
+          await lettingGo?.future;
           live.remove(args['textureId'] as int);
       }
       return null;
@@ -1004,6 +1005,24 @@ void main() {
       expect(renderers.live.values, ['replacement']);
       expect(renderers.disposed, [1]);
       expect(StreamClaims.heldOf('old'), 0);
+      expect(renderers.overlaps, isEmpty);
+    });
+
+    testWidgets('one still being let go of is waited for, and only then drawn again', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final gone = renderers.lettingGo = Completer<void>();
+      Widget page() => StreamView(stream: _Stream('slow'));
+      await pumpScreen(tester, h.sheet, page(), AppState());
+      await _settle(tester);
+      await tester.pumpWidget(const SizedBox());
+      await _settle(tester);
+      expect(renderers.disposed, [1]);
+      await pumpScreen(tester, h.sheet, page(), AppState());
+      await _settle(tester);
+      expect(renderers.made, [1], reason: 'the first still has it');
+      gone.complete();
+      await _settle(tester);
+      expect(renderers.live, {2: 'slow'});
       expect(renderers.overlaps, isEmpty);
     });
 
