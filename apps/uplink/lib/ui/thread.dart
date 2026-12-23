@@ -2514,7 +2514,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           ),
         ));
       }
-      final sent = sentWith(m.body);
+      final sent = ChatMapData.said(m);
       final facts = _wordsFacts(m, sent);
       final sender = _group && !m.outgoing && firstOfRun ? (_senders[m.address]?.label ?? m.address) : null;
       final senderPerson = flat && !m.outgoing
@@ -2711,7 +2711,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       final failed = m.state == 'failed';
       // A time only where a run from one person ends, as under bubbles; most of the era's rooms showed none at all.
       final lastOfRun = newer == null || _isLine(newer) || newer.outgoing != m.outgoing || newer.address != m.address || newer.date.difference(m.date).inMinutes.abs() >= 3 || !_sameDay(newer.date, m.date);
-      final sent = sentWith(m.body);
+      final sent = ChatMapData.said(m);
       final unopened = m.notice == 'undecryptable';
       final photos = _phonePhotos(m);
       final media = <Widget>[
@@ -3363,7 +3363,7 @@ class _Bubble extends StatelessWidget {
     final t = context.tokens;
     final m = message;
     // The words without an iPhone's "(sent with Slam)" at their end, which is played and not shown.
-    final sent = this.sent ?? sentWith(m.body);
+    final sent = this.sent ?? ChatMapData.said(m);
     // Sealed, and the key that opens it is not on this phone (a reinstall, a new key since): said in its place.
     final unopened = m.notice == 'undecryptable';
     // An answer (GMFB-93): the start of the message it answers quoted over it, the answer in the bubble.

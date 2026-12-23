@@ -8,7 +8,7 @@ import 'dart:convert';
 import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../app_state.dart';
-import '../effects.dart' show sentWith;
+import '../effects.dart' show SentWith, sentWith;
 import '../friends/buddies.dart' show Buddies;
 import '../friends/file_card.dart' show FileCard;
 import '../inbox/inbox.dart';
@@ -75,11 +75,17 @@ abstract final class ChatMapData {
     );
   }
 
+  static final _said = Expando<SentWith>('what a text says, and how loud');
+
+  /// [sentWith] of [m]'s words, looked for once for each message held: a conversation asks at every build of its rows,
+  /// and for all its marks whenever a message comes.
+  static SentWith said(Message m) => _said[m] ??= sentWith(m.body);
+
   static bool isNotice(Message m) => const {'key', 'background', 'group', 'call', 'device', 'moved', 'contested'}.contains(m.notice);
 
   /// [blocked]: whether whoever sent it is blocked, where the caller has asked ([Buddies.isBlockedAddress]).
   static RailMark text(Message m, String sender, {bool? blocked}) {
-    final words = sentWith(m.body).text, preview = FileCard.preview(words);
+    final words = said(m).text, preview = FileCard.preview(words);
     final file = preview != words;
     return RailMark(
       id: m.key,

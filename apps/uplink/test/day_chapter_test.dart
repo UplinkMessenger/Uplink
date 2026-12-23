@@ -63,4 +63,18 @@ void main() {
     expect(find.text('small'), findsNothing);
     expect(find.byKey(const ValueKey('day-number')), findsOneWidget);
   });
+
+  testWidgets('under another page a day still becomes a chapter, with nothing left to run', (tester) async {
+    final sheet = await loadSheet(tester), many = ValueNotifier(4), under = ValueNotifier(true);
+    await pumpScreen(tester, sheet, Align(alignment: Alignment.topLeft, child: ValueListenableBuilder(valueListenable: under, builder: (_, covered, _) => TickerMode(enabled: !covered, child: ValueListenableBuilder(valueListenable: many, builder: (_, n, _) => DayOver(
+      chat: 'c', quiet: const Text('small'), talk: talk([for (var i = 0; i < n; i++) DateTime(2026, 12, 22, 12, 30 - i)]),
+    ))))), AppState());
+    many.value = 5;
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    under.value = false;
+    await tester.pump();
+    expect(find.byKey(const ValueKey('day-number')), findsOneWidget);
+    expect(tester.hasRunningAnimations, isFalse);
+  });
 }

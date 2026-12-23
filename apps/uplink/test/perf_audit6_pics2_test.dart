@@ -479,6 +479,8 @@ void main() {
       room.opened = true;
       await _put(t, h, GhostPage(title: '# Friday hang', body: HangoutChat(room: room)));
       expect(find.byType(GlacierProgressBar), findsOneWidget);
+      // The day over the messages opens once, the first time it is seen (DayChapter).
+      await _idle(t, 1);
       final i = await _idle(t, 10);
       _perf('pics23', 'frames in 10 s with a file waiting for the relay', i.frames, 'frames');
       _perf('pics23', 'widgets built in them', i.built, 'widgets');
