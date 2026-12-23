@@ -344,9 +344,8 @@ void main() {
     });
   });
 
-  // The free name effects, Crystal Valley's art and the Stardust pass have clocks of their own. They go on in a window
-  // that is in sight without being the one in use, where the pieces on IonClock rest: stopping them there would be
-  // seen, so it waits for the owner's word (pics22).
+  // The free name effects and Crystal Valley artwork pause when the window loses focus.
+  // The Stardust pass still uses its own clock while the window is visible (pics22).
   group('moving pieces in a window beside the one in use', () {
     Future<void> space(WidgetTester t, {required Cosmetics maya, Cosmetics riley = Cosmetics.none}) async {
       _countFrames(t);
@@ -368,14 +367,17 @@ void main() {
       expect((await _idle(t, 1)).frames, inInclusiveRange(28, 34));
       await _behind(t);
       final held = shimmer(t);
-      expect((await _idle(t, 4)).frames, inInclusiveRange(116, 134), reason: 'it goes on in a window that is in sight');
-      expect((shimmer(t) - held).abs(), lessThan(0.02), reason: 'once round in four seconds');
+      // Sample between whole four-second cycles so a running shimmer cannot look stationary.
+      expect((await _idle(t, 3)).frames, 0);
+      expect(shimmer(t), held);
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       await t.pump(const Duration(milliseconds: 100));
       expect((await _idle(t, 1)).frames, 0, reason: 'nothing is drawn for a window nobody can see');
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await _behind(t, on: false);
+      final resumed = shimmer(t);
       expect((await _idle(t, 1)).frames, inInclusiveRange(28, 34));
+      expect((shimmer(t) - resumed) % 1, closeTo(0.25, 0.02), reason: 'one turn in four seconds after regaining focus');
       await _away(t);
     });
 
@@ -395,7 +397,8 @@ void main() {
       expect(art, findsWidgets);
       expect(await five(), greaterThan(30));
       await _behind(t);
-      expect(await five(), greaterThan(30), reason: 'it goes on in a window that is in sight');
+      // A frame already being decoded can finish as the image listeners are muted.
+      expect(await five(), lessThanOrEqualTo(1));
       expect(art, findsWidgets);
       await _behind(t, on: false);
       expect(await five(), greaterThan(30));
@@ -439,9 +442,9 @@ void main() {
 
     expect(await wear(''), 0);
     await _behind(t);
-    expect(await wear('rainbow'), inInclusiveRange(28, 34), reason: 'put on in a window that is in sight, it moves at once');
+    expect(await wear('rainbow'), 0, reason: 'an effect added without focus starts muted');
     await _behind(t, on: false);
-    expect(await wear('rainbow'), inInclusiveRange(28, 34));
+    expect((await _idle(t, 1)).frames, inInclusiveRange(28, 34), reason: 'regaining focus starts the existing effect');
     expect(await wear('rainbow', still: true), 0);
     await _behind(t);
     await _behind(t, on: false);
