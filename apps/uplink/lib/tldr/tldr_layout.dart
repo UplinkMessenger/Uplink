@@ -31,7 +31,8 @@ enum TldrWidget {
   replyBranches(6, 5, 4),
   callRewind(6, 5, 4),
   topicTides(6, 5, 4),
-  contextZoom(6, 5, 4);
+  contextZoom(6, 5, 4),
+  frontPage(12, 8, 4);
 
   const TldrWidget(this.width, this.height, this.minimum);
   final int width, height, minimum;

@@ -1962,6 +1962,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     );
   }
 
+  /// Who wrote [m]; null for you.
+  Person? _speakerOf(Message m) => m.outgoing ? null : _senders[m.address] ?? (_people.length == 1 ? _people.first : Person(address: m.address));
+
   Widget _fileCard(Tokens t, FileCard card, Message m, {required double maxWidth, required Color ground, required Color ink}) {
     return GestureDetector(
       key: ValueKey('file-card-${m.key}'),
@@ -2534,6 +2537,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         flat: flat,
         sender: sender,
         senderPerson: senderPerson,
+        speaker: _speakerOf(m),
         showFace: _group && !m.outgoing && lastOfRun,
         group: _group,
         top: firstOfRun,
@@ -2667,7 +2671,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           else if (a.isVideo)
             VideoBubble(video: a, radius: BorderRadius.zero, maxWidth: mediaWidth, ground: c.chrome, ink: c.onChrome, received: !m.outgoing, title: nameOf(m))
           else if (a.isAudio)
-            VoiceBubble(part: a.id, attachment: a, ground: c.chrome, ink: c.onChrome, radius: BorderRadius.zero, rim: Border.all(color: c.shadow), playable: true)
+            VoiceBubble(part: a.id, attachment: a, speaker: _speakerOf(m), ground: c.chrome, ink: c.onChrome, radius: BorderRadius.zero, rim: Border.all(color: c.shadow), playable: true)
           else
             TextAttachmentPill(attachment: a, ground: c.chrome, ink: c.onChrome),
         if (m.state == 'downloading' || m.state == 'pending_download')
@@ -3216,6 +3220,7 @@ class _Bubble extends StatelessWidget {
     this.onRetryDownload,
     this.sender,
     this.senderPerson,
+    this.speaker,
     this.flat = false,
     this.showFace = false,
     this.status,
@@ -3252,6 +3257,9 @@ class _Bubble extends StatelessWidget {
   final bool group;
   final String? sender;
   final Person? senderPerson;
+
+  /// Who says it, in every layout: whose light a voice message is heard in. Null for you.
+  final Person? speaker;
   final bool showFace;
   final String? status;
   /// Told where the bubble is on the screen, so what a long press brings up can sit beside it.
@@ -3359,7 +3367,7 @@ class _Bubble extends StatelessWidget {
           Padding(
             padding: EdgeInsets.only(bottom: body.isEmpty ? 0 : t.space(1)),
             child: VoiceBubble(
-              part: a.id, attachment: a,
+              part: a.id, attachment: a, speaker: speaker,
               ground: ground,
               ink: ink,
               radius: radius,

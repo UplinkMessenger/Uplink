@@ -42,6 +42,9 @@ import 'picture_overlay.dart';
 import 'photo_stack.dart';
 import 'files_space/file_badge.dart';
 import 'files_space/file_preview.dart' show openSpaceFile;
+import 'space_voice.dart';
+import 'voice.dart' show voiceClock, voiceWidth;
+import 'voice_strands.dart';
 
 /// Whether this device may write in [room]'s chat, or in [thread] where given (a feed's members comment there and
 /// nowhere else: HangoutRoom.mayWriteIn): the space's roster, and in a circle its roles (CirclePerm.write).
@@ -61,7 +64,7 @@ bool drawsPicture(SpaceFile f) => FileKind.drawsAsPicture(f.name, f.mime);
 
 /// Pictures share a stack. Videos keep their play buttons and other files their chips.
 class SpaceChatFiles extends StatelessWidget {
-  const SpaceChatFiles({super.key, required this.channel, required this.message, required this.maxWidth, required this.ground, required this.ink, this.mine = false, this.store, this.rim});
+  const SpaceChatFiles({super.key, required this.channel, required this.message, required this.maxWidth, required this.ground, required this.ink, this.mine = false, this.store, this.rim, this.room});
   final VoiceChannel channel;
   final HangoutMessage message;
 
@@ -73,6 +76,9 @@ class SpaceChatFiles extends StatelessWidget {
   final Color ground, ink;
   final Border? rim;
   final FilesStore? store;
+
+  /// The room it is in, where whoever draws it has one: a voice message is heard in the light of who said it.
+  final HangoutRoom? room;
 
   @override
   Widget build(BuildContext context) {
@@ -124,7 +130,10 @@ class SpaceChatFiles extends StatelessWidget {
       for (final f in others)
         Padding(
           padding: EdgeInsets.only(top: pictures.isEmpty && videos.isEmpty && f == others.first ? 0 : gap),
-          child: _FileChip(channel: channel, file: f, store: s, voice: message.voice, mine: mine, ground: ground, ink: ink, rim: rim, maxWidth: maxWidth),
+          child: message.voice ? SpaceVoice(
+            key: ValueKey('space-voice-${message.id}'), channel: channel, message: message, store: s, room: room, ground: ground, ink: ink, rim: rim, radius: round,
+            width: math.min(maxWidth, voiceWidth(t)), open: () => openSpaceFile(context, channel, f, store: s, chat: true),
+          ) : _FileChip(channel: channel, file: f, store: s, mine: mine, ground: ground, ink: ink, rim: rim, maxWidth: maxWidth),
         ),
     ]);
   }
@@ -330,13 +339,13 @@ class _PictureState extends State<_Picture> {
   }
 }
 
-/// A file that isn't drawn as a picture, or a voice message: its mark, name and size in a chip of the bubble's colours.
+/// A file that isn't drawn as a picture: its mark, name and size in a chip of the bubble's colours.
 class _FileChip extends StatelessWidget {
-  const _FileChip({required this.channel, required this.file, required this.store, required this.voice, required this.mine, required this.ground, required this.ink, required this.maxWidth, this.rim});
+  const _FileChip({required this.channel, required this.file, required this.store, required this.mine, required this.ground, required this.ink, required this.maxWidth, this.rim});
   final VoiceChannel channel;
   final SpaceFile file;
   final FilesStore store;
-  final bool voice, mine;
+  final bool mine;
   final Color ground, ink;
   final Border? rim;
   final double maxWidth;
@@ -345,11 +354,10 @@ class _FileChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final f = file;
-    final title = voice ? 'Voice message' : f.name;
-    final text = voice ? null : ChatTextKind.of(f.name, f.mime);
+    final text = ChatTextKind.of(f.name, f.mime);
     return MenuTarget(
       open: () => mediaMenu(context, name: f.name, mime: f.mime, local: store.cached(f),
-        playable: voice || f.kind == FileKind.audio, resolve: () => store.fetch(channel, f),
+        playable: f.kind == FileKind.audio, resolve: () => store.fetch(channel, f),
         open: () => openSpaceFile(context, channel, f, store: store, chat: true)),
       child: text != null ? ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
@@ -359,27 +367,19 @@ class _FileChip extends StatelessWidget {
         ),
       ) : GlacierPressable(
         onPressed: () => openSpaceFile(context, channel, f, store: store, chat: true),
-        semanticLabel: '$title, ${fileSize(f.size)}. Open',
+        semanticLabel: '${f.name}, ${fileSize(f.size)}. Open',
         builder: (context, state) => ConstrainedBox(
           constraints: BoxConstraints(maxWidth: math.min(maxWidth, t.lenOf('17rem'))),
           child: Container(
             padding: EdgeInsets.all(t.space(2)),
             decoration: BoxDecoration(color: ground, border: rim, borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (voice)
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: ink.withValues(alpha: 0.14)),
-                  child: Center(child: AppIcon(Lucide.play, size: 16, color: ink)),
-                )
-              else
-                FileBadge(kind: f.kind, size: 36),
+              FileBadge(kind: f.kind, size: 36),
               SizedBox(width: t.space(2)),
               Flexible(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
-                  Text(voice ? fileSize(f.size) : '${f.kind.label} · ${fileSize(f.size)}', maxLines: 1, style: pageText(t, t.fontSize('xs'), color: ink.withValues(alpha: 0.7))),
+                  Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
+                  Text('${f.kind.label} · ${fileSize(f.size)}', maxLines: 1, style: pageText(t, t.fontSize('xs'), color: ink.withValues(alpha: 0.7))),
                 ]),
               ),
             ]),
@@ -479,10 +479,21 @@ class SpaceOutgoing extends StatelessWidget {
           Padding(
             padding: EdgeInsets.only(top: gap),
             child: Container(
-              constraints: BoxConstraints(maxWidth: width),
+              constraints: BoxConstraints(maxWidth: o.voice ? math.min(maxWidth, voiceWidth(t)) : width),
               padding: EdgeInsets.all(t.space(2)),
               decoration: BoxDecoration(color: ground, border: rim, borderRadius: round),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
+              child: o.voice && o.shape != null ? Row(children: [
+                Container(
+                  width: 36, height: 36, alignment: Alignment.center,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: ink.withValues(alpha: 0.14)),
+                  child: AppIcon(Lucide.mic, size: 16, color: ink, wash: false),
+                ),
+                SizedBox(width: t.space(2)),
+                Expanded(child: SizedBox(height: t.lenOf('2.25rem'), child: VoiceStrands(shape: o.shape!, through: 0, ink: ink, colour: ink))),
+                SizedBox(width: t.space(3)),
+                Text(voiceClock(o.shape!.length), semanticsLabel: 'Voice message', style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink)),
+                SizedBox(width: t.space(1)),
+              ]) : Row(mainAxisSize: MainAxisSize.min, children: [
                 FileBadge(kind: f.kind, size: 36),
                 SizedBox(width: t.space(2)),
                 Flexible(child: Text(o.voice ? 'Voice message' : f.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink))),

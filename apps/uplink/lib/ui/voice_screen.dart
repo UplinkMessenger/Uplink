@@ -37,6 +37,7 @@ import 'connecting_banner.dart';
 import 'headset_line.dart';
 import 'ion_name.dart' show OnIonClock, thereAndBack;
 import 'motion/motion.dart';
+import 'person_light.dart';
 import '../voice/rtc.dart';
 import 'shell.dart';
 import 'nav_bar.dart';
@@ -1583,8 +1584,8 @@ class _CallBarsPainter extends CustomPainter {
 /// your own picture for you and a friend's as they sent it, by their [username]; their initial where none is had.
 /// Until 2026-12-03 the call's bar, its list of people, a person's sheet and "in voice" drew everyone as an initial.
 /// [isolate] where their voice is followed ([VoiceRipples.isolate]).
-Widget callFace(BuildContext context, VoiceChannel channel, String id, {required String name, String? username, double level = 0, double size = 44, bool muted = false, bool isolate = false}) {
-  Widget face(String? picture) => RippleAvatar(name: name, level: level, muted: muted, size: size, isolate: isolate, child: pictureOfSpace(context, picture, size));
+Widget callFace(BuildContext context, VoiceChannel channel, String id, {required String name, String? username, double level = 0, double size = 44, bool muted = false, bool isolate = false, Color? color}) {
+  Widget face(String? picture) => RippleAvatar(name: name, level: level, muted: muted, size: size, isolate: isolate, color: color, child: pictureOfSpace(context, picture, size));
   final room = Voice.instance.hangoutFor(channel);
   if (room != null) return SpacePicture(room: room, id: id == 'me' ? room.me : id, builder: (context, picture) => face(picture));
   if (id == 'me') return ListenableBuilder(listenable: Me.instance, builder: (context, _) => face(Me.instance.pictureSharp));
@@ -1594,13 +1595,28 @@ Widget callFace(BuildContext context, VoiceChannel channel, String id, {required
     final user = discordUserOf(id);
     if (helper is AccountHelper && user != null) {
       return ListenableBuilder(listenable: helper, builder: (context, _) => RippleAvatar(
-        name: name, level: level, muted: muted, size: size, isolate: isolate,
+        name: name, level: level, muted: muted, size: size, isolate: isolate, color: color,
         child: Avatar(people: [Person(address: id, name: name, photo: helper.faceOf(user) ?? route.people[id]?.avatar)], size: size, presence: false),
       ));
     }
   }
   if (username == null) return face(null);
   return ListenableBuilder(listenable: Buddies.instance, builder: (context, _) => face(Buddies.instance.all.where((b) => b.username == username).firstOrNull?.picture));
+}
+
+/// Someone's light in a call (lib/ui/person_light.dart), from the picture [callFace] draws them with.
+Widget callLight(BuildContext context, VoiceChannel channel, String id, {String? username, required Widget Function(BuildContext context, PersonLight light) builder}) {
+  if (id == 'me') return ListenableBuilder(listenable: Me.instance, builder: (context, _) => LitBy(picture: Me.instance.pictureSharp, builder: builder));
+  final session = Voice.instance.session;
+  if (session?.route case final DiscordVoiceRoute route when session?.channel.room == channel.room) {
+    final helper = route.link;
+    final user = discordUserOf(id);
+    if (helper is AccountHelper && user != null) {
+      return ListenableBuilder(listenable: helper, builder: (context, _) => LitBy(picture: helper.faceOf(user) ?? route.people[id]?.avatar, file: true, builder: builder));
+    }
+  }
+  if (username == null) return LitBy(picture: null, builder: builder);
+  return ListenableBuilder(listenable: Buddies.instance, builder: (context, _) => LitBy(picture: Buddies.instance.all.where((b) => b.username == username).firstOrNull?.picture, builder: builder));
 }
 
 /// The mark on someone who isn't heard (GMFB-49), so anyone can tell which mute it is: a lock where a moderator muted

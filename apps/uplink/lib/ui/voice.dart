@@ -9,12 +9,18 @@ import 'package:glacier/glacier.dart';
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
+import '../voice/heard_shapes.dart';
+import '../voice/recording_playback.dart' show RecordingPlayback;
+import '../voice/voice_shape.dart';
 import 'boned.dart';
 import 'common.dart';
+import 'dialup/bevel.dart' show isDialup;
 import 'media_menu.dart';
+import 'person_light.dart';
 import 'text_attachment.dart' show textAttachmentFile, textFileName;
 import '../kit/semantic_colors.dart';
 import 'motion/motion.dart';
+import 'voice_strands.dart';
 
 /// Voice messages on the screen: the
 /// row the composer becomes while one is being recorded, and the player a message's sound is drawn as. The phone's
@@ -41,12 +47,15 @@ String micRefusedWords({String? operatingSystem}) => switch (operatingSystem ?? 
 
 /// The composer while a voice message is being recorded: throw it away, how long it has run and how loud it is, send.
 class VoiceRecorder extends StatefulWidget {
-  const VoiceRecorder({super.key, required this.limit, required this.onDiscard, required this.onSend, this.note, this.carrier = true});
+  const VoiceRecorder({super.key, required this.limit, required this.onDiscard, required this.onSend, this.onShape, this.note, this.carrier = true});
 
   /// The most seconds the recording may run: what fits in a message on this carrier.
   final int limit;
   final VoidCallback onDiscard;
   final VoidCallback onSend;
+
+  /// Told how loud it was from start to end, just before [onSend]: what the message is drawn as.
+  final ValueChanged<VoiceShape>? onShape;
 
   /// A line under the row: that it is not encrypted, in a conversation that is.
   final String? note;
@@ -68,6 +77,9 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
   static const _kept = 64;
   final _watch = Stopwatch()..start();
   final _levels = _Levels();
+
+  /// Every reading since it began, for its shape.
+  final _all = <double>[];
 
   /// The time as the row last said it.
   String _clock = '';
@@ -127,6 +139,7 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
     }
     if (!mounted) return;
     _levels.add(level, _kept);
+    _all.add(level);
     // The bars and the light follow the readings themselves; the row round them is built again when it has another
     // second to say.
     if (voiceClock(_elapsed) != _clock) setState(() {});
@@ -139,6 +152,7 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
 
   void _send() {
     VoiceRecorder._went = 1;
+    widget.onShape?.call(VoiceShape.of(_all, _elapsed));
     widget.onSend();
   }
 
@@ -353,9 +367,12 @@ class _LevelsPainter extends CustomPainter {
 /// A voice message in the conversation: play and pause, how far through it is, how long it runs. On a computer
 /// ([playable] false) it is named and no more: the sound stays on the phone.
 class VoiceBubble extends StatefulWidget {
-  const VoiceBubble({super.key, required this.part, this.attachment, required this.ground, required this.ink, required this.radius, this.rim, this.playable = true});
+  const VoiceBubble({super.key, required this.part, this.attachment, this.speaker, required this.ground, required this.ink, required this.radius, this.rim, this.playable = true});
   final int part;
   final Attachment? attachment;
+
+  /// Who says it, whose light it is heard in; null for you.
+  final Person? speaker;
   final Color ground;
   final Color ink;
   final BorderRadius radius;
@@ -372,10 +389,13 @@ class _VoiceBubbleState extends State<VoiceBubble> {
   bool _readingLength = false;
   Duration _at = Duration.zero;
   bool _playing = false;
+  VoiceShape? _shape;
+  String get _key => 'text ${widget.part}';
 
   @override
   void initState() {
     super.initState();
+    _shape = HeardShapes.of(_key);
     if (!widget.playable) return;
     _askLength();
     _sub = Sms.instance.voice.stream.listen(_heard);
@@ -394,6 +414,7 @@ class _VoiceBubbleState extends State<VoiceBubble> {
     _length = Duration.zero;
     _at = Duration.zero;
     _playing = false;
+    _shape = HeardShapes.of(_key);
     if (widget.playable) _askLength();
   }
 
@@ -429,12 +450,23 @@ class _VoiceBubbleState extends State<VoiceBubble> {
     });
   }
 
+  /// Now that they have asked to hear it, what it looks like: until then nothing of it has been opened.
+  Future<void> _hear() async {
+    final key = _key, audio = widget.attachment;
+    if (_shape != null || audio == null || Sms.browser || !RecordingPlayback.opensHere) return;
+    final path = await textAttachmentFile(audio);
+    if (path == null || !mounted || _key != key) return;
+    final shape = await HeardShapes.hear(key, path);
+    if (shape != null && mounted && _key == key) setState(() => _shape = shape);
+  }
+
   Future<void> _toggle() async {
     try {
       if (_playing) {
         await Sms.instance.pauseVoice();
       } else {
         await Sms.instance.playVoice(widget.part);
+        unawaited(_hear());
       }
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t play it: ${voiceProblem(e)}', tone: GlacierToastTone.danger);
@@ -448,7 +480,6 @@ class _VoiceBubbleState extends State<VoiceBubble> {
     final under = _playing || _at > Duration.zero;
     final said = !widget.playable || (_length == Duration.zero && !under) ? 'Voice message' : voiceClock(under ? _at : _length);
     final through = _length > Duration.zero ? (_at.inMilliseconds / _length.inMilliseconds).clamp(0.0, 1.0) : 0.0;
-    final disc = t.lenOf('2.25rem');
     final audio = widget.attachment;
     final label = Padding(
       padding: EdgeInsetsDirectional.only(end: t.space(2)),
@@ -463,22 +494,12 @@ class _VoiceBubbleState extends State<VoiceBubble> {
       Choice(_playing ? 'Pause' : 'Play', _playing ? Lucide.pause : Lucide.play, _toggle),
       ?MessageMenuScope.more(context),
     ]), child: Container(
-      width: widget.playable ? t.lenOf('14rem') : null,
+      width: widget.playable ? voiceWidth(t) : null,
       padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2)),
       decoration: BoxDecoration(color: widget.ground, borderRadius: widget.radius, border: widget.rim),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (widget.playable)
-          GlacierPressable(
-            onPressed: _toggle,
-            semanticLabel: _playing ? 'Pause voice message' : 'Play voice message',
-            builder: (context, state) => Container(
-              width: disc,
-              height: disc,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: ink.withValues(alpha: state.pressed ? 0.26 : 0.14)),
-              child: IconChange(_playing ? Lucide.pause : Lucide.play, size: 16, color: ink),
-            ),
-          )
+          VoicePress(playing: _playing, ink: ink, onPressed: _toggle)
         else
           Padding(padding: EdgeInsets.symmetric(horizontal: t.space(1)), child: AppIcon(Lucide.mic, size: 16, color: ink, wash: false)),
         SizedBox(width: t.space(2)),
@@ -490,12 +511,8 @@ class _VoiceBubbleState extends State<VoiceBubble> {
           Expanded(child: LayoutBuilder(builder: (context, box) {
             if (box.maxWidth < t.lenOf('6rem')) return label;
             return Row(children: [
-              // Between two of the player's words on where it is the line runs on, and at the end it draws back.
-              Expanded(child: SizedBox(height: t.lenOf('1.25rem'), child: RepaintBoundary(child: TweenAnimationBuilder<double>(
-                tween: Tween(end: through),
-                duration: Pace.time(context, _playing ? Pace.small : Pace.large),
-                curve: _playing ? Curves.linear : Pace.arrive,
-                builder: (context, v, _) => CustomPaint(size: Size.infinite, painter: _TrackPainter(v, ink, knob: under || v > .002)),
+              Expanded(child: SizedBox(height: t.lenOf('2.25rem'), child: LitByPerson(person: widget.speaker, builder: (context, light) => VoiceStrands(
+                shape: _shape ?? VoiceShape.quiet, through: through, playing: _playing, ink: ink, colour: voiceColour(context, light, widget.ground, ink),
               )))),
               SizedBox(width: t.space(3)),
               ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth - t.space(3) - 10), child: label),
@@ -506,24 +523,33 @@ class _VoiceBubbleState extends State<VoiceBubble> {
   }
 }
 
-/// How far through the sound is: a line, the part played drawn full, a dot where it has got to.
-class _TrackPainter extends CustomPainter {
-  _TrackPainter(this.through, this.ink, {required this.knob});
-  final double through;
+/// How wide a voice message is, where there is room for it.
+double voiceWidth(Tokens t) => t.lenOf('19rem');
+
+/// The colour of what has been heard: of whoever's [light] it is, and the look's own ink in the looks of another age.
+Color voiceColour(BuildContext context, PersonLight light, Color ground, Color ink) =>
+    isDialup(context) ? ink : light.heard(Color.alphaBlend(ground, context.tokens.color('glacier-bg')), ink);
+
+/// The round button a voice message is played and paused with. [busy]: its sound is on its way.
+class VoicePress extends StatelessWidget {
+  const VoicePress({super.key, required this.playing, required this.ink, required this.onPressed, this.busy = false});
+  final bool playing, busy;
   final Color ink;
-  final bool knob;
+  final VoidCallback? onPressed;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    const thick = 4.0;
-    final y = (size.height - thick) / 2;
-    const r = Radius.circular(thick / 2);
-    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(0, y, size.width, thick), r), Paint()..color = ink.withValues(alpha: 0.28));
-    final played = size.width * through;
-    if (played > 0) canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(0, y, played, thick), r), Paint()..color = ink);
-    if (knob && size.width >= 10) canvas.drawCircle(Offset(played.clamp(5.0, size.width - 5.0), size.height / 2), 5, Paint()..color = ink);
+  Widget build(BuildContext context) {
+    final disc = context.tokens.lenOf('2.25rem');
+    return GlacierPressable(
+      onPressed: onPressed,
+      semanticLabel: playing ? 'Pause voice message' : 'Play voice message',
+      builder: (context, state) => Container(
+        width: disc,
+        height: disc,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: ink.withValues(alpha: state.pressed ? 0.26 : 0.14)),
+        child: busy ? const GhostSpinner(size: 16) : IconChange(playing ? Lucide.pause : Lucide.play, size: 16, color: ink),
+      ),
+    );
   }
-
-  @override
-  bool shouldRepaint(_TrackPainter old) => old.through != through || old.ink != ink || old.knob != knob;
 }
