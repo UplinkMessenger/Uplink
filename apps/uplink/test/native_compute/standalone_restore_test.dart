@@ -1,0 +1,109 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/compute/native_compute.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
+import 'package:ghost_messaging/standalone/history_codec.dart';
+import 'package:ghost_messaging/standalone/restore.dart';
+
+void main() {
+  late Directory dir;
+  late File file;
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('restore-tests');
+    file = File('${dir.path}/standalone.json');
+    addTearDown(() => dir.deleteSync(recursive: true));
+  });
+
+  test('native restore matches every field and the encoded snapshot at page and tail boundaries', () {
+    if (!useNativeCompute) return;
+    final original = UsernameChats(save: () {}, buddies: () => const []);
+    for (final n in [0, 1, 64, 65, 271, 272, 273, 900]) {
+      final thread = ChatThread(id: n, address: '@room$n', made: 55)
+        ..readAt = 120
+        ..archived = n.isOdd
+        ..pinned = true
+        ..muted = n.isEven
+        ..draft = 'hello'
+        ..unread = true;
+      for (var i = 1; i <= n; i++) {
+        thread.rows.add(
+          ChatRow(
+            id: i,
+            at: i % 7 == 1 ? i + 200 : i,
+            body: i % 18 == 0 ? '' : '\uFEFFboard$i\n"😀"\\\t',
+            state: i % 7 == 0 ? 'failed' : 'received',
+            out: i.isEven,
+            kept: i == 1 ? 9999999999999 : i + 1200,
+            notice: i % 17 == 0 ? 'call' : null,
+            mid: n == 273 ? null : '👋mid-$i',
+          ),
+        );
+      }
+      original.threads[n] = thread;
+    }
+    const prefs = {'z': '最後', 'a': 'first'};
+    final data = encodeStandaloneStateBytes(prefs, '[]', 'r1', original.snapshotForWrite());
+    file.writeAsBytesSync(data);
+    final (header, length) = restorePackedHistory(file.path)!;
+    expect(length, data.length);
+    expect(header['prefs'], prefs);
+    expect(header['rev'], 'r1');
+    final loaded = UsernameChats(save: () {}, buddies: () => const [])..load(header);
+    expect(encodeStandaloneStateBytes(prefs, '[]', 'r1', loaded.snapshotForWrite()), data);
+    for (final entry in loaded.threads.entries) {
+      final old = original.threads[entry.key]!;
+      final thread = entry.value;
+      expect(thread.toJson(), old.toJson());
+      expect(thread.isMaterialized, entry.key <= chatRowPageThreshold);
+      expect(thread.newest, old.newest);
+      expect(thread.newestIn, old.newestIn);
+      expect(thread.notificationRows(8).total, old.notificationRows(8).total);
+    }
+    for (final t in loaded.snapshotForWrite().threads) {
+      for (final p in t.pages ?? const <ChatRowPage>[]) {
+        final rows = p.decodeRows();
+        final expected = ChatRowPage.fromRows(rows);
+        expect(p.midBloom, expected.midBloom);
+        expect(
+          [p.minAt, p.maxAt, p.newestInAt, p.minId, p.maxId, p.minKept, p.maxKept, p.incomingMessages, p.handedCount],
+          [
+            expected.minAt,
+            expected.maxAt,
+            expected.newestInAt,
+            expected.minId,
+            expected.maxId,
+            expected.minKept,
+            expected.maxKept,
+            expected.incomingMessages,
+            expected.handedCount,
+          ],
+        );
+      }
+    }
+    expect(file.readAsBytesSync(), data);
+  });
+
+  test('rejects unknown schema, malformed files and lone surrogates for the original reader', () {
+    final t = ChatThread(id: 1, address: '@r')
+      ..rows.addAll([for (var i = 0; i < 500; i++) ChatRow(id: i, body: 'where?', at: i, out: false, state: 'received')]);
+    final record = {
+      'prefs': {},
+      'next': 1,
+      'buddies': '[]',
+      'threads': [t.toJson()],
+    };
+    for (final raw in [
+      '{"history":1}',
+      '{"prefs":',
+      jsonEncode({...record, 'v2': true}),
+      jsonEncode(record).replaceFirst('where?', r'\ud800'),
+      jsonEncode(record).replaceFirst('"i":0', '"i":false'),
+    ]) {
+      file.writeAsStringSync(raw);
+      expect(restorePackedHistory(file.path), isNull);
+      expect(file.readAsStringSync(), raw);
+    }
+  });
+}

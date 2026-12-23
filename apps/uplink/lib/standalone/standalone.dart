@@ -18,6 +18,7 @@ import 'bookkeeping.dart';
 import 'chat_notice.dart';
 import 'chats.dart';
 import 'history_codec.dart';
+import 'restore.dart';
 import 'store.dart';
 import 'store_files.dart';
 
@@ -363,6 +364,8 @@ class StandaloneCalls implements SmsCalls {
   }
 
   static Future<(Map, int)> _decodeFileAside(String path) => runAside(() async {
+    final packed = restorePackedHistory(path);
+    if (packed != null) return packed;
     final file = File(path);
     final record = await file.openRead().transform(utf8.decoder).transform(const JsonDecoder(_reviveThread)).single;
     return (record as Map, await file.length());

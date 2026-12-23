@@ -1,3 +1,4 @@
+export 'restore_stub.dart';
 export 'history_stub.dart';
 export 'history_types.dart';
 export 'thumbnails_stub.dart';

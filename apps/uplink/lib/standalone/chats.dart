@@ -1574,6 +1574,20 @@ class ChatThread {
               ],
       };
 
+  /// [header] carries only the live tail. The native loader already packed
+  /// all older rows and accounted for explicit kept times on those pages.
+  factory ChatThread.fromPacked(Map header, List<ChatRowPage> pages, int maxKept) {
+    final t = ChatThread.fromJson(header);
+    if (pages.isEmpty) return t;
+    if (t._tail.length != chatRowTailKeep || anyRowHasLoneSurrogate(t._tail)) {
+      throw const FormatException('Invalid packed tail');
+    }
+    t._pages = pages;
+    t._maxExplicitKept = max(maxKept, t._maxExplicitKept);
+    t._recomputeColdSummary();
+    return t;
+  }
+
   factory ChatThread.fromJson(Map j) {
     final t = ChatThread(id: (j['id'] as num).toInt(), address: '${j['a']}', made: (j['m'] as num?)?.toInt());
     t.unread = j['u'] == true;
