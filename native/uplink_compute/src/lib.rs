@@ -79,6 +79,13 @@ mod profile_image;
     target_os = "windows",
     target_os = "android"
 ))]
+mod recap;
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
 mod recording;
 #[cfg(any(
     test,

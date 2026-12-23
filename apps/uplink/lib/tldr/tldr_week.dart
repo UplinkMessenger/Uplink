@@ -40,6 +40,65 @@ class WeekBatch {
 
   static const maxBytes = 1400; // Room for the prompt and response in 2048 tokens.
   static List<WeekBatch> split(List<TldrLine> source) {
+    if (useNativeCompute && (source.length >= 16 || source.any((l) => l.text.length > maxBytes))) {
+      final made = splitNative(source);
+      if (made != null) return made;
+    }
+    return splitDart(source);
+  }
+
+  @visibleForTesting
+  static List<WeekBatch>? splitNative(List<TldrLine> source) {
+    if (source.length > 65536) return null;
+    final names = <String?, (String, int)>{};
+    final labels = <(String, int)>[];
+    for (final l in source) {
+      // Empty names and the literal name You differ from one's own label.
+      final key = l.mine ? null : l.who;
+      labels.add(names.putIfAbsent(key, () {
+        final who = String.fromCharCodes(l.who.runes.take(80));
+        final prefix = SummaryKind.line(mine: l.mine, who: who, text: '');
+        return (prefix, utf8.encode(prefix).length);
+      }));
+    }
+    return nativeRecap<List<WeekBatch>>([for (final l in source) l.text], [for (final p in labels) maxBytes - p.$2], (data, parts) {
+      final batches = <WeekBatch>[];
+      var lines = <TldrLine>[], input = <String>[];
+      var used = 0, first = 0, last = 0, at = 0, k = 0;
+      void flush() {
+        if (lines.isEmpty) return;
+        batches.add(WeekBatch(first, last, lines, input.join('\n')));
+        lines = [];
+        input = [];
+        used = 0;
+      }
+
+      for (var i = 0; i < source.length; i++) {
+        final l = source[i];
+        var offset = 0;
+        do {
+          if (k >= parts.length) return null;
+          final raw = parts[k++], length = parts[k++], bytes = parts[k++] + labels[i].$2;
+          if (length > raw || offset + raw > l.text.length || raw == 0 && l.text.isNotEmpty || bytes > maxBytes) return null;
+          final split = raw != l.text.length;
+          if (split || lines.length >= Summaries.most || used + bytes > maxBytes) flush();
+          if (lines.isEmpty) first = i;
+          last = i;
+          lines.add(split ? (at: l.at, who: l.who, mine: l.mine, text: l.text.substring(offset, offset + raw)) : l);
+          input.add(labels[i].$1 + String.fromCharCodes(data, at, at + length));
+          used += bytes + 1;
+          at += raw;
+          offset += raw;
+          if (split) flush();
+        } while (offset < l.text.length);
+      }
+      flush();
+      return k == parts.length ? batches : null;
+    });
+  }
+
+  @visibleForTesting
+  static List<WeekBatch> splitDart(List<TldrLine> source) {
     final result = <WeekBatch>[];
     var lines = <TldrLine>[], input = <String>[];
     var used = 0, first = 0, last = 0;
