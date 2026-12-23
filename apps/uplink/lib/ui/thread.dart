@@ -90,6 +90,8 @@ import 'emoji_picker.dart';
 import 'emoji_suggestions.dart';
 import 'encryption.dart';
 import 'files_space/file_badge.dart' show FileBadge;
+import 'day_chapter.dart';
+import 'person_light.dart' show LitByPerson;
 import 'flat_line.dart' show FlatQuote, FlatLine, faceOfPicture;
 import 'followed_topics.dart';
 import 'interaction_motion.dart';
@@ -717,11 +719,14 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   bool _older = false;
   bool _readingOlder = false;
 
-  /// Holds [_step] more messages and reads the conversation again; one reading at a time.
-  Future<void> _readOlder() async {
+  /// How many more the bar at the edge reads in at a time, which is to be the whole of the conversation (ChatSpine).
+  static const _stride = 3000;
+
+  /// Holds [step] more messages and reads the conversation again; one reading at a time.
+  Future<void> _readOlder([int step = _step]) async {
     if (_readingOlder || !_older) return;
     _readingOlder = true;
-    _limit += _step;
+    _limit += step;
     try {
       await _load();
     } finally {
@@ -2359,6 +2364,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           chat: _spot,
           follow: (id) => followTextChoice(context, widget.thread, msgs.where((m) => m.key == id).firstOrNull),
           marks: _marksOf(msgs),
+          photos: () => _photosOf(msgs),
+          person: _group || _people.length != 1 ? null : _people.first,
+          whole: _older ? () => _readOlder(_stride) : null,
           face: (who, name, mine, size) => Avatar(people: [mine ? const Person(address: '', name: 'You') : (_senders[who] ?? _people.where((p) => p.address == who).firstOrNull ?? (_people.length == 1 ? _people.first : Person(address: who)))], size: size, presence: false),
           // The list that can go straight to a row (lib/ui/chat_rows.dart): the map sends it to a message in one frame,
           // and it keeps someone reading far back where they are when a message comes.
@@ -2405,7 +2413,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         final card = vaultMessage(context, m.body, _soulsFriend, m.outgoing);
         if (card != null) {
           items.add(card);
-          if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+          if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
           return items;
         }
       }
@@ -2420,7 +2428,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             child: _fileCard(t, filed, m, maxWidth: PhotoStack.maxAcross(context), ground: m.outgoing && !flat ? mineBg : theirBubble(t, onBackground: !background.isNone), ink: m.outgoing && !flat ? mineInk : t.color('app-ink')),
           ),
         ));
-        if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+        if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
         return items;
       }
       // Souls a friend sent, or you sent them: the card, on the side of whoever sent (lib/ui/souls_send.dart; GMFB-39).
@@ -2430,7 +2438,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           padding: EdgeInsetsDirectional.fromSTEB(flat ? FlatLine.wordsLeft(t) : t.space(3), t.space(1), t.space(3), t.space(1)),
           child: Align(alignment: m.outgoing && !flat ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart, child: _soulsCard(souls, msgs, i, maxWidth: MediaQuery.sizeOf(context).width * 0.8)),
         ));
-        if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+        if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
         return items;
       }
       // The Wallet plugin's cards (an ask, an address, a payment), on the side of whoever sent
@@ -2441,20 +2449,20 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           padding: EdgeInsetsDirectional.fromSTEB(flat ? FlatLine.wordsLeft(t) : t.space(3), t.space(1), t.space(3), t.space(1)),
           child: Align(alignment: m.outgoing && !flat ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart, child: coins),
         ));
-        if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+        if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
         return items;
       }
       if (m.notice == 'moved' || m.notice == 'contested') {
         // A friend who started over with new keys (lib/net/moves.dart): pressed to compare the safety number.
         items.add(_moveLine(m, busy: busy));
-        if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+        if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
         return items;
       }
       if (m.notice == 'device') {
         // A friend's account using a device not seen before (A2): quiet, and pressed, where there is a safety number
         // with them, it opens to compare.
         items.add(_deviceLine(m, busy: busy));
-        if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+        if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
         return items;
       }
       if (_isLine(m)) {
@@ -2468,7 +2476,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           busy: busy,
           onLongPress: () => _messageMenu(m),
         ));
-        if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+        if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
         return items;
       }
       final firstOfRun = !joins(older, m) || !_sameDay(older!.date, m.date);
@@ -2573,8 +2581,36 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         thread: widget.thread,
       ))))));
       if (_group && m.key == _firstNewKey) items.add(Padding(key: const ValueKey('new-messages'), padding: EdgeInsets.symmetric(horizontal: t.space(3)), child: NewMessagesDivider(mark: m.key)));
-      if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+      if (older == null || !_sameDay(older.date, m.date)) items.add(_dayOver(msgs, i, busy: busy));
     return items;
+  }
+
+  /// The photos along the conversation, by their message's place in [msgs].
+  Map<int, Future<Uint8List?> Function()> _photosOf(List<Message> msgs) {
+    final photos = <int, Future<Uint8List?> Function()>{};
+    for (final (i, m) in msgs.indexed) {
+      final part = m.attachments.where((a) => a.isImage && !a.isSticker).firstOrNull;
+      if (part != null) {
+        photos[i] = () => Sms.instance.part(part.id);
+      } else if (_fileCardOf(m)?.files.where((f) => f.thumb != null).firstOrNull case final file?) {
+        photos[i] = () async => file.thumb;
+      }
+    }
+    return photos;
+  }
+
+  /// The day over its first message, at [i]: a chapter where there was a conversation in it, in the colour of whoever it
+  /// is with.
+  Widget _dayOver(List<Message> msgs, int i, {required bool busy}) {
+    final quiet = _DayHeading(date: msgs[i].date, busy: busy);
+    // Over a picture its words stand on a pill; and the oldest day held may go on in what is not read yet.
+    if (busy || (_older && i == msgs.length - 1)) return quiet;
+    final talk = DayTalk.of(i, (k) => msgs[k].date.millisecondsSinceEpoch, quiet: (k) => _isLine(msgs[k]));
+    if (_group || _people.length != 1) return DayOver(chat: _spot, talk: talk, quiet: quiet);
+    return LitByPerson(person: _people.first, builder: (context, light) {
+      final t = context.tokens;
+      return DayOver(chat: _spot, talk: talk, quiet: quiet, color: light.heard(t.color('app-paper'), t.color('app-accent')));
+    });
   }
 
   /// What [p]'s face is now that this page is not told of: a friend's picture, whose profile a press on it opens, and

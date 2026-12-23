@@ -284,6 +284,19 @@ class Film {
     await press();
   }
 
+  /// Turns the wheel by [by] over [ms], a notch at a time, where the pointer is.
+  Future<void> wheel(double by, {int ms = 500}) async {
+    final steps = ms ~/ step.inMilliseconds;
+    var gone = 0.0;
+    for (var i = 1; i <= steps; i++) {
+      final to = by * Curves.easeInOutCubic.transform(i / steps);
+      await tester.sendEventToBinding(PointerScrollEvent(position: _pointer.value!, scrollDelta: Offset(0, to - gone)));
+      gone = to;
+      await tester.pump(step);
+      await _snap();
+    }
+  }
+
   /// The mouse's other button: a menu.
   Future<void> menu(Finder what, {int ms = 420, Offset by = Offset.zero}) async {
     await moveTo(tester.getCenter(what.first) + by, ms: ms);

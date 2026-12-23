@@ -1,8 +1,6 @@
 // The nine ideas Matt picked, on film from the app's own screens.
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -104,6 +102,65 @@ void main() {
       await f.roll(500);
       receipts.know(two.id);
       await f.roll(1900);
+    });
+  }, () => data);
+
+  /// A message at a time of day, [back] days ago.
+  Map<String, Object?> at(int back, int hour, int minute, int? who, String words, {int? photo}) {
+    final now = DateTime.now();
+    return {...said(who, words, 0, photo: photo), 'date': DateTime(now.year, now.month, now.day - back, hour, minute).millisecondsSinceEpoch};
+  }
+
+  const talk = [
+    'Did the boat come back on time?', 'Twenty minutes early, somehow', 'That never happens', 'The captain had a train to catch', 'How was the crossing?', 'Flat as glass. I stood outside the whole way',
+    'Jealous', 'You would have liked the lighthouse', 'Send me the one with the birds', 'When I find a signal', 'Are you eating properly', 'Soup. Bread. More soup', 'Good', 'Home on Thursday',
+    'I moved the reading to eight', 'Perfect, I can make eight', 'Lee is bringing the lamp', 'The good one or the loud one', 'The good one', 'Then I am definitely coming',
+  ];
+
+  film('day-chapter', 'A day of talk opens as a chapter', (f) async {
+    final hours = [8, 8, 9, 12, 12, 12, 12, 13, 15, 18, 18, 19, 19, 19, 20, 20, 21, 21, 21, 22];
+    data.phone.history[1] = [
+      for (var i = 5; i >= 0; i--) at(1, hours[i], i * 7, i.isEven ? 0 : null, talk[14 + i]),
+      for (var i = 13; i >= 0; i--) at(2, hours[i + 3], (i * 11) % 60, i.isEven ? 0 : null, talk[i]),
+      at(4, 17, 2, null, 'Call me when you land'),
+      for (var i = 9; i >= 0; i--) at(6, hours[i + 8], (i * 13) % 60, i.isOdd ? 0 : null, talk[(i * 3) % 20]),
+    ]..sort((a, b) => (b['date']! as int).compareTo(a['date']! as int));
+    await chat(f, 0);
+    f.place(const Offset(760, 400));
+    await f.shoot('day-chapter', stage, () async {
+      await f.roll(300);
+      for (final by in [330.0, 420.0, 330.0]) {
+        await f.wheel(-by);
+        await f.roll(900);
+      }
+    });
+  }, () => data);
+
+  film('spine', 'A long chat, held by its spine', (f) async {
+    final now = DateTime.now();
+    final all = <Map<String, Object?>>[];
+    for (var day = 0; day < 420; day++) {
+      final much = (day * 7) % 11 < 4 ? 0 : [3, 1, 6, 0, 2, 9, 1][(day ~/ 9) % 7];
+      for (var k = 0; k < much; k++) {
+        all.add({
+          ...said((day + k).isEven ? 0 : null, talk[(day * 3 + k) % 20], 0, photo: k == 2 && day % 37 < 6 ? 77 : null),
+          'date': DateTime(now.year, now.month, now.day - day - 1, 21 - k, (day * 7) % 60).millisecondsSinceEpoch,
+        });
+      }
+    }
+    data.phone.history[1] = all;
+    await chat(f, 0);
+    f.place(const Offset(900, 420));
+    await f.shoot('spine', stage, () async {
+      await f.roll(400);
+      await f.moveTo(const Offset(1172, 560), ms: 420);
+      await f.roll(700);
+      await f.moveTo(const Offset(1150, 250), ms: 900);
+      await f.roll(500);
+      await f.press();
+      await f.roll(700);
+      await f.moveTo(const Offset(760, 420), ms: 420);
+      await f.roll(700);
     });
   }, () => data);
 }

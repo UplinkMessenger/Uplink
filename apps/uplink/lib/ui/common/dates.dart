@@ -2,6 +2,10 @@ const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 
 const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
+const _longMonths = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+String monthName(DateTime date) => _longMonths[date.month - 1];
+String weekdayName(DateTime date) => _weekdays[date.weekday - 1];
 String monthDay(DateTime date) => '${_months[date.month - 1]} ${date.day}';
 
 /// The day at the head of a page: "Tuesday, Dec 22".

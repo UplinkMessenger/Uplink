@@ -89,6 +89,7 @@ import 'group_drawer.dart' show showGroupDrawer;
 import 'group_members.dart' show showGroupMembers;
 import 'merged_chat_ui.dart';
 import '../inbox/merged_chats.dart';
+import 'day_chapter.dart';
 import 'flat_line.dart';
 import 'thread.dart' show LinkedText;
 import 'me.dart' show NetworkMark;
@@ -459,11 +460,14 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     }
   }
 
+  /// The network has older messages of this chat than the ones held.
+  bool get _hasOlder => switch (_n) { Bluesky b => b.hasOlder(widget.chatId), Telegram t => t.hasOlder(widget.chatId), AccountHelper h => h.hasOlder(widget.chatId), _ => false };
+
   /// Scrolled to within 400 px of the oldest message held: asks the network for older ones, where it has any.
   Future<void> _nearTop() async {
     if (_loadingOlder || !_scroll.hasClients) return;
     if (_scroll.position.pixels < _scroll.position.maxScrollExtent - 400) return;
-    final more = switch (_n) { Bluesky b => b.hasOlder(widget.chatId), Telegram t => t.hasOlder(widget.chatId), AccountHelper h => h.hasOlder(widget.chatId), _ => false };
+    final more = _hasOlder;
     if (!more) return;
     setState(() => _loadingOlder = true);
     try {
@@ -886,6 +890,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     // Flat lines start a new run on: someone else, another day, something that happened, a pause of five
                     // minutes or the New messages line, and the face, name and time are shown again.
                     final newRun = newDay || older.event || older.via != m.via || _whoOf(older) != _whoOf(m) || FlatLine.apart(older.date, m.date) || m.id == newAt;
+                    // The oldest day held may go on in what the network has not given yet.
+                    final talk = !newDay || (older == null && _hasOlder) ? null : DayTalk.of(i, (k) => list[k].date.millisecondsSinceEpoch, quiet: (k) => list[k].event);
                     final focused = _focusMessage == m.id;
                     final poofing = _poofing.containsKey(m.id);
                     final sent = inboxMessageSent(m);
@@ -900,7 +906,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                       _n, widget.chatId, app, InboxSaid(m), flat, asLine, group, chat?.title, t,
                       _n.account, _n.canReact, _n.anyReaction, _n.canReply, _n.replyIsThread, _n.hasProfiles,
                       writable, hasThreads, canEdit,
-                      newDay, if (newDay) dayHeading(m.date),
+                      newDay, if (newDay) dayHeading(m.date), talk,
                       m.id == newAt,
                       focused, poofing, childThread,
                       if (asLine) ...[newRun, myId, if (newRun) ...inboxRunOf(_n, widget.chatId, m, myId)]
@@ -919,13 +925,13 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                       return wrapped;
                     }
                     final row = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      if (newDay && flat)
-                        DayTurn(dayHeading(m.date))
-                      else if (newDay)
-                        Padding(
-                          padding: EdgeInsets.symmetric(vertical: t.space(3)),
-                          child: Text(dayHeading(m.date), textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'))),
-                        ),
+                      if (newDay)
+                        DayOver(chat: _spot, talk: talk, quiet: flat
+                            ? DayTurn(dayHeading(m.date))
+                            : Padding(
+                                padding: EdgeInsets.symmetric(vertical: t.space(3)),
+                                child: Text(dayHeading(m.date), textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'))),
+                              )),
                       if (m.id == newAt) NewMessagesDivider(key: const ValueKey('new-messages'), mark: '${_n.id}:${m.id}'),
                       // Something that happened, not something said: a small line across the middle, as Telegram draws
                       // its own.
@@ -1001,7 +1007,7 @@ extension on _InboxChatScreenState {
   /// said by the room's Host, and pictures, files and link cards under the line they came with (lib/ui/message_line.dart).
   Widget _transcript(InboxChat? chat, List<InboxMessage> list) {
     final group = chat?.group ?? false;
-    final more = switch (_n) { Bluesky b => b.hasOlder(widget.chatId), Telegram t => t.hasOlder(widget.chatId), AccountHelper h => h.hasOlder(widget.chatId), _ => false };
+    final more = _hasOlder;
     return Transcript(
       child: ChatRail.timeline(
         controller: _scroll, chat: _spot, turns: _n is ClaudeNetwork,

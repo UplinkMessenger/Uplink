@@ -35,6 +35,8 @@ library;
 import 'dart:async' show Timer, unawaited;
 import 'dart:convert' show jsonEncode;
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals, setEquals;
 import 'package:flutter/gestures.dart' show Drag, GestureBinding, LongPressGestureRecognizer, PointerDeviceKind, PointerScrollEvent, PointerScrollInertiaCancelEvent, TapGestureRecognizer, VerticalDragGestureRecognizer, kPrimaryButton;
@@ -46,14 +48,19 @@ import 'package:glacier/glacier.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../topics/topics.dart';
-import '../kit/settings_type.dart' show pageText;
+import '../kit/settings_type.dart' show bigText, pageText;
 import '../l10n/words.dart';
+import '../sms.dart' show Person;
 import '../summaries.dart';
 import 'chat_rows.dart';
-import 'common.dart' show Choice, showChoices, IconTap, messageWhen;
+import 'common.dart' show Choice, showChoices, IconTap, clock, dayHeading, longDay, messageWhen, monthName;
+import 'dialup/bevel.dart' show isBevelChrome;
+import 'motion/motion.dart' show Pace;
+import 'person_light.dart' show LitByPerson, PersonLight;
 
 part 'chat_rail_topics.dart';
 part 'chat_brackets.dart';
+part 'chat_spine.dart';
 
 /// One message, as the map needs it.
 @immutable
@@ -110,7 +117,14 @@ class RailTick {
 }
 
 class ChatRail extends StatefulWidget {
-  const ChatRail({super.key, required this.controller, required this.marks, required this.child, this.chat = '', this.face, this.turns = false, this.lead = 0, this.follow});
+  const ChatRail({super.key, required this.controller, required this.marks, required this.child, this.chat = '', this.face, this.turns = false, this.lead = 0, this.follow, this.photos, this.person, this.whole});
+
+  /// For the bar that is the whole of a long chat ([ChatSpine]): the photos in it by their mark's place in [marks],
+  /// asked for as it comes out; whose light it has, where the chat is with one person; and how the messages not held
+  /// yet are read.
+  final Map<int, Future<Uint8List?> Function()> Function()? photos;
+  final Person? person;
+  final Future<void> Function()? whole;
 
   /// Resolve the selected section's opening message only when its menu is requested.
   final Choice? Function(String id)? follow;
@@ -309,6 +323,9 @@ class ChatRail extends StatefulWidget {
 
 class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   bool _live = false;
+
+  /// Long enough for its scroll bar to be the whole of it ([ChatSpine]).
+  bool _long = false;
 
   /// The chat's list, found once it is laid out and kept while it is on the page.
   RenderChatRows? _rows;
@@ -807,9 +824,11 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     final live = rows != null && _c.hasClients && _c.position.hasContentDimensions &&
         (_collapsed.isNotEmpty || (widget.marks.length >= ChatRail.fewest && _c.position.maxScrollExtent > 40));
     if (!live && _live) _drop();
-    if (live != _live || !identical(rows, _rows)) {
+    final long = live && widget.marks.length >= ChatSpine.fewest && _c.position.maxScrollExtent > _c.position.viewportDimension * ChatSpine.screens;
+    if (live != _live || long != _long || !identical(rows, _rows)) {
       setState(() {
         _live = live;
+        _long = long;
         _rows = rows;
       });
     }
@@ -942,6 +961,15 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       _glide.forward(from: 0);
     }
     _go();
+  }
+
+  /// To [line] from the bar at the edge: run in to where it is pressed, and kept under the pointer as it is drawn.
+  void _along(double line, {required bool press}) {
+    if (press) return _goTo(line);
+    _run.stop();
+    _to = line;
+    _told = false;
+    _goSoon();
   }
 
   /// The chat is sent where it is wanted once a frame, however often the pointer moves in it.
@@ -1450,6 +1478,8 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     final hues = [if (hasTopics) for (final h in _topicHues) t.colorOf(h)];
     final colors = {if (hasTopics) for (final s in _sections) s.oldest: hues[_slots[_ticksOf![s.oldest].identity]!]};
     final expanded = _mapOpen && hasTopics;
+    // On a computer, in place of the ordinary scroll bar. With the map open, the map is what is moved in.
+    final spine = shown && _long && !expanded && !widget.turns && t.attrs['platform'] == 'desktop' && !isBevelChrome(t);
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: (_) {
         _measureSoon();
@@ -1458,7 +1488,10 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       child: Stack(children: [
         Padding(
           padding: EdgeInsets.only(right: expanded ? ChatRail.bracketWidth : 0),
-          child: ChatRowOverrides(rows: shown ? _foldedRows(colors) : const {}, child: widget.child),
+          child: ScrollConfiguration(
+            behavior: spine ? ScrollConfiguration.of(context).copyWith(scrollbars: false) : ScrollConfiguration.of(context),
+            child: ChatRowOverrides(rows: shown ? _foldedRows(colors) : const {}, child: widget.child),
+          ),
         ),
         if (shown)
           Positioned.fill(
@@ -1580,6 +1613,12 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
                       linked: _linked, onToggle: _toggle, moves: brackets, preview: _preview, shown: _previewShown,
                     ),
                   ),
+                if (spine && rows != null)
+                  Positioned.fill(child: _SpineBar(
+                    key: ValueKey('spine-${widget.chat}'),
+                    marks: _ticksOf!, view: _view, moves: Listenable.merge([_c, rows.laid]), onGo: _along, onWheel: _wheel,
+                    photos: widget.photos, person: widget.person, whole: widget.whole,
+                  )),
                 if (expanded) ...[
                   Positioned.fill(top: ChatRail.headerHeight, child: map),
                   Positioned(top: 2, right: 4, child: button),
