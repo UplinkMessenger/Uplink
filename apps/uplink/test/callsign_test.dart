@@ -128,7 +128,13 @@ void main() {
     expect(myCallsignKey, kept);
     await press(tile);
     expect(tester.widget<SignMark>(popup).name, kept);
+    final remote = kept == 'orbit-42' ? 'orbit-43' : 'orbit-42';
+    expect(Me.instance.takeOwn('callsign', Me.instance.ownAt('callsign') + 1, {'key': remote}), isTrue);
+    await settle(tester);
+    expect(tester.widget<SignMark>(popup).name, remote);
+    expect(find.byKey(const ValueKey('callsign-undo')), findsNothing);
     await press(find.byKey(const ValueKey('callsign-done')));
+    expect(tester.widget<SignMark>(find.byType(SignMark)).name, remote);
   });
 
   testWidgets('covering a reveal prevents autoplay and still allows replay on return', (tester) async {

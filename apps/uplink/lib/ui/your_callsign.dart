@@ -6,7 +6,6 @@ import 'dart:ui' show PointMode;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../account/account.dart';
 import '../art/app_icon.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
@@ -24,7 +23,7 @@ const _white = Color(0xffefffff);
 
 /// Only the four pitches and their timing are displayed. A rename doesn't
 /// change a signed-in account's tune. A local profile can use its handle.
-String get _callsignOwner => Account.instance.address?.toLowerCase() ?? Me.instance.username ?? '';
+String get _callsignOwner => Me.instance.callsignOwner;
 String get myCallsignKey => Me.instance.callsignKey(_callsignOwner);
 
 Future<void> showYourCallsign(NavigatorState navigator, {bool welcome = false, bool once = false}) async {
@@ -137,6 +136,7 @@ class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    Me.instance.addListener(_syncSign);
     unawaited(_prepare(initial: true));
   }
 
@@ -201,6 +201,16 @@ class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
       if (_history.length >= 20) _history.removeAt(0);
       _history.add(_sign);
     }
+    _replaceSign(next, local: true);
+  }
+
+  void _syncSign() {
+    if (!mounted || _owner != _callsignOwner || _sign.name == myCallsignKey) return;
+    _history.clear();
+    _replaceSign(CallSign(myCallsignKey), local: false);
+  }
+
+  void _replaceSign(CallSign next, {required bool local}) {
     _start?.cancel();
     _release?.cancel();
     Sounds.instance.stopCallsign();
@@ -212,7 +222,7 @@ class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
       _audio = null;
       _ready = false;
     });
-    Me.instance.setCallsignKey(_owner, next.name);
+    if (local) Me.instance.setCallsignKey(_owner, next.name);
     unawaited(_prepare());
   }
 
@@ -231,6 +241,7 @@ class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    Me.instance.removeListener(_syncSign);
     _start?.cancel();
     _release?.cancel();
     if (_play > 0 || _solo != null) Sounds.instance.stopCallsign();
@@ -275,7 +286,7 @@ class _RevealState extends State<_Reveal> with TickerProviderStateMixin {
             const SizedBox(height: 10),
             _Keys(sign: _sign, clock: still || _play == 0 ? null : _clock, solo: _solo, press: _ready ? _note : null),
             const SizedBox(height: 16),
-            Text('These four notes are your audio fingerprint on Uplink. They’re designed to help friends recognize your messages by ear.'.t,
+            Text('These four notes are your audio fingerprint. Friends hear them when you send a direct message on Uplink.'.t,
                 textAlign: TextAlign.center, style: pageText(t, 15, height: 1.45, color: const Color(0xffd5e5ff))),
             const SizedBox(height: 18),
             if (_muted) Text('Sounds are off'.t, style: pageText(t, 14, color: _white)),

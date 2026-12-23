@@ -26,6 +26,43 @@ void main() {
 
   Map<String, Object> joined(List<Map<String, Object>> pieces) => {for (final p in pieces) ...p};
 
+  test('callsign changes and undo sync independently and cannot cross accounts', () async {
+    final first = MemoryMeStore()..set('acct_address', 'ACCOUNT-one');
+    final other = MemoryMeStore()..set('acct_address', 'account-one');
+    final mac = Me.forTest(), phone = Me.forTest();
+    await mac.start(first, ValueNotifier(0), () => null);
+    await phone.start(other, ValueNotifier(0), () => null);
+    final changed = <String>[];
+    mac.ownChanged.listen(changed.add);
+    final owner = mac.callsignOwner;
+    mac.setCallsignKey(owner, 'orbit-42');
+    await pumpEventQueue();
+    expect(changed, ['callsign']);
+    final at = mac.ownAt('callsign'), sign = joined(mac.ownPieces('callsign'));
+    expect(sign, {'key': 'orbit-42'});
+    expect(phone.takeOwn('callsign', at, sign), isTrue);
+    expect(phone.callsignKey(owner), 'orbit-42');
+    expect(phone.takeOwn('callsign', at + 1, {'key': 'invalid'}), isFalse);
+    expect(phone.takeOwn('callsign', at + 1, {}), isFalse);
+    expect(phone.ownAt('callsign'), at);
+    phone.setCallsignKey(owner, owner);
+    expect(phone.takeOwn('callsign', at, sign), isFalse);
+    expect(mac.takeOwn('callsign', phone.ownAt('callsign'), joined(phone.ownPieces('callsign'))), isTrue);
+    expect(mac.callsignKey(owner), owner);
+    expect(mac.ownAt('words'), 0);
+    final simultaneous = mac.ownAt('callsign') + 1;
+    for (final (device, first, second) in [(mac, 'orbit-17', 'orbit-55'), (phone, 'orbit-55', 'orbit-17')]) {
+      device.takeOwn('callsign', simultaneous, {'key': first});
+      device.takeOwn('callsign', simultaneous, {'key': second});
+      expect(device.callsignKey(owner), 'orbit-55');
+    }
+    first.set('acct_address', 'account-two');
+    mac.setCallsignKey(owner, 'orbit-100');
+    expect(mac.ownAt('callsign'), 0);
+    expect(mac.callsignKey(owner), 'orbit-55');
+    expect(mac.callsignKey(mac.callsignOwner), 'account-two');
+  });
+
   test('a picture, banner and status changed on the Mac are taken on the phone, and an older telling is not', () async {
     final mac = await device(), phone = await device();
     final changed = <String>[];
@@ -39,7 +76,7 @@ void main() {
 
     // The picture goes in two pieces: the small one and the sharp one apart.
     expect(mac.ownPieces('picture'), hasLength(2));
-    for (final part in Me.ownParts) {
+    for (final part in changed.toSet()) {
       expect(phone.takeOwn(part, mac.ownAt(part), joined(mac.ownPieces(part))), isTrue, reason: part);
     }
     expect((phone.picture, phone.pictureSharp), ('c21hbGw=', 'c2hhcnA='));
@@ -91,6 +128,21 @@ void main() {
     setUp(() async {
       me = Me.instance;
       await me.start(MemoryMeStore(), ValueNotifier(0), () => null);
+    });
+
+    test('only a device of the same account can update the live callsign', () async {
+      await me.start(MemoryMeStore()..set('acct_address', 'sam-account'), ValueNotifier(0), () => null);
+      final w = VouchWorld();
+      final maya = VouchPort(w, 'maya'), phone = _Device(w, 'sam');
+      final b = await makeFriends([(maya, phone)]);
+      addTearDown(() { for (final x in b.values) { x.dispose(); } });
+      Envelope update() => Envelope(kind: Buddies.profileKind, body: {'m': 'callsign', 't': 100, 'i': 0, 'of': 1, 'key': 'orbit-107'});
+      maya.deliver(phone, update());
+      await pumpEventQueue();
+      expect(me.callsignKey(me.callsignOwner), 'sam-account');
+      phone.deliver(phone, update());
+      await pumpEventQueue();
+      expect(me.callsignKey(me.callsignOwner), 'orbit-107');
     });
 
     test('pieces from the account\'s own devices are taken once all are here; a friend\'s are not', () async {

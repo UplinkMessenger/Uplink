@@ -782,10 +782,17 @@ class Me extends ChangeNotifier {
       }
     }
     final profile = home?['profile'] as Map?;
-    final words = (edge['profile'] as Map?)?['words'] as Map?;
-    final at = words?['t'];
-    if (words != null && at is int && at > ((profile?['words'] as Map?)?['t'] as int? ?? 0) && at > ownAt('words')) {
-      next['profile'] = {...?profile, 'words': words};
+    final restored = <String, Object>{};
+    for (final part in sealedParts) {
+      final value = (edge['profile'] as Map?)?[part] as Map?;
+      final at = value?['t'];
+      if (part == 'callsign' && !_validVariation(value?['key'])) continue;
+      if (value != null && at is int && at > ((profile?[part] as Map?)?['t'] as int? ?? 0) && at > ownAt(part)) {
+        restored[part] = value;
+      }
+    }
+    if (restored.isNotEmpty) {
+      next['profile'] = {...?profile, ...restored};
       changed = true;
     }
     if (changed) await curlKeep(next, fromRead: true);
@@ -1121,17 +1128,31 @@ class Me extends ChangeNotifier {
     if (owner.isNotEmpty && !hasSeenCallsign(owner)) _app?.keep('me_callsign_seen_$owner', 'on');
   }
 
-  /// A local variation belongs to one account. Clearing it restores that
-  /// account's original four notes. The account ID and profile stay unchanged.
-  String callsignKey(String owner) {
-    if (owner.isEmpty) return '';
+  /// A signed-in account keeps its original melody across handle changes.
+  String get callsignOwner {
+    final account = _app?.choice('acct_address', '') ?? '';
+    return account.isEmpty ? username ?? '' : account.toLowerCase();
+  }
+
+  static final _variation = RegExp(r'^orbit-[0-9]{1,10}$');
+  static bool _validVariation(Object? key) => key is String && (key.isEmpty || _variation.hasMatch(key));
+
+  String _savedSign(String owner) {
     final saved = _app?.choice('me_callsign_$owner', '') ?? '';
+    return _validVariation(saved) ? saved : '';
+  }
+
+  String callsignKey(String owner) {
+    final saved = _savedSign(owner);
     return saved.isEmpty ? owner : saved;
   }
 
   void setCallsignKey(String owner, String key) {
-    if (owner.isEmpty || key.isEmpty || _app == null || callsignKey(owner) == key) return;
-    _app!.keep('me_callsign_$owner', key == owner ? '' : key);
+    if (owner.isEmpty || owner != callsignOwner || key.isEmpty || _app == null || callsignKey(owner) == key) return;
+    final variation = key == owner ? '' : key;
+    if (!_validVariation(variation)) return;
+    _app!.keep('me_callsign_$owner', variation);
+    _changedHere('callsign');
     notifyListeners();
   }
 
@@ -1351,12 +1372,14 @@ class Me extends ChangeNotifier {
   // were told a change, the account's other devices never. Now each change made here is stamped by its part and told
   // to them (Buddies.profileKind), and a newer part one of them tells is taken in ([takeOwn]).
 
-  /// The parts of a profile told on their own: the words (name, line, status, links, what it wears), the picture,
-  /// and the banner picture; each with its own time, so a picture changed here and a status changed there both stay.
-  static const ownParts = ['words', 'picture', 'banner'];
+  /// A callsign changed on one device and a bio edited on another both survive.
+  static const ownParts = ['words', 'picture', 'banner', 'callsign'];
+  static const sealedParts = ['words', 'callsign'];
+
+  String _clockKey(String part) => part == 'callsign' ? 'me_at_callsign_$callsignOwner' : 'me_at_$part';
 
   /// When [part] was last changed on any of this account's devices, as far as this one knows (ms); 0 for never.
-  int ownAt(String part) => int.tryParse(_app?.choice('me_at_$part', '') ?? '') ?? 0;
+  int ownAt(String part) => int.tryParse(_app?.choice(_clockKey(part), '') ?? '') ?? 0;
 
   /// The parts changed here, as they change: what the account's other devices are to be told.
   Stream<String> get ownChanged => _ownChanged.stream;
@@ -1364,7 +1387,7 @@ class Me extends ChangeNotifier {
 
   void _changedHere(String part) {
     final now = DateTime.now().millisecondsSinceEpoch, at = ownAt(part);
-    _app?.set('me_at_$part', '${now > at ? now : at + 1}');
+    _app?.set(_clockKey(part), '${now > at ? now : at + 1}');
     _ownChanged.add(part);
   }
 
@@ -1382,18 +1405,28 @@ class Me extends ChangeNotifier {
   /// ones go apart (together they are more than the relay takes at once).
   List<Map<String, Object>> ownPieces(String part) => switch (part) {
         'words' => [_ownWords()],
+        // An explicit empty variation restores the original on every device.
+        'callsign' => [{'key': _savedSign(callsignOwner)}],
         'picture' => picture.isEmpty ? [{'p': ''}] : [{'p': picture}, {'pp': _app?.choice('me_picture_sharp', '') ?? ''}],
         'banner' => [{'bp': banner}],
         _ => const [],
       };
 
+  bool _winsTie(Object? key) => key is String && key.compareTo(_savedSign(callsignOwner)) > 0;
+
   /// [part] as another device of this account said it at [at]: taken where it is newer than the one here, and the
   /// time kept; true where it was. What can't be one is passed over, as a friend's profile's is.
   bool takeOwn(String part, int at, Map said) {
-    if (!ownParts.contains(part) || at <= ownAt(part)) return false;
+    if (!ownParts.contains(part) || at <= 0 || at < ownAt(part)) return false;
+    // Resolve simultaneous regenerations the same way on both devices.
+    if (at == ownAt(part) && (part != 'callsign' || !_winsTie(said['key']))) return false;
     final app = _app;
     if (app == null) return false;
     switch (part) {
+      case 'callsign':
+        final key = said['key'], owner = callsignOwner;
+        if (owner.isEmpty || !_validVariation(key)) return false;
+        app.keep('me_callsign_$owner', key as String);
       case 'words':
         final n = said['n'], b = said['b'], st = said['st'];
         if (n is String) app.set('me_display', n.trim());
@@ -1432,12 +1465,12 @@ class Me extends ChangeNotifier {
         if (bp is! String || (bp.isNotEmpty && !ProfilePictures.goodBanner(bp))) return false;
         app.set('me_banner', bp);
     }
-    app.set('me_at_$part', '$at');
+    app.set(_clockKey(part), '$at');
     notifyListeners();
     return true;
   }
 
-  /// The profile's words (its name, line, status, links, what it wears and what was chosen about it) kept on the relay
+  /// The profile's words and callsign are kept on the relay
   /// too, in the account's sealed slot beside the synced sign-ins and plugins. The account's devices tell each other a
   /// change (Buddies.profileKind), but only one that is on at that moment hears it; this is what a device that was
   /// away, or signed in later, finds. Newer there is taken here ([takeOwn]); newer here is written there. Nothing where
@@ -1449,19 +1482,29 @@ class Me extends ChangeNotifier {
         final kept = await curlKept(strict: true);
         if (generation != _generation || (kept != null && kept['v'] != 1)) return;
         final profile = kept?['profile'] as Map?;
-        final words = profile?['words'] as Map?;
-        final thereAt = words?['t'] as int? ?? 0;
-        final at = ownAt('words');
-        if (thereAt > at) takeOwn('words', thereAt, words!);
-        if (at <= thereAt) return;
+        final updates = <String, Object>{};
+        for (final part in sealedParts) {
+          final there = profile?[part] as Map?;
+          final thereAt = there?['t'] as int? ?? 0;
+          final at = ownAt(part);
+          if (thereAt > at) {
+            takeOwn(part, thereAt, there!);
+          } else if (at > thereAt) {
+            updates[part] = {...?there, 't': at, ...ownPieces(part).single};
+          } else if (part == 'callsign' && at > 0 && _validVariation(there?['key'])) {
+            if (_winsTie(there!['key'])) {
+              takeOwn(part, at, there);
+            } else if (there['key'] != _savedSign(callsignOwner)) {
+              updates[part] = {...there, ...ownPieces(part).single};
+            }
+          }
+        }
+        if (updates.isEmpty || generation != _generation) return;
         await curlKeep({
           ...?kept,
           'v': 1,
           'entries': kept?['entries'] ?? const <String, Object?>{},
-          'profile': {
-            ...?profile,
-            'words': {...?words, 't': at, ..._ownWords()},
-          },
+          'profile': {...?profile, ...updates},
         }, fromRead: true);
         return;
       } on MeError catch (e) {

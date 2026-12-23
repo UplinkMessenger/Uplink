@@ -1322,8 +1322,8 @@ class Sms {
   /// far (lib/standalone/chats.dart textIn). [mid]: the message's own name, as for [netTextOut]. The time it is kept at
   /// here (news is never kept at or before what has been read), which its copy for the account's other devices says so
   /// every device holds it at the same moment; null where the store doesn't say (the phone's own, for a number).
-  Future<int?> netTextIn(String address, String body, int at, {bool fresh = true, String? mid}) async {
-    final kept = await _calls.invokeMethod('netTextIn', {'address': address, 'body': body, 'at': at, 'fresh': fresh, 'mid': ?mid});
+  Future<int?> netTextIn(String address, String body, int at, {bool fresh = true, String? mid, String? score}) async {
+    final kept = await _calls.invokeMethod('netTextIn', {'address': address, 'body': body, 'at': at, 'fresh': fresh, 'mid': ?mid, 'score': ?score});
     return kept is num ? kept.toInt() : null;
   }
 

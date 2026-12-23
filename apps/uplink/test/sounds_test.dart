@@ -70,6 +70,29 @@ void main() {
     }
   });
 
+  test('the received callsign is the exact stereo preview at message volume and honors both mutes', () async {
+    final original = CallSign('Maya Chen');
+    expect(original.score, '15272');
+    for (final invalid in [null, {}, 15272, '1234', '40000', '10080', '15272\n', 'orbit-42']) {
+      expect(CallSign.fromScore(invalid), isNull);
+    }
+    final received = CallSign.fromScore(original.score)!;
+    expect(received.notes, original.notes);
+    final sounds = Sounds.instance..start(AppState())..setQuiet(0);
+    await sounds.playMessage(received);
+    final call = played.single;
+    expect(call.method, 'play');
+    expect(call.arguments['preview'], isFalse);
+    expect(call.arguments['loop'], isFalse);
+    expect(call.arguments['bytes'], await original.render());
+    sounds.setEnabled(UiSound.messageIn, false);
+    await sounds.playMessage(received);
+    sounds.setEnabled(UiSound.messageIn, true);
+    sounds.setOn(false);
+    await sounds.playMessage(received);
+    expect(played, hasLength(1));
+  });
+
   test('callsign keys reuse the exact preloaded strikes, including the landing', () async {
     final sign = CallSign('Maya Chen');
     final first = await sign.prepare(), second = await sign.prepare();

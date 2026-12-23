@@ -21,6 +21,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -368,6 +369,19 @@ object Notifier {
         try { manager(context).notify(thread.toInt(), n) } catch (_: SecurityException) {}
     }
 
+    // Only replace the bundled message tone. Let Android manage silent, blocked,
+    // user-customized and DND-filtered notifications, including conversation overrides.
+    private fun canPlayCallsign(context: Context, channelId: String, shortcutId: String?): Boolean {
+        val nm = manager(context)
+        if (!nm.areNotificationsEnabled() || nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) return false
+        if (context.getSystemService(AudioManager::class.java).ringerMode != AudioManager.RINGER_MODE_NORMAL) return false
+        val parent = nm.getNotificationChannel(channelId) ?: return false
+        val active = if (Build.VERSION.SDK_INT >= 30 && shortcutId != null) nm.getNotificationChannel(channelId, shortcutId) ?: parent else parent
+        val bundled = Uri.parse("android.resource://${context.packageName}/raw/${context.resources.getResourceEntryName(Tone.MESSAGE.raw)}")
+        return parent.importance >= NotificationManager.IMPORTANCE_DEFAULT && active.importance >= NotificationManager.IMPORTANCE_DEFAULT &&
+            active.sound == bundled && Sounds.enabled(context, Tone.MESSAGE)
+    }
+
     /**
      * A friend by username wrote (lib/standalone/overlay.dart): their name, their face and their words, opening the
      * conversation. Their words are kept in Dart, not Android's store, so this is told them rather than reading them
@@ -381,15 +395,21 @@ object Notifier {
      * that numbers the app's icon, their own picture ([picture], a PNG's bytes) or their letter, and a place among
      * Android's conversations ([shortcut]). [body] alone where Dart gives no lines (a build from before).
      */
-    fun chat(context: Context, thread: Long, who: String, body: String, lines: List<Pair<String, Long>> = emptyList(), unread: Int = 0, picture: ByteArray? = null) {
-        if (MainActivity.openThread == thread && MainActivity.inFront) { Sounds.messageIn(context); return }
+    fun chat(context: Context, thread: Long, who: String, body: String, lines: List<Pair<String, Long>> = emptyList(), unread: Int = 0, picture: ByteArray? = null, callsign: ByteArray? = null) {
         val previews = wordsShown(context)
+        val channelId = channel(context)
         val avatar = face(context, who, null, picture)
         val sender = Person.Builder().setName(who).setKey(who).setIcon(avatar).build()
+        val shortcutId = shortcut(context, thread, who, listOf(sender), avatar)
+        val tune = callsign?.takeIf { previews && canPlayCallsign(context, channelId, shortcutId) }
+        if (MainActivity.openThread == thread && MainActivity.inFront) {
+            if (callsign == null || !previews || tune != null) Sounds.messageIn(context, tune)
+            return
+        }
         val style = Notification.MessagingStyle(Person.Builder().setName("You").build())
         val shown = chatLines(body, lines, previews, System.currentTimeMillis())
         for ((words, at) in shown) style.addMessage(Notification.MessagingStyle.Message(words, at, sender))
-        val n = Notification.Builder(context, channel(context))
+        val n = Notification.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_ghost)
             .setStyle(style)
             .setContentIntent(open(context, thread))
@@ -397,13 +417,20 @@ object Notifier {
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setColor(0xFF4F5BD5.toInt())
             .setGroup(GROUP)
-            .setShortcutId(shortcut(context, thread, who, listOf(sender), avatar))
+            .setShortcutId(shortcutId)
+            // A grouped child would otherwise play the system tone as well.
+            .setGroupAlertBehavior(if (tune == null) Notification.GROUP_ALERT_ALL else Notification.GROUP_ALERT_SUMMARY)
             .setNumber(maxOf(unread, shown.size))
             .addAction(chatAction(context, thread, NotificationActionReceiver.CHAT_REPLY, "Reply", android.R.drawable.ic_menu_send, reply = true))
             .addAction(chatAction(context, thread, NotificationActionReceiver.CHAT_READ, "Mark as read", android.R.drawable.ic_menu_view))
             .addAction(chatAction(context, thread, NotificationActionReceiver.CHAT_MUTE, "Mute", android.R.drawable.ic_lock_silent_mode))
             .build()
-        try { manager(context).notify(tagOf(thread), thread.toInt(), n); saidNow(); HubPeek.named(context) } catch (_: SecurityException) {}
+        try {
+            manager(context).notify(tagOf(thread), thread.toInt(), n)
+            if (tune != null) Sounds.messageIn(context, tune)
+            saidNow()
+            HubPeek.named(context)
+        } catch (_: SecurityException) {}
     }
 
     /** The most lines one notification lists, as a text's does. */
