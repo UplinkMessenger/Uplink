@@ -1,4 +1,4 @@
-// Build the same locked search crate for Flutter run, tests, and packaged
+// Build the same locked compute crate for Flutter run, tests, and packaged
 // apps. Flutter bundles, signs and resolves the asset for the target ABI.
 import 'dart:io';
 
@@ -26,8 +26,12 @@ Future<void> main(List<String> args) => build(args, (input, output) async {
     _ => throw UnsupportedError('Unsupported search platform: $os'),
   };
   final crate = input.packageRoot.resolve('../../native/uplink_compute/');
-  for (final file in ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'src/lib.rs', 'src/ffi.rs', 'src/palette.rs']) {
+  for (final file in ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml']) {
     output.dependencies.add(crate.resolve(file));
+  }
+  // Watch every module, including the independent operation bindings.
+  await for (final file in Directory.fromUri(crate.resolve('src/')).list(recursive: true)) {
+    if (file is File && file.path.endsWith('.rs')) output.dependencies.add(file.uri);
   }
   final out = input.outputDirectory.resolve('cargo/');
   final env = <String, String>{'CARGO_TARGET_DIR': out.toFilePath(), 'CARGO_PROFILE_RELEASE_STRIP': 'false'};
@@ -50,7 +54,7 @@ Future<void> main(List<String> args) => build(args, (input, output) async {
     environment: env,
   );
   if (proc.exitCode != 0) {
-    throw StateError('Search build failed for $target. Check rustup target add $target.\n${proc.stderr}');
+    throw StateError('Native compute build failed for $target. Check rustup target add $target.\n${proc.stderr}');
   }
   final library = os.dylibFileName('uplink_compute');
   output.assets.code.add(

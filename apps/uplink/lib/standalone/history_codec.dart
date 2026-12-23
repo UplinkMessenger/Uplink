@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 
+import '../compute/native_compute.dart' show HistoryRead, nativeHistoryPage;
 import 'chat_row.dart';
 
 /// How many rows are packed into one cold [ChatRowPage].
@@ -105,6 +106,7 @@ final class ChatRowPage {
     required this.minAt,
     required this.maxAt,
     required this.newestInAt,
+    required this.incomingMessages,
     required this.minKept,
     required this.maxKept,
     required this.handedCount,
@@ -127,6 +129,10 @@ final class ChatRowPage {
   /// Max `at` among incoming (`!out`) rows with `at > 0`, or 0 if none (matching [ChatThread.newestIn]).
   final int newestInAt;
 
+  /// Incoming messages excluding call notices. This lets an unread count
+  /// include a whole page without decoding it when all its rows are newer.
+  final int incomingMessages;
+
   /// Min and max `kept ?? at` among handed rows (`handedCount > 0`).
   final int minKept;
   final int maxKept;
@@ -141,7 +147,7 @@ final class ChatRowPage {
     final first = rows.first;
     var minId = first.id, maxId = first.id;
     var minAt = first.at, maxAt = first.at;
-    var newestInAt = 0;
+    var newestInAt = 0, incomingMessages = 0;
     var minKept = 0, maxKept = 0, handedCount = 0;
     Uint8List? bloom;
 
@@ -150,7 +156,10 @@ final class ChatRowPage {
       if (r.id > maxId) maxId = r.id;
       if (r.at < minAt) minAt = r.at;
       if (r.at > maxAt) maxAt = r.at;
-      if (!r.out && r.at > newestInAt) newestInAt = r.at;
+      if (!r.out) {
+        if (r.at > newestInAt) newestInAt = r.at;
+        if (r.notice == null) incomingMessages++;
+      }
       if (r.mid case final mid?) {
         _bloomAdd(bloom ??= Uint8List(_bloomBytes), mid);
       }
@@ -187,6 +196,7 @@ final class ChatRowPage {
       minAt: minAt,
       maxAt: maxAt,
       newestInAt: newestInAt,
+      incomingMessages: incomingMessages,
       minKept: minKept,
       maxKept: maxKept,
       handedCount: handedCount,
@@ -208,13 +218,27 @@ final class ChatRowPage {
   }
 
   /// Decodes this page into fresh [ChatRow] objects with interned state/notice strings.
-  List<ChatRow> decodeRows() {
+  List<ChatRow> decodeRows() => readRows(take: count).rows;
+
+  /// Keep only the newest [take] rows in the returned slice. If [readAt]
+  /// is given, count all incoming messages strictly after that marker.
+  HistoryRead readRows({required int take, int? readAt}) {
+    final limit = take.clamp(0, count);
+    final result = nativeHistoryPage(bytes, rawByteLength, count, compressed: compressed, take: limit, readAt: readAt);
+    if (result != null) return result;
     final decoded = _jsonUtf8Decoder.convert(rawBytes()) as List;
-    return [for (final item in decoded) ChatRow.fromJson(item as Map)];
+    return selectHistoryRows([for (final item in decoded) ChatRow.fromJson(item as Map)], limit, readAt);
   }
 
   /// Decodes this page into JSON maps (for [ChatThread.toJson] without retaining [ChatRow]s).
   List<Object?> decodeJsonList() => (_jsonUtf8Decoder.convert(rawBytes()) as List).cast<Object?>();
+}
+
+/// Default on other platforms, and recovery for oversized pages or an
+/// unavailable native asset.
+HistoryRead selectHistoryRows(List<ChatRow> rows, int take, int? readAt) {
+  final found = readAt == null ? rows : [for (final r in rows) if (!r.out && r.notice == null && r.at > readAt) r];
+  return (total: found.length, rows: found.length > take ? found.sublist(found.length - take) : found);
 }
 
 final _jsonUtf8Decoder = utf8.decoder.fuse(json.decoder);

@@ -91,6 +91,7 @@ void main() {
       }
     }
     expect(choosers, {
+      'lib/compute/native_compute.dart',
       'lib/compute/native_search.dart',
       'lib/compute/classic.dart',
       'lib/platform_info.dart',
@@ -171,6 +172,7 @@ void main() {
   test('dart:ffi is named only by the halves a browser\'s build leaves out', () {
     // Each is the `_io` half of a pair chosen by a conditional export; its `_web` half is what a browser gets.
     const allowed = {
+      'lib/compute/native_compute_io.dart': 'Native compute operations (lib/compute/native_compute.dart)',
       'lib/compute/native_search_io.dart': 'Rust command and inbox matching (lib/compute/native_search.dart)',
       'lib/inbox/td_json_io.dart': 'TDLib (lib/inbox/td_json.dart)',
       'lib/desktop/update_native_io.dart': 'Package staging and SHA-256 (lib/desktop/update_native.dart)',
