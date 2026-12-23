@@ -26,6 +26,13 @@ mod thumbnails;
     target_os = "windows",
     target_os = "android"
 ))]
+mod recording;
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
 mod topics;
 
 use std::cmp::Ordering;
