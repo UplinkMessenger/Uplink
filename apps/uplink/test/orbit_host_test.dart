@@ -151,7 +151,7 @@ void main() {
       await loadSheet(t),
       ValueListenableBuilder<double>(
         valueListenable: inset,
-        builder: (_, value, _) => OrbitLaunch(world: const Size(300, 340), inset: value, grow: 0),
+        builder: (_, value, _) => OrbitLaunch(world: const Size(300, 340), inset: value),
       ),
       AppState(),
       size: const Size(300, 340),

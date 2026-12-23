@@ -73,10 +73,9 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
       case "splashInset":
         result(Double(self.splashInset))
       case "expandSplash":
-        // Flutter grows the visible scene on a clear canvas. Do not show a
-        // second, larger window background or the traffic lights behind it.
+        // The app is laid out at its own size behind the small scene, on a
+        // clear canvas: no window background or traffic lights yet.
         guard self.splashInset > 0, let target = self.appFrame,
-              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency else {
           return result(false)
         }
@@ -84,7 +83,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
         self.setFrame(target, display: true)
         result(true)
       case "splash":
-        if (call.arguments as? Bool) == false { self.leaveSplash() }
+        if (call.arguments as? Bool) == false { self.leaveSplash(animate: false) }
         result(nil)
       case "compact":
         // Signing up or in (lib/desktop/window_size.dart): a small window of its own, as Discord's sign-in is; false
@@ -338,8 +337,9 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     return NSRect(x: screen.midX - w / 2, y: screen.midY - h / 2, width: w, height: h)
   }
 
-  /// The app is ready: the window as it was meant to be, centred where the splash was.
-  private func leaveSplash() {
+  /// The app is ready: the window as it was meant to be, centred where the splash was. Out of the splash it is that size
+  /// at once ([animate] false); out of the small sign-in window it grows to it.
+  private func leaveSplash(animate: Bool = true) {
     orbitInset = 0
     orbitWidth = 684
     transparentScene(false)
@@ -350,8 +350,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { standardWindowButton(b)?.isHidden = false }
     isMovableByWindowBackground = false
     if frame != target {
-      let animate = splashInset == 0 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-      setFrame(target, display: true, animate: animate)
+      setFrame(target, display: true, animate: animate && splashInset == 0 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
     placeLights()
   }

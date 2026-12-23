@@ -1,4 +1,4 @@
-// The Mac's launch scene on film: small on a desktop, widened over the window's own frame, and gone off the app.
+// The Mac's launch scene on film: small on a desktop, then the app come up on the logo's signal.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/ui/launch_splash.dart';
@@ -31,7 +31,7 @@ void main() {
               child: ValueListenableBuilder(
                 valueListenable: ready,
                 builder: (_, up, _) => LaunchHandoff(
-                  splash: (exit) => LaunchSplash(step: step, inset: 30, exit: exit),
+                  splash: (to) => LaunchSplash(step: step, inset: 30, signal: to),
                   app: up ? AppShell(key: f.shell) : null,
                 ),
               ),
