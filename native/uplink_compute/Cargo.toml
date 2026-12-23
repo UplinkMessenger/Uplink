@@ -15,7 +15,7 @@ flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 jpeg-encoder = "0.7.1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "=0.11.3"
 aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "zeroize"] }
 zeroize = "=1.9.2"
@@ -28,7 +28,7 @@ flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 jpeg-encoder = "0.7.1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "=0.11.3"
 aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "zeroize"] }
 zeroize = "=1.9.2"

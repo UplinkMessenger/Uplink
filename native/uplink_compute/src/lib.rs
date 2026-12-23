@@ -42,6 +42,20 @@ mod assistant_picture;
     target_os = "windows",
     target_os = "android"
 ))]
+mod cold_restore;
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
+mod encoded_length;
+#[cfg(any(
+    test,
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "android"
+))]
 mod history;
 
 #[cfg(any(
