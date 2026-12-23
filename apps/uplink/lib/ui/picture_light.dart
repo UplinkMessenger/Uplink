@@ -31,10 +31,10 @@ class PictureLight extends StatefulWidget {
   /// A light for a picture of this shape, or null for one that can't be read here.
   @visibleForTesting
   static Future<ui.Image?> make({Uint8List? bytes, String? path}) async {
-    ui.ImmutableBuffer? buffer;
     ui.Image? dots;
     ui.Picture? drawn;
     try {
+      final ui.ImmutableBuffer buffer;
       if (bytes != null) {
         buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
       } else if (path != null && !Sms.browser) {
@@ -43,17 +43,18 @@ class PictureLight extends StatefulWidget {
         return null;
       }
       var wide = 1, tall = 1;
-      // The codec lets go of it, made or not.
-      final read = buffer;
-      buffer = null;
-      final codec = await ui.instantiateImageCodecWithSize(read, getTargetSize: (w, h) {
+      // instantiateImageCodecWithSize takes ownership of the buffer.
+      final codec = await ui.instantiateImageCodecWithSize(buffer, getTargetSize: (w, h) {
         // Twelve dots along its longer side: enough for the sky to be blue at the top and the lamps warm at the foot.
         final k = 12 / math.max(w, h);
         (wide, tall) = (w, h);
         return ui.TargetImageSize(width: math.max(1, (w * k).round()), height: math.max(1, (h * k).round()));
       });
-      dots = (await codec.getNextFrame()).image;
-      codec.dispose();
+      try {
+        dots = (await codec.getNextFrame()).image;
+      } finally {
+        codec.dispose();
+      }
       final k = side / math.max(wide, tall), size = Size(math.max(6, wide * k), math.max(6, tall * k));
       final all = Offset.zero & Size(size.width + past * 2, size.height + past * 2);
       final recorder = ui.PictureRecorder();
@@ -67,7 +68,6 @@ class PictureLight extends StatefulWidget {
       // One that can't be read here is shown without a light.
       return null;
     } finally {
-      buffer?.dispose();
       dots?.dispose();
       drawn?.dispose();
     }

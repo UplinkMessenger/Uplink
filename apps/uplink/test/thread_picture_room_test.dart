@@ -65,15 +65,16 @@ void main() {
     await drawn();
     expect(room(latest), const Size(20, 10));
     await tester.pumpWidget(const SizedBox());
-    for (var i = 0; i < 50; i++) {
-      await Sms.instance.part(latest + 1 + i);
-    }
-    phone.hold = Completer<void>();
+    // Reconnect to force cold reads. Evicting the bytes from the LRU alone
+    // still lets the shared PNG be recovered through a weak reference.
+    final reconnected = _Phone(png)..hold = Completer<void>();
+    Sms.calls = reconnected;
     await show([first, latest]);
+    expect(reconnected.asked, 2);
     expect(find.byKey(const ValueKey('picture-waiting')), findsNWidgets(2));
     expect(room(first), const Size(14, 14));
     expect(room(latest), const Size(20, 10));
-    phone.hold!.complete();
+    reconnected.hold!.complete();
     await drawn();
     expect(room(first), room(latest));
   });
@@ -81,8 +82,9 @@ void main() {
   testWidgets('a picture read again keeps the room it was drawn in, from its first frame until it is drawn', (tester) async {
     // Twice as wide as tall: nothing like the square that stands for one not seen before.
     final png = Uint8List.fromList(img.encodePng(img.Image(width: 400, height: 200)));
-    final phone = _Phone(png);
-    Sms.calls = phone;
+    final old = Sms.calls;
+    Sms.calls = _Phone(png);
+    addTearDown(() => Sms.calls = old);
     final sheet = await loadSheet(tester);
     const width = 300.0, id = 730001;
     Future<void> show(Key key) => pumpScreen(tester, sheet, Align(alignment: Alignment.topLeft, child: KeyedSubtree(key: key, child: threadPictureForTest(id: id, maxWidth: width))), AppState());
@@ -104,13 +106,11 @@ void main() {
 
     // Scrolled away, let go, and come back to: the widget is made again and its bytes are asked for again.
     await tester.pumpWidget(const SizedBox());
-    for (var i = 0; i < 50; i++) {
-      await Sms.instance.part(740000 + i);
-    }
+    // Invalidate both strong and weak byte caches without relying on GC.
+    final phone = _Phone(png)..hold = Completer<void>();
+    Sms.calls = phone;
     imageCache.clear();
     imageCache.clearLiveImages();
-    final before = phone.asked;
-    phone.hold = Completer<void>();
     await show(again);
     expect(find.byKey(const ValueKey('picture-waiting')), findsOneWidget, reason: 'its bytes not read yet');
     expect(room(again), own, reason: 'the room it had, while it is read');
@@ -122,7 +122,7 @@ void main() {
     expect(find.byKey(const ValueKey('picture-waiting')), findsOneWidget, reason: 'read, and not yet made into a picture');
     expect(room(again), own, reason: 'the room it had, while it is made');
     await drawn();
-    expect(phone.asked, greaterThan(before), reason: 'it was read from the phone again');
+    expect(phone.asked, 1, reason: 'it was read from the phone again');
     expect(find.byKey(const ValueKey('picture-waiting')), findsNothing);
     expect(room(again), own);
     expect(tester.takeException(), isNull);

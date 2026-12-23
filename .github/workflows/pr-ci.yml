@@ -484,7 +484,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    # Twelve sequential runs take about four minutes each, before setup,
+    # cold compilation, comparison and artifact upload.
+    timeout-minutes: 65
     env:
       UPLINK_LIVE: '0'
       UPLINK_BENCH_RUNNER: ubuntu-24.04

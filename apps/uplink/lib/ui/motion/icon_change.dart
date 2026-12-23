@@ -35,7 +35,8 @@ class _IconChangeState extends State<IconChange> with SingleTickerProviderStateM
   AnimationController? _clock;
 
   /// What is ahead of the front and what is behind it, where the front set out from and where it is going.
-  late LucideIcon _ahead = widget.icon, _behind = widget.icon;
+  // _change sets both before starting the first animation.
+  late LucideIcon _ahead, _behind;
   double _from = 0, _to = 1;
 
   static const _pairs = {'play': 'pause', 'volume-2': 'volume-x'};

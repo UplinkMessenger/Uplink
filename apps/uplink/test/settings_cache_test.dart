@@ -218,6 +218,78 @@ void main() {
   });
 
   group('FileCachePane interactions', () {
+    test('custom limits use GiB only for exact multiples', () {
+      expect(fileCacheLimitLabel(3072), '3 GiB');
+      expect(fileCacheLimitLabel(1536), '1536 MiB');
+    });
+
+    testWidgets('changing the cache manager discards the previous usage, limits and errors', (tester) async {
+      final first = _FakeFileCacheManager(
+        usage: const DiskUsage(downloads: 4200000, errors: 1),
+        currentLimits: const CacheLimits(limitMiB: 1024),
+      );
+      await openPane(tester, first);
+      expect(find.text('Some cached files could not be read.'), findsOneWidget);
+      expect(find.text('1 GiB'), findsOneWidget);
+
+      final second = _FakeFileCacheManager(usage: const DiskUsage(streams: 700000));
+      await openPane(tester, second);
+      expect(second.inspectCalls, 1);
+      expect(keyed('cache-error'), findsNothing);
+      expect(find.descendant(of: keyed('cache-total'), matching: find.text(fileSize(700000))), findsOneWidget);
+      expect(find.descendant(of: keyed('cache-limit'), matching: find.text('Off')), findsOneWidget);
+    });
+
+    testWidgets('usage and policy can fail independently', (tester) async {
+      final fake = _FakeFileCacheManager(currentLimits: const CacheLimits(days: 14))
+        ..inspectError = StateError('unreadable directory');
+      await openPane(tester, fake);
+      expect(find.text('Could not read cache usage. Try refreshing.'), findsOneWidget);
+      expect(find.text('14 days'), findsOneWidget);
+
+      fake
+        ..inspectError = null
+        ..limitsError = const FormatException('bad policy');
+      await press(tester, keyed('cache-refresh'));
+      expect(find.text('Could not read cache limits. Try refreshing.'), findsOneWidget);
+      expect(find.descendant(of: keyed('cache-total'), matching: find.text(fileSize(fake.usage.total))), findsOneWidget);
+      expect(find.descendant(of: keyed('cache-expiry'), matching: find.text('Off')), findsOneWidget);
+    });
+
+    testWidgets('clearing zero bytes distinguishes errors, busy files and an empty cache', (tester) async {
+      final fake = _FakeFileCacheManager();
+      await openPane(tester, fake);
+      Future<void> clearWith(DiskUsage result, String message) async {
+        fake.onClear = (_) => result;
+        await press(tester, keyed('cache-clear-downloads'));
+        await selectText(tester, 'Clear downloaded files');
+        expect(find.text(message), findsOneWidget);
+      }
+
+      await clearWith(const DiskUsage(downloads: 100, errors: 1), 'Some cached files could not be removed.');
+      await clearWith(const DiskUsage(downloads: 100), 'Files currently in use were kept.');
+      await clearWith(const DiskUsage(), 'Cache is already empty.');
+    });
+
+    testWidgets('cleanup errors leave the saved limit and remaining usage visible', (tester) async {
+      final fake = _FakeFileCacheManager();
+      await openPane(tester, fake);
+      Future<void> apply(String limit, DiskUsage result, String message) async {
+        fake.onConfigure = (_) => result;
+        await press(tester, keyed('cache-limit'));
+        await selectText(tester, limit);
+        await selectText(tester, 'Apply limit');
+        expect(find.text(message), findsOneWidget);
+        expect(find.descendant(of: keyed('cache-limit'), matching: find.text(limit)), findsOneWidget);
+        expect(find.descendant(of: keyed('cache-total'), matching: find.text(fileSize(result.total))), findsOneWidget);
+      }
+
+      await apply('1 GiB', const DiskUsage(downloads: 2000000, removed: 3700000, errors: 1),
+          'Cache limit saved. Removed ${fileSize(3700000)}, but some cached files could not be removed.');
+      await apply('256 MiB', const DiskUsage(downloads: 2000000, errors: 1),
+          'Cache limit saved, but some cached files could not be removed.');
+    });
+
     testWidgets('shows total and per-category usage, clear explanation, and stream safety cap', (tester) async {
       final fake = _FakeFileCacheManager(
         usage: const DiskUsage(downloads: 4200000, streams: 1500000),
