@@ -29,6 +29,9 @@ abstract final class Places {
   static const purse = 'purse';
   static Object piece(String shopId) => (piece: shopId);
 
+  /// The two stars of an invite pass, on the pass that was pressed and on the page it opens.
+  static const pass = 'pass';
+
   /// A circle on its invite, by its seed; and where it lives once it is joined: on the rail, or at the head of its own
   /// page where there is none.
   static Object invite(String seed) => (invite: seed);

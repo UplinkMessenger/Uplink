@@ -107,6 +107,7 @@ void askToAdd(BuildContext context, String link, {String? acceptedCode}) {
   showChoices(context, title: friends ? 'You and @$name are friends already.' : 'Send @$name a friend request?', header: accepted
       ? StardustPass(
           compact: true,
+          arrives: true,
           headline: 'Invite accepted'.t,
           detail: welcome != null && welcome.grownN > 0
               ? 'Your {amount} Stardust unlocks when your account and verified number are both {days} days old.'.tf({'amount': soulsCount(welcome.grownN), 'days': '${welcome.age}'})
