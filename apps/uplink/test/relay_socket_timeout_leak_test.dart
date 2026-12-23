@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/api/remote.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -378,6 +379,17 @@ void main() {
     });
 
     test('wakes immediately on HubCarrier.state notification without 100ms polling lag', () async {
+      // On a clock of its own, which only moves when told: a busy machine makes no difference to it.
+      final clock = FakeAsync();
+      // What is ready to go on does, and no time passes. A subscription's cancel ends outside the clock's zone.
+      Future<void> settle() async {
+        for (var i = 0; i < 10; i++) {
+          clock.flushMicrotasks();
+          await Future<void>.delayed(Duration.zero);
+        }
+      }
+
+      const reached = Duration(milliseconds: 15);
       final signer = KeysSigner(NetKeys.generate());
       final relayKeys = NetKeys.generate();
       final own = _StubHub('wss://own.example/hub', signer);
@@ -391,7 +403,7 @@ void main() {
           final h = _StubHub(
             url,
             s,
-            reachUpAfter: const Duration(milliseconds: 15),
+            reachUpAfter: reached,
             answerWith: (req) => ManageAnswer.make(relayKeys, req, body: {'ok': true}),
           );
           created.add(h);
@@ -399,22 +411,26 @@ void main() {
         },
       );
       addTearDown(() async {
-        await link.close();
-        for (final h in created) {
+        for (final h in [...created, own]) {
           await h.dispose();
         }
-        await own.dispose();
       });
 
-      final sw = Stopwatch()..start();
-      final res = await link.manage(relayKeys.id, ManageOp.stats, const {}, 'wss://other.example/hub');
-      sw.stop();
-      expect(res, {'ok': true});
-      expect(sw.elapsed, lessThan(const Duration(milliseconds: 95)), reason: 'event-driven listener should wake well before a 100ms poll tick');
+      Map<String, Object?>? res;
+      clock.run((_) => unawaited(link.manage(relayKeys.id, ManageOp.stats, const {}, 'wss://other.example/hub').then((r) => res = r)));
+      await settle();
+      clock.elapse(reached - const Duration(milliseconds: 1));
+      await settle();
+      expect(created.single.starts, 1);
+      expect(res, isNull, reason: 'the relay is not reached yet');
+      clock.elapse(const Duration(milliseconds: 1));
+      await settle();
+      expect(res, {'ok': true}, reason: 'event-driven listener should wake as the relay is reached, not at a poll tick');
       expect(link.otherCount, 1);
       await link.close();
       expect(link.otherCount, 0);
       expect(created.single.stops, 1);
+      expect(clock.pendingTimers, isEmpty, reason: 'nothing is left waiting');
     });
   });
 }
