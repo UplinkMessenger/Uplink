@@ -232,7 +232,7 @@ class TldrCard {
 
   /// Whether [o] is this card with nothing in it changed, nor in what it opens: every field above. What is read again
   /// is held against what is shown, so a field left out here would be one the dashboard never hears change:
-  /// test/perf_audit6_tldr2_test.dart reads the fields from this file.
+  /// test/tldr/perf_audit6_tldr2_test.dart reads the fields from this file.
   bool same(TldrCard o) =>
       key == o.key &&
       kind == o.kind &&

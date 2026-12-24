@@ -10,7 +10,7 @@ import 'bevel.dart';
 import 'retro_button.dart';
 
 /// The smaller pieces Dial-Up's layout is made of (lib/appearance/looks.dart): what the app's own widgets turn into while
-/// [isDialup] (lib/ui/common.dart's GhostPage, IconTap and Avatar, the composer, the navigation, the list).
+/// [isDialup] (lib/ui/common/common.dart's GhostPage, IconTap and Avatar, the composer, the navigation, the list).
 
 /// What stands on a title bar's band: the page's ink, and the words and icons drawn in it, are the band's white, so a
 /// page's own header (a face, a name, a line under it) and its icon buttons read there without knowing they are on
@@ -24,7 +24,7 @@ class DialupBand extends StatelessWidget {
 }
 
 /// The silver panel along a page's foot (the composer's): the page's ground is the window's silver there, so what a
-/// conversation draws on the page's ground under its words (lib/ui/thread.dart's composer) is the panel's.
+/// conversation draws on the page's ground under its words (lib/ui/chat/thread.dart's composer) is the panel's.
 class DialupPanel extends StatelessWidget {
   const DialupPanel({super.key, required this.child});
   final Widget child;
@@ -47,7 +47,7 @@ class DialupWell extends StatelessWidget {
 }
 
 /// Round buttons that are to stand up off the panel as raised [RetroButton]s (the composer's +, stickers,
-/// microphone): an IconTap (lib/ui/common.dart) under this draws as one. Elsewhere an IconTap is a flat tool button,
+/// microphone): an IconTap (lib/ui/common/common.dart) under this draws as one. Elsewhere an IconTap is a flat tool button,
 /// as the era's toolbars and title bars had them, which shows its bevel only while it is held.
 class RetroIcons extends InheritedWidget {
   const RetroIcons({super.key, required super.child});
@@ -138,7 +138,7 @@ class DialupFace extends StatelessWidget {
 }
 
 /// A round face inside the pack's own orb where the look draws with a pack (lib/packs/), and [child] as it is
-/// otherwise: a profile's picture wherever it is shown (lib/ui/profile_card.dart's ProfileFace), as [DialupFace]
+/// otherwise: a profile's picture wherever it is shown (lib/ui/people/profile_card.dart's ProfileFace), as [DialupFace]
 /// frames a conversation's.
 class PackOrb extends StatelessWidget {
   const PackOrb({super.key, required this.size, required this.child});

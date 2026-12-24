@@ -21,9 +21,9 @@ import '../../plugins/pack/pack.dart' show PackIssue, PluginPack, packHere, pack
 import '../../plugins/plugin.dart';
 import '../../sms.dart';
 import 'admin_sign_in.dart' show AdminSignIn;
-import '../common.dart';
-import '../settings.dart' show SettingsSectionScreen;
-import '../shell.dart';
+import '../common/common.dart';
+import '../settings/settings.dart' show SettingsSectionScreen;
+import '../shell/shell.dart';
 
 /// A submission's status as its developer and the reviewer read it (SPEC D.9's table).
 String submissionStatusWords(SubmissionView s) => switch (s.status) {

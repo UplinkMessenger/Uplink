@@ -16,7 +16,7 @@
 // tables.
 //
 // On a Mac the same, for one file's tests:
-//     flutter test --coverage --coverage-path=/tmp/a.info test/circle_keys_test.dart
+//     flutter test --coverage --coverage-path=/tmp/a.info test/circles/circle_keys_test.dart
 //     dart run tool/coverage.dart report /tmp/a.info --out /tmp/a.json --summary /tmp/a.md
 // ignore_for_file: avoid_print
 import 'dart:convert';

@@ -7,7 +7,7 @@ import 'package:uplink_crypto/crypto.dart';
 
 /// A circle relay's limits (docs/CIRCLE_RELAYS.md, "Contracts between the stages", Limits): what its host chose in
 /// Settings › Host Relay's wizard, kept as `limits.json` in the relay's folder, which the relay reads as it starts
-/// (services/relay/lib/host_limits.dart reads the same JSON; test/relay_host_limits_test.dart holds the two to it). Pure, so the
+/// (services/relay/lib/host_limits.dart reads the same JSON; test/relay_host/relay_host_limits_test.dart holds the two to it). Pure, so the
 /// screens draw it in any build: the file itself is read and written by lib/relay_host/relay_host_io.dart
 /// ([relayLimitsFile]), the one file that may name the relay.
 ///

@@ -8,7 +8,7 @@
 ///
 /// Which chats: every space this device may write and send files in, its own and each circle's; and each friend by
 /// username on this app's relay, whose chat has carried files since 0.12.29 (lib/friends/file_card.dart). To a friend
-/// it goes as the + in their chat sends one (lib/ui/thread.dart, _sendFilesToFriend): sealed again under a key of its
+/// it goes as the + in their chat sends one (lib/ui/chat/thread.dart, _sendFilesToFriend): sealed again under a key of its
 /// own into the account's "sent to friends" space, and the friend is sent the card that says where it is. The drive's
 /// own copy can't be pointed at instead: a card names its space by seed, and the drive's seed opens the whole drive;
 /// and the relay has no way to copy a sealed file from one space to another, so it is brought down and sent up.
@@ -37,7 +37,7 @@ import '../../voice/channels.dart';
 import '../chat_uploads.dart' show ChatUploads, OutgoingFile;
 import '../../voice/hangout.dart';
 import '../../voice/voice.dart';
-import '../../ui/common.dart';
+import '../../ui/common/common.dart';
 import '../../l10n/words.dart';
 
 /// The spaces whose chat a file can be sent to from here: every space with a chat (not a group's call) that this
@@ -101,7 +101,7 @@ List<Buddy> friendsForFiles({Iterable<Buddy>? from, bool Function(Buddy)? elsewh
 
 const _destinationChanged = 'The destination changed. Choose a chat again.';
 
-/// Sends the file at [path] to [friend] as [name], the way the + in their chat does (lib/ui/thread.dart,
+/// Sends the file at [path] to [friend] as [name], the way the + in their chat does (lib/ui/chat/thread.dart,
 /// _sendFilesToFriend): sealed up through [uploads] into the account's "sent to friends" space, then the card that
 /// says where it is, as a message. Null once the card has gone, else why it didn't. [mineKey], [send] and [refusal]
 /// are the account's and the friends' own where null (a test gives its own).

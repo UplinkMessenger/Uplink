@@ -1,4 +1,4 @@
-/// How loud a voice message is from its start to its end, which is what it is drawn as (lib/ui/voice_strands.dart).
+/// How loud a voice message is from its start to its end, which is what it is drawn as (lib/ui/calls/voice_strands.dart).
 ///
 /// Whoever records one sends its shape with it (`wf` on the message, lib/voice/hangout.dart): the microphone's own
 /// readings, so nothing has to be opened to draw it. One that came without, from an app before this or as a text, has

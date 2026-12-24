@@ -13,7 +13,7 @@ import '../friends/buddies.dart' show Buddies;
 import '../friends/file_card.dart' show FileCard;
 import '../inbox/inbox.dart';
 import '../sms.dart';
-import '../ui/chat_rail.dart' show RailMark;
+import '../ui/chat/chat_rail.dart' show RailMark;
 import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart' show HangoutMessage;
 
@@ -45,7 +45,7 @@ abstract final class ChatMapData {
     summarize: m.mine || m.senderId.isEmpty || !network.isBlocked(m.senderId),
   );
 
-  /// How many marks [space] has made, for a test to count (test/perf_audit6_circlechat_test.dart).
+  /// How many marks [space] has made, for a test to count (test/circles/perf_audit6_circlechat_test.dart).
   @visibleForTesting
   static int spaceCalls = 0;
 

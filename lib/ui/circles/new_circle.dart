@@ -25,13 +25,13 @@ import '../../kit/settings_kit.dart';
 import '../../voice/channels.dart';
 import '../../voice/hangout.dart' show HangoutMessage, HangoutRoom;
 import '../../voice/voice.dart';
-import '../common.dart';
+import '../common/common.dart';
 import '../common/agent_badge.dart' show spaceAgentModeIcon;
-import '../interaction_motion.dart';
+import '../look/interaction_motion.dart';
 import '../motion/motion.dart';
-import '../profile_card.dart';
+import '../people/profile_card.dart';
 import '../dialup/bevel.dart';
-import '../shell.dart';
+import '../shell/shell.dart';
 import '../../sms.dart' show Sms;
 import 'blend_ui.dart' show JoinBlendSection;
 import 'circle_device.dart';
@@ -699,7 +699,7 @@ class CirclePerson {
   @override
   int get hashCode => _facts.hashCode;
 
-  /// How many rosters [circlePeople] made and how many messages it read for them (test/perf_audit6_circleside_test.dart).
+  /// How many rosters [circlePeople] made and how many messages it read for them (test/ui/circles/perf_audit6_circleside_test.dart).
   @visibleForTesting
   static int rosters = 0, messagesRead = 0;
 }

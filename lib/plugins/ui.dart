@@ -16,10 +16,10 @@ import '../kit/menu_room.dart';
 import '../kit/settings_type.dart';
 import '../chat/reactions.dart';
 import '../sms.dart';
-import '../ui/common.dart';
-import '../ui/interaction_motion.dart';
+import '../ui/common/common.dart';
+import '../ui/look/interaction_motion.dart';
 import '../ui/dialup/dialup.dart' show DialupCount, RetroButton, isDialup;
-import '../ui/nav_bar.dart';
+import '../ui/shell/nav_bar.dart';
 import 'companies.dart' show ghostDomain;
 import 'plugin.dart';
 import 'registry.dart';
@@ -37,7 +37,7 @@ class SectionTabs extends StatelessWidget {
 
   final Map<String, Widget> marks;
 
-  /// Tabs of the app's own after the sections' (the voice channels: lib/ui/conversations.dart).
+  /// Tabs of the app's own after the sections' (the voice channels: lib/ui/chat/conversations.dart).
   final List<({String id, LucideIcon icon, String label, int count})> extra;
 
   final List<PluginSection> sections;

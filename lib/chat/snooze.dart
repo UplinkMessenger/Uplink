@@ -41,7 +41,7 @@ class Snoozed extends ChangeNotifier {
   static bool notifies = false;
 
   /// Says a snooze is over inside the app, where the device puts up no notification of it: [title] is what the
-  /// conversation was called. Messages sets it while it is on the screen (lib/ui/conversations.dart) and says so in
+  /// conversation was called. Messages sets it while it is on the screen (lib/ui/chat/conversations.dart) and says so in
   /// a toast; null while there is nowhere to say it.
   static void Function(String title)? back;
 

@@ -7,7 +7,7 @@ accounts by telephone numbers for now. If both users chatting are on ghost messe
 | --- | --- | --- |
 | Friends | `lib/friends/friends.dart` | Asking, answering, sending and receiving, on the app's routes (`lib/net`, [network.md](network.md)) |
 | The phone's half | `android/…/Friends.kt`, `E2e.kt` (`friend`, `setFriend`) | Where two stand, a friend's words kept with the phone's messages, the wake |
-| The screens | `lib/ui/thread.dart`, `chat_settings.dart`, `contacts.dart` | Add friend, a request each way, "Friend · encrypted", the Friends row, a mark in Contacts |
+| The screens | `lib/ui/chat/thread.dart`, `chat_settings.dart`, `contacts.dart` | Add friend, a request each way, "Friend · encrypted", the Friends row, a mark in Contacts |
 
 ## Who can be a friend
 
@@ -49,8 +49,8 @@ automatic first message. Normal friend profile sharing applies. Declining or wit
 pending introduction. Requests expire after seven days. The three devices need to reconnect to complete
 an introduction, and a paid or unavailable DM permission check prevents a new connection.
 
-The protocol lives in `lib/friends/introductions.dart`, with the screens in `lib/ui/introductions_ui.dart`.
-Run `flutter test test/introductions_test.dart` for the synthetic three-person flow.
+The protocol lives in `lib/friends/introductions.dart`, with the screens in `lib/ui/people/introductions_ui.dart`.
+Run `flutter test test/friends/introductions_test.dart` for the synthetic three-person flow.
 
 ## What friends write
 
@@ -72,6 +72,6 @@ Run `flutter test test/introductions_test.dart` for the synthetic three-person f
   computer does not reach. The computer shows where the two stand and the globe on what went by the internet.
 - Pictures and the rest between friends; groups of friends; showing the words in the wake's notification (the phone
   would fetch from the relay server without its screens).
-- **Not run between two real phones.** `test/friends_test.dart` (two installs standing in), `FriendsTest.kt` (the
+- **Not run between two real phones.** `test/friends/friends_test.dart` (two installs standing in), `FriendsTest.kt` (the
   wake), and the screens' pictures (`test/shots/13-friends-*.png`). A data text crossing between two phones has not
   been seen at all (network.md).

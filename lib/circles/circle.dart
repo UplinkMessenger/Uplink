@@ -96,7 +96,7 @@ enum CirclePerm {
   /// What a space of [kind] can be told otherwise than the circle says, per role ([CircleOverride]): writing in a
   /// chat space, talking in a voice space, adding files in a files space, and
   /// inviting in every one; and writing in the chat a voice or files space has beside it, and adding a file to a chat
-  /// space's messages (lib/ui/space_chat_files.dart asks for both).
+  /// space's messages (lib/ui/spaces/space_chat_files.dart asks for both).
   /// Never one that [signs]: whoever may change the circle can sign a manifest without the override anyway.
   static List<CirclePerm> inSpace(SpaceKind kind) => switch (kind) {
         SpaceKind.text => const [write, files, invite, claude, codex, delegate],
@@ -1127,7 +1127,7 @@ class Circle {
     return NetCrypto.hex(NetCrypto.derive(_seed, 'circle room').sublist(0, 16));
   }
 
-  /// How many times a circle's room was hashed from its seed, for a test to count (test/perf_audit6_tldr2_test.dart).
+  /// How many times a circle's room was hashed from its seed, for a test to count (test/tldr/perf_audit6_tldr2_test.dart).
   @visibleForTesting
   static int roomHashes = 0;
   String get token => NetCrypto.hex(NetCrypto.derive(_seed, 'circle token'));
@@ -1148,7 +1148,7 @@ class Circle {
   }
 
   /// How many times a circle's spaces have been made into channels ([channels]) so far: counted for
-  /// test/perf_audit6_shell_test.dart.
+  /// test/ui/shell/perf_audit6_shell_test.dart.
   @visibleForTesting
   static int channelsMade = 0;
 

@@ -338,11 +338,11 @@
  *
  * What the Dart reads as words rather than colours:
  *   `--app-rows: rule`        a list's rows flat on its tone, the chosen row filled. Conversations are a card a hair in from the sides with no line between them
- *                             (lib/ui/conversations.dart), and Settings' rows beside its page the same cards
- *                             (lib/ui/settings.dart);
+ *                             (lib/ui/chat/conversations.dart), and Settings' rows beside its page the same cards
+ *                             (lib/ui/settings/settings.dart);
  *   `--app-card-line: hairline`  a card a hairline round it, barely off the page (SettingsGroup);
  *   `--app-rail-marks: plain`    the rail's marks in the ink, each in its ring, the page shown a soft fill under its
- *                             mark (lib/ui/nav_bar.dart), and your face ringed only while its card is open.
+ *                             mark (lib/ui/shell/nav_bar.dart), and your face ringed only while its card is open.
  * A toggle's chosen tab is a tone, not the accent (`--app-on-segment`, InkOverrides in lib/main.dart): the accent,
  * the ink unless a bubble colour is chosen, stays on the one main action of a place (Send, Turn on). On the light page
  * the tone is white, brighter than any track it slides in (Matt, 2026-12-12, GMFB-172: "the segmented toggle handle
@@ -373,7 +373,7 @@
 }
 
 /*
- * The side (lib/ui/shell.dart stamps `.app-side` on the list beside an open page, and `.app-side.app-rail` on the
+ * The side (lib/ui/shell/shell.dart stamps `.app-side` on the list beside an open page, and `.app-side.app-rail` on the
  * rail and its line): a tone of its own and the steps on it. The mapping is declared again because a custom
  * property resolves `var()` where it is declared, so the root's `--glacier-bg` would still be the page's paper.
  */
@@ -487,7 +487,7 @@
 }
 
 /*
- * A call's page (lib/ui/call_layouts.dart's CallGround stamps `.app-call` on it): black under every look, light or
+ * A call's page (lib/ui/calls/call_layouts.dart's CallGround stamps `.app-call` on it): black under every look, light or
  * dark (Matt, 2026-12-04: "keep the call controls the same but make the background black on it"). CallGround lays the
  * page's attributes again with `theme: dark`, so the ink, the tiles and the call's buttons are the look's dark ones;
  * only the ground they stand on is declared here, which the page and the buttons' frosted pill are drawn from.

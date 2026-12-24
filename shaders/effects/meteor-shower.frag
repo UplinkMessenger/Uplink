@@ -1,5 +1,5 @@
 #version 460 core
-// A profile effect (lib/ui/shader_cosmetics.dart; Matt, 2026-12-01, chosen from the "Decorations and Profile Effects" page).
+// A profile effect (lib/ui/look/shader_cosmetics.dart; Matt, 2026-12-01, chosen from the "Decorations and Profile Effects" page).
 // Meteor Shower: Meteors streaking diagonally across the card with burning tails.
 // It plays, winds down in its own way (fewer and fewer set out, and those already falling finish), rests, and comes back the same way: life() says how
 // far along, from uC, the seconds into its cycle. Lengths are in the page's units: uv is 0 to 1 across the card, y up.

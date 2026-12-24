@@ -213,8 +213,8 @@ jobs:
                   "native/uplink_compute/", "hook/", "lib/compute/",
                   "lib/standalone/", "lib/files/", "lib/topics/",
                   "test/native_compute/", "lib/ai/qwen_files_io.dart",
-                  "test/native_history_test.dart", "test/native_topics_test.dart",
-                  "test/native_thumbnail_test.dart", "test/compute_asset_test.dart",
+                  "test/standalone/native_history_test.dart", "test/topics/native_topics_test.dart",
+                  "test/files/native_thumbnail_test.dart", "test/compute/compute_asset_test.dart",
                   "pubspec.yaml", "pubspec.lock", ".github/workflows/pr-ci.yml",
               ))),
               "relay": b(run_relay),
@@ -280,12 +280,12 @@ jobs:
       - name: Exercise the desktop updater and file reader with the bundled Rust library
         run: |
           (cd native/uplink-update && cargo build --locked --release --lib)
-          flutter test --no-pub --dart-define="UPLINK_UPDATE_TEST_LIBRARY=$GITHUB_WORKSPACE/native/uplink-update/target/release/libuplink_update.so" test/desk_update_chunks_test.dart test/files_sha_test.dart
+          flutter test --no-pub --dart-define="UPLINK_UPDATE_TEST_LIBRARY=$GITHUB_WORKSPACE/native/uplink-update/target/release/libuplink_update.so" test/desktop/desk_update_chunks_test.dart test/files/files_sha_test.dart
 
       - name: Verify message ranking and the packaged search library
         run: |
           (cd native/uplink_compute && cargo test --release --locked)
-          flutter test --no-pub test/message_worker_test.dart test/palette_engine_test.dart
+          flutter test --no-pub test/compute/message_worker_test.dart test/compute/palette_engine_test.dart
 
   app-test:
     name: App tests (${{ matrix.shard }}/4)
@@ -368,7 +368,7 @@ jobs:
           cache: true
       - run: flutter pub get --enforce-lockfile
       - name: Verify the bundled DLL and compare native results with Dart
-        run: flutter test --no-pub test/compute_asset_test.dart test/native_history_test.dart test/native_topics_test.dart test/native_thumbnail_test.dart test/native_compute
+        run: flutter test --no-pub test/compute/compute_asset_test.dart test/standalone/native_history_test.dart test/topics/native_topics_test.dart test/files/native_thumbnail_test.dart test/native_compute
 
   mac-native:
     name: Mac file channels, media, TDLib and CommonCrypto
@@ -391,7 +391,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Verify the bundled compute library and compare native results with Dart
         if: needs.changes.outputs.compute == 'true'
-        run: flutter test --no-pub test/compute_asset_test.dart test/native_history_test.dart test/native_topics_test.dart test/native_thumbnail_test.dart test/native_compute
+        run: flutter test --no-pub test/compute/compute_asset_test.dart test/standalone/native_history_test.dart test/topics/native_topics_test.dart test/files/native_thumbnail_test.dart test/native_compute
       - name: Verify the published library against the app's pin
         run: flutter test --no-pub tool/ci/prepare_tdlib_test.dart
       - name: Verify the bundled media frameworks

@@ -8,7 +8,7 @@ import '../sms.dart';
 /// phone a computer is paired with, an account's own chats): [items], the newest first, and how the reading stands.
 ///
 /// The reading was the list's own, among its drawing
-/// (lib/ui/conversations.dart). Here it is one thing, with one rule: **a conversation's row is the newest reading of
+/// (lib/ui/chat/conversations.dart). Here it is one thing, with one rule: **a conversation's row is the newest reading of
 /// it, and a reading never puts an older copy over a newer one**.
 ///
 /// - [load] reads everything: the first lot at once (what fills the screen, and what heads it however old: the

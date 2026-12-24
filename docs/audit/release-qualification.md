@@ -55,13 +55,13 @@ Seven independent product defects have regression tests. For each check, we rest
 
 | Affected behavior | Failure reproduced | Regression test |
 |---|---|---|
-| Public Files viewer | The image extension list omitted `.apng`. | [File kinds](../../test/deal_link_test.dart) |
-| Circle chat | Two messages sent in the same millisecond appeared in reverse order. | [Same-tick sends](../../test/claude_circle_test.dart) |
-| Assistant DMs | An instant reply and the next prompt could share a timestamp and sort by random ID. | [Reply order after reload and out-of-order delivery](../../test/claude_dm_test.dart) |
-| Polls | A withdrawal in the same clock tick as the vote was ignored. | [Vote and withdrawal across two devices](../../test/space_votes_test.dart) |
-| Marketplace | The app tried to read the first segment of an empty path when decoding a response from `GET /market`. | [Root responses and refusals](../../test/market_state_test.dart) |
-| Friends | A pending save notified a disposed friends list after account closure. | [Account closure during a save](../../test/relay_journey_test.dart) |
-| Reminders | The reminder text overflowed its row on a phone. | [Composer reminder](../../test/plugin_surfaces_test.dart) |
+| Public Files viewer | The image extension list omitted `.apng`. | [File kinds](../../test/files/deal_link_test.dart) |
+| Circle chat | Two messages sent in the same millisecond appeared in reverse order. | [Same-tick sends](../../test/circles/claude_circle_test.dart) |
+| Assistant DMs | An instant reply and the next prompt could share a timestamp and sort by random ID. | [Reply order after reload and out-of-order delivery](../../test/claude/claude_dm_test.dart) |
+| Polls | A withdrawal in the same clock tick as the vote was ignored. | [Vote and withdrawal across two devices](../../test/voice/space_votes_test.dart) |
+| Marketplace | The app tried to read the first segment of an empty path when decoding a response from `GET /market`. | [Root responses and refusals](../../test/market/market_state_test.dart) |
+| Friends | A pending save notified a disposed friends list after account closure. | [Account closure during a save](../../test/friends/relay_journey_test.dart) |
+| Reminders | The reminder text overflowed its row on a phone. | [Composer reminder](../../test/plugins/plugin_surfaces_test.dart) |
 
 Separate performance changes reduced redundant work on [Home](https://github.com/UplinkMessenger/Uplink/commit/425f2b5f7), [Thread and Presence](https://github.com/UplinkMessenger/Uplink/commit/45d5392d0). A local comparison of the pre-fix build and `ddf4e32fc` passed all 124 layouts with 45 measured mounts per side. Thread p90 fell from 30.87 to 26.80 ms. Presence p90 fell from 5.90 to 4.29 ms on phone and from 5.26 to 3.21 ms on desktop.
 

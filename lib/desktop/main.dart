@@ -1,5 +1,5 @@
 import '../topics/chat_map_warmup.dart';
-import '../ui/username_prompt.dart' show usernamePromptLive;
+import '../ui/people/username_prompt.dart' show usernamePromptLive;
 import 'links.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -26,8 +26,8 @@ import '../app_state.dart';
 import '../kit/settings_css.dart';
 import '../appearance/looks.dart';
 import '../packs/resource_pack.dart';
-import '../ui/app_scale.dart';
-import '../ui/text_scale.dart';
+import '../ui/common/app_scale.dart';
+import '../ui/common/text_scale.dart';
 import '../main.dart' show InkOverrides, ghostTypography, startAppInbox;
 import '../sounds.dart';
 import '../keys.dart';
@@ -36,16 +36,16 @@ import '../net/net.dart';
 import '../net/p2p/node_factory.dart';
 import '../sms.dart';
 import '../summaries.dart';
-import '../ui/app_lock_ui.dart' show AppLockGate;
-import '../ui/call_mini.dart' show CallMiniFrame;
-import '../ui/call_moved_note.dart';
-import '../ui/whispers.dart';
-import '../ui/remote_call_ui.dart';
+import '../ui/account/app_lock_ui.dart' show AppLockGate;
+import '../ui/calls/call_mini.dart' show CallMiniFrame;
+import '../ui/calls/call_moved_note.dart';
+import '../ui/calls/whispers.dart';
+import '../ui/calls/remote_call_ui.dart';
 import '../files/files.dart' show FilesShareIn;
-import '../ui/sign_in_asks.dart';
-import '../ui/performance_row.dart';
-import '../ui/composer_effects.dart';
-import '../ui/window_chrome.dart';
+import '../ui/inbox/sign_in_asks.dart';
+import '../ui/settings/performance_row.dart';
+import '../ui/chat/composer_effects.dart';
+import '../ui/shell/window_chrome.dart';
 import 'ui/desk_title_bar.dart';
 import 'ui/launch_splash.dart';
 import 'window_size.dart';
@@ -60,10 +60,10 @@ import '../voice/channels.dart';
 import '../voice/recorder.dart' show CallRecorder;
 import 'store.dart';
 import 'ui/shell.dart';
-import '../ui/connect_apps.dart' show connectNetwork;
-import '../ui/desk_setup.dart' show DeskSetup;
-import '../ui/update_banner.dart';
-import '../ui/required_version_gate.dart';
+import '../ui/inbox/connect_apps.dart' show connectNetwork;
+import '../ui/account/desk_setup.dart' show DeskSetup;
+import '../ui/shell/update_banner.dart';
+import '../ui/shell/required_version_gate.dart';
 import 'ui/wizard.dart';
 import '../inbox/chat_links.dart';
 import '../inbox/curl_sync.dart';
@@ -89,9 +89,9 @@ import '../standalone/standalone.dart';
 import '../standalone/unreadable.dart';
 import '../friends/handover.dart' show DeskHandover;
 import '../standalone/welcome.dart';
-import '../ui/account_screens.dart' show RestartScreen, SignInScreen;
-import '../ui/common.dart' show RightClick, push, toast, Choice, showChoices;
-import '../ui/sync_watch.dart' show ColdSyncWatch;
+import '../ui/account/account_screens.dart' show RestartScreen, SignInScreen;
+import '../ui/common/common.dart' show RightClick, push, toast, Choice, showChoices;
+import '../ui/settings/sync_watch.dart' show ColdSyncWatch;
 import '../art/app_icon.dart';
 import '../inbox/workspaces.dart' show InboxWorkspaces;
 import '../net/kept_files.dart' show keptBase, keptDir;
@@ -702,8 +702,8 @@ class _DesktopAppState extends State<DesktopApp> {
   late final _observers = <NavigatorObserver>[UpdateWatch(), AnalyticsWatch(), _rootWatch];
 
   /// [pages] as they are: a call being recorded shows in its banner over the call, whose Mixer opens the tracks full
-  /// screen (lib/ui/recording_float.dart); nothing floats over the pages but the note that a call moved to another
-  /// of the person's devices (lib/ui/call_moved_note.dart, GMFB-50).
+  /// screen (lib/ui/calls/recording_float.dart); nothing floats over the pages but the note that a call moved to another
+  /// of the person's devices (lib/ui/calls/call_moved_note.dart, GMFB-50).
   Widget _recorded(Widget pages) {
     final body = CallMovedNote(child: RemoteCallNote(navigator: _navigator, child: WhisperLayer(child: ComposerEffects(child: pages))));
     final review = widget.review;
@@ -845,25 +845,25 @@ class _DesktopAppState extends State<DesktopApp> {
               // and all that is drawn from them, were made anew at every frame of the drag
               // (docs/performance-audit.md, finding 8).
               resizeSettle: deskResizeSettle,
-              // A newer version says so in a banner across the window, under the title strip (lib/ui/update_banner.dart).
+              // A newer version says so in a banner across the window, under the title strip (lib/ui/shell/update_banner.dart).
               // On the Mac, the window's own title strip over everything (lib/desktop/ui/desk_title_bar.dart).
               // Over all of it, the title strip and toasts too, the lock screen while the app is locked
-              // (lib/ui/app_lock_ui.dart, GMFB-46), with a strip of its own to move the window by.
-              // The text size chosen in Settings, over every page, sheet and toast (GMFB-41, lib/ui/text_scale.dart).
+              // (lib/ui/account/app_lock_ui.dart, GMFB-46), with a strip of its own to move the window by.
+              // The text size chosen in Settings, over every page, sheet and toast (GMFB-41, lib/ui/common/text_scale.dart).
               // Over all of that, while this copy is older than the least version let on, the cover that asks for the
-              // update (lib/ui/required_version_gate.dart).
+              // update (lib/ui/shell/required_version_gate.dart).
               child: AppTextScale(child: InkOverrides(
                 // Another theme spreads from where it was chosen (lib/ui/motion/light.dart).
                 child: ThemeWash(child: RequiredVersionGate(desk: updates, dragStrip: true, child: AppLockGate(
                   dragStrip: true,
                   child: GlacierToastProvider(
                     // Under the title bar (the app's own strip on a Mac, the system's elsewhere), the Performance
-                    // plugin's row while it is on (lib/ui/performance_row.dart). All of it gives way to the call's mini
-                    // window while the window is that (GMFB-41, lib/ui/call_mini.dart), and is kept under it.
+                    // plugin's row while it is on (lib/ui/settings/performance_row.dart). All of it gives way to the call's mini
+                    // window while the window is that (GMFB-41, lib/ui/calls/call_mini.dart), and is kept under it.
                     child: CallMiniFrame(
                       child: MacChrome.stripEnabled
                           // An overlay of the window's own over the strip and the pages, so what the strip's
-                          // buttons open under themselves (the relay pill's map, lib/ui/relay_pill.dart) is drawn
+                          // buttons open under themselves (the relay pill's map, lib/ui/network/relay_pill.dart) is drawn
                           // over the pages: the strip stands above the app's navigator and its overlay.
                           ? Overlay.wrap(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [DeskTitleBar(navigator: _navigator, onReviewSync: widget.review == null ? null : _reviewSync), Expanded(child: UnderStrip(child: UpdateUnder(child: PerformanceUnder(navigator: _navigator, child: _recorded(child!)))))]))
                           : UpdateUnder(child: PerformanceUnder(navigator: _navigator, child: _recorded(child!))),

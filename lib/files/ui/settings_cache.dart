@@ -14,9 +14,9 @@ import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../platform_info.dart';
 import '../../sms.dart';
-import '../../ui/boned.dart';
-import '../../ui/common.dart';
-import '../../ui/settings_model.dart';
+import '../../ui/common/boned.dart';
+import '../../ui/common/common.dart';
+import '../../ui/settings/settings_model.dart';
 
 /// Localized label for a cache size limit in MiB.
 String fileCacheLimitLabel(int? limitMiB) => switch (limitMiB) {

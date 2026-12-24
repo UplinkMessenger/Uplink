@@ -1,5 +1,5 @@
 #version 460 core
-// A profile picture decoration (lib/ui/shader_cosmetics.dart; Matt, 2026-12-01, chosen from the "Decorations and Profile Effects" page).
+// A profile picture decoration (lib/ui/look/shader_cosmetics.dart; Matt, 2026-12-01, chosen from the "Decorations and Profile Effects" page).
 // Aurora Ring: Green and violet curtains rippling round the picture like the northern lights seen from orbit.
 // It plays, winds down in its own way (each curtain sinks back into the picture's edge, one side first), rests, and comes back the same way: life() says how
 // far along, from uC, the seconds into its cycle. Lengths are in the page's units: p is 1 across the box, which is the picture 0.6 across.

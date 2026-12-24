@@ -1,5 +1,5 @@
 // The small controls every screen shares: IconTap, a list row with its inset highlight, and how a held button fades.
-// Screens usually get them from lib/ui/common.dart.
+// Screens usually get them from lib/ui/common/common.dart.
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';

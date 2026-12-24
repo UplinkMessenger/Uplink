@@ -4,7 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaDeviceInfo;
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/ui/voice_pane.dart';
+import 'package:ghost_messaging/ui/calls/voice_pane.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:uplink_voice/ducking.dart';
 import 'package:uplink_voice/rtc.dart';

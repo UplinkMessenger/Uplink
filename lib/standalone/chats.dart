@@ -43,7 +43,7 @@ class UsernameChats {
   final List<Buddy> Function() buddies;
 
   /// Whether a friend's own picture, from their profile, is their face in a conversation ([person]): on an iPhone or
-  /// iPad of its own, which has no contacts' photos to give. Drawn from the friend kept here (lib/ui/common.dart), never
+  /// iPad of its own, which has no contacts' photos to give. Drawn from the friend kept here (lib/ui/common/common.dart), never
   /// asked of a phone.
   final bool photos;
 
@@ -77,7 +77,7 @@ class UsernameChats {
   final void Function(String address, int at)? onRead;
 
   /// The thread open on the screen in front of the person (the conversation's page sets it only while the app is in
-  /// front: lib/ui/thread.dart): what comes into it is read as it comes.
+  /// front: lib/ui/chat/thread.dart): what comes into it is read as it comes.
   int open = -1;
 
   /// A friend's address here is their username with an @ before it, which no phone number has.

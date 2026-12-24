@@ -16,8 +16,8 @@ import '../folder_sync.dart';
 import '../../kit/settings_kit.dart';
 import '../../sms.dart';
 import '../../voice/voice.dart';
-import '../../ui/account_screens.dart' show phoneAccountHere;
-import '../../ui/common.dart';
+import '../../ui/account/account_screens.dart' show phoneAccountHere;
+import '../../ui/common/common.dart';
 import 'files_screen.dart';
 import 'folder_sync_entry.dart';
 

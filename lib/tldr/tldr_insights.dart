@@ -147,7 +147,7 @@ const _stop = {
   'want',
 };
 
-/// How many times messages were gone through for their topics, for a test to count (test/perf_audit6_tldr2_test.dart).
+/// How many times messages were gone through for their topics, for a test to count (test/tldr/perf_audit6_tldr2_test.dart).
 @visibleForTesting
 int debugTopics = 0;
 

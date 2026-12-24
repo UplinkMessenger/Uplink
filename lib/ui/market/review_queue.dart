@@ -14,7 +14,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../boned.dart';
+import '../common/boned.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
 import '../../market/market_api.dart';
@@ -27,7 +27,7 @@ import '../../l10n/words.dart';
 import '../../me/me.dart' show MeError;
 import '../../net/hub_carrier.dart' show NetSigner;
 import '../../plugins/pack/pack.dart' show InstalledPlugins, isReviewKey, signRetirement;
-import '../common.dart';
+import '../common/common.dart';
 import '../plugins_page/plugin_art.dart';
 import 'admin_sign_in.dart' show AdminSignIn;
 import 'market_forms.dart';

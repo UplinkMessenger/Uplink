@@ -15,7 +15,7 @@ Code:
 | [UplinkMessenger/contracts](https://github.com/UplinkMessenger/contracts) | `src/Stardust.sol` the token, `src/StardustBridge.sol` the bridge, with Foundry tests; [its README](https://github.com/UplinkMessenger/contracts/blob/main/README.md) says how to run them, the roles and the order of deployment |
 | `lib/stardust/stardust_chain.dart` | Where the token lives (Monad's testnet, then its main network), the two addresses once deployed, whole Stardust to the token's units and back |
 | `lib/stardust/stardust_voucher.dart` | A voucher as the relay sends it; its EIP-712 hashing; who signed it; the call data for `claim` and `sendToApp` |
-| `test/stardust_voucher_test.dart` | The hashing held to EIP-712's own example, and the voucher to the vector the relay is held to |
+| `test/stardust/stardust_voucher_test.dart` | The hashing held to EIP-712's own example, and the voucher to the vector the relay is held to |
 | [relay](https://github.com/UplinkMessenger/relay) `services/relay/lib/stardust_buckets.dart` | Bound, held and free Stardust, and debt |
 | relay `services/relay/lib/stardust_bridge.dart` | Linking a wallet, withdrawals and their vouchers, deposit codes, reading `SentToApp`, `Claimed` and `statusOf`, the alarm |
 | relay `lib/eth_tx.dart` | The guardian: an EIP-1559 transaction that pauses the bridge, signed with the relay's guardian key |
@@ -483,6 +483,6 @@ features declaration if it applies.
   *Token extensions* (Token-2022); Light Protocol docs on ZK compression.
 - **Base:** docs.base.org, *Network fees*.
 - **Apple:** App Store Review Guidelines 3.1.1 and 3.1.5(b).
-- **EIP-712:** eips.ethereum.org/EIPS/eip-712, whose "Mail" example `test/stardust_voucher_test.dart` reproduces.
+- **EIP-712:** eips.ethereum.org/EIPS/eip-712, whose "Mail" example `test/stardust/stardust_voucher_test.dart` reproduces.
 - **Uplink's own code:** `services/relay/lib/handles.dart`, `rewards.dart`, `invites.dart`, `secp256k1.dart`, `souls_send.dart`;
   `lib/wallet/chains.dart`.

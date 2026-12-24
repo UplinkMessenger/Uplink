@@ -14,7 +14,7 @@ import '../../circles/circles.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../voice/voice.dart' show SpaceKind, VoiceChannel;
-import '../common.dart';
+import '../common/common.dart';
 import '../../l10n/words.dart';
 
 /// Circle settings › Welcome: the welcome's words, the space newcomers land in, the system space, and which spaces are

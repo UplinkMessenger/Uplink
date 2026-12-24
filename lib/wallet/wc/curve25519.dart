@@ -1,7 +1,7 @@
 /// X25519 and Ed25519, which WalletConnect is built on and the app's own library (pointycastle) has neither of: the
 /// key agreement a wallet and the app make their shared key by (RFC 7748), and the signature the app signs in to
 /// WalletConnect's relay with (RFC 8032). Written here on Dart's big integers and held to both RFCs' own test vectors
-/// (test/wallet_curve25519_test.dart).
+/// (test/wallet/wallet_curve25519_test.dart).
 ///
 /// Neither runs in constant time, as a library made for it would: big integers take as long as their digits. What is
 /// done with them here is a key agreement once a pairing and a signature once a connection, on the person's own device,

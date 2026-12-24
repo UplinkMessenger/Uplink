@@ -15,7 +15,7 @@ import 'support/named_call.dart';
 /// shift by 32 bits or more, which keeps 32 bits in a browser; and no field named `call`, which costs a browser some 850
 /// functions. With test/platform_info_test.dart (no raw `Platform.`) and test/aside_test.dart (no `Isolate.run`).
 /// Nothing here reads the web page, its policy or the extension's pins:
-/// those are the web build's own (test/web_build_test.dart, run by tool/build/build-web.mjs), so a phone's or a computer's
+/// those are the web build's own (test/web/web_build_test.dart, run by tool/build/build-web.mjs), so a phone's or a computer's
 /// release never waits on them.
 void main() {
   test('adapters, file readers and app metadata stay independent of their consumers', () {
@@ -54,7 +54,7 @@ void main() {
         for (final match in directive.allMatches(source.readAsStringSync())) {
           final target = _resolve(path, match.group(1)!);
           if (feature == 'files') {
-            expect(target, isNot('lib/ui/shell.dart'), reason: path);
+            expect(target, isNot('lib/ui/shell/shell.dart'), reason: path);
           } else {
             expect(target, isNot(startsWith('lib/ui/')), reason: path);
           }
@@ -78,7 +78,7 @@ void main() {
 
   test('motion implementations use their dependencies directly', () {
     final directive = RegExp(r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''', multiLine: true);
-    const controls = 'lib/ui/interaction_motion.dart';
+    const controls = 'lib/ui/look/interaction_motion.dart';
     for (final source in [File(controls), ...Directory('lib/ui/motion').listSync(recursive: true).whereType<File>()]) {
       final path = source.path.replaceAll('\\', '/');
       if (!path.endsWith('.dart')) continue;

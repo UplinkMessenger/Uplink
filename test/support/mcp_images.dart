@@ -1,10 +1,10 @@
-// A made-up picture-making plugin and its pictures, for tests of chats that offer one (lib/ui/mcp_image_panel.dart).
+// A made-up picture-making plugin and its pictures, for tests of chats that offer one (lib/ui/assistant/mcp_image_panel.dart).
 // finishImage closes the panel as if the picture had been made.
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/ui/mcp_image_panel.dart';
+import 'package:ghost_messaging/ui/assistant/mcp_image_panel.dart';
 import 'package:http/testing.dart' show MockClient;
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';

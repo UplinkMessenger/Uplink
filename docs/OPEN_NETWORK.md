@@ -451,7 +451,7 @@ the report sheet says where to report from instead: app.satellite.im, or the app
 browser is words alone: a page can't choose a picture yet.
 
 Both addresses tell the browser the same things on every answer (`tool/web/headers.json`, held to by
-`test/web_build_test.dart` and `services/relay/test/web_app_test.dart`): the page's own policy as a header, with
+`test/web/web_build_test.dart` and `services/relay/test/web_app_test.dart`): the page's own policy as a header, with
 `frame-ancestors 'none'` (the worker, `argon2id.js`, which the page's `<meta>` doesn't reach, is held to it too);
 `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
 `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` of `same-origin`, and a `Permissions-Policy` that lets

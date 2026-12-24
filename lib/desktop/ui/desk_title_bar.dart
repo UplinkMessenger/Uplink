@@ -1,34 +1,34 @@
-import '../../ui/souls.dart' show SoulsChip, showSouls;
+import '../../ui/people/souls.dart' show SoulsChip, showSouls;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../../ui/common.dart' show Choice, MenuTarget, showChoices;
-import '../../ui/app_scale.dart';
+import '../../ui/common/common.dart' show Choice, MenuTarget, showChoices;
+import '../../ui/common/app_scale.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../sms.dart' show Sms;
-import '../../ui/nav_bar.dart' show HoverTip;
-import '../../ui/nav_history.dart';
+import '../../ui/shell/nav_bar.dart' show HoverTip;
+import '../../ui/shell/nav_history.dart';
 import '../../ui/dialup/bevel.dart' show DialupColors, isBevelChrome;
-import '../../ui/feedback_screen.dart';
-import '../../ui/relay_pill.dart';
-import '../../ui/shell.dart' show AppShell;
-import '../../ui/vpn_pill.dart';
+import '../../ui/settings/feedback_screen.dart';
+import '../../ui/network/relay_pill.dart';
+import '../../ui/shell/shell.dart' show AppShell;
+import '../../ui/network/vpn_pill.dart';
 import '../../platform_info.dart';
-import '../../ui/window_chrome.dart';
-import '../../ui/window_title.dart';
+import '../../ui/shell/window_chrome.dart';
+import '../../ui/shell/window_title.dart';
 import 'windows_caption.dart';
 import '../window_size.dart';
 
 /// The Mac window's title strip: across the
 /// whole window above every page, in the look's colours, the three window buttons centred at its left
 /// (macos/Runner/MainFlutterWindow.swift places them by the height said here), in the middle the name of what is open
-/// (the circle, the conversation, or the app's own with neither: lib/ui/window_title.dart), and the
+/// (the circle, the conversation, or the app's own with neither: lib/ui/shell/window_title.dart), and the
 /// app's own buttons at its right: Share feedback, and whatever else is put in [extras]. After the window's buttons,
 /// Back and Forward: through the places the window has shown, as a browser's are
-/// (lib/ui/nav_history.dart). Pressed and dragged anywhere else it moves the window; a double click zooms it, as a
+/// (lib/ui/shell/nav_history.dart). Pressed and dragged anywhere else it moves the window; a double click zooms it, as a
 /// title bar does ([WindowDragArea]).
 class DeskTitleBar extends StatelessWidget {
   const DeskTitleBar({super.key, required this.navigator, this.onReviewSync});
@@ -65,7 +65,7 @@ class DeskTitleBar extends StatelessWidget {
         builder: (context, _) => MacChrome.covered.value || DeskWindow.orbitWelcome.value
             ? const SizedBox.shrink()
             // In the rail's tone: the rail and the strip are one frame round the app's body (UnderStrip,
-            // lib/ui/window_chrome.dart).
+            // lib/ui/shell/window_chrome.dart).
             : GlacierScope(classes: const {'app-side', 'app-rail'}, child: Builder(builder: (context) => _strip(context, bare: setup.value || MacChrome.onboarding.value > 0))),
       );
 
@@ -174,7 +174,7 @@ class DeskTitleBar extends StatelessWidget {
             child: Center(
               // The circle or conversation that is open, where one is, and the app's name otherwise (Matt,
               // 2026-11-24: "show the active circle or conversation name in the titlebar where the "ghost messaging"
-              // title is"; lib/ui/window_title.dart). The window is told too, for the Window menu and Mission Control.
+              // title is"; lib/ui/shell/window_title.dart). The window is told too, for the Window menu and Mission Control.
               child: ValueListenableBuilder<String?>(
                 valueListenable: WindowTitle.now,
                 builder: (context, open, _) {
@@ -189,9 +189,9 @@ class DeskTitleBar extends StatelessWidget {
             if (onReviewSync != null) Padding(padding: EdgeInsetsDirectional.only(start: room), child: _ReviewSyncButton(onReviewSync!)),
             for (final make in extras) Padding(padding: EdgeInsetsDirectional.only(start: room), child: make(context, navigator)),
             // A shield, then the relay in use, its city and ping, pressed for privacy's switches and the map of every official relay, to move or to take it off the
-            // strip (lib/ui/relay_pill.dart).
+            // strip (lib/ui/network/relay_pill.dart).
             // The VPN, a globe beside the shield, pressed for its switch, the places it leaves through with their flags,
-            // and the map with where this computer appears (lib/ui/vpn_pill.dart).
+            // and the map with where this computer appears (lib/ui/network/vpn_pill.dart).
             if (!PlatformInfo.isWeb) Padding(padding: EdgeInsetsDirectional.only(start: room), child: VpnPill(side: 28, under: () => navigator.currentContext)),
             if (!PlatformInfo.isWeb && relayPillShown(AppState.maybeOf(context))) Padding(padding: EdgeInsetsDirectional.only(start: room), child: RelayPill(side: 28, under: () => navigator.currentContext)),
             // IP masking and Tor are in the relay pill's popunder, behind its shield.

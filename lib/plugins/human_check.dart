@@ -21,8 +21,8 @@ import '../art/app_icon.dart';
 import '../inbox/human_check.dart';
 import '../inbox/inbox.dart';
 import '../kit/settings_type.dart';
-import '../ui/common.dart';
-import '../ui/inbox_ui.dart' show InboxChatRow, openInboxChat;
+import '../ui/common/common.dart';
+import '../ui/inbox/inbox_ui.dart' show InboxChatRow, openInboxChat;
 import 'registry.dart';
 import 'ui.dart' show PluginNote;
 
@@ -50,7 +50,7 @@ class HumanCheckPlugin extends UplinkPlugin {
 
   /// The networks it can guard, by id and name, in Settings › Connections' order: written out, as the registry asks
   /// for a plugin's settings as the app starts and the networks are not to be made for that.
-  /// test/human_check_test.dart holds it to Inbox's own list.
+  /// test/inbox/human_check_test.dart holds it to Inbox's own list.
   static const networks = [
     ('telegram', 'Telegram'),
     ('signal', 'Signal'),
@@ -150,7 +150,7 @@ String heldWords(HoldRecord r) => switch (r.state) {
       _ => '',
     };
 
-/// How many chats are held now: the count on the line in Messages' filter menu (lib/ui/conversations.dart), which
+/// How many chats are held now: the count on the line in Messages' filter menu (lib/ui/chat/conversations.dart), which
 /// stands where a row over Messages was. None while the check is off or nothing is held.
 int heldCount(Inbox inbox) => HumanCheck.instance?.heldChats(inbox).length ?? 0;
 

@@ -8,9 +8,9 @@ it works with builds from before.
 Code: `packages/uplink_crypto/lib/ml_kem.dart` (ML-KEM-768, FIPS 203, in Dart), `native/p2p/src/mlkem.rs` and `packages/uplink_crypto/lib/ml_kem_native.dart`
 (the same in the app's Rust core, Cryspen's libcrux, used wherever the core is there), `packages/uplink_crypto/lib/forward_secrecy.dart` (the hybrid sealing, the offers),
 `lib/net/switchboard.dart` (when a packet is sealed which way), `lib/net/net.dart` (the kept choice),
-`lib/ui/post_quantum.dart` (Settings › Security › Encryption method). Tests: `packages/uplink_crypto/test/ml_kem_test.dart` (against Go's crypto/mlkem,
+`lib/ui/account/post_quantum.dart` (Settings › Security › Encryption method). Tests: `packages/uplink_crypto/test/ml_kem_test.dart` (against Go's crypto/mlkem,
 with vectors `tool/ml_kem_vectors.go` writes to `test/vectors/ml_kem_768.json`, and OpenSSL run live),
-`test/forward_secrecy_test.dart` (its "post-quantum" group), `test/post_quantum_test.dart` (the setting),
+`test/friends/forward_secrecy_test.dart` (its "post-quantum" group), `test/ui/account/post_quantum_test.dart` (the setting),
 `test/ml_kem_native_test.dart` (the core held to the Dart one byte for byte, run with `GHOST_P2P_LIB` naming a built core).
 
 ## Why
@@ -80,7 +80,7 @@ covers both directions (below), Standard saves data only with friends who chose 
 ## Circles
 
 Matt, 2026-12-06: "enable post quantum encryption on circles and spaces". Code: `lib/circles/circle_keys.dart`.
-Tests: `test/circle_keys_test.dart`, its "post-quantum" group.
+Tests: `test/circles/circle_keys_test.dart`, its "post-quantum" group.
 
 Everything in a circle is sealed under symmetric keys: its room under a key from its seed, and since circle keys
 (docs/FORWARD_SECRECY.md) its room, its spaces' chat and call setup, and its Files spaces' entries under the newest

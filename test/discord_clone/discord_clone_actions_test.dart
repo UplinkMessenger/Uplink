@@ -1,4 +1,4 @@
-// The page that clones a Discord server into a circle (lib/ui/discord_cloner_screen.dart): choosing the server,
+// The page that clones a Discord server into a circle (lib/ui/inbox/discord_cloner_screen.dart): choosing the server,
 // channels and days, then cancelling or failing part way without leaving two circles or a stray folder.
 import 'dart:async';
 import 'dart:io';
@@ -9,7 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/discord_clone/cloner.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
-import 'package:ghost_messaging/ui/discord_cloner_screen.dart';
+import 'package:ghost_messaging/ui/inbox/discord_cloner_screen.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch;
 
 import '../support/archive_fake.dart';

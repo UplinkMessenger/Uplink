@@ -23,7 +23,7 @@ import io.flutter.plugin.common.MethodChannel
  * picture filling it at its own shape, with Mute and Leave. Out of such a call it never does.
  *
  * Dart says what there is to show over `ghost_messaging/pip` (`pip`: `on`, the picture's shape `w` by `h`, `muted`;
- * lib/ui/call_pip.dart) as it changes. Here it is kept and set as the screen's parameters: on Android 12 and later the
+ * lib/ui/calls/call_pip.dart) as it changes. Here it is kept and set as the screen's parameters: on Android 12 and later the
  * window goes in by itself as the app is left (auto-enter), below that MainActivity asks for it as the person leaves
  * (onUserLeaveHint). Back to Dart go the window going in and out (`changed`, `in`), and its buttons (`action`, `do`).
  * The app's screen alone: a conversation's bubble (BubbleActivity) never calls here.

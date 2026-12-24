@@ -1,4 +1,4 @@
-/// Both of you having the same chat open (lib/ui/both_here.dart).
+/// Both of you having the same chat open (lib/ui/chat/both_here.dart).
 ///
 /// Said to a friend while their chat is the one open and in front here, as typing is (lib/chat/typing.dart): on the
 /// same envelope, so an Uplink from before takes it for "not typing" and nothing more; never kept, asking no answer,

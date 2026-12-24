@@ -17,7 +17,7 @@ stock one (`linux/runner/my_application.cc`); the build is `flutter build linux 
 
 ### 1. Every settings write rebuilds and re-themes the whole app (proven)
 
-**Fixed 2026-11-20** (Matt: "Yes, fix both"; `test/perf_rebuilds_test.dart`, which fails without the fixes): the
+**Fixed 2026-11-20** (Matt: "Yes, fix both"; `test/voice/perf_rebuilds_test.dart`, which fails without the fixes): the
 typography object is the same for the same emoji set (`ghostTypography`, `lib/main.dart`), so a choice written no
 longer makes new tokens; `AppState.set` to the same value does nothing; `AppState.keep` keeps a store's bookkeeping
 without telling the screens (`voice_seen`, `voice_read`, `hangout_*_m`, `circles_seen`); the computer's choices file
@@ -49,7 +49,7 @@ mode once instead of spawning `chmod`.
 
 ### 2. The conversation list rebuilds whole on any network, voice or summary change, with O(N) work each time
 
-**Fixed 2026-11-20** (Matt: "fix all the performance issues found above"; `test/perf_lists_test.dart`): a network's
+**Fixed 2026-11-20** (Matt: "fix all the performance issues found above"; `test/ui/chat/perf_lists_test.dart`): a network's
 shown and archived chats are made once for each change and each state of Uplink's own lists (`InboxNetwork.stamp`,
 `shownChats`), and one of those lists is read from its kept form once (`localList`); Telegram marks its lists stale on
 an update and makes them when next read, once, and TDLib's JSON is read in its own isolate; a chat's scam signs are
@@ -58,7 +58,7 @@ whole on any of its notifiers (a build is now cheap, but it is still a build), a
 a call.
 
 - `ConversationsScreen` calls `setState` on `Summaries`, `Voice`, `Circles` and every network
-  (`lib/ui/conversations.dart:170-188`); the build then filters, sorts and re-parses pref strings per chat
+  (`lib/ui/chat/conversations.dart:170-188`); the build then filters, sorts and re-parses pref strings per chat
   (`_shown`, `_of` twice, `_mixed`, `shownChats`/`localList` in `lib/inbox/inbox.dart:482,598`), runs scam regexes
   per snippet (`lib/inbox/scams.dart:106`), and each network's `chats` getter rebuilds every `InboxChat`.
 - Telegram re-sorts all chats and notifies on almost every TDLib update, uncoalesced
@@ -70,12 +70,12 @@ the per-chat facts; decode TDLib's JSON in its own isolate.
 
 ### 3. A conversation builds every message it holds, with regexes made per message
 
-**Fixed 2026-11-20** (`test/jump_to_latest_test.dart`): the list is a builder, a message one keyed row made as it
+**Fixed 2026-11-20** (`test/ui/chat/jump_to_latest_test.dart`): the list is a builder, a message one keyed row made as it
 nears the screen, so what the plugins find in a message's words is found for the rows on screen alone. The patterns
 were left where they are: Dart keeps the patterns it has compiled, so making one again by its source is a lookup.
 The Dial-Up look's transcript (`_lines`) is still built whole.
 
-- `lib/ui/thread.dart:1091`: `ListView(reverse: true, children: items)`, not a builder: 120 messages at first, 300
+- `lib/ui/chat/thread.dart:1091`: `ListView(reverse: true, children: items)`, not a builder: 120 messages at first, 300
   more a page, all built on every rebuild.
 - Per message per rebuild: plugin fills construct ~14 `RegExp`s (`lib/plugins/actions.dart:48-130`), find links
   (`embeds.dart:246`), and more (`conversation.dart:105`).
@@ -85,7 +85,7 @@ Fixes: `ListView.builder` over prepared rows; cache a message's fills by its key
 
 ### 4. Signal, WhatsApp and Matrix write their whole store on the UI thread after every event
 
-**Fixed 2026-11-20** (`test/kept_writer_test.dart`): `lib/inbox/kept_writer.dart` hands what is kept to another
+**Fixed 2026-11-20** (`test/inbox/kept_writer_test.dart`): `lib/inbox/kept_writer.dart` hands what is kept to another
 isolate, which makes the JSON and writes the file, a run of changes as one write (two seconds after the last, ten at
 most after the first); the three stores, Telegram's kept edits and a files space's log go through it. WhatsApp knows
 a message it has by an index of ids and sorts a chat only when a message comes out of order; Signal looks from the
@@ -102,29 +102,29 @@ a batch.
 
 ### 5. After the first call, the window is redrawn every frame for ever
 
-**Fixed 2026-11-20** (`test/perf_rebuilds_test.dart`): the beat and the call's clock run only while there is a call
+**Fixed 2026-11-20** (`test/voice/perf_rebuilds_test.dart`): the beat and the call's clock run only while there is a call
 (`_CallBannerState._sync`), and the dot is painted by itself (`RepaintBoundary`).
 
-`lib/ui/voice_screen.dart:677`: the call banner's pulse (`..repeat(reverse: true)`) starts with the first call shown
+`lib/ui/calls/voice_screen.dart:677`: the call banner's pulse (`..repeat(reverse: true)`) starts with the first call shown
 and is never stopped; the banner stays mounted in the sidebar with no `RepaintBoundary`. From then on the app
 asks for a frame at every refresh, call or no call. During a call it sits over a blur (`:728`), re-blurred each
 frame. Fix: run it only while there is a call; a `RepaintBoundary` round it.
 
 ### 6. Pictures decoded at full size, and some decoded again on every rebuild
 
-**Fixed 2026-11-20** (`test/picture_decode_test.dart`): `lib/kit/picture_decode.dart` gives the width to unpack a
+**Fixed 2026-11-20** (`test/kit/picture_decode_test.dart`): `lib/kit/picture_decode.dart` gives the width to unpack a
 face or a filling picture at, keeps a base64 picture's bytes so each build hands the image cache the same ones, and
 reads a previewed file once. Faces, space and profile faces, circle banners, a network's message photographs, the
 chat background and the files preview use it. The full-screen viewer still unpacks the whole picture (it zooms).
 
-- Avatars and message pictures have no `cacheWidth` (`lib/ui/common.dart:764,774`, `lib/ui/inbox_ui.dart:1425`,
+- Avatars and message pictures have no `cacheWidth` (`lib/ui/common/common.dart:764,774`, `lib/ui/inbox/inbox_ui.dart:1425`,
   `thread.dart:2113`): a 40 px face decodes the whole photo.
-- Space faces `base64Decode` and decode anew each build, one a message row (`lib/ui/hangout_screen.dart:2461`,
+- Space faces `base64Decode` and decode anew each build, one a message row (`lib/ui/calls/hangout_screen.dart:2461`,
   `profile_card.dart:514`, `circles/circle_list.dart:213`); `file_preview.dart:182` reads the file in `build`.
 
 ### 7. Signature checks inside builds (spaces and circles)
 
-**Fixed 2026-11-20** (`test/perf_verify_test.dart`): `NetCrypto.verifyOnce` remembers the answer for the same key,
+**Fixed 2026-11-20** (`test/voice/perf_verify_test.dart`): `NetCrypto.verifyOnce` remembers the answer for the same key,
 message and signature; a roster's and a circle's grants ask it.
 
 `lib/voice/roles.dart:235` and `lib/circles/circle.dart:362-403` verify P-256 signatures in pure Dart from getters
@@ -134,7 +134,7 @@ remember the answer per grant.
 ### 8. Smaller, real
 
 **Fixed 2026-11-20**: the search (each conversation's words folded once, `conversations.dart`); the resize
-(`GlacierTheme.resizeSettle`, 120 ms on a computer; `test/perf_rebuilds_test.dart`); the polls (Bluesky, Mastodon,
+(`GlacierTheme.resizeSettle`, 120 ms on a computer; `test/voice/perf_rebuilds_test.dart`); the polls (Bluesky, Mastodon,
 Google Chat, Teams and the phone's friends tell their listeners only when the answer differs); the spinner paints by
 itself. **Left, on purpose:** every face listening to presence (looked at again: the face itself is not built again,
 only a dot, so there is little to win); hover building a row again (inside the kit, and it stays in the row); and
@@ -259,7 +259,7 @@ while nothing changed; the spaces are still taken whole every two minutes, which
 computer made while it was away. The asking itself still comes every 8 and 20 seconds, and the link's ping every 20:
 each wakes the phone's radio. Since 2026-12-21 a computer whose window is hidden asks for its spaces every two
 minutes instead, and at once when it is shown again: 30 askings an hour where there were 450, counted on a test's
-clock (`test/perf_audit6_quiet_test.dart`); what that saves of a phone's battery was not measured. In a call, and while
+clock (`test/plugins/perf_audit6_quiet_test.dart`); what that saves of a phone's battery was not measured. In a call, and while
 the phone does not answer, it asks every 8 seconds as before. Telling the computer when something changes, in place of
 being asked, is what would stop the rest.
 
@@ -285,7 +285,7 @@ and a connection. None of it was changed. Asked of Matt, not done:
   fixed, and not at all with the app put away.
 - `_silenceSink` sets the meter's far end to no volume at every reading while alone: gone with the meter.
 - Direct (the node on the direct network) starts no thread until there is someone to reach.
-- Cosmetics that move (`lib/ui/cosmetics_ui.dart`) repeat for as long as they are on the screen. Not measured: the
+- Cosmetics that move (`lib/ui/look/cosmetics_ui.dart`) repeat for as long as they are on the screen. Not measured: the
   test accounts had none.
 
 ## The Mac freezing as a call starts and ends (found and fixed 2026-11-24)
@@ -323,7 +323,7 @@ connecting banner so it doesn't just seem like the app is frozen"). The three se
 call says what it is waiting for: it is drawn as soon as Join is pressed (`Voice.joining`, and the screens told before
 the chat's room is opened), with a line at its top, an arc turning in it, that reads "Connecting… Starting the
 microphone", then "Joining the call", then "Reaching Maya" until someone can be heard (`lib/voice/call_wait.dart`,
-`lib/ui/connecting_banner.dart`; `RtcMedia.micLive` is the microphone having been heard at all). Leaving is said to
+`lib/ui/network/connecting_banner.dart`; `RtcMedia.micLive` is the microphone having been heard at all). Leaving is said to
 the screens at once and the closing goes on behind (`Voice.leave`, `_leaving`): the call stood there for the 2.6
 seconds as if Leave had not been pressed. An arc that turns is also the plainest test of the fix: if the main thread
 is held again, it stops.

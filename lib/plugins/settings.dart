@@ -2,7 +2,7 @@
 /// Marketplace's list of sections
 /// (lib/ui/market/marketplace_screen.dart), each plugin's settings on its page in Discover. Its search page lists the
 /// kit's cards and rows ([pluginsPane]), every plugin with its switch, so Settings' search finds a plugin by name, and a
-/// hit opens Discover at it (lib/ui/settings.dart, AppShellState.settings). Each plugin that is on and has something to
+/// hit opens Discover at it (lib/ui/settings/settings.dart, AppShellState.settings). Each plugin that is on and has something to
 /// set has a page of its own in Settings too ([pluginPages]; GMFB-174), the same cards as its page in Discover.
 library;
 
@@ -18,9 +18,9 @@ import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../kit/settings_kit.dart';
 import '../sms.dart';
 import '../market/market_state.dart';
-import '../ui/inbox_ui.dart' show inboxMark, networkPluginCard, networkSummary;
+import '../ui/inbox/inbox_ui.dart' show inboxMark, networkPluginCard, networkSummary;
 import '../ui/market/marketplace_screen.dart' show MarketplaceScreen;
-import '../ui/settings.dart';
+import '../ui/settings/settings.dart';
 import '../ui/plugins_page/plugin_art.dart' show pluginPicture;
 import '../ui/plugins_page/plugins_page.dart';
 import '../ui/plugins_page/plugin_sync_row.dart';
@@ -101,7 +101,7 @@ String? _summaryOf(BuildContext context, GhostPlugin p, PluginRegistry r) => p.s
 const pluginPagesGroup = 'plugin-pages';
 
 /// The Wallet plugin's settings are Settings › Wallet already, there whether the plugin is on or not
-/// (lib/ui/settings_panes.dart): a second row of the same name would open the same thing.
+/// (lib/ui/settings/settings_panes.dart): a second row of the same name would open the same thing.
 const _drawnByTheApp = {'wallet'};
 
 /// Whether [p] has a page of its own in Settings while it is on: anything to set ([PluginRegistry.hasSettings]), or a

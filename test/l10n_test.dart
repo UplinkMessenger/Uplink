@@ -9,7 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/ui/settings.dart' show SettingsScreen, SettingsSectionScreen;
+import 'package:ghost_messaging/ui/settings/settings.dart' show SettingsScreen, SettingsSectionScreen;
 
 import '../tool/l10n.dart' as l10n;
 import 'support/list_harness.dart';

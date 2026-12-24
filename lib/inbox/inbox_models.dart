@@ -270,7 +270,7 @@ class InboxMessage {
   final String? via;
 
   /// What an app lays out beside its words (Slack's attachments and blocks: an alert's colour, title, fields and
-  /// links), drawn under them as cards (lib/ui/inbox_cards.dart). [cardsOnly] where [text] is only the
+  /// links), drawn under them as cards (lib/ui/inbox/inbox_cards.dart). [cardsOnly] where [text] is only the
   /// cards' own summary, for a list's preview: the cards are shown and not the words again.
   final List<InboxCard> cards;
   final bool cardsOnly;
@@ -511,9 +511,9 @@ bool sameInboxChats(List<InboxChat> a, List<InboxChat> b) {
 }
 
 /// Whether [a] and [b] say the same in every field, drawn or not: most networks make a chat's messages anew at each
-/// event, and a line whose message says what it said is drawn as it was (InboxSaid, lib/ui/inbox_ui.dart). A field
+/// event, and a line whose message says what it said is drawn as it was (InboxSaid, lib/ui/inbox/inbox_ui.dart). A field
 /// added to a message, or to what is in one, has to be added here, or a line goes stale when it changes
-/// (test/perf_audit6_inbox3_test.dart reads the fields from this file). Of a reaction's names only whether there are
+/// (test/inbox/perf_audit6_inbox3_test.dart reads the fields from this file). Of a reaction's names only whether there are
 /// any is looked at: who gave it is asked of the message as it is then.
 bool sameInboxMessage(InboxMessage a, InboxMessage b) =>
     identical(a, b) ||

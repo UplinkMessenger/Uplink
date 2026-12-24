@@ -2,7 +2,7 @@ import Cocoa
 import FlutterMacOS
 import WebKit
 
-/// Makes the view a service's own sign-in page is shown in, inside the app's sign-in window (lib/ui/sign_in_page.dart).
+/// Makes the view a service's own sign-in page is shown in, inside the app's sign-in window (lib/ui/inbox/sign_in_page.dart).
 final class SignInPageFactory: NSObject, FlutterPlatformViewFactory {
   static let viewType = "ghost/sign_in_page"
   private let messenger: FlutterBinaryMessenger

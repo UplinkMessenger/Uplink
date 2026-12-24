@@ -12,9 +12,9 @@ used in the near future like a ghost we can customize with cosmetics".
 | The kind | `SpaceKind.open` (`lib/voice/voice.dart`) | A space with a call (`hasVoice`). Its word on the wire is `open` |
 | The floor | `lib/voice/open_space.dart` (`OpenSpace`, `OpenWorld`, `SpaceGroup`, `OpenSpaces`) | Everyone's place, the groups, how loud each person is played, walking |
 | The gain | `PlacedMedia.setPlaceGain` (`packages/uplink_voice/lib/rtc.dart`) | One more gain on a person's sound, under their own volume and the output volume |
-| The view | `lib/ui/open_space_view.dart` (`OpenSpaceView`) | The floor from above; keys, a press and a drag walk; groups made and changed |
-| Where it is shown | `lib/ui/hangout_screen.dart` | In the people's place on a phone; over the chat in the pane on a wide window |
-| Tests | `test/open_space_test.dart`, `test/open_space_view_test.dart` | The floor without a screen; the view (pictures `test/shots/open-space-*`) |
+| The view | `lib/ui/spaces/open_space_view.dart` (`OpenSpaceView`) | The floor from above; keys, a press and a drag walk; groups made and changed |
+| Where it is shown | `lib/ui/calls/hangout_screen.dart` | In the people's place on a phone; over the chat in the pane on a wide window |
+| Tests | `test/ui/spaces/open_space_test.dart`, `test/ui/spaces/open_space_view_test.dart` | The floor without a screen; the view (pictures `test/shots/open-space-*`) |
 
 ## How it works
 
@@ -42,7 +42,7 @@ new: what is said about the floor is sealed with the space's key like everything
   (104 units high, ruled into panels) under its top, the side walls their tops, and the near wall its top and its
   outer face, fainter. They are drawn only, at the floor's own edge. The view stops at them
   (`OpenSpaceView.cameraFor`): it follows this device until an edge of it would pass a wall, then stays.
-- **The chat over the floor** (`lib/ui/open_space_chat.dart`, `FloorBubbles`): each message written after the floor
+- **The chat over the floor** (`lib/ui/spaces/open_space_chat.dart`, `FloorBubbles`): each message written after the floor
   was opened comes up as a bubble, over the group its writer stands in or at the side of the view for someone in no
   group. A stack holds the newest four, a bubble stays ten seconds and fades out, and each is fainter the less of its
   writer (or its group) is heard from here. A small box at the floor's foot writes to the space's chat. Nothing is
@@ -68,10 +68,10 @@ they face, whether they are walking, and how much of them is heard. A ghost that
 
 1. Draw it from `OpenFigure.facing` and `walking` (both are already said in `os`), with the ripple or a glow from
    `level`.
-2. Dress it from the person's cosmetics (`lib/me/cosmetics.dart`, as `DressedFace` in `lib/ui/cosmetics_ui.dart` does
+2. Dress it from the person's cosmetics (`lib/me/cosmetics.dart`, as `DressedFace` in `lib/ui/look/cosmetics_ui.dart` does
    for a face). Their cosmetics already travel with their profile; if a figure needs choices of its own (a body, a
    hat), say them as one more field beside the place (`f`), which builds from before pass over.
-3. Hand the builder to `OpenSpaceView(figure: ...)` from `lib/ui/hangout_screen.dart`, behind a choice in Settings if
+3. Hand the builder to `OpenSpaceView(figure: ...)` from `lib/ui/calls/hangout_screen.dart`, behind a choice in Settings if
    both looks are to stay.
 
 Nothing in `lib/voice/open_space.dart` needs to change for it.

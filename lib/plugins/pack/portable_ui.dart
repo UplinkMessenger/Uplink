@@ -4,7 +4,7 @@ import 'package:glacier/glacier.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
-import '../../ui/common.dart' show GhostPage, Choice, showChoices;
+import '../../ui/common/common.dart' show GhostPage, Choice, showChoices;
 import '../../voice/soundboard.dart';
 import '../../voice/spotify_queue.dart';
 import 'call_media.dart';

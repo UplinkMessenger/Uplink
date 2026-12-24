@@ -1,5 +1,5 @@
 /// A circle offered to this device, shown the way the app shows a friend's invite into a space (RingCard,
-/// lib/ui/voice_screen.dart): a banner over everything when it comes, and a card at the top of the Circles tab, each
+/// lib/ui/calls/voice_screen.dart): a banner over everything when it comes, and a card at the top of the Circles tab, each
 /// with the circle's face (its colour, icon or picture, and name), who invited you, how many spaces it has, and Join and
 /// Not now. Join opens the circle; Not now keeps it under Invites in the Circles tab until it is dismissed (Matt,
 /// 2026-11-17: "Finish the missing pieces that went unfinished", of Circles: an invite used to join at once, unseen).
@@ -22,10 +22,10 @@ import '../../invites/invite_relay.dart' show InviteRelayError;
 import '../../kit/graphite.dart';
 import '../../kit/settings_kit.dart';
 import '../../voice/channels.dart';
-import '../common.dart';
-import '../conversations.dart' show ConversationsScreen;
+import '../common/common.dart';
+import '../chat/conversations.dart' show ConversationsScreen;
 import '../dialup/bevel.dart';
-import '../shell.dart';
+import '../shell/shell.dart';
 import '../../l10n/words.dart';
 import 'blend_invite.dart' show openBlendInvite, showBlendOffer;
 import 'blend_ui.dart' show BlendBadge;

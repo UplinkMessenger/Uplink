@@ -10,8 +10,8 @@ the person opts in.
 | The server's keeper of handles | `services/relay/lib/handles.dart` (`services/relay/test/handles_test.dart`) | Links, listing, watch lists, the sign-in pages under `/link/`, reading public profiles |
 | The texting service | `services/relay/lib/texts.dart` | `TextCodes`: something that texts a number a code and says whether a code is the one it sent. Twilio Verify is the one behind it |
 | Its place in the relay | `services/relay/lib/hub.dart`, `relay.dart`, `bin/relay.dart` | A connection's `{"dir": …}` messages go to it; `/link/*` is its pages; its settings come from the environment |
-| The phone's half | `lib/me/me.dart` (`test/me_test.dart`: two installs and the real relay) | What is linked, watched and joined, kept on the phone; the conversation with the server |
-| The screens | `lib/ui/me.dart` (`test/number_screen_test.dart` for the number's page) | Settings › Me, Settings › Friends joining, linking by code, verifying the number, adding handles |
+| The phone's half | `lib/me/me.dart` (`test/me/me_test.dart`: two installs and the real relay) | What is linked, watched and joined, kept on the phone; the conversation with the server |
+| The screens | `lib/ui/people/me.dart` (`test/me/number_screen_test.dart` for the number's page) | Settings › Me, Settings › Friends joining, linking by code, verifying the number, adding handles |
 
 ## What it does
 

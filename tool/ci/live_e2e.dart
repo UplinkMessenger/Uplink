@@ -21,7 +21,7 @@
 // e2e.jsonl (both goes as one machine log, for tool/test_status.dart --from), first.jsonl and again.jsonl as they came.
 // It exits 0 whatever the tests came to; 1 only where it could not say.
 //
-// test/live_e2e_ci_test.dart checks the judging, the merging and the words.
+// test/tool/live_e2e_ci_test.dart checks the judging, the merging and the words.
 // ignore_for_file: avoid_print
 import 'dart:async';
 import 'dart:convert';
@@ -30,7 +30,7 @@ import 'dart:typed_data';
 
 /// What the live suite is (tool/test_status.dart's e2ePaths).
 const suitePaths = ['test/live', 'test/live_relays_test.dart'];
-const mediaPath = 'test/relay_media_browser_test.dart';
+const mediaPath = 'test/net/relay_media_browser_test.dart';
 const pairedSuites = {
   'test/live/relay_journey_live_test.dart': 'request, accept,',
   'test/live/files_fleet_live_test.dart': 'file appears in Files,',

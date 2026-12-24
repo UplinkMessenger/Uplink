@@ -13,7 +13,7 @@ import 'package:uplink_crypto/crypto.dart';
 /// way, and the screens say so.
 abstract final class HubPass {
   /// What the phrase is made into, as the relay makes it: PBKDF2-HMAC-SHA256 over [words], a space and the relay's own
-  /// salt (said in its hello: `"salt"`), [rounds] rounds, 32 bytes (test/relay_host_test.dart holds the two to one
+  /// salt (said in its hello: `"salt"`), [rounds] rounds, 32 bytes (test/relay_host/relay_host_test.dart holds the two to one
   /// value). Each relay salts with its own, so guesses made into keys for one are no use against another.
   static const words = 'ghost-hub pass v2';
   static const rounds = 20000;

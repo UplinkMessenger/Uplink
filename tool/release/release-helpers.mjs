@@ -11,7 +11,7 @@
  *   node tool/release/release-helpers.mjs --notarize --publish  ...puts them on the box, checks each is served, and only then
  *                                                       pins them in lib/inbox/helper_pins.g.dart
  *   node tool/release/release-helpers.mjs --publish --built     publishes the files the last run left, as they are: build and
- *                                                       notarise, run them (flutter test test/helper_release_test.dart),
+ *                                                       notarise, run them (flutter test test/inbox/helper_release_test.dart),
  *                                                       and only then send the very files that were run
  *   --only signal,whatsapp        these helpers alone (gm, signal, whatsapp, matrix, messenger, instagram, discord,
  *                                 twitter, slack, tdjson, teams, googlechat)
@@ -343,7 +343,7 @@ const next = { ...pins, ...Object.fromEntries(made.map((m) => [m.key, { file: m.
 writeFileSync(join(OUT, 'pins.json'), `${JSON.stringify(next, null, 2)}\n`);
 
 if (!has('publish')) {
-  say(`ok ${made.length} helper file${made.length === 1 ? '' : 's'} in build/release-helpers/helpers${notarised ? ', notarised' : ''}. Nothing was sent, and ${PINS_FILE} is as it was: flutter test test/helper_release_test.dart runs them, then --publish --built sends these very files.`);
+  say(`ok ${made.length} helper file${made.length === 1 ? '' : 's'} in build/release-helpers/helpers${notarised ? ', notarised' : ''}. Nothing was sent, and ${PINS_FILE} is as it was: flutter test test/inbox/helper_release_test.dart runs them, then --publish --built sends these very files.`);
   process.exit(0);
 }
 

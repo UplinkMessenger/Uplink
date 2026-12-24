@@ -858,11 +858,11 @@ class Voice extends ChangeNotifier {
     return out.values.toList()..sort((a, b) => b.lastAt.compareTo(a.lastAt));
   }
 
-  /// How many messages [threadsIn] went through (test/perf_audit6_circleside_test.dart).
+  /// How many messages [threadsIn] went through (test/ui/circles/perf_audit6_circleside_test.dart).
   @visibleForTesting
   static int threadMessagesVisited = 0;
 
-  /// How many messages [unreadIn] and [mentionsIn] went through (test/perf_audit6_circles3_test.dart).
+  /// How many messages [unreadIn] and [mentionsIn] went through (test/circles/perf_audit6_circles3_test.dart).
   @visibleForTesting
   static int unreadMessagesVisited = 0;
 
@@ -1730,7 +1730,7 @@ class MovedCall {
 /// talking in a call and switch to your phone a "would you like to reconnect" notification could be nice. Maybe a
 /// sticky toast notification?"). It holds the call from [moved] until the person brings it back ([bringBack]) or puts
 /// the note away ([dismiss]), and lets go of it by itself when the call is over ([looked]: nobody left in its room)
-/// or after [keep], when the offer is stale. The screens only draw what it holds (lib/ui/call_moved_note.dart).
+/// or after [keep], when the offer is stale. The screens only draw what it holds (lib/ui/calls/call_moved_note.dart).
 class MovedAway extends ValueNotifier<MovedCall?> {
   MovedAway({required this.bring, this.keep = const Duration(minutes: 10)}) : super(null);
 

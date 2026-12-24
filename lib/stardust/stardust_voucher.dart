@@ -9,7 +9,7 @@
 /// names who receives.
 ///
 /// **The hashing is EIP-712's**, written out here rather than taken from a wallet, so the app can say who signed a
-/// voucher before a wallet is asked anything: test/stardust_voucher_test.dart holds it to the EIP's own "Mail" example
+/// voucher before a wallet is asked anything: test/stardust/stardust_voucher_test.dart holds it to the EIP's own "Mail" example
 /// and to the vector the relay's own encoder (relay, services/relay/lib/eip712.dart) is held to.
 ///
 /// **The call data is the ABI's**: the selector (the first four bytes of the Keccak-256 of the function's signature),

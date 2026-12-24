@@ -11,7 +11,7 @@ import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/own_wallet.dart';
-import '../common.dart';
+import '../common/common.dart';
 
 /// Asks the person to approve [q]: true where they pressed to send. [name] is whom it is for, where it is a friend.
 Future<bool> approveOwnSend(BuildContext context, OwnSendQuote q, {String? name}) async {

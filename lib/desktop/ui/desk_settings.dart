@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapitalization;
-import '../../ui/boned.dart';
-import '../../ui/whats_new.dart' show showWhatsNew;
+import '../../ui/common/boned.dart';
+import '../../ui/shell/whats_new.dart' show showWhatsNew;
 import 'package:flutter/widgets.dart';
 
 import '../platform.dart';
@@ -9,18 +9,18 @@ import 'package:glacier/glacier.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
-import '../../ui/common.dart';
-import '../../ui/computers.dart';
-import '../../ui/gm_guide_screen.dart';
-import '../../ui/jump_to_latest.dart' show ScrollMemory;
-import '../../ui/settings.dart';
-import '../../ui/settings_panes.dart' show aboutLicences, versionTapped;
+import '../../ui/common/common.dart';
+import '../../ui/account/computers.dart';
+import '../../ui/inbox/gm_guide_screen.dart';
+import '../../ui/chat/jump_to_latest.dart' show ScrollMemory;
+import '../../ui/settings/settings.dart';
+import '../../ui/settings/settings_panes.dart' show aboutLicences, versionTapped;
 import '../../gm/google_signin.dart';
 import '../../gm/google_signin_flow.dart';
 import '../../gm/rcs_share.dart';
 import '../../me/me.dart' show Me;
 import '../../sms.dart' show Sms;
-import '../../ui/account_screens.dart' show SignInScreen;
+import '../../ui/account/account_screens.dart' show SignInScreen;
 import '../desk_texts.dart' show DeskPhoneAccount;
 import '../gm_web.dart';
 import '../private_browser.dart';
@@ -248,7 +248,7 @@ class _GmPageState extends State<_GmPage> {
                   label: 'Unpair Google Messages',
                   hint: const Tr('This computer stops showing Google Messages\' conversations. Google Messages lists it under Device pairing until then.'),
                   onPress: () => showChoices(context, title: 'Unpair Google Messages from this computer?', choices: [
-                    // Where each conversation was left goes too (lib/ui/jump_to_latest.dart): paired again, perhaps with another phone,
+                    // Where each conversation was left goes too (lib/ui/chat/jump_to_latest.dart): paired again, perhaps with another phone,
                     // the same thread numbers name other conversations.
                     Choice('Unpair', Lucide.unlink, () async {
                       try {
@@ -576,7 +576,7 @@ List<Widget> _aboutPage(BuildContext context, DeskSettings d, AppState app) {
   return [
     PaneSection(title: 'Uplink for $desktopName', children: [
       SettingRow(icon: _icon(Lucide.ghost), label: 'Version', value: Text(d.link.app), onPress: () => versionTapped(context, app, updateRow: 'Look for an update', check: d.updates?.installed == null ? null : d.updates!.check)),
-      // The release notes again (lib/ui/whats_new.dart).
+      // The release notes again (lib/ui/shell/whats_new.dart).
       SettingRow(icon: _icon(Lucide.sparkles), label: 'What\'s new', hint: const Tr('What the last update brought.'), onPress: () => showWhatsNew(context)),
       SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', hint: const Tr('How everything works, step by step, at uplinkmessenger.com/docs.'), onPress: openDocs),
       // Only with a phone linked: a computer of its own sends and receives itself.

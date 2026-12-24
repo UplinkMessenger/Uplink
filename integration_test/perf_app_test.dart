@@ -11,7 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/links.dart';
 import 'package:ghost_messaging/desktop/main.dart';
-import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:integration_test/integration_test.dart';
 
 import '../tool/perf/probe.dart';

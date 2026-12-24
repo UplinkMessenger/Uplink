@@ -5,7 +5,7 @@ import 'inbox.dart';
 /// A chat's messages told apart: the
 /// chat's own, and each thread's replies under the message it hangs from ([InboxMessage.thread]). Slack and Google
 /// Chat keep a thread's replies off the channel; here they are off the chat too, in the thread's aside
-/// (lib/ui/inbox_thread.dart), with a line under the message saying how many and who wrote last.
+/// (lib/ui/inbox/inbox_thread.dart), with a line under the message saying how many and who wrote last.
 ///
 /// Nothing is ever left out of both: a reply whose thread's first message is not held (it is further back than what
 /// has been brought down, or was deleted) stays in the chat, quoting what it answers as it did before there were
@@ -13,7 +13,7 @@ import 'inbox.dart';
 class InboxThreads {
   InboxThreads._(this.timeline, this._replies, this.strays);
 
-  /// How often a chat's messages were told apart, for a test to count (test/perf_audit6_inbox3_test.dart); counted in
+  /// How often a chat's messages were told apart, for a test to count (test/inbox/perf_audit6_inbox3_test.dart); counted in
   /// asserts only.
   @visibleForTesting
   static int debugMade = 0;

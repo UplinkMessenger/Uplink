@@ -9,10 +9,10 @@ import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../sms.dart';
-import '../ui/boned.dart';
+import '../ui/common/boned.dart';
 import '../art/app_icon.dart';
 import '../kit/settings_kit.dart';
-import '../ui/common.dart' show GhostPage, push;
+import '../ui/common/common.dart' show GhostPage, push;
 import 'codes.dart' show signInCode;
 import 'registry.dart';
 import 'shown_store.dart';
@@ -243,7 +243,7 @@ class TranslatePlugin extends UplinkPlugin {
   // --- a message's menu ---------------------------------------------------------------------------------------------
 
   /// The lines for one message's menu: Translate (where it is not done by itself), and once translated, Copy
-  /// translation and the way round it is shown. "Show original" is the edit's own line (lib/ui/thread.dart), so
+  /// translation and the way round it is shown. "Show original" is the edit's own line (lib/ui/chat/thread.dart), so
   /// these say "untranslated".
   static List<PluginAction> menu(MessageFacts facts, PluginPrefs prefs) {
     if (facts.outgoing != false || facts.id == null) return const [];

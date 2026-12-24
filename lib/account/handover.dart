@@ -26,7 +26,7 @@ import 'package:uplink_crypto/account_crypto.dart';
 /// - **Never** logged, written anywhere on the way, or kept by the relay (the room's packets are passed on, not kept).
 ///
 /// The phone asks its own lock before [HandoverPhone.approve] is called; that is the screen's work
-/// (lib/ui/handover_screens.dart), since this file knows nothing of the device.
+/// (lib/ui/account/handover_screens.dart), since this file knows nothing of the device.
 abstract final class Handover {
   /// How long a code is good for, counted on each side from when that side began.
   static const lifetime = Duration(minutes: 2);

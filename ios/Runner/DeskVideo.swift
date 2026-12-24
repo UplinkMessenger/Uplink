@@ -71,7 +71,7 @@ final class DeskVideo: NSObject, AVPlayerViewControllerDelegate {
     let seconds = CMTimeGetSeconds(asset.duration)
     let millis = seconds.isFinite && seconds > 0 ? Int(seconds * 1000) : 0
     // The video's own size as it plays (one filmed upright is kept on its side): the conversation says how small a
-    // video came (lib/ui/video.dart). The file's size is known to the caller, which holds its bytes.
+    // video came (lib/ui/calls/video.dart). The file's size is known to the caller, which holds its bytes.
     var own = CGSize.zero
     if let track = asset.tracks(withMediaType: .video).first {
       let turned = track.naturalSize.applying(track.preferredTransform)

@@ -15,7 +15,7 @@ import '../../desktop/windows_programs.dart';
 import '../folder_sync.dart';
 import '../../kit/settings_kit.dart';
 import '../../platform_info.dart';
-import '../../ui/common.dart';
+import '../../ui/common/common.dart';
 import '../../l10n/words.dart';
 
 typedef FolderPickerHost = ({String? system, Future<ProcessResult> Function(String, List<String>) run});

@@ -14,14 +14,14 @@ import 'package:ghost_messaging/notes/notes_doc.dart';
 import 'package:ghost_messaging/plugins/pack/installed.dart'
     show InstalledPlugins;
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/ui/common.dart' show RightClick;
-import 'package:ghost_messaging/ui/hangout_screen.dart';
-import 'package:ghost_messaging/ui/inbox_ui.dart';
-import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/common/common.dart' show RightClick;
+import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
+import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
-import 'package:ghost_messaging/ui/text_scale.dart';
-import 'package:ghost_messaging/ui/window_chrome.dart';
+import 'package:ghost_messaging/ui/common/text_scale.dart';
+import 'package:ghost_messaging/ui/shell/window_chrome.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'fixtures.dart';
 

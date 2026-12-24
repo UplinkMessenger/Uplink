@@ -15,7 +15,7 @@ This is the implementation guide for the selected fixes, settings migration and 
 
 Before sending or retrying an automated challenge, Human check verifies the destination. Workspace channels, threads and forums are ineligible. Discord uses local review even for direct requests. Secondary inbox views can include an item already filed elsewhere, preserving its primary category and unread count. Scope hints cover device, circle, administrator, connection and availability requirements.
 
-The [catalog test](../test/plugin_release_test.dart) compares the registry with the checked-in inventory and help. Run `flutter test --dart-define=UPDATE_PLUGIN_CATALOG=true test/plugin_release_test.dart` after an intentional inventory change and review the diff. The [audit fixtures](../test/plugin_checks_test.dart) cover overlapping views and the disclosure comparison.
+The [catalog test](../test/plugins/plugin_release_test.dart) compares the registry with the checked-in inventory and help. Run `flutter test --dart-define=UPDATE_PLUGIN_CATALOG=true test/plugins/plugin_release_test.dart` after an intentional inventory change and review the diff. The [audit fixtures](../test/plugins/plugin_checks_test.dart) cover overlapping views and the disclosure comparison.
 
 ## Slack and Discord
 
@@ -29,7 +29,7 @@ The [catalog test](../test/plugin_release_test.dart) compares the registry with 
 - Choose **Archived threads** in the channel menu to browse public threads or private threads you’ve joined. Select **Reopen** and confirm. Uplink opens the thread without sending a message. Reopening a locked thread requires Manage Threads and keeps the lock in place. **Threads & forums** also lists known threads and links to archived forum posts. Creating forum posts still opens Discord. Older helpers keep their existing Discord links until updated.
 - **Mentions & replies** uses loaded messages in the selected workspace. Its filters show direct mentions, replies to you and followed conversations. Muted conversations are excluded. Search, pins and notifications can open a specific message. A missing message may still be unavailable after a bounded history request.
 
-These changes use existing connections and grant plugins no additional access. The [integration tests](../test/discord_slack_test.dart) use synthetic accounts and helper responses.
+These changes use existing connections and grant plugins no additional access. The [integration tests](../test/ui/inbox/discord_slack_test.dart) use synthetic accounts and helper responses.
 
 Choose **Save source on this device** or **Follow changes on this device** on an eligible workspace message. Use **Saved sources** in that workspace to check status, open the source or remove it. The composer shows **Forms** only when an eligible form is installed and enabled. A user can try a form with sample data from the review screen without connecting an account.
 
@@ -63,10 +63,10 @@ Run from the app checkout on macOS or Linux with the Flutter dependencies instal
 mkdir -p build/adapters
 dart compile exe tool/adapters/teams.dart -o build/adapters/teams-sidecar
 dart compile exe tool/adapters/googlechat.dart -o build/adapters/googlechat-sidecar
-flutter test --dart-define=CHECK_ADAPTER_BINARIES=true test/adapter_delivery_test.dart
-flutter test test/plugin_release_test.dart test/human_check_test.dart test/plugin_checks_test.dart
-flutter test test/workspace_capabilities_test.dart test/slack_workspaces_test.dart test/discord_servers_test.dart
-flutter test test/inbox_teams_test.dart test/inbox_google_chat_test.dart test/helper_publish_test.dart
+flutter test --dart-define=CHECK_ADAPTER_BINARIES=true test/inbox/adapter_delivery_test.dart
+flutter test test/plugins/plugin_release_test.dart test/inbox/human_check_test.dart test/plugins/plugin_checks_test.dart
+flutter test test/ui/workspace/workspace_capabilities_test.dart test/ui/workspace/slack_workspaces_test.dart test/inbox/discord_servers_test.dart
+flutter test test/inbox/inbox_teams_test.dart test/inbox/inbox_google_chat_test.dart test/inbox/helper_publish_test.dart
 (cd packages/uplink_plugin_kit && dart test)
 (cd services/relay && dart test test/market*_test.dart)
 cmp packages/uplink_plugin_kit/lib/forms.dart services/relay/lib/market_form.dart

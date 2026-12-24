@@ -10,7 +10,7 @@ import '../voice/channels.dart' show Voice;
 /// The call in a small window over everything (GMFB-41, from the Uplink gap review: "An always-on-top call overlay for
 /// games on desktop"): in a call on a computer, Mini window (the call's dock, and a shortcut in Settings › Keyboard
 /// shortcuts) makes the app's window small and keeps it above every other window, a game's among them, with the call's
-/// faces rippling as they talk and Mute, Deafen and Leave (lib/ui/call_mini.dart). Back to the full window, the
+/// faces rippling as they talk and Mute, Deafen and Leave (lib/ui/calls/call_mini.dart). Back to the full window, the
 /// shortcut again, or the call ending gives the window its size, place and level back.
 ///
 /// The window is the runner's to change ("ghost_desktop/window", `mini`, with `on` and the size in logical pixels):
@@ -21,7 +21,7 @@ import '../voice/channels.dart' show Voice;
 ///   now run, an app can't keep its window above others (GTK's keep-above is a request X11 window managers honour and
 ///   Wayland ones do not), so it would be a small window that falls behind the game.
 ///
-/// The app under the small window is kept as it was, laid out at its own size and not drawn (lib/ui/call_mini.dart's
+/// The app under the small window is kept as it was, laid out at its own size and not drawn (lib/ui/calls/call_mini.dart's
 /// CallMiniFrame), so the pages open, the list's place and the composer's words are there again afterwards.
 class CallMini extends ChangeNotifier {
   /// [inCall] and [calls]: whether there is a call, and what says when that changes; Voice's, but for a test.

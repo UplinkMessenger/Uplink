@@ -14,13 +14,13 @@ import '../../circles/circles.dart';
 import '../../plugins/pack/call_media.dart';
 import '../../plugins/plugin.dart';
 import '../../plugins/soundboard.dart';
-import '../spotify_panel.dart';
+import '../inbox/spotify_panel.dart';
 import '../../plugins/registry.dart';
 import '../../plugins/record_call.dart';
 import '../../voice/channels.dart';
 import '../../voice/voice.dart';
 import '../../voice/watch_together.dart';
-import '../common.dart';
+import '../common/common.dart';
 
 /// One thing a plugin offers in a call's menu, as the call's page draws it.
 @immutable

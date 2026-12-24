@@ -25,7 +25,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
-import 'package:ghost_messaging/ui/settings_panes.dart' show appVersion;
+import 'package:ghost_messaging/ui/settings/settings_panes.dart' show appVersion;
 
 import 'live_kit.dart';
 

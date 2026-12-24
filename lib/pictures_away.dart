@@ -10,8 +10,8 @@ import 'kit/picture_decode.dart' show clearPictureBytes;
 import 'memory_policy.dart';
 import 'memory_sampler.dart';
 import 'platform_info.dart';
-import 'ui/fx_cache.dart';
-import 'ui/name_raster_cache.dart';
+import 'ui/look/fx_cache.dart';
+import 'ui/look/name_raster_cache.dart';
 
 /// Lets decoded pictures go while the app can't be seen, and adapts cache limits to memory pressure.
 ///

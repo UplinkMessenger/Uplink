@@ -9,8 +9,8 @@ import '../../l10n/words.dart';
 import '../../me/me.dart';
 import '../../plugins/plugin_sync.dart';
 import '../../plugins/portable_sync.dart';
-import '../common.dart' show Choice, push, showChoices;
-import '../settings.dart' show SettingsSectionScreen;
+import '../common/common.dart' show Choice, push, showChoices;
+import '../settings/settings.dart' show SettingsSectionScreen;
 
 /// "Sync plugins across my devices" (GMFB-9, @kevin: "It would be convenient to sync plugins across devices at least
 /// for the messaging apps and stuff"): in Settings › Plugins and under the Marketplace's Added. On unless switched off;

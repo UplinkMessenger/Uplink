@@ -83,7 +83,7 @@ Run from the repository root with the pinned Flutter SDK.
 make doctor
 make bootstrap
 (cd native/uplink_compute && cargo test --release --locked)
-flutter test --no-pub test/command_search_v1_test.dart test/command_worker_test.dart test/message_worker_test.dart test/command_palette_sources_test.dart test/palette_engine_test.dart
+flutter test --no-pub test/ui/command_palette/command_search_v1_test.dart test/ui/command_palette/command_worker_test.dart test/compute/message_worker_test.dart test/ui/command_palette/command_palette_sources_test.dart test/compute/palette_engine_test.dart
 ```
 
 The Flutter tests load the packaged library, force both execution paths

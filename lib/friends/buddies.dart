@@ -327,7 +327,7 @@ class Buddies extends ChangeNotifier {
   List<Buddy> get roomFriends => [for (final b in shownFriends) if (!beyond(b)) b];
 
   /// How many times a list was gone through whole for one of each username ([onePerUsername]), and how many times
-  /// [all] was gone through for its ids ([byId]): counted for test/perf_audit6_presence_test.dart.
+  /// [all] was gone through for its ids ([byId]): counted for test/friends/perf_audit6_presence_test.dart.
   @visibleForTesting
   static int debugPasses = 0;
   @visibleForTesting
@@ -1852,7 +1852,7 @@ class Buddies extends ChangeNotifier {
   }
 
   /// Who [username] is, as the add-friend drawer shows it while it is typed: nobody, this install itself, or someone
-  /// (lib/ui/add_friend_drawer.dart). Asks the same server [add] asks.
+  /// (lib/ui/people/add_friend_drawer.dart). Asks the same server [add] asks.
   Future<BuddyLookup> lookup(String username) async {
     if (_remote) return BuddyLookup.values.asNameMap()['${(await _ask({'op': 'lookup', 'u': username}))['found']}'] ?? BuddyLookup.nobody;
     final typed = splitUsername(username);

@@ -10,7 +10,7 @@ import java.io.File
 /**
  * No notification for a text the list hides (GMFB-18, Matt, Android 0.12.3: "If we dont have a specific kind of message
  * enabled like political messages we shouldn't get notified via sms for those messages"). The rules and the answers
- * are the Dart side's (lib/plugins/notify_hush.dart), written to test/notify_hush_vectors.json by test/notify_hush_test.dart.
+ * are the Dart side's (lib/plugins/notify_hush.dart), written to test/notify_hush_vectors.json by test/plugins/notify_hush_test.dart.
  */
 class NotifyHushTest {
     private val scenarios = JSONObject(File("../../test/notify_hush_vectors.json").readText()).getJSONArray("scenarios")

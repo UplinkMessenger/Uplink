@@ -1,5 +1,5 @@
 // The automod's two signed pieces in a space (the SDK's automod/README.md, "On the wire"; sdk
-// js/src/automod_signed.ts, byte for byte: test/automod_test.dart holds both to vectors/automod.json). Kept beside the
+// js/src/automod_signed.ts, byte for byte: test/automod/automod_test.dart holds both to vectors/automod.json). Kept beside the
 // roster as a space's description is ([SpaceAbout]), never in it: an older build rebuilds a roster's signed bytes from
 // the fields it knows, so a new field there would have it refuse every roster.
 //

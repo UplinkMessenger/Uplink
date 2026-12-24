@@ -1,5 +1,5 @@
 /// A voice message sent in another voice. The plugin is lib/plugins/voice_changer.dart; its
-/// pages are lib/ui/voice_changer_ui.dart.
+/// pages are lib/ui/calls/voice_changer_ui.dart.
 ///
 /// Since 2026-11-21 a call's voice is changed too, and its choices are kept here: on this device as it is said
 /// ([VoiceEffect], native/voicefx) or by ElevenLabs a phrase behind ([CallVoiceWay]; lib/voice/live_changer.dart does

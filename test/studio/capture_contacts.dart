@@ -8,9 +8,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:ghost_messaging/ui/contacts.dart';
+import 'package:ghost_messaging/ui/people/contacts.dart';
 
-import '../inbox_screens_test.dart' show ContactsNetwork;
+import '../inbox/inbox_screens_test.dart' show ContactsNetwork;
 import '../support/list_harness.dart';
 import 'fixtures.dart' show names;
 

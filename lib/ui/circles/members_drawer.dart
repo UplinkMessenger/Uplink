@@ -23,20 +23,20 @@ import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../voice/channels.dart' show Voice;
-import '../boned.dart';
+import '../common/boned.dart';
 import '../command_palette/command_palette.dart' show ChatSearch;
-import '../shell.dart' show AppShell;
-import '../common.dart' show Avatar, GhostPage, IconTap, MenuTarget, panelAlignment, showPanel;
+import '../shell/shell.dart' show AppShell;
+import '../common/common.dart' show Avatar, GhostPage, IconTap, MenuTarget, panelAlignment, showPanel;
 import '../dialup/bevel.dart';
-import '../verified_badge.dart';
-import '../drawer_head.dart';
+import '../people/verified_badge.dart';
+import '../shell/drawer_head.dart';
 import '../name_tags/name_tags.dart' show NameTag, nameplateStyle;
-import '../flat_line.dart' show pictureOfSpace;
-import '../hangout_screen.dart' show SpacePicture;
-import '../nav_bar.dart' show HoverTip;
-import '../ripple_avatar.dart';
+import '../chat/flat_line.dart' show pictureOfSpace;
+import '../calls/hangout_screen.dart' show SpacePicture;
+import '../shell/nav_bar.dart' show HoverTip;
+import '../look/ripple_avatar.dart';
 import '../space_designs/space_design.dart' show callLevels;
-import '../watched.dart';
+import '../calls/watched.dart';
 import 'circle_face.dart';
 import 'circle_invite.dart';
 import 'circle_relays_ui.dart';
@@ -101,7 +101,7 @@ class MembersDrawer extends StatelessWidget implements UsagePage {
           constraints: BoxConstraints(maxWidth: t.lenOf('30rem'), maxHeight: math.max(t.lenOf('12rem'), MediaQuery.sizeOf(context).height - pad.top - foot - t.space(8))),
           child: _Frame(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              // The invite drawer's own head (lib/ui/drawer_head.dart): the same words in the same places.
+              // The invite drawer's own head (lib/ui/shell/drawer_head.dart): the same words in the same places.
               DrawerHead(title: title, subtitle: subtitle, face: face, closeKey: const ValueKey('members-close')),
               // Add people at the top: the drawer gives way to the invite drawer, raised from where this one was.
               if (add != null)

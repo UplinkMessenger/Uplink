@@ -455,7 +455,7 @@ class RecordingPlayback extends ChangeNotifier implements RecordingDesk {
 }
 
 /// One voice's player: media_kit (libmpv) on Android, the Mac and Windows, the video_player package (AVFoundation) on
-/// the iPhone, as the app's video player has them (lib/ui/video_engine.dart).
+/// the iPhone, as the app's video player has them (lib/ui/calls/video_engine.dart).
 abstract class VoicePlayer {
   static VoicePlayer make() => !kIsWeb && PlatformInfo.isIOS ? _AvVoice() : _MpvVoice();
 

@@ -25,7 +25,7 @@ import 'voice.dart';
 ///   said again on coming in, so they are there for whoever comes back to an empty room.
 ///
 /// **The figure.** Today each person is drawn as their profile picture with the call's ripple round it
-/// (lib/ui/open_space_view.dart). What is said about a place already carries which way they face and whether they are
+/// (lib/ui/spaces/open_space_view.dart). What is said about a place already carries which way they face and whether they are
 /// walking, and the view draws people through one builder ([OpenFigure] is what it is handed), so a character in the
 /// picture's place is a new builder and, for its cosmetics, one more field (`f`) beside these: nothing here changes.
 class OpenWorld {

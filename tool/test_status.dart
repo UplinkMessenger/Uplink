@@ -1,4 +1,4 @@
-// The tests' last results, for Settings › E2E & Unit Tests in developer mode (lib/ui/test_status_pane.dart). A phone
+// The tests' last results, for Settings › E2E & Unit Tests in developer mode (lib/ui/settings/test_status_pane.dart). A phone
 // or a Mac can't run them, so the app shows what this wrote last, bundled with the build:
 //
 //     dart run tool/test_status.dart unit                 the unit tests: every *_test.dart in test/ but the live ones

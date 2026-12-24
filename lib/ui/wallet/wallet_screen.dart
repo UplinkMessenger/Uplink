@@ -21,7 +21,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../boned.dart';
+import '../common/boned.dart';
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../desktop/ui/qr.dart';
@@ -35,13 +35,13 @@ import '../../stardust/stardust_here.dart';
 import '../../stardust/stardust_v2.dart' show StardustV2;
 import '../../wallet/chains.dart';
 import '../../wallet/wallet.dart';
-import '../common.dart';
+import '../common/common.dart';
 import 'coin_icon.dart';
 import 'stardust_links.dart';
 import 'stardust_move.dart';
 import '../circles/circle_paid.dart' show PostBalancesSection;
 import '../dialup/bevel.dart' show isBevelChrome;
-import '../settings.dart' show settingsWaiting;
+import '../settings/settings.dart' show settingsWaiting;
 
 /// Copies [text] and says [said].
 Future<void> walletCopy(BuildContext context, String text, String said) => copyWithFeedback(context, text, said);

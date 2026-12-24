@@ -6,7 +6,7 @@ import 'package:ghost_messaging/app_lock/app_lock.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/island_notice.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
-import 'package:ghost_messaging/ui/app_lock_ui.dart';
+import 'package:ghost_messaging/ui/account/app_lock_ui.dart';
 
 import '../studio/fixtures.dart';
 import 'film.dart';
