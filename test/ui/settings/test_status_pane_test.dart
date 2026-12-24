@@ -182,7 +182,7 @@ void main() {
     await h.again(tester, '5-settings-tests-area', dark: true);
     await tester.pump(const Duration(milliseconds: 500));
     // The failing file first, each with its own bar.
-    final settings = row('test-file-test/settings_test.dart'), accent = row('test-file-test/accent_test.dart');
+    final settings = row('test-file-test/ui/settings/settings_test.dart'), accent = row('test-file-test/appearance/accent_test.dart');
     expect(tester.getRect(settings).top, lessThan(tester.getRect(accent).top));
     expect(painterIn(tester, settings).outcomes, [TestOutcome.passed, TestOutcome.failed, TestOutcome.passed, TestOutcome.skipped]);
     expect(find.descendant(of: accent, matching: find.text('2 / 2')), findsOneWidget);

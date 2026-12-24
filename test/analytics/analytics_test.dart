@@ -556,7 +556,7 @@ void main() {
   test('an error is said by its kind and the line of the app\'s code, never its words, and once', () async {
     final app = AppState();
     Analytics.instance.useForTest(app);
-    final stack = StackTrace.fromString('#0      _Row.build (package:ghost_messaging/ui/thread.dart:120:9)\n#1      StatelessElement.build (package:flutter/src/widgets/framework.dart:5781:49)');
+    final stack = StackTrace.fromString('#0      _Row.build (package:ghost_messaging/ui/chat/thread.dart:120:9)\n#1      StatelessElement.build (package:flutter/src/widgets/framework.dart:5781:49)');
     Analytics.instance.failed(StateError('Maya Example has no number'), stack);
     Analytics.instance.failed(StateError('again'), stack);
     await Analytics.instance.flush();

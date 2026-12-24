@@ -22,7 +22,7 @@ tests=()
 for suite in "${suites[@]}"; do
   found=$(find test -name "${suite}_test.dart")
   [[ -n "$found" ]] || { echo "No test named ${suite}_test.dart" >&2; exit 1; }
-  tests+=("$found")
+  while IFS= read -r test; do tests+=("$test"); done <<< "$found"
 done
 flutter test --no-pub "${tests[@]}"
 if [[ "$AREA" == memory ]]; then
