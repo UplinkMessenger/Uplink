@@ -484,7 +484,8 @@ class StudioData {
           by: 'p0',
           byName: names[0],
           at: ago(i * 20 + 3),
-          thumb: i == 0 ? cover : null,
+          // A saved message keeps no preview over SpaceFile.maxThumb, so a full-size cover needs a small one.
+          thumb: i > 0 ? null : _images['preview'] == null ? cover : base64Decode(_images['preview'] as String),
         ),
     ];
     FilesStore.instance.put(files, assets, folders: {'Mobile', 'Brand'});
