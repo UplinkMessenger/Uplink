@@ -69,6 +69,11 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['uplink rests when you look away'], Lucide.pause),
+  (['search answers as you type'], Lucide.search),
+  (['sending big files, cutting photos'], Lucide.gauge),
+  (['see the files uplink has kept'], Lucide.hardDrive),
+  (['an upload that meets a problem'], Lucide.refreshCw),
   (['orbit brings 17 new sounds'], LucideMore.headphones),
   (['your callsign is', 'four-note callsign', 'new callsign follows'], Lucide.waves),
   (['hold send to say it louder'], Lucide.send),

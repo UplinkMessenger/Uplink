@@ -24,6 +24,13 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.16.2', '2026-12-23', [
+    'Uplink rests when you look away: decorations pause while you use another app, so an open chat asks far less of your computer.',
+    'Search answers as you type, even across tens of thousands of messages, without holding up the keyboard.',
+    'Sending big files, cutting photos and reopening long recordings take less work.',
+    'See the files Uplink has kept from your chats under Settings › Storage. Clear them there, or set a limit.',
+    'An upload that meets a problem now stops and offers to try again, where it could stay stuck before.',
+  ]),
   ReleaseNotes('0.16.1', '2026-12-23', [
     'Your callsign now matches your theme, from the rings on your profile to the glow when you play a note.',
     'On Mac, a signal sweeps out from the Uplink logo to reveal your chats as the app opens.',
