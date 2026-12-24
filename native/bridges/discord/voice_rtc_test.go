@@ -1,3 +1,7 @@
+// Tests native/bridges/discord/voice_rtc.go, the call between the helper and Uplink on one computer: only this
+// computer's own addresses are let in, and sound still arrives where the app offers a network adapter's address and
+// never loopback, as on Windows.
+
 package main
 
 import (

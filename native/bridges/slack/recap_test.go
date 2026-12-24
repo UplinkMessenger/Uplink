@@ -1,3 +1,6 @@
+// Tests native/bridges/slack/recap.go, what a recap reads from Slack: chats that are not archived or with a deleted
+// person, and the older messages that new replies belong to, found through search.
+
 package main
 
 import (

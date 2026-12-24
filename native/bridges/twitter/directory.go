@@ -1,3 +1,7 @@
+// Finding a person on X and opening a chat with them: the `lookup` and `open` requests
+// (native/bridges/twitter/PROTOCOL.md). Opening only asks X whether they take messages and works out the chat's id:
+// nothing is made or sent.
+
 package main
 
 import (

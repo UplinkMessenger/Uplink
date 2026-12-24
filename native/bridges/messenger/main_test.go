@@ -1,3 +1,7 @@
+// Tests the Messenger helper with rows made by hand and stand-ins for Meta's pages, nothing online: requests, the kept
+// session, the shapes given to the app, encrypted chats, signing in and being refused, and asking for messages Meta
+// does not send by itself (native/bridges/messenger/moved.go).
+
 package main
 
 import (

@@ -1,3 +1,6 @@
+// Tests who native/bridges/twitter/directory.go offers from X's search: not the account itself, nor anyone blocked on
+// either side.
+
 package main
 
 import (

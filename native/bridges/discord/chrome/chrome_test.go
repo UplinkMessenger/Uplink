@@ -1,3 +1,7 @@
+// Holds native/bridges/discord/chrome/chrome.go to a real Chrome's handshake: its nineteen extensions, the filler ones
+// first and last, and the two things Chrome has added since the library's own copy. Discord refuses a sign-in whose
+// handshake is older.
+
 package chrome
 
 import (

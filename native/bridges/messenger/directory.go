@@ -1,3 +1,7 @@
+// Finding a person on Messenger and opening a chat with them: the `lookup` and `open` requests
+// (native/bridges/messenger/PROTOCOL.md). Opening asks Messenger which chat the two have, encrypted or not, and sends
+// no message to find out.
+
 package main
 
 import (

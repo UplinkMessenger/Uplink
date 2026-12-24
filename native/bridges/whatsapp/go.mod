@@ -1,3 +1,6 @@
+// Uplink's WhatsApp helper, a Go module of its own, built on whatsmeow. It keeps its keys in SQLite through cgo, so it
+// needs a C compiler.
+
 module ghostmessaging/whatsappsidecar
 
 go 1.26.0

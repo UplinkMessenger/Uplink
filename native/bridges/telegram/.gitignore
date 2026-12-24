@@ -1,1 +1,2 @@
+# Where native/bridges/telegram/build-tdlib.sh fetches and builds TDLib when TDLIB_WORK names no other folder.
 /build

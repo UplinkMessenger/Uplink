@@ -1,3 +1,6 @@
+// Tests the Instagram helper with hand-built values and Instagram's own JSON, nothing online: reading requests, the
+// kept session, the words for a refusal, and the shapes native/bridges/instagram/shape.go gives the app.
+
 package main
 
 import (

@@ -1,3 +1,5 @@
+// Uplink's X helper, a Go module of its own, built on twittermeow from mautrix-twitter.
+
 module ghostmessaging/twittersidecar
 
 go 1.26.0

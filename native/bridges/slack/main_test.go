@@ -1,3 +1,6 @@
+// Tests the Slack helper: its pure parts with hand-built values, then its whole protocol against a stand-in for Slack
+// (web API, files and live connection) that has two workspaces. Nothing here reaches slack.com.
+
 package main
 
 import (

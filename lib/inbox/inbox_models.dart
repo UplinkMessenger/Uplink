@@ -1,3 +1,5 @@
+// What every other network's chats are told in: chats, messages, media, reactions, cards and contacts, and how far a
+// sign-in has come. No Flutter here: Teams' and Google Chat's helper programs (tool/adapters/) are built with it too.
 import 'package:meta/meta.dart';
 
 /// Where a network stands.

@@ -1,3 +1,6 @@
+// Tests the X helper with hand-built values and a stand-in for X, nothing online: requests, cookies, the passcode and
+// the kept keys, opening sealed messages, catching up after the live connection was down, and a session X refuses.
+
 package main
 
 import (

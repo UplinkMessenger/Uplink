@@ -1,3 +1,7 @@
+// Tests seal.go: the session file opens only with the key and the name it was written with, and one kept in the open
+// from before there was a key is sealed when read. test/helper_start_test.dart holds the same sealed file, so Uplink
+// and the helpers agree on every byte. The same file in every helper with seal.go (native/bridges/tool/same.sh).
+
 package main
 
 import (

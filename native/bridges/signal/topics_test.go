@@ -1,3 +1,6 @@
+// Tests native/bridges/signal/topics.go: only plain text that stays may later be suggested as a topic. Disappearing
+// messages, view-once messages and anything with a file are left out.
+
 package main
 
 import (

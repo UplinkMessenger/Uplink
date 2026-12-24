@@ -1,3 +1,6 @@
+// Uplink's Instagram helper, a Go module of its own, built on instameow from mautrix-meta. The Messenger helper is
+// apart from it, on another part of the same library.
+
 module ghostmessaging/instagramsidecar
 
 go 1.26.0

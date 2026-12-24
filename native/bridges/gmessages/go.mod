@@ -1,3 +1,5 @@
+// Uplink's Google Messages helper, a Go module of its own, built on libgm from mautrix-gmessages.
+
 module ghostmessaging/gmsidecar
 
 go 1.26.0

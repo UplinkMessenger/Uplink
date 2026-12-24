@@ -1,3 +1,6 @@
+// Tests native/bridges/matrix/directory.go against a stand-in homeserver: searching invites nobody, and a first direct
+// chat makes one private, encrypted room, however often it is asked for.
+
 package main
 
 import (

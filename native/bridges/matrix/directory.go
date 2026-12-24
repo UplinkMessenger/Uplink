@@ -1,3 +1,7 @@
+// Finding a person on Matrix and starting a direct chat with them: the `lookup` and `direct` requests
+// (native/bridges/matrix/PROTOCOL.md). They are apart because starting a chat makes an encrypted room and invites the
+// person, and searching must not.
+
 package main
 
 import (

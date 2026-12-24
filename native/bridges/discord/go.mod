@@ -1,3 +1,6 @@
+// Uplink's Discord helper, a Go module of its own. It signs in as a person through Beeper's fork of discordgo, and
+// encrypts calls with a patched copy of dave-go (native/bridges/discord/third_party/dave-go/PATCHES.md).
+
 module ghostmessaging/discordsidecar
 
 go 1.26.0

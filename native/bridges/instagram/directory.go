@@ -1,3 +1,7 @@
+// Finding a person on Instagram and opening a chat with them: the `lookup` and `open` requests
+// (native/bridges/instagram/PROTOCOL.md). Opening sends nothing: a first chat has no thread yet, so it goes by the
+// person's id until their first message makes one.
+
 package main
 
 import (

@@ -1,3 +1,7 @@
+// Tests native/bridges/slack/cards.go with Slack's own JSON: pictures, videos, forwarded messages and link previews
+// become cards, a link that is not a web address is dropped, and pictures kept in Slack become files to download with
+// the session.
+
 package main
 
 import (

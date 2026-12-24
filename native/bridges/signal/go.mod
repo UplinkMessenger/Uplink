@@ -1,3 +1,6 @@
+// Uplink's Signal helper, a Go module of its own, built on signalmeow from mautrix-signal. That library's version
+// decides which commit of Signal's libsignal is built and linked in (tool/build/build-signalsidecar.sh).
+
 module ghostmessaging/signalsidecar
 
 go 1.26.0

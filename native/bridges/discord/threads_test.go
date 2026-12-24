@@ -1,3 +1,6 @@
+// Tests native/bridges/discord/threads.go: starting, reopening and listing Discord's threads, against a stand-in for
+// Discord. A private thread never becomes a public one, and a thread is looked at again before it is reopened.
+
 package main
 
 import (

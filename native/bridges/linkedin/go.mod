@@ -1,3 +1,5 @@
+// Uplink's LinkedIn helper, a Go module of its own, built on linkedingo from mautrix-linkedin.
+
 module ghostmessaging/linkedinsidecar
 
 go 1.26.0

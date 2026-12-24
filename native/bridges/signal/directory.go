@@ -1,3 +1,7 @@
+// Finding one person on Signal by a full phone number or username: the `lookup` request
+// (native/bridges/signal/PROTOCOL.md). The answer is their account id (ACI), the only one messages are sent to, never
+// the one that goes with their number (PNI).
+
 package main
 
 import (

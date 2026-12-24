@@ -1,3 +1,7 @@
+// Tests native/bridges/discord/voice_video.go: the camera and a shared screen in a Discord voice channel. Pictures are
+// put together only from unbroken packets, need Discord's permission and codec, and travel with Discord's end-to-end
+// encryption (DAVE).
+
 package main
 
 import (

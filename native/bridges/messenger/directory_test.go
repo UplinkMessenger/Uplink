@@ -1,3 +1,6 @@
+// Tests who native/bridges/messenger/directory.go offers from Messenger's search: each person once, and no group,
+// blocked person or the account itself.
+
 package main
 
 import (

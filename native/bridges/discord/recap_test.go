@@ -1,3 +1,6 @@
+// Tests `recap_chats` in native/bridges/discord/main.go, the list a recap reads: every direct message and group, past
+// the sidebar's first page, and no server's channels.
+
 package main
 
 import (

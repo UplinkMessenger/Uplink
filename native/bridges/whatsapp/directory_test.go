@@ -1,3 +1,6 @@
+// Tests directory.go: a person is looked up by one complete international number, and part of one, two at once or a
+// bare name is refused before anything is asked. Signal's and WhatsApp's helpers each hold this same file.
+
 package main
 
 import (

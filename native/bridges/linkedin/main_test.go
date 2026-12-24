@@ -1,3 +1,6 @@
+// Tests the LinkedIn helper with hand-built values, nothing online: reading requests, cookies and the kept session, the
+// words for a refusal, and the shapes native/bridges/linkedin/convert.go gives the app.
+
 package main
 
 import (

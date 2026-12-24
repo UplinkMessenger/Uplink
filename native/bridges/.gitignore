@@ -1,3 +1,5 @@
+# The programs a `go build` by hand leaves in the helpers' folders. Uplink's own builds (tool/build/) write to the app's
+# build folder instead.
 /whatsapp/whatsapp-sidecar
 /messenger/messengersidecar
 /instagram/instagramsidecar

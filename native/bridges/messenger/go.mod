@@ -1,3 +1,7 @@
+// Uplink's Messenger helper, a Go module of its own, built on messagix from mautrix-meta, and on whatsmeow for
+// encrypted chats. It has two SQLite drivers: native/bridges/messenger/db_cgo.go uses one with cgo (the phone),
+// native/bridges/messenger/db_purego.go the other (computers).
+
 module ghostmessaging/messengersidecar
 
 go 1.26.0

@@ -1,3 +1,6 @@
+// Finding one person on WhatsApp by a full phone number: the `lookup` request (native/bridges/whatsapp/PROTOCOL.md).
+// WhatsApp has no search by name, and nobody looked up is added to the contacts.
+
 package main
 
 import (

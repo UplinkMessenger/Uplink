@@ -1,3 +1,5 @@
+// Uplink's Slack helper, a Go module of its own, built on Beeper's fork of slack-go, as mautrix-slack is.
+
 module ghostmessaging/slacksidecar
 
 go 1.26.0

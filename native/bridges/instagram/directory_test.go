@@ -1,3 +1,6 @@
+// Tests who native/bridges/instagram/directory.go offers from Instagram's search: people under their messaging id, not
+// their profile id, and never the account itself.
+
 package main
 
 import (

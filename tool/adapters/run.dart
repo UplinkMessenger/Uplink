@@ -1,3 +1,5 @@
+// The loop Teams' and Google Chat's helper programs run: a request a line on standard input, answers and what changed
+// on standard output, both as JSON. The app's side of it is lib/inbox/office_bridge.dart.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

@@ -1,3 +1,6 @@
+// Uplink's Matrix helper, a Go module of its own, built on mautrix-go. Build it with `-tags goolm`, which does Matrix's
+// encryption in Go and needs no C library.
+
 module ghostmessaging/matrixsidecar
 
 go 1.26.0
