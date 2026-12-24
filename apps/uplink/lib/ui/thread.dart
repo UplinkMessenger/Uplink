@@ -92,7 +92,7 @@ import 'dialup/bevel.dart' show DialupColors, isDialup;
 import 'emoji_picker.dart';
 import 'emoji_suggestions.dart';
 import 'encryption.dart';
-import '../files/files.dart' show FileBadge;
+import '../files/ui/file_badge.dart' show FileBadge;
 import 'day_chapter.dart';
 import 'person_light.dart' show LitByPerson;
 import 'flat_line.dart' show FlatQuote, FlatLine, faceOfPicture;

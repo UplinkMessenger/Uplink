@@ -37,7 +37,7 @@ import '../../ui/video_screen.dart';
 import 'file_badge.dart';
 import 'file_actions.dart';
 import 'held_picture.dart';
-import '../../ui/skeleton.dart' show SkeletonPicture;
+import '../../ui/common/skeleton.dart' show SkeletonPicture;
 
 /// Whether this device plays video in the app's own player (lib/ui/video_engine.dart): every one, Windows too since
 /// libmpv came in.

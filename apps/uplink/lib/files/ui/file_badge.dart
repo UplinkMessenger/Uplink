@@ -15,7 +15,7 @@ import '../local_thumbs.dart';
 import '../../kit/settings_kit.dart';
 import '../../ui/boned.dart';
 import '../../ui/dialup/bevel.dart';
-import '../../ui/skeleton.dart' show SkeletonPicture;
+import '../../ui/common/skeleton.dart' show SkeletonPicture;
 
 /// Each kind's hue and icon.
 String fileHue(FileKind kind) => switch (kind) {

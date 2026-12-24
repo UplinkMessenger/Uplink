@@ -36,8 +36,8 @@ import 'package:ghost_messaging/voice/voice.dart';
 /// THREAD posts into the thread of the bot's own newest message in SPACE whose words begin with THREAD, as the app
 /// sends a reply in a thread ([HangoutRoom.sendWith]'s `thread`); with no such message it fails, posting nothing.
 ///
-/// `edit` changes the bot's own newest message in SPACE whose words begin with MATCH. WHO='kevin=<ghost
-/// id>,jerbo=<ghost id>' makes each "@kevin"
+/// `edit` changes the bot's own newest message in SPACE whose words begin with MATCH.
+/// `WHO='kevin=<ghost id>,jerbo=<ghost id>'` makes each "@kevin"
 /// in the words a mention of that id, in a post or an edit; an edit changes the words but notifies nobody.
 ///
 /// PICTURES sends a post with up to [picturesMost] pictures, as the app

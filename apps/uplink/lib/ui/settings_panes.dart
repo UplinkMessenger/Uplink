@@ -60,7 +60,7 @@ import 'rcs_setup.dart';
 import 'report_sheet.dart' show ReportsMadeList, reportsMadeKey;
 import 'security_page.dart';
 import 'settings_appearance.dart';
-import '../files/files.dart' show fileCacheSettings;
+import '../files/ui/settings_cache.dart' show fileCacheSettings;
 import 'settings_model.dart';
 import 'settings_notifications.dart';
 import 'settings_shortcuts.dart';

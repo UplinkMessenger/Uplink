@@ -32,6 +32,8 @@ Shared controls live in [lib/ui/common/](../apps/uplink/lib/ui/common/). Screens
 a dependency on unrelated screens. The [icon exports](../apps/uplink/lib/art/app_icon.dart) and
 [settings kit](../apps/uplink/lib/kit/settings_kit.dart) follow the same pattern.
 
+[Files](../apps/uplink/lib/files/files.dart) owns drive and space navigation, incoming shares and cache settings. The shell supplies routing, sidebar and search callbacks through `FilesHost`. Standalone pages use their own navigator and search field. Import [individual controls](../apps/uplink/lib/files/ui/) or the [chat upload contract](../apps/uplink/lib/files/chat_uploads.dart) directly when a screen is unnecessary.
+
 The [chat module](../apps/uplink/lib/chat/chat.dart) groups conversation state, replies, mentions, scheduling and reactions. The [appearance module](../apps/uplink/lib/appearance/appearance.dart) groups themes, colors, custom CSS and backgrounds. Import the barrel from screens that use several components. Inside either module, import the files you need directly. The [source guards](../apps/uplink/test/source_guards_test.dart) check that these modules stay independent of screens.
 
 Other features have entry points for [emoji](../apps/uplink/lib/emoji/emoji.dart),

@@ -11,7 +11,7 @@ import 'package:flutter/widgets.dart';
 
 import '../files_store.dart';
 import '../../voice/voice.dart' show VoiceChannel;
-import '../../ui/skeleton.dart' show SkeletonPicture;
+import '../../ui/common/skeleton.dart' show SkeletonPicture;
 import '../../ui/space_chat_files.dart' show autoFetchMost;
 import 'file_badge.dart';
 import 'file_preview.dart' show browserShowsHere;
