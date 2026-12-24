@@ -12,7 +12,7 @@ The folders `lib`, `test`, `tool`, `native`, `packages` and `assets` each have a
 | [assets](../assets/) and [shaders](../shaders/) | Runtime files declared in [pubspec.yaml](../pubspec.yaml) |
 | [packages](../packages/) | Local Dart packages including Glacier, icons, crypto, routing, plugin APIs and voice |
 | [Notes](https://github.com/UplinkMessenger/notes) | Markdown editor, merge library, renderer, fonts and editor tests, pinned in the [app manifest](../pubspec.yaml) |
-| [native](../native/) including [bridges](../native/bridges/) | Native libraries and network helpers, built by the scripts in [tool](../tool/) |
+| [native](../native/) including [bridges](https://github.com/UplinkMessenger/bridges) | Native libraries and network helpers, built by the scripts in [tool](../tool/) |
 | [services/relay](../services/relay/) | Dart relay server, also used when hosting inside the app |
 | [docs/plugins](https://github.com/UplinkMessenger/plugins) | Pinned installable examples for the [plugin SDK](plugin-sdk.md) |
 | [tool](../tool/) | Dart tools that use the Flutter package and its tests |
@@ -51,6 +51,26 @@ The [chat module](../lib/chat/chat.dart) groups conversation state, replies, men
 
 Other features have entry points for [emoji](../lib/emoji/emoji.dart),
 [chat topics](../lib/topics/topics.dart) and [summaries](../lib/tldr.dart).
+
+## Parts pinned from their own repositories
+
+These folders are submodules. Uplink builds with the commit it pins, and the code, its history and its tests live in the part's repository.
+
+| Folder | Repository | Contents |
+| --- | --- | --- |
+| native/bridges | [bridges](https://github.com/UplinkMessenger/bridges) | The network helpers |
+
+**make bootstrap** fetches them. So does `git clone --recurse-submodules`. After pulling a change that moves a pin, run **make parts**.
+
+To change a part:
+
+1. Work in its folder here, on a branch of the part's own repository. Uplink builds with what the folder holds, so you can try the change in the app before it is merged.
+2. Open a pull request in the part's repository and merge it once its checks pass.
+3. In the folder, check out the merged commit. In Uplink, stage the folder and open a pull request that moves the pin. Uplink's checks then run with the new commit.
+
+**make parts** puts each folder back to its pinned commit, so commit your work in a part first.
+
+A helper's version is the Git tree of its folder. Uplink accepts only a published helper of the same version, so moving the bridges pin to a commit that changes a helper means publishing that helper too. The bridges branch `next-helpers` collects small changes for the next time.
 
 ## Repositories of their own
 
@@ -93,6 +113,5 @@ node tool/build-docs.mjs --check
 node --test website/test/site_*test.mjs website/src/redesigns/*.test.mjs
 ```
 
-The [Uplink organization](https://github.com/UplinkMessenger) also maintains standalone repositories
-for components. The [team plugins](https://github.com/UplinkMessenger/team-plugins) and
-[external SDK](https://github.com/UplinkMessenger/sdk) are developed separately.
+The [team plugins](https://github.com/UplinkMessenger/team-plugins) and
+[external SDK](https://github.com/UplinkMessenger/sdk) are developed separately, also under the [Uplink organization](https://github.com/UplinkMessenger).

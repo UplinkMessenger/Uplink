@@ -58,13 +58,6 @@ app.*.map.json
 /native/link-check/target/
 /native/p2p/target/
 /native/uplink-update/target/
-/native/bridges/discord/discordsidecar
-/native/bridges/instagram/instagramsidecar
-/native/bridges/linkedin/linkedinsidecar
-/native/bridges/messenger/messengersidecar
-/native/bridges/slack/slacksidecar
-/native/bridges/twitter/twittersidecar
-/native/bridges/whatsapp/whatsapp-sidecar
 
 # Local desktop OAuth pilot registration (public client IDs only).
 /desktop-oauth.local.json

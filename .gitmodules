@@ -4,3 +4,6 @@
 [submodule "docs/plugins"]
 	path = docs/plugins
 	url = https://github.com/UplinkMessenger/plugins.git
+[submodule "native/bridges"]
+	path = native/bridges
+	url = https://github.com/UplinkMessenger/bridges.git
