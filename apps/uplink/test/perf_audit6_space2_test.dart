@@ -29,6 +29,7 @@ import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/space_thread.dart';
 import 'package:ghost_messaging/ui/translated_card.dart' show ShownWords;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/files/chat_uploads.dart' show ChatUploads, OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/space_history.dart';

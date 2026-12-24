@@ -86,14 +86,16 @@ import 'ui/call_pip.dart' show CallPip, CallPipFrame;
 import 'relay_host/hosting.dart' show hostAwayIn;
 import 'ui/relay_host_section.dart' show askToUseRelay;
 import 'ui/computers.dart';
-import 'files/ui/share_in.dart';
+import 'files/files.dart' show FilesShareIn;
 import 'ui/sign_in_asks.dart';
 import 'first_start.dart';
 import 'inbox/alerts.dart';
 import 'plugins/workspace_collections.dart';
 import 'keep_running.dart';
 import 'plugins/human_check.dart' show startHumanCheck;
+import 'files/chat_uploads.dart' show OutgoingFile;
 import 'files/files_store.dart';
+import 'voice/soundboard.dart' show Soundboard;
 import 'inbox/inbox.dart';
 import 'inbox/telegram.dart';
 import 'ui/inbox_ui.dart';
@@ -170,6 +172,20 @@ Future<bool> openStandalonePhone(Directory folder, {bool? keychain}) async {
   return false;
 }
 
+/// Resolve the active profile on each transfer. A board may outlive
+/// the store selected when the app started.
+void connectSoundboardFiles() {
+  final board = Soundboard.instance;
+  board.upload = (circle, file, name) => FilesStore.instance.uploadForChat(
+    circle.bannerChannel,
+    OutgoingFile(path: file.path, name: name, size: file.lengthSync(), mime: FileKind.mimeOf(name)),
+    byName: circle.name,
+    thumbMost: 0,
+    moved: () {},
+  );
+  board.fetch = (channel, file) => FilesStore.instance.fetch(channel, file);
+}
+
 /// Register the settings and navigation handlers shared by phone and desktop
 /// before inbox adapters can publish a sign-in or receive a new message.
 /// File transfers resume independently of the staggered adapter launch.
@@ -179,6 +195,7 @@ Future<void> startAppInbox(
   Duration launchDelay = Duration.zero,
   Duration launchSpacing = Duration.zero,
 }) {
+  connectSoundboardFiles();
   unawaited(FilesStore.instance.start());
   FilesShareIn.attach(navigator);
   SignInAsks.attach(navigator);

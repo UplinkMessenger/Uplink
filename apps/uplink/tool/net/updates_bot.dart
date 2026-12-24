@@ -15,6 +15,7 @@ import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 

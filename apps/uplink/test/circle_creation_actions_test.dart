@@ -16,7 +16,7 @@ import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/ui/common.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/voice/channels.dart';
-import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch, TokenSheet;
 

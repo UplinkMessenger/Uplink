@@ -26,6 +26,7 @@ import 'package:ghost_messaging/ui/hangout_screen.dart' show HangoutChat;
 import 'package:ghost_messaging/ui/open_space_view.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/voice/channels.dart' show AppHangoutStore, Voice;
+import 'package:ghost_messaging/files/chat_uploads.dart' show ChatUploads, OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/open_space.dart';
 import 'package:ghost_messaging/voice/roles.dart';

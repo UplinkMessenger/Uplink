@@ -12,6 +12,7 @@ import 'package:ghost_messaging/plugins/scribe.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/recording_ui.dart';
 import 'package:ghost_messaging/voice/channels.dart';
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:ghost_messaging/voice/scribe.dart';

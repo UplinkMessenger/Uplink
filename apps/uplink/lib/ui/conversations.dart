@@ -64,7 +64,7 @@ import 'common.dart';
 import 'compose.dart';
 import 'dialup/dialup.dart';
 import 'feedback_screen.dart' show FeedbackButton;
-import '../files/ui/my_files.dart' show myFilesHere, openMyFiles;
+import '../files/files.dart' show myFilesHere, openMyFiles;
 import 'followed_topics.dart';
 import 'group_drawer.dart' show showGroupDrawer;
 import 'hangout_screen.dart';

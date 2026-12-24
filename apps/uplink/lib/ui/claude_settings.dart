@@ -30,7 +30,7 @@ import '../l10n/words.dart';
 import '../platform_info.dart';
 import '../plugins/settings.dart' show pluginPagesGroup;
 import 'claude_ui.dart' show ClaudeMark;
-import '../files/ui/folder_sync_entry.dart' show pickSyncFolder;
+import '../files/files.dart' show pickSyncFolder;
 import 'common.dart';
 import 'settings.dart';
 

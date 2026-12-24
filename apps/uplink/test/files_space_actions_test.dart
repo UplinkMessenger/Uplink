@@ -12,6 +12,7 @@ import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/files/ui/file_badge.dart';
 import 'package:ghost_messaging/files/ui/file_preview.dart';
+import 'package:ghost_messaging/files/ui/file_actions.dart';
 import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/files/ui/tile_picture.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap;

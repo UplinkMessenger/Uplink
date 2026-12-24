@@ -21,6 +21,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart' show circleSpacePage;
 import 'package:ghost_messaging/ui/common.dart' show GhostPage, HeaderEnd, IconTap;
 import 'package:ghost_messaging/files/ui/file_preview.dart' show FilePreviewScreen, InspectorPicture;
+import 'package:ghost_messaging/files/ui/file_actions.dart';
 import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/files/ui/held_picture.dart';
 import 'package:ghost_messaging/files/ui/tile_picture.dart';

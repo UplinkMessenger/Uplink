@@ -32,6 +32,7 @@ import 'package:ghost_messaging/ui/nav_bar.dart' show NavRing;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/files/chat_uploads.dart' show ChatUploads, OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -125,6 +126,36 @@ void main() {
       await settle(tester);
       expect(find.byType(FileRow), findsNWidgets(2));
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a host can route the drive, supply a sidebar and scope search without AppShell', (t) async {
+      store.put(drive, [file(1, 'travel.zip', 300)]);
+      final sidebar = ValueNotifier<Widget?>(null);
+      addTearDown(sidebar.dispose);
+      var opens = 0;
+      final searches = <(VoiceChannel, FilesStore)>[];
+      await pumpScreen(
+        t,
+        await loadSheet(t),
+        FilesHost(
+          openDrive: () => opens++,
+          openShared: (_, _) => fail('a drive is not a shared space'),
+          sidebarOf: (_) => sidebar,
+          search: (_, channel, source, _, _, _) => searches.add((channel, source)),
+          child: MyFilesScreen(drive: () async => drive, store: store),
+        ),
+        AppState(),
+        size: const Size(1290, 880),
+        platform: 'desktop',
+      );
+      openMyFiles(t.element(find.byType(MyFilesScreen)));
+      expect(opens, 1);
+      expect(t.widget<FilesSpaceScreen>(find.byType(FilesSpaceScreen)).sidebar, same(sidebar));
+      expect(sidebar.value, isNotNull);
+      await t.tap(_key('files-search-open'));
+      await settle(t);
+      expect(searches, [(drive, store)]);
+      expect(t.takeException(), isNull);
     });
 
     testWidgets('the desktop sidebar opens shared links, returns to the drive and manages folders', (t) async {

@@ -21,7 +21,7 @@ import 'package:ghost_messaging/ui/circles/circle_face.dart' show CircleFace, Ci
 import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleBanner;
 import 'package:ghost_messaging/ui/circles/circle_picture.dart';
 import 'package:ghost_messaging/files/ui/held_picture.dart';
-import 'package:ghost_messaging/voice/hangout.dart' show OutgoingFile;
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel;
 import 'package:glacier/glacier.dart' show TokenSheet;
 import 'package:image/image.dart' as img;

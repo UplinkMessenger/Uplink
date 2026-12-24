@@ -16,6 +16,7 @@ import '../circles/circles.dart' show Circles;
 import '../files/files_store.dart' show FilesStore;
 import '../friends/buddies.dart' show Buddies;
 import '../voice/channels.dart' show Voice;
+import '../files/chat_uploads.dart' show ChatUploads;
 import '../voice/hangout.dart';
 import 'circles/circle_paid.dart' show payChanges;
 import 'common.dart';

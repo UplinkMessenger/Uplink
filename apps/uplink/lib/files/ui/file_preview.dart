@@ -35,7 +35,7 @@ import '../../ui/recording_float.dart' show showRecordingPlayback;
 import '../../ui/video_engine.dart';
 import '../../ui/video_screen.dart';
 import 'file_badge.dart';
-import 'files_screen.dart' show fileAction, fileWho, showFileMenu;
+import 'file_actions.dart';
 import 'held_picture.dart';
 import '../../ui/skeleton.dart' show SkeletonPicture;
 
@@ -341,7 +341,7 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
           // Save and Share once each: in the body's buttons for a file this page can't show (a PDF), in the … menu
           // otherwise; beside the … only on a wide window, for a file shown here. On a phone the title keeps the room.
           actions: [
-            if ((wide || widget.chat) && shownHere(f) && FilePlatform.canSave) IconTap(icon: LucideMore.download, label: FilePlatform.canShare ? 'Save' : 'Download', onPressed: () => fileAction(context, widget.channel, f, _store, (p) => FilePlatform.save(p, f.name, f.mime), doneWords: true)),
+            if ((wide || widget.chat) && shownHere(f) && FilePlatform.canSave) IconTap(icon: LucideMore.download, label: saveFileLabel, onPressed: () => fileAction(context, widget.channel, f, _store, (p) => FilePlatform.save(p, f.name, f.mime), doneWords: true)),
             if ((wide || widget.chat) && shownHere(f) && FilePlatform.canShare) IconTap(icon: Lucide.share2, label: 'Share', onPressed: () => fileAction(context, widget.channel, f, _store, (p) => FilePlatform.share(p, f.name, f.mime))),
             if (!widget.chat) IconTap(icon: Lucide.ellipsisVertical, label: 'More', onPressed: () => showFileMenu(context, widget.channel, f, store: _store)),
           ],
@@ -480,7 +480,7 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
               // what the app keeps there (docs/OPEN_NETWORK.md, part 6). It is downloaded instead.
               else if (!runs && FilePlatform.canOpen)
                 _Pill(label: 'Open', icon: Lucide.externalLink, strong: true, onPressed: () => FilePlatform.open(path, f.name)),
-              if (FilePlatform.canSave) _Pill(label: FilePlatform.canShare ? 'Save' : 'Download', icon: LucideMore.download, onPressed: () => fileAction(context, widget.channel, f, _store, (p) => FilePlatform.save(p, f.name, f.mime), doneWords: true)),
+              if (FilePlatform.canSave) _Pill(label: saveFileLabel, icon: LucideMore.download, onPressed: () => fileAction(context, widget.channel, f, _store, (p) => FilePlatform.save(p, f.name, f.mime), doneWords: true)),
               if (FilePlatform.canShare) _Pill(label: 'Share', icon: Lucide.share2, onPressed: () => FilePlatform.share(path, f.name, f.mime)),
               if (FilePlatform.canReveal) _Pill(label: FilePlatform.revealWord, icon: Lucide.folderOpen, onPressed: () => FilePlatform.reveal(path)),
             ]),

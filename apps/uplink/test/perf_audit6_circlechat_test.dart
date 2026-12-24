@@ -17,6 +17,7 @@ import 'package:ghost_messaging/ui/chat_rows.dart' show ChatListView;
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/day_chapter.dart' show DayOver, DayTalk;
 import 'package:ghost_messaging/ui/hangout_screen.dart';
+import 'package:ghost_messaging/files/chat_uploads.dart' show ChatUploads, OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/space_history.dart';

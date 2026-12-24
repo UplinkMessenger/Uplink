@@ -26,6 +26,16 @@ void main() {
       ('claude/claude_network.dart', 'inbox.dart'),
       ('files/file_stream.dart', 'files_store.dart'),
       ('files/file_digest.dart', 'files_store.dart'),
+      ('files/files_store.dart', 'hangout.dart'),
+      ('files/chat_uploads.dart', 'hangout.dart'),
+      ('files/chat_uploads.dart', 'files_store.dart'),
+      ('voice/soundboard.dart', 'files_store.dart'),
+      ('files/ui/file_actions.dart', 'files_screen.dart'),
+      ('files/ui/file_actions.dart', 'file_preview.dart'),
+      ('files/ui/file_preview.dart', 'files_screen.dart'),
+      ('files/ui/send_to_chat.dart', 'space_chat_files.dart'),
+      for (final name in ['my_files', 'files_screen', 'share_in'])
+        ('files/ui/$name.dart', 'shell.dart'),
       ('app_version.dart', 'settings_panes.dart'),
     ]) {
       final code = File('lib/$source').readAsStringSync();

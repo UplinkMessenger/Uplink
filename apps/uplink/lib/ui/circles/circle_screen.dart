@@ -32,7 +32,7 @@ import '../window_title.dart';
 import '../conversations.dart' show ConversationRow;
 import '../dialup/bevel.dart';
 import '../dialup/parts.dart' show DialupFace;
-import '../../files/ui/files_screen.dart';
+import '../../files/files.dart' show FilesSpaceScreen;
 import '../hangout_screen.dart';
 import '../shell.dart';
 import 'arrange_spaces.dart';

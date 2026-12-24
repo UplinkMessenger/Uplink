@@ -34,10 +34,10 @@ import '../../platform_info.dart';
 import '../../sms.dart';
 import '../../standalone/chats.dart';
 import '../../voice/channels.dart';
+import '../chat_uploads.dart' show ChatUploads, OutgoingFile;
 import '../../voice/hangout.dart';
 import '../../voice/voice.dart';
 import '../../ui/common.dart';
-import '../../ui/space_chat_files.dart' show spaceMayAttach;
 import '../../l10n/words.dart';
 
 /// The spaces whose chat a file can be sent to from here: every space with a chat (not a group's call) that this

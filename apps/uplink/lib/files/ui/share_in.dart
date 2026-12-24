@@ -23,11 +23,9 @@ import '../../sms.dart';
 import '../../voice/channels.dart';
 import '../../voice/voice.dart';
 import '../../ui/circles/circle_face.dart';
-import '../../ui/circles/circle_screen.dart' show openCircleSpace;
 import '../../ui/common.dart';
 import '../../ui/dialup/bevel.dart';
 import '../../ui/market/dev_plugins.dart' show loadSharedPlugin;
-import '../../ui/shell.dart';
 import 'file_badge.dart';
 import 'files_screen.dart';
 
@@ -447,33 +445,22 @@ abstract final class FilesShareIn {
 
   /// Opens [c] where a space opens: in the shell's pane (beside the list in a wide window), else as a page.
   static void _open(BuildContext context, VoiceChannel c) {
-    final inside = _insideShell();
-    if (inside != null && c.circle != null) return openCircleSpace(inside, c);
-    final shell = inside == null ? null : AppShell.maybeOf(inside);
-    final page = FilesSpaceScreen(key: ValueKey('files-space-${c.seed}'), channel: c);
-    if (shell != null) return shell.show(page, showing: 'files:${c.seed}');
-    unawaited(push<void>(context, (_) => page));
-  }
-
-  /// A place inside the app's shell (the list and its pane), where the shell is up: the navigator the sheet was asked
-  /// on stands over it, so it is looked for.
-  static BuildContext? _insideShell() {
-    BuildContext? found;
-    var past = false;
-    void visit(Element e) {
-      if (found != null) return;
-      if (past && AppShell.maybeOf(e) != null) {
-        found = e;
-        return;
+    // The offer sheet is on a navigator above the window's file host.
+    // Stop at the host itself, which has the route context it needs.
+    Element? target;
+    void visit(Element element) {
+      if (target != null) return;
+      if (element.widget is FilesHost) {
+        target = element;
+      } else {
+        element.visitChildren(visit);
       }
-      final was = past;
-      if (e is StatefulElement && e.state is AppShellState) past = true;
-      e.visitChildren(visit);
-      past = was;
     }
 
     WidgetsBinding.instance.rootElement?.visitChildren(visit);
-    return found;
+    final inside = target;
+    if (inside != null) return (inside.widget as FilesHost).openShared(inside, c);
+    unawaited(push<void>(context, (_) => FilesSpaceScreen(key: ValueKey('files-space-${c.seed}'), channel: c)));
   }
 }
 

@@ -40,7 +40,7 @@ import '../ui/call_mini.dart' show CallMiniFrame;
 import '../ui/call_moved_note.dart';
 import '../ui/whispers.dart';
 import '../ui/remote_call_ui.dart';
-import '../files/ui/share_in.dart';
+import '../files/files.dart' show FilesShareIn;
 import '../ui/sign_in_asks.dart';
 import '../ui/performance_row.dart';
 import '../ui/composer_effects.dart';

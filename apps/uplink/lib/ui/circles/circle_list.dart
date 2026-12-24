@@ -40,7 +40,7 @@ import '../decorative_motion.dart';
 import '../community_dashboard.dart';
 import '../dialup/bevel.dart';
 import '../dialup/parts.dart' show voiceCorner;
-import '../../files/ui/held_picture.dart';
+import '../../files/files.dart' show HeldPicture;
 import '../flat_line.dart' show pictureOfSpace;
 import '../hangout_screen.dart' show SpacePicture;
 import '../ripple_avatar.dart';

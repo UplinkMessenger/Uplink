@@ -35,7 +35,7 @@ import '../../l10n/words.dart';
 import '../../me/picture_make.dart';
 import '../../me/pictures.dart';
 import '../../platform_info.dart';
-import '../../voice/hangout.dart' show OutgoingFile;
+import '../../files/chat_uploads.dart' show OutgoingFile;
 import '../../sms.dart';
 import '../common.dart';
 import '../picture_crop.dart';

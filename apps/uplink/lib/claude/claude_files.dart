@@ -11,7 +11,7 @@ import '../friends/file_card.dart';
 import '../me/me.dart' show Me;
 import '../platform_info.dart';
 import '../sms.dart';
-import '../voice/hangout.dart' show OutgoingFile;
+import '../files/chat_uploads.dart' show OutgoingFile;
 
 class ClaudeFiles {
   ClaudeFiles._();
