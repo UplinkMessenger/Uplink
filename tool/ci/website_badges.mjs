@@ -1,4 +1,4 @@
-import { projects } from '../../apps/website/public/tests/projects.mjs';
+import { projects } from '../../website/public/tests/projects.mjs';
 
 const labels = {
   'keys-extension': 'Keys extension', unreal: 'Unreal', sdk: 'SDK', p2p: 'P2P',

@@ -352,14 +352,14 @@ What stood in the way, surveyed 2026-11-22, and what answers each:
 | `Platform.isX` 166 times in 59 files: compiles, then throws in a browser | `lib/platform_info.dart`: the same questions, answered from `dart:io` where there is one and "a browser" where not |
 | `Isolate.run` in 14 files | `runAside()`: an isolate where there is one, in place where not |
 | `gzip` from `dart:io` on the sign-in path | A Dart one (`package:archive`) in the browser |
-| Argon2id (64 MiB, 3 passes) would freeze the page | The same JavaScript one the extension uses (`apps/extension/src/ghost/crypto.ts`), which gives way as it works |
+| Argon2id (64 MiB, 3 passes) would freeze the page | The same JavaScript one the extension uses (`src/ghost/crypto.ts` in UplinkMessenger/keys-extension), which gives way as it works |
 | The platform seam (`SmsCalls`: about 40 calls) | `WebCalls`, beside `StandaloneCalls`: `UsernameChats` as it is, kept in IndexedDB as one record |
 | The Keychain | Every record in IndexedDB sealed with a key the page can use but not read out (WebCrypto, not extractable); the recovery words and the password's key not kept at all, and the password asked again whenever they are wanted (below: what a browser keeps) |
 | The hub's WebSocket | `hub_link_web.dart` (the seam) |
 | Pickers that hand back paths | Bytes in the browser |
 
 In the first version: signing in, friends and groups of friends, circles and their spaces' chat, calls (the
-browser's WebRTC, as `apps/website/public/join/voice.js` already proves the room protocol in one), who is here, profiles,
+browser's WebRTC, as `website/public/join/voice.js` already proves the room protocol in one), who is here, profiles,
 reporting, formatting, forward secrecy. Not in it: texts through a phone, the other networks' chats (they need
 helper programs), Files spaces unless the build has them (below), files in a space's chat, plugins and the Marketplace, recording, the voice changer and noise removal, screen
 sharing, the local API, and the direct route (so the browser doesn't check the relay). A closed tab gets nothing:

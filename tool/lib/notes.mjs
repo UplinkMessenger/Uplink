@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 /** The notes written for [version] in lib/changelog.dart under [root], one line each; null where there is no entry. */
 export function notesFor(root, version) {
-  const source = readFileSync(join(root, 'apps/uplink/lib/changelog.dart'), 'utf8');
+  const source = readFileSync(join(root, 'lib/changelog.dart'), 'utf8');
   const at = source.indexOf(`ReleaseNotes('${version}'`);
   if (at < 0) return null;
   const end = source.indexOf(']),', at);
@@ -35,7 +35,7 @@ export function requireNotes(root, version, args, fail) {
  * saying 0.12.54 (2026-11-28).
  */
 export function requireAppVersion(root, version, fail) {
-  const source = readFileSync(join(root, 'apps/uplink/lib/app_version.dart'), 'utf8');
+  const source = readFileSync(join(root, 'lib/app_version.dart'), 'utf8');
   const said = /^const appVersion = '([^']+)';/m.exec(source)?.[1];
   if (said !== version) {
     fail(`lib/app_version.dart says appVersion = '${said ?? '?'}', not ${version}. Set it to '${version}' and commit it with the version: What's New and Settings › About read it.`);

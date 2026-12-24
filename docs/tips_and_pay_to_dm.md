@@ -10,7 +10,7 @@ design below, and §6 what a deploy needs.
 
 ## What is there to build on
 
-- **Stardust v2** (lib/stardust/stardust_v2.dart, services/relay/lib/stardust_v2.dart, contracts/stardust/src/StardustV2.sol).
+- **Stardust v2** (lib/stardust/stardust_v2.dart, services/relay/lib/stardust_v2.dart, and src/StardustV2.sol in UplinkMessenger/contracts).
   The chain is the only ledger. A person's built-in wallet signs an EIP-712 `Spend` or `Transfer`, the relay checks it
   and submits it with the payer key (the relay pays the gas). A `send` to a friend is a `transferWithSig` to the
   friend's wallet, or, where they have none yet, a spend whose Stardust the relay keeps for them until they link one.

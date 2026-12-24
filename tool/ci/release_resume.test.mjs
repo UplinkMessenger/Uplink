@@ -15,8 +15,7 @@ test('a partial release resumes only the missing platform and publishes one veri
   for (const file of ['release/release-all.mjs', 'lib/release_source.mjs', 'lib/release_record.mjs', 'lib/release_security.mjs']) {
     copyFileSync(new URL('../' + file, import.meta.url), join(dir, 'tool', file));
   }
-  mkdirSync(join(dir, 'apps/uplink'), { recursive: true });
-  put('apps/uplink/pubspec.yaml', 'version: 1.2.3+4');
+  put('pubspec.yaml', 'version: 1.2.3+4');
   put('tool/lib/runners.mjs', "export const GLYPH = 'builder', UPLINK = 'publisher';");
   put('tool/lib/built_ref.mjs', "export const desktopSha = () => 'a'.repeat(40);");
   put('tool/lib/notes.mjs', 'export function requireNotes() {}');
@@ -25,7 +24,7 @@ test('a partial release resumes only the missing platform and publishes one veri
     case "$1" in
       status) ;;
       ls-tree) if [ -f flat ]; then
-        printf '100644 blob ${source}\\tservices/relay/pubspec.yaml\\000100644 blob ${relay}\\tapps/extension/package.json\\000'
+        printf '100644 blob ${source}\\tservices/relay/pubspec.yaml\\000100644 blob ${relay}\\tpackages/uplink_crypto/pubspec.yaml\\000'
         exit 0
       fi
       printf '160000 commit ${relay}\\trelay\\000' ;;

@@ -1,7 +1,0 @@
-<resources>
-  <style name="Book" parent="android:Theme.Material.NoActionBar">
-    <item name="android:windowBackground">@android:color/black</item>
-    <item name="android:statusBarColor">#040406</item>
-    <item name="android:navigationBarColor">#040406</item>
-  </style>
-</resources>

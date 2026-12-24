@@ -1,0 +1,1495 @@
+import 'dart:async';
+import 'dart:math' as math;
+import '../analytics/analytics.dart';
+import '../names.dart';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding, WidgetsBindingObserver;
+
+import 'package:uplink_voice/media.dart';
+import 'package:uplink_voice/recording_video.dart' show RecordedMember;
+
+import '../circles/blend.dart' show BlendKeys;
+import '../circles/circle_keys.dart';
+import 'package:uplink_crypto/crypto.dart';
+import '../net/hub_carrier.dart';
+import '../sounds.dart';
+import '../invites/link_relay.dart';
+import '../site.dart';
+import 'whisper_audio.dart';
+import 'whisper_packets.dart';
+
+// What a call's media is to it (VoiceMedia, VoicePeer and the rest, highestOpus, videoFor): in the uplink_voice package
+// since 2026-12-10, and still answered here for the app's own imports.
+export 'package:uplink_voice/media.dart';
+
+part 'whispers.dart';
+
+/// What a space is for. Every space has its chat room; only a [voice] one has a call, so a [text] or [files] one
+/// never shows Join and never asks the relay who is in a call room it does not have.
+///
+/// Carried as `k` wherever a space goes (its JSON, its link, the invite, the phone and computer in step), left out for
+/// [voice], so a space from before kinds is a voice one and an older build reading a newer space just sees a voice
+/// space.
+enum SpaceKind {
+  voice('Chat and voice', 'Talk any time, with a chat beside it'),
+  text('Texting', 'A chat, no voice'),
+  files('Files', 'Share files, with a chat beside them'),
+
+  /// A call you walk around in (lib/voice/open_space.dart): everyone has a place on a floor seen from above, and is
+  /// heard louder or quieter by how near they are. A build from before this kind takes it for a voice space where it
+  /// stands alone (everyone heard, nobody placed) and for a chat in a circle ([of], CircleSpace.fromJson).
+  open('Open space', 'Walk around, and hear who is near you');
+
+  const SpaceKind(this.label, this.hint);
+  final String label;
+  final String hint;
+
+  /// Its word on the wire: `voice`, `text`, `files`, `open`.
+  String get wire => name;
+
+  bool get hasVoice => this == voice || this == open;
+
+  /// From its word; voice for anything else (missing, or a kind from a newer build).
+  static SpaceKind of(Object? wire) {
+    for (final k in values) {
+      if (k.name == wire) return k;
+    }
+    return voice;
+  }
+}
+
+/// Voice and video channels.
+///
+/// **A channel** is a room on the relay server's hub, named and opened by a seed only its members hold: a group's
+/// is made from the group's id (16 random bytes the members alone were given), one you make has a seed of its own,
+/// given to the friends you share it with. From the seed come the room's name, its token (to join or look at it) and
+/// the key what is said in it is sealed with ([VoiceChannel]). The hub sees that some installs are in a room, never
+/// who they are or what they say.
+///
+/// **Who is connected** is shown without joining: the hub is asked to say who is in each channel ([VoiceRoute.look]).
+/// Names come from the members themselves, sealed, as they join ([VoiceSession]).
+///
+/// **The sound and picture** go between the phones directly (WebRTC; packages/uplink_voice/lib/rtc.dart), each to each: the hub
+/// carries only how to connect. Sound is Opus at its highest: 48 kHz, stereo, 510 kb/s, no discontinuous
+/// transmission ([highestOpus]); video is sent at up to 1080p and 12 Mb/s, holding resolution over frame rate.
+/// That is as close to lossless as a live call carries: Opus at 510 kb/s is beyond what people hear as different
+/// from the source, and no browser or phone engine sends uncompressed sound or picture.
+@immutable
+class VoiceChannel {
+  const VoiceChannel({required this.seed, required this.name, this.group, this.mine = false, this.owner = '', this.kind = SpaceKind.voice, this.circle, this.blend = false, this.adminsOnlyBy, this.web});
+
+  /// 32 bytes in hex: everything else comes from it.
+  final String seed;
+  final String name;
+
+  /// The group whose channel this is; null for one made by someone.
+  final String? group;
+
+  /// Made on this phone.
+  final bool mine;
+
+  /// The public key (33 bytes in hex) of the install that made it: the hangout's owner, who decides its roles
+  /// (lib/voice/roles.dart). Empty for a group's channel and for hangouts made before roles.
+  final String owner;
+
+  /// What it is for: chat and voice, texting, or files ([SpaceKind]). A group's channel is always voice.
+  final SpaceKind kind;
+
+  /// The circle it is a space of (its seed, lib/circles/circle.dart), or null for a space of its own. A circle's spaces
+  /// are listed in the circle, not in Messages; this is not kept in the space's JSON, since the circle's list of spaces
+  /// is what says which are its.
+  final String? circle;
+
+  /// A blend: a circle's space shared with other circles (lib/circles/blend.dart). Its chat and call are sealed under
+  /// the blend's own key, never a circle's ([circle] is the circle this device came into it by), and its [owner] is the
+  /// host circle's owner in every circle, so everyone believes the same roster. Not kept in the space's JSON either.
+  final bool blend;
+
+  /// A circle's admins-only space (CircleSpace.adminsOnly): the circle owner's public key (33 bytes in hex), whose
+  /// signed admin list the relay lets into its call; null for any other. Its call's [room] is then bound to that key
+  /// (relay/lib/hub.dart Hub.adminsOnlyName), so the relay keeps everyone else out. Not kept in the space's JSON: the
+  /// circle's list says it.
+  final String? adminsOnlyBy;
+
+  /// Where a circle's space is open to websites (CircleSpace.webOpen): above 0 while it is, and its chat
+  /// is sealed with the space's own [key], as a standalone space's is, so a page holding its [link] can read and write it.
+  /// 0 where it was once: its link is about, so nothing is ever sealed with that key again. Null for every other space.
+  /// Not kept in the space's JSON: the circle's list says it.
+  final int? web;
+  bool get webOpen => (web ?? 0) > 0;
+
+  /// Whether it has a call: a [SpaceKind.voice] space, or a group's channel.
+  bool get hasVoice => kind.hasVoice;
+
+  // The call's room on the hub, the token that lets one join or look at it, and the key what is said there is sealed
+  // with: each derived from the seed under its own label, so none gives away another.
+  //
+  // Each is worked out once for a seed and kept ([_derived]): they were derived afresh at every asking, a hash in pure
+  // Dart each time, and a list of spaces asks for `room` for every row it draws and a call for every message it
+  // sends (walking an open space spent a twentieth of its time deriving the same room: docs/performance-audit.md,
+  // "Calls").
+  Uint8List get _seed => NetCrypto.unhex(seed);
+  static final Map<String, Uint8List> _derived = {};
+  static final Map<String, String> _derivedHex = {};
+  Uint8List _derive(String label) => _derived['$label|$seed'] ??= NetCrypto.derive(_seed, label);
+  String _hexOf(String label, {int? first}) => _derivedHex['$label|$seed'] ??= NetCrypto.hex(first == null ? _derive(label) : _derive(label).sublist(0, first));
+  String get room {
+    final by = adminsOnlyBy;
+    if (by == null) return _hexOf('voice room', first: 16);
+    return _derivedHex['admins-only room|$seed|$by'] ??= NetCrypto.hex(NetCrypto.sha256([...utf8.encode('ghost-adm|'), ...NetCrypto.unhex(adminsOnlyBase), ...NetCrypto.unhex(by)]).sublist(0, 16));
+  }
+
+  /// What an admins-only call's [room] is made from besides the owner's key (16 bytes in hex), said to the relay with
+  /// each join so it can check the room is that owner's.
+  String get adminsOnlyBase => _hexOf('admins-only room', first: 16);
+  String get token => _hexOf('voice token');
+
+  /// A copy each time: whoever asks may keep or change theirs.
+  Uint8List get key => Uint8List.fromList(_derive('voice key'));
+
+  /// The hangout's chat room: a room of its own beside the call's, which anyone looking at the hangout is in, so the
+  /// chat and the roles reach people who are not in the call (lib/voice/hangout.dart).
+  String get chatRoom => _hexOf('hangout room', first: 16);
+  String get chatToken => _hexOf('hangout token');
+
+  /// A group's channel, from the group's id.
+  factory VoiceChannel.ofGroup(String groupId, String name) => VoiceChannel(seed: _seedOf(groupId), name: name, group: groupId);
+
+  /// Hashed once for each group: the list of channels ([Voice.channels]) asks for every group's at each look at it.
+  static String _seedOf(String groupId) => _groupSeeds.putIfAbsent(groupId, () {
+        assert(++groupSeedsMade > 0);
+        return NetCrypto.hex(NetCrypto.sha256(utf8.encode('ghost-voice group|$groupId')));
+      });
+  static final Map<String, String> _groupSeeds = {};
+
+  /// How many groups' seeds were hashed, for a test to count (test/perf_audit6_circles2_test.dart).
+  @visibleForTesting
+  static int groupSeedsMade = 0;
+
+  /// A new channel of this phone's.
+  factory VoiceChannel.make(String name, {String owner = '', SpaceKind kind = SpaceKind.voice}) => VoiceChannel(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), name: name, mine: true, owner: owner, kind: kind);
+
+  /// A hangout (not a group's channel): it has a chat and roles.
+  bool get hangout => group == null;
+
+  VoiceChannel copyWith({bool? mine, String? name, SpaceKind? kind}) =>
+      VoiceChannel(seed: seed, name: name ?? this.name, group: group, mine: mine ?? this.mine, owner: owner, kind: kind ?? this.kind, circle: circle, blend: blend, adminsOnlyBy: adminsOnlyBy, web: web);
+
+  /// As kept and shared: the seed, the name, and `m`, `o` and `k` only where they aren't the usual. The group and the
+  /// circle are not carried.
+  Map<String, Object> toJson() => {'s': seed, 'n': name, if (mine) 'm': 1, if (owner.isNotEmpty) 'o': owner, if (kind != SpaceKind.voice) 'k': kind.wire};
+
+  /// A link anyone can open in a browser to hop in, as a guest or signed up (website/public/join). The seed is
+  /// in the part after the #, which a browser never sends to any
+  /// server, so the link opens the channel and the relay still can't read it. Whoever has it is in, as with a
+  /// meeting link.
+  ///
+  /// The owner's key follows the name, so the browser knows whose roles to believe; a texting or Files space ends with
+  /// its kind (`.text`, `.files`), which can't be taken for a name or a key, so the page knows not to offer voice.
+  ///
+  /// Made while the app uses a relay other than Uplink's own, it ends with that relay's host after an `@`
+  /// (lib/invites/link_relay.dart; GMFB-25).
+  String get link => LinkRelay.mark('$siteUrl/join/#$seed.${base64Url.encode(utf8.encode(name)).replaceAll('=', '')}${owner.isEmpty ? '' : '.$owner'}${kind == SpaceKind.voice ? '' : '.${kind.wire}'}');
+
+  /// The space a [link] (or just its part after the #) is; null where it is not one, a circle's among them. An open
+  /// space's ends `.open` ([link]) and is read as one; before 0.12.21 it was refused as no link at all, as builds from
+  /// then still refuse it.
+  static VoiceChannel? fromLink(String link) {
+    link = LinkRelay.split(link).link;
+    final hash = link.contains('#') ? link.substring(link.indexOf('#') + 1) : link;
+    final m = RegExp(r'^([0-9a-f]{64})(?:\.([A-Za-z0-9_-]*))?(?:\.(0[23][0-9a-f]{64}))?(?:\.(voice|text|files|open))?$').firstMatch(hash);
+    if (m == null) return null;
+    var name = 'Space';
+    try {
+      final b = m.group(2) ?? '';
+      if (b.isNotEmpty) name = utf8.decode(base64Url.decode(base64Url.normalize(b)));
+    } catch (_) {}
+    return VoiceChannel(seed: m.group(1)!, name: name.isEmpty ? 'Space' : name, owner: m.group(3) ?? '', kind: SpaceKind.of(m.group(4)));
+  }
+
+  /// A space from its JSON; null where the seed or name is missing. An owner that isn't a compressed public key is
+  /// dropped.
+  static VoiceChannel? fromJson(Object? j) {
+    if (j is! Map || j['s'] is! String || (j['s'] as String).length != 64 || j['n'] is! String) return null;
+    final owner = j['o'] is String && RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(j['o'] as String) ? j['o'] as String : '';
+    return VoiceChannel(seed: j['s'] as String, name: j['n'] as String, mine: j['m'] == 1, owner: owner, kind: SpaceKind.of(j['k']));
+  }
+}
+
+/// What a voice channel stands on: the hub's rooms. The app's is the hub carrier ([HubVoiceRoute]); a test gives
+/// one that passes packets between sessions.
+abstract class VoiceRoute {
+  /// This device's id on the hub.
+  String get me;
+
+  /// Joins [room]; the ids of those already in it.
+  Future<List<String>> join(String room, String token);
+  void leave(String room);
+  void send(String room, Uint8List bytes);
+
+  /// Asks to be told who is in [room] without joining it ([looks]), until [unlook].
+  void look(String room, String token);
+  void unlook(String room);
+  Stream<RoomEvent> get events;
+  Stream<({String room, String from, Uint8List bytes})> get packets;
+  Stream<({String room, List<String> members})> get looks;
+}
+
+/// A route that follows the call it carries, not only its room: a Discord voice channel's (lib/inbox/discord_voice.dart),
+/// which tells Discord when the call mutes and ends the call when Discord does. [Voice] attaches the session as it is
+/// made and detaches it once it has left.
+abstract class SessionRoute {
+  void attach(VoiceSession session);
+
+  /// A fresh connection, before WebRTC can emit its first ICE candidate.
+  void beginPeer(String id);
+
+  void detach();
+}
+
+/// A route that knows read-only rooms (relay/lib/hub.dart): joined with what binds the room to its circle owner's key and
+/// the circle's admin list (`ro`), and told when that list changes. The hub's route is one; a test's may be.
+abstract class ReadOnlyRoute {
+  Future<List<String>> joinReadOnly(String room, String token, Map<String, Object?> ro);
+  void anchor(String room, Map<String, Object?> grants);
+}
+
+/// A route whose relay hands a room's packet to one in it alone (relay/lib/hub.dart `toRoomOne`), as `takesOne` says:
+/// what a newcomer is told of who is here goes to them alone, not to the whole room from everyone in it.
+abstract class OneRoute {
+  bool get takesOne;
+  void sendTo(String room, String to, Uint8List bytes);
+}
+
+/// A route whose relay keeps admins-only rooms (relay/lib/hub.dart: a circle's admins-only call, which only the owner
+/// and the admins they signed come into). Where it doesn't (a relay from before), such a call is joined as any other.
+abstract class AdminsOnlyRoute {
+  bool get takesAdminsOnly;
+}
+
+/// A route with reactions as packets of their own (relay/lib/hub.dart toRoomReaction): anyone in a room may send one,
+/// even where only some may post (a read-only space), and nothing but a reaction is taken from one.
+abstract class ReactionRoute {
+  /// Whether the relay takes them now; where not, a reaction goes as an ordinary kept packet.
+  bool get takesReactions;
+  void sendReaction(String room, Uint8List bytes);
+  Stream<({String room, String from, Uint8List bytes})> get reactionPackets;
+}
+
+/// The app's route: every call passed straight to the relay's hub through its carrier.
+class HubVoiceRoute implements VoiceRoute, ReadOnlyRoute, ReactionRoute, AdminsOnlyRoute, OneRoute {
+  HubVoiceRoute(this.hub);
+  final HubCarrier hub;
+  @override
+  String get me => hub.signer.id;
+  @override
+  Future<List<String>> join(String room, String token) => hub.join(room, token);
+  @override
+  Future<List<String>> joinReadOnly(String room, String token, Map<String, Object?> ro) => hub.join(room, token, ro: ro);
+  @override
+  void anchor(String room, Map<String, Object?> grants) => hub.anchorRoom(room, grants);
+  @override
+  bool get takesReactions => hub.takesReactions;
+  @override
+  bool get takesAdminsOnly => hub.takesAdminsOnly;
+  @override
+  void sendReaction(String room, Uint8List bytes) => hub.sendReaction(room, bytes);
+  @override
+  Stream<({String room, String from, Uint8List bytes})> get reactionPackets => hub.roomReactions;
+  @override
+  void leave(String room) => hub.leave(room);
+  @override
+  void send(String room, Uint8List bytes) => hub.sendRoom(room, bytes);
+
+  @override
+  bool get takesOne => hub.takesRoomOne;
+  @override
+  void sendTo(String room, String to, Uint8List bytes) => hub.sendRoomTo(room, to, bytes);
+
+  /// Sends [bytes] to the room and has the hub keep them for whoever joins later (HubCarrier.sendRoom's keep).
+  void sendKept(String room, Uint8List bytes) => hub.sendRoom(room, bytes, keep: true);
+
+  /// Has the next join of [room] handed all the hub keeps of it, not only what came since this device last joined: a
+  /// space holding nothing here (a new install, its file gone; HubCarrier.forgetJoinedAt).
+  void askAllKept(String room) => hub.forgetJoinedAt(room);
+  @override
+  void look(String room, String token) => hub.look(room, token);
+  @override
+  void unlook(String room) => hub.unlook(room);
+  @override
+  Stream<RoomEvent> get events => hub.roomEvents;
+  @override
+  Stream<({String room, String from, Uint8List bytes})> get packets => hub.roomPackets;
+  @override
+  Stream<({String room, List<String> members})> get looks => hub.looks;
+}
+
+/// How far coming into a call has got ([VoiceSession.join], Voice.join): its chat's room being opened, the microphone
+/// being started, the call's own room being joined on the relay server, and in.
+enum JoinStep { room, microphone, relay, done }
+
+/// Someone in the call, as they said they are.
+@immutable
+class VoiceMember implements RecordedMember {
+  const VoiceMember(this.id, {this.name = '', this.muted = false, this.video = false, this.screen = false, this.guest = false, this.username, this.notices = false, this.recording, this.agreed = const {}, this.declined = const {}, this.captions = false, this.hand = false, this.recordsVideo = false, this.pictured = const {}, this.recordingDestination, this.shareApproved = const {}});
+  @override
+  final String id;
+  final String name;
+
+  /// Listening on a stage, they raised their hand to speak ('h' in their 'me', GMFB-29).
+  final bool hand;
+
+  /// Their app shows that a call is being recorded and asks before their voice is in it ('rs' in their 'me'). One that
+  /// doesn't (an older build, the browser page) is never recorded: it can't have agreed.
+  final bool notices;
+
+  /// The recording they are making of this call, by its id; null while they make none ('r').
+  final String? recording;
+
+  /// Empty means local only. Older recorders do not announce a destination.
+  final String? recordingDestination;
+  final Set<String> shareApproved;
+
+  /// The recordings of this call they said their voice may be in ('ry'), and those they said it may not ('rn').
+  @override
+  final Set<String> agreed, declined;
+
+  /// The recording they are making takes the call's pictures too, cameras and shared screens ('rv' beside 'r';
+  /// GMFB-42: "capture the webcams and screenshares in the call, not just the audio tracks").
+  final bool recordsVideo;
+
+  /// The recordings they said their picture may be in as well as their voice ('rp'): only ever ones they were asked
+  /// about as "voice and video". A build from before GMFB-42 asked about the voice alone and says no 'rp', so its
+  /// person is never in the picture.
+  final Set<String> pictured;
+
+  /// Whether their picture may be in the recording [id]: they said yes to voice and video, and haven't taken it back.
+  @override
+  bool picturedIn(String id) => pictured.contains(id) && agreed.contains(id) && !declined.contains(id);
+
+  /// They want the call's words as captions ('cw'): each device that can then writes out its own voice.
+  final bool captions;
+
+  /// Their username on Uplink, where they have one and said it: to add them as a friend.
+  final String? username;
+  final bool muted;
+  @override
+  final bool video;
+
+  /// What their picture shows is their screen, not their camera ('s' in their 'me', GMFB-27): drawn whole and large,
+  /// never cropped or mirrored. [video] is said too while they share, so an older build still shows the picture.
+  @override
+  final bool screen;
+
+  /// Joined from a browser by the link, with no username: a guest.
+  final bool guest;
+  VoiceMember copyWith({String? name, bool? muted, bool? video, bool? screen, bool? guest, String? username, bool? hand}) =>
+      VoiceMember(id, name: name ?? this.name, muted: muted ?? this.muted, video: video ?? this.video, screen: screen ?? this.screen, guest: guest ?? this.guest, username: username ?? this.username, notices: notices, recording: recording, agreed: agreed, declined: declined, captions: captions, hand: hand ?? this.hand, recordsVideo: recordsVideo, pictured: pictured, recordingDestination: recordingDestination, shareApproved: shareApproved);
+
+  /// With the recording and caption fields replaced whole (anything not given goes back to none).
+  VoiceMember withRecording({required bool notices, String? recording, Set<String> agreed = const {}, Set<String> declined = const {}, bool captions = false, bool recordsVideo = false, Set<String> pictured = const {}, String? recordingDestination, Set<String> shareApproved = const {}}) =>
+      VoiceMember(id, name: name, muted: muted, video: video, screen: screen, guest: guest, username: username, notices: notices, recording: recording, agreed: agreed, declined: declined, captions: captions, hand: hand, recordsVideo: recordsVideo && recording != null, pictured: pictured, recordingDestination: recordingDestination, shareApproved: shareApproved);
+}
+
+/// Media that can say how its connection to someone stands, so a call can mend one that broke ([VoiceSession] looks
+/// How long a call waits before it mends a connection ([VoiceSession]'s `mend`): short in a test.
+@immutable
+class MendTimes {
+  const MendTimes({this.every = const Duration(seconds: 2), this.first = const Duration(seconds: 3), this.second = const Duration(seconds: 10), this.finding = const Duration(seconds: 15)});
+
+  /// How often every connection is looked at.
+  final Duration every;
+
+  /// How long the one of two with the lower id leaves a missing connection before offering a new one, and how long the
+  /// other does: the first has the first go, so the two don't offer each other at once; the second is for when the
+  /// first never does (an older build, which only starts over once).
+  final Duration first, second;
+
+  /// How long a connection may be finding its way (or have lost it) before it is let go of and made again.
+  final Duration finding;
+}
+
+/// Being in one channel: joined on the hub, a connection to each member, and what each says of themselves.
+///
+/// Who connects to whom: whoever comes in makes an offer to each who is already there; those there answer. So two
+/// never offer each other at once. What is said (offers, answers, ways to connect, and each member's name, muted
+/// and video) is sealed with the channel's key and sent to the room, naming who it is for where it is for one.
+///
+/// **Mending**. A call used to be set up once, as each came in, and
+/// never again: a connection that broke later, an answer that never arrived, or this device's own connection to the
+/// relay dropping for a moment (everyone else is told it went and lets go of it, and it was never offered to again)
+/// left people in the call who could not hear each other until they left and came back. Now:
+/// - Back in the room after the relay was lost ([_back]): every connection is made again, as on coming in.
+/// - Every few seconds each member is looked at ([_mend]): where there is no working connection, one of the two
+///   offers a new one (the lower id first, the other if it never does), again and again, further apart each time.
+/// - Two offers that cross are settled by id, the higher's standing (0.12.19 let the lower's stand; against it the higher
+///   gives way after a moment), not left to fail both ways. Which side mends first after a break (the lower id) is a
+///   separate choice, kept as 0.12.19 has it, so against 0.12.19 the same side goes first and the two don't cross.
+/// - What one member says is acted on in the order it was said, so a way to connect never overtakes its offer.
+/// Nothing new is said on the wire: a fresh offer is marked `a`, which every build since the relay fallback takes.
+class VoiceSession extends ChangeNotifier {
+  VoiceSession({required this.channel, required this.route, required this.media, required this.name, this.username, this.kbps = 510, this.stereo = true, this.mend = const MendTimes(), this.adminsOnly, this.directWith, this.whisperSigner, this.whisperAudio, this.whisperVolume});
+
+  final NetSigner? whisperSigner;
+  final WhisperAudio? whisperAudio;
+  final double Function(String id)? whisperVolume;
+  late final whispers = Whispers._(this);
+  bool get roomMicOff => muted || deafened || locked || whispers.blocked;
+  bool _startingSound = false;
+
+  void _audienceChanged() {
+    _sayState();
+    notifyListeners();
+  }
+
+  /// What an admins-only call is joined with ([VoiceChannel.adminsOnlyBy]): its base, the owner's key, `only` and the
+  /// circle's signed admin list, for the relay to check this device is one of them. Null for any other call.
+  final Map<String, Object?>? adminsOnly;
+
+  /// Put out of an admins-only call by the relay (an admin taken away): the call is left.
+  VoidCallback? onPutOut;
+
+  /// How patiently connections are mended.
+  final MendTimes mend;
+
+  /// Whether the connection to member [id] may go straight to their device (GMFB-123): where it says no, every
+  /// connection to them is made through the relay alone ([FallbackMedia.peerWith]'s relayOnly), first try and every
+  /// try after, so they never learn this device's network address. The app says yes for a friend's install while Direct
+  /// is on (Net.callDirectWith); null (a test, a bridge) lets every connection go every way, as before.
+  final bool Function(String id)? directWith;
+
+  /// Whether a connection to [id] may go any way but the relay alone ([directWith]): the call's own, and the shared
+  /// screen's sound and the music's, which follow it (lib/voice/screen_sound.dart, lib/voice/spotify.dart).
+  bool mayGoDirect(String id) => directWith?.call(id) ?? true;
+
+  /// Opus as the settings ask (packages/uplink_voice/lib/voice_settings.dart).
+  final int kbps;
+  final bool stereo;
+
+  /// This device's username, said to the others so they can add it as a friend.
+  final String? username;
+
+  final VoiceChannel channel;
+  final VoiceRoute route;
+  final VoiceMedia media;
+
+  /// This device's name, as the others see it.
+  final String name;
+
+  final Map<String, VoiceMember> members = {};
+
+  /// Who is not answered at all (a hangout's banned: lib/voice/hangout.dart).
+  bool Function(String id)? refuse;
+
+  /// The circle keys a circle's voice space's call is set up under (GMFB-26, lib/circles/circle_keys.dart): the app's own
+  /// unless a test gives its own. A space of no circle, or none here, is sealed with its seed's key alone, as before.
+  CircleKeys? get circleKeys => _circleKeys ?? CircleKeys.app;
+  set circleKeys(CircleKeys? k) => _circleKeys = k;
+  CircleKeys? _circleKeys;
+
+  /// The blend keys a blend's call is sealed under (lib/circles/blend.dart): the app's own unless a test gives its own.
+  BlendKeys get blendKeys => _blendKeys ?? BlendKeys.app;
+  set blendKeys(BlendKeys k) => _blendKeys = k;
+  BlendKeys? _blendKeys;
+
+  /// Whether something this device would have said was not, for want of the circle's newest key: said again, and every
+  /// connection offered again, when it comes ([_keyCame]).
+  bool _keyWanted = false;
+
+  /// [clear] sealed for this call: under the circle's newest key held, for a circle's space, so whoever was put out of
+  /// the circle (holding its seeds) can't set up a call in it or hear what is offered. Null where a newer key of the
+  /// circle is known than this device holds: nothing is said under an older one; the key is asked for.
+  Uint8List? _seal(List<int> clear) {
+    // A blend's call is sealed under the blend's key alone (lib/circles/blend.dart); nothing goes before it is here.
+    if (channel.blend) {
+      final sealed = blendKeys.seal(channel.seed, channel.key, 'call', clear);
+      if (sealed == null) _keyWanted = true;
+      return sealed;
+    }
+    final circle = channel.circle, k = circleKeys;
+    if (circle == null || k == null) return NetCrypto.seal(channel.key, clear);
+    final sealed = k.seal(circle, channel.key, 'call', clear);
+    if (sealed == null) {
+      _keyWanted = true;
+      k.missing(circle);
+    }
+    return sealed;
+  }
+
+  /// [bytes] opened for this call: under an epoch of the circle's key, or the seed's key. Null for one under a key
+  /// older than the circle's newest, past the moments after the change (it may be from someone put out), and for one
+  /// under a key this device lacks, which is asked for: the call is set up again once it comes.
+  Uint8List? _open(Uint8List bytes) {
+    // A blend's: under one of its keys alone. Nothing sealed with the seed's key is taken, since a circle taken out of
+    // the blend holds the seed; and nothing under a key older than the newest, past the moment after it came.
+    if (channel.blend) {
+      final o = blendKeys.open(channel.seed, channel.key, 'call', bytes);
+      if (o.unknown) _keyWanted = true;
+      return o.plain || o.stale ? null : o.clear;
+    }
+    final circle = channel.circle, k = circleKeys;
+    if (circle == null || k == null) return NetCrypto.open(channel.key, bytes);
+    final o = k.open(circle, channel.key, 'call', bytes);
+    if (o.stale) return null;
+    if (o.clear == null && o.unknown) {
+      _keyWanted = true;
+      k.missing(circle);
+    }
+    return o.clear;
+  }
+
+  /// The circle's key came: where something went unsaid or unread for want of it, this device says who it is again and
+  /// offers every member a new connection, as on coming back to the room.
+  void _keyCame() {
+    final circle = channel.circle, k = circleKeys;
+    if (channel.blend) {
+      if (!joined || !_keyWanted || !blendKeys.has(channel.seed)) return;
+    } else if (!joined || !_keyWanted || circle == null || k == null || k.lacking(circle)) {
+      return;
+    }
+    _keyWanted = false;
+    _back([...members.keys]);
+  }
+
+  /// Whether [id] (or this device, as [me]) listens on a stage (GMFB-29: HangoutRoom.listens): two who both listen
+  /// have nothing to send each other, so they make no connection, and a stage holds many more listeners than a call
+  /// where everyone connects to everyone. Null: everyone connects, as in any call.
+  bool Function(String id)? listens;
+
+  /// This device's hand raised, listening on a stage ([raiseHand]).
+  bool hand = false;
+
+  /// Raises or lowers this device's hand: said to everyone in the call, for whoever manages the stage.
+  void raiseHand(bool on) {
+    if (hand == on) return;
+    hand = on;
+    _sayState();
+    notifyListeners();
+  }
+
+  /// Whether this device and [id] connect: unless both listen on a stage.
+  bool _links(String id) {
+    final l = listens;
+    return l == null || !(l(route.me) && l(id));
+  }
+
+  /// The stage changed (someone brought up to speak, or sent back to listen): connections that are now wanted are made
+  /// (the lower id offers, so two never offer each other at once), and those between two who both listen let go.
+  ///
+  /// Only those held apart by the stage ([_withheld]) are offered to here. Anyone else is offered to by whoever came
+  /// into the call later ([join]): Voice asks this on every change in a space's call, so someone who had just come in,
+  /// before their offer arrived, was offered to here as well whenever this side's id was the lower, and the two offers
+  /// crossed. Whatever still has no connection after that is [_mendAll]'s.
+  void relink() {
+    if (!joined) return;
+    for (final id in members.keys.toList()) {
+      if (!_links(id)) {
+        _withheld.add(id);
+        // Nothing waits between two who no longer connect: neither an offer of theirs kept nor an answer to this one's.
+        _dropKept(id);
+        _awaiting.remove(id);
+        _awaitingAgain.remove(id);
+        if (_peers.containsKey(id)) {
+          _offered.remove(id);
+          unawaited(_peers.remove(id)?.close());
+        }
+      } else if (_withheld.contains(id)) {
+        if (_peers.containsKey(id)) {
+          _withheld.remove(id);
+        } else if (route.me.compareTo(id) < 0) {
+          _withheld.remove(id);
+          unawaited(_offer(id));
+        }
+      }
+    }
+  }
+
+  /// Those in the call this device has made no connection with because both listen on a stage ([_links]): when one is
+  /// brought up to speak, [relink] connects them.
+  final Set<String> _withheld = {};
+
+  /// This device may not unmute (muted for everyone, or its role may not speak), or turn on video.
+  bool locked = false, videoLocked = false;
+  final Map<String, VoicePeer> _peers = {};
+  final List<StreamSubscription<Object?>> _subs = [];
+  bool muted = false, deafened = false, video = false, joined = false;
+
+  /// This device is sharing its screen (GMFB-27): the picture it sends is the screen, in the camera's place.
+  bool screen = false;
+
+  /// And the computer's sound with it (GMFB-63; lib/voice/screen_sound.dart): said in 'me' as 'sa' beside 's'. Who
+  /// else in the call says so of their own share is [sharingSound].
+  bool screenSound = false;
+  final Set<String> sharingSound = {};
+
+  /// Told what someone said of a share's sound ('ss', lib/voice/screen_sound.dart).
+  void Function(String from, Map<String, dynamic> what)? onShareSound;
+
+  /// Says [what] of a share's sound to the one person it names (`to`).
+  void sayShareSound(Map<String, Object?> what) => _say({'t': 'ss', ...what});
+
+  /// When this device came into the call.
+  DateTime? since;
+
+  /// The sound played as this device comes in: connected, or user moved where it came straight from another call
+  /// (Voice.join), which then left without its own sound ([quietLeave]).
+  UiSound joinSound = UiSound.connected;
+
+  /// Leaving without the disconnected sound: going straight into another call, whose user moved sound says it.
+  bool quietLeave = false;
+
+  /// When the disconnected sound was last played for this call: the last of the others going says it, and leaving
+  /// just after does not say it again.
+  DateTime? _endSaid;
+
+  /// Those who went while others stayed, and when: [_sayCame].
+  final Map<String, DateTime> _wentAt = {};
+
+  /// When someone coming in was last heard.
+  DateTime? _cameSaid;
+
+  /// How soon someone back in the call is their connection dropping and not them coming in (the relay's own restart
+  /// brings everyone back within it), how often people coming in are heard, and how many others there are in a call
+  /// too large to hear each one.
+  static const rejoinQuiet = Duration(seconds: 30), cameEvery = Duration(seconds: 2);
+  static const cameMost = 25;
+
+  @visibleForTesting
+  DateTime Function() clock = DateTime.now;
+
+  /// The sound of [id] coming into the call this device is in (GMFB-168, davidb: "Good to know if someone joined if
+  /// you're in another window"): once for several coming in together, and none for those here already, for someone whose
+  /// connection dropped for a moment, in a large call, or while deafened. Called before they are one of [members].
+  void _sayCame(String id) {
+    final now = clock(), went = _wentAt.remove(id), last = _cameSaid;
+    if (!joined || deafened || members.length >= cameMost) return;
+    if (went != null && now.difference(went) < rejoinQuiet) return;
+    if (last != null && now.difference(last) < cameEvery) return;
+    _cameSaid = now;
+    Sounds.instance.play(UiSound.userJoined);
+  }
+
+  /// [id] is out of the call, or this device's word of it is: back soon, they are not heard coming in.
+  void _noteWent(String id) {
+    final now = clock();
+    _wentAt.removeWhere((_, at) => now.difference(at) >= rejoinQuiet);
+    _wentAt[id] = now;
+  }
+
+  void _sayEnded() {
+    // The call was said to be over: whoever comes back to it is heard.
+    _wentAt.clear();
+    final at = _endSaid;
+    if (at != null && DateTime.now().difference(at) < const Duration(seconds: 5)) return;
+    _endSaid = DateTime.now();
+    Sounds.instance.play(UiSound.disconnected);
+  }
+
+  /// Told when another device of this identity came into the call and took it over ([join]); without it the session
+  /// just leaves.
+  Future<void> Function()? onMovedAway;
+  bool _moving = false;
+
+  /// This join's own mark, said with 'moved', offers and answers: so of two devices of one identity the one that came
+  /// in later stays, and an answer meant for the other is never taken here.
+  final String _join = NetCrypto.hex(NetCrypto.randomBytes(8));
+
+  /// The join each other member's last offer came from ('j'): a new one is another of their devices, or them again.
+  final Map<String, Object?> _offerJoin = {};
+
+  // --- recording ---------------------------------------------------------------------------------------------------
+  // Said in 'me', which every build reads only the fields it knows of: 'rs' this build shows recording and asks, 'r'
+  // the recording this device makes, 'ry' and 'rn' the recordings this device's person let their voice be in, or not.
+  // A voice is in a recording only once its own device said yes: lib/voice/recorder.dart taps nobody else.
+
+  /// The recording this device is making, by its id; null while none.
+  String? recording;
+  String? _recordingDestination;
+  final Set<String> _shareApproved = {};
+
+  String? destinationOf(String id) => id == recording
+      ? _recordingDestination
+      : members.values.where((m) => m.recording == id).firstOrNull?.recordingDestination;
+
+  /// The recordings of this call this device's person said yes to, and no to.
+  final Set<String> agreed = {}, declined = {};
+
+  /// The recordings being made of this call by others, by their id, with who makes each.
+  Map<String, String> get recordingsByOthers => {for (final m in members.values) if (m.recording != null) m.recording!: m.id};
+
+  /// Recordings being made by others that this device's person hasn't answered yet.
+  List<String> get unanswered => [for (final r in recordingsByOthers.keys) if (!agreed.contains(r) && !declined.contains(r)) r];
+
+  // Pictures (GMFB-42): 'rv' beside 'r' says the recording takes cameras and shared screens too, and 'rp' lists the
+  // recordings this device's person said yes to as "voice and video". Two new fields, not a wider meaning for 'ry':
+  // a build from before this asked "Include your voice?" and its yes must never put a face in a file.
+
+  /// Whether the recording this device is making takes pictures too. Set with [setRecording], for its whole length.
+  bool recordingVideo = false;
+
+  /// The recordings this device's person said their picture may be in as well as their voice.
+  final Set<String> pictured = {};
+
+  /// Whether the recording [id] takes pictures too: this device's own, or another member's that says so.
+  bool takesVideo(String id) => recording == id ? recordingVideo : members.values.any((m) => m.recording == id && m.recordsVideo);
+
+  /// Says this device is recording ([id]) or has stopped (null); [video]: it takes pictures as well as voices.
+  void setRecording(String? id, {bool video = false, String destination = ''}) {
+    recording = id;
+    _recordingDestination = id == null ? null : destination;
+    recordingVideo = id != null && video;
+    _sayState();
+    notifyListeners();
+  }
+
+  // --- captions ------------------------------------------------------------------
+  // Each device writes out its own voice, where anyone in the call wants captions ('cw' in their state), and says the
+  // words in the call's room ('cap': the words, and whether the line is done). An older build ignores both.
+
+  /// This device's person wants the call's words shown.
+  bool wantsCaptions = false;
+
+  /// Whether anyone in the call wants captions: then this device writes out its own voice.
+  bool get anyoneWantsCaptions => wantsCaptions || members.values.any((m) => m.captions);
+
+  /// Told each caption said in the call: who, the words, and whether the line is done.
+  void Function(String from, String words, bool done)? onCaption;
+
+  /// Turns captions on or off for this device's person, and says so to the call.
+  void setWantsCaptions(bool on) {
+    wantsCaptions = on;
+    _sayState();
+    notifyListeners();
+  }
+
+  /// Told what someone watching a file together with the call did ('wt', lib/voice/watch_together.dart).
+  void Function(String from, Map<String, dynamic> what)? onWatch;
+
+  /// Says [what] of watching together to the call.
+  void sayWatch(Map<String, Object?> what) => _say({'t': 'wt', ...what});
+
+  /// Told a soundboard's sound someone in the call played ('sb', lib/voice/soundboard.dart): who, and its id.
+  void Function(String from, String sound)? onSound;
+
+  /// Says to the call that this device played the soundboard's sound [sound], for each device to play its own copy.
+  void saySound(String sound) => _say({'t': 'sb', 's': sound});
+
+  /// Told what someone said of the music played to the call ('mu', lib/voice/spotify.dart).
+  void Function(String from, Map<String, dynamic> what)? onMusic;
+
+  /// Says [what] of the music: to the call, or to the one person it names (`to`).
+  void sayMusic(Map<String, Object?> what) => _say({'t': 'mu', ...what});
+
+  /// Told what someone said of an open space's floor ('os': where they stand; 'osg': its groups;
+  /// lib/voice/open_space.dart).
+  void Function(String from, Map<String, dynamic> what)? onPlace;
+
+  /// Says [what] of an open space's floor to the call.
+  void sayPlace(Map<String, Object?> what) => _say(what);
+
+  /// Says [words] of this device's voice to the call; [done]: the line is finished.
+  void sayCaption(String words, {required bool done}) {
+    if (!roomMicOff) _say({'t': 'cap', 'x': words.length > 600 ? words.substring(words.length - 600) : words, 'f': done});
+  }
+
+  /// Answers whether this device's voice may be in the recording [id]; its picture too where the recording takes
+  /// pictures, since that is what was then asked ("voice and video", lib/ui/recording_ui.dart).
+  void answerRecording(String id, bool yes) {
+    (yes ? agreed : declined).add(id);
+    (yes ? declined : agreed).remove(id);
+    yes && takesVideo(id) ? pictured.add(id) : pictured.remove(id);
+    // An older client consents to capture only. Sharing needs a separate acknowledgement.
+    yes && (destinationOf(id)?.isNotEmpty ?? false) ? _shareApproved.add(id) : _shareApproved.remove(id);
+    _sayState();
+    notifyListeners();
+  }
+
+  /// How far coming into the call has got ([join]): what the screens say is being waited for while it is connecting
+  /// (lib/voice/call_wait.dart).
+  JoinStep step = JoinStep.room;
+
+  /// Comes into the call: starts the microphone (and camera), joins the room on the hub, and offers a connection to
+  /// everyone already there. Throws where the relay doesn't answer within 15 seconds.
+  Future<void> join({bool withVideo = false}) async {
+    video = withVideo;
+    _gone = false;
+    if (media case final QuietMedia m) m.quiet = _silent;
+    _step(JoinStep.microphone);
+    await media.start();
+    // Left while the microphone was starting (Leave pressed on "Connecting…", which is on the screen from the first
+    // moment): the call is not come into after all, and the microphone that has just started is let go of. Coming in
+    // went on regardless, and left this device in the call with nothing on the screen saying so.
+    if (_gone) {
+      await media.stop();
+      return;
+    }
+    if (withVideo) await media.setVideo(true);
+    _step(JoinStep.relay);
+    _subs.add(route.packets.where((p) => p.room == channel.room).listen((p) => _heard(p.from, p.bytes)));
+    _subs.add(route.events.where((e) => e.room == channel.room).listen(_event));
+    final circle = channel.circle, keys = circleKeys;
+    if (circle != null && keys != null) _subs.add(keys.taken.where((seed) => seed == circle).listen((_) => _keyCame()));
+    _subs.add(blendKeys.taken.where((seed) => seed == channel.seed).listen((_) => _keyCame()));
+    // A call is joined now or said to have failed: a room asked for before the relay server is up waits for it
+    // (HubCarrier.join), and a call should not.
+    final r = route, only = adminsOnly;
+    final asked = only != null && r is ReadOnlyRoute && r is AdminsOnlyRoute && (r as AdminsOnlyRoute).takesAdminsOnly ? (r as ReadOnlyRoute).joinReadOnly(channel.room, channel.token, only) : route.join(channel.room, channel.token);
+    final there = await asked.timeout(const Duration(seconds: 15), onTimeout: () => throw StateError('the relay server did not answer'));
+    // Left while the relay server was answering: out of the room it has just been let into, and nothing kept.
+    if (_gone) {
+      route.leave(channel.room);
+      for (final s in _subs) {
+        await s.cancel();
+      }
+      _subs.clear();
+      await media.stop();
+      return;
+    }
+    joined = true;
+    unawaited(whispers._join());
+    step = JoinStep.done;
+    since = DateTime.now();
+    Sounds.instance.play(joinSound);
+    // This identity is in the call on this device now ('moved'): another of its devices already in it (a phone and its
+    // computer, or two computers signed in to one account, are one identity: Voice.separateKey) leaves, as Discord does
+    // when one joins from elsewhere, and everyone else lets go of any connection they had with this identity, so the
+    // offers below make new ones. Said on every join: the relay never names one's own identity among those here, and to
+    // whoever had no such connection it means nothing. Two devices answering the same offers would have broken the call.
+    _say({'t': 'moved', 'at': since!.millisecondsSinceEpoch, 'j': _join});
+    for (final id in there) {
+      if (id == route.me || (refuse?.call(id) ?? false)) continue;
+      members[id] = VoiceMember(id);
+    }
+    _sayState();
+    for (final id in members.keys.toList()) {
+      // On a stage, two who both listen make no connection (GMFB-29).
+      _links(id) ? unawaited(_offer(id)) : _withheld.add(id);
+    }
+    _mendTimer?.cancel();
+    _mendTimer = Timer.periodic(mend.every, (_) => _mendAll());
+    notifyListeners();
+  }
+
+  /// Left ([leave]): what [join] looks at after each wait, to stop coming into a call that was left meanwhile.
+  bool _gone = false;
+
+  void _step(JoinStep to) {
+    if (step == to) return;
+    step = to;
+    notifyListeners();
+  }
+
+  /// Goes out of the call: leaves the room, closes every connection and stops the microphone and camera. Safe to call
+  /// when not joined.
+  Future<void> leave() async {
+    // Whatever of coming in is still under way stops where it is ([join]).
+    _gone = true;
+    whispers._leave();
+    if (joined && !quietLeave) _sayEnded();
+    if (joined) route.leave(channel.room);
+    joined = false;
+    _mendTimer?.cancel();
+    _mendTimer = null;
+    _lost = false;
+    _awaiting.clear();
+    _unwell.clear();
+    _tries.clear();
+    _said.clear();
+    _awaitingAgain.clear();
+    _wentAt.clear();
+    _keyWanted = false;
+    for (final id in _kept.keys.toList()) {
+      _dropKept(id);
+    }
+    for (final s in _subs) {
+      await s.cancel();
+    }
+    _subs.clear();
+    for (final p in _peers.values) {
+      await p.close();
+    }
+    _peers.clear();
+    _offered.clear();
+    _retried.clear();
+    _relayed.clear();
+    _withheld.clear();
+    members.clear();
+    sharingSound.clear();
+    screenSound = false;
+    await media.stop();
+    if (whispers.blocked) {
+      await whispers._closing;
+      await whispers._gate(MicRoute.room);
+      whispers._blocked = false;
+    }
+    // dispose starts this asynchronous cleanup too. By the time the media
+    // stops, ChangeNotifier may already have released all its listeners.
+    if (hasListeners) notifyListeners();
+  }
+
+  /// [quiet]: no sound for it, as push to talk's own pressing and letting go are (lib/keys.dart).
+  void setMuted(bool on, {bool quiet = false}) {
+    if (!on && locked) return;
+    if (on != muted && !quiet) Sounds.instance.play(on ? UiSound.mute : UiSound.unmute);
+    muted = on;
+    if (on) whispers._lost();
+    if (on || !whispers.blocked) media.muted = roomMicOff;
+    _sayState();
+    notifyListeners();
+  }
+
+  /// Deafened: nobody is heard, and the microphone is off too for as long as it lasts (the mute choice is kept).
+  void setDeafened(bool on) {
+    if (on != deafened) Sounds.instance.play(on ? UiSound.deafen : UiSound.undeafen);
+    deafened = on;
+    media.deafened = on;
+    if (on) whispers._lost();
+    if (on || !whispers.blocked) media.muted = roomMicOff;
+    _sayState();
+    notifyListeners();
+  }
+
+  Future<void> setVideo(bool on) async {
+    if (on && videoLocked) return;
+    video = on;
+    await media.setVideo(on);
+    _sayState();
+    notifyListeners();
+  }
+
+  /// The camera this device sends is the one on its back (GMFB-57): its own preview is then not mirrored.
+  bool get backCamera => media is CameraMedia && (media as CameraMedia).backCamera;
+
+  /// Whether the Flip camera button is shown (GMFB-57): on a phone, while video is on and the screen is not being
+  /// shared in its place.
+  bool get canFlipCamera => video && !screen && media is CameraMedia && (media as CameraMedia).canFlipCamera;
+
+  /// Changes between the front and the back camera (GMFB-57). Does nothing where it can't: a computer, video off, the
+  /// screen shared. Nothing is said to the others: they are sent the same picture as before, from the other camera.
+  Future<void> flipCamera() async {
+    if (!canFlipCamera) return;
+    try {
+      await (media as CameraMedia).flipCamera();
+    } catch (_) {
+      // The camera would not change (one camera, or the system said no): the call goes on with the one it has.
+    }
+    notifyListeners();
+  }
+
+  /// Whether this device can share its screen at all: a computer or Android, with media that can capture one.
+  bool get canShareScreen => media is ScreenMedia && (media as ScreenMedia).screenSupported;
+
+  /// Shares this device's screen, or the window [source] on a computer (ScreenMedia.screenSources), or stops. Sent in
+  /// the camera's place, so turning it on or off asks nothing of the connections; the camera comes back when it
+  /// stops, if video is on. Held by the same rule as video (a role that may not show video may not share). False when
+  /// it did not start: the person said no to the system's question, or there is nothing to capture.
+  ///
+  /// [sound]: with what the computer plays too, where this device can take it ([ScreenSoundMedia]); [screenSound]
+  /// says whether it then is.
+  Future<bool> setScreen(bool on, {String? source, bool sound = false}) async {
+    final m = media is ScreenMedia ? media as ScreenMedia : null;
+    if (m == null) return false;
+    if (on && videoLocked) return false;
+    if (!on && !screen) return true;
+    final withSound = media is ScreenSoundMedia ? media as ScreenSoundMedia : null;
+    if (on && sound && whispers.blocked) return false;
+    _startingSound = on && sound;
+    withSound?.screenWithSound = on && sound;
+    final started = await m.setScreen(on, source: source, onEnded: () {
+      // Stopped from outside the app (the system's own Stop sharing, the window closed).
+      if (!screen) return;
+      screen = false;
+      screenSound = false;
+      Sounds.instance.play(UiSound.streamEnded);
+      _sayState();
+      notifyListeners();
+    }).whenComplete(() => _startingSound = false);
+    final was = screen;
+    screen = on && started;
+    screenSound = screen && withSound?.screenSound != null;
+    if (screen != was) Sounds.instance.play(screen ? UiSound.streamStarted : UiSound.streamEnded);
+    if (screen && !was) Analytics.instance.capture(UsageEvent.screenShared, {'sound': screenSound});
+    _sayState();
+    notifyListeners();
+    return started;
+  }
+
+  void _event(RoomEvent e) {
+    if (e.closed || e.putOut) whispers._lost();
+    // The relay was lost: nothing can be said or heard in the room until it is back, which the carrier sees to by
+    // itself, joining the room again and saying who is in it then.
+    if (e.putOut) {
+      if (joined) onPutOut?.call();
+      return;
+    }
+    if (e.closed) {
+      // Not lost but taken: this device's place on the relay went to another connection of the same device, a second
+      // window of the app (GMFB-47). The two take each other's place turn about, so mending would bring this one back
+      // into the call every few seconds, offering everyone a new connection each time. It goes, as when another device
+      // takes the call over ('moved'), and stays out until its person joins again.
+      if (e.replaced) {
+        if (joined && !_moving) {
+          _moving = true;
+          unawaited(_movedAway());
+        }
+        return;
+      }
+      if (joined && !_lost) {
+        _lost = true;
+        notifyListeners();
+      }
+      return;
+    }
+    if (e.members != null) {
+      if (joined && _lost) _back(e.members!);
+      return;
+    }
+    // Another device of this identity is not someone else in the call.
+    if (e.came == route.me || e.went == route.me) return;
+    if (e.came != null) {
+      if (refuse?.call(e.came!) ?? false) return;
+      // They offer: they came in.
+      if (!members.containsKey(e.came!)) {
+        Sounds.instance.stopLoop(UiSound.ringOut);
+        _sayCame(e.came!);
+      }
+      members[e.came!] = VoiceMember(e.came!);
+      // An offer of this device's still unanswered was to them as they were before: theirs is the one to answer now.
+      _awaiting.remove(e.came);
+      // They offer, unless the two of them both listen on a stage.
+      if (!_links(e.came!)) _withheld.add(e.came!);
+      _sayState();
+    } else if (e.went != null) {
+      whispers._lost(e.went!);
+      whispers._advertised(e.went!, null);
+      final was = members.remove(e.went) != null;
+      _forget(e.went!);
+      unawaited(_peers.remove(e.went)?.close());
+      // The last of the others gone: the call is over, said so. Anyone else going has no sound of their own.
+      if (was) members.isEmpty ? _sayEnded() : _noteWent(e.went!);
+    }
+    notifyListeners();
+  }
+
+  /// Everything remembered of the tries to connect to [id].
+  void _forget(String id) {
+    _offered.remove(id);
+    _awaitingAgain.remove(id);
+    _dropKept(id);
+    _withheld.remove(id);
+    _retried.remove(id);
+    _relayed.remove(id);
+    _awaiting.remove(id);
+    _unwell.remove(id);
+    _tries.remove(id);
+    _offerJoin.remove(id);
+  }
+
+  // --- mending (the class's own words say why) -------------------------------------------------------------------------
+
+  /// The relay is lost and this device is out of the room until it is back ([_back]).
+  bool get reconnecting => _lost;
+  bool _lost = false;
+  Timer? _mendTimer;
+
+  /// Offers of this device's not answered yet, with when each was made.
+  final Map<String, DateTime> _awaiting = {};
+
+  /// Since when there has been no working connection to each member, and how many times one was made again.
+  final Map<String, DateTime> _unwell = {};
+  final Map<String, int> _tries = {};
+
+  /// What each member said, waiting its turn ([_heard]).
+  final Map<String, Future<void>> _said = {};
+
+  /// Those of [_awaiting] whose offer was marked again (`a`): a mending offer, which crosses another only with theirs.
+  final Set<String> _awaitingAgain = {};
+
+  /// An offer that crossed this device's own and was let wait, the higher id's standing ([_act], `offer`): the latest
+  /// from each, the ways to connect said after it, and when this side gives way if its own is still not answered.
+  final Map<String, Map<String, dynamic>> _kept = {};
+  final Map<String, List<Map<String, dynamic>>> _keptIce = {};
+  final Map<String, Timer> _keptUntil = {};
+
+  /// The most ways to connect held with a kept offer from one sender.
+  static const _keptIceMost = 64;
+
+  void _dropKept(String id) {
+    _kept.remove(id);
+    _keptIce.remove(id);
+    _keptUntil.remove(id)?.cancel();
+  }
+
+  /// Keeps [m], an offer from [from] crossing this device's own, for [_giveWay].
+  void _keep(String from, Map<String, dynamic> m) {
+    _kept[from] = m;
+    _keptIce[from] = [];
+    _keptUntil[from] ??= Timer(mend.first ~/ 2, () => _giveWay(from));
+  }
+
+  /// The offer kept from [from] while this device's own crossed it: where this one's is still not answered (0.12.19 and
+  /// 0.12.18 let the higher id's go unanswered too, from the other side), it is given up and theirs answered, with the
+  /// ways to connect they said after it. In turn with everything else they said ([_said]).
+  void _giveWay(String from) {
+    _keptUntil.remove(from);
+    final turn = (_said[from] ?? Future<void>.value()).then<void>((_) async {
+      final offer = _kept.remove(from);
+      final ice = _keptIce.remove(from) ?? const [];
+      if (offer == null || !joined || _moving || !_awaiting.containsKey(from) || !_links(from)) return;
+      _awaiting.remove(from);
+      _awaitingAgain.remove(from);
+      await _peers.remove(from)?.close();
+      await _act(from, {...offer, 'a': 1});
+      for (final c in ice) {
+        try {
+          await _act(from, c);
+        } catch (_) {}
+      }
+    }).catchError((Object e) => debugPrint('voice: the offer kept from $from not taken: $e'));
+    _said[from] = turn;
+  }
+
+  /// Back in the room after the relay was lost, with [there] in it now. While this device was gone everyone else was
+  /// told it went and let go of their connection to it, so each is made again, as on coming in; whoever left meanwhile
+  /// is let go of. (After the relay itself restarts everyone comes back in turn, each offering to those back before.)
+  void _back(List<String> there) {
+    whispers._lost();
+    _lost = false;
+    final now = {for (final id in there) if (id != route.me && !(refuse?.call(id) ?? false)) id};
+    for (final id in members.keys.toList()) {
+      if (now.contains(id)) continue;
+      members.remove(id);
+      _noteWent(id);
+      _forget(id);
+      unawaited(_peers.remove(id)?.close());
+    }
+    for (final id in now) {
+      members.putIfAbsent(id, () => VoiceMember(id));
+    }
+    _sayState();
+    for (final id in members.keys.toList()) {
+      if (!_links(id)) continue;
+      _forget(id);
+      unawaited(_peers.remove(id)?.close());
+      unawaited(_offer(id, again: true));
+    }
+    notifyListeners();
+  }
+
+  /// Whether [id] sends only silence: their microphone is off, by the last they said ([QuietMedia]). Not known while
+  /// the relay is lost or a key of the call's is awaited ([_keyWanted]), when they may have unmuted unheard; nor in
+  /// another app's call ([SessionRoute]), where whoever is only deafened is said to be muted too, and a music bot that
+  /// is plays on.
+  bool _silent(String id) => !_lost && !_keyWanted && route is! SessionRoute && (members[id]?.muted ?? false);
+
+  /// How the connection to [id] stands: true through, false finding its way, null none or failed. Media that can't say
+  /// counts a connection there is as through.
+  bool? _up(String id) {
+    if (!_peers.containsKey(id)) return null;
+    final m = media;
+    return m is LinkedMedia ? (m as LinkedMedia).linkUp(id) : true;
+  }
+
+  /// Looks at every member ([MendTimes.every]): where this device should be connected to one and is not, and has
+  /// waited its turn, the connection is let go of and offered anew.
+  void _mendAll() {
+    if (!joined || _moving || _lost) return;
+    final now = DateTime.now();
+    _unwell.removeWhere((id, _) => !members.containsKey(id));
+    for (final id in members.keys.toList()) {
+      if (!_links(id) || (refuse?.call(id) ?? false)) {
+        _unwell.remove(id);
+        continue;
+      }
+      final up = _up(id);
+      if (up == true) {
+        // Through: the next time it breaks is a first time again.
+        _unwell.remove(id);
+        _tries.remove(id);
+        _retried.remove(id);
+        _awaiting.remove(id);
+        continue;
+      }
+      final waited = now.difference(_unwell[id] ??= now);
+      final tries = _tries[id] ?? 0;
+      // The lower id has the first go; each try waits twice as long as the one before, up to eight times.
+      final turn = (route.me.compareTo(id) < 0 ? mend.first : mend.second) * (1 << math.min(tries, 3));
+      // One still finding its way is given its time first.
+      if (waited < (up == false ? mend.finding + turn : turn)) continue;
+      _tries[id] = tries + 1;
+      _unwell[id] = now;
+      _awaiting.remove(id);
+      unawaited(_peers.remove(id)?.close());
+      // Through the relay alone and through every path, turn about.
+      final m = media;
+      unawaited(_offer(id, relayOnly: m is FallbackMedia && m.hasRelay && tries.isEven, again: true));
+    }
+  }
+
+  /// The connection to [id]: the one there is, or one made now whose candidates are said to them (`ice`).
+  VoicePeer _peerFor(String id, {bool relayOnly = false}) {
+    final had = _peers[id];
+    if (had != null) return had;
+    if (route case final SessionRoute local) local.beginPeer(id);
+    final m = media;
+    VoicePeer? made;
+    void cand(Map<String, dynamic> c) {
+      if (identical(_peers[id], made)) _say({'t': 'ice', 'to': id, 'c': c});
+    }
+
+    void failed() {
+      if (made case final VoicePeer peer) _failed(id, peer);
+    }
+
+    // Never straight to one this device may not go straight to (GMFB-123), whatever the offer asked: an answer made
+    // through the relay alone meets an offer made every way there.
+    made = m is FallbackMedia ? m.peerWith(id, onCandidate: cand, onFailed: failed, relayOnly: relayOnly || !mayGoDirect(id)) : media.peer(id, onCandidate: cand);
+    return _peers[id] = made;
+  }
+
+  /// Those this device offered to, and those it has started over with through the relay alone ([_failed]).
+  final Set<String> _offered = {}, _retried = {};
+
+  /// The connection to [id] found no way through ([FallbackMedia]). The side that offered starts over once, the other
+  /// way: through every path where the first try was the relay alone, through the relay alone where it was every path
+  /// (and a relay has been handed out since). The offer is marked `a` (again) so the other side lets go of its failed
+  /// connection first, and `r` where it is the relay alone; the other side waits for it. A second failure is left as it
+  /// is: they show in the call without sound, as before.
+  void _failed(String id, VoicePeer which) {
+    if (!joined || !identical(_peers[id], which)) return;
+    whispers._lost(id);
+    if (!_offered.contains(id) || _retried.contains(id) || !members.containsKey(id)) return;
+    final m = media;
+    if (m is! FallbackMedia) return;
+    final wasRelay = _relayed.contains(id);
+    if (!wasRelay && !m.hasRelay) return;
+    // Through the relay alone it was, and through the relay alone it has to be: nothing else to try.
+    if (wasRelay && !mayGoDirect(id)) return;
+    _retried.add(id);
+    _peers.remove(id);
+    unawaited(which.close());
+    unawaited(_offer(id, relayOnly: !wasRelay, again: true));
+  }
+
+  /// Those whose connection this device offered through the relay alone.
+  final Set<String> _relayed = {};
+
+  /// An offer to [id]: through the relay alone first where there is one, [relayOnly] said for a second try.
+  Future<void> _offer(String id, {bool? relayOnly, bool again = false}) async {
+    _offered.add(id);
+    _awaiting[id] = DateTime.now();
+    again ? _awaitingAgain.add(id) : _awaitingAgain.remove(id);
+    final m = media;
+    final relay = (relayOnly ?? (m is FallbackMedia && m.hasRelay)) || !mayGoDirect(id);
+    relay ? _relayed.add(id) : _relayed.remove(id);
+    final peer = _peerFor(id, relayOnly: relay);
+    final sdp = await peer.makeOffer();
+    if (!identical(_peers[id], peer)) return;
+    _say({'t': 'offer', 'to': id, 'sdp': highestOpus(sdp, kbps: kbps, stereo: stereo), 'j': _join, if (relay) 'r': 1, if (again) 'a': 1});
+  }
+
+  /// Says this device's state to the call ('me'): its name, muted (deafened counts), video, and the recording and
+  /// caption fields above.
+  void _sayState() => _say({
+        't': 'me',
+        'n': name,
+        'm': roomMicOff,
+        'wh1': ?whispers._card,
+        // Video is said while the screen is shared, so a build that knows nothing of sharing shows the picture.
+        'v': video || screen,
+        if (screen) 's': 1,
+        if (screen && screenSound) 'sa': 1,
+        if (username != null) 'u': username,
+        'rs': 1,
+        if (recording != null) 'r': recording,
+        if (recording != null && recordingVideo) 'rv': 1,
+        if (recording != null) 'rd': _recordingDestination,
+        if (_shareApproved.isNotEmpty) 'ra': [..._shareApproved],
+        if (agreed.isNotEmpty) 'ry': [...agreed],
+        if (declined.isNotEmpty) 'rn': [...declined],
+        if (pictured.isNotEmpty) 'rp': [...pictured],
+        if (wantsCaptions) 'cw': 1,
+        if (hand) 'h': 1,
+      });
+
+  /// Sends [what] to the room, sealed with the channel's key. Nothing is sent before joining or after leaving.
+  void _say(Map<String, Object?> what) {
+    if (!joined) return;
+    try {
+      final sealed = _seal(utf8.encode(jsonEncode(what)));
+      if (sealed != null) route.send(channel.room, sealed);
+    } catch (_) {}
+  }
+
+  /// A packet from the room: opened with the channel's key (anything that doesn't open is dropped) and acted on by its
+  /// kind `t`.
+  Future<void> _heard(String from, Uint8List bytes) async {
+    final clear = _open(bytes);
+    if (clear == null) return;
+    Map<String, dynamic> m;
+    try {
+      m = (jsonDecode(utf8.decode(clear)) as Map).cast<String, dynamic>();
+    } catch (_) {
+      return;
+    }
+    // Said by another device of this identity: it took the call over ([join]), so this one goes. Nothing else it says is
+    // for this device (an offer it makes is to the others, never to itself).
+    if (from == route.me) {
+      // Only for a join later than this one (two coming in at once: the later stays, and the earlier hears it).
+      final at = (m['at'] as num?)?.toInt() ?? 0, mine = since?.millisecondsSinceEpoch ?? 0;
+      final later = at > mine || (at == mine && '${m['j'] ?? ''}'.compareTo(_join) > 0);
+      if (m['t'] == 'moved' && joined && !_moving && later) {
+        _moving = true;
+        unawaited(_movedAway());
+      }
+      return;
+    }
+    // Going, for the device that took over: what the others answer it is not for this one.
+    if (_moving) return;
+    final to = m['to'];
+    if (to != null && to != route.me) return;
+    if (refuse?.call(from) ?? false) {
+      whispers._lost(from);
+      members.remove(from);
+      unawaited(_peers.remove(from)?.close());
+      return;
+    }
+    // One member's words are acted on in the order they were said: taking an offer waits on WebRTC, and a way to
+    // connect said right behind it must not get in first. What goes wrong with one is no reason to drop the next.
+    final turn = (_said[from] ?? Future<void>.value()).then((_) => _act(from, m)).catchError((Object e) => debugPrint('voice: ${m['t']} from $from not taken: $e'));
+    _said[from] = turn;
+    return turn;
+  }
+
+  /// Acts on what [from] said to this device ([_heard] opened it and saw it is for here).
+  Future<void> _act(String from, Map<String, dynamic> m) async {
+    if (!joined || _moving) return;
+    switch (m['t']) {
+      case 'wh':
+        if (m['to'] == route.me) whispers._receive(from, m['b']);
+      case 'me':
+        whispers._advertised(from, m['wh1']);
+        final had = members[from] ?? VoiceMember(from);
+        // Someone else starting or stopping sharing their screen.
+        final sharing = m['s'] == 1;
+        if (joined && sharing != had.screen && (sharing || members.containsKey(from))) Sounds.instance.play(sharing ? UiSound.streamStarted : UiSound.streamEnded);
+        Set<String> ids(Object? l) => {for (final x in (l is List ? l : const [])) if (x is String) x};
+        final destination = m['rd'] is String && (m['rd'] as String).length <= 512 ? m['rd'] as String : null;
+        // Changing where an active recording goes invalidates the previous answer.
+        if (had.recording != null && m['r'] == had.recording && had.recordingDestination != destination) {
+          if (agreed.contains(had.recording)) answerRecording(had.recording!, false);
+        }
+        members[from] = had
+            .copyWith(name: bareName('${m['n'] ?? ''}'), muted: m['m'] == true, video: m['v'] == true, screen: m['s'] == 1, guest: m['g'] == true, username: m['u'] is String ? m['u'] as String : null, hand: m['h'] == 1)
+            .withRecording(notices: m['rs'] == 1, recording: m['r'] is String ? m['r'] as String : null, agreed: ids(m['ry']), declined: ids(m['rn']), captions: m['cw'] == 1, recordsVideo: m['rv'] == 1, pictured: ids(m['rp']), recordingDestination: destination, shareApproved: ids(m['ra']));
+        m['s'] == 1 && m['sa'] == 1 ? sharingSound.add(from) : sharingSound.remove(from);
+        notifyListeners();
+      case 'wt':
+        onWatch?.call(from, m);
+      case 'sb':
+        if (m['s'] is String) onSound?.call(from, m['s'] as String);
+      case 'mu':
+        onMusic?.call(from, m);
+      case 'ss':
+        onShareSound?.call(from, m);
+      case 'os' || 'osg':
+        onPlace?.call(from, m);
+      case 'cap':
+        if (m['x'] is String) onCaption?.call(from, m['x'] as String, m['f'] == true);
+      case 'offer':
+        members.putIfAbsent(from, () => VoiceMember(from));
+        // An offer from another join of theirs (another device, or the app opened again) is a new connection: the old
+        // one goes first, whether or not 'moved' got here (an older build says none).
+        final j = m['j'];
+        // Both offered at once (each waits on the other's answer): the higher id's offer stands, and the other side
+        // gives its own up and answers. Left alone, each tried to take an offer on a connection that had made one,
+        // and neither connected. The higher's, because an app from 0.12.18 or before already in a space's call offers
+        // back from relink to whoever comes in only where its id is the lower, and gives its own offer up when it
+        // finds the newcomer's (the `j` below): the newcomer (a browser, always) keeps its offer and both connect at
+        // once. 0.12.19 settles it the other way round (the lower's stands), so against it each would let the other's
+        // wait: the higher keeps theirs ([_keep]) and gives way after a moment if its own is still not answered
+        // ([_giveWay]). An offer marked again (`a`) is answered at once unless this side's own is a mending offer too:
+        // then the two crossed as any two do.
+        var crossed = false;
+        if ((m['a'] != 1 || _awaitingAgain.contains(from)) && _awaiting.containsKey(from) && _peers.containsKey(from)) {
+          if (route.me.compareTo(from) > 0) {
+            _keep(from, m);
+            return;
+          }
+          crossed = true;
+        }
+        _dropKept(from);
+        if (_peers.containsKey(from) && j != null && _offerJoin[from] != j) await _peers.remove(from)?.close();
+        // A connection that failed is still held here until something takes its place: this does.
+        if (_peers.containsKey(from) && _up(from) == null) await _peers.remove(from)?.close();
+        // Through the relay alone (the first try where there is one), and started over after no way through was
+        // found (_failed, marked a; an older build marks a second try r alone): the failed connection goes.
+        // Where both offered at once, this side's own connection is not let go of for a first try.
+        final relay = m['r'] == 1;
+        final again = crossed || m['a'] == 1 || (relay && !_offered.contains(from));
+        // They offered: this side answers, and waits for them to start over if it fails.
+        if (!again || crossed) _offered.remove(from);
+        if (again) await _peers.remove(from)?.close();
+        _awaiting.remove(from);
+        _awaitingAgain.remove(from);
+        // They are making the connection: this side's count of its own tries starts over.
+        _unwell.remove(from);
+        _offerJoin[from] = j;
+        final peer = _peerFor(from, relayOnly: relay);
+        final answer = await peer.takeOffer('${m['sdp']}');
+        if (!identical(_peers[from], peer)) return;
+        _say({'t': 'answer', 'to': from, 'sdp': highestOpus(answer, kbps: kbps, stereo: stereo), 'j': ?j});
+        // Said again for the newcomer, who may have joined after it was said.
+        _sayState();
+      case 'moved':
+        whispers._lost(from);
+        whispers._advertised(from, null);
+        // They came in on another of their devices: the connection to the one they left goes, and their offer makes a
+        // new one.
+        _awaiting.remove(from);
+        unawaited(_peers.remove(from)?.close());
+        notifyListeners();
+      case 'answer':
+        // One meant for another device of this identity's (its offer's mark, not this one's) is not taken here.
+        final j = m['j'];
+        if (j != null && j != _join) return;
+        // One for an offer since given up (theirs stood, or a new one was made) has nothing waiting for it.
+        if (_awaiting.remove(from) == null) return;
+        _awaitingAgain.remove(from);
+        // Answered: an offer of theirs kept meanwhile is let go, and the ways to connect held with it are this
+        // connection's as much as that one's (which of theirs said them isn't said): given to it.
+        final held = _keptIce[from] ?? const [];
+        _dropKept(from);
+        await _peers[from]?.takeAnswer('${m['sdp']}');
+        for (final c in held) {
+          try {
+            await _peers[from]?.addCandidate((c['c'] as Map).cast<String, dynamic>());
+          } catch (_) {}
+        }
+      case 'ice':
+        // Said after an offer kept for now ([_keep]): held with it.
+        final held = _keptIce[from];
+        if (held != null && m['c'] is Map) {
+          // A handful is all a connection says; past [_keptIceMost] the rest is not kept.
+          if (held.length < _keptIceMost) held.add(m);
+          return;
+        }
+        if (m['c'] is Map) await _peerFor(from).addCandidate((m['c'] as Map).cast<String, dynamic>());
+    }
+  }
+
+  Future<void> _movedAway() async {
+    whispers._lost();
+    final told = onMovedAway;
+    if (told != null) return told();
+    await leave();
+  }
+
+  @override
+  void dispose() {
+    unawaited(leave());
+    super.dispose();
+  }
+}

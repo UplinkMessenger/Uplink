@@ -12,12 +12,12 @@ import { packWeb } from '../lib/web_pack.mjs';
 
 const sha = 'a'.repeat(64), old = 'b'.repeat(64);
 test('resume rejects changed or incomplete inputs in either direction', () => {
-  const files = new Map([['apps/uplink/pubspec.yaml', '100644:1'], ['native/p2p/Cargo.lock', '100644:2']]);
+  const files = new Map([['pubspec.yaml', '100644:1'], ['native/p2p/Cargo.lock', '100644:2']]);
   const tree = [...files.keys()].map((path, i) => ({ type: 'blob', path, mode: '100644', sha: String(i + 1) }));
   verifyInputs(files, { tree });
   assert.throws(() => verifyInputs(files, { tree, truncated: true }));
   assert.throws(() => verifyInputs(files, { tree: tree.slice(0, 1) }));
-  assert.throws(() => verifyInputs(files, { tree: [...tree, { type: 'blob', path: 'apps/uplink/lib/new.dart' }] }));
+  assert.throws(() => verifyInputs(files, { tree: [...tree, { type: 'blob', path: 'lib/new.dart' }] }));
   assert.throws(() => verifyInputs(files, { tree: [{ ...tree[0], sha: '3' }, tree[1]] }));
 });
 
@@ -59,7 +59,7 @@ test('the words of another language, as a browser is sent them', async t => {
   const words = ['app_en.arb', 'app_de.arb', 'emoji.tsv'];
   const files = ['l10n/app_en.arb', 'l10n/app_de.arb', 'emoji/emoji.tsv', 'art/orbit/peaks.webp'].map(name => {
     const file = join(root, name.split('/').at(-1));
-    copyFileSync(new URL('../../apps/uplink/assets/' + name, import.meta.url), file);
+    copyFileSync(new URL('../../assets/' + name, import.meta.url), file);
     return file;
   });
   const { sizes } = await packWeb(root, files, join(root, 'cache'));

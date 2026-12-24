@@ -3,7 +3,6 @@ set -euo pipefail
 if [[ "${AREA:-}" == plugins && ! -d docs/plugins/examples ]]; then
   make examples
 fi
-cd apps/uplink
 case "${AREA:-}" in
   chat) suites=(chat_pending_reconciliation thread_pending thread_actions) ;;
   settings) suites=(settings settings_modular settings_cache settings_navigation_actions settings_shell_actions) ;;

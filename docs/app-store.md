@@ -61,7 +61,7 @@ Each with the guideline it would fail. The Settings sections and built-in plugin
   the username, deletes the account and both its blobs from the relay (`acct-delete`, signed by the account's key),
   and wipes the device. It is on every iPhone and iPad build, not only the store's.
 - **Terms of use**, agreed to on the sign-up page ("By continuing you agree to ..."), with links to
-  [terms](https://uplinkmessenger.com/docs/terms/) and [privacy](https://uplinkmessenger.com/docs/privacy/) (1.2). The page is apps/website/docs/pages/terms.html.
+  [terms](https://uplinkmessenger.com/docs/terms/) and [privacy](https://uplinkmessenger.com/docs/privacy/) (1.2). The page is website/docs/pages/terms.html.
 - **Block** in one step, not only after a report (1.2): on an Uplink person's card (with Unblock), in the settings of
   the conversation with a friend (and Unblock there once blocked), on a friend's menu in Contacts (held), and undone in
   Settings › Blocked. On every build.

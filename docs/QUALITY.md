@@ -5,8 +5,8 @@ with the run before. It shows as better or worse on the run's page, and as a bad
 
 - [`tool/ci/messaging-quality.yml`](../tool/ci/messaging-quality.yml) runs the tools. It is the source of glyph's
   `.github/workflows/messaging-quality.yml`: copy it there whole.
-- [`tool/ci/quality_report.dart`](../apps/uplink/tool/ci/quality_report.dart) reads what they said and makes the report. It needs only
-  the Dart SDK. Its tests are [`test/quality_report_test.dart`](../apps/uplink/test/quality_report_test.dart).
+- [`tool/ci/quality_report.dart`](../tool/ci/quality_report.dart) reads what they said and makes the report. It needs only
+  the Dart SDK. Its tests are [`test/quality_report_test.dart`](../test/quality_report_test.dart).
 - [`tool/ci/quality/`](../tool/ci/quality) pins the tools and holds the small scripts the workflow runs.
 
 It runs when a release is pushed to glyph's `main`, or by hand. Nothing leaves GitHub: there is no account, no upload and no

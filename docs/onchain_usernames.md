@@ -28,7 +28,7 @@ person's key itself. No new key and no wallet are needed.
 
 ## The contract: `UplinkNames`
 
-In `contracts/stardust/src/UplinkNames.sol`, Foundry, the same layout as StardustV2 and CirclePass.
+In `src/UplinkNames.sol` of [UplinkMessenger/contracts](https://github.com/UplinkMessenger/contracts), Foundry, the same layout as StardustV2 and CirclePass.
 
 **Kept per name:** `nameKey` (bytes32, the hash the relay already uses) → `{x, yParity, since, nonce}`. Here
 `x, yParity` is the identity's compressed P-256 key (the same 33 bytes as `whois`'s `key`). The hub id is the first
@@ -185,7 +185,7 @@ name. Otherwise the relay would hand out a name the chain still gives to someone
 
 ## What was built (2026-12-10, branch claude/onchain-usernames-82620d; relay branch onchain-usernames)
 
-- **Contract:** `contracts/stardust/src/UplinkNames.sol`, 38 Foundry tests (`test/UplinkNames.t.sol`). The moves are
+- **Contract:** `src/UplinkNames.sol` in UplinkMessenger/contracts, 38 Foundry tests (`test/UplinkNames.t.sol`). The moves are
   held to the app's own `test/vectors/move_v1.json` (every good statement moves, every bad one is refused for the same
   reason). Claims and releases are held to the new `test/vectors/name_chain_v1.json`, made with Python's cryptography
   library. Monad testnet's P256VERIFY was checked against that vector. The contract takes either `s` of a signature,
@@ -200,7 +200,7 @@ name. Otherwise the relay would hand out a name the chain still gives to someone
   five phrases in all 28 languages. `test/name_chain_test.dart` has 9 tests.
 - **Deployed** to Monad testnet 2026-12-10 (Matt: "Yes, deploy"): `0x012a2b1770c26b3134190013f3326D9935745407`, block
   87036086, 3,296,482 gas, registrar the relay's payer `0xb53c…6528`, verified on Sourcify (exact match); recorded in
-  `contracts/stardust/deployments/monad-testnet.json` (`names`). `OwnChain.names` names it. Turning it on showed that
+  that repository's `deployments/monad-testnet.json` (`names`). `OwnChain.names` names it. Turning it on showed that
   the app's hello asked the relay `name` twice at once and the second took the first's answer; the asks now share one.
 
 - **Shown on profiles** (Matt, 2026-12-10: "dress up the 'username on monad' with a link to the block explorer and

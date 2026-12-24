@@ -1,0 +1,14 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - macos/**
+    - windows/**
+    - ios/**
+    - linux/**
+    - web/**
+    # Repositories of their own, with examples whose packages are not fetched here.
+    - website/**
+    - docs/plugins/**

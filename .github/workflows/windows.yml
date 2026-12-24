@@ -56,7 +56,6 @@ jobs:
           cache: true
 
       - run: flutter pub get
-        working-directory: apps/uplink
 
       # DeepFilterNet for calls (native/voicefx/deepfilter), by the runner's own Rust: windows/runner/CMakeLists.txt
       # links it where it is there, and the app offers RNNoise alone where it is not.
@@ -77,12 +76,11 @@ jobs:
           GHOST_GCHAT_CLIENT_ID: ${{ secrets.GHOST_GCHAT_CLIENT_ID }}
           GHOST_GCHAT_CLIENT_SECRET: ${{ secrets.GHOST_GCHAT_CLIENT_SECRET }}
         run: flutter build windows --release --build-name="$env:APP_VERSION" --build-number="$env:APP_BUILD" --dart-define="GHOST_BUILD=$env:APP_BUILD" --dart-define="GHOST_VERSION=$env:APP_VERSION" --dart-define="KLIPY_APP_KEY=$env:KLIPY_APP_KEY" --dart-define="POSTHOG_KEY=$env:POSTHOG_KEY" --dart-define="WALLETCONNECT_PROJECT_ID=$env:WALLETCONNECT_PROJECT_ID" --dart-define="GHOST_TEAMS_CLIENT_ID=$env:GHOST_TEAMS_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_ID=$env:GHOST_GCHAT_CLIENT_ID" --dart-define="GHOST_GCHAT_CLIENT_SECRET=$env:GHOST_GCHAT_CLIENT_SECRET"
-        working-directory: apps/uplink
 
       - name: Verify bundled message search
         shell: pwsh
         run: |
-          if (!(Test-Path apps/uplink/build/windows/x64/runner/Release/uplink_compute.dll -PathType Leaf)) { throw 'Missing message search DLL' }
+          if (!(Test-Path build/windows/x64/runner/Release/uplink_compute.dll -PathType Leaf)) { throw 'Missing message search DLL' }
 
       - name: Build the update engine
         uses: ./.github/actions/uplink-rust
@@ -92,7 +90,7 @@ jobs:
           rebuild: ${{ inputs.rebuild_native || false }}
 
       - name: Include the update engine
-        run: Copy-Item native/uplink-update/target/release/uplink_update.dll apps/uplink/build/windows/x64/runner/Release/uplink_update.dll
+        run: Copy-Item native/uplink-update/target/release/uplink_update.dll build/windows/x64/runner/Release/uplink_update.dll
 
       # The direct network's core (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), from nothing but
       # what its Cargo.lock names, with the Rust its rust-toolchain.toml names (rustup, on the runner, installs it):
@@ -117,8 +115,8 @@ jobs:
         if: inputs.p2p != 'no'
         shell: pwsh
         run: |
-          Copy-Item native\p2p\target\release\ghost_p2p.dll apps\uplink\build\windows\x64\runner\Release\ghost_p2p.dll
-          Get-Item apps\uplink\build\windows\x64\runner\Release\ghost_p2p.dll | Format-List Name, Length
+          Copy-Item native\p2p\target\release\ghost_p2p.dll build\windows\x64\runner\Release\ghost_p2p.dll
+          Get-Item build\windows\x64\runner\Release\ghost_p2p.dll | Format-List Name, Length
 
       # The Google Messages sidecar (native/bridges/gmessages, AGPL-3.0): beside the app, and so in the installer,
       # only once its source is public (native/bridges/gmessages/SOURCE_URL).
@@ -134,17 +132,17 @@ jobs:
         run: |
           Push-Location native/bridges/gmessages
           $env:CGO_ENABLED = '0'
-          go build -trimpath -ldflags=-s -o ..\..\..\apps\uplink\build\windows\x64\runner\Release\gmsidecar.exe .
+          go build -trimpath -ldflags=-s -o ..\..\..\build\windows\x64\runner\Release\gmsidecar.exe .
           Pop-Location
-          Copy-Item native\bridges\gmessages\LICENSE apps\uplink\build\windows\x64\runner\Release\gmsidecar-LICENSE.txt
-          Copy-Item native\bridges\gmessages\SOURCE_URL apps\uplink\build\windows\x64\runner\Release\gmsidecar-SOURCE.txt
+          Copy-Item native\bridges\gmessages\LICENSE build\windows\x64\runner\Release\gmsidecar-LICENSE.txt
+          Copy-Item native\bridges\gmessages\SOURCE_URL build\windows\x64\runner\Release\gmsidecar-SOURCE.txt
 
       # Build and sign the optional clients alongside the app, then separate
       # them for publication before creating the installer.
       - name: Build the account helpers
         shell: pwsh
         run: |
-          $out = (Resolve-Path apps\uplink\build\windows\x64\runner\Release).Path
+          $out = (Resolve-Path build\windows\x64\runner\Release).Path
           $env:CGO_ENABLED = '0'
           foreach ($name in @('messenger', 'instagram', 'discord', 'twitter', 'slack')) {
             if (-not (Test-Path "native\bridges\$name\SOURCE_URL")) { continue }
@@ -159,7 +157,7 @@ jobs:
           }
 
           foreach ($name in @('teams', 'googlechat')) {
-            dart compile exe "apps\uplink\tool\adapters\$name.dart" -o "$out\$name-sidecar.exe"
+            dart compile exe "tool\adapters\$name.dart" -o "$out\$name-sidecar.exe"
             if ($LASTEXITCODE -ne 0) { throw "the $name helper did not build" }
           }
 
@@ -183,7 +181,7 @@ jobs:
           endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
           signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
           certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
-          files-folder: ${{ github.workspace }}\apps\uplink\build\windows\x64\runner\Release
+          files-folder: ${{ github.workspace }}\build\windows\x64\runner\Release
           files-folder-filter: exe,dll
           files-folder-recurse: true
           file-digest: SHA256
@@ -197,9 +195,9 @@ jobs:
       - name: Set the fetched helpers aside
         shell: pwsh
         run: |
-          $out = (Resolve-Path apps\uplink\build\windows\x64\runner\Release).Path
+          $out = (Resolve-Path build\windows\x64\runner\Release).Path
           New-Item -ItemType Directory -Force build\windows-helpers | Out-Null
-          $pins = if (Test-Path apps\uplink\lib\inbox\helper_pins.g.dart) { Get-Content apps\uplink\lib\inbox\helper_pins.g.dart -Raw } else { '' }
+          $pins = if (Test-Path lib\inbox\helper_pins.g.dart) { Get-Content lib\inbox\helper_pins.g.dart -Raw } else { '' }
           # What each was built from, for the one who publishes it: that script takes no other (notBuiltFrom, in
           # tool/lib/helper_pins.mjs).
           $from = [ordered]@{}
@@ -240,10 +238,10 @@ jobs:
           $sign = @()
           if ($env:SIGNING -eq 'true') {
             # Inno puts the quoted file name where $f is; the script's own path has no spaces on a runner.
-            $script = Join-Path $PWD 'apps\uplink\windows\sign.ps1'
+            $script = Join-Path $PWD 'windows\sign.ps1'
             $sign = @('/DSign', ("/Sghost=pwsh -NoProfile -ExecutionPolicy Bypass -File $script " + '$f'))
           }
-          iscc /DAppVersion=$env:APP_VERSION @sign apps\uplink\windows\installer.iss
+          iscc /DAppVersion=$env:APP_VERSION @sign windows\installer.iss
           if ($LASTEXITCODE -ne 0) { throw "iscc failed (exit $LASTEXITCODE)" }
           Get-Item build\windows-installer\ghost-messaging-setup.exe | Format-List Name, Length
 

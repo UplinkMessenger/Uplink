@@ -78,23 +78,23 @@ These say something true about who is there and how much was said. None of them 
 
 ## Building blocks
 
-Screens can import [motion.dart](../apps/uplink/lib/ui/motion/motion.dart) for the shared building blocks.
-[Control effects and Studio previews](../apps/uplink/lib/ui/interaction_motion.dart) share the same
-[timing and reduced motion settings](../apps/uplink/lib/ui/motion/pace.dart). Use one of these before writing a new controller.
+Screens can import [motion.dart](../lib/ui/motion/motion.dart) for the shared building blocks.
+[Control effects and Studio previews](../lib/ui/interaction_motion.dart) share the same
+[timing and reduced motion settings](../lib/ui/motion/pace.dart). Use one of these before writing a new controller.
 
 Inside the motion library, import the specific implementation you need. The files group related behavior.
 
 | File | Responsibility |
 | --- | --- |
-| [pace.dart](../apps/uplink/lib/ui/motion/pace.dart) | Timing, curves and motion preferences |
-| [lifted.dart](../apps/uplink/lib/ui/motion/lifted.dart) | Compositing, transforms and settling the animation clock |
-| [fold.dart](../apps/uplink/lib/ui/motion/fold.dart) | Expanding and collapsing items and lists |
-| [settle.dart](../apps/uplink/lib/ui/motion/settle.dart) | Moving rows and tiles after a layout change |
-| [passage.dart](../apps/uplink/lib/ui/motion/passage.dart) | Entering, leaving and carrying items between pages |
-| [travel.dart](../apps/uplink/lib/ui/motion/travel.dart) | Shared transitions and sending items across a page |
-| [light.dart](../apps/uplink/lib/ui/motion/light.dart) | Highlights, images, theme changes and ringing |
-| [trace.dart](../apps/uplink/lib/ui/motion/trace.dart) | Progress, selection, copy feedback and message ticks |
-| [roll.dart](../apps/uplink/lib/ui/motion/roll.dart) | Changing counts, digits and icons |
+| [pace.dart](../lib/ui/motion/pace.dart) | Timing, curves and motion preferences |
+| [lifted.dart](../lib/ui/motion/lifted.dart) | Compositing, transforms and settling the animation clock |
+| [fold.dart](../lib/ui/motion/fold.dart) | Expanding and collapsing items and lists |
+| [settle.dart](../lib/ui/motion/settle.dart) | Moving rows and tiles after a layout change |
+| [passage.dart](../lib/ui/motion/passage.dart) | Entering, leaving and carrying items between pages |
+| [travel.dart](../lib/ui/motion/travel.dart) | Shared transitions and sending items across a page |
+| [light.dart](../lib/ui/motion/light.dart) | Highlights, images, theme changes and ringing |
+| [trace.dart](../lib/ui/motion/trace.dart) | Progress, selection, copy feedback and message ticks |
+| [roll.dart](../lib/ui/motion/roll.dart) | Changing counts, digits and icons |
 
 The three screen-specific widgets still use explicit imports. Use `fold.dart` for `FoldMark`, `trace.dart` for `MessageTicks`, and `roll.dart` for `RailCount`.
 
@@ -143,4 +143,4 @@ Things to keep in mind:
 
 ## Filming a movement
 
-`node tool/motion/film.mjs <name>` runs the real screens with sample people and writes `build/motion/<name>.gif` (real speed, then a quarter, marked by the green line along the foot) and an MP4. The films are in `apps/uplink/test/motion/`. With `--cost` it takes no pictures and lists what the frames of each film built, laid out and painted.
+`node tool/motion/film.mjs <name>` runs the real screens with sample people and writes `build/motion/<name>.gif` (real speed, then a quarter, marked by the green line along the foot) and an MP4. The films are in `test/motion/`. With `--cost` it takes no pictures and lists what the frames of each film built, laid out and painted.

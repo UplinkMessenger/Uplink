@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { readWidget, scriptTag } from './lib/widget_script.mjs';
 import { ORIGIN } from './lib/site_facts.mjs';
 
-const widget = readWidget(fileURLToPath(new URL('../apps/website/public/sdk/', import.meta.url)));
+const widget = readWidget(fileURLToPath(new URL('../website/public/sdk/', import.meta.url)));
 const sdk = 'https://satellite.im/sdk/';
 async function get(url, type) {
   const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });

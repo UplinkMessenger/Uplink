@@ -144,7 +144,7 @@ async function liveRelease() {
 
 // pubspec.yaml's `version: name+build`; the build is 1 where it is left off.
 function pubspecVersion() {
-  const match = /^version:\s*([0-9]+\.[0-9]+\.[0-9]+)(?:\+([0-9]+))?/m.exec(readFileSync(join(ROOT, 'apps/uplink/pubspec.yaml'), 'utf8'));
+  const match = /^version:\s*([0-9]+\.[0-9]+\.[0-9]+)(?:\+([0-9]+))?/m.exec(readFileSync(join(ROOT, 'pubspec.yaml'), 'utf8'));
   if (!match) fail('pubspec.yaml has no version.');
   return { name: match[1], build: Number(match[2] ?? 1) };
 }
@@ -191,7 +191,7 @@ if (existsSync(join(ROOT, 'native/bridges/whatsapp/SOURCE_URL'))) {
 // The account helpers for the phone (native/bridges/messenger, native/bridges/instagram, native/bridges/linkedin;
 // lib/inbox/account_helper.dart), into jniLibs.
 // A LinkedIn helper built into jniLibs before it was removed is packed by no build.
-rmSync(join(ROOT, 'apps/uplink/android/app/src/main/jniLibs/arm64-v8a/liblinkedinsidecar.so'), { force: true });
+rmSync(join(ROOT, 'android/app/src/main/jniLibs/arm64-v8a/liblinkedinsidecar.so'), { force: true });
 // LinkedIn's is no longer carried (Matt, 2026-11-21: "remove the plugin"; lib/inbox/inbox.dart).
 for (const name of ['messenger', 'instagram', 'discord', 'twitter', 'slack']) {
   if (!existsSync(join(ROOT, `native/bridges/${name}/SOURCE_URL`))) continue;
@@ -225,8 +225,8 @@ say(telegram.said);
 // (lib/inbox/helper_store.dart; Matt, 2026-12-18: "they should be built alongside releases", "download inside the app").
 const helpers = androidHelpers(ROOT);
 for (const h of helpers) say(`  ${h.name}: ${(h.bytes / 1e6).toFixed(1)} MB, ${h.sha256.slice(0, 12)}`);
-run('flutter', ['build', 'apk', '--release', '--target-platform', 'android-arm64', `--build-name=${versionName}`, `--build-number=${versionCode}`, '--dart-define=GHOST_BUILD=' + versionCode, helpersDefine(helpers), ...telegram.args], { cwd: join(ROOT, 'apps/uplink') });
-const built = join(ROOT, 'apps/uplink/build/app/outputs/flutter-apk/app-release.apk');
+run('flutter', ['build', 'apk', '--release', '--target-platform', 'android-arm64', `--build-name=${versionName}`, `--build-number=${versionCode}`, '--dart-define=GHOST_BUILD=' + versionCode, helpersDefine(helpers), ...telegram.args], { cwd: ROOT });
+const built = join(ROOT, 'build/app/outputs/flutter-apk/app-release.apk');
 if (!existsSync(built)) fail(`No APK at ${built}.`);
 // Under 200 MB, Signal's helper and all (Matt, 2026-11-16: "it's okay as long as our app bundle stays under 200mb").
 const apkMb = statSync(built).size / 1048576;

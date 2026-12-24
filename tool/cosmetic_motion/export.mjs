@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 const source = fileURLToPath(new URL('../../build/cosmetic_motion/', import.meta.url));
 const target = fileURLToPath(new URL('../../tool/art/cosmetics/crystal-valley/', import.meta.url));
-const assets = fileURLToPath(new URL('../../apps/uplink/assets/cosmetics/', import.meta.url));
+const assets = fileURLToPath(new URL('../../assets/cosmetics/', import.meta.url));
 const parts = [
   ['frame', 'frames', '552:696'],
   ['avatar', 'decorations', '384:384'],

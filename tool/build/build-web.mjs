@@ -8,9 +8,6 @@
  *   node tool/build/build-web.mjs --app             the build for app.satellite.im, into build/web-app: served from /, speaking
  *                                             to satellite.im's hub (tool/lib/web_site.mjs); tool/release/deploy-site.mjs --app
  *                                             build/web-app ships it
- *   node tool/build/build-web.mjs --admin           Uplink Admin (apps/admin) in place of Uplink, into build/web-admin: served
- *                                             from /app/admin/ inside the app's folder, speaking to satellite.im's hub;
- *                                             tool/release/deploy-site.mjs --admin build/web-admin ships it
  *   node tool/build/build-web.mjs --profile         names kept in the JavaScript, for reading what went wrong
  *   node tool/build/build-web.mjs --out <folder>    somewhere else
  *   node tool/build/build-web.mjs --base /app/      where it will be served from (/app/, as the relay serves it)
@@ -27,10 +24,10 @@
  *
  * WHAT IT DOES
  *   1. Holds the page in web/ to what it must say (`flutter test test/web_build_test.dart`: its policy, its files,
- *      app.satellite.im's headers, the extension's pin of the Argon2id it carries). Not one of the release guards: a
+ *      app.satellite.im's headers, the pin of the Argon2id it carries). Not one of the release guards: a
  *      phone's or a computer's release doesn't wait on the web page (tool/lib/guards.mjs).
  *   2. Holds web/argon2id.js, as committed, to test/vectors/argon2id.json, every time (tool/web/check-argon2.mjs); and
- *      checks it is what tool/web/build-argon2.mjs builds, where the extension's packages are installed.
+ *      checks it is what tool/web/build-argon2.mjs builds, where tool/web's packages are installed.
  *   3. `flutter build web -t lib/web/main.dart`, with:
  *        --no-web-resources-cdn   Flutter's engine (CanvasKit) from the build's own folder, not from www.gstatic.com
  *        --csp                    no code made from text at run time, so the page's own policy can forbid it
@@ -83,15 +80,10 @@ const fail = (words) => {
 };
 // The build for app.satellite.im: served from its own address's top, speaking to satellite.im's hub.
 const forApp = args.includes('--app');
-// Uplink Admin (apps/admin): its own project, built the same way, served from /app/admin/ beside the app.
-const forAdmin = args.includes('--admin');
-const app = join(ROOT, 'apps/uplink');
-const project = forAdmin ? join(ROOT, 'apps', 'admin') : app;
-const target = forAdmin ? 'lib/main.dart' : 'lib/web/main.dart';
-const out = resolve(option('out', join(ROOT, 'build', forAdmin ? 'web-admin' : forApp ? 'web-app' : 'web')));
+const out = resolve(option('out', join(ROOT, 'build', forApp ? 'web-app' : 'web')));
 const profile = args.includes('--profile');
-const base = option('base', forAdmin ? '/app/admin/' : forApp ? '/' : '/app/');
-const hub = option('hub', forApp || forAdmin ? APP_HUB : '');
+const base = option('base', forApp ? '/' : '/app/');
+const hub = option('hub', forApp ? APP_HUB : '');
 // Calls and Files spaces are in every build unless left out (GMFB-30: the full web client).
 const withCalls = !args.includes('--no-calls');
 const withFiles = !args.includes('--no-files');
@@ -99,15 +91,11 @@ if (!base.startsWith('/') || !base.endsWith('/')) fail(`--base starts and ends w
 if (hub && !goodHub(hub)) fail(`--hub is a wss:// address with a path (or ws:// to this computer, for a try here): ${hub}`);
 
 // 1. The page, before anything is built.
-if (forApp && !forAdmin && args.includes('--skip-tests')) {
+if (forApp && args.includes('--skip-tests')) {
   console.log('Skipping the Flutter web page test by request.');
 } else {
-  const pageTest = spawnSync('flutter', ['test', 'test/web_build_test.dart'], { cwd: app, stdio: 'inherit' });
+  const pageTest = spawnSync('flutter', ['test', 'test/web_build_test.dart'], { cwd: ROOT, stdio: 'inherit' });
   if (pageTest.status !== 0) fail('test/web_build_test.dart failed: the page in web/, or the app\'s block, is not what it must be. Nothing was built.');
-}
-if (forAdmin) {
-  const adminPage = spawnSync('flutter', ['test', 'test/web_page_test.dart'], { cwd: project, stdio: 'inherit' });
-  if (adminPage.status !== 0) fail('apps/admin/test/web_page_test.dart failed: Uplink Admin\'s page is not Uplink\'s policy, worker and loader. Nothing was built.');
 }
 
 // 2. The one file of JavaScript the app carries beside itself.
@@ -117,20 +105,20 @@ try {
 } catch (e) {
   fail(`${e.message} Nothing was built.`);
 }
-if (existsSync(join(ROOT, 'apps/extension', 'node_modules', '@noble', 'hashes'))) {
+if (existsSync(join(ROOT, 'tool/web', 'node_modules', '@noble', 'hashes'))) {
   const checked = spawnSync('node', [join(ROOT, 'tool', 'web', 'build-argon2.mjs'), '--check'], { cwd: ROOT, stdio: 'inherit' });
   if (checked.status !== 0) fail('web/argon2id.js is not what its script builds. Run node tool/web/build-argon2.mjs and commit the file.');
 } else {
-  console.log('web/argon2id.js not checked against its script: the extension\'s packages are not installed (npm ci in apps/extension/). Its answers are checked above all the same.');
+  console.log('web/argon2id.js not checked against its script: its packages are not installed (npm ci in tool/web/). Its answers are checked above all the same.');
 }
 
-// 3. The bootstrap in web/ and apps/admin/web/ opts out of service
+// 3. The bootstrap in web/ opts out of service
 // worker registration. Leave the deprecated Flutter PWA flag unset.
-const version = /^version:\s*(\S+?)\+(\d+)/m.exec(readFileSync(join(ROOT, 'apps/uplink/pubspec.yaml'), 'utf8'));
+const version = /^version:\s*(\S+?)\+(\d+)/m.exec(readFileSync(join(ROOT, 'pubspec.yaml'), 'utf8'));
 const built = spawnSync(
   'flutter',
-  ['build', 'web', '-t', target, profile ? '--profile' : '--release', '--no-web-resources-cdn', '--csp', '--no-wasm-dry-run', `--base-href=${base}`, ...(hub ? [`--dart-define=GHOST_WEB_HUB=${hub}`] : []), `--dart-define=GHOST_WEB_CALLS=${withCalls}`, `--dart-define=GHOST_WEB_FILES=${withFiles}`, ...(version ? ['--dart-define=GHOST_BUILD=' + version[2]] : []), ...posthogDefine(), '-o', out],
-  { cwd: project, stdio: 'inherit' },
+  ['build', 'web', '-t', 'lib/web/main.dart', profile ? '--profile' : '--release', '--no-web-resources-cdn', '--csp', '--no-wasm-dry-run', `--base-href=${base}`, ...(hub ? [`--dart-define=GHOST_WEB_HUB=${hub}`] : []), `--dart-define=GHOST_WEB_CALLS=${withCalls}`, `--dart-define=GHOST_WEB_FILES=${withFiles}`, ...(version ? ['--dart-define=GHOST_BUILD=' + version[2]] : []), ...posthogDefine(), '-o', out],
+  { cwd: ROOT, stdio: 'inherit' },
 );
 if (built.status !== 0) fail('flutter build web failed.');
 for (const needed of ['index.html', 'main.dart.js', 'flutter_bootstrap.js', 'argon2id.js', 'assets/FontManifest.json', 'canvaskit/canvaskit.wasm']) {
@@ -226,7 +214,7 @@ const first = ['index.html', 'flutter_bootstrap.js', named, 'canvaskit/chromium/
 const emojiInUse = 'assets/assets/emoji/NotoColor.ttf';
 const sum = (names, key) => names.reduce((n, name) => n + (sizes.get(name)?.[key] ?? 0), 0);
 const all = [...sizes.keys()];
-console.log(`\n${forAdmin ? 'Uplink Admin' : 'Uplink'} for a browser${version ? ` ${version[1]} (${version[2]})` : ''}, ${profile ? 'profile' : 'release'}, to be served from ${base}${forApp ? ' of satellite.im (or app.satellite.im)' : ''}, speaking to ${hub || 'the hub beside it'}, ${withCalls ? 'with calls' : 'without calls (--no-calls)'}, ${withFiles ? 'with Files spaces' : 'without Files spaces (--no-files)'}: ${out}`);
+console.log(`\nUplink for a browser${version ? ` ${version[1]} (${version[2]})` : ''}, ${profile ? 'profile' : 'release'}, to be served from ${base}${forApp ? ' of satellite.im (or app.satellite.im)' : ''}, speaking to ${hub || 'the hub beside it'}, ${withCalls ? 'with calls' : 'without calls (--no-calls)'}, ${withFiles ? 'with Files spaces' : 'without Files spaces (--no-files)'}: ${out}`);
 console.log(`  the app's JavaScript   ${show(named)}`);
 console.log(`  Argon2id, as a worker  ${show('argon2id.js')}`);
 console.log('  a first visit fetches, before the first screen:');
@@ -236,9 +224,7 @@ console.log(`  then the emoji set in use (Noto where none was chosen):\n    ${sh
 console.log(`  the whole folder: ${mb(sum(all, 'raw'))} in ${all.length} files (every engine variant, every emoji set, stickers, sounds), fetched only as wanted.`);
 console.log(`  not on the font list any more: ${emoji.map((f) => f.family).join(', ')}.`);
 console.log(`  the fonts for letters outside the app's own: ${fallback}`);
-if (forAdmin) {
-  console.log(`\nShip it to satellite.im/app/admin/: node tool/release/deploy-site.mjs --admin ${relative(process.cwd(), out) || '.'} --print first, to see what it does.`);
-} else if (forApp) {
+if (forApp) {
   console.log(`\nShip it to satellite.im/app: node tool/release/deploy-site.mjs --app ${relative(process.cwd(), out) || '.'} --print first, to see what it does.`);
 } else {
   console.log(`\nServe it: dart run services/relay/bin/relay.dart --web ${relative(process.cwd(), out) || '.'}    Try it: node tool/web/e2e.mjs${out === join(ROOT, 'build', 'web') ? '' : ` --web ${out}`}${withCalls ? '' : ' --no-calls'}${withFiles ? '' : ' --no-files'}`);

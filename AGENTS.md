@@ -8,7 +8,7 @@ Run `make doctor` and `make bootstrap` in each worktree using the Flutter versio
 
 From the repository root, run `make check AREA=<area>` for the relevant tests. Run `make analyze` before integration. The full `make test` also initializes the website and plugin examples submodules.
 
-| Area | Start in apps/uplink/lib |
+| Area | Start in lib |
 | --- | --- |
 | chat | chat/, ui/thread.dart |
 | settings | ui/settings_model.dart, ui/settings.dart and the feature panes |
@@ -18,6 +18,6 @@ From the repository root, run `make check AREA=<area>` for the relevant tests. R
 | desktop | desktop/profile.dart, desktop/store.dart, desktop/remote.dart |
 | memory | standalone/, pictures_away.dart, sms.dart |
 
-Use `make dev` on Linux with test accounts. It starts a separate profile and local relay for each launch. Stop only processes started by your run. Run `node --test tool/dev/desktop.test.mjs` after changing the launcher. Relay code lives in services/relay and website documentation sources in apps/website/docs.
+Use `make dev` on Linux with test accounts. It starts a separate profile and local relay for each launch. Stop only processes started by your run. Run `node --test tool/dev/desktop.test.mjs` after changing the launcher. Relay code lives in services/relay and website documentation sources in website/docs.
 
-Coordinate edits to shared files such as pubspec.yaml, the changelog and localization catalogs. Regenerate English strings with `dart run tool/l10n.dart` in apps/uplink after integrating UI changes. Review translations, generated files and golden differences before including them. Keep unrelated lockfile or version changes out of the diff.
+Coordinate edits to shared files such as pubspec.yaml, the changelog and localization catalogs. Regenerate English strings with `dart run tool/l10n.dart` after integrating UI changes. Review translations, generated files and golden differences before including them. Keep unrelated lockfile or version changes out of the diff.

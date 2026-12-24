@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 const read = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, encoding: 'utf8', maxBuffer: 128 << 20 }).trimEnd();
 const api = path => JSON.parse(read('gh', ['api', path]));
-const input = path => /^(apps\/uplink|native|packages|services\/relay)\/|^tool\/.*helper/.test(path)
+const input = path => /^(assets|hook|lib|linux|native|packages|services\/relay|shaders|web|windows|tool\/adapters)\/|^(pubspec\.(lock|yaml)|analysis_options\.yaml)$|^tool\/.*helper/.test(path)
   && !/\/test\/(.*\/)?failures\/.*\.png$/.test(path);
 
 function localFiles(root, rev = 'HEAD', prefix = '', files = new Map()) {
@@ -24,7 +24,7 @@ export function verifyInputs(files, tree) {
   if (tree.truncated) throw new Error('GitHub returned an incomplete desktop source tree');
   const remote = new Map(tree.tree.filter(e => e.type !== 'tree' && input(e.path)).map(e => [e.path, e.mode + ':' + e.sha]));
   const changed = [...new Set([...files.keys(), ...remote.keys()])].filter(p => files.get(p) !== remote.get(p));
-  if (!remote.has('apps/uplink/pubspec.yaml') || changed.length) throw new Error('Desktop sources differ from this release: ' + changed.slice(0, 6).join(', '));
+  if (!remote.has('pubspec.yaml') || changed.length) throw new Error('Desktop sources differ from this release: ' + changed.slice(0, 6).join(', '));
 }
 
 export function desktopSha(root, repo, ref) {

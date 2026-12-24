@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Ships satellite.im (gogho.st from 2026-11-15 to 2026-12-04, and ghost-sms.com before), Uplink's site (apps/website/public/), to the
+ * Ships satellite.im (gogho.st from 2026-11-15 to 2026-12-04, and ghost-sms.com before), Uplink's site (website/public/), to the
  * box in one ssh session, as Ghost Keyboard's
  * tool/release/deploy-site.mjs ships ghostkbd.com (Matt, 2026-11-13: "serve it over ghost-sms.com I'll point the domain to
  * the same server ghost kbd uses").
@@ -13,8 +13,8 @@
  *   node tool/release/deploy-site.mjs --app build/web-app
  *                                        the site, and the app in a browser (tool/build/build-web.mjs --app) into
  *                                        /opt/ghost-sms-app, swapped in whole as the site is, for satellite.im/app
- *   node tool/release/deploy-site.mjs --admin build/web-admin
- *                                        the site, and Uplink Admin in a browser (tool/build/build-web.mjs --admin) into
+ *   node tool/release/deploy-site.mjs --admin <admin>/build/web
+ *                                        the site, and Uplink Admin in a browser (UplinkMessenger/admin's tool/build-web.mjs) into
  *                                        /opt/ghost-sms-app/admin, for satellite.im/app/admin/: inside the app's folder,
  *                                        under its block and headers, so no block changes. Swapped in whole; an --app
  *                                        without it carries the admin there over to the new app folder
@@ -34,10 +34,10 @@
  * can't be checked, --caddy leaves the app's block as it is. No Caddy runs on the computer this is shipped from: the box is where it is
  * checked.
  *
- * WHAT SHIPS IS A COPY of apps/website/public/ made for readers that don't run its scripts, search engines and AI crawlers
+ * WHAT SHIPS IS A COPY of website/public/ made for readers that don't run its scripts, search engines and AI crawlers
  * (tool/lib/site_ship.mjs): its Orbit pages and assets, HTML comments stripped and current release labels
  * from the live feeds written in. Compare the live site with
- * `node tool/lib/site_ship.mjs apps/website/public <folder>`'s copy, not with apps/website/public/.
+ * `node tool/lib/site_ship.mjs website/public <folder>`'s copy, not with website/public/.
  *
  * The download and its version are the release's own files (/ghost-messaging.apk and /apk.json, served from
  * /opt/ghost-sms-release by the block), so a release (tool/release/release.mjs) updates this site's download with nothing to
@@ -67,11 +67,11 @@ import { APP_DIR, APP_HOST, APP_HUB, appPolicy, policyOf } from '../lib/web_site
 const HEADERS = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../web', 'headers.json'), 'utf8'));
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const SITE_DIR = join(ROOT, 'apps/website/public');
+const SITE_DIR = join(ROOT, 'website/public');
 // What the site serves but this repository does not hold, because the repository is public and these are not ours to
-// pass on: a folder outside the checkout, laid over apps/website/public/ as it ships (its paths are in apps/website/public/'s .gitignore, so a
+// pass on: a folder outside the checkout, laid over website/public/ as it ships (its paths are in website/public/'s .gitignore, so a
 // checkout it was laid over is no dirtier for it). Today it is the hero's phone, model/duo.bin, which
-// tool/hero3d-model.py packs; without it the hero draws a plain phone of its own. UPLINK_SITE_PRIVATE says another folder.
+// website/tool/hero3d-model.py packs; without it the hero draws a plain phone of its own. UPLINK_SITE_PRIVATE says another folder.
 const SITE_PRIVATE = process.env.UPLINK_SITE_PRIVATE || join(homedir(), '.config', 'mattssoftware', 'uplink-site-private');
 const SITE = '/opt/ghost-sms-site';
 const RELEASE = '/opt/ghost-sms-release';
@@ -106,7 +106,7 @@ const ALSO = ['deepspaceshipping.co', 'uplinkmessenger.com'];
 // only its block answers for sea.<name> as well. Another name has no sea. record, and Caddy would keep asking for a
 // certificate it can't get.
 const RELAYS_NAME = 'deepspaceshipping.co';
-// Uplink Relay, the circle relay that runs with Uplink closed (tool/release/release-relay-apps.mjs --publish puts them beside the
+// Uplink Relay, the circle relay that runs with Uplink closed (UplinkMessenger/relay-app's tool/release.mjs --publish puts them beside the
 // release's own): the Mac's window, the server program for a Mac and Linux, and what they are.
 const RELAY_APPS = '/uplink-relay-mac.dmg /uplink-relay-server-macos-arm64.zip /uplink-relay-server-linux-x64.tar.gz /uplink-relay-server-linux-arm64.tar.gz /relay-apps.json';
 // The Mac app for one kind of processor each (tool/release/release-mac.mjs --thin; Matt, 2026-12-11: "Two downloads"), and the
@@ -115,7 +115,7 @@ const RELAY_APPS = '/uplink-relay-mac.dmg /uplink-relay-server-macos-arm64.zip /
 const MAC_THIN = '/ghost-messaging-mac-arm64.zip /ghost-messaging-mac-arm64.dmg /ghost-messaging-mac-x64.zip /ghost-messaging-mac-x64.dmg';
 const HELPERS = '/helpers/*';
 const CHUNKS = '/chunks/*';
-// Uplink Admin for every computer (tool/release/release-admin.mjs --publish), linked from /docs/uplink-admin/#download. Kept with
+// Uplink Admin for every computer (UplinkMessenger/admin's tool/release.mjs --publish), linked from /docs/uplink-admin/#download. Kept with
 // the release's files and linked into each copy of the site, as the newsletter's count is, so no block names them.
 const ADMIN_APPS = ['uplink-admin-mac.dmg', 'uplink-admin-setup.exe', 'uplink-admin-linux.deb', 'uplink-admin-linux-x64.tar.gz', 'admin-apps.json'];
 // The release's own files, as every block that serves them names them.
@@ -144,7 +144,7 @@ const appAt = args.indexOf('--app');
 if (appAt >= 0 && (appAt + 1 >= args.length || args[appAt + 1].startsWith('--'))) fail('--app takes the built folder: node tool/build/build-web.mjs --app, then --app build/web-app.');
 const APP_BUILD = appAt >= 0 ? resolve(args[appAt + 1]) : null;
 const adminAt = args.indexOf('--admin');
-if (adminAt >= 0 && (adminAt + 1 >= args.length || args[adminAt + 1].startsWith('--'))) fail('--admin takes the built folder: node tool/build/build-web.mjs --admin, then --admin build/web-admin.');
+if (adminAt >= 0 && (adminAt + 1 >= args.length || args[adminAt + 1].startsWith('--'))) fail('--admin takes the built folder: node tool/build-web.mjs in a checkout of UplinkMessenger/admin, then --admin <admin>/build/web.');
 const ADMIN_BUILD = adminAt >= 0 ? resolve(args[adminAt + 1]) : null;
 const appOnly = args.includes('--app-only');
 const pagesOnly = args.includes('--pages-only');
@@ -183,18 +183,18 @@ if (APP_BUILD) {
 // Uplink Admin's build, held as the app's is: served from /app/admin/, under the app's block, so its page's policy is
 // the block's.
 if (ADMIN_BUILD) {
-  if (!existsSync(join(ADMIN_BUILD, 'index.html'))) fail(`No index.html in ${ADMIN_BUILD}: build it with node tool/build/build-web.mjs --admin.`);
+  if (!existsSync(join(ADMIN_BUILD, 'index.html'))) fail(`No index.html in ${ADMIN_BUILD}: build it with node tool/build-web.mjs in a checkout of UplinkMessenger/admin.`);
   const page = readFileSync(join(ADMIN_BUILD, 'index.html'), 'utf8');
-  if (!page.includes('<base href="/app/admin/">')) fail(`${ADMIN_BUILD} was not built to be served from /app/admin/: build it with node tool/build/build-web.mjs --admin.`);
-  if (!page.includes('<title>Uplink Admin</title>')) fail(`${ADMIN_BUILD} is not Uplink Admin's build: build it with node tool/build/build-web.mjs --admin.`);
-  if (`${policyOf(page)}; frame-ancestors 'none'` !== APP_CSP) fail(`${ADMIN_BUILD}'s page has another policy than the app's block sends: build it again with node tool/build/build-web.mjs --admin.`);
+  if (!page.includes('<base href="/app/admin/">')) fail(`${ADMIN_BUILD} was not built to be served from /app/admin/: build it with node tool/build-web.mjs in a checkout of UplinkMessenger/admin.`);
+  if (!page.includes('<title>Uplink Admin</title>')) fail(`${ADMIN_BUILD} is not Uplink Admin's build: build it with node tool/build-web.mjs in a checkout of UplinkMessenger/admin.`);
+  if (`${policyOf(page)}; frame-ancestors 'none'` !== APP_CSP) fail(`${ADMIN_BUILD}'s page has another policy than the app's block sends: build it again with node tool/build-web.mjs in a checkout of UplinkMessenger/admin.`);
   if (!readdirSync(ADMIN_BUILD).some((n) => /^main\.dart\.[0-9a-f]{8,}\.js$/.test(n))) fail(`${ADMIN_BUILD} has no main.dart.<hash>.js: it is not what tool/build/build-web.mjs builds.`);
 }
 
-if (!appOnly && !existsSync(join(SITE_DIR, 'index.html'))) fail('No apps/website/public/index.html to ship.');
+if (!appOnly && !existsSync(join(SITE_DIR, 'index.html'))) fail('No website/public/index.html to ship.');
 // The App Links file goes with the rest (rsync takes dot folders too): without it, installed copies stop
 // opening satellite.im/join (and gogho.st/join) links straight away the next time Android checks.
-if (!appOnly && !existsSync(join(SITE_DIR, '.well-known', 'assetlinks.json'))) fail('No apps/website/public/.well-known/assetlinks.json to ship.');
+if (!appOnly && !existsSync(join(SITE_DIR, '.well-known', 'assetlinks.json'))) fail('No website/public/.well-known/assetlinks.json to ship.');
 
 // www answers with a redirect to the bare name. The release's two files come from the release's own folder; every
 // other address is the site's. Nothing is cached hard: the site is small and changes with the app.
@@ -211,7 +211,7 @@ ${RENAMES}
 		header Cache-Control "no-cache"
 		file_server
 	}
-	# Partnership requests from the Partners page (apps/website/public/partners, tool/release/deploy-partners.mjs): the form's JSON, passed to
+	# Partnership requests from the Partners page (website/public/partners, tool/release/deploy-partners.mjs): the form's JSON, passed to
 	# the small service on this box that files it on a Notion board. The port is tool/release/deploy-partners.mjs's PORT.
 	@partners path /partners/send
 	handle @partners {
@@ -229,7 +229,7 @@ ${RENAMES}
 	handle @relay {
 		reverse_proxy 127.0.0.1:18787
 	}
-	# Someone's add-me link (satellite.im/add/maya; GMFB-34, apps/website/public/add/index.html): one page for every username.
+	# Someone's add-me link (satellite.im/add/maya; GMFB-34, website/public/add/index.html): one page for every username.
 	@add path_regexp add ^/add/@?[A-Za-z0-9._]+/?$
 	handle @add {
 		root * ${SITE}
@@ -237,7 +237,7 @@ ${RENAMES}
 		rewrite * /add/index.html
 		file_server
 	}
-	# A circle's invite word (satellite.im/c/bookclub; services/relay/lib/invite_words.dart, apps/website/public/c/index.html): one page for every
+	# A circle's invite word (satellite.im/c/bookclub; services/relay/lib/invite_words.dart, website/public/c/index.html): one page for every
 	# word, which asks the relay's /word/<hash> above for the circle's sealed link and opens it.
 	@word path_regexp word ^/c/[A-Za-z0-9-]+/?$
 	handle @word {
@@ -312,7 +312,7 @@ ${RENAMES}
 			}
 		}
 	}
-	# Android App Links (apps/website/public/.well-known/assetlinks.json): what Android reads to open satellite.im/join links in the app
+	# Android App Links (website/public/.well-known/assetlinks.json): what Android reads to open satellite.im/join links in the app
 	# straight away (Matt, 2026-11-17: invites texted to contacts). It must answer 200 as application/json, with no
 	# redirect, so it is served here by itself.
 	@assetlinks path /.well-known/assetlinks.json
@@ -322,7 +322,7 @@ ${RENAMES}
 		header Cache-Control "no-cache"
 		file_server
 	}
-	# The example plugins the docs link (apps/website/docs/examples/*.uplinkplugin): a ghost-plugin/1 file is JSON, which Caddy
+	# The example plugins the docs link (website/docs/examples/*.uplinkplugin): a ghost-plugin/1 file is JSON, which Caddy
 	# can't tell from the extension, so without this a download, or a fetch that doesn't take gzip, came with no type.
 	@plugins path *.uplinkplugin *.ghostplugin
 	handle @plugins {
@@ -455,7 +455,7 @@ ${RENAMES}
 		header Cache-Control "no-cache"
 		file_server
 	}
-	# Partnership requests from the Partners page (apps/website/public/partners, tool/release/deploy-partners.mjs): the form's JSON, passed to
+	# Partnership requests from the Partners page (website/public/partners, tool/release/deploy-partners.mjs): the form's JSON, passed to
 	# the small service on this box that files it on a Notion board. The port is tool/release/deploy-partners.mjs's PORT.
 	@partners path /partners/send
 	handle @partners {
@@ -612,7 +612,7 @@ ${pagesOnly ? `  # Start from the live tree under the swap lock. Only the verifi
     $SUDO ln -sfnT /var/lib/uplink-badges/public ${SITE}.next/ci-badges
   fi
   [ -f /var/lib/uplink-newsletter/newsletter.json ] && $SUDO ln -sfn /var/lib/uplink-newsletter/newsletter.json ${SITE}.next/newsletter.json || true
-  # Uplink Admin's downloads (tool/release/release-admin.mjs), linked the same way where they are published.
+  # Uplink Admin's downloads (UplinkMessenger/admin's tool/release.mjs), linked the same way where they are published.
   for f in ${ADMIN_APPS.join(' ')}; do
     if [ -f ${RELEASE}/$f ]; then $SUDO ln -sfn ${RELEASE}/$f ${SITE}.next/$f; fi
   done

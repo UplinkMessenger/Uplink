@@ -9,7 +9,7 @@ const mock = $('#mock'),
   feed = $('#feed'),
   draft = $('#draft'),
   volume = $('#volume');
-const images = ['hero', 'desktop', 'calls'].map((name) => `../../apps/website/public/art/space/${name}.webp`);
+const images = ['hero', 'desktop', 'calls'].map((name) => `../../website/public/art/space/${name}.webp`);
 const emoji = ['❤️', '🔥', '👏', '😂', '👍', '✨', '🚀'];
 const statusColors = { Online: '#49cc76', Away: '#ffc159', 'Do not disturb': '#ff655a', Invisible: '#999ba4' };
 const prefersReduced = matchMedia('(prefers-reduced-motion: reduce)');

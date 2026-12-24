@@ -25,7 +25,7 @@ const template = readFileSync(new URL('./review.html', import.meta.url), 'utf8')
 const loader = '<script src="../../../build/color-studies/review.js"></script>';
 if (!template.includes(loader)) throw Error('Missing local review script in review.html');
 const html = template
-  .replace('../../../apps/website/public/icon.png', () => src('apps/website/public/icon.png','png'))
+  .replace('../../../website/public/icon.png', () => src('website/public/icon.png','png'))
   .replace(loader, () => '<script>' + reviewData(encode) + '</script>');
 writeFileSync(dir + 'review.js', reviewData((id, scene) => '../../../' + dir + id + '-' + scene + '.webp'));
 writeFileSync('build/uplink-color-studies.html', html);

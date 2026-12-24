@@ -56,7 +56,7 @@ in `tool/ci/security.mjs`:
    than interpolated directly inside shell `run:` scripts.
 
 Release signing and client verification checks remain unchanged: desktop update signature verification
-(`apps/uplink/lib/desktop/updates.dart`) and downloaded helper SHA-256 pin verification (`apps/uplink/lib/inbox/helper_store.dart`,
+(`lib/desktop/updates.dart`) and downloaded helper SHA-256 pin verification (`lib/inbox/helper_store.dart`,
 `.github/workflows/helpers-check.yml`) continue to gate shipped binaries.
 
 ## Pinned SDKs and toolchains
@@ -65,7 +65,7 @@ PR and release workflows use the same pinned toolchains so PR checks match relea
 
 | Stack | Pinned version | Used for |
 | --- | --- | --- |
-| Flutter (`stable`, includes Dart `3.13.5`) | `3.47.6` | `apps/uplink`, `apps/admin`, `apps/relay`, `apps/relay/headless` (uses Flutter's bundled `dart`), and Flutter packages (`glacier`, `uplink_icons`, `uplink_routes`, `uplink_voice`, `uplink_notes`) |
+| Flutter (`stable`, includes Dart `3.13.5`) | `3.47.6` | The app and Flutter packages (`glacier`, `uplink_icons`, `uplink_routes`, `uplink_voice`, `uplink_notes`) |
 | Dart | `3.11.6` | `relay` server and compatible pure-Dart packages (`uplink_crypto`, `uplink_plugin_kit`) |
 | Rust (`native/p2p`) | `1.94.1` (`native/p2p/rust-toolchain.toml`) | `native/p2p` (`rustup toolchain install --no-self-update`) |
 
@@ -94,7 +94,7 @@ with `--enforce-lockfile` where supported.
 
 ### README test results
 
-The [test page](https://uplinkmessenger.com/tests/) and the README use [one renderer](../apps/website/public/tests/banner.mjs).
+The [test page](https://uplinkmessenger.com/tests/) and the README use [one renderer](../website/public/tests/banner.mjs).
 The read-only fleet job uploads `result.json`. The publisher matches each test by file and name against
 `tool/ci/live_cases.json` at the tested commit. It publishes two self-contained SVGs and a filtered
 `latest.json` together on the [readme-status branch](https://github.com/UplinkMessenger/Uplink/tree/readme-status).
@@ -105,26 +105,25 @@ leaves the last dated image in place. The page checks once a minute while visibl
 To preview a run locally, set `GITHUB_RUN_ID` and `GITHUB_SHA` to its numeric run ID and full commit,
 then run `node tool/ci/readme_header.mjs result.json build/readme-status path/to/live_cases.json`.
 Use the inventory from that commit. Run `node tool/serve-site.mjs` and open `/tests/` to see the page
-against the published data. Include `apps/website/public/tests/` in site deployments when changing the renderer.
+against the published data. Include `website/public/tests/` in site deployments when changing the renderer.
 
 ### Project matrix
 
 | Target | Runner / SDK | Triggered by | Checks run |
 | --- | --- | --- | --- |
-| **Flutter client** (`app-analyze`, `app-test`) | `ubuntu-24.04`, Flutter `3.47.6` | `apps/uplink/`, `tool/`, `services/relay/`, `packages/`, `native/`, companion apps, the website pin, docs and contracts | `flutter pub get --enforce-lockfile`, `flutter analyze --no-pub --no-fatal-infos lib test`, and 4 parallel shards running every non-live `test/**/*_test.dart` (`TZ=UTC`; root `test/flutter_test_config.dart` enables `OffTheMac` on Linux). |
+| **Flutter client** (`app-analyze`, `app-test`) | `ubuntu-24.04`, Flutter `3.47.6` | The app's folders (`lib/`, `test/`, `assets/`, each platform's), `tool/`, `services/relay/`, `packages/`, `native/`, the website pin and docs | `flutter pub get --enforce-lockfile`, `flutter analyze --no-pub --no-fatal-infos lib test`, and 4 parallel shards running every non-live `test/**/*_test.dart` (`TZ=UTC`; root `test/flutter_test_config.dart` enables `OffTheMac` on Linux). |
 | **Native compute** (`windows-compute`, `mac-native`) | `windows-latest`, `macos-26`, Flutter `3.47.6` and Rust `1.94.1` | Compute library, Flutter hook, history, files, topics, native tests, package manifest or PR workflow | Load the actual Flutter native asset and test each operation. Linux runs all Rust unit tests through `app-analyze` and exercises the Dart paths in the Flutter shards. See [device checks](rust-port/native-compute.md). |
 | **Relay server** (`relay`) | `ubuntu-24.04`, Dart `3.11.6` | `services/relay/`, `.github/workflows/relay.yml` | `dart pub get --enforce-lockfile`, `dart analyze lib bin test`, full `TZ=UTC dart test -j 2 --timeout 4x`, `TZ=Europe/Rome dart test test/stardust_locks_test.dart test/handles_utc_date_test.dart`, and `dart compile exe bin/relay.dart` + `timeout 10 ... --help` smoke check in a temp dir. |
-| **Admin app** (`apps/admin`) | `macos-26`, Flutter `3.47.6` | `apps/admin/`, `apps/uplink/`, `.github/workflows/admin.yml`, shared app deps | `flutter pub get --enforce-lockfile`, `flutter analyze --no-pub --no-fatal-infos`, and full `flutter test --no-pub` (including macOS golden screenshots). |
-| **Relay window app** (`apps/relay`) | `ubuntu-24.04`, Flutter `3.47.6` | `apps/relay/`, shared app deps | `flutter pub get --enforce-lockfile`, `flutter analyze --no-pub --no-fatal-infos`, and full `flutter test --no-pub`. |
-| **Relay headless app** (`apps/relay/headless`) | `ubuntu-24.04`, Flutter `3.47.6` (bundled Dart) | `apps/relay/headless/`, shared app deps | `flutter pub get --enforce-lockfile`, `dart analyze`, `dart test`, and `dart build cli -t bin/uplink_relay.dart` + `timeout 10 ... help` smoke check. Uses Flutter's bundled Dart (`3.13+` for `qr ^4.0.1` and transitive Flutter plugin resolution) and `dart build cli` (required for transitive build hooks in `llamadart` and `objective_c`). |
 | **Packages** (local packages and pinned Notes) | `ubuntu-24.04` or `macos-26` for `uplink_notes` and `uplink_voice` | Own folder or local upstream package, plus the app manifest and lockfile for Notes | Analyze all packages. Check out the locked Notes revision with the app’s Glacier and Icons overrides. Run `dart test` on Dart 3.11.6 for `uplink_crypto` and `uplink_plugin_kit`. Run `flutter test` for `glacier`, `uplink_icons`, `uplink_routes`, `uplink_notes`, and `uplink_voice`. Voice also requires Homebrew `ffmpeg` and `ffprobe` for its MP4 tests. |
-| **Native P2P** (`p2p`) | `ubuntu-24.04`, Rust `1.94.1` | `native/p2p/`, `packages/uplink_crypto/test/vectors/`, `apps/uplink/test/vectors/`, `.github/workflows/p2p-core.yml` | `cargo test --release --locked` and `cargo build --release --locked`. |
+| **Native P2P** (`p2p`) | `ubuntu-24.04`, Rust `1.94.1` | `native/p2p/`, `packages/uplink_crypto/test/vectors/`, `test/vectors/`, `.github/workflows/p2p-core.yml` | `cargo test --release --locked` and `cargo build --release --locked`. |
 | **Summary gate** (`PR CI Gate`) | `ubuntu-24.04` | Always (`if: always()`) | Fails if `changes` failed or any executed job ended in `failure` or `cancelled`. Use `PR CI Gate` as the single required branch-protection check. |
+
+Uplink Admin and Uplink Relay have [their own repositories](REPOS.md#repositories-of-their-own) and checks.
 
 ## Relay release workflow (`.github/workflows/relay.yml`)
 
 `relay.yml` runs on pushes to `main` touching `services/relay/**` or `.github/workflows/relay.yml` (and via `workflow_dispatch`).
-Relay tags and archives use the version in `apps/uplink/pubspec.yaml` without its build number. Include `[relay checks only]` in the merge commit message to verify changes without publishing.
+Relay tags and archives use the version in `pubspec.yaml` without its build number. Include `[relay checks only]` in the merge commit message to verify changes without publishing.
 Linux x64 and arm64 programs compile on native runners while `check` runs analysis, the full UTC suite and the
 Europe/Rome regression tests. The release and container jobs both wait for all checks and both native smoke tests.
 Each job verifies the program archive before using it. The container uses the same executable as the download.
@@ -194,15 +193,15 @@ git ls-remote --tags https://github.com/<owner>/<repo>.git "refs/tags/<tag>" "re
 
 ## Companion project graphics
 
-[Project README graphics](../.github/workflows/project-status.yml) runs twice an hour and on manual dispatch from main. The catalog in [projects.mjs](../apps/website/public/tests/projects.mjs) lists the public projects, workflows, docs and Orbit artwork. The publisher reads each workflow’s latest completed push on main and the corresponding jobs through the GitHub API. It never fetches project code, logs or artifacts.
+[Project README graphics](../.github/workflows/project-status.yml) runs twice an hour and on manual dispatch from main. The catalog in [projects.mjs](../website/public/tests/projects.mjs) lists the public projects, workflows, docs and Orbit artwork. The publisher reads each workflow’s latest completed push on main and the corresponding jobs through the GitHub API. It never fetches project code, logs or artifacts.
 
 A step count excludes runner setup, post steps and successful unnamed actions. The badge color follows the full workflow conclusion. Each SVG identifies the run date and commit. If a fetch fails the publisher keeps the previous dated result, updates other projects and reports the error. Unchanged results produce no commit.
 
 The [results page](https://uplinkmessenger.com/tests/?repo=sdk) reads the generated JSON and draws the SVG with the same renderer. GitHub displays that SVG from the separate `project-status` branch. Scheduling and image caches can delay updates.
 
 - Preview locally with `node tool/ci/project_status.mjs build/project-status`. Use `GH_TOKEN` for higher API limits.
-- To change artwork, follow the [link artwork setup](../apps/website/src/share/README.md), install `cwebp`, then run `node apps/website/src/share/projects.mjs sdk`. Omit the repository name to redraw every background.
-- Deploy changed website files under `apps/website/public/tests/` and run the workflow on main to republish the repository graphics.
+- To change artwork, follow the [link artwork setup](../website/src/share/README.md), install `cwebp`, then run `node website/src/share/projects.mjs sdk`. Omit the repository name to redraw every background.
+- Deploy changed website files under `website/public/tests/` and run the workflow on main to republish the repository graphics.
 
 ## Reviewing new Dart processing
 
@@ -210,4 +209,4 @@ On pull requests, App analyze compares the merge result with its first parent. T
 
 Check how often the call runs and how large its inputs get. First eliminate repeated work. For expensive batches, compare the existing Dart path with a shared native implementation including copies, setup and peak memory. Keep small work in Dart when it wins. Keep platform codecs and model providers where they already perform well.
 
-To reproduce locally from `apps/uplink` with Flutter's Dart SDK, resolve the tools in `tool/ci/quality` with `dart pub get --enforce-lockfile`, then run `dart tool/ci/quality/dart_processing.dart BASE_COMMIT` from the app directory. The comparison ends at committed HEAD.
+To reproduce locally with Flutter's Dart SDK, resolve the tools in `tool/ci/quality` with `dart pub get --enforce-lockfile`, then run `dart tool/ci/quality/dart_processing.dart BASE_COMMIT` from the repository root. The comparison ends at committed HEAD.

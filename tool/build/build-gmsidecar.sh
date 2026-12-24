@@ -38,11 +38,11 @@ if [ "$want" = android ] || [ "$want" = all ]; then
   ndk=$(ls -d "$sdk"/ndk/* 2>/dev/null | sort -V | tail -1)
   [ -n "$ndk" ] || { echo "x no Android NDK under $sdk/ndk"; exit 1; }
   cc=$(ls "$ndk"/toolchains/llvm/prebuilt/*/bin/aarch64-linux-android29-clang | head -1)
-  dest="$root/apps/uplink/android/app/src/main/jniLibs/arm64-v8a"
+  dest="$root/android/app/src/main/jniLibs/arm64-v8a"
   mkdir -p "$dest"
   CGO_ENABLED=1 CC="$cc" GOOS=android GOARCH=arm64 go build $flags -o "$dest/libgmsidecar.so" .
   echo "ok $dest/libgmsidecar.so"
   # arm64 alone: the phones this is for, and the emulators on an Apple-silicon Mac. (An x86_64 copy went into
   # 0.7.32's APK although the app's abiFilters say arm64: what is in jniLibs is packed as it is.)
-  rm -f "$root/apps/uplink/android/app/src/main/jniLibs/x86_64/libgmsidecar.so"
+  rm -f "$root/android/app/src/main/jniLibs/x86_64/libgmsidecar.so"
 fi

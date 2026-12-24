@@ -53,7 +53,7 @@ import { officeAdapter, officeSources, BUILT_FROM, PINS_FILE, notBuiltFrom, read
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 // Where a copy of the app asks (lib/inbox/helper_store.dart: lib/site.dart's backendUrl), read from the app's own source
 // so the two cannot differ.
-const HOST_URL = `https://${/const backendHost = '([a-z0-9.-]+)';/.exec(readFileSync(join(ROOT, 'apps/uplink/lib/site.dart'), 'utf8'))?.[1]}`;
+const HOST_URL = `https://${/const backendHost = '([a-z0-9.-]+)';/.exec(readFileSync(join(ROOT, 'lib/site.dart'), 'utf8'))?.[1]}`;
 const RELEASE = '/opt/ghost-sms-release';
 const TEAM = 'F6ZAL7ANAD';
 const IDENTITY = process.env.GHOST_MAC_IDENTITY ?? `Developer ID Application: Matt Wisniewski (${TEAM})`;
@@ -107,7 +107,7 @@ function office(name) {
   const built = 'build/adapters/' + file;
   return { source: sourceOf(name), builds: {
     [process.platform === 'darwin' ? (process.arch === 'arm64' ? 'mac-arm64' : 'mac-x64') : 'linux-x64']: {
-      file, built, make: ['dart',['compile','exe',`apps/uplink/tool/adapters/${name}.dart`,'-o',built]]
+      file, built, make: ['dart',['compile','exe',`tool/adapters/${name}.dart`,'-o',built]]
     },
   }};
 }
@@ -153,7 +153,7 @@ const taken = args.flatMap((a, i) => (a === '--take' ? [args[i + 1] ?? ''] : [])
 function versionOf(name) {
   if (officeAdapter(name)) {
     const version = sourceVersion(ROOT,name);
-    if (!version || read('git',['status','--porcelain','--',...officeSources(name).map(path => 'apps/uplink/' + path)],{cwd:ROOT}).trim()) fail(`Commit the sources of ${name} before publishing.`);
+    if (!version || read('git',['status','--porcelain','--',...officeSources(name).map(path => '' + path)],{cwd:ROOT}).trim()) fail(`Commit the sources of ${name} before publishing.`);
     return version;
   }
   const helper = HELPERS[name];

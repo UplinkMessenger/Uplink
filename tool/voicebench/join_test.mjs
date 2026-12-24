@@ -1,4 +1,4 @@
-// The join page (apps/website/public/join) end to end (Matt, 2026-11-14: "Make the voice hangouts possible to share via a link so
+// The join page (website/public/join) end to end (Matt, 2026-11-14: "Make the voice hangouts possible to share via a link so
 // people can join to talk anonymously or sign up through the browser similar to a zoom meeting").
 //
 //   PLAYWRIGHT=<path to playwright's index.mjs> node tool/voicebench/join_test.mjs
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const site = join(here, '../../apps/website/public');
+const site = join(here, '../../website/public');
 const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 
 const port = 18000 + Math.floor(Math.random() * 900);

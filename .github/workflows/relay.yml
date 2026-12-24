@@ -60,8 +60,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CHECK_ONLY: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[relay checks only]') }}
         run: |
-          version="$(sed -n 's/^version: *\([0-9][0-9.]*\).*/\1/p' apps/uplink/pubspec.yaml | head -n 1)"
-          test -n "$version" || { echo "No version in apps/uplink/pubspec.yaml."; exit 1; }
+          version="$(sed -n 's/^version: *\([0-9][0-9.]*\).*/\1/p' pubspec.yaml | head -n 1)"
+          test -n "$version" || { echo "No version in pubspec.yaml."; exit 1; }
           owner="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "image=ghcr.io/$owner/ghost-relay" >> "$GITHUB_OUTPUT"
@@ -137,7 +137,7 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: |
-          VERSION="$(sed -n 's/^version: *\([0-9][0-9.]*\).*/\1/p' apps/uplink/pubspec.yaml | head -n 1)"
+          VERSION="$(sed -n 's/^version: *\([0-9][0-9.]*\).*/\1/p' pubspec.yaml | head -n 1)"
           test -n "$VERSION"
           name="ghost-relay-$VERSION-linux-$ARCH"
           mkdir -p "out/$name"

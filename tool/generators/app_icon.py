@@ -20,7 +20,7 @@ notification's small icon is the same shape, white on nothing, cut to its own ed
 square, and so are the icons of the app in a browser (web/), but for the two a home screen may cut to a shape of its
 own (web_icons). The Mac's is the picture in macOS's own outline (mac_icon), and Linux's is that one again; Windows'
 and the iPhone's are the full square at the sizes each asks for, and the browser extension's is the square with its
-corners rounded (apps/extension/icons).
+corners rounded, written where UPLINK_KEYS_CHECKOUT names a checkout of UplinkMessenger/keys-extension.
 """
 
 import os
@@ -31,10 +31,10 @@ from PIL import Image, ImageChops
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ART = os.path.join(ROOT, 'tool', 'art', 'app-icon.png')
-RES = os.path.join(ROOT, 'apps/uplink/android', 'app', 'src', 'main', 'res')
-SITE = os.path.join(ROOT, 'apps/website/public')
-MAC = os.path.join(ROOT, 'apps/uplink/macos', 'Runner', 'Assets.xcassets', 'AppIcon.appiconset')
-WEB = os.path.join(ROOT, 'apps/uplink/web')
+RES = os.path.join(ROOT, 'android', 'app', 'src', 'main', 'res')
+SITE = os.path.join(ROOT, 'website/public')
+MAC = os.path.join(ROOT, 'macos', 'Runner', 'Assets.xcassets', 'AppIcon.appiconset')
+WEB = os.path.join(ROOT, 'web')
 # The mark's farthest point (the bubble's lower left corner) is 48.1% of the picture from its centre: 52dp of the
 # 108. At 0.63 it is 32.7dp, inside the safe circle's 33. main() measures the picture it is given and refuses one
 # this would cut.
@@ -232,7 +232,7 @@ WINDOWS_SIZES = [16, 24, 32, 48, 64, 128, 256]
 def windows_icon(picture):
     """The Windows app's icon (windows/runner/resources/app_icon.ico): the full square, each size made from the
     whole picture and kept as a PNG inside the file."""
-    picture.save(os.path.join(ROOT, 'apps/uplink/windows', 'runner', 'resources', 'app_icon.ico'), format='ICO',
+    picture.save(os.path.join(ROOT, 'windows', 'runner', 'resources', 'app_icon.ico'), format='ICO',
                  sizes=[(n, n) for n in WINDOWS_SIZES])
 
 
@@ -240,17 +240,20 @@ def ios_icons(picture):
     """The iPhone app's icon (ios/Runner): the full square, with no alpha, at each size its catalog names. iOS rounds
     the corners itself."""
     import json
-    folder = os.path.join(ROOT, 'apps/uplink/ios', 'Runner', 'Assets.xcassets', 'AppIcon.appiconset')
+    folder = os.path.join(ROOT, 'ios', 'Runner', 'Assets.xcassets', 'AppIcon.appiconset')
     for entry in json.load(open(os.path.join(folder, 'Contents.json')))['images']:
         side = round(float(entry['size'].split('x')[0]) * int(entry['scale'][0]))
         picture.resize((side, side), LANCZOS).save(os.path.join(folder, entry['filename']), optimize=True)
 
 
 def extension_icons(picture):
-    """The browser extension's icon (apps/extension/icons, and the copy its store page shows): the square with its
+    """The browser extension's icon (icons/ in its own repository, and the copy its store page shows): the square with its
     corners rounded, as a browser's toolbar and its extensions page draw nothing round an icon themselves."""
     from PIL import ImageDraw
-    folder = os.path.join(ROOT, 'apps/extension', 'icons')
+    checkout = os.environ.get('UPLINK_KEYS_CHECKOUT')
+    if not checkout:
+        return print('the extension\'s icons are left as they are: UPLINK_KEYS_CHECKOUT names no checkout')
+    folder = os.path.join(checkout, 'icons')
     big = 4
     for size in (16, 48, 128):
         mask = Image.new('L', (size * big, size * big), 0)
@@ -258,7 +261,7 @@ def extension_icons(picture):
         icon = picture.resize((size, size), LANCZOS).convert('RGBA')
         icon.putalpha(mask.resize((size, size), LANCZOS))
         icon.save(os.path.join(folder, f'{size}.png'), optimize=True)
-    shutil.copyfile(os.path.join(folder, '128.png'), os.path.join(ROOT, 'apps/extension', 'store', 'promo', 'icon-128.png'))
+    shutil.copyfile(os.path.join(folder, '128.png'), os.path.join(checkout, 'store', 'promo', 'icon-128.png'))
 
 
 def main():
@@ -290,8 +293,8 @@ def main():
     # The app in a browser: its tab's icon and its manifest's.
     web_icons(picture)
     # In the app: the mark on the setup screen.
-    os.makedirs(os.path.join(ROOT, 'apps/uplink/assets', 'art'), exist_ok=True)
-    silhouette(picture, 256).save(os.path.join(ROOT, 'apps/uplink/assets', 'art', 'ghost-mark.png'), optimize=True)
+    os.makedirs(os.path.join(ROOT, 'assets', 'art'), exist_ok=True)
+    silhouette(picture, 256).save(os.path.join(ROOT, 'assets', 'art', 'ghost-mark.png'), optimize=True)
     # The Mac app's icon (macos/, the desktop companion), in the outline macOS draws whole (mac_icon).
     for size in (16, 32, 64, 128, 256, 512, 1024):
         icon = mac_icon(picture, size)

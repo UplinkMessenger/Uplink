@@ -1,0 +1,208 @@
+name: ghost_messaging
+description: Uplink messenger for Android, iOS, desktop and the web.
+publish_to: 'none'
+version: 0.16.3+343
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.9
+  clock: ^1.1.3
+  vector_math: ^2.2.0
+  glacier:
+    path: packages/glacier
+  uplink_icons:
+    path: packages/uplink_icons
+  uplink_notes:
+    git:
+      url: https://github.com/UplinkMessenger/notes.git
+      ref: 39c75ba8f8eebf7e262e09dccff90cc794721854
+  pointycastle: ^4.0.0
+  archive: ^4.7.1
+  crypto: ^3.0.6
+  image: ^4.13.1
+  qr: ^4.0.1
+  meta: ^1.15.0
+  flutter_webrtc: 1.6.3
+  ffi: ^2.1.0
+  code_assets: ^2.2.0
+  hooks: ^2.2.0
+  uplink_crypto:
+    path: packages/uplink_crypto
+  uplink_routes:
+    path: packages/uplink_routes
+  uplink_plugin_sdk:
+    path: packages/uplink_plugin_sdk
+  uplink_plugin_kit:
+    path: packages/uplink_plugin_kit
+  uplink_voice:
+    path: packages/uplink_voice
+  web: ^1.1.0
+  video_player: ^2.14.1
+  media_kit: ^1.2.6
+  media_kit_video: ^2.0.1
+  media_kit_libs_macos_video:
+    path: native/media/media_kit_libs_macos_video
+  media_kit_libs_windows_video:
+    path: native/media/media_kit_libs_windows_video
+  media_kit_libs_android_video:
+    path: native/media/media_kit_libs_android_video
+  media_kit_libs_linux: ^1.2.1
+  ghost_relay:
+    path: services/relay
+  llamadart: 0.26.2
+  flutter_map: ^7.0.2
+  vector_map_tiles: ^8.0.0
+  vector_map_tiles_pmtiles: ^1.5.0
+  latlong2: ^0.9.1
+  vector_tile_renderer: ^5.2.1
+  http: ^1.6.0
+  path_provider: ^2.1.6
+  geolocator: ^14.0.1
+
+# Resolve transitive references to the same local packages as the app.
+dependency_overrides:
+  uplink_icons:
+    path: packages/uplink_icons
+  glacier:
+    path: packages/glacier
+  uplink_crypto:
+    path: packages/uplink_crypto
+
+dev_dependencies:
+  fake_async: ^1.3.3
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  video_player_platform_interface: ^6.9.0
+
+flutter:
+  uses-material-design: true
+  shaders:
+    - shaders/ion_name.frag
+    - shaders/plates/plate.frag
+    - shaders/names/prism.frag
+    - shaders/names/embers.frag
+    - shaders/names/nebula.frag
+    - shaders/names/quantum.frag
+    - shaders/names/ghost-trail.frag
+    - shaders/names/gold-drip.frag
+    - shaders/names/kaleidoscope.frag
+    - shaders/names/holo-card.frag
+    - shaders/names/shadow-clones.frag
+    - shaders/names/spotlight.frag
+    - shaders/names/hearts.frag
+    - shaders/names/shards.frag
+    - shaders/names/blue-flame.frag
+    - shaders/names/god-rays.frag
+    - shaders/names/rainbow-flame.frag
+    - shaders/names/one-bit.frag
+    - shaders/names/chroma-pulse.frag
+    - shaders/names/moonlight.frag
+    - shaders/names/sakura.frag
+    - shaders/names/crystal.frag
+    - shaders/names/velvet.frag
+    - shaders/names/scanner.frag
+    - shaders/names/demo-plasma.frag
+    - shaders/decorations/aurora-ring.frag
+    - shaders/decorations/fire-crown.frag
+    - shaders/decorations/galaxy-swirl.frag
+    - shaders/decorations/glitch.frag
+    - shaders/decorations/corona.frag
+    - shaders/decorations/saturn.frag
+    - shaders/decorations/nebula-ring.frag
+    - shaders/decorations/diamond-ring.frag
+    - shaders/effects/aurora.frag
+    - shaders/effects/nebula.frag
+    - shaders/effects/thunderstorm.frag
+    - shaders/effects/god-rays.frag
+    - shaders/effects/meteor-shower.frag
+    - shaders/effects/ink-drift.frag
+    - shaders/effects/solar-wind.frag
+    - shaders/effects/fireworks.frag
+    - shaders/effects/love.frag
+  assets:
+    - assets/css/ink.css
+    - assets/css/app.css
+    - assets/effects/
+    - assets/stickers/uplink/
+    - assets/stickers/love/
+    - assets/stickers/party/
+    - assets/stickers/sweet/
+    - assets/stickers/mischief/
+    - assets/legacy/ghost/
+    - assets/art/
+    # The Orbit scene of signup and sign-in (lib/ui/orbit), each picture where it is drawn (UplinkMessenger/admin's test/pubspec_test.dart).
+    - assets/art/orbit/cirrus.webp
+    - assets/art/orbit/crystal-lake.webp
+    - assets/art/orbit/east.webp
+    - assets/art/orbit/havens.webp
+    - assets/art/orbit/island.webp
+    - assets/art/orbit/peaks.webp
+    # The splash as the app starts, on a computer and on an iPhone paired with a phone (lib/desktop/ui/launch_splash.dart).
+    - path: assets/art/orbit/launch-cloudbank.webp
+      platforms: [macos, windows, linux, ios]
+    - path: assets/art/orbit/launch-sky.webp
+      platforms: [macos, windows, linux, ios]
+    # What stands outside the page, in the clear part of a Mac's window.
+    - path: assets/art/orbit/debris.webp
+      platforms: [macos]
+    - path: assets/art/orbit/shore.webp
+      platforms: [macos]
+    - assets/l10n/
+    - assets/sounds/
+    - assets/sounds/center/
+    - assets/sounds/orbit/
+    - assets/callsign/
+    - assets/soundboard/
+    - assets/cosmetics/decorations/
+    - assets/cosmetics/borders/
+    - assets/cosmetics/banners/
+    - assets/cosmetics/names/
+    - assets/cosmetics/effects/
+    - assets/cosmetics/frames/
+    - assets/cosmetics/nameplates/
+    - assets/cosmetics/packs/
+    - assets/emoji/emoji.tsv
+    - assets/dev/test_status.json
+  fonts:
+    - family: Inter Variable
+      fonts:
+        - asset: assets/fonts/InterVariable-latin.ttf
+    - family: JetBrains Mono Variable
+      fonts:
+        - asset: assets/fonts/JetBrainsMonoVariable-latin.ttf
+    - family: Arimo
+      fonts:
+        - asset: assets/fonts/ArimoVariable.ttf
+    - family: Atkinson Hyperlegible Next Variable
+      fonts:
+        - asset: assets/fonts/AtkinsonHyperlegibleNextVariable-latin.ttf
+        - asset: assets/fonts/AtkinsonHyperlegibleNextVariable-latin-Italic.ttf
+          style: italic
+    - family: Ghost Emoji Noto
+      fonts:
+        - asset: assets/emoji/NotoColor.ttf
+    - family: Ghost Emoji Twemoji
+      fonts:
+        - asset: assets/emoji/Twemoji.ttf
+    - family: Ghost Emoji OpenMoji
+      fonts:
+        - asset: assets/emoji/OpenMoji.ttf
+    - family: Ghost Emoji Outline
+      fonts:
+        - asset: assets/emoji/NotoOutline.ttf
+
+# The native model runtime requires a newer iOS deployment target. iOS uses Apple Intelligence.
+hooks:
+  user_defines:
+    llamadart:
+      llamadart_native_runtimes:
+        runtimes: llama_cpp
+        platforms:
+          ios: none

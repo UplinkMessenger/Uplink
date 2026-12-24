@@ -1,1 +1,0 @@
-../../uplink/web/flutter_bootstrap.js

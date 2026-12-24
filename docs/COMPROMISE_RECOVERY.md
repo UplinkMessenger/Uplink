@@ -1,7 +1,7 @@
 # Starting over with new keys: recovering from a copied device
 
 Matt, 2026-12-05, of the gap "Keys heal after a device is broken into" (the comparison table on the site,
-`apps/website/public/index.html`): items A, B and D of the plan close what a copier who only records traffic can read, and make a
+`website/public/index.html`): items A, B and D of the plan close what a copier who only records traffic can read, and make a
 ghost device visible. Item C, the full recovery, "gets designed separately". This file is that design: what a person
 does when they think a device of theirs was copied, what changes for them, their friends, their circles, the relay and
 their files, how a thief who races them is handled, what older builds see, and how it ships. Stage 0 (safety numbers)

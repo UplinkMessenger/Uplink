@@ -62,10 +62,10 @@ jobs:
           - { repo: p2p, at: native/p2p, beside: packages/uplink_crypto }
           - { repo: voicefx, at: native/voicefx, os: macos-26 }
           - { repo: bridges, at: native/bridges }
-          - { repo: keys-extension, at: apps/extension }
+          - { repo: keys-extension }
           - { repo: icons, at: packages/uplink_icons, flutter: 3.47.6 }
           - { repo: notes, flutter: 3.47.6, os: macos-26 }
-          - { repo: docs, at: apps/website/docs, dart: stable, sdk: true }
+          - { repo: docs, at: website/docs, dart: stable, sdk: true }
           - { repo: crypto, at: packages/uplink_crypto, dart: stable }
           - { repo: routes, at: packages/uplink_routes, flutter: 3.47.6 }
           - { repo: plugin-kit, at: packages/uplink_plugin_kit, dart: stable }
@@ -92,7 +92,7 @@ jobs:
         if: matrix.repo == 'notes'
         id: editor
         run: |
-          pin=$(git show HEAD:messaging/apps/uplink/pubspec.lock | node messaging/tool/ci/parts.mjs notes-pin)
+          pin=$(git show HEAD:messaging/pubspec.lock | node messaging/tool/ci/parts.mjs notes-pin)
           echo "pin=$pin" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

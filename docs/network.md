@@ -295,7 +295,7 @@ One lookup goes at a time, and two of one name share one question (`Me.whois`).
   and gives it to another account when others ask does it contradict itself. It goes when this device's username
   changes or is given up, or nobody holds the name.
 - An add-me link (`lib/friends/add_link.dart`) carries the account's whole name, 32 hex digits, after `#`, which no
-  browser sends to a server (`apps/website/public/add` carries it into the app's own `ghostmsg://add/` address). The app refuses a
+  browser sends to a server (`website/public/add` carries it into the app's own `ghostmsg://add/` address). The app refuses a
   `whois` answer whose key doesn't make that name (`Buddies.add`'s `keyPrefix`), and keeps and sends nothing. A link
   from before, with eight, is still taken as it says.
 - Nothing changes who a friend is: a friend stays the key that was added, whatever the relay says after. What the watch

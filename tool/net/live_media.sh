@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Isolate the synthetic microphone and camera flags to this test's Chrome.
 set -euo pipefail
-cd "$(dirname "$0")/../../apps/uplink"
+cd "$(dirname "$0")/../.."
 if [[ ${UPLINK_LIVE:-} != 1 ]]; then
   echo 'Use UPLINK_LIVE=1 bash tool/net/live_media.sh to call over official relays.' >&2
   exit 64

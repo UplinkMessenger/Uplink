@@ -29,7 +29,7 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SHEETS = os.path.join(ROOT, 'tool', 'art', 'effects')
-OUT = os.path.join(ROOT, 'apps/uplink/assets', 'effects')
+OUT = os.path.join(ROOT, 'assets', 'effects')
 LOOK = os.path.join(ROOT, 'build', 'effect-sprites')
 CELL = 4            # the sheet is looked over at a quarter of its size
 SOLID = 96          # of 255: what counts as part of a sprite

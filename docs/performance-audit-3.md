@@ -22,7 +22,7 @@ The web build now includes the Material and Cupertino icon families referenced b
 
 The initial local Flutter probes ran sequentially in debug mode. The final storage count comes from the compatibility rerun, with ten preference updates in one event-loop turn followed by a flush. The new media probe uses the player's default read-ahead. Its three mixed-batch first-byte times were 82, 24 and 30 ms. The old probe constrained read-ahead, so compare initial byte counts directly and treat the timings as illustrative. Neither experiment decoded video. At 200 friends the first native worker still needed 2.13 seconds for peer setup. Reusing its results took under a millisecond in this fixture. Cold setup now runs off the native UI thread.
 
-The corrected [held-store benchmark](../relay/tool/held_store_bench.dart) accepted 16,384 deliveries and refused zero in each mode. Memory took 153 ms, disk including all flushes took 215 ms, and the hub restored all 16,384 in 1,658 ms. The baseline disk benchmark counted attempts and used a different restart path.
+The corrected [held-store benchmark](../services/relay/tool/held_store_bench.dart) accepted 16,384 deliveries and refused zero in each mode. Memory took 153 ms, disk including all flushes took 215 ms, and the hub restored all 16,384 in 1,658 ms. The baseline disk benchmark counted attempts and used a different restart path.
 
 ### What changed and what still needs measurement
 
@@ -232,7 +232,7 @@ explicit server waits and immediate recovery when the device network changes.
 
 ### 8. Offline mailbox insertion scales with the number waiting
 
-[Hub._hold](../relay/lib/hub.dart#L2523) sums the mailbox lengths and scans it again for sender and place counts
+[Hub._hold](../services/relay/lib/hub.dart#L2523) sums the mailbox lengths and scans it again for sender and place counts
 on ordinary offline delivery. The compiled [benchmark](../tool/perf/mailbox_bench.dart) measured the next 100
 accepted packets for each of 16 mailboxes, 256 bytes per packet, without disk storage. Each number is the
 median of seven rounds in microseconds per packet. The run order alternated.
@@ -249,10 +249,10 @@ Maintain per-mailbox totals and per-sender and per-place usage with the existing
 restore, admission, expiry, drain, requeue and removal. Check totals against a reference scan after randomized
 sequences. Compare CPU, memory and online delivery p95 while other recipients accumulate queued messages.
 
-**Benchmark caveat** — I also ran the existing [disk benchmark](../relay/tool/held_store_bench.dart#L19).
+**Benchmark caveat** — I also ran the existing [disk benchmark](../services/relay/tool/held_store_bench.dart#L19).
 It labeled 800,000 attempts as held, yet reloaded 250,000 records. It divides by attempts even when admission
-fails. It also times just the final flush against the entire store size, although [earlier flushes](../relay/lib/held_store.dart#L412)
-already wrote most bytes. Its full load took 37.5 s at best, but [the real hub](../relay/lib/hub.dart#L1453)
+fails. It also times just the final flush against the entire store size, although [earlier flushes](../services/relay/lib/held_store.dart#L412)
+already wrote most bytes. Its full load took 37.5 s at best, but [the real hub](../services/relay/lib/hub.dart#L1453)
 uses a different metadata-only restore path. Exclude these timings from capacity planning. Measure accepted and
 refused deliveries separately, time all flushes and exercise a real hub restart.
 
@@ -262,7 +262,7 @@ These follow from source inspection. Their relative benefit needs device or traf
 
 | Path | Cost and next experiment |
 |---|---|
-| [Files list](../apps/uplink/lib/files/ui/files_screen.dart#L347) | Progress [can notify every 120 ms](../lib/files/files_store.dart#L604). The page also listens to Voice and its room, filters and sorts, and [creates every list row configuration](../apps/uplink/lib/files/ui/files_screen.dart#L581). [Folder counts](../apps/uplink/lib/files/ui/files_screen.dart#L234) scan files and folders per folder. Use lazy list creation as in the grid, cached descendant counts and progress-only listeners. Test a transfer with 5,000 files and 100 folders. |
+| [Files list](../lib/files/ui/files_screen.dart#L347) | Progress [can notify every 120 ms](../lib/files/files_store.dart#L604). The page also listens to Voice and its room, filters and sorts, and [creates every list row configuration](../lib/files/ui/files_screen.dart#L581). [Folder counts](../lib/files/ui/files_screen.dart#L234) scan files and folders per folder. Use lazy list creation as in the grid, cached descendant counts and progress-only listeners. Test a transfer with 5,000 files and 100 folders. |
 | [Upload queue](../lib/files/files_store.dart#L1048) | One upload runs at a time. [Native HTTP](../lib/files/files_http_io.dart#L10) sets a connect timeout, while headers and body progress have no explicit application deadline. [Browser fetch](../lib/files/files_http_web.dart#L20) also waits. Test stalled headers and a stalled mid-body stream. Abort the specific request on inactivity, reconcile the relay offset before resuming, and let unrelated queued work proceed. |
 | [Paired phone media](../lib/desktop/remote.dart#L1115) | A 12 MiB handoff uses 32 sequential 384 KiB requests and about 16 MiB of base64 before framing. At 80 ms RTT that adds 2.56 s of serial waits. Test a small negotiated window or cumulative acknowledgments with ordered writes, backpressure and legacy fallback. [Reads](../lib/desktop/remote.dart#L1050) also wait per piece. |
 | [Reconnecting to a phone](../lib/desktop/link/link.dart#L326) | The relay socket can already be joined while local candidates are tried sequentially, with 1.5 s per TCP connect and separate handshake waits. Bound the local preference window, prioritize recent successes and allow only one session to advance pairing state. Test stale addresses after moving networks. |

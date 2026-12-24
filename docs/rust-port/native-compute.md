@@ -10,16 +10,16 @@ browser exports and needs no native library.
 
 ## Adding an operation
 
-Callers import [native_compute.dart](../../apps/uplink/lib/compute/native_compute.dart).
+Callers import [native_compute.dart](../../lib/compute/native_compute.dart).
 Keep the FFI declaration and its Dart wrapper together in the matching
-[native library part](../../apps/uplink/lib/compute/native_compute_io.dart)
+[native library part](../../lib/compute/native_compute_io.dart)
 for history, images, transfers, text or recording. Add the same signature
-to [the browser implementation](../../apps/uplink/lib/compute/native_compute_web.dart)
+to [the browser implementation](../../lib/compute/native_compute_web.dart)
 with the fallback result the caller expects. Keep browser calls free of
 file access and native callbacks.
 
-Exercise the native operation under [test/native_compute](../../apps/uplink/test/native_compute/)
-and check the fallback in [the Chrome test](../../apps/uplink/test/browser/native_compute_test.dart).
+Exercise the native operation under [test/native_compute](../../test/native_compute/)
+and check the fallback in [the Chrome test](../../test/browser/native_compute_test.dart).
 
 ## Implementation
 
@@ -86,7 +86,6 @@ Run the benchmarks on a macOS or Windows host.
 
 ```sh
 (cd native/uplink_compute && cargo test --locked --release)
-cd apps/uplink
 flutter test --no-pub test/compute_asset_test.dart test/native_history_test.dart test/native_topics_test.dart test/native_thumbnail_test.dart
 flutter test --no-pub --reporter expanded --concurrency=1 tool/perf/history_decode_bench.dart tool/perf/topic_group_bench.dart tool/perf/thumbnail_bench.dart
 flutter test --no-pub integration_test/native_compute_test.dart -d DEVICE_ID

@@ -29,7 +29,7 @@ if [ "$want" = android ] || [ "$want" = all ]; then
   [ -n "$ndk" ] || { echo "x no Android NDK under $sdk/ndk"; exit 1; }
   cc=$(ls "$ndk"/toolchains/llvm/prebuilt/*/bin/aarch64-linux-android29-clang | head -1)
   dest="$out/android"
-  [ "$2" = --ship ] && dest="$root/apps/uplink/android/app/src/main/jniLibs/arm64-v8a"
+  [ "$2" = --ship ] && dest="$root/android/app/src/main/jniLibs/arm64-v8a"
   mkdir -p "$dest"
   build android arm64 "$dest/libmatrixsidecar.so" "$cc"
   echo "ok $dest/libmatrixsidecar.so"

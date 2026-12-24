@@ -30,7 +30,6 @@ const writes = {
   'tool/ci/messaging-badges.yml': {draw:'contents'},
   'tool/ci/messaging-e2e.yml': {publish:'contents'},
   'tool/ci/messaging-security.yml': {say:'contents'},
-  '.github/workflows/admin.yml': {windows:'id-token'},
   '.github/workflows/windows.yml': {installer:'id-token'},
   '.github/workflows/live-relays.yml': {publish:'contents'},
   '.github/workflows/project-status.yml': {publish:'contents'},
@@ -66,7 +65,7 @@ test('external workflow actions are immutable and writes are limited to reviewed
 
 test('relay checks and archives use the Uplink release version', () => {
   const {check, program} = workflows['.github/workflows/relay.yml'].jobs;
-  const manifest = 'apps/uplink/pubspec.yaml';
+  const manifest = 'pubspec.yaml';
   assert.match(read(manifest), /^version: \d+\.\d+\.\d+/m);
   for (const step of [check.steps.find(s => s.id === 'version'), program.steps.find(s => s.name === 'Pack')]) {
     assert.equal(step['working-directory'] ?? '.', '.');
@@ -132,7 +131,7 @@ test('build and badge jobs run from trusted refs and avoid workflow completion p
   assert.equal(get('builds').env.COMMIT, '${{ github.sha }}');
   const open = Object.values(get('builds').jobs).flatMap(job => job.steps)
     .filter(step => step.run?.includes('builds/open-web.mjs'));
-  assert.equal(open.length, 2);
+  assert.equal(open.length, 1);
   for (const step of open) assert.match(step.env.GHOST_PLAYWRIGHT, /runner\.temp/);
   assert.match(get('badges').jobs.draw.if, /refs\/heads\/ci-badges-/);
   for (const name of ['tests', 'quality', 'builds', 'e2e', 'security']) {

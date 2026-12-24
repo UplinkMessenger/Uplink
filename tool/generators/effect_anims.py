@@ -31,7 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import effect_sprites  # noqa: E402
 
 ROOT = effect_sprites.ROOT
-OUT = os.path.join(ROOT, 'apps/uplink/assets', 'effects')
+OUT = os.path.join(ROOT, 'assets', 'effects')
 LOOK = os.path.join(ROOT, 'build', 'effect-anims')
 COLS, ROWS = 3, 2
 FRAME = 300         # pixels: a frame's longer side as kept, the same as a still character's

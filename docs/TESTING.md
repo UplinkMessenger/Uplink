@@ -1,20 +1,20 @@
 # Testing Uplink
 
 Use the Flutter SDK pinned by the [PR workflow](../.github/workflows/pr-ci.yml) and its bundled Dart SDK.
-Run **make website** at the repository root for the website and plugin fixtures. For the plugin examples alone use **make examples**. Run the commands below in **apps/uplink**. Keep local reports under `build/qa/` so a partial run cannot replace the results bundled with the app.
+Run **make website** at the repository root for the website and plugin fixtures. For the plugin examples alone use **make examples**. Run the commands below there too. Keep local reports under `build/qa/` so a partial run cannot replace the results bundled with the app.
 
 ## What counts as evidence
 
 | Check | What a pass establishes | What still needs separate evidence |
 |---|---|---|
-| [Render inventory](../apps/uplink/tool/ci/quality/ui_coverage.dart) | At least one measured line executed in each reported method marked as hit | Other branches, visual quality, interactions, platform-only code |
-| [Screen tests](../apps/uplink/test/release_ui_test.dart) | Mounted controls and sections on a compact light RTL phone and a dark LTR desktop | Every combination of language, theme, account state, text scale and device |
-| [Component interactions](../apps/uplink/test/component_interactions_test.dart) | Mixer input and disposal, sync overlay updates, Marketplace retry and length limits, shortcode selection, swatches, subtitles and release notes | Full screens, hardware and network behavior |
-| [Media and spaces](../apps/uplink/test/media_surfaces_test.dart) | Startup errors, space type changes, removing attachments in RTL and copying a saved transcript | Real media capture, speech recognition and OS permission dialogs |
-| [Inbox connections](../apps/uplink/test/inbox_connection_ui_test.dart) | Teams and Google Chat cancellation, Mastodon fields, Signal code replacement and per-chat filter selection with local adapters | Real third-party authentication and account synchronization |
-| [Friend journeys](../apps/uplink/test/relay_journey_test.dart) | A sender finds a remote username and requests friendship. The receiver accepts or declines. Both stores and the UI agree | Friends on real servers need the live tests below |
-| [Release timings](../apps/uplink/tool/perf/compare.dart) | Repeated Flutter test mounts on a comparable host stay inside measured tolerances | Hardware frame deadlines, startup, battery, memory and real user latency |
-| [Live tests](../apps/uplink/test/live/README.md) | Disposable clients complete the named operations over real routes | Physical phones, carrier SMS, third-party accounts, push delivery and paid actions |
+| [Render inventory](../tool/ci/quality/ui_coverage.dart) | At least one measured line executed in each reported method marked as hit | Other branches, visual quality, interactions, platform-only code |
+| [Screen tests](../test/release_ui_test.dart) | Mounted controls and sections on a compact light RTL phone and a dark LTR desktop | Every combination of language, theme, account state, text scale and device |
+| [Component interactions](../test/component_interactions_test.dart) | Mixer input and disposal, sync overlay updates, Marketplace retry and length limits, shortcode selection, swatches, subtitles and release notes | Full screens, hardware and network behavior |
+| [Media and spaces](../test/media_surfaces_test.dart) | Startup errors, space type changes, removing attachments in RTL and copying a saved transcript | Real media capture, speech recognition and OS permission dialogs |
+| [Inbox connections](../test/inbox_connection_ui_test.dart) | Teams and Google Chat cancellation, Mastodon fields, Signal code replacement and per-chat filter selection with local adapters | Real third-party authentication and account synchronization |
+| [Friend journeys](../test/relay_journey_test.dart) | A sender finds a remote username and requests friendship. The receiver accepts or declines. Both stores and the UI agree | Friends on real servers need the live tests below |
+| [Release timings](../tool/perf/compare.dart) | Repeated Flutter test mounts on a comparable host stay inside measured tolerances | Hardware frame deadlines, startup, battery, memory and real user latency |
+| [Live tests](../test/live/README.md) | Disposable clients complete the named operations over real routes | Physical phones, carrier SMS, third-party accounts, push delivery and paid actions |
 
 The app's bundled `assets/dev/test_status.json` records a past run. Check its version, commit, skips and date before using it. A test count alone gives no coverage percentage.
 
@@ -32,7 +32,7 @@ flutter test --no-pub -j 1 test/component_interactions_test.dart test/media_surf
 dart tool/ci/browser_tests.dart build/qa/browser.jsonl
 ```
 
-The VM silently omits browser-only files. The [offline browser runner](../apps/uplink/tool/ci/browser_tests.dart) discovers those
+The VM silently omits browser-only files. The [offline browser runner](../tool/ci/browser_tests.dart) discovers those
 files and launches muted Chrome. It runs the composer accessibility checks on both the VM and Chrome, checks the
 browser map geometry, and tests Web Audio under both autoplay policies. A skipped case needs a real pass
 under the other policy. Both raw logs sit beside the merged file. Browser tests contribute to the test results
@@ -75,7 +75,7 @@ STREAM_FFMPEG="$PWD/build/qa/stream-check.mkv" flutter test --no-pub test/files_
 
 ## Reproduce the Mac CI coverage
 
-Run these commands from `apps/uplink` on macOS with submodules initialized. The preparation steps check the pinned
+Run these commands on macOS with submodules initialized. The preparation steps check the pinned
 TDLib library and build the player frameworks. The second Flutter run enables launch diagnostics, the review build
 and a dummy Discord client ID. The profile test uses a simulated approval and platform channel.
 
@@ -91,7 +91,7 @@ Each run must finish with every expected suite present and no failed or skipped 
 
 ## Run the native and helper checks without skips
 
-On macOS, [the optional test runner](../apps/uplink/tool/ci/optional_tests.dart) checks all nine suites that depend on
+On macOS, [the optional test runner](../tool/ci/optional_tests.dart) checks all nine suites that depend on
 native artifacts or services. It rejects missing suites, skipped cases, test failures and incomplete logs.
 It enables the compiled Teams and Google Chat checks at compile time. Use a disposable checkout with
 initialized submodules. The helper builder replaces its local staging directory. These commands do not
@@ -151,7 +151,7 @@ includes three pumped frames.
 Assertions, fixture setup and cleanup occur outside it.
 The compact RTL and desktop LTR runs cover contacts, add friend, compose, group and circle creation, 1,000 files,
 emoji, chat, a call, Home with eight unread conversations and available settings. The benchmark also picks up every entry in the
-[screen fixture list](../apps/uplink/test/themes_test.dart) in the light Ghost theme, including account recovery, scrolled
+[screen fixture list](../test/themes_test.dart) in the light Ghost theme, including account recovery, scrolled
 threads, translations, Files previews, plugin pages and circle management. Each of those mounts its own app shell
 or page with a fresh navigator. Compare a case only with its own prior measurement.
 
@@ -162,12 +162,12 @@ runner change needs an explicitly reviewed new baseline. Hosted runners sharing 
 The publisher also compares **every passing unit and live test** with the previous passing result for the same file
 and test name in the prior report. It highlights slowdowns above both 50% and 500 ms. Use this as a lead for profiling.
 Timing includes setup and network delays. The release gate uses the repeated measurements above.
-For native frames and retained objects see [the app driver](../apps/uplink/integration_test/perf_app_test.dart).
-The files in [test/perf_live](../apps/uplink/test/perf_live) run live scenarios under the CPU and heap probe when explicitly enabled.
+For native frames and retained objects see [the app driver](../integration_test/perf_app_test.dart).
+The files in [test/perf_live](../test/perf_live) run live scenarios under the CPU and heap probe when explicitly enabled.
 
 ## One live run without retries
 
-Use a fresh directory per attempt. The [qualification runner](../apps/uplink/tool/ci/live_once.dart) requires the native
+Use a fresh directory per attempt. The [qualification runner](../tool/ci/live_once.dart) requires the native
 library built above, an SDK checkout with its JS dependencies installed, and Chrome. It runs the 142 VM tests
 serially, followed by ten Chrome calls with synthetic audio and video. The [case list](../tool/ci/live_cases.json)
 is an explicit allowlist. Update it deliberately when a case is renamed or added. Review new live writes before

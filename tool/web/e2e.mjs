@@ -1094,7 +1094,7 @@ async function run(engine) {
       await elsewhere.shot(`${engine}-Maya-16-devices`);
     });
     await step('the page\'s own Argon2id gives every vector the app\'s other half is held to', async () => {
-      const { vectors } = JSON.parse(readFileSync(join(root, 'apps/uplink/test', 'vectors', 'argon2id.json'), 'utf8'));
+      const { vectors } = JSON.parse(readFileSync(join(root, 'test', 'vectors', 'argon2id.json'), 'utf8'));
       const got = await elsewhere.argon2(vectors);
       vectors.forEach((v, i) => {
         if (got[i].got !== v.key) throw new Problem(`a vector fails in the page (${v.m} KiB, ${v.t} passes, ${v.p} lanes, ${JSON.stringify(v.password)}): ${got[i].got}, not ${v.key}.`);

@@ -9,8 +9,8 @@ nothing here is on the chain or on a relay until Matt says so (section 9).
 
 | Where | What |
 | --- | --- |
-| `contracts/stardust/src/RelayProofs.sol` | The contract: watchers, the keeper, the quorum, one post a day, and the views anyone checks with |
-| `contracts/stardust/test/RelayProofs.t.sol` | Its Foundry tests (17), the first held to the bytes the relay's own code makes |
+| `src/RelayProofs.sol` in [UplinkMessenger/contracts](https://github.com/UplinkMessenger/contracts) | The contract: watchers, the keeper, the quorum, one post a day, and the views anyone checks with |
+| `test/RelayProofs.t.sol` there | Its Foundry tests (17), the first held to the bytes the relay's own code makes |
 | relay `lib/relay_proofs.dart` | The watcher, the keeper, the hashing and signing, the check, the `/proofs` answers, the settings |
 | relay `lib/rewards.dart` | Pays a day only once its watchers are known, and only relays a quorum saw up |
 | relay `tool/proofs_check.dart` | Anyone's check of a day against the chain |
@@ -237,7 +237,7 @@ Nothing here is deployed. In order:
    - *a week later*: deploy with no watchers, then set the env, then `proposeWatcher` each address: watchers from the
      eighth day.
 5. **Deploy `RelayProofs` on Monad testnet** with owner = the owner of the other contracts, keeper = the payer
-   (`0xb53c…6528`), the quorum, and the watchers, by `script/DeployProofs.s.sol` (its head says how); record it in `contracts/stardust/deployments/monad-testnet.json`
+   (`0xb53c…6528`), the quorum, and the watchers, by `script/DeployProofs.s.sol` (its head says how); record it in its `deployments/monad-testnet.json`
    and verify it on Sourcify. Testnet only.
 6. **The relays.** Before deploying, check nothing live is unmerged (the relay audit's rule). Deploy relay main to all
    20, env edited in place, never `deploy-relay --env`:
