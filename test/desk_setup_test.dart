@@ -96,8 +96,11 @@ void main() {
     discord.state = slack.state = InboxState.signedOut;
     Inbox.instance = Inbox.of([discord, slack]);
     DeskSetup.signIn = null;
+    // A new computer has an account of its own, and no phone linked.
+    Sms.standalone = true;
   });
   tearDown(() async {
+    Sms.standalone = false;
     Inbox.instance = null;
     DeskSetup.signIn = null;
     // A window left open by a test keeps the strip's place; the next begins with none.

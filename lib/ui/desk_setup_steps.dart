@@ -114,8 +114,9 @@ String setupAppName(SetupApp app) => app.id == androidTexts ? 'Android texts'.t 
 /// The one that is no network: the texts of an Android phone, linked in Settings.
 const androidTexts = 'texts';
 
-/// Whether [id]'s chats are here: it is signed in to, or a phone's texts come through.
-bool setupConnected(String id) => id == androidTexts ? Sms.phoneTexts : Inbox.instance.ready.any((n) => n.id == id);
+/// Whether [id]'s chats are here: it is signed in to, or a phone's texts come through, whichever way it was linked
+/// ([Sms.texts]).
+bool setupConnected(String id) => id == androidTexts ? Sms.texts : Inbox.instance.ready.any((n) => n.id == id);
 
 /// [apps] as tiles. One that is connected says so; the rest say [status], where there is anything to say.
 class SetupApps extends StatelessWidget {

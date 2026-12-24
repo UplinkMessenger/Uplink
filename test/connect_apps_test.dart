@@ -103,9 +103,11 @@ void main() {
     ListPhone([]).install();
     before = Sms.calls;
     Sms.calls = _Computer();
+    Sms.standalone = true;
   });
   tearDown(() {
     Sms.calls = before;
+    Sms.standalone = Sms.phoneTexts = false;
     Inbox.instance = null;
     DeskSetup.signIn = null;
   });
@@ -343,6 +345,22 @@ void main() {
     expect(AppShellState.live!.settingsOpen, isTrue);
     expect(AppShellState.live!.settingsSection.value, 'phone');
   });
+
+  // Linked before a computer kept an account of its own, it is the phone's (lib/desktop/main.dart), with no texts laid
+  // beside its own: linked all the same.
+  for (final (how, own) in [('beside its own account', true), ('the old way, as the phone\'s', false)]) {
+    testWidgets('Android texts are connected on a computer linked $how', (tester) async {
+      Sms.standalone = Sms.phoneTexts = own;
+      await shell(tester, [_Net('discord')]);
+      await open(tester);
+      final texts = 'setup-app-$androidTexts';
+      expect(_in(texts, find.text('Connected')), findsOneWidget);
+      expect(_in('setup-app-discord', find.text('Connect')), findsOneWidget);
+      await tester.tap(_key(texts));
+      await settle(tester);
+      expect(_key('connect-window'), findsOneWidget, reason: 'nothing left to link');
+    });
+  }
 
   testWidgets('pictures with real fonts: the apps, one coming, the sign-in, light and small (build/desk-setup/connect-*)', (tester) async {
     final h = await SpaceHarness.load(tester);
