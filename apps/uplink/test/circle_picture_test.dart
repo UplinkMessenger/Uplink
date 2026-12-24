@@ -20,7 +20,7 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/circles/circle_face.dart' show CircleFace, CircleFulls, SpaceKindBadge, circleIconOf, pictureWidthOf;
 import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleBanner;
 import 'package:ghost_messaging/ui/circles/circle_picture.dart';
-import 'package:ghost_messaging/ui/files_space/held_picture.dart';
+import 'package:ghost_messaging/files/ui/held_picture.dart';
 import 'package:ghost_messaging/voice/hangout.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind, VoiceChannel;
 import 'package:glacier/glacier.dart' show TokenSheet;

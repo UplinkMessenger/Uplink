@@ -71,7 +71,7 @@ import 'compose.dart';
 import 'contacts.dart';
 import 'conversations.dart';
 import 'dialup/dialup.dart';
-import 'files_space/my_files.dart' show MyFilesScreen, myFilesHere;
+import '../files/ui/my_files.dart' show MyFilesScreen, myFilesHere;
 import 'launch_gate.dart' show PhoneSplash;
 import 'market/marketplace_screen.dart';
 import 'message_banner.dart';
@@ -1960,7 +1960,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         ),
       );
 
-  /// My files' ring on the rail (lib/ui/files_space/my_files.dart), or null where there is no drive to show (myFilesHere):
+  /// My files' ring on the rail (lib/files/ui/my_files.dart), or null where there is no drive to show (myFilesHere):
   /// no account here or on the phone this computer is paired with (the drive is made from its key), or a browser whose
   /// build has no Files.
   NavItem? get _railFiles => myFilesHere() ? const NavItem(id: 'files', icon: Lucide.folder, label: Drive.name) : null;

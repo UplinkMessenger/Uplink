@@ -86,7 +86,7 @@ import 'ui/call_pip.dart' show CallPip, CallPipFrame;
 import 'relay_host/hosting.dart' show hostAwayIn;
 import 'ui/relay_host_section.dart' show askToUseRelay;
 import 'ui/computers.dart';
-import 'ui/files_space/share_in.dart';
+import 'files/ui/share_in.dart';
 import 'ui/sign_in_asks.dart';
 import 'first_start.dart';
 import 'inbox/alerts.dart';

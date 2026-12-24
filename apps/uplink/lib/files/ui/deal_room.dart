@@ -10,16 +10,16 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../boned.dart';
+import '../../ui/boned.dart';
 import '../../art/app_icon.dart';
-import '../../files/deal_link.dart';
-import '../../files/files_store.dart';
+import '../deal_link.dart';
+import '../files_store.dart';
 import '../../kit/settings_kit.dart';
 import '../../me/me.dart';
 import '../../net/hub_carrier.dart' show NetSigner;
 import '../../sms.dart';
 import '../../voice/voice.dart' show VoiceChannel;
-import '../common.dart';
+import '../../ui/common.dart';
 import '../../l10n/words.dart';
 
 class _VaultOfThisInstall implements DealKeyVault {

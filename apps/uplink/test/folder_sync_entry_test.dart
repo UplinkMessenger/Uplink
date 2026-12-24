@@ -16,8 +16,8 @@ import 'package:ghost_messaging/files/folder_sync.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/ui/files_space/folder_sync_entry.dart';
-import 'package:ghost_messaging/ui/files_space/my_files.dart';
+import 'package:ghost_messaging/files/ui/folder_sync_entry.dart';
+import 'package:ghost_messaging/files/ui/my_files.dart';
 
 import 'support/list_harness.dart';
 

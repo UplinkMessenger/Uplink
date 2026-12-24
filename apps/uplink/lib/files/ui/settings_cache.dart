@@ -6,17 +6,17 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../art/app_icon.dart';
-import '../files/file_cache_manager.dart';
-import '../files/files_store.dart';
-import '../kit/semantic_colors.dart';
-import '../kit/settings_kit.dart';
-import '../l10n/words.dart';
-import '../platform_info.dart';
-import '../sms.dart';
-import 'boned.dart';
-import 'common.dart';
-import 'settings_model.dart';
+import '../../art/app_icon.dart';
+import '../file_cache_manager.dart';
+import '../files_store.dart';
+import '../../kit/semantic_colors.dart';
+import '../../kit/settings_kit.dart';
+import '../../l10n/words.dart';
+import '../../platform_info.dart';
+import '../../sms.dart';
+import '../../ui/boned.dart';
+import '../../ui/common.dart';
+import '../../ui/settings_model.dart';
 
 /// Localized label for a cache size limit in MiB.
 String fileCacheLimitLabel(int? limitMiB) => switch (limitMiB) {

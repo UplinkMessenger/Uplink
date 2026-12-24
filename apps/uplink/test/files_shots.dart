@@ -5,8 +5,8 @@ import 'dart:typed_data';
 
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show NetSigner;
-import 'package:ghost_messaging/ui/files_space/file_preview.dart';
-import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/files/ui/file_preview.dart';
+import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import 'themes_test.dart' show ThemeScreen;

@@ -17,18 +17,18 @@ import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../interaction_motion.dart';
-import '../boned.dart';
+import '../../ui/interaction_motion.dart';
+import '../../ui/boned.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../appearance/backgrounds.dart' show strongFill;
 import '../../circles/circles.dart' show Circles;
-import '../../files/browser_files.dart';
-import '../../files/drive.dart';
-import '../../files/file_platform.dart';
-import '../../files/files_store.dart';
-import '../../files/folder_sync.dart';
+import '../browser_files.dart';
+import '../drive.dart';
+import '../file_platform.dart';
+import '../files_store.dart';
+import '../folder_sync.dart';
 import '../../me/pictures.dart';
 import '../../plugins/watch_together.dart';
 import '../../sms.dart' show Person;
@@ -36,22 +36,22 @@ import '../../voice/watch_together.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../voice/channels.dart';
-import '../held_space.dart';
+import '../../ui/held_space.dart';
 import '../../voice/roles.dart';
 import '../../voice/voice.dart';
-import '../command_palette/command_palette.dart' show ChatSearch;
-import '../shell.dart' show AppShell;
-import '../circles/blend_ui.dart' show withBlendStrip;
-import '../circles/circle_face.dart' show TitleBarMark;
-import '../common.dart';
-import '../skeleton.dart';
-import '../watched.dart';
-import '../dialup/bevel.dart';
-import '../dialup/parts.dart' show DialupWell;
-import '../dialup/retro_button.dart';
-import '../flat_line.dart' show faceOfPicture;
-import '../hangout_screen.dart' show HangoutChat, RolesScreen;
-import '../space_invite.dart';
+import '../../ui/command_palette/command_palette.dart' show ChatSearch;
+import '../../ui/shell.dart' show AppShell;
+import '../../ui/circles/blend_ui.dart' show withBlendStrip;
+import '../../ui/circles/circle_face.dart' show TitleBarMark;
+import '../../ui/common.dart';
+import '../../ui/skeleton.dart';
+import '../../ui/watched.dart';
+import '../../ui/dialup/bevel.dart';
+import '../../ui/dialup/parts.dart' show DialupWell;
+import '../../ui/dialup/retro_button.dart';
+import '../../ui/flat_line.dart' show faceOfPicture;
+import '../../ui/hangout_screen.dart' show HangoutChat, RolesScreen;
+import '../../ui/space_invite.dart';
 import 'deal_room.dart';
 import 'file_badge.dart';
 import 'file_preview.dart';
@@ -59,8 +59,8 @@ import 'folder_sync_entry.dart';
 import 'send_to_chat.dart';
 import 'tile_picture.dart';
 import '../../l10n/words.dart';
-import '../motion/fold_mark.dart';
-import '../motion/motion.dart';
+import '../../ui/motion/fold_mark.dart';
+import '../../ui/motion/motion.dart';
 
 part 'files_views.dart';
 part 'files_sidebar.dart';
@@ -318,7 +318,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
     final name = SpaceFile.folderName(path);
     showChoices(context, title: '$name\n${_holds(space, path)}', choices: [
       if (_folder != path) Choice('Open', Lucide.folderOpen, () => _go(path)),
-      // Every file in it and in the folders under it, as one link (lib/ui/files_space/deal_room.dart).
+      // Every file in it and in the folders under it, as one link (lib/files/ui/deal_room.dart).
       Choice('Share as a link', Lucide.link, () => shareAsLink(context, _c, [for (final f in space.files.values) if (f.folder == path || (f.folder ?? '').startsWith('$path/')) f], store: _store, title: name)),
       if (may && SpaceFile.folderNames(path).length < SpaceFile.maxDepth) Choice('New folder in it', Lucide.folderPlus, () => _newFolder(path)),
       if (may)
@@ -451,7 +451,7 @@ class _FilesSpaceScreenState extends State<_FilesPane> with HoldsSpace<_FilesPan
               padding: EdgeInsetsDirectional.only(end: t.space(2)),
               child: SizedBox(width: (box.maxWidth * .26).clamp(190, 340), child: _searchField(t)),
             ),
-          // A deal room's links to this space's files (lib/ui/files_space/deal_room.dart), in My files too.
+          // A deal room's links to this space's files (lib/files/ui/deal_room.dart), in My files too.
           if (!_chat && !_hasSidebar) IconTap(key: const ValueKey('files-deal-links'), icon: Lucide.link, label: 'Shared links', onPressed: () => openDealLinks(context, _c, store: _store)),
           if (!_mine) ...[
             IconTap(key: const ValueKey('files-chat'), icon: _chat ? Lucide.folder : LucideMore.messageCircle, label: _chat ? 'Show the files' : 'Chat', onPressed: () => setState(() => _chat = !_chat)),
@@ -1460,7 +1460,7 @@ void showFileMenu(BuildContext context, VoiceChannel c, SpaceFile f, {required F
         WatchTogether.instance.start(f, c);
         watchNow(context);
       }),
-    // A link anyone can open in a browser, which runs out or is turned off (lib/ui/files_space/deal_room.dart).
+    // A link anyone can open in a browser, which runs out or is turned off (lib/files/ui/deal_room.dart).
     Choice('Share as a link', Lucide.link, () => shareAsLink(context, c, [f], store: store, title: f.name)),
     if (FilePlatform.canReveal) if (store.cached(f) case final String path) Choice('Reveal in folder', Lucide.folder, () => FilePlatform.reveal(path)),
     if (FilePlatform.canSave) Choice(_saveWord, LucideMore.download, () => fileAction(context, c, f, store, (path) => FilePlatform.save(path, f.name, f.mime), doneWords: true)),

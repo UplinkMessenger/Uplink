@@ -34,7 +34,7 @@ import '../../plugins/registry.dart' show PluginRegistry;
 import '../../plugins/record_call.dart' show RecordCallPlugin;
 import '../../sms.dart' show Sms;
 import '../../files/files_model.dart' show SpaceFile;
-import '../files_space/files_screen.dart' show askFileWords;
+import '../../files/ui/files_screen.dart' show askFileWords;
 import '../../voice/channels.dart';
 import '../../voice/voice.dart' show SpaceKind;
 import '../common.dart';

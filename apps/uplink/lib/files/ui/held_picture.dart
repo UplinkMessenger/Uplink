@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/widgets.dart';
 
-import '../../files/file_sink.dart' show HeldFiles;
+import '../file_sink.dart' show HeldFiles;
 
 /// A picture held in the tab of a browser (HeldFiles, lib/files/file_sink.dart), known to the image cache by its
 /// address and read as it is decoded.

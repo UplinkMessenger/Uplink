@@ -18,7 +18,7 @@ import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/ui/circles/new_circle.dart' show circleHueInk;
 import 'package:ghost_messaging/ui/common/avatar.dart';
-import 'package:ghost_messaging/ui/files_space/file_badge.dart';
+import 'package:ghost_messaging/files/ui/file_badge.dart';
 import 'package:ghost_messaging/ui/shell.dart' show AppShell;
 import 'package:glacier/glacier.dart';
 

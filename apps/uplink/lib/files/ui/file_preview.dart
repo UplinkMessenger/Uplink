@@ -13,31 +13,31 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../media_menu.dart';
+import '../../ui/media_menu.dart';
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../appearance/backgrounds.dart' show strongFill;
-import '../../files/file_platform.dart';
-import '../../files/files_store.dart';
-import '../../files/media_inside.dart' show NotPlayable;
-import '../../files/received_file.dart';
+import '../file_platform.dart';
+import '../files_store.dart';
+import '../media_inside.dart' show NotPlayable;
+import '../received_file.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../voice/recorder.dart' show Recording;
 import '../../voice/recording_playback.dart' show RecordingPlayback, namedAsRecording, recordingIn;
 import '../../voice/voice.dart';
-import '../boned.dart';
-import '../circles/circle_face.dart' show TitleBarMark;
-import '../common.dart';
-import '../dialup/bevel.dart';
-import '../dialup/retro_button.dart';
-import '../recording_float.dart' show showRecordingPlayback;
-import '../video_engine.dart';
-import '../video_screen.dart';
+import '../../ui/boned.dart';
+import '../../ui/circles/circle_face.dart' show TitleBarMark;
+import '../../ui/common.dart';
+import '../../ui/dialup/bevel.dart';
+import '../../ui/dialup/retro_button.dart';
+import '../../ui/recording_float.dart' show showRecordingPlayback;
+import '../../ui/video_engine.dart';
+import '../../ui/video_screen.dart';
 import 'file_badge.dart';
 import 'files_screen.dart' show fileAction, fileWho, showFileMenu;
 import 'held_picture.dart';
-import '../skeleton.dart' show SkeletonPicture;
+import '../../ui/skeleton.dart' show SkeletonPicture;
 
 /// Whether this device plays video in the app's own player (lib/ui/video_engine.dart): every one, Windows too since
 /// libmpv came in.

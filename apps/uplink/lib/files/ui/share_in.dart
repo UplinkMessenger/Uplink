@@ -15,19 +15,19 @@ import 'package:glacier/glacier.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
-import '../../files/file_platform.dart';
-import '../../files/files_store.dart';
+import '../file_platform.dart';
+import '../files_store.dart';
 import '../../kit/settings_kit.dart';
 import '../../plugins/pack/pack.dart' show InstalledPlugins, isPackFileName;
 import '../../sms.dart';
 import '../../voice/channels.dart';
 import '../../voice/voice.dart';
-import '../circles/circle_face.dart';
-import '../circles/circle_screen.dart' show openCircleSpace;
-import '../common.dart';
-import '../dialup/bevel.dart';
-import '../market/dev_plugins.dart' show loadSharedPlugin;
-import '../shell.dart';
+import '../../ui/circles/circle_face.dart';
+import '../../ui/circles/circle_screen.dart' show openCircleSpace;
+import '../../ui/common.dart';
+import '../../ui/dialup/bevel.dart';
+import '../../ui/market/dev_plugins.dart' show loadSharedPlugin;
+import '../../ui/shell.dart';
 import 'file_badge.dart';
 import 'files_screen.dart';
 
@@ -227,7 +227,7 @@ abstract final class FilesShareIn {
 
   /// Listens for files brought in, asking on [navigator]'s page which Files space they go to: files shared in on a
   /// phone, and files dropped on a Mac's window while no Files space is showing (one that is showing takes them
-  /// itself, lib/ui/files_space/files_screen.dart). A computer gives no [navigator] here: its app hands one over as it
+  /// itself, lib/files/ui/files_screen.dart). A computer gives no [navigator] here: its app hands one over as it
   /// mounts ([navigateWith]).
   static void attach([GlobalKey<NavigatorState>? navigator]) {
     if (navigator != null) _navigator = navigator;

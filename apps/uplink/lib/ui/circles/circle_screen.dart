@@ -32,7 +32,7 @@ import '../window_title.dart';
 import '../conversations.dart' show ConversationRow;
 import '../dialup/bevel.dart';
 import '../dialup/parts.dart' show DialupFace;
-import '../files_space/files_screen.dart';
+import '../../files/ui/files_screen.dart';
 import '../hangout_screen.dart';
 import '../shell.dart';
 import 'arrange_spaces.dart';
@@ -53,7 +53,7 @@ final openCircleSpaceSeed = ValueNotifier<String?>(null);
 
 /// What a circle's space opens as: a voice space its chat with a way into its call, a texting space only its chat (no
 /// Join: HangoutScreen leaves it out for a space with no voice), and a Files space its files page. The files page is
-/// lib/ui/files_space/ (FilesSpaceScreen), its chat a press away at its top.
+/// lib/files/ui/ (FilesSpaceScreen), its chat a press away at its top.
 /// In a browser whose build has no Files spaces (Sms.filesHere), a Files space says so in its page's place
 /// ([FilesNotHere]).
 Widget circleSpacePage(VoiceChannel c, {Key? key}) => c.kind == SpaceKind.files ? (!Sms.filesHere ? FilesNotHere(key: key, channel: c) : FilesSpaceScreen(key: key, channel: c)) : HangoutScreen(key: key, channel: c);

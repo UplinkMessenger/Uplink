@@ -21,7 +21,7 @@ import 'package:ghost_messaging/net/file_seal.dart';
 import 'package:ghost_messaging/net/file_seal_async.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, NetSigner;
 import 'package:ghost_messaging/ui/common/skeleton.dart' show SkeletonPicture;
-import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/ui/space_chat_files.dart' show autoFetchMost;
 import 'package:ghost_messaging/voice/seal_check.dart';
 import 'package:ghost_messaging/voice/voice.dart';

@@ -20,7 +20,7 @@ import 'package:ghost_messaging/plugins/strangers.dart';
 import 'package:ghost_messaging/plugins/translate.dart';
 import 'package:ghost_messaging/plugins/watch_together.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/ui/files_space/files_screen.dart' show showFileMenu;
+import 'package:ghost_messaging/files/ui/files_screen.dart' show showFileMenu;
 import 'package:ghost_messaging/ui/translated_card.dart';
 import 'package:ghost_messaging/voice/captions.dart';
 import 'package:ghost_messaging/voice/channels.dart';

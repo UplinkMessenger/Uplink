@@ -10,15 +10,15 @@ import 'package:glacier/glacier.dart';
 
 import '../../account/account.dart' show Account;
 import '../../analytics/analytics.dart';
-import '../../files/drive.dart';
-import '../../files/files_store.dart';
-import '../../files/folder_sync.dart';
+import '../drive.dart';
+import '../files_store.dart';
+import '../folder_sync.dart';
 import '../../kit/settings_kit.dart';
 import '../../sms.dart';
 import '../../voice/voice.dart';
-import '../account_screens.dart' show phoneAccountHere;
-import '../common.dart';
-import '../shell.dart';
+import '../../ui/account_screens.dart' show phoneAccountHere;
+import '../../ui/common.dart';
+import '../../ui/shell.dart';
 import 'files_screen.dart';
 import 'folder_sync_entry.dart';
 

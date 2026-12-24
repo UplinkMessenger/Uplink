@@ -12,7 +12,7 @@ import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/media_inside.dart' show NotPlayable;
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/ui/files_space/file_preview.dart';
+import 'package:ghost_messaging/files/ui/file_preview.dart';
 import 'package:ghost_messaging/ui/video_engine.dart';
 import 'package:ghost_messaging/ui/video_screen.dart';
 import 'package:ghost_messaging/ui/window_chrome.dart' show MacChrome;

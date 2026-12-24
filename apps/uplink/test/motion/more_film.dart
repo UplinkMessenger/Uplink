@@ -30,7 +30,7 @@ import 'package:ghost_messaging/ui/circles/circle_view.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
-import 'package:ghost_messaging/ui/files_space/my_files.dart';
+import 'package:ghost_messaging/files/ui/my_files.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/invite_people.dart';
 import 'package:ghost_messaging/ui/motion/motion.dart';

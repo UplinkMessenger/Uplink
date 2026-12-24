@@ -158,7 +158,7 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
             <!-- Files shared from other apps, one or many, of any kind: added to a Files space the person picks
-                 (lib/ui/files_space/share_in.dart). -->
+                 (lib/files/ui/share_in.dart). -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />

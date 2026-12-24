@@ -6,7 +6,7 @@ import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/standalone/welcome.dart';
 import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/cosmetics_ui.dart';
-import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/space_groups_ui.dart';
 import 'package:ghost_messaging/ui/thread_aside.dart';

@@ -10,12 +10,12 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../files/files_store.dart';
-import '../../files/local_thumbs.dart';
+import '../files_store.dart';
+import '../local_thumbs.dart';
 import '../../kit/settings_kit.dart';
-import '../boned.dart';
-import '../dialup/bevel.dart';
-import '../skeleton.dart' show SkeletonPicture;
+import '../../ui/boned.dart';
+import '../../ui/dialup/bevel.dart';
+import '../../ui/skeleton.dart' show SkeletonPicture;
 
 /// Each kind's hue and icon.
 String fileHue(FileKind kind) => switch (kind) {
