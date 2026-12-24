@@ -53,6 +53,17 @@ void main() {
     }
   });
 
+  test('the app imports shared package libraries without one-file forwarding wrappers', () {
+    final lineComments = RegExp(r'^[ \t]*//.*$', multiLine: true);
+    final forwarding = RegExp(r'''^(?:library\s*;\s*)?export\s+['"](package:uplink_[^'"]+)['"]\s*;$''');
+    for (final file in Directory('lib').listSync(recursive: true).whereType<File>()) {
+      if (!file.path.endsWith('.dart')) continue;
+      final code = file.readAsStringSync().replaceAll(lineComments, '').trim();
+      final match = forwarding.firstMatch(code);
+      if (match != null) fail('${file.path} only re-exports ${match[1]}. Import the package directly.');
+    }
+  });
+
   // A file that can't be compiled for a browser, or would be wrong in one, has a half for each (lib/platform_info.dart,
   // lib/aside.dart, lib/net/fast_gcm.dart, …), chosen by a file that exports one or the other, or imports one or the
   // other under a name (lib/net/hub_link.dart, lib/web/browser.dart). Naming a half from anywhere else takes the
@@ -150,7 +161,7 @@ void main() {
     for (final path in files) {
       for (final m in directive.allMatches(File(path).readAsStringSync())) {
         for (final uri in [m.group(1)!, ?m.group(2)]) {
-          if (uri.startsWith('dart:') || (uri.startsWith('package:') && !uri.startsWith('package:ghost_messaging/'))) continue;
+          if (uri.startsWith('dart:')) continue;
           final at = resolve(path, uri);
           final chooser = halves[at];
           if (chooser != null && chooser != path) found.add('$path names $at: name $chooser instead');
@@ -279,14 +290,14 @@ void main() {
 }
 
 /// The app's own Dart files: lib/, and the parts split out of it on 2026-12-10, which are held to the same rules
-/// (packages/uplink_crypto, uplink_routes, uplink_plugin_kit, uplink_voice).
+/// (packages/uplink_crypto, uplink_routes, uplink_plugin_kit, uplink_plugin_sdk, uplink_voice).
 List<String> _ownFiles() => [
       for (final root in ['lib', for (final p in _splitParts) '../../packages/$p/lib'])
         for (final f in Directory(root).listSync(recursive: true).whereType<File>())
           if (f.path.endsWith('.dart')) f.path.replaceAll('\\', '/'),
     ];
 
-const _splitParts = ['uplink_crypto', 'uplink_routes', 'uplink_plugin_kit', 'uplink_voice'];
+const _splitParts = ['uplink_crypto', 'uplink_routes', 'uplink_plugin_kit', 'uplink_plugin_sdk', 'uplink_voice'];
 
 /// Where [uri], named in [from], is, as a path from the repository's root.
 String _resolve(String from, String uri) {
@@ -294,6 +305,7 @@ String _resolve(String from, String uri) {
   for (final p in _splitParts) {
     if (uri.startsWith('package:$p/')) return '../../packages/$p/lib/${uri.substring('package:$p/'.length)}';
   }
+  if (uri.startsWith('package:')) return uri;
   final root = Directory.current.uri.path;
   final at = File(from).absolute.parent.uri.resolve(uri).path;
   final workspace = Directory.current.uri.resolve('../../').path;

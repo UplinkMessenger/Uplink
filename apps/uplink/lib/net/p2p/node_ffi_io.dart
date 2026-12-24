@@ -9,7 +9,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show MethodChannel;
-import 'package:uplink_crypto/ml_kem_native_io.dart' show corePlaces;
+import 'package:uplink_crypto/ml_kem_native.dart' show corePlaces;
 
 import '../../platform_info.dart';
 import 'node.dart';
