@@ -119,8 +119,8 @@ jobs:
               return False
 
           root_app_paths = (
-              "apps/uplink/", "apps/extension/", "apps/website", ".gitmodules", "apps/admin/",
-              "docs/", "contracts/", "tool/", "services/relay/", "packages/", "native/",
+              "apps/uplink/", "apps/website", ".gitmodules", "apps/admin/",
+              "docs/", "tool/", "services/relay/", "packages/", "native/",
               ".github/workflows/pr-ci.yml",
           )
 

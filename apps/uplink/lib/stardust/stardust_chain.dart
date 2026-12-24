@@ -20,7 +20,7 @@ import '../wallet/chains.dart';
 
 /// A bridge Stardust's vouchers are claimed on, and the version of its EIP-712 domain: what a voucher naming it is
 /// hashed and signed under. The version is the contract's, as its constructor gives it, so it is known by which bridge
-/// it is, never guessed: [v1] for contracts/stardust/src/StardustBridge.sol, [v2] for StardustBridgeV2.sol
+/// it is, never guessed: [v1] for UplinkMessenger/contracts src/StardustBridge.sol, [v2] for StardustBridgeV2.sol
 /// (test/stardust_voucher_test.dart holds both to the sources, test/live/chain_live_test.dart to the chain).
 @immutable
 class StardustBridgeAt {
@@ -62,10 +62,10 @@ class StardustChain {
   /// The chain's public JSON-RPC addresses, asked in this order: the Wallet plugin's own where it has the chain.
   List<String> get rpc => wallet?.rpc ?? _rpc;
 
-  /// The Stardust token (contracts/stardust/src/Stardust.sol), checksummed; null until it is deployed here.
+  /// The Stardust token (UplinkMessenger/contracts src/Stardust.sol), checksummed; null until it is deployed here.
   final String? token;
 
-  /// The bridge that mints against the relay's vouchers now (contracts/stardust/src/StardustBridgeV2.sol),
+  /// The bridge that mints against the relay's vouchers now (UplinkMessenger/contracts src/StardustBridgeV2.sol),
   /// checksummed; null until it is deployed here. A voucher names its bridge, and is only good on that one.
   final String? bridge;
 
@@ -102,7 +102,7 @@ class StardustChain {
 
   /// Monad's test network (chain 10143; docs.monad.xyz, Network information), with tokens worth nothing, for testers
   /// only. Stardust v2 (the chain the only ledger), deployed 2026-12-09 from block 86764027; v1's token and bridge
-  /// (0x8df9…adB, 0x930E…2693, from 2026-12-08) are paused and moved over (contracts/stardust/deployments/monad-testnet.json).
+  /// (0x8df9…adB, 0x930E…2693, from 2026-12-08) are paused and moved over (UplinkMessenger/contracts deployments/monad-testnet.json).
   /// Its bridges: v2's, v1's, and the two v1 bridges replaced on 2026-12-08 (the record's `replaced`), all paused but
   /// v2's.
   static const monadTestnet = StardustChain._(

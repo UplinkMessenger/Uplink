@@ -44,7 +44,7 @@ import 'package:pointycastle/export.dart' show ECCurve_secp256r1;
 
 import 'live_kit.dart';
 
-// --- what the deployment record says (contracts/stardust/deployments/monad-testnet.json) ------------------------------
+// --- what the deployment record says (test/fixtures/contracts/monad-testnet.json) ----------------------------------------
 
 Map<String, Object?> get _d => Testnet.deployments;
 Map<String, Object?> _at(Map<String, Object?> m, String path) {

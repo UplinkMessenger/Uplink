@@ -5,14 +5,14 @@ the ways Stardust is earned worth farming. Written 8 December 2026. **On Monad's
 compiled and tested (Foundry, 43 tests) and reviewed in-house (section 6.1), not audited, and deployed on the testnet
 (chain 10143) on 8 December 2026, after that review: the token `0x8df96Ad3F991B50A23D94b5ab51ed87a266b5adB`, the bridge
 `0x930E25719b31b4FF3f3F6169518409bfd3Fe2693`, both verified on Sourcify
-([the record](../contracts/stardust/deployments/monad-testnet.json), with the two earlier deployments it replaced).
+([the record](https://github.com/UplinkMessenger/contracts/blob/main/deployments/monad-testnet.json), with the two earlier deployments it replaced).
 Every part of the relay's side is off until a setting turns it on.
 
 Code:
 
 | Where | What |
 | --- | --- |
-| `contracts/stardust/` (this repo) | `src/Stardust.sol` the token, `src/StardustBridge.sol` the bridge, with Foundry tests; [its README](../contracts/stardust/README.md) says how to run them, the roles and the order of deployment |
+| [UplinkMessenger/contracts](https://github.com/UplinkMessenger/contracts) | `src/Stardust.sol` the token, `src/StardustBridge.sol` the bridge, with Foundry tests; [its README](https://github.com/UplinkMessenger/contracts/blob/main/README.md) says how to run them, the roles and the order of deployment |
 | `lib/stardust/stardust_chain.dart` | Where the token lives (Monad's testnet, then its main network), the two addresses once deployed, whole Stardust to the token's units and back |
 | `lib/stardust/stardust_voucher.dart` | A voucher as the relay sends it; its EIP-712 hashing; who signed it; the call data for `claim` and `sendToApp` |
 | `test/stardust_voucher_test.dart` | The hashing held to EIP-712's own example, and the voucher to the vector the relay is held to |
@@ -31,7 +31,7 @@ Code:
 > replaces the "two layers" design below (the app's ledger, buckets, withdraw and deposit), which stays as the record of
 > v1. **Built, not deployed** (contracts branch `stardust-v2-contracts`, relay and app branches `stardust-v2`).
 
-- **The token is the balance.** `contracts/stardust/src/StardustV2.sol`: v1's token plus `spendWithSig` and
+- **The token is the balance.** `src/StardustV2.sol` in UplinkMessenger/contracts: v1's token plus `spendWithSig` and
   `transferWithSig`, EIP-712 `Spend{from, amount, what, nonce, deadline}` and `Transfer{from, to, amount, nonce,
   deadline}` that a holder signs and only `spender` (the relay's payer key) submits; one nonce per holder, in order; a
   guardian that pauses minting, spends and sends; no permits, no allowances, no `sendToApp`. A new spender, like a new
@@ -54,7 +54,7 @@ Code:
   own) are moved by relay `tool/stardust_v1_to_v2.dart` after v1's bridge is paused: each balance at one block, queued
   as the relay's own mints, once a holder.
 
-The protocol between the relay and the app, with the shared test vectors, is in `contracts/stardust/README.md`
+The protocol between the relay and the app, with the shared test vectors, is in [the contracts' README](https://github.com/UplinkMessenger/contracts/blob/main/README.md)
 ("Stardust v2") and relay `lib/stardust_v2.dart`.
 
 ## In short
@@ -221,7 +221,7 @@ bridge `0x5FbDB2315678afecb367f032d93F642f64180aa3`, 1000 Stardust to `0x7E5F455
 5. A code sent to twice is credited twice (both burns are real), but the two deposits are then tied together on the
    chain by the code. The app should ask for a fresh code each time.
 
-### 3.4 The contracts (`contracts/stardust/`)
+### 3.4 The contracts (UplinkMessenger/contracts)
 
 **`Stardust.sol`**
 - ERC-20, 18 decimals, **no permits** (no signed message moves anyone's tokens). The name and symbol are set when it

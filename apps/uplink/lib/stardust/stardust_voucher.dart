@@ -1,7 +1,7 @@
 /// A withdrawal of Stardust as the relay hands it over, and what the app needs to put it on the chain
 /// (docs/stardust_token.md, "Withdraw" and "Deposit").
 ///
-/// **A voucher** is the relay's promise to the bridge (contracts/stardust/src/StardustBridgeV2.sol; v1's was
+/// **A voucher** is the relay's promise to the bridge (UplinkMessenger/contracts src/StardustBridgeV2.sol; v1's was
 /// StardustBridge.sol): "mint this many tokens to this address, once, before this time", signed by the bridge's signer
 /// as EIP-712 typed data, under the domain of the bridge it names: v1's version "1", v2's "2" ([StardustBridgeAt]). The relay
 /// takes the Stardust from the account's free bucket when it signs, so a voucher is already paid for; the app only

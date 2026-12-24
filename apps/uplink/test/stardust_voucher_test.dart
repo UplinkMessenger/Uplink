@@ -355,12 +355,12 @@ void main() {
 
     test('each bridge\'s domain version is its contract\'s, as the source and the deployment record have it', () {
       // The slip this holds back: StardustBridgeV2.sol says "2", the app hashed every voucher under "1".
+      // Both are copied from github.com/UplinkMessenger/contracts by tool/contracts-fixture.mjs.
+      final domains = (jsonDecode(File('test/fixtures/contracts/domains.json').readAsStringSync()) as Map)['domains'] as Map;
       String versionIn(String source) {
-        final text = File('../../contracts/stardust/src/$source').readAsStringSync();
-        final found = RegExp(r'EIP712\(\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\)').allMatches(text).toList();
-        expect(found, hasLength(1), reason: source);
-        expect(found.single[1], StardustVoucher.domainName, reason: source);
-        return found.single[2]!;
+        final domain = domains[source]! as Map;
+        expect(domain['name'], StardustVoucher.domainName, reason: source);
+        return domain['version']! as String;
       }
 
       expect(versionIn('StardustBridge.sol'), StardustBridgeAt.v1);
@@ -368,7 +368,7 @@ void main() {
 
       // Which contract each deployed bridge is: the record's v2 bridge is StardustBridgeV2.sol, its first bridge and
       // those it replaced StardustBridge.sol; and the domain the record wrote down is the one the app makes.
-      final record = jsonDecode(File('../../contracts/stardust/deployments/monad-testnet.json').readAsStringSync()) as Map<String, Object?>;
+      final record = jsonDecode(File('test/fixtures/contracts/monad-testnet.json').readAsStringSync()) as Map<String, Object?>;
       Map<String, Object?> at(Object? o) => o! as Map<String, Object?>;
       final v2 = at(at(record['v2'])['bridge']);
       final v1 = at(record['bridge']);

@@ -221,14 +221,14 @@ abstract final class OwnChain {
   /// Monad's testnet for now.
   static const WalletChain chain = WalletChain.monadTestnet;
 
-  /// The Stardust token (contracts/stardust/src/Stardust.sol) on [chain]: lib/stardust/stardust_chain.dart's
+  /// The Stardust token (UplinkMessenger/contracts src/Stardust.sol) on [chain]: lib/stardust/stardust_chain.dart's
   /// `StardustChain.monadTestnet.token`, written out again because a constant can't read another's field
   /// (test/own_wallet_test.dart holds the two the same). Null where there is none on [chain].
   // ignore: unnecessary_nullable_for_final_variable_declarations
   static const String? stardustToken = '0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab';
 
-  /// The CirclePass (contracts/stardust/src/CirclePass.sol) on [chain], that paid circles are paid through
-  /// (lib/circles/paid_circle.dart), paid in Stardust v2: deployed 2026-12-09 (contracts/stardust/deployments/monad-testnet.json). Null
+  /// The CirclePass (UplinkMessenger/contracts src/CirclePass.sol) on [chain], that paid circles are paid through
+  /// (lib/circles/paid_circle.dart), paid in Stardust v2: deployed 2026-12-09 (UplinkMessenger/contracts deployments/monad-testnet.json). Null
   /// would mean none: no circle can be made paid, and the screens say so. A test sets its own.
   static String? circlePass = '0x0756914Af1A02F5bfaC391eAEDeCE4d1C57EFF05';
 
@@ -237,8 +237,8 @@ abstract final class OwnChain {
   /// (lib/circles/paid_circle.dart, CirclePay.namesPosts).
   static const circlePassesBefore = {'0xa42dd249d9744c80c6354b27045bbae2b0662cb5', '0x0756914af1a02f5bfac391eaedece4d1c57eff05'};
 
-  /// UplinkNames (contracts/stardust/src/UplinkNames.sol) on [chain]: usernames as records anyone can read
-  /// (lib/me/name_chain.dart, docs/onchain_usernames.md): deployed 2026-12-10 (contracts/stardust/deployments/monad-testnet.json).
+  /// UplinkNames (UplinkMessenger/contracts src/UplinkNames.sol) on [chain]: usernames as records anyone can read
+  /// (lib/me/name_chain.dart, docs/onchain_usernames.md): deployed 2026-12-10 (UplinkMessenger/contracts deployments/monad-testnet.json).
   /// Null would mean none: nothing is signed or read, and the relay's word stands alone. A test sets its own.
   static String? names = '0x012a2b1770c26b3134190013f3326D9935745407';
 }

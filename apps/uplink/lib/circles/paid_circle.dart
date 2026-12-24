@@ -1,5 +1,5 @@
 /// Paid circles. The design is
-/// docs/paid_circles.md; the contract is contracts/stardust/src/CirclePass.sol.
+/// docs/paid_circles.md; the contract is UplinkMessenger/contracts src/CirclePass.sol.
 ///
 /// **Who may read is who is handed the circle's key.** A circle's words are sealed under its newest key
 /// (lib/circles/circle_keys.dart), and the one gate on who is handed it, when it is made and when a device asks, is

@@ -13,8 +13,6 @@ uses the same Flutter package and the host page in [web](../apps/uplink/web/).
 | [native](../native/) including [bridges](../native/bridges/) | Native libraries and network helpers, built by the scripts in [tool](../tool/) |
 | [services/relay](../services/relay/) | Dart relay server, also used when hosting inside the app |
 | [apps/admin](../apps/admin/) and [apps/relay](../apps/relay/) | Companion apps with separate dependency manifests |
-| [apps/extension](../apps/extension/) | Browser extension and the dependency pin used to build the web client's Argon2 worker |
-| [contracts](../contracts/) | Stardust contracts and deployment records used in compatibility tests |
 | [docs/plugins](https://github.com/UplinkMessenger/plugins) | Pinned installable examples for the [plugin SDK](plugin-sdk.md) |
 | [tool/build](../tool/build/) | Native bridge, client and relay build scripts |
 | [tool/release](../tool/release/) | Packaging, release and deployment entry points |

@@ -1,0 +1,26 @@
+{
+  "from": "https://github.com/UplinkMessenger/contracts",
+  "commit": "cbdffc5da071653a1fa5e7435ab85181a6ba9562",
+  "domains": {
+    "CirclePass.sol": {
+      "name": "Uplink Circle Pass",
+      "version": "2"
+    },
+    "RelayProofs.sol": {
+      "name": "Uplink Relay Proofs",
+      "version": "1"
+    },
+    "StardustBridge.sol": {
+      "name": "Stardust Bridge",
+      "version": "1"
+    },
+    "StardustBridgeV2.sol": {
+      "name": "Stardust Bridge",
+      "version": "2"
+    },
+    "StardustV2.sol": {
+      "name": "Stardust",
+      "version": "2"
+    }
+  }
+}

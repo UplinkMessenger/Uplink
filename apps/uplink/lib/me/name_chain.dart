@@ -8,7 +8,7 @@ import '../net/move_statement.dart';
 import '../wallet/chains.dart';
 import '../wallet/rpc.dart';
 
-/// Usernames as records on Monad (docs/onchain_usernames.md). The contract (contracts/stardust/src/UplinkNames.sol,
+/// Usernames as records on Monad (docs/onchain_usernames.md). The contract (UplinkMessenger/contracts src/UplinkNames.sol,
 /// [OwnChain.names]) keeps a username's hash and the P-256 identity key that holds it, changed only with that key's
 /// own signature. The relay sends
 /// and pays; this file makes the bytes this device's key signs, reads a record, and says how it compares with what the
