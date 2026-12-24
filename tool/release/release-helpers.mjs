@@ -182,12 +182,9 @@ function papers(name) {
   const source = join(ROOT, helper.source, 'SOURCE_URL');
   // As in the app: a helper goes out only once its source is public and says where.
   if (!existsSync(licence) || !existsSync(source)) fail(`${helper.source} has no LICENSE or no SOURCE_URL: a helper is given out only with both.`);
-  // With vendored bridges the commit belongs to Uplink, while SOURCE_URL points
-  // to the standalone mirror. Include the exact source used for this build.
-  const prefix = read('git', ['-C', join(ROOT, helper.source), 'rev-parse', '--show-prefix']).trim();
-  const revision = prefix === helper.source + '/'
-    ? `https://github.com/UplinkMessenger/Uplink/tree/${read('git', ['rev-parse', 'HEAD'], { cwd: ROOT }).trim()}/${helper.source}`
-    : `(this file was built from commit ${commitOf(name)})`;
+  // SOURCE_URL points to the newest source. Give the exact source of this build too, in the bridges' own repository.
+  const at = (...args) => read('git', ['-C', join(ROOT, helper.source), 'rev-parse', ...args]).trim();
+  const revision = `https://github.com/UplinkMessenger/bridges/tree/${at('HEAD')}/${at('--show-prefix').replace(/\/$/, '')}`;
   return { licence: readFileSync(licence), source: `${readFileSync(source, 'utf8').trim()}\n${revision}\n` };
 }
 

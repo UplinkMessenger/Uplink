@@ -1,9 +1,13 @@
 # Short names for everyday work: make bootstrap, run, test, analyze, doctor, and check AREA=chat for one area's tests.
 # make test first fetches the docs/plugins and website submodules, because some tests read them.
-.PHONY: bootstrap website examples run analyze test web
+.PHONY: bootstrap parts website examples run analyze test web
 
-bootstrap:
+bootstrap: parts
 	flutter pub get --enforce-lockfile
+
+# The parts kept in repositories of their own, at the commits this one pins (docs/REPOS.md).
+parts:
+	git submodule update --init -- native packages services
 
 examples:
 	git submodule update --init -- docs/plugins

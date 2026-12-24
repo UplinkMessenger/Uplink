@@ -4,7 +4,7 @@ Libraries and programs the app uses that aren't written in Dart. The scripts in 
 
 | Folder | What it is | Language |
 | --- | --- | --- |
-| [bridges](bridges/) | Helper programs that reach other chat networks, one folder each. Most are AGPL-3.0 | Go |
+| [bridges](https://github.com/UplinkMessenger/bridges) | Helper programs that reach other chat networks, one folder each. Most are AGPL-3.0 | Go |
 | [p2p](p2p/) | Direct connections, Tor and post-quantum keys | Rust |
 | [uplink_compute](uplink_compute/) | Search, history and picture work too heavy for Dart | Rust |
 | [uplink-update](uplink-update/) | Compares an update with what is installed, so only the changed parts are downloaded | Rust |
@@ -13,6 +13,8 @@ Libraries and programs the app uses that aren't written in Dart. The scripts in 
 | [wireguardkit](wireguardkit/) | WireGuard for Apple devices, for the VPN | Swift and Go |
 | [media](media/) | The video player's libraries, built from pinned sources | Build scripts |
 | [whispers](whispers/) | Mutes the microphone for a call while the person whispers to someone, in WebRTC's capture hook | C |
+
+`bridges` is [a repository of its own](../docs/REPOS.md#parts-pinned-from-their-own-repositories), pinned here at one commit. `make bootstrap` fetches it.
 
 A bridge's version is the hash of its folder. Any change there, even to a comment, means building and publishing that helper again. [helper_pins.mjs](../tool/lib/helper_pins.mjs) has the details.
 
