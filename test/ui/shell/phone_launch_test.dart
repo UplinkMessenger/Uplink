@@ -127,7 +127,7 @@ void phoneBoot({required bool screenless}) {
       exception: StateError('Test diagnostic\nsecond line'),
       stack: StackTrace.fromString(
         '#0 Wrapper (package:flutter/widget.dart:1)\n'
-        '#1 UI (package:ghost_messaging/ui/shell.dart:12)\n'
+        '#1 UI (package:ghost_messaging/ui/shell/shell.dart:12)\n'
         '#2 Home (package:ghost_messaging/main.dart:13)\n'
         '#3 Extra (package:ghost_messaging/main.dart:14)',
       ),
@@ -152,7 +152,7 @@ void phoneBoot({required bool screenless}) {
     await tester.pump();
     expect(reported, [details]);
     expect(developerLog, hasLength(2));
-    expect(developerLog.first, contains('UI (package:ghost_messaging/ui/shell.dart:12) < Home (package:ghost_messaging/main.dart:13)'));
+    expect(developerLog.first, contains('UI (package:ghost_messaging/ui/shell/shell.dart:12) < Home (package:ghost_messaging/main.dart:13)'));
     expect(developerLog.first, isNot(contains('second line')));
     expect(developerLog.first, isNot(contains('Extra')));
     expect(developerLog.last, contains('Test failure at native < bridge'));

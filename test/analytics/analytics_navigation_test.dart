@@ -44,7 +44,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.expand());
     analytics.failed(
       Exception('Never include my private chat'),
-      StackTrace.fromString('#0 open (package:ghost_messaging/ui/settings.dart:212:6)'),
+      StackTrace.fromString('#0 open (package:ghost_messaging/ui/settings/settings.dart:212:6)'),
     );
     await analytics.flush();
     final frame = sent.singleWhere((e) => e['event'] == UsageEvent.firstFrame);

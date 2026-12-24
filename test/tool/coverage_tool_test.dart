@@ -34,7 +34,7 @@ void main() {
 
   test('a folder under lib/ is one row, and under lib/ui each of its own', () {
     expect([for (final p in ['lib/main.dart', 'lib/net/p2p/node.dart', 'lib/ui/shell/shell.dart', 'lib/ui/market/a.dart', 'lib/ui/market/b/c.dart']) tool.folderOf(p)],
-        ['lib', 'lib/net', 'lib/ui', 'lib/ui/market', 'lib/ui/market']);
+        ['lib', 'lib/net', 'lib/ui/shell', 'lib/ui/market', 'lib/ui/market']);
     final r = report({'lib/net/a.dart': lines(1, 2), 'lib/net/p2p/b.dart': lines(2, 2), 'lib/main.dart': lines(0, 4)});
     expect({for (final f in r.folders.entries) f.key: [f.value.run, f.value.all]}, {'lib': [0, 4], 'lib/net': [3, 4]});
   });

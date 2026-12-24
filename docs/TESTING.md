@@ -82,7 +82,7 @@ and a dummy Discord client ID. The profile test uses a simulated approval and pl
 ```sh
 flutter pub get --enforce-lockfile
 flutter test --no-pub tool/ci/prepare_tdlib_test.dart
-bash ../../tool/ci/prepare_mpv.sh
+bash tool/ci/prepare_mpv.sh
 UPLINK_MPV_FRAMEWORKS="$PWD/build/qa/player/Frameworks" dart tool/ci/optional_tests.dart --mac-ci
 ```
 
@@ -112,14 +112,14 @@ FFmpeg clip above. The commands below assume Go, Rust, Node and FFmpeg are avail
 set -eu
 : "${QWEN_GGUF:?Set QWEN_GGUF to the absolute path of a supported model}"
 mkdir -p build/adapters build/qa
-sh ../../tool/build/build-tdlib.sh mac
-sh ../../tool/build/build-gmsidecar.sh mac
-node ../../tool/release/release-helpers.mjs --only gm --platform linux-x64 --again
+sh tool/build/build-tdlib.sh mac
+sh tool/build/build-gmsidecar.sh mac
+node tool/release/release-helpers.mjs --only gm --platform linux-x64 --again
 for service in teams googlechat; do
   dart compile exe "tool/adapters/$service.dart" -o "build/adapters/$service-sidecar"
 done
 export CARGO_TARGET_DIR="$PWD/build/p2p-target"
-cargo build --locked --manifest-path ../../native/p2p/Cargo.toml
+cargo build --locked --manifest-path native/p2p/Cargo.toml
 export GHOST_P2P_LIB="$CARGO_TARGET_DIR/debug/libghost_p2p.dylib"
 export STREAM_FFMPEG="$PWD/build/qa/stream-check.mkv"
 export QWEN_GGUF
@@ -130,7 +130,7 @@ The final command reaches the public helper host and requests a synthetic, unpai
 Leave the QR code unscanned. The test creates isolated data directories and does not need personal sign-in
 credentials. The raw test results and coverage are in `build/qa/optional-native.jsonl` and
 `build/qa/optional-native.info`. Override their directory with `UPLINK_QA_OUT`.
-For a full run with the same dependencies, export `GHOST_GMSIDECAR_LIVE="$PWD/../../build/gmsidecar/mac/gmsidecar"`
+For a full run with the same dependencies, export `GHOST_GMSIDECAR_LIVE="$PWD/build/gmsidecar/mac/gmsidecar"`
 along with `UPLINK_HELPERS_LIVE=1` and `GHOST_MLKEM_BENCH=1`. Pass `--dart-define=CHECK_ADAPTER_BINARIES=true` to Flutter.
 
 ## Release performance

@@ -136,11 +136,11 @@ The history sample covers 83 non-merge commits in `534beafb6..4fab8f00c`, starti
 
 | File under `lib` | Lines | Direct internal imports | Files importing it | Commits touching it |
 |---|---:|---:|---:|---:|
-| [ui/thread.dart](../lib/ui/chat/thread.dart#L859) | 4,216 | 123 | 10 | 17 |
-| [ui/inbox_ui.dart](../lib/ui/inbox/inbox_ui.dart#L1584) | 3,869 | 113 | 23 | 17 |
-| [ui/settings_panes.dart](../lib/ui/settings/settings_panes.dart#L114) | 2,369 | 80 | 20 | 17 |
-| [ui/hangout_screen.dart](../lib/ui/calls/hangout_screen.dart) | 4,339 | 121 | 17 | 13 |
-| [ui/shell.dart](../lib/ui/shell/shell.dart) | 3,041 | 94 | 60 | 9 |
+| [ui/chat/thread.dart](../lib/ui/chat/thread.dart#L859) | 4,216 | 123 | 10 | 17 |
+| [ui/inbox/inbox_ui.dart](../lib/ui/inbox/inbox_ui.dart#L1584) | 3,869 | 113 | 23 | 17 |
+| [ui/settings/settings_panes.dart](../lib/ui/settings/settings_panes.dart#L114) | 2,369 | 80 | 20 | 17 |
+| [ui/calls/hangout_screen.dart](../lib/ui/calls/hangout_screen.dart) | 4,339 | 121 | 17 | 13 |
+| [ui/shell/shell.dart](../lib/ui/shell/shell.dart) | 3,041 | 94 | 60 | 9 |
 | [voice/hangout.dart](../lib/voice/hangout.dart#L65) | 4,365 | 36 | 50 | 6 |
 | [sms.dart](../lib/sms.dart#L862) | 2,186 | 9 | 229 | 7 |
 | [app_state.dart](../lib/app_state.dart#L12) | 260 | 3 | 184 | 2 |
