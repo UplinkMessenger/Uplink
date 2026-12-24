@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../hub_carrier.dart' show NetSigner;
 import 'node.dart' show isNodeId;
 

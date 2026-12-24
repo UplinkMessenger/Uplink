@@ -8,7 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/files/files_store.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/ui/space_chat_files.dart';
 import 'package:ghost_messaging/ui/video_engine.dart';
 import 'package:ghost_messaging/ui/voice.dart';

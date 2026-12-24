@@ -26,6 +26,14 @@ void main() {
       ('claude/claude_network.dart', 'inbox.dart'),
       ('files/file_stream.dart', 'files_store.dart'),
       ('files/file_digest.dart', 'files_store.dart'),
+      ('files/files_store.dart', 'hangout.dart'),
+      ('files/chat_uploads.dart', 'hangout.dart'),
+      ('files/chat_uploads.dart', 'files_store.dart'),
+      ('voice/soundboard.dart', 'files_store.dart'),
+      ('files/ui/file_actions.dart', 'files_screen.dart'),
+      ('files/ui/file_actions.dart', 'file_preview.dart'),
+      ('files/ui/file_preview.dart', 'files_screen.dart'),
+      ('files/ui/send_to_chat.dart', 'space_chat_files.dart'),
       ('app_version.dart', 'settings_panes.dart'),
     ]) {
       final code = File('lib/$source').readAsStringSync();
@@ -34,9 +42,9 @@ void main() {
     }
   });
 
-  test('chat and appearance stay independent of screens and their own barrels', () {
+  test('feature implementations stay independent of the shell and their own public entry points', () {
     final directive = RegExp(r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''', multiLine: true);
-    for (final feature in ['chat', 'appearance']) {
+    for (final feature in ['chat', 'appearance', 'files']) {
       final barrel = 'lib/$feature/$feature.dart';
       final exports = directive.allMatches(File(barrel).readAsStringSync());
       expect(exports, isNotEmpty);
@@ -45,11 +53,26 @@ void main() {
         if (!path.endsWith('.dart')) continue;
         for (final match in directive.allMatches(source.readAsStringSync())) {
           final target = _resolve(path, match.group(1)!);
-          expect(target, isNot(startsWith('lib/ui/')), reason: path);
+          if (feature == 'files') {
+            expect(target, isNot('lib/ui/shell.dart'), reason: path);
+          } else {
+            expect(target, isNot(startsWith('lib/ui/')), reason: path);
+          }
           expect(target, isNot(barrel), reason: path);
           if (path == barrel) expect(target, startsWith('lib/$feature/'), reason: barrel);
         }
       }
+    }
+  });
+
+  test('the app imports shared package libraries without one-file forwarding wrappers', () {
+    final lineComments = RegExp(r'^[ \t]*//.*$', multiLine: true);
+    final forwarding = RegExp(r'''^(?:library\s*;\s*)?export\s+['"](package:uplink_[^'"]+)['"]\s*;$''');
+    for (final file in Directory('lib').listSync(recursive: true).whereType<File>()) {
+      if (!file.path.endsWith('.dart')) continue;
+      final code = file.readAsStringSync().replaceAll(lineComments, '').trim();
+      final match = forwarding.firstMatch(code);
+      if (match != null) fail('${file.path} only re-exports ${match[1]}. Import the package directly.');
     }
   });
 
@@ -67,7 +90,7 @@ void main() {
   });
 
   // A file that can't be compiled for a browser, or would be wrong in one, has a half for each (lib/platform_info.dart,
-  // lib/aside.dart, lib/net/fast_gcm.dart, …), chosen by a file that exports one or the other, or imports one or the
+  // packages/uplink_crypto/lib/aside.dart, packages/uplink_crypto/lib/fast_gcm.dart, …), chosen by a file that exports one or the other, or imports one or the
   // other under a name (lib/net/hub_link.dart, lib/web/browser.dart). Naming a half from anywhere else takes the
   // choice away: fast_gcm_64.dart in a browser seals bytes nothing else can open, and td_json_io.dart stops the build.
   test('a half is reached only through the file that chooses it, and a browser gets the one for a browser', () {
@@ -163,7 +186,7 @@ void main() {
     for (final path in files) {
       for (final m in directive.allMatches(File(path).readAsStringSync())) {
         for (final uri in [m.group(1)!, ?m.group(2)]) {
-          if (uri.startsWith('dart:') || (uri.startsWith('package:') && !uri.startsWith('package:ghost_messaging/'))) continue;
+          if (uri.startsWith('dart:')) continue;
           final at = resolve(path, uri);
           final chooser = halves[at];
           if (chooser != null && chooser != path) found.add('$path names $at: name $chooser instead');
@@ -196,7 +219,7 @@ void main() {
       'lib/perf/cpu_source_io.dart': 'the system\'s count of the processor time the app has used, for the Performance plugin (lib/perf/cpu_source.dart)',
       'lib/net/tunnel/tor_core_io.dart': 'Tor in the direct network\'s core, for "Hide it from your relay too" (lib/net/tunnel/tor_core.dart)',
       'lib/vpn/core_tunnel_io.dart': 'WireGuard in the direct network\'s core, the VPN for Uplink alone (lib/vpn/core_tunnel.dart)',
-      '../../packages/uplink_crypto/lib/ml_kem_native_io.dart': 'ML-KEM-768 in the direct network\'s core (lib/net/ml_kem_native.dart)',
+      '../../packages/uplink_crypto/lib/ml_kem_native_io.dart': 'ML-KEM-768 in the direct network\'s core (packages/uplink_crypto/lib/ml_kem_native.dart)',
     };
     final named = RegExp(r'''^\s*(?:import|export)\s+['"](?:dart:ffi|package:ffi/)''');
     final roots = [Directory('lib'), for (final p in Directory('../../packages').listSync().whereType<Directory>()) Directory('${p.path}/lib')];
@@ -250,7 +273,7 @@ void main() {
   test('nothing in lib/ shifts by 32 bits or more', () {
     // Where it may, and why.
     const allowed = {
-      '../../packages/uplink_crypto/lib/fast_gcm_64.dart': 'the half of lib/net/fast_gcm.dart for 64-bit integers; a browser gets fast_gcm_web.dart',
+      '../../packages/uplink_crypto/lib/fast_gcm_64.dart': 'the half of packages/uplink_crypto/lib/fast_gcm.dart for 64-bit integers; a browser gets fast_gcm_web.dart',
       '../../packages/uplink_crypto/lib/keccak.dart': 'its 64-bit lanes (Int64List, << 32 and >>> 63) are used only off the web (_web); a browser runs _permute32 on 32-bit halves',
       '../../packages/uplink_crypto/lib/ml_kem.dart': 'Compress takes a product\'s top bits with >> 32 only off the web (_web); in a browser it divides by 2^32, exact for a double',
     };
@@ -272,7 +295,7 @@ void main() {
       }
     }
     expect(files, greaterThan(300));
-    expect(found, isEmpty, reason: 'A shift keeps 32 bits in a browser: write the number out, or split the file as lib/net/fast_gcm.dart is.\n${found.join('\n')}');
+    expect(found, isEmpty, reason: 'A shift keeps 32 bits in a browser: write the number out, or split the file as packages/uplink_crypto/lib/fast_gcm.dart is.\n${found.join('\n')}');
     // And the four that were `1 << 40` are still 2^40 here.
     expect(SpaceFile.maxSize, 1099511627776);
     expect(UsernameOverlay.base, 1099511627776);
@@ -292,14 +315,14 @@ void main() {
 }
 
 /// The app's own Dart files: lib/, and the parts split out of it on 2026-12-10, which are held to the same rules
-/// (packages/uplink_crypto, uplink_routes, uplink_plugin_kit, uplink_voice).
+/// (packages/uplink_crypto, uplink_routes, uplink_plugin_kit, uplink_plugin_sdk, uplink_voice).
 List<String> _ownFiles() => [
       for (final root in ['lib', for (final p in _splitParts) '../../packages/$p/lib'])
         for (final f in Directory(root).listSync(recursive: true).whereType<File>())
           if (f.path.endsWith('.dart')) f.path.replaceAll('\\', '/'),
     ];
 
-const _splitParts = ['uplink_crypto', 'uplink_routes', 'uplink_plugin_kit', 'uplink_voice'];
+const _splitParts = ['uplink_crypto', 'uplink_routes', 'uplink_plugin_kit', 'uplink_plugin_sdk', 'uplink_voice'];
 
 /// Where [uri], named in [from], is, as a path from the repository's root.
 String _resolve(String from, String uri) {
@@ -307,6 +330,7 @@ String _resolve(String from, String uri) {
   for (final p in _splitParts) {
     if (uri.startsWith('package:$p/')) return '../../packages/$p/lib/${uri.substring('package:$p/'.length)}';
   }
+  if (uri.startsWith('package:')) return uri;
   final root = Directory.current.uri.path;
   final at = File(from).absolute.parent.uri.resolve(uri).path;
   final workspace = Directory.current.uri.resolve('../../').path;

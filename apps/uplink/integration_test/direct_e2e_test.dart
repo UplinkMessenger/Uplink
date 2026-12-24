@@ -7,13 +7,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
 import 'package:ghost_messaging/net/p2p/node_factory.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/ui/network.dart';
 import 'package:integration_test/integration_test.dart';
 

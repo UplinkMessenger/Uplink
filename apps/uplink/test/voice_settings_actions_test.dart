@@ -5,9 +5,9 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaDeviceInfo;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/voice_pane.dart';
 import 'package:ghost_messaging/voice/channels.dart';
-import 'package:ghost_messaging/voice/ducking.dart';
-import 'package:ghost_messaging/voice/rtc.dart';
-import 'package:ghost_messaging/voice/voice_settings.dart';
+import 'package:uplink_voice/ducking.dart';
+import 'package:uplink_voice/rtc.dart';
+import 'package:uplink_voice/voice_settings.dart';
 import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';

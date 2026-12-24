@@ -5,7 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:image/image.dart' as img;
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../compute/native_compute.dart' show nativePictureJpeg, nativeProfileImage, useNativeCompute;
 import '../platform_info.dart';
 import 'pictures.dart';

@@ -6,7 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'package:ghost_messaging/claude/claude_agent.dart';
 import 'package:ghost_messaging/compute/native_compute.dart';
 import 'package:image/image.dart' as img;

@@ -7,7 +7,7 @@ import 'package:ghost_messaging/desktop/update_chunks.dart';
 import 'package:ghost_messaging/desktop/updates.dart';
 import 'package:ghost_messaging/desktop/update_native.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:pointycastle/digests/sha256.dart';
 
 Uint8List _deterministicBytes(int length, [int seed = 0x12345678]) {

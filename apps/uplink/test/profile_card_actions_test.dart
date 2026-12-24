@@ -9,7 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
+import 'package:uplink_crypto/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/ui/common.dart' show RightClick;
 import 'package:ghost_messaging/ui/name_tags/name_tags.dart' show NameTag;
 import 'package:ghost_messaging/ui/inbox_ui.dart';

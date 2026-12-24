@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:ghost_messaging/friends/friends.dart';
-import 'package:ghost_messaging/net/carrier.dart';
+import 'package:uplink_routes/carrier.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show HubCarrier;
 import 'package:ghost_messaging/net/own_room.dart' show OwnRoom;
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/sms.dart';
 

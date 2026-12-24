@@ -45,7 +45,7 @@ place of regular expressions. Packs are sent for review to the store on the rela
 | Packs | `lib/plugins/pack/` | The format and its checks (`format.dart`, `manifest.dart`, `canonical.dart`, `png.dart`), the phrase language (`phrases.dart`), a pack as a plugin (`pack_plugin.dart`) and the host its buttons run through (`gated_host.dart`), approvals, withdrawals and retirements (`review.dart`) and the keys this build trusts (`review_keys.dart`), what is installed and loaded (`installed.dart`), Try it and the lints (`trial.dart`) |
 | The store | `services/relay/lib/market.dart`, `market_pack.dart`, `market_store.dart` | `/market` on the relay: the routes, signed requests and limits; the relay's own checks of a pack; the records, files and the daily sweep |
 | The Marketplace and review | `lib/ui/market/`, `lib/market/`, `lib/ui/plugins_page/`, `lib/ui/admin_page.dart` | The ring's place and its sections, Discover, Added and Updates, Submit a plugin, My submissions, Plugins in development (`dev_plugins.dart`), the review queue, an item and reports; the client (`market_api.dart`) and the catalog's checked state (`market_state.dart`) |
-| The docs | `apps/website/docs/pages/build-a-plugin.html` and the eight pages after it, `plugins.html`; `docs/plugins/examples/` | The "Build a plugin" section of satellite.im/docs, for developers; the two example packs, which `tool/build-docs.mjs` copies to `apps/website/public/docs/examples/` |
+| The docs | `apps/website/docs/pages/build-a-plugin.html`, related pages and the pinned [plugin examples](https://github.com/UplinkMessenger/plugins) | The docs builder copies the SDK examples from `docs/plugins/examples/` to `apps/website/public/docs/examples/` byte for byte. |
 
 ## Why packs and not code
 
@@ -324,7 +324,7 @@ The [Team Uplink workflow](#review-with-team-uplink) controls plugin moderation.
   developer, where one can't be fetched as the package names it, until each has loaded, and where one can't be shown
   here (it can't be checked). Notes, a report's words and the reviewer's notes are checked as the relay holds them (a
   plugin's rule for words, their length in UTF-16 code units) before they are sent, and line ends are made one kind.
-- **Legacy signatures** use the P-256 device keys in `lib/plugins/pack/review_keys.dart`. New wallet approvals use the on-chain Team Uplink roster. Each signature format is checked using its own message format and key type.
+- **Legacy signatures** use the P-256 device keys in `packages/uplink_plugin_kit/lib/review_keys.dart`. New wallet approvals use the on-chain Team Uplink roster. Each signature format is checked using its own message format and key type.
 - **Retiring a legacy P-256 key.** Make the retirement as soon as the key is pinned (Make a retirement for this key copies it) and
   keep it offline. If the key is ever lost or taken, send it:
 

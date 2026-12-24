@@ -496,9 +496,9 @@ tun of the system's. Pure Rust. About 275 KB more library (macOS arm64, as `carg
 ## ML-KEM-768
 
 `src/mlkem.rs` is the third thing this library carries: ML-KEM-768 (NIST FIPS 203), the post-quantum half of
-forward secrecy's one-off keys (`lib/net/forward_secrecy.dart`), by way of Cryspen's
-[libcrux-ml-kem](https://github.com/cryspen/libcrux) 0.0.12. `lib/net/ml_kem.dart` does the same in pure Dart, and
-hands its work here wherever this library is there (`lib/net/ml_kem_native.dart`). The Dart one stays: for a browser,
+forward secrecy's one-off keys (`packages/uplink_crypto/lib/forward_secrecy.dart`), by way of Cryspen's
+[libcrux-ml-kem](https://github.com/cryspen/libcrux) 0.0.12. `packages/uplink_crypto/lib/ml_kem.dart` does the same in pure Dart, and
+hands its work here wherever this library is there (`packages/uplink_crypto/lib/ml_kem_native.dart`). The Dart one stays: for a browser,
 an iPhone (whose app carries no library yet) and a library from before these functions, and as the reference this is
 held to, byte for byte (`test/ml_kem_native_test.dart`). It has nothing to do with the nodes or Tor, and shares no
 thread with them: it runs on the caller's.
@@ -527,7 +527,7 @@ libcrux hands it back) is written over before it is let go; what libcrux leaves 
 are outside `ghost_p2p_abi()`'s number: the Dart side looks them up by themselves, and a library without them leaves
 ML-KEM to the Dart one.
 
-**From Dart.** `lib/net/ml_kem_native_io.dart` opens the library lazily, in each isolate that asks for itself (forward
+**From Dart.** `packages/uplink_crypto/lib/ml_kem_native_io.dart` opens the library lazily, in each isolate that asks for itself (forward
 secrecy seals and opens on a worker isolate of its own), and looks the three up; a library without one of them is
 taken as none. Each call copies its bytes into memory of its own, and writes zeros over it afterwards.
 `MlKem768.usesNative` says which one an isolate uses; `MlKem768.debugNative = false` has a test's isolate use the

@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:async';
 
-import 'package:ghost_messaging/net/packet.dart' show Envelope;
+import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
 import 'package:ghost_messaging/ui/composer_box.dart' show ComposerBox;
@@ -11,7 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glacier/glacier.dart' show GlacierContext;
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
+import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/net/name_watch.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;

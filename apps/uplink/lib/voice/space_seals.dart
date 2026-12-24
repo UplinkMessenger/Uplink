@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../chat/mentions.dart';
-import '../net/crypto.dart';
-import 'p256_check.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/p256_check.dart';
 import 'seal_check.dart';
 
 export 'seal_check.dart' show SealJob;

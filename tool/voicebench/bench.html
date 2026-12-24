@@ -3,7 +3,7 @@
 <title>voicebench</title>
 <script>
 // One member of an Uplink voice channel, in a browser: the app's own protocol (lib/voice/voice.dart,
-// lib/voice/rtc.dart, lib/net/hub_carrier.dart, lib/net/crypto.dart) written again in JavaScript, so that many can be
+// packages/uplink_voice/lib/rtc.dart, lib/net/hub_carrier.dart, packages/uplink_crypto/lib/crypto.dart) written again in JavaScript, so that many can be
 // put in one channel and measured (tool/voicebench/run.mjs). Same hub greeting and signature, same room names and
 // sealing, same offers (the newcomer offers), same Opus settings and video limits.
 const enc = new TextEncoder(), dec = new TextDecoder();

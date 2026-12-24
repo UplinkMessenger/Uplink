@@ -16,7 +16,7 @@ import 'package:flutter/foundation.dart';
 import '../circles/circles.dart';
 import '../circles/claude.dart' show AssistantCircle;
 import '../claude/assistant.dart' show Assistant;
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../voice/hangout.dart';

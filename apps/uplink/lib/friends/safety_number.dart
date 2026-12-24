@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' show sha512;
 
 import '../app_state.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// Safety numbers for friends by username (docs/COMPROMISE_RECOVERY.md, stage 0). Sixty digits made from both
 /// identity keys, as Signal's are: two people who see the same sixty digits, each on their own phone, hold each

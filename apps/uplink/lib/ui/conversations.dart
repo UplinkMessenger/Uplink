@@ -12,7 +12,7 @@ import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/pixel_emoji.dart';
-import '../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../appearance/backgrounds.dart' show inkOn, lookCorner, lookRim;
 import '../circles/circles.dart';
 import '../claude/claude_network.dart';
@@ -64,7 +64,7 @@ import 'common.dart';
 import 'compose.dart';
 import 'dialup/dialup.dart';
 import 'feedback_screen.dart' show FeedbackButton;
-import 'files_space/my_files.dart' show myFilesHere, openMyFiles;
+import '../files/files.dart' show myFilesHere, openMyFiles;
 import 'followed_topics.dart';
 import 'group_drawer.dart' show showGroupDrawer;
 import 'hangout_screen.dart';
@@ -1126,7 +1126,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     if (Voice.instance.session?.channel.room == c.room && openSpaceCall(context)) return;
     // A hangout opens its page: its chat, who is in it, and a way into voice (lib/ui/hangout_screen.dart).
     // In the conversation's place.
-    // A Files space opens its files (lib/ui/files_space/), in the conversation's place.
+    // A Files space opens its files (lib/files/ui/), in the conversation's place.
     if (c.kind == SpaceKind.files) {
       final shell = AppShell.maybeOf(context);
       final page = circleSpacePage(c, key: ValueKey('files-space-${c.seed}'));

@@ -5,7 +5,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/compute/native_compute.dart';
 import 'package:ghost_messaging/files/file_digest.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 void main() {
   test('read short chunks without retaining native buffers or publishing a partial checksum', () {

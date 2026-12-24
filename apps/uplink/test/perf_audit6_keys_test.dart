@@ -10,14 +10,14 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
-import 'package:ghost_messaging/account/account_crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/folder_sync.dart';
 import 'package:ghost_messaging/invites/invite_relay.dart' show InviteRelayError;
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_relay/accounts.dart';
@@ -32,7 +32,7 @@ import 'folder_sync_test.dart' show FakeDrive;
 //   at each start, on every platform but a Mac; (b) a circle's invite word (60,000 rounds) in place on every platform,
 //   half a minute after every start for each circle with one, and at each look-up.
 // - keys2: the same words again for My files, the command palette and folder sync, on every platform but a Mac.
-// Both are made aside now, everywhere but in a browser, which has no isolates (lib/aside.dart). So the app goes on while
+// Both are made aside now, everywhere but in a browser, which has no isolates (packages/uplink_crypto/lib/aside.dart). So the app goes on while
 // they are, and what happens meanwhile (a sign-out, another choice of word) is tried here too.
 //
 // The counters are statics, and statics are an isolate's own: read here, they count what the screens' isolate did.

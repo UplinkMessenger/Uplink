@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 
 /// The browser checks rosters the app signs (apps/website/public/join/voice.js Roster.trusted): this writes a few, signed here, for

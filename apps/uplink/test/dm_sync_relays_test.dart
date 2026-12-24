@@ -15,11 +15,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/own_room.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
 import 'support/fake_friends.dart';

@@ -27,7 +27,7 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/kept_lists.dart';
 import 'package:ghost_messaging/keys.dart';
 import 'package:ghost_messaging/local_ai.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/packs/resource_pack.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart' show InstalledPlugins;

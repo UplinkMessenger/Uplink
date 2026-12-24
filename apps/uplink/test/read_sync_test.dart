@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/friends.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 
 import 'support/fake_friends.dart';
 

@@ -8,7 +8,7 @@ import 'package:ghost_messaging/me/own_links.dart';
 import 'package:ghost_messaging/me/picture_make.dart';
 import 'package:ghost_messaging/net/moves.dart';
 import 'package:ghost_messaging/net/own_room.dart' show OwnRoom;
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 
 import 'support/vouch_world.dart';
 

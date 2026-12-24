@@ -23,7 +23,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../kit/graphite.dart';
 import '../../kit/settings_kit.dart';
 import '../../market/listing_plugin.dart';

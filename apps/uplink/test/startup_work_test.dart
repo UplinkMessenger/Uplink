@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/account/account_crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/account/apple_seed.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/me/me.dart';

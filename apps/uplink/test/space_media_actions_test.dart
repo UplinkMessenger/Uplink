@@ -8,13 +8,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/files/files_store.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/stickers.dart';
 import 'package:ghost_messaging/ui/chat_text_file.dart';
-import 'package:ghost_messaging/ui/files_space/file_badge.dart';
-import 'package:ghost_messaging/ui/files_space/file_preview.dart';
+import 'package:ghost_messaging/files/ui/file_badge.dart';
+import 'package:ghost_messaging/files/ui/file_preview.dart';
 import 'package:ghost_messaging/ui/photo_stack.dart';
 import 'package:ghost_messaging/ui/space_chat_files.dart';
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 

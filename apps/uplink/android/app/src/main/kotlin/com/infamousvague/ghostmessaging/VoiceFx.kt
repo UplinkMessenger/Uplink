@@ -10,7 +10,7 @@ import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * What is done to the microphone before Opus, on the phone (lib/voice/voice_fx.dart; Matt, 2026-11-15: "build in like
+ * What is done to the microphone before Opus, on the phone (packages/uplink_voice/lib/voice_fx.dart; Matt, 2026-11-15: "build in like
  * krisp noise supression or other fancy noise suppression tools, add a volume slider for input ... with
  * overboosting"): RNNoise and the gain from native/voicefx, run in flutter_webrtc's capture post-processing hook,
  * on WebRTC's audio thread. DeepFilterNet is the computers'; the phone answers RNNoise alone.
@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
  * The hook exists once flutter_webrtc has made its PeerConnectionFactory, so [attach] is tried at every configure
  * (the Dart side configures again once the microphone is open).
  *
- * It also says how loud each voice in a call is (`levels`; lib/voice/rtc.dart draws the ripple on a face from it):
+ * It also says how loud each voice in a call is (`levels`; packages/uplink_voice/lib/rtc.dart draws the ripple on a face from it):
  * the microphone's from this hook, and everyone else's from a tap on their decoded track ([hear]). The app used to
  * ask WebRTC for a connection's whole statistics seven times a second for each person in the call just to read one
  * number from them, which was about a third of what a quiet call cost the phone (Matt, 2026-11-24: "please see what
@@ -59,7 +59,7 @@ object VoiceFx : AudioProcessingAdapter.ExternalAudioFrameProcessing {
                         result.success(nativeQueued(handle))
                     }
                     "queued" -> result.success(nativeQueued(handle))
-                    // How loud each voice is (lib/voice/rtc.dart): someone's track tapped, let go of, and what each
+                    // How loud each voice is (packages/uplink_voice/lib/rtc.dart): someone's track tapped, let go of, and what each
                     // has been at its loudest since last asked.
                     "hear" -> result.success(hear(call.argument<String>("key") ?: "", call.argument<String>("track") ?: ""))
                     "unhear" -> { unhear(call.argument<String>("key") ?: ""); result.success(null) }

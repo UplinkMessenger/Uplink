@@ -25,7 +25,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../net/official_relays.dart' show sharedHubHere;

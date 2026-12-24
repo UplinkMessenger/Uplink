@@ -3,7 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart';
-import '../../net/fast_gcm.dart';
+import 'package:uplink_crypto/fast_gcm.dart';
 
 /// The sealing between the Mac and the phone it is paired with (docs/desktop.md): the Dart half of the phone's
 /// `DeskCrypto.kt`, held to the same examples (test/desk_vectors.json, made by tool/desk_vectors.mjs).
@@ -180,7 +180,7 @@ class DeskCrypto {
 
   /// Seals or opens one frame under [key], with [counter] as its nonce. Throws where a frame does not open.
   static Uint8List _gcm(bool seal, List<int> key, int counter, List<int> input) {
-    // FastGcm: pointycastle's GCM bytes, about ten times faster (lib/net/fast_gcm.dart); a failed opening throws, as
+    // FastGcm: pointycastle's GCM bytes, about ten times faster (packages/uplink_crypto/lib/fast_gcm.dart); a failed opening throws, as
     // pointycastle's did.
     final g = FastGcm(key);
     final data = Uint8List.fromList(input);

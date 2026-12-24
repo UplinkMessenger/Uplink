@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/identity.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/packet.dart' show Envelope;
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/ui/identity_ui.dart';
 import 'package:ghost_messaging/ui/profile_card.dart';
 

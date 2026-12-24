@@ -10,7 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../kit/gradient_fill.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/plugin.dart';

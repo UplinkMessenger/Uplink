@@ -92,7 +92,14 @@ extension _MessageRanking on _CommandPreviewState {
 
   List<_Hit>? _rankMessages(List<_Hit>? subset, {required bool keep}) {
     _index.asked = true;
-    if ((_reload?.isActive ?? false) || _next != null || _again) return null;
+    if (_reload?.isActive ?? false) return null;
+    if (_next != null || _again) {
+      // A block, sign-out or filter change must remove ineligible hits now,
+      // while the replacement source is still being read. Recheck the
+      // current index without starting a worker for a retiring snapshot.
+      if (!keep) return null;
+      return _index.rank(subset ?? _index._messages.values, fold(_plain.trim()));
+    }
     final snapshot = (epoch: widget.owner._tasks._epoch, revision: _index.revision);
     try {
       if (_session?.snapshot != snapshot ||

@@ -12,7 +12,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import '../platform_info.dart';
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 
 import 'package:flutter/foundation.dart';
 

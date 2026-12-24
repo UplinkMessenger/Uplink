@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../voice/seal_check.dart';
 import 'file_kinds.dart';
 

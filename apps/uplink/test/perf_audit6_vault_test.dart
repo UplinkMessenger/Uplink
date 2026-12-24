@@ -11,8 +11,8 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/desktop/platform.dart';
 import 'package:ghost_messaging/desktop/private_files.dart';
 import 'package:ghost_messaging/desktop/system_vault.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/forward_secrecy.dart' show FsStore;
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/standalone/store_files.dart';
 

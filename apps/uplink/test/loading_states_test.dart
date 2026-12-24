@@ -17,7 +17,7 @@ import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart' show CallBanner, CallPanel;
 import 'package:ghost_messaging/voice/call_wait.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
-import 'package:ghost_messaging/voice/rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 

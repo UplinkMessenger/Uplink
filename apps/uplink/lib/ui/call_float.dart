@@ -17,7 +17,7 @@ import '../kit/settings_type.dart';
 import '../sms.dart';
 import '../voice/channels.dart';
 import '../voice/open_space.dart' show OpenSpaces;
-import '../voice/rtc.dart' show RtcMedia;
+import 'package:uplink_voice/rtc.dart' show RtcMedia;
 import '../voice/voice.dart';
 import 'call_pip.dart';
 import 'dialup/bevel.dart';

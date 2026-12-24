@@ -10,12 +10,12 @@ import '../art/app_icon.dart';
 import '../kit/settings_kit.dart';
 import '../kit/semantic_colors.dart';
 import '../sms.dart';
-import '../voice/call_sound.dart';
+import 'package:uplink_voice/call_sound.dart';
 import '../voice/channels.dart';
-import '../voice/rtc.dart';
-import '../voice/voice_fx.dart';
-import '../voice/ducking.dart';
-import '../voice/voice_settings.dart';
+import 'package:uplink_voice/rtc.dart';
+import 'package:uplink_voice/voice_fx.dart';
+import 'package:uplink_voice/ducking.dart';
+import 'package:uplink_voice/voice_settings.dart';
 import 'voice_screen.dart' show VolumeSlider;
 import 'common.dart';
 import '../l10n/words.dart';
@@ -230,7 +230,7 @@ class _VoicePaneState extends State<VoicePane> {
               icon: icon(LucideMore.volumeX),
               label: 'Lower other sounds in calls',
               // On Windows the switch reaches Uplink's own sounds alone: other apps follow Windows' own setting, which
-              // only Windows changes (lib/voice/ducking.dart).
+              // only Windows changes (packages/uplink_voice/lib/ducking.dart).
               hint: Text(Ducking.windows
                   ? 'Windows turns other apps down in calls by its own setting. Off keeps Uplink\'s own sounds as loud as they were.'.t
                   : 'Your Mac turns other apps down while you\'re in a call. Off keeps music, games and videos close to as loud as they were.'.t),
@@ -446,7 +446,7 @@ class _AudioTestState extends State<AudioTest> {
           ),
         ),
         if (media != null) ...[
-          // A browser plays only what it is given (lib/voice/call_sound.dart), and the test's copy is never given.
+          // A browser plays only what it is given (packages/uplink_voice/lib/call_sound.dart), and the test's copy is never given.
           if (!Sms.browser) SettingRow(
             icon: icon(LucideMore.headphones),
             label: 'Hear yourself',

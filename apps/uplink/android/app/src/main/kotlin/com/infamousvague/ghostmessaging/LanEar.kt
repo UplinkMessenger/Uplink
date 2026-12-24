@@ -6,7 +6,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * The local network route's ear (lib/net/lan/lan_ground_io.dart, docs/network.md "The local network route"). Dart
+ * The local network route's ear (packages/uplink_routes/lib/lan/lan_ground_io.dart, docs/network.md "The local network route"). Dart
  * opens the route's sockets and does everything on them. But a phone's Wi-Fi drops what is said to a whole network
  * before any app sees it, to save its battery, unless an app says it is listening: with no multicast lock held,
  * Android's packet filter drops every IPv4 broadcast but DHCP's. A route that only ever said its beacons and heard

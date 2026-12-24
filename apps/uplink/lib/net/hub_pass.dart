@@ -3,8 +3,8 @@ import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart' show HMac, PBKDF2KeyDerivator, Pbkdf2Parameters, SHA256Digest;
 
-import '../aside.dart';
-import 'crypto.dart';
+import 'package:uplink_crypto/aside.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// A relay's pass phrase as the app shows it knows it (relay/lib/hub.dart: passKeyOf, passProof): a relay hosted from
 /// someone's app may ask everyone who uses it for one (lib/relay_host). The phrase never leaves the device: what is

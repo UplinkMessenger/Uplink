@@ -90,7 +90,7 @@ void main() {
   });
 
   // Signing in stretches the password with Argon2id. In a browser that is web/argon2id.js, run as a worker
-  // (lib/account/argon2_browser_web.dart): built by tool/web/build-argon2.mjs from the browser extension's own pinned
+  // (packages/uplink_crypto/lib/argon2_browser_web.dart): built by tool/web/build-argon2.mjs from the browser extension's own pinned
   // copy of @noble/hashes, held to test/vectors/argon2id.json as it is built, and committed. That it is what the
   // script builds is `node tool/web/build-argon2.mjs --check` (tool/build/build-web.mjs runs it); what is held here is that
   // the file says where it came from, and that it is still the extension's pin.

@@ -33,7 +33,7 @@ import 'package:flutter/services.dart' show PlatformException;
 
 import '../l10n/words.dart';
 import '../me/me.dart' show Me;
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import '../net/net.dart' show Net;
 import '../net/tunnel/tunnel.dart' show Tunnel;

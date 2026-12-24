@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// A file to go up that is no path on this device (FilesStore.uploadSources): in a browser, the `File` a person
 /// picked or dropped on the page (lib/files/browser_files_web.dart), read a piece at a time, never whole. The app's

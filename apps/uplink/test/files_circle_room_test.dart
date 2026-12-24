@@ -6,8 +6,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/files_api.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/file_seal.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/file_seal.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_relay/circle_relays.dart';
 import 'package:ghost_relay/files.dart';

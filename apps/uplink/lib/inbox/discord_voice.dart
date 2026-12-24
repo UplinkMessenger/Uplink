@@ -16,7 +16,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart' show RoomEvent;
 import '../voice/voice.dart';
 

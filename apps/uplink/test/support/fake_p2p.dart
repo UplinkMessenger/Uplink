@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
 
 /// The direct network with nothing under it (lib/net/p2p/node.dart): nodes in one process that find each other

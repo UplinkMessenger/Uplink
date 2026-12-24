@@ -7,10 +7,10 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../compute/native_compute.dart' show nativeFileDigest;
 import '../desktop/update_native.dart' show nativeUpdateDigest;
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../platform_info.dart';
 import 'apple_sha.dart';
 

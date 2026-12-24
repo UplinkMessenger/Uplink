@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/plugins/pack/review_keys.dart';
+import 'package:uplink_plugin_kit/review_keys.dart';
 import 'package:ghost_messaging/safety/abuse_report.dart';
 
 /// GMFB-40: a report of a person or a message is signed by the reporter and sealed to the review keys, so only the

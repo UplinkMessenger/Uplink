@@ -19,13 +19,13 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart' show Scrypt, ScryptParameters;
 
 import '../me/me.dart' show handleKey, numberFits, tidyNumber;
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../site.dart';
 
 /// What is sealed: which kind of place, its link, its name as the inviter saw it, and who invited.

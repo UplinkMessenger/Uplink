@@ -10,12 +10,12 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/desktop/link/link.dart' show PhoneLink;
 import 'package:ghost_messaging/desktop/remote.dart';
 import 'package:ghost_messaging/desktop/store.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/forward_secrecy.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart';
 import 'package:ghost_messaging/net/net.dart';
-import 'package:ghost_messaging/net/packet.dart';
-import 'package:ghost_messaging/net/seen.dart';
+import 'package:uplink_crypto/packet.dart';
+import 'package:uplink_crypto/seen.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/sms.dart';
 

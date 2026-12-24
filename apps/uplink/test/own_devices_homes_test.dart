@@ -7,11 +7,11 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/home_record.dart';
 import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/own_room.dart' show sendToOwn;
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 
 import 'support/relay_app.dart';
 import 'support/relay_net.dart';

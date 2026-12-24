@@ -19,13 +19,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/account/account_crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/paid_circle.dart';
 import 'package:ghost_messaging/me/chain_stardust.dart';
 import 'package:ghost_messaging/me/me.dart' show Me;
 import 'package:ghost_messaging/me/name_chain.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/net/relay_web.dart';

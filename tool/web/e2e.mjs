@@ -23,7 +23,7 @@
  *   3. One adds the other by username; the other accepts; each writes to the other and sees what the other wrote.
  *  3c. (calls) One rings the other with a voice call from their conversation; the other answers; each hears the other:
  *      the sound arrives (WebRTC's own numbers: bytes and energy received on a connection that went through) and plays
- *      in an element of the page's (lib/voice/call_sound.dart); muted, the other hears silence; and the call is left.
+ *      in an element of the page's (packages/uplink_voice/lib/call_sound.dart); muted, the other hears silence; and the call is left.
  *      The microphone is Chromium's stand-in (its fake devices: a tone). Not in WebKit, which Playwright can't give a
  *      microphone (it knows no such permission, and getUserMedia waits for a prompt nobody can answer).
  *  3b. One shares feedback from the page (words alone: a page can't choose a picture yet), by the page's own fetch, to
@@ -653,7 +653,7 @@ async function run(engine) {
       if (navigator.clipboard) navigator.clipboard.writeText = async (text) => { window.__ghostCopied = text; };
     };
     // Every WebRTC connection the page makes, kept where the script can ask it for its numbers (calls): marked where
-    // it was made with ICE servers, as each to another person is (lib/voice/rtc.dart; the meter is made with none).
+    // it was made with ICE servers, as each to another person is (packages/uplink_voice/lib/rtc.dart; the meter is made with none).
     const connections = () => {
       const Made = window.RTCPeerConnection;
       if (!Made) return;
@@ -1099,7 +1099,7 @@ async function run(engine) {
       vectors.forEach((v, i) => {
         if (got[i].got !== v.key) throw new Problem(`a vector fails in the page (${v.m} KiB, ${v.t} passes, ${v.p} lanes, ${JSON.stringify(v.password)}): ${got[i].got}, not ${v.key}.`);
       });
-      // The account's own settings (lib/account/account_crypto.dart): 64 MiB, 3 passes, 1 lane.
+      // The account's own settings (packages/uplink_crypto/lib/account_crypto.dart): 64 MiB, 3 passes, 1 lane.
       const accounts = vectors.findIndex((v) => v.m === 65536 && v.t === 3 && v.p === 1);
       if (accounts < 0) throw new Problem('no vector has the account\'s own settings.');
       stretch = got[accounts].ms;

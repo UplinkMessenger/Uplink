@@ -5,10 +5,10 @@
 // ("Disabling the Default Ducking Experience"): a call app cannot spare another app with it. So what is said here keeps
 // this app's own sounds as loud as they were (the music played beside the call, its sounds), or leaves Windows to turn
 // them down with the rest. Spotify, games and videos follow Windows' setting whatever is said here; Settings › Voice
-// and video opens that setting (lib/voice/ducking.dart, openWindowsSettings).
+// and video opens that setting (packages/uplink_voice/lib/ducking.dart, openWindowsSettings).
 //
 // It is said, or unsaid, for this app's default session on every working microphone and speaker, which is the one
-// libwebrtc's sound uses; lib/voice/ducking.dart says which before each call opens the microphone, and again after.
+// libwebrtc's sound uses; packages/uplink_voice/lib/ducking.dart says which before each call opens the microphone, and again after.
 // GMFB-117 (tintin: "When I join the voice chat I can barely hear my spotify") had it said also for every other session
 // of this app's, as each is made, and again for all of them when a device comes, goes or becomes the default one (a
 // headset put on during a call), from a thread of its own that Windows tells of both. That reaches every sound of this

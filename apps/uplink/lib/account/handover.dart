@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../net/crypto.dart';
-import 'account_crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 
 /// Signing in on a new device by scanning its code with a phone already signed in (GMFB-45, Matt: "It would be nice to
 /// be able to scan a QR code on desktop with my mobile phone to login"; his choice on 2026-11-23: "Words, behind phone

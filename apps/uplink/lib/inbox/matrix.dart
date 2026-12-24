@@ -8,7 +8,7 @@ import '../files/received_file.dart';
 import '../app_state.dart';
 import '../desktop/profile.dart';
 import '../sms.dart';
-import '../net/crypto.dart' show NetCrypto;
+import 'package:uplink_crypto/crypto.dart' show NetCrypto;
 import 'helper_start.dart';
 import 'helper_store.dart';
 import 'helper_watch.dart';

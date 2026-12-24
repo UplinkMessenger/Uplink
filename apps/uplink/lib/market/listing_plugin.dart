@@ -7,7 +7,7 @@ library;
 import 'dart:typed_data';
 
 import '../art/app_icon.dart';
-import '../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../plugins/pack/pack.dart';
 import '../plugins/plugin.dart';
 import 'market_models.dart';

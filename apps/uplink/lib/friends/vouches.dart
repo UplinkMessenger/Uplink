@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// One person's signed word that a friend's account is who they say (GMFB-33: "friends can mark you as verified, shown
 /// as 'verified by 3 friends'"), or that they no longer say so ([on] false: taken back). The newest of one person's

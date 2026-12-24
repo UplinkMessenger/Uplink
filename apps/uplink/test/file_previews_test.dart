@@ -8,9 +8,9 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/local_thumbs.dart';
 import 'package:ghost_messaging/files/video_frame.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
-import 'package:ghost_messaging/ui/files_space/file_badge.dart';
+import 'package:ghost_messaging/files/ui/file_badge.dart';
 
 import 'support/list_harness.dart';
 

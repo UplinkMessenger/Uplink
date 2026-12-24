@@ -14,7 +14,7 @@ uses the same Flutter package and the host page in [web](../apps/uplink/web/).
 | [apps/admin](../apps/admin/) and [apps/relay](../apps/relay/) | Companion apps with separate dependency manifests |
 | [apps/extension](../apps/extension/) | Browser extension and the dependency pin used to build the web client's Argon2 worker |
 | [contracts](../contracts/) | Stardust contracts and deployment records used in compatibility tests |
-| [docs/plugins](plugins/) | Installable examples for the [plugin SDK](plugin-sdk.md) |
+| [docs/plugins](https://github.com/UplinkMessenger/plugins) | Pinned installable examples for the [plugin SDK](plugin-sdk.md) |
 | [tool/build](../tool/build/) | Native bridge, client and relay build scripts |
 | [tool/release](../tool/release/) | Packaging, release and deployment entry points |
 | [tool/ci](../tool/ci/) | Workspace checks, status reporting and release tests |
@@ -27,20 +27,35 @@ Build native helpers from the repository root using the scripts under **tool/bui
 
 ## Flutter imports
 
+Import libraries from their owning package. For example, use `package:uplink_routes/carrier.dart` for `Carrier`.
+Declare the package directly in each consuming app's `pubspec.yaml`. Keep platform selection inside the
+package by importing its public entry point. App libraries that combine several APIs or add behavior can
+still re-export those APIs.
+
 Shared controls live in [lib/ui/common/](../apps/uplink/lib/ui/common/). Screens that combine controls can import
 [common.dart](../apps/uplink/lib/ui/common.dart). Inside a component, import the individual files it uses to avoid
 a dependency on unrelated screens. The [icon exports](../apps/uplink/lib/art/app_icon.dart) and
 [settings kit](../apps/uplink/lib/kit/settings_kit.dart) follow the same pattern.
+
+[Files](../apps/uplink/lib/files/files.dart) owns drive and space navigation, incoming shares and cache settings. The shell supplies routing, sidebar and search callbacks through `FilesHost`. Standalone pages use their own navigator and search field. Import [individual controls](../apps/uplink/lib/files/ui/) or the [chat upload contract](../apps/uplink/lib/files/chat_uploads.dart) directly when a screen is unnecessary.
 
 The [chat module](../apps/uplink/lib/chat/chat.dart) groups conversation state, replies, mentions, scheduling and reactions. The [appearance module](../apps/uplink/lib/appearance/appearance.dart) groups themes, colors, custom CSS and backgrounds. Import the barrel from screens that use several components. Inside either module, import the files you need directly. The [source guards](../apps/uplink/test/source_guards_test.dart) check that these modules stay independent of screens.
 
 Other features have entry points for [emoji](../apps/uplink/lib/emoji/emoji.dart),
 [chat topics](../apps/uplink/lib/topics/topics.dart) and [summaries](../apps/uplink/lib/tldr.dart).
 
+## Plugin examples
+
+[UplinkMessenger/plugins](https://github.com/UplinkMessenger/plugins) owns the SDK examples. Run `make examples` to check out the recorded commit under `docs/plugins`. Run `make check AREA=plugins` after bootstrap to exercise the SDK, review and submission flows. The three legacy packs in `apps/uplink/test/fixtures/packs` remain independent migration fixtures.
+
+To update examples, merge the changes in the plugins repository first. Check out the reviewed commit in `docs/plugins` and stage that directory in Uplink. For each changed example, review its permissions and use the canonical SHA-256 reported by `dart run bin/uplink_plugin.dart check <path>` from `packages/uplink_plugin_kit` to update `tool/ci/plugin-examples.json`. The standalone verifier and Flutter tests both check that list.
+
+Rebuild the docs with both submodules present. If the published downloads change, review and merge the generated site changes in the website repository, then stage its updated pin alongside the examples. Verify both pins with `node tool/build-docs.mjs --check`. To roll back, revert the pin update in Uplink and run `make website`.
+
 ## Website
 
 [UplinkMessenger/website](https://github.com/UplinkMessenger/website) is pinned at **apps/website**.
-Use **make website** to initialize or refresh that checkout before working on documentation, site tooling or integration tests. The app and standalone Flutter web builds work without it.
+Use **make website** to initialize or refresh both pinned checkouts before working on documentation, site tooling or integration tests. The app and standalone Flutter web builds work without them.
 
 Make website changes in a branch of that repository. After merging, check out the reviewed revision in **apps/website**, run the site checks, and commit the updated submodule pointer in Uplink. Deployments use the pinned revision. Do not use a moving branch for release builds.
 

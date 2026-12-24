@@ -12,7 +12,7 @@ import 'package:uplink_voice/recording_video.dart' show RecordedMember;
 
 import '../circles/blend.dart' show BlendKeys;
 import '../circles/circle_keys.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
 import '../sounds.dart';
 import '../invites/link_relay.dart';
@@ -71,7 +71,7 @@ enum SpaceKind {
 /// **Who is connected** is shown without joining: the hub is asked to say who is in each channel ([VoiceRoute.look]).
 /// Names come from the members themselves, sealed, as they join ([VoiceSession]).
 ///
-/// **The sound and picture** go between the phones directly (WebRTC; lib/voice/rtc.dart), each to each: the hub
+/// **The sound and picture** go between the phones directly (WebRTC; packages/uplink_voice/lib/rtc.dart), each to each: the hub
 /// carries only how to connect. Sound is Opus at its highest: 48 kHz, stereo, 510 kb/s, no discontinuous
 /// transmission ([highestOpus]); video is sent at up to 1080p and 12 Mb/s, holding resolution over frame rate.
 /// That is as close to lossless as a live call carries: Opus at 510 kb/s is beyond what people hear as different
@@ -464,7 +464,7 @@ class VoiceSession extends ChangeNotifier {
   /// screen's sound and the music's, which follow it (lib/voice/screen_sound.dart, lib/voice/spotify.dart).
   bool mayGoDirect(String id) => directWith?.call(id) ?? true;
 
-  /// Opus as the settings ask (lib/voice/voice_settings.dart).
+  /// Opus as the settings ask (packages/uplink_voice/lib/voice_settings.dart).
   final int kbps;
   final bool stereo;
 

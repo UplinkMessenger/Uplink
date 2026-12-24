@@ -4,7 +4,7 @@ library;
 
 import 'dart:async';
 
-import '../net/carrier.dart' show CarrierState;
+import 'package:uplink_routes/carrier.dart' show CarrierState;
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 

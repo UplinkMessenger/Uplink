@@ -12,7 +12,7 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/me/picture_make.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/ui/nav_bar.dart';
 import 'package:ghost_messaging/ui/profile.dart';
 import 'package:ghost_messaging/ui/profile_bubble.dart';

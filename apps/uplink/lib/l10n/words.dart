@@ -23,7 +23,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../app_state.dart';
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 
 class Words extends ChangeNotifier {
   Words._();
@@ -174,7 +174,7 @@ class Words extends ChangeNotifier {
   /// control's name only where it is one of these (lib/analytics).
   Future<Set<String>> englishWords(AssetBundle bundle) async => _english ??= (await _read(bundle, 'en')).values.toSet();
 
-  /// [language]'s file, read aside (lib/aside.dart): a quarter of a megabyte of JSON, which a start in any language but
+  /// [language]'s file, read aside (packages/uplink_crypto/lib/aside.dart): a quarter of a megabyte of JSON, which a start in any language but
   /// English waits for two of. Its bytes are asked for and not its text, which the bundle would keep for good.
   static Future<Map<String, String>> _read(AssetBundle bundle, String language) async => _parsedAside(await bundle.load('assets/l10n/app_$language.arb'));
   static Future<Map<String, String>> _parsedAside(ByteData file) => runAside(() => parseArb(utf8.decode(Uint8List.sublistView(file))));

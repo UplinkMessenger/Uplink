@@ -6,8 +6,8 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/ui/voice_pane.dart';
-import 'package:ghost_messaging/voice/rtc.dart';
-import 'package:ghost_messaging/voice/voice_settings.dart';
+import 'package:uplink_voice/rtc.dart';
+import 'package:uplink_voice/voice_settings.dart';
 
 import 'support/direct_world.dart' show PlainCarrier;
 import 'support/list_harness.dart';

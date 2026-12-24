@@ -17,7 +17,7 @@ import 'package:ghost_messaging/friends/friend_devices.dart';
 import 'package:ghost_messaging/friends/friend_files.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/friends/safety_number.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
@@ -43,7 +43,7 @@ import 'package:ghost_messaging/ui/wallet/wallet_panel.dart' show WalletPanelScr
 import 'package:ghost_messaging/vault/exchange.dart' show VaultCard;
 import 'package:ghost_messaging/vault/vault_screen.dart' show VaultScreen;
 import 'package:ghost_messaging/voice/friend_calls.dart';
-import 'package:ghost_messaging/voice/hangout.dart' show OutgoingFile;
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/pay_card.dart';

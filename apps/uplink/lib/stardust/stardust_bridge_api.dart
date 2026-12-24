@@ -13,7 +13,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../l10n/words.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import '../net/net.dart';
 import '../platform_info.dart';

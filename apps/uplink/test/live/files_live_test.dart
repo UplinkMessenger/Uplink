@@ -31,12 +31,12 @@ import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_api.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/folder_sync.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/file_seal.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/file_seal.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/site.dart' show backendHost, siteUrl, webAppHost;
-import 'package:ghost_messaging/voice/hangout.dart' show OutgoingFile;
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart';
 
 import 'live_kit.dart';

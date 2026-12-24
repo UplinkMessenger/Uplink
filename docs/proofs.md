@@ -15,7 +15,7 @@ The app shows the account's public key as a [did:key](https://w3c-ccg.github.io/
 `0x80 0x24` is the varint of multicodec `p256-pub` (0x1200), so every one starts `did:key:zDn`. Nothing is looked up to
 read it: the key is inside. It is the key the network knows the account by, the same on every device of the account.
 Where the device is signed in to an account made from recovery words, Settings › Me › Profile shows that account's
-`0x…` address too (`lib/account/account_crypto.dart`); there is no second DID method.
+`0x…` address too (`packages/uplink_crypto/lib/account_crypto.dart`); there is no second DID method.
 
 ## A signed statement
 

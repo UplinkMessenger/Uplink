@@ -1,6 +1,6 @@
 /// Reports of people and messages, as the reviewer reads them (GMFB-40, from the Uplink gap review: "Report a user or
 /// message"): the relay hands over envelopes it can't read (relay/lib/market.dart route 24); this device opens each with
-/// its own identity's key, which must be a review key the reports were sealed to (lib/plugins/pack/review_keys.dart),
+/// its own identity's key, which must be a review key the reports were sealed to (packages/uplink_plugin_kit/lib/review_keys.dart),
 /// and checks the reporter's signature. Each is marked done on the relay (route 25).
 ///
 /// Marketplace › Review queue › Reports of people.
@@ -18,7 +18,7 @@ import '../../kit/settings_kit.dart';
 import '../../market/market_api.dart';
 import '../../market/market_models.dart';
 import '../../market/market_state.dart';
-import '../../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../../safety/abuse_report.dart';
 import '../../sms.dart';
 import 'admin_sign_in.dart' show AdminSignIn;

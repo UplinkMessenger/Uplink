@@ -1,4 +1,4 @@
-import 'forward_secrecy.dart' show FsStore;
+import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
 
 /// Kept for the same name as the io half's (kept_files_io.dart): a browser keeps nothing in folders, so it is unused.
 String? keptBase;

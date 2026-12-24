@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/inbox/helper_start.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/platform_info.dart';
 
 /// Where a helper is found, and the key its session is sealed with (lib/inbox/helper_start.dart; the audit of the

@@ -33,7 +33,7 @@ The [attachment test](../apps/uplink/test/perf_audit6_memory2_test.dart) loads e
 
 ### File cache on disk
 
-Open **Settings → Storage → File cache** on a phone or desktop. The [page](../apps/uplink/lib/ui/settings_cache.dart) shows the total and separate figures for completed local copies and partial streams. Clear either category after confirmation. The browser has no equivalent on-disk store.
+Open **Settings → Storage → File cache** on a phone or desktop. The [page](../apps/uplink/lib/files/ui/settings_cache.dart) shows the total and separate figures for completed local copies and partial streams. Clear either category after confirmation. The browser has no equivalent on-disk store.
 
 - The shared quota can be disabled or set to 256 MiB, 1 GiB, 2 GiB or 5 GiB. Expiry can be disabled or set to 7, 14, 30 or 90 days since the last write. For a stream the more recent timestamp of the index and data files counts.
 - Both user limits start disabled to preserve access to existing downloads. Partial streams retain their separate 1 GiB and 14-day policy when opening a stream. Enabling or tightening a user limit prompts before removing files. Relaxing a limit only saves the policy and refreshes the count.

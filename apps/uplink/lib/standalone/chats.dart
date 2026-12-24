@@ -7,12 +7,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../compute/native_compute.dart' show HistoryRead, nativeChronology, nativeHistoryUnread, nativePeerKeys, useNativeCompute;
 
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../sms.dart';
 import 'chat_row.dart';
 import 'history_codec.dart';

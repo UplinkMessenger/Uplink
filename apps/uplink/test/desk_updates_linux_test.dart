@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/ui/launch_splash.dart';
 import 'package:ghost_messaging/desktop/updates.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// Linux's own updates (GMFB-32, lib/desktop/updates.dart LinuxUpdateHost): linux.json read for the file this copy
 /// takes, the folder's archive unpacked beside it and swapped in, and the .deb's command given.

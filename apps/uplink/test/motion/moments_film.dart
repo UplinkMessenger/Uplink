@@ -18,7 +18,7 @@ import 'package:ghost_messaging/ui/souls_send.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/friend_calls.dart';
-import 'package:ghost_messaging/voice/rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../studio/fixtures.dart';

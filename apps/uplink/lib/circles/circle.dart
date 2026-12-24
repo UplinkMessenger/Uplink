@@ -19,7 +19,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../agents/agent.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/move_statement.dart';
 import '../voice/voice.dart';
 import '../invites/link_relay.dart';

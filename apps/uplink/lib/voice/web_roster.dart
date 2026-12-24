@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import 'roles.dart';
 

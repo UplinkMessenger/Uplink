@@ -21,8 +21,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../account/account_crypto.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../wallet/chains.dart';
 import 'stardust_chain.dart';
 

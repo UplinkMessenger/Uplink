@@ -9,10 +9,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../files/chat_uploads.dart';
 import '../files/file_kinds.dart';
 import '../files/files_model.dart';
 import '../chat/mentions.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
 import 'channels.dart' show AppHangoutStore;
 import '../circles/welcome.dart' show ReadOnlyRoom;
@@ -25,7 +26,7 @@ import 'voice_shape.dart';
 import '../me/me.dart' show Me;
 import '../me/pictures.dart';
 import 'message_card.dart';
-import 'plugin_note.dart';
+import 'package:uplink_plugin_sdk/plugin_note.dart';
 import 'space_reactions.dart';
 import 'space_history.dart';
 import 'space_seals.dart';
@@ -42,7 +43,7 @@ import '../automod/automod.dart';
 import '../automod/automod_signed.dart';
 import '../stardust/tips.dart';
 
-export 'plugin_note.dart';
+export 'package:uplink_plugin_sdk/plugin_note.dart';
 export 'space_reactions.dart';
 export 'polls.dart';
 export 'space_votes.dart';
@@ -1216,7 +1217,7 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Whether this device may write here at all: the roster's Send messages, and not put out. Files and stickers are
   /// part of writing: whoever may write may send them (in a circle its roles say more:
-  /// lib/ui/space_chat_files.dart spaceMayAttach).
+  /// lib/circles/access.dart spaceMayAttach).
   bool get mayWrite => can(Perm.chat) && _mayAtAll;
 
   /// Whether this device may comment here: write in a thread, under a post, as a feed's members do where only its
@@ -1254,7 +1255,7 @@ class HangoutRoom extends ChangeNotifier {
   /// Writes [text], with [files] that are up already or a [sticker], to the hangout; false where this device may not or
   /// there is nothing to send. [id]: the one an [OutgoingMessage] was shown under.
   /// [mentions]: who is meant by an "@Name" in [text], counted in [text] as given (lib/chat/mentions.dart).
-  /// [note]: a plugin's, for it to draw as a card over [text] (lib/voice/plugin_note.dart); only with words alone.
+  /// [note]: a plugin's, for it to draw as a card over [text] (packages/uplink_plugin_sdk/lib/plugin_note.dart); only with words alone.
   /// [reply]: the message this answers (GMFB-13), shown over it as a quote.
   /// [thread]: the message whose thread this goes in (GMFB-36); it quotes that message where nothing else is answered.
   /// [byName]: the name it is written under, where not this device's own (Claude's answers: lib/circles/claude.dart).
@@ -3773,7 +3774,7 @@ class HangoutMessage {
   /// A poll, whose question is [text] (lib/voice/polls.dart); null for any other message.
   final PollSpec? poll;
 
-  /// What a plugin is saying, for it to draw as a card (lib/voice/plugin_note.dart); [text] is the same in words, which
+  /// What a plugin is saying, for it to draw as a card (packages/uplink_plugin_sdk/lib/plugin_note.dart); [text] is the same in words, which
   /// is what a build without the plugin shows. Since 2026-11-19 (`pn`).
   final PluginChatNote? note;
 
@@ -4037,36 +4038,6 @@ class HangoutMessage {
   static int storedMade = 0, parsed = 0;
 }
 
-/// A file on its way up for a message in a space's chat ([OutgoingMessage]): where it is here, and how far it has got.
-class OutgoingFile {
-  OutgoingFile({required this.path, required this.name, required this.size, required this.mime, this.owned = false});
-
-  /// Where it is on this device; [owned]: a copy the app made (a phone's pick, a recording), let go once it is up.
-  final String path;
-  final bool owned;
-  final String name;
-  final int size;
-  final String mime;
-
-  /// From 0 to 1, as it goes up.
-  double progress = 0;
-
-  /// What it waits for (the relay, out of reach), while it waits: it goes on by itself.
-  String? waiting;
-
-  /// Why it stopped, where it did; and whether a try again could mend that.
-  String? error;
-  bool retryable = true;
-
-  /// Once it is all there: what the message carries of it.
-  SpaceFile? file;
-
-  /// What [ChatUploads] keeps of it between tries.
-  Object? handle;
-
-  FileKind get kind => FileKind.of(name, mime);
-}
-
 /// A message with files, shown in the chat while they go up: sent once all of them are there, kept
 /// with a try again where one fails. Only on this device, and only while the app is open. It tells of each step they
 /// take, to the row that shows them (lib/ui/space_chat_files.dart SpaceOutgoing): the room, which tells everyone, says
@@ -4108,18 +4079,6 @@ class OutgoingMessage extends ChangeNotifier {
     if (total <= 0) return files.every((f) => f.file != null) ? 1 : 0;
     return files.fold<double>(0, (n, f) => n + (f.file != null ? 1 : f.progress) * f.size) / total;
   }
-}
-
-/// What sends a chat's files up, sealed, into the space's own storage on the relay (FilesStore in the app; a test's
-/// own in a test).
-abstract class ChatUploads {
-  /// [f] up into [c]'s storage: its description once it is all there, with a small picture of no more than
-  /// [thumbMost] bytes where it is a picture or a video. [moved] is told as it goes; it fails with why where it stops,
-  /// and asked again for the same [f], goes on from where it got to.
-  Future<SpaceFile> uploadForChat(VoiceChannel c, OutgoingFile f, {required String byName, required int thumbMost, required void Function() moved});
-
-  /// Stops [f] and lets go of what of it is on the relay.
-  void drop(OutgoingFile f);
 }
 
 /// A space's description: its words, numbered and signed by the owner or an admin, as the roster is but apart from it

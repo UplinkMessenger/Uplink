@@ -11,7 +11,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/paid_circle.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 
 import 'circles_live_kit.dart';

@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/ui/call_moved_note.dart';
 import 'package:ghost_messaging/ui/remote_call_ui.dart';
 import 'package:ghost_messaging/voice/channels.dart' show MovedAway;

@@ -3,11 +3,11 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../carrier.dart';
-import '../crypto.dart';
-import '../forward_secrecy.dart' show FsStore;
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
 import '../hub_carrier.dart' show NetSigner;
-import '../packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import '../switchboard.dart';
 import 'card.dart';
 import 'node.dart';

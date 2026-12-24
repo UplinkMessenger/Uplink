@@ -6,7 +6,7 @@ For structural codebase exploration, use the installed `codebase-memory` skill.
 
 Run `make doctor` and `make bootstrap` in each worktree using the Flutter version in [.github/workflows/pr-ci.yml](.github/workflows/pr-ci.yml). Bootstrap enforces the lockfile. Do not mix dependencies or build outputs between worktrees.
 
-From the repository root, run `make check AREA=<area>` for the relevant tests. Run `make analyze` before integration. The full `make test` also initializes the website submodule.
+From the repository root, run `make check AREA=<area>` for the relevant tests. Run `make analyze` before integration. The full `make test` also initializes the website and plugin examples submodules.
 
 | Area | Start in apps/uplink/lib |
 | --- | --- |
@@ -14,6 +14,7 @@ From the repository root, run `make check AREA=<area>` for the relevant tests. R
 | settings | ui/settings_model.dart, ui/settings.dart and the feature panes |
 | inbox | inbox/inbox_network.dart for adapters, inbox/inbox.dart for registration |
 | files | files/ and the native library in native/uplink-update at the repository root |
+| plugins | plugins/ and the pinned SDK examples under docs/plugins/ |
 | desktop | desktop/profile.dart, desktop/store.dart, desktop/remote.dart |
 | memory | standalone/, pictures_away.dart, sms.dart |
 

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../compute/native_compute.dart' show nativeEncodedUnits, useNativeCompute;
 
 /// How many characters of what a network keeps have been made back into maps by this isolate ([readKept]), counted in a

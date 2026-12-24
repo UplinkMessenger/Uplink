@@ -8,7 +8,7 @@
 //!   until `ghost_tor_start` is called.
 //! - [`vpn`]: WireGuard (boringtun, with smoltcp's TCP/IP) behind a SOCKS5 proxy on loopback, for the app's own
 //!   connections alone; nothing of it runs until `ghost_vpn_start` is called.
-//! - [`mlkem`]: ML-KEM-768 (FIPS 203) for forward secrecy's one-off keys, in place of lib/net/ml_kem.dart's pure
+//! - [`mlkem`]: ML-KEM-768 (FIPS 203) for forward secrecy's one-off keys, in place of packages/uplink_crypto/lib/ml_kem.dart's pure
 //!   Dart where this library is there; it holds no state, and runs only when called.
 //!
 //! README.md beside this crate says what every function and every byte means.

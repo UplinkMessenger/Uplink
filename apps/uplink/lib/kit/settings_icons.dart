@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import '../art/app_icon.dart';
-import '../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 
 /// Every icon Settings draws, by the name the web app imports it under from `@glacier/icons` (a proxy over
 /// lucide-react), plus the app's own back arrow (art/Icons.tsx `ArrowLeft`).

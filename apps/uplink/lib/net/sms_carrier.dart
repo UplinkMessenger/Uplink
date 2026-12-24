@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import 'carrier.dart';
+import 'package:uplink_routes/carrier.dart';
 
 /// What a phone does for the SMS route: sends bytes to a number as a data text, and says what data texts came
 /// (android/.../NetSms.kt). A computer has none.

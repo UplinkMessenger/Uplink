@@ -8,7 +8,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../compute/native_compute.dart' show useNativeCompute;
 import '../files/file_digest.dart' show shaOfFileAside;
 import '../platform_info.dart';

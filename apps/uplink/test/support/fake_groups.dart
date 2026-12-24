@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:ghost_messaging/friends/groups.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
 // Stand-ins for what Groups stands on (lib/friends/groups.dart, GroupsPort): several phones in one [World], each

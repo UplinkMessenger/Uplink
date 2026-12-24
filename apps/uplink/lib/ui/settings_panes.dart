@@ -35,7 +35,7 @@ import '../safety/abuse_report.dart' show MadeReport;
 import '../sms.dart';
 import '../store_build.dart';
 import '../summaries.dart';
-import '../voice/voice_settings.dart';
+import 'package:uplink_voice/voice_settings.dart';
 import 'account_screens.dart' show DevicesScreen;
 import 'agents_pane.dart';
 import 'api_pane.dart';
@@ -60,7 +60,7 @@ import 'rcs_setup.dart';
 import 'report_sheet.dart' show ReportsMadeList, reportsMadeKey;
 import 'security_page.dart';
 import 'settings_appearance.dart';
-import 'settings_cache.dart';
+import '../files/ui/settings_cache.dart' show fileCacheSettings;
 import 'settings_model.dart';
 import 'settings_notifications.dart';
 import 'settings_shortcuts.dart';
@@ -253,7 +253,7 @@ List<SettingsSection> _sectionsEach() => [
     summary: (m) => 'Delivery ${_onOff(m.app.flag('delivery_reports')).toLowerCase()} · read ${_onOff(m.app.readReports).toLowerCase()}',
     page: _receipts,
   ),
-  // Calls (lib/voice/voice_settings.dart), on the phone and on a computer alike.
+  // Calls (packages/uplink_voice/lib/voice_settings.dart), on the phone and on a computer alike.
   SettingsSection(
     id: 'voice',
     // Nothing to set where there are no calls (a browser, for now).

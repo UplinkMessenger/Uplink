@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/account/account_crypto.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/stardust/stardust_typed.dart';
 import 'package:ghost_messaging/stardust/stardust_voucher.dart' show Eip712;

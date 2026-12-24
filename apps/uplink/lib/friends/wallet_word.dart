@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../wallet/chains.dart' show EthAddress;
 
 /// A person's signed word that a wallet is theirs, told to their friends in what only those friends can open, so

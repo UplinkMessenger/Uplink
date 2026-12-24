@@ -12,12 +12,12 @@ import 'package:ghost_messaging/ui/settings.dart' show SettingsSectionScreen;
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
 import 'package:ghost_messaging/ui/voice_pane.dart';
 import 'package:ghost_messaging/voice/channels.dart';
-import 'package:ghost_messaging/voice/ducking.dart';
+import 'package:uplink_voice/ducking.dart';
 import 'package:ghost_messaging/voice/headset_note.dart';
 import 'package:ghost_messaging/voice/music_sink.dart';
-import 'package:ghost_messaging/voice/rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:ghost_messaging/voice/voice_settings.dart';
+import 'package:uplink_voice/voice_settings.dart';
 
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
@@ -26,7 +26,7 @@ import 'support/space_call_harness.dart';
 /// microphone is in use plays everything at a call's quality, and the call says so, with one press to make this
 /// computer's own microphone the system's, which the call follows (lib/voice/headset_note.dart,
 /// lib/ui/headset_line.dart); and on Windows, whose other apps follow a setting of Windows' own that no call app can
-/// change, Settings says so and opens it (lib/voice/ducking.dart).
+/// change, Settings says so and opens it (packages/uplink_voice/lib/ducking.dart).
 
 /// Stands in for flutter_webrtc's sound devices, writing down each thing asked of it in order.
 class _Sound implements SoundDevices {
@@ -55,7 +55,7 @@ class _Sound implements SoundDevices {
   Future<void> selectOutput(String id) async => asked.add('output:$id');
   @override
   Future<void> speakerphone(bool on) async {}
-  // Windows can't say: asked on Windows alone (lib/voice/rtc.dart).
+  // Windows can't say: asked on Windows alone (packages/uplink_voice/lib/rtc.dart).
   @override
   Future<({String input, String output})> defaults() async => (input: '', output: '');
 }
@@ -183,8 +183,8 @@ void main() {
     Voice.instance.testApp = null;
   });
 
-  /// The native half's voice processing and its lowering of other sounds answered at once (lib/voice/voice_fx.dart,
-  /// lib/voice/ducking.dart), as a microphone changed in a call tells both again, and WebRTC's events listened to with
+  /// The native half's voice processing and its lowering of other sounds answered at once (packages/uplink_voice/lib/voice_fx.dart,
+  /// packages/uplink_voice/lib/ducking.dart), as a microphone changed in a call tells both again, and WebRTC's events listened to with
   /// nothing to say, as call_float_test.dart does: a widget test keeps a clock of its own, and a channel left to the
   /// engine answers outside it, so a call's media is started and stopped beside it (runAsync) and what the line does in
   /// the call is answered here.
@@ -201,7 +201,7 @@ void main() {
   group('when the call says so', () {
     test('a call through a Bluetooth headset in call mode is offered this computer\'s microphone, the call\'s speaker asked about', () async {
       // With Apple's voice processing ("Lower other sounds in calls") the speaker chosen is the call's; without it a
-      // Mac's call plays to the system's own whatever is chosen (lib/voice/rtc.dart), and that is what is asked about.
+      // Mac's call plays to the system's own whatever is chosen (packages/uplink_voice/lib/rtc.dart), and that is what is asked about.
       for (final (settings, speaker) in const [(VoiceSettings(output: _airPods, duckOthers: true), _airPods), (VoiceSettings(output: _airPods), '')]) {
         askedOf = [];
         final m = RtcMedia(settings: settings, light: true);
@@ -226,7 +226,7 @@ void main() {
 
     test('nothing where the call talks through a microphone chosen, or the system\'s own is this computer\'s or no headset\'s', () async {
       for (final (id, name) in const [('BuiltInMicrophoneDevice', 'MacBook Air Microphone'), ('70-A7-41-00-00-01:input', 'AirPods Pro')]) {
-        // A microphone chosen is a Mac call's only with Apple's voice processing (lib/voice/rtc.dart).
+        // A microphone chosen is a Mac call's only with Apple's voice processing (packages/uplink_voice/lib/rtc.dart).
         final chosen = RtcMedia(settings: VoiceSettings(input: id, inputName: name, duckOthers: true), light: true);
         await chosen.start();
         expect(chosen.input, id);
@@ -417,7 +417,7 @@ void main() {
       await settle(tester);
       expect(used, [_ownMic], reason: 'the system asked to make it its own');
       // A microphone chosen in a Mac call without Apple's voice processing stops the call's sound until it ends
-      // (lib/voice/rtc.dart): none is chosen there, and no other is opened.
+      // (packages/uplink_voice/lib/rtc.dart): none is chosen there, and no other is opened.
       expect(sound.asked, isEmpty);
       expect(first.track.stopped, isFalse, reason: 'the call goes on with its own microphone, which follows the system\'s');
       expect(m.input, isEmpty);

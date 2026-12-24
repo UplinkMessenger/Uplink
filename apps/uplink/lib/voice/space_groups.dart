@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// Groups of spaces in the Spaces tab, named by the person: each a heading the spaces under it can be folded away
 /// beneath. Spaces in no group stand at the top, as before. A linked Discord server is a group of its own

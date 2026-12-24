@@ -8,13 +8,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/voice/music_sink.dart';
-import 'package:ghost_messaging/voice/rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 import 'package:ghost_messaging/voice/spotify.dart';
 import 'package:ghost_messaging/voice/spotify_app.dart';
 import 'package:ghost_messaging/voice/spotify_link.dart';
 import 'package:ghost_messaging/voice/spotify_lossless.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:ghost_messaging/voice/voice_settings.dart';
+import 'package:uplink_voice/voice_settings.dart';
 
 import 'support/lossless_stand_ins.dart';
 import 'support/spotify_stand_ins.dart';

@@ -14,7 +14,7 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/me/me.dart' show AppMeStore;
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 
 import 'support/fake_friends.dart';

@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// The Marketplace on the relay that is really there (relay/lib/market.dart, behind satellite.im/market), checked by
 /// hand after tool/release/deploy-relay.mjs and

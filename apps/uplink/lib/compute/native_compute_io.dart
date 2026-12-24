@@ -14,20 +14,11 @@ import 'thumbnails_types.dart';
 export 'history_types.dart';
 export 'thumbnails_types.dart';
 
-part 'restore_bindings.dart';
-part 'encoded_bindings.dart';
-part 'chronology_bindings.dart';
 part 'history_bindings.dart';
-part 'assistant_picture_bindings.dart';
-part 'profile_image_bindings.dart';
-part 'sticker_bindings.dart';
-part 'thumbnails_bindings.dart';
-part 'recap_bindings.dart';
+part 'images_bindings.dart';
+part 'transfers_bindings.dart';
+part 'text_bindings.dart';
 part 'recording_bindings.dart';
-part 'topics_bindings.dart';
-part 'peers_bindings.dart';
-part 'file_chunk_bindings.dart';
-part 'digest_bindings.dart';
 
 /// Keep in sync with the target dependencies in native/uplink_compute.
 /// Use the actual OS even when a test overrides Flutter's target platform.

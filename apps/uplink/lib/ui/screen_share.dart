@@ -3,7 +3,7 @@
 /// who is sharing. And its sound (GMFB-63; lib/voice/screen_sound.dart): a switch where the screen is chosen, on a PC
 /// and a Mac, and the viewer's loudness on the large view of a screen shared with it.
 ///
-/// The screen goes out in the camera's place (lib/voice/rtc.dart, RtcMedia.setScreen), so it reaches everyone already
+/// The screen goes out in the camera's place (packages/uplink_voice/lib/rtc.dart, RtcMedia.setScreen), so it reaches everyone already
 /// connected with nothing worked out again; each member's 'me' says it is a screen ('s'), and it is drawn whole, never
 /// cropped or mirrored.
 library;

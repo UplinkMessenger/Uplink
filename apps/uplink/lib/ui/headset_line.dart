@@ -16,7 +16,7 @@ import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../voice/channels.dart';
 import '../voice/headset_note.dart';
-import '../voice/rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 import 'common.dart';
 import 'dialup/bevel.dart' show isBevelChrome;
 

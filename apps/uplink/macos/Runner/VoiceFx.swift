@@ -8,7 +8,7 @@ import VoiceFxC
 import WebRTC
 import flutter_webrtc
 
-/// What is done to the microphone before Opus, on the Mac (lib/voice/voice_fx.dart): RNNoise, DeepFilterNet where its
+/// What is done to the microphone before Opus, on the Mac (packages/uplink_voice/lib/voice_fx.dart): RNNoise, DeepFilterNet where its
 /// model is in the app, and the gain, from native/voicefx, run in
 /// flutter_webrtc's capture post-processing hook on WebRTC's audio thread.
 final class VoiceFx: NSObject, ExternalAudioProcessingDelegate {
@@ -109,7 +109,7 @@ final class VoiceFx: NSObject, ExternalAudioProcessingDelegate {
       // engine and its voice processing taken down). flutter_webrtc closes on the main thread, so the window froze as a
       // call ended (sampled on his MacBook Air: the main thread 2.6 s
       // in PeerConnection::Close). Closed here first, on another thread; the plugin's own close, asked for right after
-      // (lib/voice/rtc.dart, RtcMedia.closeConnection), finds it closed and comes straight back.
+      // (packages/uplink_voice/lib/rtc.dart, RtcMedia.closeConnection), finds it closed and comes straight back.
       case "closeConnection":
         let args = call.arguments as? [String: Any] ?? [:]
         guard let id = args["id"] as? String,
@@ -133,14 +133,14 @@ final class VoiceFx: NSObject, ExternalAudioProcessingDelegate {
     }
     self.channel = channel
 
-    // Whether other apps are turned down in a call (lib/voice/ducking.dart). Apple's voice processing does it, as
+    // Whether other apps are turned down in a call (packages/uplink_voice/lib/ducking.dart). Apple's voice processing does it, as
     // WebRTC's sound device asks: left to itself it lowers everything else, and again whenever someone speaks. Told
     // aside: the sound device
     // answers on its own thread, and the window is not kept waiting for it. Nothing to tell before the first call.
     let ducking = FlutterMethodChannel(name: "ghost/ducking", binaryMessenger: messenger)
     ducking.setMethodCallHandler { call, result in
       // Whether a call's microphone is a Bluetooth headset's, the one microphone let go of while muted
-      // (lib/voice/rtc.dart, micLetGoAfter). Asked aside too: the system's sound can keep an asker waiting.
+      // (packages/uplink_voice/lib/rtc.dart, micLetGoAfter). Asked aside too: the system's sound can keep an asker waiting.
       if call.method == "headsetMic" {
         let uid = (call.arguments as? [String: Any])?["uid"] as? String ?? ""
         DispatchQueue.global(qos: .userInitiated).async {
@@ -159,7 +159,7 @@ final class VoiceFx: NSObject, ExternalAudioProcessingDelegate {
         // with Apple's usual turning down.
         if leave {
           // Without it the Mac's sound is one unit, on the pair macOS makes of its own microphone and speaker, and a
-          // unit asked for a device with one direction stops the call's sound for good (lib/voice/rtc.dart,
+          // unit asked for a device with one direction stops the call's sound for good (packages/uplink_voice/lib/rtc.dart,
           // _systemsOwnOnly). So a microphone or a speaker chosen while Apple's processing ran is let go of before it
           // goes: this can be told in the middle of a call, as the switch is.
           sound.inputDevice = RTCIODevice.defaultDevice(with: .input)

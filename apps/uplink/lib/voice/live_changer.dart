@@ -6,7 +6,7 @@ import 'package:uplink_voice/phrase_cutter.dart';
 
 import 'channels.dart';
 import 'voice_changer.dart';
-import 'voice_fx.dart';
+import 'package:uplink_voice/voice_fx.dart';
 
 // What cuts the microphone's sound into phrases for ElevenLabs (PhraseCutter): in the uplink_voice package since
 // 2026-12-10, and still answered here for the app's own imports.

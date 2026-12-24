@@ -7,7 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import '../../platform_info.dart';
-import '../../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -18,12 +18,12 @@ import '../../desktop/profile.dart' show DeskProfile;
 import '../../sms.dart';
 import '../plugin.dart';
 import '../registry.dart';
-import 'canonical.dart';
+import 'package:uplink_plugin_kit/canonical.dart';
 import 'format.dart';
-import 'manifest.dart';
+import 'package:uplink_plugin_kit/manifest.dart';
 import 'pack_plugin.dart';
 import 'review.dart';
-import 'review_keys.dart';
+import 'package:uplink_plugin_kit/review_keys.dart';
 import '../../analytics/analytics.dart';
 
 /// This device's plugins folder when none is given: on Android the app's own files, on a computer or an iPhone the

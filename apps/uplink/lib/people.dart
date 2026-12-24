@@ -21,7 +21,7 @@ import 'friends/friends.dart';
 import 'friends/groups.dart';
 import 'me/lookup_budget.dart';
 import 'me/me.dart';
-import 'net/carrier.dart';
+import 'package:uplink_routes/carrier.dart';
 import 'net/home_record.dart' show splitUsername;
 import 'net/hub_carrier.dart';
 import 'net/auto_relay.dart';

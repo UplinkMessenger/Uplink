@@ -43,7 +43,7 @@ import '../art/app_icon.dart';
 import '../claude/assistant.dart';
 import '../claude/openai.dart';
 import '../me/me.dart';
-import '../net/forward_secrecy.dart' show FsStore;
+import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
 import '../platform_info.dart';
 import '../sms.dart';
 import '../voice/hangout.dart';

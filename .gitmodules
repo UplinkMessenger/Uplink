@@ -1,3 +1,6 @@
 [submodule "apps/website"]
 	path = apps/website
 	url = https://github.com/UplinkMessenger/website.git
+[submodule "docs/plugins"]
+	path = docs/plugins
+	url = https://github.com/UplinkMessenger/plugins.git

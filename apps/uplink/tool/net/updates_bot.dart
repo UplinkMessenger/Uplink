@@ -12,9 +12,10 @@ import 'package:ghost_messaging/files/files_api.dart' show FilesApi;
 import 'package:ghost_messaging/files/files_http.dart' show IoFilesHttp;
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/chat/mentions.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
@@ -35,8 +36,8 @@ import 'package:ghost_messaging/voice/voice.dart';
 /// THREAD posts into the thread of the bot's own newest message in SPACE whose words begin with THREAD, as the app
 /// sends a reply in a thread ([HangoutRoom.sendWith]'s `thread`); with no such message it fails, posting nothing.
 ///
-/// `edit` changes the bot's own newest message in SPACE whose words begin with MATCH. WHO='kevin=<ghost
-/// id>,jerbo=<ghost id>' makes each "@kevin"
+/// `edit` changes the bot's own newest message in SPACE whose words begin with MATCH.
+/// `WHO='kevin=<ghost id>,jerbo=<ghost id>'` makes each "@kevin"
 /// in the words a mention of that id, in a post or an edit; an edit changes the words but notifies nobody.
 ///
 /// PICTURES sends a post with up to [picturesMost] pictures, as the app

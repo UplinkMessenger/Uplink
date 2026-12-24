@@ -156,7 +156,7 @@ open class MainActivity : FlutterActivity() {
     private var saveFrom: File? = null
 
     /**
-     * Files shared into the app from another (a Files space's "Add to", lib/ui/files_space/share_in.dart): their content
+     * Files shared into the app from another (a Files space's "Add to", lib/files/ui/share_in.dart): their content
      * addresses, held until Dart asks for them when it was not yet listening.
      */
     private var pendingShared: List<String>? = null
@@ -265,7 +265,7 @@ open class MainActivity : FlutterActivity() {
         // The local network route hears what is said to a whole Wi-Fi network only while Android is told it listens
         // (LanEar.kt): asked for by Dart as the route opens, and held no longer than it is open.
         LanEar.register(applicationContext, messenger)
-        // The LoRa route's board plugged in by USB (LoraUsb.kt, lib/net/lora/mesh_link_usb.dart): opened only when Dart asks.
+        // The LoRa route's board plugged in by USB (LoraUsb.kt, packages/uplink_routes/lib/lora/mesh_link_usb.dart): opened only when Dart asks.
         LoraUsb.register(applicationContext, messenger)
         LoraUsb.notice(intent)
         // The built-in VPN's tunnel (VpnTunnel.kt, lib/vpn/tunnel.dart): nothing runs until Dart asks for it.

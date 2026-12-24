@@ -19,7 +19,7 @@ import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/github/github.dart';
 import 'package:ghost_messaging/github/link.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/sms.dart' show Attachment;
 import 'package:ghost_messaging/ui/boned.dart';

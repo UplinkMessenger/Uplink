@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/account/account_crypto.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/vpn/vpn.dart' show vpnWalletWords;
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/eth_tx.dart';

@@ -36,7 +36,7 @@ class CallService : Service() {
         /**
          * [screen]: this device is sharing its screen (GMFB-27). Android 14 lets a screen be captured only under a
          * foreground service of the media projection kind, started after the person agreed to share and before the
-         * capture begins, so the app says so between the two (lib/voice/rtc.dart, RtcMedia.setScreen).
+         * capture begins, so the app says so between the two (packages/uplink_voice/lib/rtc.dart, RtcMedia.setScreen).
          */
         fun start(context: Context, name: String, video: Boolean, screen: Boolean = false) {
             val i = Intent(context, CallService::class.java).putExtra("name", name).putExtra("video", video).putExtra("screen", screen)

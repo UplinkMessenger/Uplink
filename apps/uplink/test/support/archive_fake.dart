@@ -3,8 +3,8 @@ import 'dart:typed_data';
 
 import 'package:ghost_messaging/discord_clone/archive.dart';
 import 'package:ghost_messaging/files/files_model.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/file_seal.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/file_seal.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 /// A file store for the Discord archive's tests: each file sealed as the app seals a chat's file (FileSeal, its own

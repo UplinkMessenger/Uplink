@@ -18,7 +18,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../kit/settings_kit.dart';
 import '../../market/market_files.dart';
 import '../../plugins/pack/pack.dart';
@@ -147,7 +147,7 @@ Future<void> _pasted(BuildContext context) async {
   await loadDevPlugin(context, () => InstalledPlugins.instance.loadDev(utf8.encode(text), const DevSource('paste')));
 }
 
-/// A .uplinkplugin shared in from another app on Android with developer mode on (lib/ui/files_space/share_in.dart):
+/// A .uplinkplugin shared in from another app on Android with developer mode on (lib/files/ui/share_in.dart):
 /// loaded in development, not put in a Files space. [read] gives its bytes (the copy Android's share hands over).
 Future<void> loadSharedPlugin(BuildContext context, String source, String name, {Future<Uint8List?> Function(String source)? read}) async {
   Uint8List? bytes;

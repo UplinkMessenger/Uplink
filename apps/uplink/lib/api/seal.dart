@@ -9,7 +9,7 @@ import 'dart:typed_data';
 
 
 import '../desktop/link/crypto.dart' show DeskCrypto;
-import '../net/fast_gcm.dart';
+import 'package:uplink_crypto/fast_gcm.dart';
 
 /// What one secret makes: the channel, its token and the key, with sealing and opening under that key.
 class ApiSeal {

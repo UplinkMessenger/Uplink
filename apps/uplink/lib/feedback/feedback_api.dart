@@ -4,7 +4,7 @@ import 'dart:io';
 import '../platform_info.dart';
 import 'dart:typed_data';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import '../web/http.dart' show pageHttp;
 
