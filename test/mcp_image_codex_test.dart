@@ -1,3 +1,6 @@
+// Image plugins through the real Codex app (lib/mcp_images/codex.dart). Each test is skipped unless its --dart-define
+// is given, TEST_MCP_PACKAGE for the first and TEST_LOCAL_CODEX for the second.
+
 import 'dart:convert';
 import 'dart:io';
 

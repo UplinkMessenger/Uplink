@@ -1,3 +1,5 @@
+// The palette's search while its worker (lib/compute/message_search.dart) is late, refuses or gives a broken answer.
+// The worker here ignores being cancelled, so an old reply always arrives and must never be shown.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

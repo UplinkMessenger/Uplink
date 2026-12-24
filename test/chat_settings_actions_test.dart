@@ -1,3 +1,5 @@
+// The settings of one chat (lib/ui/chat_settings.dart), with a friend by username, a phone number or a group:
+// verifying, blocking, dialling and renaming, and what is said when a change is refused.
 import 'dart:async';
 import 'dart:convert';
 

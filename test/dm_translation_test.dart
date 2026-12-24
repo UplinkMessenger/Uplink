@@ -1,3 +1,6 @@
+// Translating direct messages (lib/plugins/translate_host.dart): on the device with Apple's translation, or through the
+// paired phone. Only messages that came in are translated, never your own.
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';

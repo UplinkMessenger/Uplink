@@ -1,3 +1,5 @@
+// A video in a text conversation (lib/ui/video.dart): its preview, its menu and pressing Play.
+// Rows are reused as the list scrolls, so a late answer for one clip must not start or show another.
 import 'dart:async';
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;

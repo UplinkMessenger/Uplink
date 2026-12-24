@@ -1,3 +1,6 @@
+// The panel where an image plugin is connected and used (lib/ui/mcp_image_panel.dart). A picture joins the draft only
+// when Add to draft is pressed.
+
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 import 'dart:typed_data';

@@ -1,3 +1,5 @@
+// Codex, the second assistant (lib/claude/openai.dart): the requests sent to OpenAI, tool calls resumed after an
+// interruption, and what each model costs. The agent that runs them is Claude's, lib/claude/claude_agent.dart.
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';

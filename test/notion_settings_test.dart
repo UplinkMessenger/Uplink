@@ -1,3 +1,5 @@
+// A circle's Notion connection (lib/ui/notion_settings.dart): adding, checking and removing the token, and who may. The
+// saved token is never shown again, and a late answer from Notion cannot undo a newer choice.
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';

@@ -1,3 +1,5 @@
+// How the look of things answers a change: message effects under reduced motion, a shared wallpaper, special badges
+// given and revoked, and a theme changed while a profile picture is being cropped.
 import 'dart:convert';
 import 'dart:io';
 

@@ -1,3 +1,6 @@
+// Profile pictures cropped and saved in three sizes (lib/me/picture_make.dart), in Rust as in Dart. A small picture is
+// never made larger.
+
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' show Rect;

@@ -1,3 +1,5 @@
+// The shop's fitting room, where a whole look is tried on before it is bought. Covers phones,
+// computers, German and Arabic on a small screen, and the builds and devices where buying is not allowed.
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';

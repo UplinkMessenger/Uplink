@@ -1,3 +1,5 @@
+// The controls of two built-in filters: chats held back by the human check (lib/plugins/human_check.dart), and the
+// Cleaner (lib/plugins/cleaner.dart), which goes on after one conversation fails to delete.
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';

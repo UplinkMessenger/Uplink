@@ -1,3 +1,6 @@
+// The add-friend drawer (lib/ui/add_friend_drawer.dart) when something goes wrong: a taken username, a directory that
+// can't be reached, a payment refused. Nobody is charged twice, and no request is said to be delivered when it wasn't.
+
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';

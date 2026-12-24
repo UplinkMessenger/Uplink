@@ -1,3 +1,5 @@
+// The sums behind the TL;DR page's widgets (lib/tldr/tldr_insights.dart), with no screen: filters, unanswered
+// questions, topics, links and activity. Also what a saved widget's bad settings fall back to.
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';

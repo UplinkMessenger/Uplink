@@ -1,3 +1,5 @@
+// Looking a person up in a network's directory (lib/ui/people_lookup.dart). A name typed for one account or workspace
+// must never be sent to another that took its place meanwhile.
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';

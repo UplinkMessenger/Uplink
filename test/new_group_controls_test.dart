@@ -1,3 +1,5 @@
+// The New group form (lib/ui/new_group.dart) when things change under it: a friend who is no longer one, and a group
+// that is refused after its name and people were filled in.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/friends.dart';

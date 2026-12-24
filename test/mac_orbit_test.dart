@@ -1,3 +1,6 @@
+// The Mac's welcome window (lib/ui/orbit/orbit_scene.dart), whose artwork reaches past the window's edges: the buttons
+// stay inside, and the scene stops moving while the app is hidden.
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_seen.dart';

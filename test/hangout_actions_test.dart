@@ -1,3 +1,6 @@
+// What can be done on a space's own page (lib/ui/hangout_screen.dart): threads, mentions, slow mode, author menus,
+// pasted pictures and translation. test/hangout_shell_actions_test.dart has the same page inside the desktop shell.
+
 import 'dart:io';
 
 import 'package:flutter/services.dart';

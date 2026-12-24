@@ -1,3 +1,5 @@
+// Choosing a look in Appearance (lib/ui/theme_picker.dart, lib/appearance/looks.dart), and what each shipped look sets.
+// Checks that text stays readable, that Orbit is the look at first, and that saved choices come back.
 import 'dart:io';
 import 'dart:ui' as ui;
 

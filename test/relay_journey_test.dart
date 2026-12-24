@@ -1,3 +1,5 @@
+// One friend request between two relays, through the real screens on both sides, accepted and declined. The relays run
+// in memory; test/live/relay_journey_live_test.dart does the same on the real ones.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';

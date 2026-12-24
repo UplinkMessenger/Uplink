@@ -1,3 +1,5 @@
+// The invite pass (lib/ui/referral_page.dart): loading it, copying and sharing the link, entering a friend's code. An
+// answer for an earlier phone number must not show for the new one.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

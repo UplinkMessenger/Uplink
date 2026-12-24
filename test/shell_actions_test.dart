@@ -1,3 +1,5 @@
+// The app's shell (lib/ui/shell.dart) as one piece: keyboard commands, Back and history, incoming calls, circle invites
+// and links, notices, and which pane opens or closes on a phone and on a computer.
 import 'dart:async';
 import 'dart:io';
 

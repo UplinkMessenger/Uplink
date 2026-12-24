@@ -1,3 +1,5 @@
+// Loading placeholders, drawn from the real page as grey shapes (lib/ui/boned.dart, lib/ui/skeleton.dart).
+// They keep the page's layout, are read out once by a screen reader, and fetch nothing themselves.
 import 'dart:async';
 import 'dart:io';
 

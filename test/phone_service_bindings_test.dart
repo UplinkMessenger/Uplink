@@ -1,3 +1,5 @@
+// What the Android phone answers for the computer over the platform channel (registerPhoneAnswers in lib/main.dart),
+// and which messages and joins it raises a notification for (watchPhoneAlerts there).
 import 'dart:async';
 
 import 'package:flutter/services.dart';

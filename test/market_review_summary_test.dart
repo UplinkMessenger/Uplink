@@ -1,3 +1,6 @@
+// The notes a marketplace reviewer reads about a plugin (lookClosely in lib/ui/market/review_item.dart): each rule,
+// link and native feature in it, so none is overlooked.
+
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';

@@ -1,3 +1,5 @@
+// Guards on speed fixes in several screens: few rebuilds per message, long lists built as they scroll, no file checks
+// while drawing, and no blur in plain mode (GHOST_PLAIN).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

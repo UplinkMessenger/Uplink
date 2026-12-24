@@ -1,3 +1,5 @@
+// Which automod rules a space obeys as its roles change, and messages held until a moderator approves them.
+// Tests lib/voice/space_moderation.dart without any screen.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/automod/automod.dart';
 import 'package:ghost_messaging/automod/automod_signed.dart';

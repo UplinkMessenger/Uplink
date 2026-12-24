@@ -1,3 +1,5 @@
+// What a plugin package may ask of the app (lib/plugins/pack/pack.dart): the SDK version it names, what its previews
+// can reach, and that a tool loses its access once it is switched off, replaced or removed.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';

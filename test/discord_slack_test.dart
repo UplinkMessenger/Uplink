@@ -1,3 +1,5 @@
+// Threads in Discord and Slack (lib/ui/inbox_thread.dart): opening, starting, replying and reading them, with the
+// helper's events arriving late, twice or out of order. Nothing may cross from one workspace into another.
 import 'dart:io';
 
 import 'package:flutter/services.dart';

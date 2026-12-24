@@ -1,3 +1,5 @@
+// The check that CI's Mac and native suites really ran (tool/ci/optional_tests.dart). A missing, skipped or failed case
+// in the log must fail the job, since these suites can look green without their libraries.
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import '../tool/ci/optional_tests.dart' show checkOptional, launchSuites, macSuites, optionalSuites;

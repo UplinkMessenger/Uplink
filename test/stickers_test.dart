@@ -1,3 +1,5 @@
+// The bundled sticker pack (lib/stickers.dart): every picture animates, loops and is small enough for a picture
+// message. Packs no longer offered must still draw in old messages.
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';

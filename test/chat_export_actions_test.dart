@@ -1,3 +1,5 @@
+// Exporting a conversation (lib/ui/export_ui.dart) as Markdown, JSON or an archive. A file that cannot be read is named
+// in the export and does not stop the rest.
 import 'dart:convert';
 import 'dart:io';
 

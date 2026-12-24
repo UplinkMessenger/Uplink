@@ -1,3 +1,5 @@
+// Drafts, reminders, connected accounts and plugin settings carried between a person's devices
+// (lib/plugins/portable_sync.dart). Two devices that changed things apart must end up the same, in either order.
 import 'dart:convert';
 
 import 'package:flutter/services.dart';

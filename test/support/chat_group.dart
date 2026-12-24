@@ -1,3 +1,5 @@
+// A made-up group chat, "Film club", for tests of group conversations.
+// It keeps what was sent and typed in lists, and sends nothing.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/groups.dart';
 

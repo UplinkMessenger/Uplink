@@ -1,3 +1,6 @@
+// What sets off a screen effect (lib/effects.dart): the phrases, a lone emoji, a reaction, and the "(sent with Lasers)"
+// an iPhone adds to a text. test/effect_render_test.dart has how they are drawn.
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/effects.dart';
 import 'package:ghost_messaging/chat/reactions.dart';

@@ -1,3 +1,5 @@
+// Nameplates and what is worn with them (lib/ui/name_tags/name_tags.dart): moving and still plates, a role's colour
+// over the name, and every moving part stopping together under reduced motion.
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';

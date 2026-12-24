@@ -1,3 +1,6 @@
+// Saving a linked network's messages (lib/inbox/kept_writer.dart), with the length counted in Rust. A save that fails
+// leaves the file before it whole.
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';

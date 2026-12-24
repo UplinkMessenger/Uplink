@@ -1,3 +1,6 @@
+// A chat on another network over several steps (lib/ui/inbox_ui.dart): replying, editing and deleting, where the
+// network refuses or answers late. What was typed since is never overwritten.
+
 import 'dart:async';
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;

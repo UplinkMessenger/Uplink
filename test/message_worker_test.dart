@@ -1,3 +1,6 @@
+// Message search in the Rust library (lib/compute/search_factory.dart, native/uplink_compute), run on the fixtures the
+// Rust tests use too. An answer to an older question is thrown away.
+
 import 'dart:convert';
 import 'dart:io';
 

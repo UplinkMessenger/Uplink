@@ -1,3 +1,5 @@
+// A made-up picture-making plugin and its pictures, for tests of chats that offer one (lib/ui/mcp_image_panel.dart).
+// finishImage closes the panel as if the picture had been made.
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';

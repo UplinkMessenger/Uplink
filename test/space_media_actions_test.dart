@@ -1,3 +1,5 @@
+// Files, pictures, videos and stickers in a space's chat (lib/ui/space_chat_files.dart): previews, downloads and
+// retries. A download that comes back late must not replace a newer file of the same name.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

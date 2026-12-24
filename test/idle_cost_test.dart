@@ -1,3 +1,6 @@
+// Work the app avoids while nothing changes: message timelines used again (lib/inbox/threads.dart), decoded pictures
+// kept within a limit, and decorative motion stopped while the window is behind.
+
 import 'dart:convert';
 import 'dart:typed_data';
 

@@ -1,3 +1,6 @@
+// Linking other accounts and a phone number to a profile (lib/ui/me.dart), and the handles being watched. A code or
+// proof asked for one handle can't be used after it is edited.
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';

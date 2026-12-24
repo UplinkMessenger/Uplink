@@ -1,3 +1,5 @@
+// Settings' File cache page (lib/files/ui/settings_cache.dart): what is kept, its limits and clearing it. Anything that
+// would delete files asks first, and errors are told in plain words.
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';

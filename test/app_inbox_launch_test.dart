@@ -1,3 +1,5 @@
+// Two steps of the launch in lib/main.dart. A phone's own store that cannot be read stops with a notice and is left as
+// it was, and the chat networks start one after another, never one turned off meanwhile.
 import 'dart:io';
 
 import 'package:flutter/services.dart';

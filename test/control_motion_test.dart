@@ -1,3 +1,5 @@
+// The highlight that slides between tabs (lib/ui/inbox_selector.dart) and the short effects of controls
+// (lib/ui/interaction_motion.dart), still under reduced motion. test/inbox_keyboard_controls_test.dart borrows from it.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

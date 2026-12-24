@@ -1,3 +1,6 @@
+// How a chat network's adapter is fetched, checked and started (lib/inbox/helper_store.dart), and only once it is
+// turned on. The tests on the compiled Teams and Google Chat adapters run only with
+// --dart-define=CHECK_ADAPTER_BINARIES=true.
 import 'dart:async';
 import 'dart:io';
 

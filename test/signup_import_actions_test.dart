@@ -1,3 +1,5 @@
+// Filling in the sign-up form from a Discord, Signal or Telegram account (lib/ui/sign_up_from.dart).
+// Covers late, partial and failed answers, and that leaving the form stops the reading.
 import 'dart:async';
 import 'dart:io';
 

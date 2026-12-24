@@ -1,3 +1,5 @@
+// Making and sharing a theme of one's own (lib/ui/custom_theme_editor.dart), as a pasted code or as a file
+// (lib/appearance/look_file.dart). Nothing changes until it is saved.
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart';

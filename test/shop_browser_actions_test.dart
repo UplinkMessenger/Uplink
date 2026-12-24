@@ -1,3 +1,5 @@
+// Looking around the shop (lib/ui/shop/shop_page.dart): filters, trying things on, previews and checkout that fails.
+// Every purchase stops at a made-up ledger, so no wallet, key or network is used.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';

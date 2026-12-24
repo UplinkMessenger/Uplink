@@ -1,3 +1,5 @@
+// What the Marketplace's submit, report and review pages do when something goes wrong: signed out, relay away, a broken
+// file, a slow answer pressed twice. The relay is the stand-in in test/support/market_fakes.dart.
 import 'dart:async';
 import 'dart:io';
 

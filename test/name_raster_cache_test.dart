@@ -1,3 +1,6 @@
+// Names drawn once and kept as images for the name effects (lib/ui/name_raster_cache.dart): what counts as the same
+// drawing, and which is dropped first when the cache is full.
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ui/name_raster_cache.dart';

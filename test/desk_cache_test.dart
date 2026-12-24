@@ -1,3 +1,5 @@
+// The sealed copies of a phone's conversations that a paired computer keeps (lib/desktop/cache.dart): the format on
+// disk stays the same, and a late write never brings back what was cleared.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';

@@ -1,3 +1,6 @@
+// When the app cuts its caches because memory is short, and when it lets them grow again
+// (lib/memory_policy_controller.dart). One low reading changes nothing unless it is critical.
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/memory_policy.dart';
 import 'package:ghost_messaging/memory_policy_controller.dart';

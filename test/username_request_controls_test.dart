@@ -1,3 +1,5 @@
+// Claiming a first username, and friend requests made by username or by an add-me link (lib/ui/username_friends.dart).
+// Nothing is claimed or sent twice, and a request is taken back only after asking.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

@@ -1,3 +1,5 @@
+// Search in the command palette (lib/ui/command_palette/command_palette.dart) over everything it reads: messages,
+// people, circles, files, reminders and saved searches. test/command_search_test.dart covers the filters alone.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

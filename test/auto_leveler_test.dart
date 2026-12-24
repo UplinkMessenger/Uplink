@@ -1,3 +1,5 @@
+// The plugin that evens out how loud people are in a call (lib/plugins/auto_leveler.dart), and the slow gain changes it
+// makes (lib/voice/leveler.dart).
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';

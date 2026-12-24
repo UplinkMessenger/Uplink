@@ -1,3 +1,6 @@
+// Reading how much memory is free from Linux's /proc/meminfo (lib/memory_sampler.dart), the reading that
+// lib/memory_policy.dart acts on.
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

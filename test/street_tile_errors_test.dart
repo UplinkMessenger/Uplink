@@ -1,3 +1,5 @@
+// Clearing out old map pictures (lib/drop/street_map.dart) while the system deletes the same files.
+// Neither that nor a read-only cache may stop the map that was asked for.
 import 'dart:async';
 import 'dart:io';
 

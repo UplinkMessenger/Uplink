@@ -1,3 +1,6 @@
+// Opening a call recording (lib/voice/recording_playback.dart): the loudness drawn for each voice and the WAV that
+// plays are the same from Rust as from Dart.
+
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';

@@ -1,3 +1,5 @@
+// Who may write in a space, people, agents or both, chosen as it is made or in its settings
+// (lib/ui/circles/circle_settings.dart). Choosing agents only also has to undo read-only, SMS and an open web link.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/agents/agent.dart' show SpaceAgentMode;

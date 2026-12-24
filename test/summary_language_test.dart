@@ -1,3 +1,5 @@
+// Summaries are written in the language the person chose (lib/ai/summary_language.dart).
+// Saved ones are kept apart by language, and one still being written cannot land under the new language.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

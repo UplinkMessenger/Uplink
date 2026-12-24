@@ -1,3 +1,5 @@
+// The setup step that asks Android to let Uplink handle texts, and the RCS step after it (lib/ui/setup.dart,
+// lib/ui/rcs_setup.dart). Covers a refusal, a missing answer, and coming back from Android's own settings.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

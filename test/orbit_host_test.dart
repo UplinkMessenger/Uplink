@@ -1,3 +1,5 @@
+// The welcome window's Orbit scene (lib/ui/orbit/orbit_scene.dart) in the computer app's own small window: it pauses
+// while hidden, follows reduced motion, and never rebuilds the form in front of it.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

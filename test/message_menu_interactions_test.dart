@@ -1,3 +1,6 @@
+// How a message's menu on a computer answers the mouse (lib/kit/message_menu.dart): one reaction lit at a time, and
+// Delete in its own colour. test/message_menu_test.dart has the whole menu, opened on a message.
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

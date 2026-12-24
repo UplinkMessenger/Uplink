@@ -1,3 +1,6 @@
+// The rules for the release run of the live suite (tool/ci/live_once.dart) without touching the network: every case
+// counted exactly once, nothing skipped. The totals here change with tool/ci/live_cases.json.
+
 import 'dart:convert';
 import 'dart:io';
 

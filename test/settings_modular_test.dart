@@ -1,3 +1,5 @@
+// Settings stays split into files that do not import each other in a circle, checked by reading their import lines. The
+// names other files take from lib/ui/settings.dart and lib/ui/settings_panes.dart must stay.
 import 'dart:io';
 
 import 'package:flutter/services.dart';

@@ -1,3 +1,6 @@
+// The checksum kept with a sealed upload (lib/files/files_api.dart) covers exactly the bytes being sent. An upload that
+// resumes part way gets a new one.
+
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';

@@ -1,3 +1,6 @@
+// The keys shared with each friend (lib/standalone/chats.dart), set up in Rust as in Dart. Blocked friends and invalid
+// keys are left out.
+
 import 'dart:convert';
 import 'dart:typed_data';
 

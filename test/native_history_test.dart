@@ -1,3 +1,5 @@
+// Kept conversations read through the Rust code in native/uplink_compute: unread counts, previews and the last window
+// must match what the Dart decoder gives. Runs against the real library, with no fallback to hide a rejected packet.
 import 'dart:math';
 import 'dart:typed_data';
 

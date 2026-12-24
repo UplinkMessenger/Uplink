@@ -1,3 +1,6 @@
+// Which devices get desktop menus (useDesktopMenus in lib/kit/graphite.dart). A narrow browser window follows the
+// computer or phone it runs on, not its width.
+
 import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/kit/graphite.dart';

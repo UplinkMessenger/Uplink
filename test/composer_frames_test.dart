@@ -1,3 +1,5 @@
+// The message box going from empty to typing, frame by frame: it must pass through states in between. Run with
+// --update-goldens, it also draws the frames into one picture in test/shots, to be looked at.
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';

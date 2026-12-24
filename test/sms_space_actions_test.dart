@@ -1,3 +1,5 @@
+// The page for adding people by text to a circle's SMS space (lib/ui/sms_space_ui.dart).
+// One member's phone does the texting; here its texts land in a list and are never sent.
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';

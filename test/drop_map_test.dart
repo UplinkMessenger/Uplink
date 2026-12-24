@@ -1,3 +1,6 @@
+// The map and the one-time GPS fix of Share Location (lib/drop/street_map.dart). Tiles come only from the OpenStreetMap
+// address, only while the map is allowed, and are kept no longer than their cache headers say.
+
 import 'dart:async';
 import 'dart:io';
 

@@ -1,3 +1,5 @@
+// What a paired phone hands its computer as they connect (watchDeskHandover in lib/desktop/main.dart): who the person
+// is, once, and after that only friends and the account's copies, not on every reconnect. A failure can be tried again.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

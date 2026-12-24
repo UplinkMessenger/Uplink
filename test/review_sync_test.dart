@@ -1,3 +1,5 @@
+// The one-time fresh start of the desktop's kept lists (lib/desktop/review_sync.dart). Old lists are moved aside before
+// anything opens them, and moved back if the new profile cannot be written.
 import 'dart:convert';
 import 'dart:io';
 

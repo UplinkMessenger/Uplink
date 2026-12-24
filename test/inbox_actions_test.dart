@@ -1,3 +1,6 @@
+// The composer and title menu of a chat on another network (lib/ui/inbox_ui.dart): voice messages, attachments and
+// proposed drafts. Nothing goes to a chat that has been left.
+
 import 'dart:async';
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;

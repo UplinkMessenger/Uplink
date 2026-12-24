@@ -1,3 +1,5 @@
+// Reactions that arrive as ordinary texts, such as "Liked ..." from an iPhone (lib/chat/reactions.dart). Each is hung
+// on the message it quotes and its own bubble is hidden, or left alone where no message matches.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/chat/reactions.dart';
 import 'package:ghost_messaging/sms.dart';

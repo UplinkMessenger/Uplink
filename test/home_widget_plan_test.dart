@@ -1,3 +1,6 @@
+// Finding a date and time in a message for the countdown on Android's home screen widget (lib/tldr/chat_plan.dart).
+// Unclear, cancelled and past plans give nothing.
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/tldr/chat_plan.dart';
 

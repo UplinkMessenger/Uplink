@@ -1,3 +1,5 @@
+// What starts when Android wakes the app with no screen (startPhoneServices in lib/main.dart). Local services come up
+// though the network fails, and friends do not see the person as online.
 import 'dart:io';
 
 import 'package:flutter/services.dart';

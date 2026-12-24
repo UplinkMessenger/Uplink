@@ -1,3 +1,6 @@
+// Quitting on a computer waits for unsaved work (lib/desktop/mac_quit.dart), but a service that fails or hangs can't
+// hold it up forever.
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

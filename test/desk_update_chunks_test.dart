@@ -1,3 +1,5 @@
+// Desktop updates that fetch only the changed parts of a file (lib/desktop/update_chunks.dart), with every way back to
+// a full download. The native engine's tests run only with UPLINK_UPDATE_TEST_LIBRARY defined, as pr-ci.yml does.
 import 'dart:convert';
 import 'dart:io';
 

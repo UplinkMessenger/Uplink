@@ -1,3 +1,5 @@
+// The video player's page around the picture (lib/ui/video_screen.dart): waiting for a file, handing it to another app,
+// clearing up temporary copies, subtitles, and watching in step with a call.
 import 'dart:async';
 import 'dart:io';
 

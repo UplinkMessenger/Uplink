@@ -1,3 +1,5 @@
+// Blends, spaces that two circles share (lib/ui/circles/blend_ui.dart): inviting by link or QR code, accepting,
+// leaving, and what an owner, an admin and a guest may each do.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';

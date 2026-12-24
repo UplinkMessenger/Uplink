@@ -1,3 +1,5 @@
+// The built-in plugins as this build ships them (lib/plugins/catalog.dart), against the table in
+// docs/plugin-catalog.md. After a wanted change, --dart-define=UPDATE_PLUGIN_CATALOG=true writes that table again.
 import 'dart:io';
 
 import 'package:flutter/services.dart';

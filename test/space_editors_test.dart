@@ -1,3 +1,5 @@
+// Small edits and fallbacks around spaces: renaming a file or group, a space's description, and thread portraits.
+// Also the legal links on the store build's first page, and a profile effect whose art is missing.
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

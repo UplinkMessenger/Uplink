@@ -1,3 +1,5 @@
+// Messages set to go later (lib/chat/scheduled.dart): picking a time, changing it, sending now and trying again.
+// However often it is asked for, a message is sent once, and a refused one is kept.
 import 'dart:async';
 import 'dart:convert';
 

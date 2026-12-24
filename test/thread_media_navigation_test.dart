@@ -1,3 +1,5 @@
+// Opening a picture or sticker in a text conversation at full size (lib/ui/picture_overlay.dart).
+// Saving it writes the original bytes, once.
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;

@@ -1,3 +1,5 @@
+// Two desktop profiles on one computer share nothing (lib/desktop/profile.dart): GHOST_DESK_DIR moves the data, caches,
+// helpers and folder sync together. Tests of the default profile are sent to a made-up folder, never the user's own.
 import 'dart:convert';
 import 'dart:io';
 

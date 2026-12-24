@@ -1,3 +1,5 @@
+// The right-click and formatting menus round the message box (lib/ui/composer_box.dart), worked by keyboard: the
+// arrows, Enter, closing without a choice, and the way back from a link's menu to its message's.
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/gestures.dart' show kSecondaryMouseButton;

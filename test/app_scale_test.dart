@@ -1,3 +1,5 @@
+// The whole app is drawn a little larger than its layout (lib/ui/app_scale.dart). Window edges, the keyboard, drags and
+// menus must still land where the pointer is.
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/widgets.dart';

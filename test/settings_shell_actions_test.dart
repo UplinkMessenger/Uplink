@@ -1,3 +1,5 @@
+// Settings inside the app's shell (lib/ui/shell.dart): a section that goes away closes its page, a profile opened there
+// leads to its chat, and the relay already in use is not asked to move again.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';

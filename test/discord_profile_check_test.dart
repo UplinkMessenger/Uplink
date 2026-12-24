@@ -1,3 +1,5 @@
+// The Discord name check under Settings › Connections (lib/ui/discord_profile_check.dart): verify, cancel, retry and
+// forget. It is separate from the Discord inbox and never turns that on.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

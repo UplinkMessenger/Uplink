@@ -1,3 +1,6 @@
+// When the file cache is swept, and by which limits (lib/files/file_cache_manager.dart): one sweep at a time, and only
+// in the profile it belongs to. test/disk_cache_test.dart has what a sweep deletes.
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';

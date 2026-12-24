@@ -1,3 +1,5 @@
+// Faults found in the relay audit (docs/audit/relay.md), each kept as a test: two devices writing at once, a history
+// frame lost on the way in, and a slow or broken link when the app picks its relay.
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';

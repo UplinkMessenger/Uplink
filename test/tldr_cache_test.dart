@@ -1,3 +1,5 @@
+// Saved recaps for the TL;DR page (lib/ai/tldr_cache.dart): kept apart by card, model and exact input.
+// The store has a size limit, and failed or oversized answers are not kept.
 import 'dart:convert';
 
 import 'package:flutter/services.dart';

@@ -1,3 +1,5 @@
+// Work done as the app starts: checking a downloaded helper's bytes and deriving the account's keys.
+// The Mac has a native way for both, which must agree with the portable one. Off a Mac that comparison is not made.
 import 'dart:async';
 import 'dart:io';
 

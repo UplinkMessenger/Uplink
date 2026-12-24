@@ -1,3 +1,5 @@
+// Folded groups in the sidebar stay folded after leaving and after a restart, for Slack, Discord and circles.
+// Each workspace keeps its own folds (lib/inbox/workspace_layout.dart).
 import 'dart:convert';
 import 'dart:io';
 

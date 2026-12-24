@@ -1,3 +1,5 @@
+// Parts of a person's profile: the warning when a username changes hands (lib/ui/name_watch_words.dart), vouches, their
+// own links, and the box for a verification code.
 import 'package:flutter/gestures.dart' show kSecondaryButton, PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';

@@ -1,3 +1,5 @@
+// The page of blocked people (lib/ui/blocking.dart): the phone's list, Uplink's own and each network's, and unblocking
+// from each. test/blocking_test.dart covers blocking on Telegram and Signal themselves.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

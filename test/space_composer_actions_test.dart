@@ -1,3 +1,5 @@
+// Writing in a space: attachments, voice clips, replies, mentions, stickers, drafts and sending later.
+// The space, the thread or the right to post can change midway, and nothing may then go to the wrong place.
 import 'dart:async';
 import 'dart:io';
 

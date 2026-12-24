@@ -1,3 +1,5 @@
+// Checking a friend's safety number with the camera (lib/ui/safety_number_ui.dart). Only an exact match picks or marks
+// someone, and a scan that ends after the page is closed changes nothing.
 import 'dart:async';
 import 'dart:convert';
 

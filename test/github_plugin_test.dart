@@ -1,3 +1,6 @@
+// The GitHub plugin (lib/plugins/github.dart): link previews, sign-in with several accounts, and settings. Answers are
+// canned, so no network is used. docs/github-previews.md says how to check it live.
+
 import 'dart:async';
 import 'dart:convert';
 

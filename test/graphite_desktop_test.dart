@@ -1,3 +1,6 @@
+// The Graphite look on a computer: the launch wait, the sidebar and its menus, tabs, selection and hover. The rules
+// behind it are in lib/kit/graphite.dart.
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;

@@ -1,3 +1,5 @@
+// The light that shows a friend has this chat open too (lib/ui/both_here.dart), and who is told that yours is
+// (lib/chat/here.dart). Only friends are told, and nobody with the switch off.
 import 'dart:ui' show PictureRecorder;
 
 import 'package:flutter/widgets.dart';

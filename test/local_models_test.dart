@@ -1,3 +1,6 @@
+// Local AI through Ollama on this computer (lib/claude/local_models.dart): downloading a model, choosing it and
+// chatting. A small server on this machine plays Ollama, and cloud models are refused.
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

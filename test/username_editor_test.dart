@@ -1,3 +1,5 @@
+// Changing your username, from Account and from Profile. The old one stays until the new one is saved.
+// A taken name, a lost connection and a half-typed draft must not lose what was written.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

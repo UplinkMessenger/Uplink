@@ -1,3 +1,5 @@
+// What a circle shows until its history has come from the relay (lib/voice/initial_replay.dart): one steady loading
+// view, never half a list of members, and never longer than a set time.
 import 'dart:async';
 import 'dart:ui' show FrameTiming;
 

@@ -1,3 +1,6 @@
+// The sheet that asks before a marketplace plugin is added (lib/ui/market/market_consent.dart): its colour is taken
+// from the plugin's icon, and its buttons stay in reach on a small phone.
+
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';

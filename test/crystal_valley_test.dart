@@ -1,3 +1,5 @@
+// The Crystal Valley set of cosmetics (lib/me/cosmetics.dart): its three real animations and their stills, checked for
+// size, length and looping, and swapped for the stills under reduced motion.
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';

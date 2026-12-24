@@ -1,3 +1,5 @@
+// Right-click, the Menu key and Shift+F10 on a computer: the menu opens at the pointer or the focused row, and offers
+// what is under it, be it a message, a picture, a link, selected words or a draft.
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';

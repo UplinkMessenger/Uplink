@@ -1,3 +1,5 @@
+// Settings for looks, language, fonts, emoji and sounds, pressed one by one. A look or theme being tried out changes
+// nothing until it is saved.
 import 'dart:io';
 
 import 'package:flutter/services.dart';

@@ -1,3 +1,5 @@
+// The checks a plugin package passes before it is offered, with the My Turn package in test/fixtures/packs as the
+// example. Also holds that built-in plugin ids are unique and every slot they name exists.
 import 'dart:convert';
 import 'dart:io';
 

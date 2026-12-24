@@ -1,3 +1,5 @@
+// Sharing the screen in a call (lib/ui/screen_share.dart), with or without the computer's sound. Capture must not start
+// once the person has left, cancelled or lost the right to share.
 import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 

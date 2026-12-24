@@ -1,3 +1,6 @@
+// Three places where stale state could show: plugins told of reloaded phone settings, the Markdown composer
+// (lib/ui/markdown_field.dart) while a word is being composed, and a Notion card whose reader changed.
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';

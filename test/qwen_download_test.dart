@@ -1,3 +1,5 @@
+// Fetching the AI model that runs on the device, over a bad line: a stopped download goes on from where it was, and a
+// file with the wrong SHA-256 is thrown away. A small local server stands in for Hugging Face.
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';

@@ -1,3 +1,5 @@
+// Small parts of a call and a profile that change as they are shown: the song's progress (lib/ui/activity_card.dart),
+// its cover (lib/ui/spotify_panel.dart), and the remembered shape of each video (lib/ui/tile_grid.dart).
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

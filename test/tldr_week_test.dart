@@ -1,3 +1,5 @@
+// Weekly catch-up (lib/tldr/tldr_week.dart): which of the last seven days' messages are read, and how they are split up
+// for the summary model. Slack and Discord history that could not be read in full is said to be incomplete.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

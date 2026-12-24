@@ -1,3 +1,5 @@
+// Choosing who a new message goes to (lib/ui/compose.dart) while the phone's answers come late or fail: an answer about
+// someone since removed must not open their chat.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

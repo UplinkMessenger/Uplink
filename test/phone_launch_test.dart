@@ -1,3 +1,5 @@
+// A whole Android start with a local profile and no network, up to the first drawn screen. Only one start fits in a
+// process, so test/screenless_phone_launch_test.dart runs the start without a screen from here.
 import 'dart:io';
 import 'dart:ui' show FrameTiming, PlatformDispatcher;
 

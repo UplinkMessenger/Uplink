@@ -1,3 +1,5 @@
+// Discord's voice and stage channels in a server's list (lib/ui/workspace/discord_voice_rows.dart): who is in them, who
+// is talking, and joining, with a full or blocked channel never asked for.
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';

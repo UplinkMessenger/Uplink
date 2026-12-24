@@ -1,3 +1,6 @@
+// The coloured light taken from someone's picture and laid round them in calls (lib/ui/person_light.dart), with the
+// engraved lines behind a payment and the row of faces standing in a room. Checks what is painted, and that nothing
+// moves under reduced motion.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;

@@ -1,3 +1,5 @@
+// How cosmetics are drawn while their pictures load, are missing or are swapped (lib/ui/shader_cosmetics.dart). An
+// older picture must never land on a newer card, and every decoded image must be released.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

@@ -1,3 +1,5 @@
+// The title strip's idea of the window, maximized or in front (lib/ui/window_chrome.dart), when the first question to
+// the native side fails. It must still follow the changes sent later, and not ask again.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

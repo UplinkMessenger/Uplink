@@ -1,3 +1,5 @@
+// The thirty colour studies in Uplink Studio (test/studio/color_studies.dart): all different, and all readable. Also
+// checks that the picker puts the app's own colours back. Studio itself is described in tool/design-studio/README.md.
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';

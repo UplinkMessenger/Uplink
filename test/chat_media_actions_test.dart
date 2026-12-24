@@ -1,3 +1,5 @@
+// Opening and saving a chat's pictures, stickers and files, from the full-screen view (lib/ui/picture_overlay.dart) and
+// the menus (lib/ui/media_menu.dart). A refused save says so and can be tried again.
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;

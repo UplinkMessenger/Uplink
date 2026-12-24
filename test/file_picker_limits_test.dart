@@ -1,3 +1,6 @@
+// Choosing files on a computer (lib/files/file_platform.dart) keeps to the number allowed, even if the system's dialog
+// returns more. On Linux that dialog is zenity or kdialog (lib/desktop/linux_dialogs.dart).
+
 import 'dart:io';
 
 import 'package:flutter/services.dart';

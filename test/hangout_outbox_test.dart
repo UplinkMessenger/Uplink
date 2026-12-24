@@ -1,3 +1,6 @@
+// What a space's chat holds back until it can go (lib/voice/hangout_outbox.dart): messages waiting for a key, a
+// signature or a connection. They leave in the order they were written, also after a restart.
+
 import 'dart:async';
 import 'dart:typed_data';
 

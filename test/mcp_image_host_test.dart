@@ -1,3 +1,6 @@
+// Which plugin may make images (lib/mcp_images/host.dart): only one reviewed exactly as installed. Permission ends when
+// the account changes or the plugin is switched off, replaced or removed.
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/mcp_images/host.dart';

@@ -1,3 +1,6 @@
+// Hovering never moves or resizes anything: icon buttons in every built-in palette, and people, settings rows and
+// switches in both reading directions. test/hover_ground_test.dart has the shared hover itself.
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

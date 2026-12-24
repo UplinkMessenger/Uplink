@@ -1,3 +1,5 @@
+// Voice settings (lib/ui/voice_pane.dart): microphone, speaker, camera, sound quality and the microphone test.
+// The devices are made up, and the tests check what is stored and what the native side is told.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

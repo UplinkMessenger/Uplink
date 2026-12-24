@@ -1,3 +1,6 @@
+// Mixing the voices of a call recording into one track in Rust (lib/compute/native_compute.dart): the same samples as
+// the Dart mix, with volume changes, clipping and tracks of different lengths.
+
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';

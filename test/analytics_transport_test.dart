@@ -1,3 +1,5 @@
+// How usage events leave the app (lib/analytics/analytics.dart): only to the relay in use, in small batches, and kept
+// until it says it has them. test/analytics_navigation_test.dart covers which events there are.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';

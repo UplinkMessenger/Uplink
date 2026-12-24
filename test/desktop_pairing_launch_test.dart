@@ -1,3 +1,5 @@
+// A computer already paired with a phone starts up, as each kind of profile it can have, one with a locked keychain
+// among them (desktopMain in lib/desktop/main.dart). The phone is never dialled.
 import 'dart:io';
 import 'dart:typed_data';
 

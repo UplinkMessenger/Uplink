@@ -1,3 +1,6 @@
+// The client that talks to an image service over MCP (lib/mcp_images/mcp.dart) and its saved sign-in
+// (lib/mcp_images/session.dart). The token goes only to the service, never along with the picture's download.
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';

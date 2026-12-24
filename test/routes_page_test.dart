@@ -1,3 +1,5 @@
+// Settings' Routes page (lib/ui/network.dart): a summary and a switch for each way to send, all on one screen of a
+// phone and of a Mac, and mirrored for languages read right to left.
 import 'dart:convert';
 
 import 'package:flutter/services.dart';

@@ -1,3 +1,5 @@
+// The places built-in plugins show themselves: controls over a conversation, inbox actions, the translation picker and
+// the reminder offered after a promise.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';

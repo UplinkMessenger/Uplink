@@ -1,3 +1,6 @@
+// Drop and Share Location from end to end (lib/drop/): the panel, the sealed parcel and its receipt, and the plugin
+// packages that switch each on. Forged, late, replayed and oversized parcels are refused.
+
 import 'dart:convert';
 
 import 'package:flutter/services.dart';

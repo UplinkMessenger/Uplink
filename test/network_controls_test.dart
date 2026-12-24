@@ -1,3 +1,5 @@
+// The controls that choose how messages travel: the route tests, LoRa board, relay address and title bar switch in
+// lib/ui/network.dart and lib/ui/relay_pill.dart. The network is a fake, so each press is checked by what it asks for.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

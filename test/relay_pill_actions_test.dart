@@ -1,3 +1,5 @@
+// The relay shown in the title bar and the card it opens (lib/ui/relay_pill.dart): choosing a relay from the map or the
+// saved list, going back to the home relay, and turning Tor on and off.
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/widgets.dart';

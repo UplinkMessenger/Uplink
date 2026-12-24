@@ -1,3 +1,5 @@
+// Which usage events the app records (lib/analytics/analytics.dart): the first frame, page changes, errors, and going
+// to the background and back. test/analytics_transport_test.dart covers how they are sent.
 import 'dart:convert';
 import 'dart:ui' show PlatformDispatcher;
 

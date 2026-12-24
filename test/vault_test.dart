@@ -1,3 +1,5 @@
+// The password vault (lib/vault/vault.dart), from its sealed file and one-time shares to its screens and locks.
+// Whenever a save, a key or a permission is in doubt, it must stay locked and reveal nothing.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

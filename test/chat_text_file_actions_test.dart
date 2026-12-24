@@ -1,3 +1,5 @@
+// Opening a text file from a chat (lib/ui/chat_text_file.dart) when something goes wrong: a copy gone from disk, a
+// failed download, a chat closed meanwhile. test/chat_text_file_test.dart covers what a preview shows.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

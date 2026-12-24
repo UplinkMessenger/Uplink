@@ -1,3 +1,5 @@
+// Where a press in a workspace leads: a thread, the original message, a plugin action, or a hidden server brought back.
+// Runs against a made-up Discord server and a small plugin that notes what it was given.
 import 'dart:io';
 
 import 'package:flutter/services.dart';

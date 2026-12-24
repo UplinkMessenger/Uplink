@@ -1,3 +1,5 @@
+// Picture previews made in Rust on a worker (lib/compute/native_compute.dart): size, transparency and small byte
+// budgets. Large lossless WebP and formats only the device knows go to the system's own decoder instead.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';

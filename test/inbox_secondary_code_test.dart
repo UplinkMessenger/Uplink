@@ -1,3 +1,6 @@
+// Linking Signal or WhatsApp by showing the code on another screen, through a pairing room (lib/net/pair_room.dart).
+// What is shared is the room's link, never the code itself.
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
