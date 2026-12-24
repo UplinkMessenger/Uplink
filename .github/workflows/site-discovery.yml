@@ -4,7 +4,7 @@ on:
     paths:
       - apps/website
       - .gitmodules
-      - docs/plugins/examples/**
+      - docs/plugins
       - tool/build-docs.mjs
       - tool/sdk-chat.mjs
       - apps/admin/lib/ui/widget_script.g.dart
@@ -29,6 +29,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - name: Verify the published docs and plugin downloads against both pins
+        run: node tool/build-docs.mjs --check
       - name: Check sitemap, direct links, widget integrity and analytics
         run: node --test apps/website/test/site_*test.mjs apps/website/src/redesigns/*.test.mjs
       - name: Type-check the first program exactly as served to agents

@@ -95,6 +95,10 @@ import { cardImage, cardTags } from './lib/share_images.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'apps/website/docs');
+const EXAMPLES = join(ROOT, 'docs/plugins/examples');
+if (!existsSync(join(SRC, 'pages.mjs')) || !existsSync(EXAMPLES)) {
+  throw new Error('Run make website to fetch the pinned website and plugin examples.');
+}
 const OUT = join(ROOT, 'apps/website/public/docs');
 const SITE = join(ROOT, 'apps/website/public');
 const BOOK_DIR = 'the_book';
@@ -339,7 +343,7 @@ const render = {
   soon: () => `<span class="badge soon">Coming soon</span>`,
   'icon-names': () => `<p class="icon-names">${iconNames().map((n) => `<code>${n}</code>`).join(' ')}</p>`,
   // An example plugin's whole file (docs/plugins/examples/<name>.uplinkplugin), read as it is, so the page never drifts from it.
-  'example-file': (a) => `<pre><code>${readFileSync(join(ROOT, 'docs/plugins/examples', `${a.name}.uplinkplugin`), 'utf8').trimEnd().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</code></pre>`,
+  'example-file': (a) => `<pre><code>${readFileSync(join(EXAMPLES, `${a.name}.uplinkplugin`), 'utf8').trimEnd().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</code></pre>`,
 };
 
 // --- the API reference -------------------------------------------------------------------------------------------------
@@ -808,15 +812,12 @@ written.set('api/ghost-messaging.postman_collection.json', `${JSON.stringify(pos
 // The example plugins, byte for byte (Buffers, never re-encoded), so https://uplinkmessenger.com/docs/examples/bills.uplinkplugin is
 // a link Settings › Developer › Plugins in development can load on every platform once the site is deployed
 // (apps/website/docs/pages/plugin-quick-start.html).
-const EXAMPLES = join(ROOT, 'docs/plugins/examples');
-if (existsSync(EXAMPLES)) {
-  for (const f of readdirSync(EXAMPLES).filter((f) => f.endsWith('.uplinkplugin')).sort()) {
-    written.set(`examples/${f}`, readFileSync(join(EXAMPLES, f)));
-    // Bookmarked .ghostplugin links predate the SDK. Keep serving the
-    // original v1 bytes to clients that cannot read the new format.
-    const legacy = join(ROOT, 'apps/uplink/test/fixtures/packs', f);
-    if (existsSync(legacy)) written.set(`examples/${f.replace(/\.uplinkplugin$/, '.ghostplugin')}`, readFileSync(legacy));
-  }
+for (const f of readdirSync(EXAMPLES).filter((f) => f.endsWith('.uplinkplugin')).sort()) {
+  written.set(`examples/${f}`, readFileSync(join(EXAMPLES, f)));
+  // Bookmarked .ghostplugin links predate the SDK. Keep serving the
+  // original v1 bytes to clients that cannot read the new format.
+  const legacy = join(ROOT, 'apps/uplink/test/fixtures/packs', f);
+  if (existsSync(legacy)) written.set(`examples/${f.replace(/\.uplinkplugin$/, '.ghostplugin')}`, readFileSync(legacy));
 }
 
 if (check) {

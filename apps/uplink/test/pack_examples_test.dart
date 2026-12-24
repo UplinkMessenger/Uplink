@@ -17,6 +17,10 @@ void main() {
   PackParse parse(String path) => parsePack(File(path).readAsBytesSync(), appVersion: '0.14.4');
 
   group('SDK examples', () {
+    setUpAll(() {
+      expect(examples.existsSync(), isTrue, reason: 'Run make examples at the repository root to fetch the pinned plugin examples.');
+    });
+
     test('all example files load and round trip with the same signature payload', () {
       final files = examples.listSync().whereType<File>().where((f) => f.path.endsWith('.uplinkplugin'));
       final ids = <String>{};
@@ -68,5 +72,5 @@ void main() {
       expect(card('myturn', 'Your table is ready. Return within 10 minutes. Login code 482913.'), isNull);
       expect(card('parcels', 'A question about tomorrow'), isNull);
     });
-  }, skip: examples.existsSync() ? false : 'plugins submodule not available');
+  });
 }
