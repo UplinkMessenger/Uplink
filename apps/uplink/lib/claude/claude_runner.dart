@@ -25,7 +25,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../desktop/profile.dart' show DeskProfile;
 import '../l10n/words.dart';
 import '../platform_info.dart';

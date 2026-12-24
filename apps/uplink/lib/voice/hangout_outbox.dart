@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
 import 'seal_check.dart' show sealsAtOnce, signSeal;
 import 'space_seals.dart';

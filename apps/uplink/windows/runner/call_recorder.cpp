@@ -8,7 +8,7 @@
 // - Someone else's: a sink on their decoded track (libwebrtc's RTCAudioTrack::AddSink), found by its id through
 //   flutter_webrtc's own instance, before this device's volume for them.
 // - "encode": one voice's file as AAC in an .m4a, by Media Foundation's sink writer. The app puts the voices'
-//   files together into one MP4 itself (lib/voice/mp4_merge.dart), so nothing here relies on Media Foundation
+//   files together into one MP4 itself (packages/uplink_voice/lib/mp4_merge.dart), so nothing here relies on Media Foundation
 //   writing several sound tracks into one file.
 // - The call's picture (GMFB-42): call_video.cpp makes a file of video while the call runs, and the app puts its
 //   track in after the voices. Its `video.` calls come through this channel.

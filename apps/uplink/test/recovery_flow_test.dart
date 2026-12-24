@@ -7,7 +7,7 @@ import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/account/recovery_world.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/me/me.dart' show Me;
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, NetSigner;
 import 'package:ghost_messaging/net/move_statement.dart';
 import 'package:ghost_messaging/net/moves.dart';

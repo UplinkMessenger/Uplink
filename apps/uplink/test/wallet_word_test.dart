@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/wallet_word.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/packet.dart';
 
 import 'support/vouch_world.dart';
 

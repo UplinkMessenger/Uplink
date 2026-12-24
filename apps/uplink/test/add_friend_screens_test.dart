@@ -7,7 +7,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/ui/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/contacts.dart';
 import 'package:ghost_messaging/appearance/looks.dart';

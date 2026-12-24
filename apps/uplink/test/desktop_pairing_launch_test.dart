@@ -11,7 +11,7 @@ import 'package:ghost_messaging/desktop/main.dart';
 import 'package:ghost_messaging/desktop/own_calls.dart';
 import 'package:ghost_messaging/desktop/platform.dart';
 import 'package:ghost_messaging/desktop/store.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';

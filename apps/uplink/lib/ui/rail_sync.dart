@@ -22,7 +22,7 @@ import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../net/net.dart';
 import '../net/own_room.dart';
-import '../net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import '../sms.dart';
 import 'rail_order.dart';
 

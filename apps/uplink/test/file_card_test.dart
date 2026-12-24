@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/file_card.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;

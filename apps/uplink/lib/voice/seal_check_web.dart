@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import 'package:uplink_crypto/signer.dart';
 import 'package:web/web.dart' as web;
 
-import 'p256_check.dart';
+import 'package:uplink_crypto/p256_check.dart';
 
 /// One signature to check: the key it should be (33 bytes), what was signed, and the signature (r then s).
 typedef SealJob = ({Uint8List key, Uint8List bytes, Uint8List sig});

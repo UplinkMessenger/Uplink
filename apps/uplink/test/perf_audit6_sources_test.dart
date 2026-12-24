@@ -27,7 +27,7 @@ import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/inbox/whatsapp.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
+import 'package:uplink_crypto/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/workspace_access.dart' show WorkspaceRef;

@@ -6,7 +6,7 @@ import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/ui/common.dart' show Avatar;
 import 'package:ghost_messaging/ui/common/agent_badge.dart';

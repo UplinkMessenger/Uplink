@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/update_keys.dart';
 import 'package:ghost_messaging/desktop/updates.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// The release key's signature on Windows and Linux updates (lib/desktop/updates.dart UpdateSignature; the Stage 1
 /// security baseline, 2026-12-01): what tool/release/release-windows.mjs and tool/release/release-linux.mjs sign is what the app

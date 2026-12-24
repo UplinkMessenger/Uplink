@@ -19,7 +19,7 @@ works with one account on several devices and with builds from before it.
 Post-quantum (ML-KEM-768 beside P-256) is in docs/POST_QUANTUM.md: for friends since 0.13.18, and for handing out
 circles' keys since 2026-12-06.
 
-Code: `lib/net/forward_secrecy.dart` (friends and an account's own devices), `lib/circles/circle_keys.dart` (circles),
+Code: `packages/uplink_crypto/lib/forward_secrecy.dart` (friends and an account's own devices), `lib/circles/circle_keys.dart` (circles),
 with the switchboard (`lib/net/switchboard.dart`), the circle's room (`CircleRoom` in `lib/circles/circles.dart`) and a
 space's chat (`HangoutRoom` in `lib/voice/hangout.dart`) using them. Tests: `test/forward_secrecy_test.dart`,
 `test/circle_keys_test.dart`.
@@ -422,7 +422,7 @@ circle's key", right to left in ar, fa, he and ur).
 
 Matt, 2026-12-06, of the gap "Keys heal after a device is broken into" (D10, "Start any remaining work now"). A Files
 space's log holds an entry for each file, sealed, and each file's own key (32 random bytes, with the eight bytes of its
-nonces) and its small picture travel in that entry; the file's chunks are sealed under its own key (lib/net/file_seal.dart).
+nonces) and its small picture travel in that entry; the file's chunks are sealed under its own key (packages/uplink_crypto/lib/file_seal.dart).
 So whoever opens the entries opens the files. Until now the entries were sealed with the space's files key alone, made
 from the seed, which someone put out still holds.
 
@@ -500,7 +500,7 @@ signs it again.
 - **Why it can't be moved.** The room is in every signature, so nothing signed in one space passes in another; a
   message's thread, time and id are in its own, so it can't be moved or dated again; an edit's id and time are in its,
   so an older edit can't be passed off as newer or put on another message.
-- **Checking** is P-256 in Dart, about 3 ms a signature (`P256`, lib/voice/p256_check.dart, against pointycastle's 12),
+- **Checking** is P-256 in Dart, about 3 ms a signature (`P256`, packages/uplink_crypto/lib/p256_check.dart, against pointycastle's 12),
   more than a few at once on an isolate of their own; in a browser, the browser's own WebCrypto
   (lib/voice/seal_check_web.dart), as Dart compiled to JavaScript takes hundreds of milliseconds a signature.
   Signing is the device's own net key (`netSign`), and in a browser the browser's own too: pointycastle compiled to

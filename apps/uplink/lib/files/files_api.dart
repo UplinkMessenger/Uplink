@@ -5,12 +5,12 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart' show immutable, kIsWeb;
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../compute/native_compute.dart' show nativeFileDigest, useNativeCompute;
-import '../net/file_seal.dart' show SealRun;
+import 'package:uplink_crypto/file_seal.dart' show SealRun;
 import 'transfer_crypto.dart' show sealFileRun;
-import '../net/crypto.dart' show NetCrypto;
-import '../net/file_seal_async.dart';
+import 'package:uplink_crypto/crypto.dart' show NetCrypto;
+import 'package:uplink_crypto/file_seal_async.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import '../voice/seal_check.dart' show signSeal;
 import 'files_http.dart';
@@ -93,7 +93,7 @@ class FilesApi {
   /// The hex SHA-256 of a body to sign. A blob's piece is 4 MB: hashed on the UI's isolate with pointycastle that was
   /// some 200 ms each, the app frozen for the whole of an upload (GMFB-6, @matt: "The app is super laggy when in a
   /// voice call and uploading a video to the files"). A large body is hashed on another isolate, with Rust where enabled;
-  /// in a browser, which has no other isolate, by the browser's own SHA-256 (lib/net/file_seal_async.dart).
+  /// in a browser, which has no other isolate, by the browser's own SHA-256 (packages/uplink_crypto/lib/file_seal_async.dart).
   static Future<String> bodySha(List<int> body) async {
     if (body.length < 256 * 1024) return crypto.sha256.convert(body).toString();
     final bytes = body is Uint8List ? body : Uint8List.fromList(body);

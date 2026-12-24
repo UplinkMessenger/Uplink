@@ -7,7 +7,7 @@ import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 
-/// The pack format "ghost-plugin/1" (lib/plugins/pack/manifest.dart): the two example packs as the format gives them,
+/// The pack format "ghost-plugin/1" (packages/uplink_plugin_kit/lib/manifest.dart): the two example packs as the format gives them,
 /// then, for each issue code, a pack that breaks that and gives it at its path. The packs are the docs'
 /// (test/fixtures/packs, the format's A.15).
 void main() {

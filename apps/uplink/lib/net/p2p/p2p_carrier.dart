@@ -3,10 +3,10 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../carrier.dart';
-import '../crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../hub_carrier.dart' show HubCarrier;
-import '../packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'node.dart';
 import 'p2p.dart';
 

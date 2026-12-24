@@ -1,5 +1,0 @@
-/// In the uplink_crypto package (packages/uplink_crypto, UplinkMessenger/crypto) since 2026-12-10; this path
-/// still answers for the app's own imports.
-library;
-
-export 'package:uplink_crypto/ml_kem_native_web.dart';

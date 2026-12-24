@@ -4,7 +4,7 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
-import 'package:ghost_messaging/net/carrier.dart';
+import 'package:uplink_routes/carrier.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_relay/hub.dart';
 import 'package:ghost_relay/accounts.dart';

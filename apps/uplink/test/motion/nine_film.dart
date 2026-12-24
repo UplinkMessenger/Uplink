@@ -11,7 +11,7 @@ import 'package:ghost_messaging/chat/typing.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/net/crypto.dart' show NetCrypto;
+import 'package:uplink_crypto/crypto.dart' show NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/voice/hangout.dart';

@@ -12,7 +12,7 @@ import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/pixel_emoji.dart';
-import '../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../appearance/backgrounds.dart' show inkOn, lookCorner, lookRim;
 import '../circles/circles.dart';
 import '../claude/claude_network.dart';

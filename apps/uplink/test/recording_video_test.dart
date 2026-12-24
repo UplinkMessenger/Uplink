@@ -11,15 +11,15 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/record_call.dart';
 import 'package:ghost_messaging/voice/channels.dart';
-import 'package:ghost_messaging/voice/mp4_names.dart';
+import 'package:uplink_voice/mp4_names.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
-import 'package:ghost_messaging/voice/recording_video.dart';
+import 'package:uplink_voice/recording_video.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 /// A recording's picture (GMFB-42: "Extend the Record call plugin so a recording can also capture the webcams and
 /// screenshares in the call, not just the audio tracks"): who may be drawn,
 /// where each tile goes, the choice at the start and which devices have it, and the file's tracks afterwards
-/// (lib/voice/recording_video.dart, lib/voice/recorder.dart, lib/plugins/record_call.dart).
+/// (packages/uplink_voice/lib/recording_video.dart, lib/voice/recorder.dart, lib/plugins/record_call.dart).
 
 VideoFace _cam(String key, {bool on = true}) => VideoFace(key: key, name: key, track: on ? 'cam-$key' : null, mark: on ? '1' : '');
 VideoFace _screen(String key) => VideoFace(key: key, name: key, track: 'screen-$key', mark: '1', screen: true);

@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/forward_secrecy.dart' show MemoryFsStore;
+import 'package:uplink_crypto/forward_secrecy.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/kept_files.dart';
 import 'package:ghost_messaging/net/kept_files_web.dart' as browser;
 import 'package:ghost_messaging/net/net.dart';

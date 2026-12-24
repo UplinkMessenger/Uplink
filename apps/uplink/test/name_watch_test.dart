@@ -5,10 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/lookup_budget.dart';
 import 'package:ghost_messaging/me/me.dart' show Me, MeError;
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/name_watch.dart';
 import 'package:ghost_messaging/net/p2p/p2p.dart' show P2pPolicy;
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/people.dart' show quietly;
 import 'package:ghost_relay/handles.dart' show Handles;
 

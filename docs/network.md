@@ -13,12 +13,12 @@ and were written so they need not). Here the interface is a **route**.
 
 | Part | Where | What |
 | --- | --- | --- |
-| A route | `lib/net/carrier.dart` (`Carrier`) | One way of getting bytes to another install: start, stop, "do you reach them", send, what arrived, and what it is like (how long a packet, does it cost money, does it wake a closed app) |
+| A route | `packages/uplink_routes/lib/carrier.dart` (`Carrier`) | One way of getting bytes to another install: start, stop, "do you reach them", send, what arrived, and what it is like (how long a packet, does it cost money, does it wake a closed app) |
 | The switchboard | `lib/net/switchboard.dart` | Chooses a route for each thing sent, falls back, seals, opens, tells copies apart, answers |
 | The relay server's hub | `services/relay/lib/hub.dart`, `lib/net/hub_carrier.dart` | The route through a server: names, held packets, who is here, rooms |
 | The direct route | `lib/net/p2p/` (`P2pCarrier`, `P2p`, `DeviceCard`, `P2pNode`) | Straight between a person's own devices and their friends', with no server in between: the way through when the relay can't carry something ([OPEN_NETWORK.md](OPEN_NETWORK.md), section 2) |
 | Checking the relay | `lib/net/ledger.dart` (`Ledger`, `LedgerCheck`), `lib/net/name_watch.dart` | What went to each friend and came from them, compared over direct links to find what the relay dropped or kept back; and friends' usernames asked of the relay again ([below](#checking-the-relay)) |
-| The local network route | `lib/net/lan/` (`LanCarrier`, `LanBeacon`, `LanWords`, `LanSockets`) | Straight between devices on one Wi-Fi or wired network, with no server and no internet ([below](#the-local-network-route)) |
+| The local network route | `packages/uplink_routes/lib/lan/` (`LanCarrier`, `LanBeacon`, `LanWords`, `LanSockets`) | Straight between devices on one Wi-Fi or wired network, with no server and no internet ([below](#the-local-network-route)) |
 | SMS | `lib/net/sms_carrier.dart`, `android/…/NetSms.kt` | The route through the phone network: data texts |
 | The phone's keys | `android/…/Net.kt`, `E2e.kt` | Who this phone is, who it can reach, a signature for a hub |
 | The app's hold on it all | `lib/net/net.dart` (`Net`), `lib/ui/network.dart` | Set up as the app opens; Settings › Network |
@@ -71,7 +71,7 @@ against an hour, and an app started over and over is a cost of its own.
 
 ## The local network route
 
-`lan`, shown as "Local network" (`lib/net/lan/`, GMFB-24: "A LAN route: two devices on the same network find each
+`lan`, shown as "Local network" (`packages/uplink_routes/lib/lan/`, GMFB-24: "A LAN route: two devices on the same network find each
 other (mDNS or similar) and exchange sealed packets directly"). One more `Carrier`, after the relay's and the direct
 route in the order: the way through when neither can carry something, and by itself where there is a network and no
 internet. All of it is Dart but an Android phone's leave to listen (below), and none of it needs the direct route's
@@ -321,12 +321,12 @@ in hex: a hub and a stranger learn no number from it.
 
 Two installs seal with a key made from their conversation key and used for nothing else
 (`HMAC(conversation key, "ghost-net pair" 01)`): AES-256-GCM, a random nonce, "ghost-net-v1" bound in. Kotlin makes
-it on the phone and hands it to Dart; `lib/net/crypto.dart` makes the same in Dart for a computer and the tests
+it on the phone and hands it to Dart; `packages/uplink_crypto/lib/crypto.dart` makes the same in Dart for a computer and the tests
 (`NetCryptoTest.kt` and `test/net_test.dart` hold both to the same bytes from the same two key pairs).
 
 ## What crosses
 
-An **envelope** (`lib/net/packet.dart`): a name of 16 hex digits made by the sender, a kind (`text`, `read`,
+An **envelope** (`packages/uplink_crypto/lib/packet.dart`): a name of 16 hex digits made by the sender, a kind (`text`, `read`,
 `typing`, `call`, `room`, `hello`, `ping`, `ack`), when, a body, and whether an answer is wanted. JSON, so a newer
 build can say more and an older one passes over what it does not know.
 

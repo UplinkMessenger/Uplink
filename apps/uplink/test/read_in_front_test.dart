@@ -14,7 +14,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/chat/mentions.dart' show Mention;
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
+import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/sms.dart' show Person, Sms;
 import 'package:ghost_messaging/ui/hangout_screen.dart';

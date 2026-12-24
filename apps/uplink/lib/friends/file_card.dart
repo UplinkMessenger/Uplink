@@ -20,7 +20,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../files/file_kinds.dart';
 import '../files/files_model.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../voice/voice.dart';
 
 class FileCard {

@@ -21,10 +21,10 @@ import 'package:uplink_notes/uplink_notes.dart';
 
 import '../app_state.dart';
 import '../friends/buddies.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/net.dart';
 import '../net/own_room.dart';
-import '../net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import '../sms.dart';
 
 /// Where the note is kept and how it reaches the account's other devices. The app's is [AppNotesPort]; a test's is

@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/voice/mp4_names.dart';
+import 'package:uplink_voice/mp4_names.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:integration_test/integration_test.dart';
 

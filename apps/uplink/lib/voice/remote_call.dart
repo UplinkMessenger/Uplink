@@ -23,7 +23,7 @@ import 'package:flutter/foundation.dart';
 
 import '../net/hub_carrier.dart' show HubCarrier;
 import '../net/net.dart';
-import '../net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import '../platform_info.dart';
 import 'channels.dart';
 import 'voice.dart';

@@ -13,7 +13,7 @@ import '../files/chat_uploads.dart';
 import '../files/file_kinds.dart';
 import '../files/files_model.dart';
 import '../chat/mentions.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
 import 'channels.dart' show AppHangoutStore;
 import '../circles/welcome.dart' show ReadOnlyRoom;
@@ -26,7 +26,7 @@ import 'voice_shape.dart';
 import '../me/me.dart' show Me;
 import '../me/pictures.dart';
 import 'message_card.dart';
-import 'plugin_note.dart';
+import 'package:uplink_plugin_sdk/plugin_note.dart';
 import 'space_reactions.dart';
 import 'space_history.dart';
 import 'space_seals.dart';
@@ -43,7 +43,7 @@ import '../automod/automod.dart';
 import '../automod/automod_signed.dart';
 import '../stardust/tips.dart';
 
-export 'plugin_note.dart';
+export 'package:uplink_plugin_sdk/plugin_note.dart';
 export 'space_reactions.dart';
 export 'polls.dart';
 export 'space_votes.dart';
@@ -1255,7 +1255,7 @@ class HangoutRoom extends ChangeNotifier {
   /// Writes [text], with [files] that are up already or a [sticker], to the hangout; false where this device may not or
   /// there is nothing to send. [id]: the one an [OutgoingMessage] was shown under.
   /// [mentions]: who is meant by an "@Name" in [text], counted in [text] as given (lib/chat/mentions.dart).
-  /// [note]: a plugin's, for it to draw as a card over [text] (lib/voice/plugin_note.dart); only with words alone.
+  /// [note]: a plugin's, for it to draw as a card over [text] (packages/uplink_plugin_sdk/lib/plugin_note.dart); only with words alone.
   /// [reply]: the message this answers (GMFB-13), shown over it as a quote.
   /// [thread]: the message whose thread this goes in (GMFB-36); it quotes that message where nothing else is answered.
   /// [byName]: the name it is written under, where not this device's own (Claude's answers: lib/circles/claude.dart).
@@ -3774,7 +3774,7 @@ class HangoutMessage {
   /// A poll, whose question is [text] (lib/voice/polls.dart); null for any other message.
   final PollSpec? poll;
 
-  /// What a plugin is saying, for it to draw as a card (lib/voice/plugin_note.dart); [text] is the same in words, which
+  /// What a plugin is saying, for it to draw as a card (packages/uplink_plugin_sdk/lib/plugin_note.dart); [text] is the same in words, which
   /// is what a build without the plugin shows. Since 2026-11-19 (`pn`).
   final PluginChatNote? note;
 

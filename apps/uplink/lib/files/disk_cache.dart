@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../platform_info.dart';
 
 /// The allowlisted cache groups managed inside a `FilesStore` cache directory.

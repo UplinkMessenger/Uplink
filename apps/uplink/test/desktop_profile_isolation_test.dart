@@ -13,7 +13,7 @@ import 'package:ghost_messaging/desktop/store.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/folder_sync.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
-import 'package:ghost_messaging/net/file_seal.dart';
+import 'package:uplink_crypto/file_seal.dart';
 import 'package:ghost_messaging/net/kept_files.dart' show keptBase, keptDir;
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/sms.dart';

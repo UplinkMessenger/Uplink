@@ -4,8 +4,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/vouches.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/packet.dart';
 
 // For the vouches' tests (test/vouches_test.dart, test/vouches_screens_test.dart).
 

@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import 'crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'hub_carrier.dart';
 import 'hub_link.dart';
 

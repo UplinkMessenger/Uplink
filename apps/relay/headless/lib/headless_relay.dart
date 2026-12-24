@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/relay_host/handover.dart';
 import 'package:ghost_messaging/relay_host/pass_policy.dart';
 import 'package:ghost_messaging/relay_host/manage.dart';

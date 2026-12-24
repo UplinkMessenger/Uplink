@@ -9,7 +9,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/discord_voice.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/sms.dart' show Sms, SmsCalls;
 import 'package:ghost_messaging/ui/common.dart' show Avatar, showChoices;
 import 'package:ghost_messaging/ui/screen_share.dart' show discordGoLiveChoice, toggleScreenShare, ScreenChoices;
@@ -17,7 +17,7 @@ import 'package:ghost_messaging/ui/sidebar_voice.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen;
 import 'package:ghost_messaging/voice/call_wait.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
-import 'package:ghost_messaging/voice/rtc.dart' show PeerLink;
+import 'package:uplink_voice/rtc.dart' show PeerLink;
 import 'package:ghost_messaging/voice/voice.dart';
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;

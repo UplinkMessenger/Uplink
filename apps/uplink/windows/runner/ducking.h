@@ -4,7 +4,7 @@
 
 #include <flutter/binary_messenger.h>
 
-// Answers lib/voice/ducking.dart's "set" on "ghost/ducking".
+// Answers packages/uplink_voice/lib/ducking.dart's "set" on "ghost/ducking".
 void RegisterDucking(flutter::BinaryMessenger* messenger);
 
 #endif

@@ -7,7 +7,7 @@ import '../platform_info.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/required_version.dart';
 import '../net/tunnel/tunnel.dart' show directClient;
 import 'linux_voice.dart' show findProgram;

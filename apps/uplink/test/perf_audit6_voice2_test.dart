@@ -8,14 +8,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:ghost_messaging/circles/blend.dart' show BlendKeys;
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
-import 'package:ghost_messaging/net/lan/lan_ground_io.dart';
-import 'package:ghost_messaging/net/lan/lan_wire.dart';
+import 'package:uplink_routes/lan/lan_ground_io.dart';
+import 'package:uplink_routes/lan/lan_wire.dart';
 import 'package:ghost_messaging/voice/leveler.dart';
-import 'package:ghost_messaging/voice/rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:ghost_messaging/voice/voice_fx.dart';
+import 'package:uplink_voice/voice_fx.dart';
 
 /// The sixth performance audit, batch "voice2": what a call costs while nobody in it speaks, and a timer with nothing
 /// to do.

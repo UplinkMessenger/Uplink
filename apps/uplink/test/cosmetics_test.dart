@@ -11,7 +11,7 @@ import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/net/packet.dart' show Envelope;
+import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/cosmetics_picker.dart';
 import 'package:ghost_messaging/ui/shader_cosmetics.dart';

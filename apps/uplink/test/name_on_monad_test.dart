@@ -6,7 +6,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/me/name_chain.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/ui/name_on_monad.dart';
 import 'package:ghost_messaging/ui/wallet/coin_icon.dart';
 import 'package:ghost_messaging/wallet/chains.dart';

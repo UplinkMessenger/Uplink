@@ -8,9 +8,9 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/ui/voice_pane.dart';
-import 'package:ghost_messaging/voice/call_sound.dart';
-import 'package:ghost_messaging/voice/rtc.dart';
-import 'package:ghost_messaging/voice/voice_settings.dart';
+import 'package:uplink_voice/call_sound.dart';
+import 'package:uplink_voice/rtc.dart';
+import 'package:uplink_voice/voice_settings.dart';
 
 import 'support/list_harness.dart';
 

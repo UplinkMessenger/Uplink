@@ -11,7 +11,7 @@ used in the near future like a ghost we can customize with cosmetics".
 | --- | --- | --- |
 | The kind | `SpaceKind.open` (`lib/voice/voice.dart`) | A space with a call (`hasVoice`). Its word on the wire is `open` |
 | The floor | `lib/voice/open_space.dart` (`OpenSpace`, `OpenWorld`, `SpaceGroup`, `OpenSpaces`) | Everyone's place, the groups, how loud each person is played, walking |
-| The gain | `PlacedMedia.setPlaceGain` (`lib/voice/rtc.dart`) | One more gain on a person's sound, under their own volume and the output volume |
+| The gain | `PlacedMedia.setPlaceGain` (`packages/uplink_voice/lib/rtc.dart`) | One more gain on a person's sound, under their own volume and the output volume |
 | The view | `lib/ui/open_space_view.dart` (`OpenSpaceView`) | The floor from above; keys, a press and a drag walk; groups made and changed |
 | Where it is shown | `lib/ui/hangout_screen.dart` | In the people's place on a phone; over the chat in the pane on a wide window |
 | Tests | `test/open_space_test.dart`, `test/open_space_view_test.dart` | The floor without a screen; the view (pictures `test/shots/open-space-*`) |

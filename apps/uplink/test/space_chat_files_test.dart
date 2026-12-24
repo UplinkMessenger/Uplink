@@ -8,7 +8,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/files/files_api.dart' show FilesError;
 import 'package:ghost_messaging/files/file_kinds.dart';
 import 'package:ghost_messaging/files/files_model.dart';
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
+import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/hangout_screen.dart';

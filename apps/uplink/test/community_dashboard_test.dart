@@ -7,7 +7,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
+import 'package:uplink_crypto/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/chat/scheduled.dart';
 import 'package:ghost_messaging/sms.dart' show Sms;

@@ -196,7 +196,7 @@ final class Spotify: NSObject {
     l.queue.async { _ = l }
   }
 
-  /// A server to find a way through by, as the call has it (lib/voice/rtc.dart, RtcMedia.iceServers).
+  /// A server to find a way through by, as the call has it (packages/uplink_voice/lib/rtc.dart, RtcMedia.iceServers).
   private static func server(_ m: [String: Any]) -> RTCIceServer? {
     let urls = m["urls"] as? [String] ?? (m["urls"] as? String).map { [$0] } ?? (m["url"] as? String).map { [$0] } ?? []
     if urls.isEmpty { return nil }

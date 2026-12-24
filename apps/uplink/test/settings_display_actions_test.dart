@@ -3,7 +3,7 @@ import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import 'package:ghost_messaging/kit/settings_icons.dart';
 import 'package:ghost_messaging/relay_host/public_share.dart';
 import 'package:ghost_messaging/ui/app_scale.dart';

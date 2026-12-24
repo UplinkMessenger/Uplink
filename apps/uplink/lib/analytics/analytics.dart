@@ -12,7 +12,7 @@ import 'package:glacier/glacier.dart' show GlacierPressable;
 import '../app_state.dart';
 import '../l10n/words.dart';
 import '../me/me.dart';
-import '../net/carrier.dart' show CarrierState;
+import 'package:uplink_routes/carrier.dart' show CarrierState;
 import '../net/net.dart' show Net;
 import '../net/relay_web.dart';
 import '../platform_info.dart';

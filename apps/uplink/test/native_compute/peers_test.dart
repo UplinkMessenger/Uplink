@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/compute/native_compute.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 
 Buddy peer(NetKeys p, String name, {String state = 'yes'}) => Buddy(username: name, id: p.id, key: base64Encode(p.public), state: state);

@@ -6,7 +6,7 @@ import 'package:ghost_messaging/desktop/ui/qr.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show Pick;
 import 'package:ghost_messaging/kit/usage_meter.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/ui/vpn_page.dart';

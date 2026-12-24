@@ -2,11 +2,11 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'package:ghost_messaging/compute/native_compute.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/transfer_crypto.dart';
-import 'package:ghost_messaging/net/file_seal.dart';
+import 'package:uplink_crypto/file_seal.dart';
 
 Future<Uint8List?> _open(OpenRun run, bool old) => runAside(() => old ? FileSeal.openRun(run) : openFileRun(run));
 void main() {

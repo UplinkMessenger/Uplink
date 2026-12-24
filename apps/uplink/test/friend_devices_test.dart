@@ -9,8 +9,8 @@ import 'package:ghost_messaging/friends/friend_devices.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/me/me.dart' show MeStore;
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/forward_secrecy.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart';
 import 'package:ghost_messaging/sms.dart' show E2eState, Person;
 import 'package:ghost_messaging/ui/thread.dart';
 

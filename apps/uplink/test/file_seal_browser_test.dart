@@ -1,4 +1,4 @@
-// The browser's own sealing of a Files space's chunks (lib/net/file_seal_async_web.dart, WebCrypto) held to the app's
+// The browser's own sealing of a Files space's chunks (packages/uplink_crypto/lib/file_seal_async_web.dart, WebCrypto) held to the app's
 // (FileSeal, FastGcm): the same bytes, both ways, and the same refusals. Run in a browser:
 //   flutter test --platform chrome test/file_seal_browser_test.dart
 // (on a computer it is passed over: it needs a page's crypto.subtle).
@@ -9,9 +9,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/files_api.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/file_seal.dart';
-import 'package:ghost_messaging/net/file_seal_async.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/file_seal.dart';
+import 'package:uplink_crypto/file_seal_async.dart';
 
 void main() {
   final key = NetCrypto.randomBytes(32), prefix = NetCrypto.randomBytes(8);

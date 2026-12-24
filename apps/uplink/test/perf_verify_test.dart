@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 
 /// docs/performance-audit.md, finding 7: a grant's signature is checked once, however often a screen asks of it.

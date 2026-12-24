@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'hub_carrier.dart' show NetSigner;
 
 /// A move statement: an identity saying it is retired in favour of a new one (docs/COMPROMISE_RECOVERY.md, section 2;

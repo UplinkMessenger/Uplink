@@ -12,7 +12,7 @@ import 'package:flutter/foundation.dart';
 
 import '../platform_info.dart';
 import '../web/http.dart' show pageHttp;
-import 'crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'hub_carrier.dart' show NetSigner;
 import '../site.dart';
 

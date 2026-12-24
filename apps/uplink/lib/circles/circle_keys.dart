@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'dart:typed_data';
 
-import '../net/crypto.dart';
-import '../net/fast_gcm.dart';
-import '../net/forward_secrecy.dart' show FsStore, MemoryFsStore;
-import '../net/ml_kem.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/fast_gcm.dart';
+import 'package:uplink_crypto/forward_secrecy.dart' show FsStore, MemoryFsStore;
+import 'package:uplink_crypto/ml_kem.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import '../voice/seal_check.dart' show SealJob, checkSeals;
 import 'circle.dart';

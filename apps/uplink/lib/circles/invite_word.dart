@@ -16,7 +16,7 @@ import 'package:pointycastle/export.dart' show HMac, PBKDF2KeyDerivator, Pbkdf2P
 
 import '../invites/invite_relay.dart';
 import '../invites/invite_seal.dart' show inviteWorker;
-import '../net/fast_gcm.dart';
+import 'package:uplink_crypto/fast_gcm.dart';
 import 'circles.dart';
 import '../site.dart';
 

@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:uplink_crypto/signer.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// The call's room key is shared by everyone. Use the install identity to
 /// authenticate a fresh public key for this join, then the app's directed

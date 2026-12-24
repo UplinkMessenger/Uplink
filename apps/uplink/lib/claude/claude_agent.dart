@@ -26,7 +26,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../compute/native_compute.dart' show nativeAssistantPicture, useNativeCompute;
 import '../platform_info.dart';
 import 'openai.dart';

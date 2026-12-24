@@ -10,7 +10,7 @@ import 'dialup/parts.dart' show VoiceFace, voiceCorner;
 import 'ion_name.dart' show OnIonClock;
 
 /// A face in a call, with wobbly rings going out from it while they talk. [level] is how loud they are now, 0 to 1
-/// (lib/voice/rtc.dart reads it from WebRTC): the rings come and go with it, wobble more the louder it is, and are
+/// (packages/uplink_voice/lib/rtc.dart reads it from WebRTC): the rings come and go with it, wobble more the louder it is, and are
 /// still when quiet.
 class RippleAvatar extends StatelessWidget {
   const RippleAvatar({super.key, required this.name, required this.level, this.size = 44, this.color, this.muted = false, this.ringed = false, this.isolate = false, this.child});

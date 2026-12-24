@@ -18,7 +18,7 @@
 ///
 /// **With video** (GMFB-42: "capture the webcams and screenshares in the call, not just the audio tracks"): on a Mac
 /// or a Windows PC the recording can have the call's cameras and shared screens in it as
-/// one track of video (lib/voice/recording_video.dart). Whether it does is chosen as it starts ([startChoices]): with
+/// one track of video (packages/uplink_voice/lib/recording_video.dart). Whether it does is chosen as it starts ([startChoices]): with
 /// video where the device can, or the voices alone. Everyone is asked once, about both.
 library;
 
@@ -29,7 +29,7 @@ import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 import '../art/app_icon.dart';
 import '../circles/circles.dart';
 import '../files/files_store.dart';
-import '../net/file_seal.dart';
+import 'package:uplink_crypto/file_seal.dart';
 import '../ui/recording_ui.dart';
 import '../voice/recorder.dart';
 import '../voice/voice.dart';

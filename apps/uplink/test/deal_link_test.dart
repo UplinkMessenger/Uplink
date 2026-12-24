@@ -39,7 +39,7 @@ void main() {
     expect(viewer, contains(r"/^#([0-9a-f]{32})\.([A-Za-z0-9_-]{43})(?:@([a-z0-9.-]+(?::\d{1,5})?))?$/"));
     expect(viewer, contains("'uplink-share v1'"));
     expect(viewer, contains("'uplink-share view v1'"));
-    expect(viewer, contains("'ghost-file v1'"), reason: 'a file\'s chunks are bound as lib/net/file_seal.dart binds them');
+    expect(viewer, contains("'ghost-file v1'"), reason: 'a file\'s chunks are bound as packages/uplink_crypto/lib/file_seal.dart binds them');
   });
 
   test('the page marks a file as the app does: the same kind for every ending, and a mark for every kind', () {

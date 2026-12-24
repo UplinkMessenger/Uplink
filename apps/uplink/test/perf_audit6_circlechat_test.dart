@@ -9,7 +9,7 @@ import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_model.dart' show SpaceFile;
 import 'package:ghost_messaging/friends/buddies.dart';
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
+import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/topics/chat_map_data.dart';
 import 'package:ghost_messaging/ui/chat_rail.dart';

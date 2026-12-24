@@ -16,7 +16,7 @@ import '../friends/buddies.dart';
 import '../friends/file_card.dart';
 import '../keys.dart';
 import '../kit/settings_kit.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../platform_info.dart';
 import '../sms.dart';
 import '../ui/common.dart' hide clock;

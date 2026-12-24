@@ -10,13 +10,13 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/desktop/remote.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/media_inside.dart' show NotPlayable;
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/files/ui/file_preview.dart';
 import 'package:ghost_messaging/ui/video_engine.dart';
 import 'package:ghost_messaging/ui/video_screen.dart';
 import 'package:ghost_messaging/ui/window_chrome.dart' show MacChrome;
-import 'package:ghost_messaging/voice/mp4_names.dart';
+import 'package:uplink_voice/mp4_names.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:ghost_messaging/voice/recording_playback.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -35,7 +35,7 @@ Uint8List _box(String type, List<Uint8List> body) {
   return b.toBytes();
 }
 
-/// A sound track as a muxer writes one, enough of it to be named (lib/voice/mp4_names.dart): a header and a handler.
+/// A sound track as a muxer writes one, enough of it to be named (packages/uplink_voice/lib/mp4_names.dart): a header and a handler.
 Uint8List _soundTrak() => _box('trak', [
       _box('tkhd', [Uint8List(84)]),
       _box('mdia', [

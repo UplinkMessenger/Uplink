@@ -7,7 +7,7 @@
 /// - **Signed** by the reporter's hub key over the report's bytes, so the reviewer knows whose report it is and that
 ///   nobody changed it on the way.
 /// - **Sealed to the review keys** ([sealReport]): the keys the Marketplace's approvals are made with, pinned in the app
-///   (lib/plugins/pack/review_keys.dart), Matt's. A fresh key pair each time; for each review key, ECDH with it makes the
+///   (packages/uplink_plugin_kit/lib/review_keys.dart), Matt's. A fresh key pair each time; for each review key, ECDH with it makes the
 ///   key that wraps the report's own random key; AES-256-GCM over the signed report. The relay keeps the envelope
 ///   (relay/lib/market.dart route 23) and can open nothing in it.
 /// - **Opened** only on a device holding a review key ([openReport]): Marketplace › Review queue › Reports of people, on Matt's
@@ -19,7 +19,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 
 /// Why someone is reported, as the report names it.

@@ -35,8 +35,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../invites/link_relay.dart';
-import '../net/crypto.dart';
-import '../net/fast_gcm.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/fast_gcm.dart';
 import '../voice/voice.dart';
 import 'circle.dart';
 import '../site.dart';

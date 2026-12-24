@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../desktop/private_browser.dart';
 import '../inbox/account_helper.dart';
 import '../inbox/curl_sync.dart';

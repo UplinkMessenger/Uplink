@@ -11,7 +11,7 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/me/own_links.dart';
 import 'package:ghost_messaging/me/picture_make.dart';
 import 'package:ghost_messaging/me/pictures.dart';
-import 'package:ghost_messaging/net/packet.dart' show Envelope;
+import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/ui/own_links_ui.dart';
 import 'package:ghost_messaging/ui/picture_crop.dart';
 import 'package:ghost_messaging/ui/profile_card.dart';

@@ -13,7 +13,7 @@ import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/discord_voice.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/sms.dart' show Attachment;
 import 'package:ghost_messaging/ui/circles/live_chat_card.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart';

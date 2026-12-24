@@ -7,13 +7,15 @@ environment:
   sdk: ^3.13.0
 
 # Pure Dart, no Flutter imported: `dart build cli` makes one program of bin/uplink_relay.dart. The app is named for its
-# Flutter-free files (lib/relay_host/handover.dart, manage.dart, relay_stats.dart, lib/net/crypto.dart); the tray and
+# Flutter-free files (lib/relay_host/handover.dart, manage.dart, relay_stats.dart); the tray and
 # window plugins Uplink Relay's window uses are not here, so no native library of theirs is built for a server.
 dependencies:
   ghost_messaging:
     path: ../../uplink
   ghost_relay:
     path: ../../../services/relay
+  uplink_crypto:
+    path: ../../../packages/uplink_crypto
   # The pairing code as a QR code in the terminal.
   qr: ^4.0.1
 

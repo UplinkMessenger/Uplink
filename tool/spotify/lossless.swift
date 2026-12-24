@@ -2,7 +2,7 @@
 // sound goes into the feed in blocks of odd sizes, over real connections on this Mac, and what comes out of each data
 // channel, unpacked, must be it bit for bit: ten seconds, two listeners at once, one of whom drops and comes back. The
 // Opus beside it goes on all the while. No microphone and no speaker. (What unpacks it is the test's own reader; the
-// Mac's decoder and lib/voice/flac.dart read the same frames in native/voicefx/test and test/flac_test.dart.)
+// Mac's decoder and packages/uplink_voice/lib/flac.dart read the same frames in native/voicefx/test and test/flac_test.dart.)
 //
 //   as      as it is: must pass
 //   changed one sample of one side one step off, once, on its way in: must fail

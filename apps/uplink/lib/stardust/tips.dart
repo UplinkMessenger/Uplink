@@ -16,7 +16,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../chat/reactions.dart' show quoteMatches;
 import '../sms.dart';
 import 'stardust_bridge_api.dart';

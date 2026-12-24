@@ -7,7 +7,7 @@ import '../account/strangers.dart';
 import '../desk_stamp.dart';
 import '../desktop/own_calls.dart' show DeskOwnCalls;
 import '../me/me.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/net.dart';
 import '../sms.dart';
 import '../standalone/overlay.dart';

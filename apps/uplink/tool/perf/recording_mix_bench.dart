@@ -7,7 +7,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'package:ghost_messaging/compute/native_compute.dart';
 import 'package:uplink_voice/recording.dart';
 

@@ -111,12 +111,12 @@ Meshtastic's reach and API outweigh the extra bytes it adds to each packet.
 
 ## 3. How the route fits the app
 
-Every route in Uplink implements `Carrier` (`lib/net/carrier.dart`). The `Switchboard` (`lib/net/switchboard.dart`)
+Every route in Uplink implements `Carrier` (`packages/uplink_routes/lib/carrier.dart`). The `Switchboard` (`lib/net/switchboard.dart`)
 chooses among routes, seals each `Envelope` with the pair's key, splits packets into parts with `Packet.split`, joins
 them on the other side, tells copies apart, and answers. A route only carries bytes. The SMS route
 (`lib/net/sms_carrier.dart`) is the closest model: a small route (133 bytes, up to six parts) that is not live.
 
-`LoraCarrier` (`lib/net/lora/lora_carrier.dart`) is the same shape:
+`LoraCarrier` (`packages/uplink_routes/lib/lora/lora_carrier.dart`) is the same shape:
 
 | Trait | Value | Why |
 |---|---|---|
@@ -146,7 +146,7 @@ board's node info yet refuses to send (`PKI_SEND_FAIL_PUBLIC_KEY`), as board 2 d
 Hearing an Uplink packet doesn't bring that key. So when the mesh refuses or loses a direct packet, the carrier sends
 it again to every board and forgets that board until it is heard from again. A test covers this.
 
-**The wire.** `lib/net/lora/meshtastic_wire.dart` is a hand-written subset of Meshtastic's protobufs (ToRadio
+**The wire.** `packages/uplink_routes/lib/lora/meshtastic_wire.dart` is a hand-written subset of Meshtastic's protobufs (ToRadio
 packet / want_config / heartbeat; FromRadio packet / my_info / config_complete_id / rebooted / queueStatus; Data;
 Routing.error_reason), so the app takes on no protobuf package. The field numbers were checked against the
 Meshtastic Python client's generated code. `MeshFramer` cuts `0x94 0xC3 len_hi len_lo` frames out of the stream and

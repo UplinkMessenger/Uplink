@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/me/identity.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// An account's did:key and the statements it signs (GMFB-33; lib/me/identity.dart, docs/proofs.md).
 void main() {

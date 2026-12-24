@@ -4,13 +4,13 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/lan/lan_carrier.dart';
-import 'package:ghost_messaging/net/lan/lan_ground_io.dart';
-import 'package:ghost_messaging/net/lan/lan_wire.dart';
-import 'package:ghost_messaging/net/lan/lan_words.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_routes/lan/lan_carrier.dart';
+import 'package:uplink_routes/lan/lan_ground_io.dart';
+import 'package:uplink_routes/lan/lan_wire.dart';
+import 'package:uplink_routes/lan/lan_words.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
 import 'support/fake_lan.dart';

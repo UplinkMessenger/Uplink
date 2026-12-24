@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import '../compute/native_compute.dart' show nativeFileChunk, useNativeCompute;
-import '../net/file_seal.dart';
+import 'package:uplink_crypto/file_seal.dart';
 
 /// FileSeal remains the sole definition of chunk boundaries, nonces and
 /// associated data for both the worker and the web app.

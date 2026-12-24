@@ -6,8 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:uplink_crypto/signer.dart';
 
 import '../relay_host/address.dart';
-import 'carrier.dart';
-import 'crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'hub_link.dart';
 import 'hub_pass.dart';
 import 'moves.dart';

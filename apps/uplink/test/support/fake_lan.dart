@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:ghost_messaging/net/lan/lan_wire.dart';
+import 'package:uplink_routes/lan/lan_wire.dart';
 
 /// A network in memory for the local network route's tests (lib/net/lan): every device that joins hears what the
 /// others say to everyone, and can connect to their doors. What crosses it is kept, so a test can look at what the

@@ -15,7 +15,7 @@ import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../voice/call_wait.dart';
 import '../voice/channels.dart';
-import '../voice/rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 import '../voice/voice.dart';
 import 'common.dart';
 import 'dialup/bevel.dart' show isBevelChrome;

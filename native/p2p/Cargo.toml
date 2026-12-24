@@ -41,7 +41,7 @@ tor-rtcompat = { git = "https://gitlab.torproject.org/tpo/core/arti.git", rev = 
 # Already in the tree by way of iroh, at this version: named to install ring as the process's rustls provider before
 # Arti makes its TLS configuration (rustls will not choose one by itself where two could be compiled in).
 rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring"] }
-# ML-KEM-768 (src/mlkem.rs), the post-quantum half of forward secrecy's one-off keys, which lib/net/ml_kem.dart does
+# ML-KEM-768 (src/mlkem.rs), the post-quantum half of forward secrecy's one-off keys, which packages/uplink_crypto/lib/ml_kem.dart does
 # in pure Dart wherever this library is not there. Cryspen's libcrux: its ML-KEM is formally verified (hax and F*:
 # panic freedom, correctness against FIPS 203, and that nothing it does branches on or indexes by a secret), and it
 # takes the 64-byte seed d || z, the 32-byte message m, and checks both keys as FIPS 203 section 7 asks. No default

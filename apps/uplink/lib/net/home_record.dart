@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'hub_carrier.dart' show NetSigner;
 
 /// A home record: where an account lives, signed by the account (docs/OPEN_NETWORK.md, section 1). It is what lets

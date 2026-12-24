@@ -17,8 +17,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
-import '../net/forward_secrecy.dart' show FsStore;
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../voice/hangout.dart';

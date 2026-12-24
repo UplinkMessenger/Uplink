@@ -7,16 +7,16 @@ library;
 import 'dart:typed_data';
 
 import '../../art/app_icon.dart';
-import '../../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../sms.dart';
 import '../plugin.dart';
 import '../registry.dart';
 import 'call_media.dart';
-import 'canonical.dart';
+import 'package:uplink_plugin_kit/canonical.dart';
 import 'format.dart';
 import 'gated_host.dart';
-import 'manifest.dart';
-import 'phrases.dart';
+import 'package:uplink_plugin_kit/manifest.dart';
+import 'package:uplink_plugin_kit/phrases.dart';
 import 'portable_ui.dart';
 import 'review.dart';
 
