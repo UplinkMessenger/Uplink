@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' show Rect;
 
@@ -64,6 +65,37 @@ void main() {
     expect(await bannerPictureOf(png, most: 2), isNull);
     expect(await pictureStandIn(png, shape: 3, widths: [480, 300], most: 2), isNull);
   }, skip: !useNativeCompute);
+
+  test('a picture that can be seen through goes on white once, so its soft edges are not dark', () async {
+    final half = img.Image(width: 480, height: 160, numChannels: 4)..clear(img.ColorRgba8(255, 0, 0, 128));
+    final png = img.encodePng(half);
+    void isPink(String? b64, String who) {
+      final p = img.decodeJpg(base64Decode(b64!))!.getPixel(20, 20);
+      expect([p.r, p.g, p.b], [closeTo(255, 4), closeTo(127, 4), closeTo(127, 4)], reason: who);
+    }
+
+    // Red with nothing beside it: as much red at the edge as in the red and the white either side of it.
+    final edge = img.Image(width: 500, height: 500, numChannels: 4);
+    img.fillRect(edge, x1: 0, y1: 0, x2: 250, y2: 499, color: img.ColorRgba8(255, 0, 0, 255));
+    void hasNoRim(String b64, String who) {
+      final made = img.decodeJpg(base64Decode(b64))!;
+      expect(made.map((p) => p.r).reduce(min), greaterThan(225), reason: who);
+    }
+
+    addTearDown(() => forceDartPictureJpegs = false);
+    for (final dart in [false, true]) {
+      forceDartPictureJpegs = dart;
+      isPink(await bannerPictureOf(png), 'a banner, by ${dart ? 'Dart' : 'Rust'}');
+    }
+    final face = (await profilePictureOf(png))!, inDart = (await profilePictureInDart(png))!;
+    isPink(face.sharp, 'a face');
+    isPink(face.small, 'a small face');
+    isPink(inDart.sharp, 'a face, by Dart');
+    final rimmed = img.encodePng(edge), cut = (await profilePictureOf(rimmed))!;
+    hasNoRim(cut.sharp, 'a face');
+    hasNoRim(cut.small, 'a small face');
+    hasNoRim((await profilePictureInDart(rimmed))!.small, 'a small face, by Dart');
+  });
 
   test('crop coordinates follow EXIF orientation before JPEG encoding', () async {
     final picture = img.Image(width: 80, height: 240);

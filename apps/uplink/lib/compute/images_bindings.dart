@@ -21,7 +21,7 @@ Uint8List? nativeAssistantPicture(Uint8List bytes, int capacity) {
 @Native<Int32 Function(Pointer<Uint8>, Size, Uint32, Pointer<Uint8>, Size)>(symbol: 'uplink_profile_image_v1')
 external int _profileImage(Pointer<Uint8> source, int length, int side, Pointer<Uint8> output, int capacity);
 
-/// Encode the oriented, square rawRgba crop once per variant on the worker.
+/// Encode the oriented, square rawStraightRgba crop once per variant on the worker.
 ({Uint8List sharp, Uint8List small, Uint8List full})? nativeProfileImage(Uint8List bytes, int side) {
   if (!useNativeCompute || side < 256 || side > 640 || bytes.length != side * side * 4) return null;
   const capacity = 12 + 30000 + 10500 + 210000;

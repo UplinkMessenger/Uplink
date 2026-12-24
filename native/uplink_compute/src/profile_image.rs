@@ -1,5 +1,5 @@
-//! The platform supplies the same oriented, premultiplied crop for every
-//! size. Encode each variant within the base64 limits in me/pictures.dart.
+//! The platform supplies the same oriented crop, its colours not multiplied by
+//! its alpha, for every size. Encode each variant within the base64 limits in me/pictures.dart.
 use image::{
     ImageBuffer, Rgb, RgbImage, Rgba,
     imageops::{FilterType::Triangle, resize},
@@ -15,7 +15,7 @@ const CAPACITY: usize = 12 + SHARP + SMALL + FULL;
 
 type Crop<'a> = ImageBuffer<Rgba<u8>, &'a [u8]>;
 
-// Match the Dart JPEG encoder's white background applied to rawRgba.
+// Match the Dart JPEG encoder's white background applied to rawStraightRgba.
 fn composite(pixel: &Rgba<u8>) -> Rgb<u8> {
     let alpha = u16::from(pixel[3]);
     let blend = |c| ((u16::from(c) * alpha + 127) / 255 + (255 - alpha)) as u8;
@@ -34,17 +34,18 @@ fn steps(qualities: &[u8]) -> impl Iterator<Item = u8> {
     })
 }
 
-fn encode(crop: &Crop, sizes: &[u32], qualities: &[u8], limit: usize) -> Vec<u8> {
+fn encode(crop: &RgbImage, sizes: &[u32], qualities: &[u8], limit: usize) -> Vec<u8> {
     let mut jpeg = Vec::new();
     for &side in sizes {
         if side > crop.width() {
             continue;
         }
+        let smaller;
         let rgb = if side == crop.width() {
-            RgbImage::from_fn(side, side, |x, y| composite(crop.get_pixel(x, y)))
+            crop
         } else {
-            let smaller = resize(crop, side, side, Triangle);
-            RgbImage::from_fn(side, side, |x, y| composite(smaller.get_pixel(x, y)))
+            smaller = resize(crop, side, side, Triangle);
+            &smaller
         };
         for quality in steps(qualities) {
             jpeg.clear();
@@ -63,7 +64,10 @@ fn encode(crop: &Crop, sizes: &[u32], qualities: &[u8], limit: usize) -> Vec<u8>
 }
 
 fn variants(bytes: &[u8], side: u32, output: &mut [u8]) -> Option<i32> {
+    // On white before it is made smaller: the colour of clear pixels is no part
+    // of the picture and must not run into its edges.
     let crop = Crop::from_raw(side, side, bytes)?;
+    let crop = RgbImage::from_fn(side, side, |x, y| composite(crop.get_pixel(x, y)));
     let sharp = encode(&crop, &[256, 224, 192, 160, 128], &[84, 74, 64], SHARP);
     if sharp.is_empty() {
         return None;
@@ -209,8 +213,8 @@ pub unsafe extern "C" fn uplink_picture_jpeg_v1(
 mod tests {
     use super::*;
     #[test]
-    fn premultiplied_crop_on_white() {
-        assert_eq!(composite(&Rgba([128, 0, 0, 128])), Rgb([191, 127, 127]));
+    fn a_crop_goes_on_white_once() {
+        assert_eq!(composite(&Rgba([255, 0, 0, 128])), Rgb([255, 127, 127]));
         assert_eq!(composite(&Rgba([0; 4])), Rgb([255; 3]));
     }
 
@@ -256,8 +260,7 @@ mod tests {
 
     #[test]
     fn no_upscale_and_retry_at_smaller_sizes() {
-        let data = vec![255; 256 * 256 * 4];
-        let crop = Crop::from_raw(256, 256, &data).unwrap();
+        let crop = RgbImage::from_pixel(256, 256, Rgb([255; 3]));
         assert!(encode(&crop, &[384], &[90], FULL).is_empty());
         let bound = encode(&crop, &[128], &[84], SHARP).len();
         let bytes = encode(&crop, &[256, 128], &[84], bound);

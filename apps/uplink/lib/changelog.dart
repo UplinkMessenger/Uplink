@@ -30,6 +30,7 @@ const List<ReleaseNotes> changelog = [
     'Sending big files, cutting photos and reopening long recordings take less work.',
     'See the files Uplink has kept from your chats under Settings › Storage. Clear them there, or set a limit.',
     'An upload that meets a problem now stops and offers to try again, where it could stay stuck before.',
+    'A see-through picture keeps clean edges as your profile picture or banner, with no dark rim.',
   ]),
   ReleaseNotes('0.16.1', '2026-12-23', [
     'Your callsign now matches your theme, from the rings on your profile to the glow when you play a note.',

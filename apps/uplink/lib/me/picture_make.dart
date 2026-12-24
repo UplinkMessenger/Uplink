@@ -55,7 +55,7 @@ Future<ui.Image> _render(ui.Image image, ui.Rect from, int width, int height, {u
 Future<ByteData?> _pixels(ui.Image image, ui.Rect from, int width, int height) async {
   final rendered = await _render(image, from, width, height);
   try {
-    return await rendered.toByteData(format: ui.ImageByteFormat.rawRgba);
+    return await rendered.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
   } finally {
     rendered.dispose();
   }
@@ -350,7 +350,7 @@ Future<String?> pictureStandIn(Uint8List bytes, {ui.Rect? crop, required double 
       final height = (width / shape).round().clamp(1, width);
       final made = await _render(image, from, width, height);
       try {
-        final rgba = await made.toByteData(format: ui.ImageByteFormat.rawRgba);
+        final rgba = await made.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
         if (rgba == null) continue;
         if (_seeThrough(rgba, width: width, height: height, round: round)) {
           final png = await made.toByteData(format: ui.ImageByteFormat.png);
@@ -403,7 +403,7 @@ Future<CutPicture?> cutPictureOf(Uint8List bytes, {ui.Rect? crop, required doubl
     final width = from.width.round().clamp(1, mostAcross), height = (width / shape).round().clamp(1, width);
     final made = await _render(image, from, width, height);
     try {
-      final rgba = await made.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final rgba = await made.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
       if (rgba == null) return null;
       if (_seeThrough(rgba)) {
         final png = await made.toByteData(format: ui.ImageByteFormat.png);
