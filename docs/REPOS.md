@@ -4,6 +4,8 @@ This checkout includes the source for local dependencies. Run **make bootstrap**
 The native entry point is [lib/main.dart](../lib/main.dart). The [browser entry point](../lib/web/main.dart)
 uses the same Flutter package and the host page in [web](../web/).
 
+The folders `lib`, `test`, `tool`, `native`, `packages` and `assets` each have a README with a line for every folder inside.
+
 | Location | Purpose |
 | --- | --- |
 | [lib](../lib/) | Application logic, screens in `ui/` and shared controls in `kit/` |
