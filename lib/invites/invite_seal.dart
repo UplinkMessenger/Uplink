@@ -2,7 +2,7 @@
 /// what it can't read.
 ///
 /// The text the inviter's phone sends has the link in it; this is the copy that waits on the relay
-/// (relay/lib/invites.dart) for the day the person verifies their number in the app (Settings › Me), so the space or
+/// (services/relay/lib/invites.dart) for the day the person verifies their number in the app (Settings › Me), so the space or
 /// circle is offered to them whether or not the text's link was ever tapped.
 ///
 /// - Kept by [numberHash]: the hash a verified number is linked by on the relay (lib/me/me.dart's handleKey, the relay's

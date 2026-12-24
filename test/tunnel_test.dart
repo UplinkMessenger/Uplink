@@ -205,7 +205,7 @@ void main() {
     });
 
     /// A relay reached [after] the dial (as an onion is, cold), which greets, signs a stranger in and answers a
-    /// username as relay/lib/hub.dart does.
+    /// username as services/relay/lib/hub.dart does.
     HubDial reachedAfter(Duration after) => (url) => Future<HubLink>.delayed(after, _AnsweringHub.new);
 
     /// What came of asking [url] a username and whether a relay answers there, each dialled with [reachedAfter].
@@ -467,7 +467,7 @@ void main() {
 
     setUp(() async {
       hopAsked.clear();
-      // A relay that carries hops (relay/lib/hop.dart), to relay.test alone, each carried to [echo].
+      // A relay that carries hops (services/relay/lib/hop.dart), to relay.test alone, each carried to [echo].
       hop = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       hop.listen((r) async {
         if (!WebSocketTransformer.isUpgradeRequest(r)) {
@@ -681,7 +681,7 @@ void main() {
   });
 }
 
-/// A relay's hub as relay/lib/hub.dart greets and answers: its hello at once, `ok` to a sign-in, and [maya] as who has
+/// A relay's hub as services/relay/lib/hub.dart greets and answers: its hello at once, `ok` to a sign-in, and [maya] as who has
 /// any username asked.
 class _AnsweringHub implements HubLink {
   _AnsweringHub() {

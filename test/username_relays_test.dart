@@ -168,7 +168,7 @@ void main() {
     expect(await maya.me.heldName(), Me.nameKeyOf('maya'));
   });
 
-  // Uplink's own relays are one directory, kept by the box (relay/lib/federation.dart passDir): a name given up on one is
+  // Uplink's own relays are one directory, kept by the box (services/relay/lib/federation.dart passDir): a name given up on one is
   // given up on all, and a move between two of them takes what that directory says (found by
   // test/live/me_directory_live_test.dart, 2026-12-11: given up on Frankfurt, it came back by itself on Sydney). Here
   // relay a, on this machine, stands for that one directory under Sydney's, Frankfurt's and the box's addresses.

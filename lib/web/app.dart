@@ -128,7 +128,7 @@ const webCalls = bool.fromEnvironment('GHOST_WEB_CALLS', defaultValue: true);
 /// Where the hub is for a page at [address]: the one the build names ([built], [builtHub]: app.satellite.im's is on
 /// satellite.im, an address of its own, so no page of the site's can read what the app keeps); or, for a build that names
 /// none, beside the app's own folder, `/hub` where the page is `/app/`, as a relay that serves the app itself has it
-/// (relay/lib/web_app.dart). Either way the page's policy lets it speak to that one address and its own
+/// (services/relay/lib/web_app.dart). Either way the page's policy lets it speak to that one address and its own
 /// (web/index.html).
 String hubFor(Uri address, {String built = builtHub}) {
   if (built.isNotEmpty) return built;

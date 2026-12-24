@@ -1,6 +1,6 @@
 /// Souls, the app's points.
 ///
-/// The relay keeps each person's souls (relay/lib/handles.dart) and tells the person as they are given (Me.souls,
+/// The relay keeps each person's souls (services/relay/lib/handles.dart) and tells the person as they are given (Me.souls,
 /// Me.gifts). Here: the count with its flame in the list's top bar, and a sheet about them under it.
 library;
 

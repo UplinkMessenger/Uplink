@@ -3,7 +3,7 @@ package com.infamousvague.ghostmessaging
 /**
  * A message's words without their formatting markers, for a notification's preview (GMFB-35): "**bold**" reads
  * "bold", a "> " quote loses its marker, a ||spoiler|| shows as ▒s, a [words](https://…) link as its words. The app
- * draws the formatting (lib/message_format.dart, whose rules these follow); a notification can't, so it says the words
+ * draws the formatting (lib/chat/message_format.dart, whose rules these follow); a notification can't, so it says the words
  * plainly. Code and links are left as they are written: nothing in them is a marker. Pure JVM ([MarkdownPlainTest]).
  */
 object MarkdownPlain {

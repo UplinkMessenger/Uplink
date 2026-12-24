@@ -20,7 +20,7 @@ import 'package:ghost_relay/moves.dart' as relay;
 import 'account_flow_test.dart' show Device, FakeTexts;
 
 /// Starting over with new keys, the write side (docs/COMPROMISE_RECOVERY.md, sections 1 to 4 and 7; stage 3), end to
-/// end against the relay's own accounts, handles and moves (relay/lib/accounts.dart, handles.dart, moves.dart) in this
+/// end against the relay's own accounts, handles and moves (services/relay/lib/accounts.dart, handles.dart, moves.dart) in this
 /// process.
 void main() {
   late Handles handles;
@@ -599,7 +599,7 @@ void main() {
   });
 }
 
-/// A phone whose relay also answers the hub's `move` as relay/lib/hub.dart does.
+/// A phone whose relay also answers the hub's `move` as services/relay/lib/hub.dart does.
 class _Phone extends Device {
   _Phone(super.relayAccounts, super.handles, this.moves);
   final relay.Moves moves;

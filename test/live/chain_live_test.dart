@@ -386,7 +386,7 @@ void main() {
       final deadline = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 600;
       const n = 3;
 
-      // A Spend as the relay asks it (relay/lib/stardust_v2.dart's `typed`), read and checked as the app reads it.
+      // A Spend as the relay asks it (services/relay/lib/stardust_v2.dart's `typed`), read and checked as the app reads it.
       final spendJson = {
         'domain': {'name': 'Stardust', 'version': '2', 'chainId': Testnet.chainId, 'verifyingContract': v2Token.toLowerCase()},
         'primaryType': 'Spend',

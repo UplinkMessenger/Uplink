@@ -19,7 +19,7 @@ import 'package:glacier/glacier.dart';
 /// relay answers there, and only then used; going back to ours is one step; and nothing changes for anyone who never
 /// touches it.
 
-/// A stand-in for a server at 127.0.0.1: a hub that greets as relay/lib/hub.dart does, one that accepts the WebSocket
+/// A stand-in for a server at 127.0.0.1: a hub that greets as services/relay/lib/hub.dart does, one that accepts the WebSocket
 /// and says nothing, or one that says something else.
 Future<HttpServer> _server(String kind) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

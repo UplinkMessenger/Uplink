@@ -264,7 +264,7 @@ void showRelayCode(BuildContext context, String address) {
 Future<({bool yes, String? pass})> decideRelay(BuildContext context, String url, RelayCheck check, {String? from}) async {
   var yes = false;
   // A relay hosted from an app is moved to only while it talks to other relays: its hello says so only while its
-  // public relay lets it stay (relay/lib/federation.dart, card).
+  // public relay lets it stay (services/relay/lib/federation.dart, card).
   final usable = !check.hosted || (check.relay?.fed ?? false);
   final pass = TextEditingController();
   final t = context.tokens;

@@ -156,7 +156,7 @@ class _Relay {
 /// sign-in after does not say it again, and a friend's word about it is said once a week at most.
 ///
 /// **Lookups.** The relay answers an account 120 lookups an hour, counted for all its devices together (they sign in as
-/// one; relay/lib/handles.dart): the watch's lookups and the friend requests' checks are held to one budget for the
+/// one; services/relay/lib/handles.dart): the watch's lookups and the friend requests' checks are held to one budget for the
 /// whole account, shared out among the account's devices it knows of (`lookups`: LookupBudget, of which the requests
 /// leave the watch a third), the watch's a minute apart, and none for an hour after the relay says too many. What is
 /// shared out is the time, not the friends: with n devices, each asks about every friend every n days, on
@@ -747,7 +747,7 @@ class NameWatch extends ChangeNotifier {
     }
   }
 
-  /// The relay's hash of a username (relay/lib/handles.dart nameKey; Me.nameKeyOf).
+  /// The relay's hash of a username (services/relay/lib/handles.dart nameKey; Me.nameKeyOf).
   static String _nameKey(String name) => NetCrypto.hex(NetCrypto.sha256(utf8.encode('ghost-name v1|${_tidy(name)}')));
 
   // --- what friends say -----------------------------------------------------------------------------------------------

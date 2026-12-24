@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import 'package:web/web.dart' as web;
 
 /// Argon2id (version 0x13) of [password] under [salt], worked out by web/argon2id.js on a worker of its own
-/// (lib/account/argon2_browser.dart): the page goes on drawing. The worker is made for the one password and ended
+/// (packages/uplink_crypto/lib/argon2_browser.dart): the page goes on drawing. The worker is made for the one password and ended
 /// with it, its 64 MiB with it. Fails where the worker can't be started or says it couldn't; whoever asked then does
 /// it the slow way.
 Future<Uint8List>? browserArgon2id(Uint8List password, Uint8List salt, {required int memoryKiB, required int passes, required int lanes, int length = 32}) => _stretch(password, salt, memoryKiB, passes, lanes, length);

@@ -4,7 +4,7 @@ import 'package:pointycastle/export.dart';
 
 /// AES-256-GCM, the same bytes as pointycastle's GCMBlockCipher, many times faster (Matt, 2026-11-18, of uploading to a
 /// circle being slow). pointycastle's GHASH ran at under 2 MB/s and made every file sealed for a Files space
-/// (lib/net/file_seal.dart) go up and come down at that speed, whatever the connection. Here GHASH is the 4-bit table
+/// (packages/uplink_crypto/lib/file_seal.dart) go up and come down at that speed, whatever the connection. Here GHASH is the 4-bit table
 /// method (Shoup's, as mbedTLS and most C libraries have it) on two 64-bit halves, and the counter mode drives an AES of
 /// its own ([_Aes]).
 ///

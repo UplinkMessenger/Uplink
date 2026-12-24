@@ -72,7 +72,7 @@ class VoiceFx {
     }
   }
 
-  // --- how loud each voice in a call is (lib/voice/rtc.dart, RtcMedia._readLevelsOnce) -----------------------------
+  // --- how loud each voice in a call is (packages/uplink_voice/lib/rtc.dart, RtcMedia._readLevelsOnce) -----------------------------
 
   /// The native half can say how loud the microphone and each tapped voice are ([levels]): the phone's (android
   /// VoiceFx.kt). Where it can't, a call reads each from its connection's statistics, as it always did.
@@ -107,7 +107,7 @@ class VoiceFx {
     }
   }
 
-  // --- closing a connection off the main thread (lib/voice/rtc.dart, RtcMedia.closeConnection) ----------------------
+  // --- closing a connection off the main thread (packages/uplink_voice/lib/rtc.dart, RtcMedia.closeConnection) ----------------------
 
   /// The native half can close a WebRTC connection off the main thread ([closeAside]): the Mac's
   /// (macos/Runner/VoiceFx.swift).

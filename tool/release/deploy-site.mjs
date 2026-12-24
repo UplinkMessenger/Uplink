@@ -14,7 +14,7 @@
  *                                        the site, and the app in a browser (tool/build/build-web.mjs --app) into
  *                                        /opt/ghost-sms-app, swapped in whole as the site is, for satellite.im/app
  *   node tool/release/deploy-site.mjs --admin <admin>/build/web
- *                                        the site, and Uplink Admin in a browser (UplinkMessenger/admin's tool/build-web.mjs) into
+ *                                        the site, and Uplink Admin in a browser (UplinkMessenger/admin's tool/build/build-web.mjs) into
  *                                        /opt/ghost-sms-app/admin, for satellite.im/app/admin/: inside the app's folder,
  *                                        under its block and headers, so no block changes. Swapped in whole; an --app
  *                                        without it carries the admin there over to the new app folder
@@ -106,7 +106,7 @@ const ALSO = ['deepspaceshipping.co', 'uplinkmessenger.com'];
 // only its block answers for sea.<name> as well. Another name has no sea. record, and Caddy would keep asking for a
 // certificate it can't get.
 const RELAYS_NAME = 'deepspaceshipping.co';
-// Uplink Relay, the circle relay that runs with Uplink closed (UplinkMessenger/relay-app's tool/release.mjs --publish puts them beside the
+// Uplink Relay, the circle relay that runs with Uplink closed (UplinkMessenger/relay-app's tool/release/release.mjs --publish puts them beside the
 // release's own): the Mac's window, the server program for a Mac and Linux, and what they are.
 const RELAY_APPS = '/uplink-relay-mac.dmg /uplink-relay-server-macos-arm64.zip /uplink-relay-server-linux-x64.tar.gz /uplink-relay-server-linux-arm64.tar.gz /relay-apps.json';
 // The Mac app for one kind of processor each (tool/release/release-mac.mjs --thin; Matt, 2026-12-11: "Two downloads"), and the
@@ -115,7 +115,7 @@ const RELAY_APPS = '/uplink-relay-mac.dmg /uplink-relay-server-macos-arm64.zip /
 const MAC_THIN = '/ghost-messaging-mac-arm64.zip /ghost-messaging-mac-arm64.dmg /ghost-messaging-mac-x64.zip /ghost-messaging-mac-x64.dmg';
 const HELPERS = '/helpers/*';
 const CHUNKS = '/chunks/*';
-// Uplink Admin for every computer (UplinkMessenger/admin's tool/release.mjs --publish), linked from /docs/uplink-admin/#download. Kept with
+// Uplink Admin for every computer (UplinkMessenger/admin's tool/release/release.mjs --publish), linked from /docs/uplink-admin/#download. Kept with
 // the release's files and linked into each copy of the site, as the newsletter's count is, so no block names them.
 const ADMIN_APPS = ['uplink-admin-mac.dmg', 'uplink-admin-setup.exe', 'uplink-admin-linux.deb', 'uplink-admin-linux-x64.tar.gz', 'admin-apps.json'];
 // The release's own files, as every block that serves them names them.

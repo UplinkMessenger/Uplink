@@ -9,7 +9,7 @@
 /// - **Sealed to the review keys** ([sealReport]): the keys the Marketplace's approvals are made with, pinned in the app
 ///   (packages/uplink_plugin_kit/lib/review_keys.dart), Matt's. A fresh key pair each time; for each review key, ECDH with it makes the
 ///   key that wraps the report's own random key; AES-256-GCM over the signed report. The relay keeps the envelope
-///   (relay/lib/market.dart route 23) and can open nothing in it.
+///   (services/relay/lib/market.dart route 23) and can open nothing in it.
 /// - **Opened** only on a device holding a review key ([openReport]): Marketplace › Review queue › Reports of people, on Matt's
 ///   phone or a computer that is the same him.
 ///

@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
  * A friend by username wrote while Uplink was closed (Matt, 2026-11-16: "Yes, wake-ups", "Check every ~15 min"). What
  * friends by username write goes by the relay server's hub (lib/net/hub_carrier.dart), which holds it while the app
  * is not connected; nothing on the phone hears it until the app opens. So every fifteen minutes or so, as Android
- * allows, this signs in to the hub only to look (relay/lib/hub.dart `peek`): told how much is held, nothing is
+ * allows, this signs in to the hub only to look (services/relay/lib/hub.dart `peek`): told how much is held, nothing is
  * handed over or taken, and the app gets it all when it opens.
  *
  * Where something new is held, the app is started with no screen to take it (Matt, 2026-12-07: "I don't see stuff like
@@ -41,7 +41,7 @@ object HubPeek {
     private const val GREETING = "ghost-hub v1 "
 
     /**
-     * What is signed to a hub that takes it (relay/lib/hub.dart greetingV2, as lib/net/hub_carrier.dart signs it): the
+     * What is signed to a hub that takes it (services/relay/lib/hub.dart greetingV2, as lib/net/hub_carrier.dart signs it): the
      * words, the host dialled (its length, then it), then the hub's number. A relay that has seen this account sign in
      * so takes no v1 signature from it again, so a hub that says `v2` is always answered with v2.
      */

@@ -225,7 +225,7 @@ class MusicState {
     return l > Duration.zero && p > l ? l : p;
   }
 
-  /// The most of a state in one message, well under what the relay carries (relay/lib/hub.dart, maxPacket).
+  /// The most of a state in one message, well under what the relay carries (services/relay/lib/hub.dart, maxPacket).
   static const bytesMost = 56 * 1024;
 
   /// As said in the call. The people are named once each and pointed at, so that a full queue stays small.

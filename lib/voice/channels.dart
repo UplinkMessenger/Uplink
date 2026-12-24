@@ -1473,7 +1473,7 @@ class Voice extends ChangeNotifier {
     }
     final settings = _app == null ? const VoiceSettings() : VoiceSettings.of(_app!);
     // The relay's TURN server, as the hub handed it out with the last room joined: a call falls back on it where the
-    // two devices can't reach each other directly (relay/lib/turn.dart).
+    // two devices can't reach each other directly (services/relay/lib/turn.dart).
     // A Mac lets go of a microphone muted a while (RtcMedia.micLetGoAfter), except under push to talk.
     final m = media = RtcMedia(
       settings: settings,

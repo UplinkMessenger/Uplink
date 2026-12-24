@@ -13,7 +13,7 @@ import 'remote_relay.dart';
 /// 9). Each request is the device's
 /// ([ManageRequest], signed by the app's own key, which the relay's managers.json names once paired), given to the
 /// official relay the relay dialled as `{"dir":"relay-manage","relay","m"}`, which passes it over the relay's link
-/// (relay/lib/manage_link.dart) and gives back its answer ([ManageAnswer], signed by the relay's key, checked here).
+/// (services/relay/lib/manage_link.dart) and gives back its answer ([ManageAnswer], signed by the relay's key, checked here).
 /// That official relay is the one its pairing link names ([RelayPairing.viaOf]); the app's own where it is that one or
 /// none was named, else a connection of its own to it, made with the app's key as it is first needed.
 RelayManageLink? makeManageLink() => HubManageLink();

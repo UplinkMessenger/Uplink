@@ -1,7 +1,7 @@
 /// A Discord server's messages, kept as a sealed, read-only archive beside the circle it was cloned into (Matt,
 /// 2026-12-13: asked what to do with chat older than the month a space keeps, he chose "A Discord archive").
 ///
-/// - **Where.** One file store on the relay for the whole circle's archive (relay/lib/files.dart), so it costs one of
+/// - **Where.** One file store on the relay for the whole circle's archive (services/relay/lib/files.dart), so it costs one of
 ///   the stores a hub name may make: [archiveStoreOf], from a seed of its own kept in the circle's signed page among
 ///   the cloner's choices (`pl.discordcloner.s`). Every member holds the manifest, so every member can open it. The
 ///   relay keeps a store until it goes ninety days unopened; each look at the archive opens it again.

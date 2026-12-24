@@ -382,7 +382,7 @@ void main() {
     expect(offline.codeText, isNull);
   });
 
-  // The relay as it is (relay/lib/hub.dart, in this process through memory): nothing but its rooms is asked of it.
+  // The relay as it is (services/relay/lib/hub.dart, in this process through memory): nothing but its rooms is asked of it.
   test('through the relay\'s own hub: two installs that know nothing of each other meet in the code\'s room', () async {
     final memory = MemoryHub();
     HubCarrier route() => HubCarrier(url: memory.url, signer: KeysSigner(NetKeys.generate()), retry: const Duration(milliseconds: 20), dial: memory.dial);

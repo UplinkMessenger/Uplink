@@ -7,7 +7,7 @@ import 'package:uplink_crypto/crypto.dart';
 
 /// A circle relay's limits (docs/CIRCLE_RELAYS.md, "Contracts between the stages", Limits): what its host chose in
 /// Settings › Host Relay's wizard, kept as `limits.json` in the relay's folder, which the relay reads as it starts
-/// (relay/lib/host_limits.dart reads the same JSON; test/relay_host_limits_test.dart holds the two to it). Pure, so the
+/// (services/relay/lib/host_limits.dart reads the same JSON; test/relay_host_limits_test.dart holds the two to it). Pure, so the
 /// screens draw it in any build: the file itself is read and written by lib/relay_host/relay_host_io.dart
 /// ([relayLimitsFile]), the one file that may name the relay.
 ///
@@ -89,7 +89,7 @@ class HostLimits {
   static Map<String, int> sharesOf(Object? j) => j is Map ? {for (final e in j.entries) if (e.key is String && e.value is num && (e.value as num).isFinite && (e.value as num) >= 0) e.key as String: (e.value as num).toInt()} : const {};
 
   /// Its split of [disk]: history 20% and held DMs 10%, at most [historyMost] and [heldMost], and Files the rest, as
-  /// the relay splits it (relay/lib/host_limits.dart).
+  /// the relay splits it (services/relay/lib/host_limits.dart).
   int get historyBytes => math.min(disk * 20 ~/ 100, historyMost);
   int get heldBytes => math.min(disk * 10 ~/ 100, heldMost);
   int get filesBytes => disk - historyBytes - heldBytes;
@@ -135,5 +135,5 @@ class HostLimits {
 }
 
 /// What a room is named by in every grant and count (the contract's room hash): the hex SHA-256 of the UTF-8 of its id
-/// as the hub knows it (`Circle.room`, a space's room, a Files space's id), as the relay counts it (relay/lib/host_limits.dart).
+/// as the hub knows it (`Circle.room`, a space's room, a Files space's id), as the relay counts it (services/relay/lib/host_limits.dart).
 String roomHashOf(String room) => NetCrypto.hex(NetCrypto.sha256(utf8.encode(room)));

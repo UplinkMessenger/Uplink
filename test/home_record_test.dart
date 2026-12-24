@@ -9,11 +9,11 @@ import 'package:ghost_relay/home_record.dart' as relay;
 import 'package:ghost_relay/p256.dart';
 
 /// The home record as the app makes and checks it (lib/net/home_record.dart; docs/OPEN_NETWORK.md, section 1), held
-/// to the same bytes as the relay's (relay/lib/home_record.dart).
+/// to the same bytes as the relay's (services/relay/lib/home_record.dart).
 ///
 /// test/home_record_vectors.json holds the signed bytes for a few records, records each side signed, records that
 /// are wrong with why, and hubs' addresses as they are compared. This test writes it (UPDATE_HOME_VECTORS=1, or
-/// where it is missing) and holds both the app's code and the relay's to it; relay/test/home_record_test.dart reads
+/// where it is missing) and holds both the app's code and the relay's to it; services/relay/test/home_record_test.dart reads
 /// the same file with nothing of the app's in reach.
 
 const _vectors = 'test/home_record_vectors.json';

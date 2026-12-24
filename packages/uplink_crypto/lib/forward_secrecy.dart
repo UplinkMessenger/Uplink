@@ -45,7 +45,7 @@ import 'save_timer.dart';
 /// to | device | prekey | one-off public). The envelope is sealed with AES-256-GCM under the content key, with every
 /// byte before it, from and to as its additional data, so no entry can be swapped for another's.
 ///
-/// **Post-quantum** (docs/POST_QUANTUM.md). Each prekey has an ML-KEM-768 key pair beside it (lib/net/ml_kem.dart),
+/// **Post-quantum** (docs/POST_QUANTUM.md). Each prekey has an ML-KEM-768 key pair beside it (packages/uplink_crypto/lib/ml_kem.dart),
 /// made with
 /// it and deleted with it. Where post-quantum is used with an account ([pqWith]: this device's choice, [wantsPq], or
 /// theirs, or a sibling's) and every device sealed for has offered its ML-KEM key, each entry also carries an ML-KEM
@@ -86,7 +86,7 @@ class ForwardSecrecy {
   static const useFor = Duration(days: 7);
 
   /// How long after it is made a prekey's private half is kept: [useFor], then the relay's longest hold (30 days since
-  /// Matt, 2026-12-04, "allow the relay to keep a backlog of messages for up to 30 days"; relay/lib/hub.dart holdFor) and
+  /// Matt, 2026-12-04, "allow the relay to keep a backlog of messages for up to 30 days"; services/relay/lib/hub.dart holdFor) and
   /// a day more. Deleted after; what was sealed to it can't be opened by anyone.
   static const keepFor = Duration(days: 38);
 

@@ -1,6 +1,6 @@
 // Every icon of the app's in square pixels, by its Lucide name, on a 24 grid: Pixelarticons' (MIT,
 // lib/art/PIXELARTICONS_LICENSE) where it has the icon, and the app's own Phosphor icon drawn in pixels where it
-// has not (66 of 287). Made by `python3 tool/pixel_icons.py` from tool/pixel-map.json; drawn by
+// has not (66 of 287). Made by `python3 tool/generators/pixel_icons.py` from tool/pixel-map.json; drawn by
 // lib/art/app_icon.dart under a look that asks for them (`--app-icons: pixel`, Runestone).
 // coverage:ignore-file
 

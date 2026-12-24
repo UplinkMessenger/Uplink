@@ -8,7 +8,7 @@ import '../voice/voice.dart' show SpaceKind, VoiceChannel;
 /// My files: a private drive for each Uplink account, tied to no space or circle (GMFB-37, @matt: "A private file drive
 /// for each account, not tied to any space").
 ///
-/// It is a Files space like any other to the relay (relay/lib/files.dart) and to the store (FilesStore): the same
+/// It is a Files space like any other to the relay (services/relay/lib/files.dart) and to the store (FilesStore): the same
 /// sealed chunks, folders, log and streaming. What makes it the account's is where its seed comes from, and who signs:
 ///
 /// - **Its seed** is made from the key the account's devices seal copies to each other with (Me.mineKey, itself made

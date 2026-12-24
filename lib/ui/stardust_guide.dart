@@ -1,7 +1,7 @@
 /// A walk through earning Stardust.
 ///
 /// Two tabs on one sheet: **Invite friends**, the referral steps with this person's own code where it has one
-/// (relay/lib/referrals.dart), and **Your wallet**, the Uplink wallet made from the account linked for withdrawing
+/// (services/relay/lib/referrals.dart), and **Your wallet**, the Uplink wallet made from the account linked for withdrawing
 /// (lib/stardust/stardust_bridge_api.dart's link) with what can and can't be withdrawn. Opened from the wallet
 /// or the Stardust sheet.
 ///

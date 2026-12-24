@@ -54,7 +54,7 @@ export 'file_sink.dart' show HeldFiles;
 /// A Files space's files on this device: the list each space's log makes, files going up and coming down with their
 /// progress, and what is kept between runs.
 ///
-/// - **The list** is the space's log on the relay (relay/lib/files.dart), read from where this device last got to and
+/// - **The list** is the space's log on the relay (services/relay/lib/files.dart), read from where this device last got to and
 ///   kept on disk, so the list shows at once and offline. Each entry is opened with the space's files key and read
 ///   under the space's roles ([RosterRules]): every device reads the same log under the same roster and gets the same
 ///   list. Someone without the right to rename or remove a file has their entry skipped everywhere.
@@ -316,11 +316,11 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     return after(last) || after(mine);
   }
 
-  /// [r] as the relay checks it (relay/lib/files_roster.dart): the bytes its author signed, and the signature. Sent only
+  /// [r] as the relay checks it (services/relay/lib/files_roster.dart): the bytes its author signed, and the signature. Sent only
   /// with the delete of someone else's file that needs it.
   static Map<String, Object?> _proof(Roster r) => {'r': base64Encode(r.signed), 's': r.sig};
 
-  /// What an owner's or admin's device tells the relay of [r] as it opens a space (relay/lib/files.dart's `rv`): its
+  /// What an owner's or admin's device tells the relay of [r] as it opens a space (services/relay/lib/files.dart's `rv`): its
   /// revision, the hash of its signed bytes, who its admins are, and (from an admin) the owner's grant making them one;
   /// signed with the rest of the request. Null where this device doesn't sign rosters.
   ///
@@ -723,7 +723,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   }
 
   /// Looks at [c] on the relay and no more, where it is there: the relay lets a space go that nobody has opened for
-  /// ninety days (relay/lib/files.dart), and an account's drive is opened only when its owner thinks of it (GMFB-37).
+  /// ninety days (services/relay/lib/files.dart), and an account's drive is opened only when its owner thinks of it (GMFB-37).
   /// True where the relay answered for it.
   Future<bool> touch(VoiceChannel c) async {
     try {
@@ -983,7 +983,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   /// Removes [f] from the list, and its sealed blob from the relay: whoever added it and the space's owner by who they
   /// are; someone with Manage files above the uploader by showing the relay the space's roster, which it checks the
-  /// way every device does (relay/lib/files_roster.dart). Before, a moderator's delete only took the file off the
+  /// way every device does (services/relay/lib/files_roster.dart). Before, a moderator's delete only took the file off the
   /// list, and the blob stayed until the space went
   /// unused. A relay from before rosters still keeps the blob then (it says no, and that is no matter here).
   Future<bool> delete(VoiceChannel c, SpaceFile f) async {
@@ -1487,7 +1487,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
 
   /// [f] up for a message in [c]'s chat: sealed and kept on the relay as a Files space's file is, under the
   /// chat space's own seed (FileSeal.filesRoom), by the same queue ([upload]'s), and in no list. The relay asks only for the space's
-  /// token and a signature by the uploader's hub key (relay/lib/files.dart): who may send a file is whoever may write
+  /// token and a signature by the uploader's hub key (services/relay/lib/files.dart): who may send a file is whoever may write
   /// in the chat, which each device judges by the roster, as it does the message itself.
   @override
   Future<SpaceFile> uploadForChat(VoiceChannel c, OutgoingFile f, {required String byName, required int thumbMost, required void Function() moved, FileSource? source}) {

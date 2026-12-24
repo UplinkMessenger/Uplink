@@ -1,5 +1,5 @@
 /// "Run a relay, earn Stardust" (Matt, 2026-12-03, "community-run relays with rewards", paid in Stardust;
-/// lib/net/relay_rewards.dart, relay/lib/rewards.dart): how a relay is paid, what a keeper sets on theirs, the claim, and
+/// lib/net/relay_rewards.dart, services/relay/lib/rewards.dart): how a relay is paid, what a keeper sets on theirs, the claim, and
 /// the relays earning now. Opened from Settings › Routes › Relay server.
 library;
 

@@ -66,7 +66,7 @@ class FilesError implements Exception {
   String toString() => message;
 }
 
-/// A Files space's files on the relay (relay/lib/files.dart), spoken to over plain HTTPS: its token on every request,
+/// A Files space's files on the relay (services/relay/lib/files.dart), spoken to over plain HTTPS: its token on every request,
 /// and every write signed with this install's hub key ([NetSigner], the key it is known by in the space's roster).
 class FilesApi {
   FilesApi({required this.base, required this.space, required this.token, required this.signer, FilesHttp? http}) : _http = http ?? defaultFilesHttp();
@@ -156,7 +156,7 @@ class FilesApi {
   /// Makes the space on the relay, or finds it: [owner] (the space owner's public key, hex) may remove anyone's file.
   /// [rv], from the owner's or an admin's device, says the space's newest roster revision (FilesStore._statement), so the
   /// relay refuses an older roster shown to it later; signed with the rest of the request. [circle], the hash of the
-  /// space's circle's room (relay/lib/circle_relays.dart's roomHashOf), lets the relay add the room the circle's own
+  /// space's circle's room (services/relay/lib/circle_relays.dart's roomHashOf), lets the relay add the room the circle's own
   /// relays give it to the space's limit and place its files' chunks on them; the relay takes it from the owner only.
   Future<FilesInfo> ensure({String owner = '', Map<String, Object?>? rv, String? circle}) async =>
       FilesInfo.from(await _call('PUT', '', body: utf8.encode(jsonEncode({'owner': owner, 'rv': ?rv, 'circle': ?circle})), sign: true));
@@ -239,7 +239,7 @@ class FilesApi {
 }
 
 /// What the relay says of a space: how much it holds and may hold, the largest file, and the log's last number.
-/// An upload the relay holds part of and is not finished (relay/lib/files.dart `_info`'s `parts`): its blob's id, the
+/// An upload the relay holds part of and is not finished (services/relay/lib/files.dart `_info`'s `parts`): its blob's id, the
 /// install that started it, its sealed size, how much is there, and when it last moved. Its room is held until it is
 /// finished, removed, or let go by the relay a day after its last piece.
 @immutable
@@ -269,7 +269,7 @@ class FilesInfo {
   /// The newest roster revision the relay has believed for the space (0 from a relay from before rosters).
   final int rv;
 
-  /// Whether the relay puts an entry sent with `?after=` only right there (relay/lib/files.dart): then a signed entry
+  /// Whether the relay puts an entry sent with `?after=` only right there (services/relay/lib/files.dart): then a signed entry
   /// out of its place was moved by the relay (FilesList.read).
   final bool cas;
   factory FilesInfo.from(Map<String, dynamic> m) => FilesInfo(

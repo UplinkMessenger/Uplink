@@ -1,7 +1,7 @@
 // One account on two devices on two relays, and a friend on a third (found on Uplink's own relays, 2026-12-11,
 // test/live/friends_own_devices_live_test.dart). Each device signs the account's home record as it signs in, and the
 // newest is the account's; a relay takes what another relay passes it from someone only where their record names that
-// relay (relay/lib/federation.dart, `_speaksFor`). A record that named the newest device's relay alone, once the
+// relay (services/relay/lib/federation.dart, `_speaksFor`). A record that named the newest device's relay alone, once the
 // friend's relay held it, had everything the other device wrote to the friend refused.
 import 'dart:convert';
 

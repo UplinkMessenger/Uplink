@@ -56,7 +56,7 @@ class RelayNet {
 
   /// A relay at `wss://<host>/hub`. [mode] is whether it links with other relays; [federation] false makes a hub with
   /// none of it at all, as one from before; [handles] false one that keeps no usernames either.
-  /// [names] are the hosts the hub takes a sign-in bound to (relay/lib/hub.dart greetingV2); with none it takes v1
+  /// [names] are the hosts the hub takes a sign-in bound to (services/relay/lib/hub.dart greetingV2); with none it takes v1
   /// alone, as every relay did before.
   /// [keep] are the relays it keeps linked always (GHOST_FED_KEEP), and [roomHome] the one of them its people's rooms
   /// are on (GHOST_ROOM_HOME); with [keep] its federation is started, so it dials them.

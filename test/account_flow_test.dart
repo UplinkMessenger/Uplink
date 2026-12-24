@@ -30,7 +30,7 @@ import 'support/wallet_harness.dart' show MemoryVault, testConfig;
 import 'support/direct_world.dart' show PlainCarrier;
 
 /// Making an Uplink account and signing in to it on other devices, end to end against the relay's own accounts and
-/// handles (relay/lib/accounts.dart, handles.dart) in this process. Each device has its own identity, secure storage
+/// handles (services/relay/lib/accounts.dart, handles.dart) in this process. Each device has its own identity, secure storage
 /// and preferences, as an install does.
 class FakeTexts implements TextCodes {
   final sent = <String, String>{};
@@ -1239,10 +1239,10 @@ void main() {
     expect(File('lib/account/account.dart').readAsStringSync(), isNot(contains('DeskStore.defaultDir().path')));
   });
 
-  // An iPhone's push token, given to the relay so it can wake the app (relay/lib/pushes.dart), is taken back before the
+  // An iPhone's push token, given to the relay so it can wake the app (services/relay/lib/pushes.dart), is taken back before the
   // routes stop on a wipe or a sign-out: a wiped iPhone isn't woken with "New message" for who it was. Net passes it to
   // the hub route, which says {"push": null} at once (test/push_wake_test.dart); the relay keeps a token per device, so
-  // a sibling iPhone of the account keeps its own (relay/test/pushes_test.dart).
+  // a sibling iPhone of the account keeps its own (services/relay/test/pushes_test.dart).
   test('stopping the routes takes an iPhone\'s push token back first', () async {
     Net.instance.setPush({'apns': 'ab' * 80, 'sandbox': true});
     addTearDown(() => Net.instance.setPush(null));

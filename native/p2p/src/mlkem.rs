@@ -103,7 +103,7 @@ fn wipe_pair(pair: &mut MlKem768KeyPair) {
 #[cfg(test)]
 mod tests {
     //! Held to Go 1.26's crypto/mlkem through test/vectors/ml_kem_768.json (tool/ml_kem_vectors.go writes it; the
-    //! Dart one, test/ml_kem_test.dart, is held to the same file), and to RustCrypto's SHAKE for the implicit rejection
+    //! Dart one, packages/uplink_crypto/test/ml_kem_test.dart, is held to the same file), and to RustCrypto's SHAKE for the implicit rejection
     //! value and Go's accumulated test. Then the C functions themselves, as the Dart side calls them.
 
     use super::*;

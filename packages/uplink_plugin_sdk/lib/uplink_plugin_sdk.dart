@@ -984,7 +984,7 @@ abstract interface class OwnSwitch {
 abstract class GhostPlugin {
   const GhostPlugin();
 
-  /// [note], something this plugin said in a space's chat (lib/voice/plugin_note.dart), as a card; null to show its
+  /// [note], something this plugin said in a space's chat (packages/uplink_plugin_sdk/lib/plugin_note.dart), as a card; null to show its
   /// words as any message's are. [mine]: this device said it.
   PluginChatCard? card(PluginChatNote note, {required bool mine}) => null;
 

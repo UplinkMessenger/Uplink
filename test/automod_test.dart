@@ -51,7 +51,7 @@ class _ReviewQueue implements AutomodReviewer {
 class _Hub {
   final Map<String, Map<String, _Route>> rooms = {};
 
-  /// Kept as the relay keeps them for whoever joins later (relay/lib/hub.dart keptFor), each from who sent it: what a
+  /// Kept as the relay keeps them for whoever joins later (services/relay/lib/hub.dart keptFor), each from who sent it: what a
   /// room says to be kept (a message, an edit, a deletion, a vote, the roster, the description, the pin), told apart
   /// here by opening it with [keeps], the space's key. A device's history passes on only what it wrote itself.
   final Map<String, List<({String from, Uint8List bytes})>> kept = {};

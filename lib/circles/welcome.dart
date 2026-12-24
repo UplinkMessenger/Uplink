@@ -17,7 +17,7 @@ import 'circle.dart';
 ///   granted, which every role that can change the circle, its spaces or its roles makes its holder) may write. It is
 ///   held three ways: the box is not offered to anyone else; every member's app drops what anyone else says there;
 ///   and its room on the relay is bound to the owner's key ([readOnlyRoomOf]), where the hub itself refuses to keep
-///   anyone else's words or pass them to other members (relay/lib/hub.dart), so a changed app can't post either.
+///   anyone else's words or pass them to other members (services/relay/lib/hub.dart), so a changed app can't post either.
 /// - **The system space** (`sy`, a space's seed) is a read-only space where each member's app writes, for that member
 ///   alone, the circle's comings and goings: who joined, who was kicked or banned, who was made or stopped being an admin, as
 ///   they are heard ([CircleSystemNote]). Admins' announcements are written there, or in any read-only space, as
@@ -118,7 +118,7 @@ extension CircleWelcome on CircleManifest {
 String welcomeFor(String text, String name) => text.replaceAll('{name}', name.trim().isEmpty ? welcomeNoName : name.trim());
 
 /// A read-only space's room on the relay: its name is made from 16 bytes only the space's members know and the circle
-/// owner's public key, so the hub can check whose it is ([ReadOnlyRoom.join]'s `ro`, relay/lib/hub.dart Hub.anchoredName).
+/// owner's public key, so the hub can check whose it is ([ReadOnlyRoom.join]'s `ro`, services/relay/lib/hub.dart Hub.anchoredName).
 @immutable
 class ReadOnlyRoom {
   const ReadOnlyRoom({required this.room, required this.base, required this.owner, this.grantsVersion = 0, this.grants = const {}, this.grantsSig});

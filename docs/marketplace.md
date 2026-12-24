@@ -81,7 +81,7 @@ and [What a plugin may do](https://satellite.im/docs/plugin-permissions/). What 
 - **One file, one hash.** `canonicalJson` writes every object's keys sorted by UTF-16 code units, `jsonEncode`'s string
   escapes and no whitespace; a package's SHA-256 is over those bytes, and the store takes only canonical bytes
   (`not_canonical`), so a file's hash and its content's are the same thing. The relay has its own copy; both are held to
-  the same vectors (`test/pack_canonical_test.dart`, `services/relay/test/market_pack_test.dart`).
+  the same vectors (`packages/uplink_plugin_kit/test/pack_canonical_test.dart`, `services/relay/test/market_pack_test.dart`).
 - **Nesting is counted before decoding.** `jsonDepthOk` counts `[` and `{` outside strings in one pass and refuses
   deeper than 8 (`too_deep`): `jsonDecode` doesn't recurse, but `canonicalJson`'s rebuild and `jsonEncode` do, and a
   262,144-byte file of nested arrays would overflow the stack in the app and on the relay. The format's deepest path

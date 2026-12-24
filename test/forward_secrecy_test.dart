@@ -60,7 +60,7 @@ class FlakyStore extends MemoryFsStore {
 }
 
 /// The relay's hub, as far as this needs: a packet for an id goes to every connected device of that id but the one
-/// that sent it, or is held for whichever device of it connects first (relay/lib/hub.dart).
+/// that sent it, or is held for whichever device of it connects first (services/relay/lib/hub.dart).
 class Bus {
   final Map<String, List<BusCarrier>> here = {};
   final Map<String, List<(String, Uint8List)>> held = {};

@@ -9,7 +9,7 @@ import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 
-/// Circles' invite words on a relay that is really there (relay/lib/invite_words.dart, lib/circles/invite_word.dart):
+/// Circles' invite words on a relay that is really there (services/relay/lib/invite_words.dart, lib/circles/invite_word.dart):
 ///
 ///     flutter test tool/net/live_words_test.dart --dart-define=HUB=wss://satellite.im/hub
 ///

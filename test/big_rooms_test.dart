@@ -11,7 +11,7 @@ import 'package:ghost_relay/hub.dart';
 import 'support/hub_pair.dart';
 
 /// Rooms of hundreds: who is here is told to a newcomer by each of them to the
-/// newcomer alone (relay/lib/hub.dart toRoomOne), not to the whole room by each, which cost the room's size squared in
+/// newcomer alone (services/relay/lib/hub.dart toRoomOne), not to the whole room by each, which cost the room's size squared in
 /// packets every time someone came in and kept rooms to 64.
 
 class _Hub {
@@ -119,7 +119,7 @@ void main() {
     expect(bob.present.values.map((p) => p.name), contains('Ann'));
   });
 
-  // The relay as it is (relay/lib/hub.dart, in this process through memory): 70 in one room, past the 64 of before, and
+  // The relay as it is (services/relay/lib/hub.dart, in this process through memory): 70 in one room, past the 64 of before, and
   // the last to come in learns every name from greetings handed to it alone.
   test('through the relay\'s own hub: 70 in one room, and the 70th knows who is there', () async {
     final memory = MemoryHub(Hub(roomMost: 80));

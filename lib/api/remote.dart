@@ -1,4 +1,4 @@
-/// The API from anywhere, through the relay server (relay/lib/relay.dart), while Settings › API has it on. The phone
+/// The API from anywhere, through the relay server (services/relay/lib/relay.dart), while Settings › API has it on. The phone
 /// holds a channel on the relay, named by the connection string's secret (lib/api/seal.dart), as the "phone" end; a
 /// client (tool/ghost-api.mjs --remote) dials the same channel as the other end with the same secret. Each request is
 /// a binary frame sealed with the secret's key: `{"method", "params", "id"}`; each answer comes back the same way. The

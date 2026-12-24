@@ -1,4 +1,4 @@
-// Command ml_kem_vectors writes the ML-KEM-768 answers packages/uplink_crypto/lib/ml_kem.dart is held to (test/ml_kem_test.dart), as
+// Command ml_kem_vectors writes the ML-KEM-768 answers packages/uplink_crypto/lib/ml_kem.dart is held to (packages/uplink_crypto/test/ml_kem_test.dart), as
 // Go's standard library gives them:
 //
 //	go run tool/ml_kem_vectors.go > test/vectors/ml_kem_768.json

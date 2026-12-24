@@ -6,7 +6,7 @@
 /// asked as the message is shown, with the link and nothing else; what it answers is kept while the app is open.
 ///
 /// **Through the relay, never from this device**. Every page, oEmbed
-/// answer and picture is fetched by the relay in use (relay/lib/peek.dart, `/peek`), so the site a link goes to sees
+/// answer and picture is fetched by the relay in use (services/relay/lib/peek.dart, `/peek`), so the site a link goes to sees
 /// the relay's address and not the reader's. Fetched by the app itself, a link to a server of a stranger's own, posted
 /// in a circle's space, told that stranger the network address of everyone who read it. A relay with no `/peek` (an
 /// older one of someone's own), or one hosted in an app, gives no previews: nothing is ever fetched directly. Settings › Link previews can leave every other site unasked, or the plugin can be switched off.
@@ -138,7 +138,7 @@ abstract final class Embeds {
   /// The relay previews are fetched through: its hub's address (`wss://satellite.im/hub`). A test sets its own.
   static String Function() relayHub = () => Net.instance.hubUrl;
 
-  /// Where the relay in use fetches [url] for a preview (relay/lib/peek.dart): `https://<relay>/peek?u=…`, or
+  /// Where the relay in use fetches [url] for a preview (services/relay/lib/peek.dart): `https://<relay>/peek?u=…`, or
   /// `/peek/picture` for a [picture]. Null where the relay is reached no way a page can be (one hosted in an app).
   static Uri? through(String url, {bool picture = false}) => relayHttpAt(relayHub(), '/peek${picture ? '/picture' : ''}', query: {'u': url});
 

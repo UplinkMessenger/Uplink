@@ -4,7 +4,7 @@
 ///
 /// Three parts, none of them drawn here (the page and the card are lib/ui/souls_send.dart):
 ///
-/// - [SoulsApi]: the relay's two routes (relay/lib/souls_send.dart), signed with this account's hub key as feedback
+/// - [SoulsApi]: the relay's two routes (services/relay/lib/souls_send.dart), signed with this account's hub key as feedback
 ///   is. `send` moves the souls and answers a receipt; `receipt` reads one back. A relay from before the routes
 ///   answers something that is not theirs, which is [SoulsSendError.notHere]: said plainly, nothing sent.
 /// - [SoulsCard]: what the card is carried as. A message between friends is words and nothing else, kept and copied
@@ -130,7 +130,7 @@ Uri soulsUrlFor(String hubUrl, String what) {
   return u.replace(scheme: u.scheme == 'ws' ? 'http' : (u.scheme == 'wss' ? 'https' : u.scheme), pathSegments: [...segments, 'souls', what], query: null, fragment: null);
 }
 
-/// The relay's routes for sending souls (relay/lib/souls_send.dart), signed by [signer].
+/// The relay's routes for sending souls (services/relay/lib/souls_send.dart), signed by [signer].
 class SoulsApi {
   SoulsApi({required this.hubUrl, required this.signer, SoulsTransport? transport, DateTime Function()? now})
       : _transport = transport ?? (PlatformInfo.isWeb ? pageHttp : _http),

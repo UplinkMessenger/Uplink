@@ -12,7 +12,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 
 /// A device's deal room links as the Files space's Share sheet keeps them (lib/files/deal_link.dart's [DealRooms]):
 /// made, listed, their views read, turned off and given a new end, removed; each request signed as the relay
-/// (relay/lib/shares.dart) checks it, and each link's key kept on this device alone. What a link and a view are sealed
+/// (services/relay/lib/shares.dart) checks it, and each link's key kept on this device alone. What a link and a view are sealed
 /// as is test/deal_link_test.dart's. The relay is stood in for by [_Relay], which answers as shares.dart does.
 void main() {
   final keys = NetKeys.generate();
@@ -166,7 +166,7 @@ class _Vault implements DealKeyVault {
 
 typedef _Request = ({String method, Uri url, Map<String, String> headers, List<int> body});
 
-/// The relay's share routes as relay/lib/shares.dart answers them, in memory.
+/// The relay's share routes as services/relay/lib/shares.dart answers them, in memory.
 class _Relay implements FilesHttp {
   final requests = <_Request>[];
   final shares = <Map<String, Object?>>[];

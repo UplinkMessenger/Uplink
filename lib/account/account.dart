@@ -43,7 +43,7 @@ part 'recovery.dart';
 ///   The Uplink identity is the words' own where this install has nothing yet (no username, friends or circles), and
 ///   then the install takes it on and starts again; elsewhere it is the key the install already has, so nobody who
 ///   knows it has to add it again. Either way the identity and the words go in a backup sealed with the password and
-///   with the words, kept on the relay (relay/lib/accounts.dart), and the device is listed under the account.
+///   with the words, kept on the relay (services/relay/lib/accounts.dart), and the device is listed under the account.
 /// - **Signing in** ([findByName], [textCode], [signInWithPassword]; or [signInWithWords]) opens the backup, then
 ///   [finish] makes its identity this install's, puts its profile, friends and circles in place, and starts the app
 ///   again from nothing, so nothing goes on as the fresh install it was.
@@ -189,7 +189,7 @@ class Account extends ChangeNotifier {
   /// again (a relay replaying what it kept from before this device was added again), and is not taken.
   int get joinedAt => int.tryParse(store.choice('acct_joined', '')) ?? 0;
 
-  /// Whether [proof] (what `acct-hello` hands back with `known: false`, relay/lib/accounts.dart) is the account's own
+  /// Whether [proof] (what `acct-hello` hands back with `known: false`, services/relay/lib/accounts.dart) is the account's own
   /// signed removal of [device]: the account key's signature (EIP-191) over a `devices` body naming [address] and
   /// removing [device], made no earlier than ten minutes (the relay's allowance for clocks) before [joinedAt]. Nothing
   /// else that a relay says, or makes up, passes: only the account's words can make it.
@@ -511,7 +511,7 @@ class Account extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// What a device signs to answer a sign-in (relay/lib/accounts.dart, Accounts.approveText): the asking identity is
+  /// What a device signs to answer a sign-in (services/relay/lib/accounts.dart, Accounts.approveText): the asking identity is
   /// in it, so the answer cannot be said again for anyone else.
   static String approveText(String address, String req, String by, bool ok, int at) => 'ghost-account approve v1|${address.toLowerCase()}|$req|$by|${ok ? 'yes' : 'no'}|$at';
 
@@ -960,7 +960,7 @@ class Account extends ChangeNotifier {
       }
       // Moved to other keys while the relay was asked (a start over switched): the answer is of the account before.
       if (this.address != address) return;
-      // The account moved to new keys from another device (relay/lib/accounts.dart, stage 2 of
+      // The account moved to new keys from another device (services/relay/lib/accounts.dart, stage 2 of
       // docs/COMPROMISE_RECOVERY.md): its list is gone with it, so this device isn't on it, but it is very likely the
       // person's own, with history worth keeping. Nothing is forgotten; the move is taken (lib/net/moves.dart), and
       // Settings › Me says to sign in again with the new words.
@@ -1174,7 +1174,7 @@ class Account extends ChangeNotifier {
 
   /// The account deleted for good (App Review 5.1.1(v): an app that makes accounts deletes them in the app too): its
   /// username given up, its record and both its backups deleted from the relay (`acct-delete`, signed with the
-  /// account's key: relay/lib/accounts.dart), then everything of it on this device ([_wipe]), and the app started again
+  /// account's key: services/relay/lib/accounts.dart), then everything of it on this device ([_wipe]), and the app started again
   /// with nothing. Only where the words are kept here, which sign it; null, and nothing deleted, where the relay can't
   /// be reached or refuses, so the person can try again. Otherwise whether the app started again by itself, as
   /// [signOut] says.
@@ -1196,7 +1196,7 @@ class Account extends ChangeNotifier {
   }
 
   /// This device taken off the account's list: signed with the account's key where the words are kept here, or, where
-  /// they are not (a browser), asked by this device's own number alone (`acct-leave`, relay/lib/accounts.dart), which
+  /// they are not (a browser), asked by this device's own number alone (`acct-leave`, services/relay/lib/accounts.dart), which
   /// only it and the account's devices know. A relay from before that has no answer to it is given a few seconds; the
   /// device then stays on the list, with when it was last seen, until it is removed from another.
   Future<void> _leaveList() async {
@@ -1387,7 +1387,7 @@ class SignInAsk {
 
 // --- what the account is spoken through --------------------------------------------------------------------------------
 
-/// The relay's accounts (relay/lib/accounts.dart): [ask] says something and gives back its answer, or throws
+/// The relay's accounts (services/relay/lib/accounts.dart): [ask] says something and gives back its answer, or throws
 /// [AccountError] with the relay's words.
 abstract class AccountRelay {
   Future<Map<String, dynamic>> ask(Map<String, Object?> what);
@@ -1730,7 +1730,7 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
 
   @override
   Future<void> stopAll() async {
-    // An iPhone's push token first (relay/lib/pushes.dart: `{"push": null}`), so a device that is about to be someone
+    // An iPhone's push token first (services/relay/lib/pushes.dart: `{"push": null}`), so a device that is about to be someone
     // else, or nothing, is not woken for the identity it was ("New message" alerts on a wiped iPhone). Only where one
     // was given: no other device has one.
     try {

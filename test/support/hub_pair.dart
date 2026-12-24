@@ -6,7 +6,7 @@ import 'package:ghost_relay/hub.dart';
 
 /// The app and a real hub in one process with nothing between them but memory: no server, no socket, no network to
 /// wait on. It stands on the two seams, the app's [HubLink] (lib/net/hub_link.dart) and the hub's [HubSocket]
-/// (relay/lib/hub.dart, [Hub.attach]).
+/// (services/relay/lib/hub.dart, [Hub.attach]).
 ///
 ///   final memory = MemoryHub();                                  // a Hub of its own, or MemoryHub(hub)
 ///   final c = HubCarrier(url: memory.url, signer: KeysSigner(keys), dial: memory.dial);

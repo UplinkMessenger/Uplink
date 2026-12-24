@@ -6,7 +6,7 @@ import 'package:ghost_messaging/feedback/feedback_api.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 
-/// Share feedback against the relay that is really there (relay/lib/feedback.dart): a fresh install sends one report
+/// Share feedback against the relay that is really there (services/relay/lib/feedback.dart): a fresh install sends one report
 /// with a small screenshot, and the relay files it
 /// in the Notion board. It makes a real ticket, titled as a test, to delete afterwards.
 ///

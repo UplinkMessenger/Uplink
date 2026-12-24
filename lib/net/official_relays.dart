@@ -2,7 +2,7 @@
 /// nineteen other places at `<code>.deepspaceshipping.co` (eight more on 2026-12-06: Seoul, Singapore, then Toronto,
 /// London, Amsterdam, Stockholm, Tel Aviv and Mexico City, Matt: "let's add Canada, UK, Netherlands, and Sweden, and
 /// Israel", "and Mexico"; then Santiago, Madrid and Paris, Matt: "add them", Milan having no small server free), all running relay/ with federation on and every other one kept
-/// linked (`GHOST_FED_KEEP`). Each says at `/mesh` how its links to the others stand (relay/lib/federation.dart mesh).
+/// linked (`GHOST_FED_KEEP`). Each says at `/mesh` how its links to the others stand (services/relay/lib/federation.dart mesh).
 ///
 /// [OfficialRelays] asks every one of them while something listens (the title bar's pill while it is shown, the web on
 /// Settings › Routes), each answer timed: how far each relay is from this device, and which relays are linked to which.

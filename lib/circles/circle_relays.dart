@@ -14,7 +14,7 @@ part of 'circles.dart';
 ///   host lets its circles reach it directly while Uplink's relays are down (never shown; stage 5 uses it only after
 ///   the member says yes to the warning that the host will see their IP address). Listen to [Circles] (or to this) for changes: a grant comes, is withdrawn or runs out.
 /// - Stage 3 (the link): the grant a relay shows the official relays is [CircleRelay.grant], exactly as signed; the
-///   relay checks it with relay/lib/circle_grants.dart.
+///   relay checks it with services/relay/lib/circle_grants.dart.
 ///
 /// **The three messages** go in the circle's own room, sealed with the circle's seed key and kept by the hub for whoever
 /// is away (CircleRoom.sayRelay), each signed by its author's identity ([NetSigner], the hub key): `relay-offer` from
@@ -533,7 +533,7 @@ abstract final class RelayCanon {
   }
 
   /// Whether [roster] is an admin list the owner whose hub id is [owner] signed, naming [by] an admin with the owner's
-  /// grant: what relay/lib/circle_grants.dart checks on the relay.
+  /// grant: what services/relay/lib/circle_grants.dart checks on the relay.
   static bool rosterNames(String roster, {required String owner, required String by}) {
     try {
       final j = jsonDecode(utf8.decode(base64.decode(roster)));

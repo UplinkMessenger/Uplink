@@ -1,4 +1,4 @@
-/// ML-KEM-768 in the Rust core (native/p2p, src/mlkem.rs), through `dart:ffi`: what lib/net/ml_kem.dart hands its
+/// ML-KEM-768 in the Rust core (native/p2p, src/mlkem.rs), through `dart:ffi`: what packages/uplink_crypto/lib/ml_kem.dart hands its
 /// work to wherever the core is there. The work is Cryspen's libcrux-ml-kem, formally verified, with nothing in it that
 /// branches on a secret, which no Dart can promise; and quicker. The Dart one stays as the fallback and the reference
 /// the tests hold this to (test/ml_kem_native_test.dart).
@@ -83,10 +83,10 @@ class _Functions {
 abstract final class MlKemNative {
   /// What the core's functions answer: done; the key fails FIPS 203 section 7's check (an encapsulation key with a
   /// coefficient of q or more, a decapsulation key whose H(ek) is not its ek's). Anything else is a bug the core
-  /// caught, with nothing written but zeros; lib/net/ml_kem.dart then does that one in Dart.
+  /// caught, with nothing written but zeros; packages/uplink_crypto/lib/ml_kem.dart then does that one in Dart.
   static const int ok = 0, badKey = -1;
 
-  // ML-KEM-768's sizes (FIPS 203, table 3), the seed d || z and the message m: lib/net/ml_kem.dart's, written here too
+  // ML-KEM-768's sizes (FIPS 203, table 3), the seed d || z and the message m: packages/uplink_crypto/lib/ml_kem.dart's, written here too
   // so that this file needs nothing of it.
   static const int _seed = 64, _ek = 1184, _dk = 2400, _ct = 1088, _ss = 32, _m = 32;
 

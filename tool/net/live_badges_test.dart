@@ -6,7 +6,7 @@ import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 
-/// The verified-number badge's question against the relay that is really there (relay/lib/handles.dart, `badges`):
+/// The verified-number badge's question against the relay that is really there (services/relay/lib/handles.dart, `badges`):
 /// the check run after the relay is deployed. A fresh install asks of itself and a username nobody has, and is told
 /// no to both; nothing is kept.
 ///

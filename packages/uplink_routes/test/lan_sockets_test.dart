@@ -11,7 +11,7 @@ import 'package:uplink_routes/lan/lan_ground_io.dart';
 import 'package:uplink_routes/lan/lan_wire.dart';
 import 'package:uplink_routes/lan/lan_words.dart';
 
-/// The local network route over real sockets (lib/net/lan/lan_ground_io.dart), on this machine's loopback only: what
+/// The local network route over real sockets (packages/uplink_routes/lib/lan/lan_ground_io.dart), on this machine's loopback only: what
 /// the review of 2026-11-26 found that a network in memory can't show (test/lan_review_test.dart has the rest). Each
 /// of these failed against the route as 0.12.41 shipped it.
 ///

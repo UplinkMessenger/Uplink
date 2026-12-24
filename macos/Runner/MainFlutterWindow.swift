@@ -40,7 +40,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     self.title = "Uplink"
     // The window draws edge to edge: no title strip of the Mac's own above the app. Each page's header is the top
     // bar, in the theme's colours, with the three buttons folded down into it and the window dragged by it.
-    // The app says how tall its header is and whether its look is dark (lib/desktop/window_chrome.dart).
+    // The app says how tall its header is and whether its look is dark (lib/ui/window_chrome.dart).
     // With ownTopBar off, the Mac's own title bar is back, above the app, with the three buttons where the Mac puts
     // them: black, as before the app's own top bar (lib/ui/window_chrome.dart
     // MacChrome.own says the same to the app).

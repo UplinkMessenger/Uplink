@@ -1,4 +1,4 @@
-/// Speaking to the relay's keeper of waiting invites (relay/lib/invites.dart) over the hub: leaving sealed invites for
+/// Speaking to the relay's keeper of waiting invites (services/relay/lib/invites.dart) over the hub: leaving sealed invites for
 /// numbers not on Uplink yet, and, on the install that verified a number, taking those left for it.
 library;
 
@@ -39,7 +39,7 @@ Future<Map<String, dynamic>> askHub(HubCarrier hub, Map<String, Object?> what, {
 }
 
 /// Asks the relay over the app's own connection, where it is up. Leaving invites needs someone the relay knows (a
-/// verified number or a linked account, relay/lib/invites.dart), so there is no asking over a connection made for the
+/// verified number or a linked account, services/relay/lib/invites.dart), so there is no asking over a connection made for the
 /// question with a key of its own: a paired computer has the phone leave them (lib/invites/text_invites.dart), since
 /// the phone is what sends the texts anyway.
 Future<Map<String, dynamic>> askAnyHub(Map<String, Object?> what) async {

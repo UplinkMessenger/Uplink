@@ -12,7 +12,7 @@ import 'package:ghost_messaging/ui/community_relays.dart';
 
 import 'support/list_harness.dart';
 
-/// "Run a relay, earn Stardust" with relay proofs on (relay/lib/relay_proofs.dart, docs/relay_proofs.md): the rules
+/// "Run a relay, earn Stardust" with relay proofs on (services/relay/lib/relay_proofs.dart, docs/relay_proofs.md): the rules
 /// say a relay is paid only where enough of Uplink's relays saw it up, and each relay how many did yesterday.
 void main() {
   RelayRewards answering(Map<String, Object?> j) => RelayRewards(

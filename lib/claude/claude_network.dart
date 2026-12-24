@@ -68,7 +68,7 @@ class AppClaudeDmPort implements ClaudeDmPort {
       final packetKind = body.containsKey('s') && !keep ? liveKind : kind;
       // A computer's word that it is ready for tasks (`here`, every ClaudeDm.readyEvery) goes by the account's own room
       // alone, to the devices in it now: by the relay it would be kept for a phone that is closed, filling its mailbox
-      // and waking it (relay/lib/hub.dart's push) every beat. A phone that opens asks, and is told then.
+      // and waking it (services/relay/lib/hub.dart's push) every beat. A phone that opens asks, and is told then.
       final here = body.containsKey('here');
       // So does a line of what a task is doing now ([live]), at most every ClaudeRunner.doingEvery and at least every
       // beat of it: the relay kept each of them, and handed the lot to the phone as it opened. Only where this device is

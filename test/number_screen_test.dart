@@ -13,7 +13,7 @@ import 'support/list_harness.dart';
 /// Settings › Me › Number: the page that texts a code and takes it back. The relay server is stood in for by
 /// [Me.asking], and the phone's texts by the channel: what is held to here is what the page asks, and which arriving
 /// text it reads a code from.
-/// The server's own rules are relay/test/handles_test.dart's, and the two together test/me_test.dart's.
+/// The server's own rules are services/relay/test/handles_test.dart's, and the two together test/me_test.dart's.
 void main() {
   const number = '+15550100199';
   const ours = 'Your Uplink verification code is: 482913';

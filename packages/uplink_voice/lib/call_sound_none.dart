@@ -1,7 +1,7 @@
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStreamTrack;
 
 /// A phone's or a computer's: WebRTC plays what arrives itself, at the volume RtcMedia gives each track
-/// (lib/voice/call_sound.dart).
+/// (packages/uplink_voice/lib/call_sound.dart).
 class CallSound {
   /// Whether the app plays what arrives itself: only in a browser.
   static const bool playsItself = false;

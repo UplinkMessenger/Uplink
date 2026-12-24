@@ -1,4 +1,4 @@
-/// A Files space's chunks sealed and opened without holding the screen still (lib/net/file_seal.dart): FileSeal's own
+/// A Files space's chunks sealed and opened without holding the screen still (packages/uplink_crypto/lib/file_seal.dart): FileSeal's own
 /// chunks, nonces and bindings ([FileSeal.runChunks], [FileSeal.nonceOf], [FileSeal.aadOf]), with the AES-GCM done
 /// where it is quickest without the page or the app waiting on it.
 ///

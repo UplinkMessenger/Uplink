@@ -189,7 +189,7 @@ class HangoutRoom extends ChangeNotifier {
     }
   }
 
-  /// The most messages a device keeps of one space's chat: a month of it, as the relay keeps (relay/lib/hub.dart
+  /// The most messages a device keeps of one space's chat: a month of it, as the relay keeps (services/relay/lib/hub.dart
   /// roomKeepFor, roomKeepFrames), where it keeps them in files (lib/voice/space_history.dart); the newest 300 where
   /// they go in the app's choices (a browser), as every device kept before.
   static int get keep => SpaceHistory.instance.on ? keepMost : keepFew;
@@ -1011,7 +1011,7 @@ class HangoutRoom extends ChangeNotifier {
     if (channel.blend) _subs.add(blendKeys.replaced.where((s) => s == channel.seed).listen((_) => _keySettled()));
     _subs.add(route.packets.where((p) => p.room == at).listen((p) => _heard(p.from, p.bytes)));
     _subs.add(route.events.where((e) => e.room == at).listen(_event));
-    // Reactions as packets of their own (relay/lib/hub.dart toRoomReaction): nothing else is taken from one.
+    // Reactions as packets of their own (services/relay/lib/hub.dart toRoomReaction): nothing else is taken from one.
     if (route is ReactionRoute) _subs.add((route as ReactionRoute).reactionPackets.where((p) => p.room == at).listen((p) => _heardReaction(p.from, p.bytes)));
     // Holding nothing of it (new here, or its file gone): handed all the relay keeps of it, not only what came since this
     // device last joined.
@@ -1184,7 +1184,7 @@ class HangoutRoom extends ChangeNotifier {
     if (at != null && DateTime.now().difference(at) < const Duration(seconds: 10)) return;
     _greeted[id] = DateTime.now();
     // To the newcomer alone where the relay can: said to the whole room by everyone in it, each coming in cost the
-    // room's size squared in packets, which kept rooms to 64 (relay/lib/hub.dart maxRoom).
+    // room's size squared in packets, which kept rooms to 64 (services/relay/lib/hub.dart maxRoom).
     _hi(to: id);
     _hiWeb(to: id);
   }

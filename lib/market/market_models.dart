@@ -1,4 +1,4 @@
-/// What the Marketplace on the relay (relay/lib/market.dart) says and is sent, as Dart. Each `fromJson` takes what it
+/// What the Marketplace on the relay (services/relay/lib/market.dart) says and is sent, as Dart. Each `fromJson` takes what it
 /// knows and leaves the rest, so a newer
 /// relay's extra fields never break an older app; each `toJson` is what is sent.
 ///

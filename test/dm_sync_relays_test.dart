@@ -2,7 +2,7 @@
 // The whole of it, end to end: the app's own Friends (lib/friends/friends.dart) on each of two devices of one account,
 // each keeping its conversations in the app's own store (lib/standalone/chats.dart), each on the app's own routes to
 // a relay of its own (the switchboard, the hub's route, the account's own room: lib/net/own_room.dart) on relays of
-// Uplink's network run in memory (relay/lib/hub.dart, federation). The phone measured New Jersey's relay nearest and
+// Uplink's network run in memory (services/relay/lib/hub.dart, federation). The phone measured New Jersey's relay nearest and
 // the computer Toronto's, as each device now moves itself to the relay nearest to it (lib/net/auto_relay.dart).
 //
 // First as the app sent to its own devices before the room, by the relay alone: nothing either device sends the other

@@ -173,14 +173,14 @@ abstract class VoiceRoute {
   Stream<({String room, List<String> members})> get looks;
 }
 
-/// A route that knows read-only rooms (relay/lib/hub.dart): joined with what binds the room to its circle owner's key and
+/// A route that knows read-only rooms (services/relay/lib/hub.dart): joined with what binds the room to its circle owner's key and
 /// the circle's admin list (`ro`), and told when that list changes. The hub's route is one; a test's may be.
 abstract class ReadOnlyRoute {
   Future<List<String>> joinReadOnly(String room, String token, Map<String, Object?> ro);
   void anchor(String room, Map<String, Object?> grants);
 }
 
-/// A route with reactions as packets of their own (relay/lib/hub.dart toRoomReaction): anyone in a room may send one,
+/// A route with reactions as packets of their own (services/relay/lib/hub.dart toRoomReaction): anyone in a room may send one,
 /// even where only some may post (a read-only space), and nothing but a reaction is taken from one.
 abstract class ReactionRoute {
   /// Whether the relay takes them now; where not, a reaction goes as an ordinary kept packet.
@@ -242,7 +242,7 @@ abstract class VoicePeer {
 ///
 /// Matt, 2026-11-21: "Sometimes calls are not negotiating in voice chats and I can't connect to another person, if p2p
 /// fails please connect over voice through the relay", then "Try to negotiate over the relay first". Where the hub
-/// handed out a relay (relay/lib/turn.dart), a connection starts through it alone ([relayOnly]): that connects
+/// handed out a relay (services/relay/lib/turn.dart), a connection starts through it alone ([relayOnly]): that connects
 /// wherever the relay itself can be reached, whatever the routers between the two. Where that fails ([onFailed]: no
 /// way through, or not connected in time), the side that offered starts over once trying every path at once (direct,
 /// and the relay too) (VoiceSession._failed). With no relay handed out it is the other way round: every path first,

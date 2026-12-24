@@ -1,6 +1,6 @@
 /// A pack's canonical JSON and its SHA-256 (A.13): one way of writing any value, so a file's hash and its content's
 /// hash are the same thing, and the reviewer's signature covers exactly what installs. The relay has its own copy
-/// (relay/lib/market_pack.dart), and both are held to the same vectors.
+/// (services/relay/lib/market_pack.dart), and both are held to the same vectors.
 library;
 
 import 'dart:convert';

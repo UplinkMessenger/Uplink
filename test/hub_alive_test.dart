@@ -150,7 +150,7 @@ void main() {
       expect(await c.alive(within: const Duration(milliseconds: 500)), isTrue, reason: 'the relay itself still answers');
     });
 
-    // What a relay with a rooms' relay passes on to it, and answers nothing of itself: `look` (relay/lib/hub.dart,
+    // What a relay with a rooms' relay passes on to it, and answers nothing of itself: `look` (services/relay/lib/hub.dart,
     // _aboutRooms), as it does a room's packets. A ping it answers itself.
     test('the rooms\' keeper is asked who is in a room made up for the asking, and the asking is taken back', () async {
       final link = _Scripted();
@@ -180,7 +180,7 @@ void main() {
       expect(r.looking.keys, ['ef' * 16], reason: 'only the room the relay spoke of unasked is taken for one looked at, as ever');
     });
 
-    // A relay answers nothing about the rooms a connection looks at past its two hundredth (relay/lib/hub.dart
+    // A relay answers nothing about the rooms a connection looks at past its two hundredth (services/relay/lib/hub.dart
     // maxLooks): an asking sent there would read as a rooms' keeper that is gone.
     test('an app that looks at about as many rooms as a relay lets a connection look at asks the relay itself', () async {
       final link = _Scripted();

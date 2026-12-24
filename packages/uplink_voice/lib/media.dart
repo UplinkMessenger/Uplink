@@ -20,11 +20,11 @@ abstract class VoicePeer {
   Future<void> close();
 }
 
-/// Media whose connections say when they fail, and can be made to go through the relay alone (lib/voice/rtc.dart).
+/// Media whose connections say when they fail, and can be made to go through the relay alone (packages/uplink_voice/lib/rtc.dart).
 ///
 /// Matt, 2026-11-21: "Sometimes calls are not negotiating in voice chats and I can't connect to another person, if p2p
 /// fails please connect over voice through the relay", then "Try to negotiate over the relay first". Where the hub
-/// handed out a relay (relay/lib/turn.dart), a connection starts through it alone ([relayOnly]): that connects
+/// handed out a relay (services/relay/lib/turn.dart), a connection starts through it alone ([relayOnly]): that connects
 /// wherever the relay itself can be reached, whatever the routers between the two. Where that fails ([onFailed]: no
 /// way through, or not connected in time), the side that offered starts over once trying every path at once (direct,
 /// and the relay too) (VoiceSession._failed). With no relay handed out it is the other way round: every path first,
@@ -40,7 +40,7 @@ abstract class FallbackMedia implements VoiceMedia {
 /// The screens and windows a computer last listed for sharing, as they stand now (GMFB-103, tintin, Windows 0.13.7:
 /// "preview isn't instant it takes 4-5 seconds"): Windows sends each one's picture a moment after the list, so the
 /// picker (lib/ui/screen_share.dart) is told the moment one comes, or a window comes or goes, and draws them from
-/// [held] then, not at its next asking. Set by the media that lists them (lib/voice/rtc.dart).
+/// [held] then, not at its next asking. Set by the media that lists them (packages/uplink_voice/lib/rtc.dart).
 abstract final class ScreenList {
   /// Told as a picture, a window or a screen comes or goes.
   static final changed = ValueNotifier<int>(0);
@@ -49,7 +49,7 @@ abstract final class ScreenList {
   static List<ScreenSource> Function()? held;
 }
 
-/// Media that can share this device's screen in a call (GMFB-27; lib/voice/rtc.dart). Apart from [VoiceMedia] so the
+/// Media that can share this device's screen in a call (GMFB-27; packages/uplink_voice/lib/rtc.dart). Apart from [VoiceMedia] so the
 /// stand-ins in tests need not.
 abstract class ScreenMedia {
   /// This device can capture its screen: a computer, or Android.
@@ -113,7 +113,7 @@ class ScreenSource {
 }
 
 /// Media whose camera can be turned to the other side of a phone (GMFB-57, Kevin: "Add a button to flip camera on
-/// mobile versions"; lib/voice/rtc.dart). Apart from [VoiceMedia] so the stand-ins in tests need not.
+/// mobile versions"; packages/uplink_voice/lib/rtc.dart). Apart from [VoiceMedia] so the stand-ins in tests need not.
 abstract class CameraMedia {
   /// This device has a front and a back camera to change between: an Android phone or an iPhone.
   bool get canFlipCamera;
@@ -126,7 +126,7 @@ abstract class CameraMedia {
   Future<void> flipCamera();
 }
 
-/// This device's microphone and camera, and the connections to the others (lib/voice/rtc.dart).
+/// This device's microphone and camera, and the connections to the others (packages/uplink_voice/lib/rtc.dart).
 abstract class VoiceMedia {
   /// How loud each one is now, 0 to 1: `me` for this device's microphone, and each other member by id. What the
   /// call's faces ripple with while someone talks.
@@ -144,21 +144,21 @@ abstract class VoiceMedia {
   VoicePeer peer(String id, {required void Function(Map<String, dynamic> candidate) onCandidate});
 }
 
-/// every few seconds). lib/voice/rtc.dart's is one; a test's may be.
+/// every few seconds). packages/uplink_voice/lib/rtc.dart's is one; a test's may be.
 abstract class LinkedMedia {
   /// true: through. false: not through yet, or lost and trying by itself. null: no connection, or one that failed.
   bool? linkUp(String id);
 }
 
 /// Media that asks each connection how loud its person is, and need not where they send only silence: their microphone
-/// is off. lib/voice/rtc.dart's is one; a test's may be.
+/// is off. packages/uplink_voice/lib/rtc.dart's is one; a test's may be.
 abstract class QuietMedia {
   /// Says whether [id] sends only silence. Asked at every reading, so nothing is kept here for an unmuting to change.
   set quiet(bool Function(String id) says);
 }
 
 /// Media that can play each person at a gain for where they stand in an open space, under their own volume
-/// (lib/voice/open_space.dart). lib/voice/rtc.dart's is one; a test's may be.
+/// (lib/voice/open_space.dart). packages/uplink_voice/lib/rtc.dart's is one; a test's may be.
 abstract class PlacedMedia {
   /// 0 to 1; 1 takes it away.
   void setPlaceGain(String id, double gain);
@@ -170,14 +170,14 @@ abstract class PlacedMedia {
 typedef VoiceSound = ({String track, int link});
 
 /// Media that can say which track each other member's sound arrives on, for a recording to tap
-/// (lib/voice/recorder.dart; GMFB-52). lib/voice/rtc.dart's is one; a test's may be.
+/// (lib/voice/recorder.dart; GMFB-52). packages/uplink_voice/lib/rtc.dart's is one; a test's may be.
 abstract class SoundMedia {
   /// Each other member's sound by their id, while there is a connection that has brought one.
   ValueListenable<Map<String, VoiceSound>> get sounds;
 }
 
 /// Media that can say which track each picture in the call is on, for a recording that takes video to draw
-/// (lib/voice/recording_video.dart; GMFB-42). lib/voice/rtc.dart's is one; a test's may be.
+/// (packages/uplink_voice/lib/recording_video.dart; GMFB-42). packages/uplink_voice/lib/rtc.dart's is one; a test's may be.
 abstract class PictureMedia {
   /// Each other member's picture by their id, their camera or their screen: the received track and its connection's
   /// mark, as [SoundMedia.sounds] says their sound. There from when their connection brings one, whether or not they

@@ -105,7 +105,7 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 90)));
 
   test('the relay\'s refusal of too many lookups is the one lookup in flight\'s, said at once, not a wait for an answer', () async {
-    // Up to the relay's limit an hour (relay/lib/handles.dart, lookupsAnHour), then one more.
+    // Up to the relay's limit an hour (services/relay/lib/handles.dart, lookupsAnHour), then one more.
     for (var i = 0; i < Handles.lookupsAnHour; i++) {
       await me.me.whois(i.isEven ? 'maya' : 'benny');
     }

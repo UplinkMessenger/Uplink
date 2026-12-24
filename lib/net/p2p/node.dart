@@ -48,7 +48,7 @@ abstract final class P2pChannel {
   /// A hub connection to a relay hosted from an app (lib/relay_host).
   static const hub = 1;
 
-  /// A relay talking to a relay (relay/lib/federation.dart).
+  /// A relay talking to a relay (services/relay/lib/federation.dart).
   static const relays = 2;
 
   static const all = {packets, hub, relays};

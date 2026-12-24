@@ -16,7 +16,7 @@ import java.util.Base64
 
 /**
  * The fifteen-minute look at the hub (HubPeek.kt): against a hub written out here, and, where GHOST_TEST_HUB names
- * one (`dart run relay/bin/relay.dart --port 18999`, then GHOST_TEST_HUB=ws://127.0.0.1:18999/hub), the real one.
+ * one (`dart run services/relay/bin/relay.dart --port 18999`, then GHOST_TEST_HUB=ws://127.0.0.1:18999/hub), the real one.
  */
 class HubPeekTest {
     private fun serverFrame(out: OutputStream, text: String) {

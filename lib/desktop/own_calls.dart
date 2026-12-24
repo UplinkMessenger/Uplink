@@ -20,7 +20,7 @@ import 'remote.dart';
 /// Texts are the phone's, asked across the link ([LinkCalls], [inner]). Friends by username are this computer's: the
 /// phone hands over its identity, its friends and its conversations with them once ([adopt], over the pairing's own
 /// sealed link), and from then on this computer is on the relay server's hub as a device of that identity beside the
-/// phone (relay/lib/hub.dart: a name's devices are each handed what is sent to it), so friends reach it with the phone
+/// phone (services/relay/lib/hub.dart: a name's devices are each handed what is sent to it), so friends reach it with the phone
 /// switched off. What is about an `@username` address, or a conversation kept here, is answered here, as on the phone
 /// ([UsernameOverlay]); the routes' identity and the list of friends are this computer's too.
 class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCalls {

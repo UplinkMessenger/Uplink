@@ -6,7 +6,7 @@
 /// it moved by where its file now begins. An input's own movie box rides along inside the media, unread: a few
 /// hundred bytes a track.
 ///
-/// A recording with video (GMFB-42, lib/voice/recording_video.dart): the picture is a file of its own too, one video
+/// A recording with video (GMFB-42, packages/uplink_voice/lib/recording_video.dart): the picture is a file of its own too, one video
 /// track made by Media Foundation's H.264 writer (windows/runner/call_video.cpp), and it is put in the same way, as
 /// the last track, after the voices.
 library;

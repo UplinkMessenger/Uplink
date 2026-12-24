@@ -1319,7 +1319,7 @@ class Friends extends ChangeNotifier {
 
   /// Another device of this account asked: what is held here, for it alone (the review of GMFB-53, B1). The device it
   /// names (`d`, its number on the account's list) must be the one the hub says sent the asking ([Received.device]:
-  /// its name on the hub, relay/lib/hub.dart toPeerFromDevice), as the account's list holds the two together
+  /// its name on the hub, services/relay/lib/hub.dart toPeerFromDevice), as the account's list holds the two together
   /// (`acct-hello` with both, [FriendsPort.vouch]); so nobody holding the account's key, a removed device or one that
   /// saw the list can name a listed device and be answered in its place. Answered once per device (again after a day
   /// only where it never said it had the answer, [historyGot]), and said where the person sees their devices, under the
@@ -2615,7 +2615,7 @@ class _AppPort implements FriendsPort {
   @override
   Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room, bool relay = true}) =>
       // By the relay, which keeps it for the devices that are away from it; straight to one that is linked, or to all
-      // of them where the relay can't be reached (the direct route, lib/net/p2p; the local network route, lib/net/lan);
+      // of them where the relay can't be reached (the direct route, lib/net/p2p; the local network route, packages/uplink_routes/lib/lan);
       // and by the account's own room as [room] says, for the devices on another relay (Net.sendMine, sendToOwn).
       Net.instance.sendMine(envelope, hubOnly: hubOnly, room: room, relay: relay);
 
@@ -2673,7 +2673,7 @@ class _AppPort implements FriendsPort {
     HubLink? socket;
     try {
       socket = await dialHub(Net.instance.hubUrl).timeout(const Duration(seconds: 5));
-      // A hub says hello first (relay/lib/hub.dart).
+      // A hub says hello first (services/relay/lib/hub.dart).
       final first = await socket.said.first.timeout(const Duration(seconds: 5));
       return first is String && first.contains('"hello"');
     } catch (_) {

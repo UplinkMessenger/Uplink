@@ -2,7 +2,7 @@
 /// open in a browser (satellite.im/d/), which can run out or be turned off, with a list of who opened what.
 ///
 /// - **The link** is `https://satellite.im/d/#<id>.<key>` (with `@<host>` for a relay other than satellite.im's). `<key>`, 32
-///   random bytes in base64url, is after the `#`, which a browser never sends: the relay (relay/lib/shares.dart) keeps
+///   random bytes in base64url, is after the `#`, which a browser never sends: the relay (services/relay/lib/shares.dart) keeps
 ///   what the link names and when it runs out, and can open none of it.
 /// - **What it says** ([DealManifest]) is sealed with that key: a title, who shared it, whether a viewer is asked who
 ///   they are and has that drawn across every file (watermark), whether downloads are offered, and each file's name,

@@ -450,7 +450,7 @@ class ManageServer {
   Map<String, Object?> _no(Map<String, Object?> r, String err) => ManageAnswer.make(keys, r, ok: false, err: err, now: _now());
 }
 
-/// What the relay's outbound link to an official relay gives the managing half (stage 3's link, relay/lib/federation.dart,
+/// What the relay's outbound link to an official relay gives the managing half (stage 3's link, services/relay/lib/federation.dart,
 /// `_circleSaid`, where `"t"` frames land): the frames it heard addressed to this relay, and a way to send one back.
 abstract class ManageLink {
   Stream<Map<String, Object?>> get heard;

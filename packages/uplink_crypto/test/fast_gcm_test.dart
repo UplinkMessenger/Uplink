@@ -8,7 +8,7 @@ import 'package:uplink_crypto/fast_gcm_web.dart' as web;
 import 'package:uplink_crypto/file_seal.dart';
 import 'package:pointycastle/export.dart';
 
-/// One half of FastGcm (lib/net/fast_gcm.dart), as a test calls either.
+/// One half of FastGcm (packages/uplink_crypto/lib/fast_gcm.dart), as a test calls either.
 typedef Gcm = ({Uint8List Function(Uint8List nonce, Uint8List aad, Uint8List plain) seal, Uint8List? Function(Uint8List nonce, Uint8List aad, Uint8List sealed) open});
 
 /// The one a phone and a computer run, on two 64-bit halves.

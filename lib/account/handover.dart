@@ -12,7 +12,7 @@ import 'package:uplink_crypto/account_crypto.dart';
 ///
 /// - **The code** ([HandoverCode]) holds a public key made for this one sign-in, a random secret, and the address of
 ///   the relay the new device is on. Nothing of any account.
-/// - **How the two reach each other**: both join a room on the relay's hub (relay/lib/hub.dart, "Rooms": the first to
+/// - **How the two reach each other**: both join a room on the relay's hub (services/relay/lib/hub.dart, "Rooms": the first to
 ///   name a room sets its token) whose name and token are made from the secret. A room is what a voice room and a QR
 ///   shown on another screen (lib/net/pair_room.dart) already use, so the relay needs nothing new, and an app from
 ///   before never hears of such a room. Everything said in it is sealed with a key made from the secret, which the

@@ -71,7 +71,7 @@ class VoiceSettings {
 
   /// Whether other sounds may be turned down in a call: on a Mac, other apps, by Apple's voice processing; on Windows,
   /// Uplink's own sounds, as Windows turns down the rest by a setting only it can change (Sound › Communications). Off
-  /// unless switched on (lib/voice/ducking.dart).
+  /// unless switched on (packages/uplink_voice/lib/ducking.dart).
   final bool duckOthers;
 
   static const kbpsChoices = [510, 256, 128, 64, 32];

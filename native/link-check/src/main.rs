@@ -1,9 +1,9 @@
 //! Proves a link helper links two devices (docs/OPEN_NETWORK.md section 2; docs/SELF_HOSTING.md, "A link helper for
 //! direct links"). A link helper is iroh's relay server: devices on the direct network find each other through it,
-//! and fall back on it when no straight path can be made. tool/build-link.sh builds it, tool/deploy-link.mjs puts
+//! and fall back on it when no straight path can be made. tool/build/build-link.sh builds it, tool/release/deploy-link.mjs puts
 //! ours on the box.
 //!
-//!   cargo run                             starts build/link/host/iroh-relay on this machine as relay/deploy's
+//!   cargo run                             starts build/link/host/iroh-relay on this machine as services/relay/deploy's
 //!                                         samples have it started (link-helper.toml.example's settings,
 //!                                         ghost-link.service's environment), with a certificate made for the run,
 //!                                         and checks it
@@ -539,7 +539,7 @@ struct Started {
 }
 
 impl Started {
-    /// Starts `program` as relay/deploy's samples (in `samples`) have it started: link-helper.toml.example's
+    /// Starts `program` as services/relay/deploy's samples (in `samples`) have it started: link-helper.toml.example's
     /// settings, moved to free ports on this machine and a certificate made here, and ghost-link.service's
     /// environment. With `token`, it lets in only devices that present it.
     fn start(program: &Path, samples: &Path, token: Option<&str>) -> Res<Started> {
@@ -696,7 +696,7 @@ impl Drop for Started {
 mod tests {
     use super::*;
 
-    /// The whole proof, against a helper started for it. Needs build/link/host/iroh-relay (tool/build-link.sh host).
+    /// The whole proof, against a helper started for it. Needs build/link/host/iroh-relay (tool/build/build-link.sh host).
     #[tokio::test(flavor = "multi_thread")]
     async fn a_helper_started_here_links_two_devices() {
         if let Err(why) = local(None).await {

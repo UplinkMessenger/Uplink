@@ -9,7 +9,7 @@ import 'support/hub_pair.dart';
 
 // A space
 // keeps a month on the relay; a device joining says when it last joined (`after`), kept across a restart, so it is handed
-// what came while it was away and not the month again on every join (relay/lib/hub.dart keptFor).
+// what came while it was away and not the month again on every join (services/relay/lib/hub.dart keptFor).
 void main() {
   test('a device back in a space is handed what was kept while it was away, after a restart too, and not the rest', () async {
     var clock = DateTime.utc(2026, 12, 5, 12);

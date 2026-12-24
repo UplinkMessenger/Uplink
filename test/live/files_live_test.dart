@@ -1,5 +1,5 @@
 // ignore_for_file: avoid_print
-/// Files spaces on Uplink's real relays (relay/lib/files.dart, relay/lib/shares.dart; lib/files/), as the app's own
+/// Files spaces on Uplink's real relays (services/relay/lib/files.dart, services/relay/lib/shares.dart; lib/files/), as the app's own
 /// FilesStore, DealRooms and FolderSyncEngine use them: every Files space is kept by the box whichever relay a device is
 /// on (lib/net/official_relays.dart sharedHubFor), and a space's chat room tells its members the list grew.
 ///
@@ -51,7 +51,7 @@ Uint8List bytesOf(int n, int seed) {
 Uri filesBaseFor(OfficialRelay on) => FilesApi.baseFor(sharedHubFor(on.hub));
 
 /// [method] [path] (with its query) on [base]'s server, signed as the app signs a Files write (FilesApi._headers,
-/// relay/lib/files.dart signedWords) by [by], with [token] as the space's where given: its status and its JSON.
+/// services/relay/lib/files.dart signedWords) by [by], with [token] as the space's where given: its status and its JSON.
 Future<({int status, Map<String, dynamic> json})> signedFiles(Uri base, String method, String path, NetSigner by, {String? token, Object? json}) async {
   final body = json == null ? const <int>[] : utf8.encode(jsonEncode(json));
   final time = DateTime.now().millisecondsSinceEpoch;

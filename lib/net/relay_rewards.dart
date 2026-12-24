@@ -1,5 +1,5 @@
 /// Stardust for running a relay (Matt, 2026-12-03, "community-run relays with rewards", paid in Stardust;
-/// relay/lib/rewards.dart): the list of claimed relays and the day's rules from Uplink's relay, which keeps Stardust,
+/// services/relay/lib/rewards.dart): the list of claimed relays and the day's rules from Uplink's relay, which keeps Stardust,
 /// and a keeper's claim of their own relay, signed with this account's hub key.
 library;
 
@@ -30,7 +30,7 @@ class RewardRules {
   final double up;
 
   /// Whether a relay is paid only where several of Uplink's relays saw it up, each day posted on Monad
-  /// (relay/lib/relay_proofs.dart, docs/relay_proofs.md), and how many must have (null until a day was paid so).
+  /// (services/relay/lib/relay_proofs.dart, docs/relay_proofs.md), and how many must have (null until a day was paid so).
   final bool proofs;
   final int? quorum;
 

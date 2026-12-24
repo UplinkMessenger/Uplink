@@ -19,7 +19,7 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /**
- * The app's own updates, from the box: `apk.json` and the APK it names under [BASE], published by tool/release.mjs
+ * The app's own updates, from the box: `apk.json` and the APK it names under [BASE], published by tool/release/release.mjs
  * (Matt, 2026-11-13: "add auto update and serve it over ghost-sms.com"). Ghost Keyboard's Updater.kt, less its Offline
  * guard: this is the one place Uplink opens a connection to, and nothing of the person's goes with it.
  *

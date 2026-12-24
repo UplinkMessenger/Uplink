@@ -35,7 +35,7 @@ import '../relay_host/direct_link.dart';
 class CircleRelayRoute {
   const CircleRelayRoute({required this.name, required this.address, this.host = '', this.hostName = '', this.up = true, this.direct = ''});
 
-  /// The relay's name: its federation key (relay/lib/federation.dart).
+  /// The relay's name: its federation key (services/relay/lib/federation.dart).
   final String name;
 
   /// How it is reached: the grant's `addr`, `ghost-relay://<name>?via=<official relay>`, with no Direct node id (a

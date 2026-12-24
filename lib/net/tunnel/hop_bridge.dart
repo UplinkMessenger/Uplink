@@ -1,4 +1,4 @@
-/// The app's end of a hop (relay/lib/hop.dart): a SOCKS5 proxy on this device's loopback that carries each connection
+/// The app's end of a hop (services/relay/lib/hop.dart): a SOCKS5 proxy on this device's loopback that carries each connection
 /// the app makes to its relay on through another relay, the hop, as a WebSocket to the hop's `/hop?to=<relay>`. The
 /// app's TLS to its relay goes inside, so the hop sees only that this device reached that relay, and the relay sees
 /// the hop's address in place of this device's.
@@ -34,7 +34,7 @@ class HopBridge {
   /// Two hops (docs/CIRCLE_RELAYS.md, section 8): the hop carries the connection on through a relay someone shares
   /// with everyone on Uplink, and that one on to the relay, so the hop knows this device's address and the relay it is
   /// going to only as far as the next relay; neither the shared relay nor the relay sees this device's address. The hop
-  /// refuses where it has no second to give (`hops=2`, relay/lib/hop.dart), never quietly making it one.
+  /// refuses where it has no second to give (`hops=2`, services/relay/lib/hop.dart), never quietly making it one.
   bool twoHops = false;
 
   /// The SOCKS5 proxy's port on loopback.
@@ -74,7 +74,7 @@ class HopBridge {
     WebSocket? ws;
     try {
       final ask = await readSocksAsk(app, bytes.take).timeout(const Duration(seconds: 10));
-      // A hop goes to a relay's port 443 alone (relay/lib/hop.dart).
+      // A hop goes to a relay's port 443 alone (services/relay/lib/hop.dart).
       if (ask.port != 443) {
         socksAnswer(app, 2);
         return await _end(app, null);

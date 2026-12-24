@@ -1,6 +1,6 @@
 import 'package:archive/archive.dart' show GZipDecoderWeb, GZipEncoderWeb;
 
-/// gzip in a browser (lib/account/gzip.dart), with the two calls the backup makes of `dart:io`'s.
+/// gzip in a browser (packages/uplink_crypto/lib/gzip.dart), with the two calls the backup makes of `dart:io`'s.
 const gzip = PlainGzip();
 
 /// package:archive's gzip written in Dart: its `…Web` classes by name, which are that on every device (its plain

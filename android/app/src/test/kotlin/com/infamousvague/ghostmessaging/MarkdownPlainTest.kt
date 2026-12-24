@@ -3,7 +3,7 @@ package com.infamousvague.ghostmessaging
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** A notification's preview without the formatting markers ([MarkdownPlain]), as lib/message_format.dart's plain. */
+/** A notification's preview without the formatting markers ([MarkdownPlain]), as lib/chat/message_format.dart's plain. */
 class MarkdownPlainTest {
     @Test fun theMarkersGo() {
         assertEquals("bold and it x c", MarkdownPlain.strip("**bold** and *it* ~~x~~ `c`"))

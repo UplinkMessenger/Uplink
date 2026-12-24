@@ -1,7 +1,7 @@
 /// Where the relays the person's circles have taken in are, for the relay map. A
 /// hosted relay has no address of its own to add by hand: it is reached through the official relay it stays linked to
 /// (`ghost-relay://<name>?via=…`, the grant's `addr`), and that is where it is greeted. Its keeper says where it is
-/// (GHOST_PLACE and GHOST_PLACE_AT, relay/lib/place.dart), and the greeting carries it; nothing is looked up.
+/// (GHOST_PLACE and GHOST_PLACE_AT, services/relay/lib/place.dart), and the greeting carries it; nothing is looked up.
 ///
 /// Asked only while something listens (the map is open), every [CircleRelayPlaces.every], and at once as a circle takes
 /// one in; one that says no place, or doesn't answer, is not on the map. The address is never shown: a relay is named

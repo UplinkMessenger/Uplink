@@ -73,7 +73,7 @@ String? welcomeNote(String note) {
 /// words (Account.keepsWords) and so needs one to open the account again.
 bool get askPassword => !Account.keepsWords;
 
-/// Sends the friend's invite code typed at sign-up (relay/lib/referrals.dart takes one from an account with a
+/// Sends the friend's invite code typed at sign-up (services/relay/lib/referrals.dart takes one from an account with a
 /// username, in its first week), once the
 /// username is had. Answers what to say: null where nothing was typed, else whether it was taken or why not. Never
 /// stops the sign-up: a code refused or not sent can still be entered on the Invite friends page that first week.

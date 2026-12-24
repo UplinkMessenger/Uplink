@@ -72,7 +72,7 @@ class TokenSheet {
   TokenSheet._(this.rules);
 
   /// A sheet from rules already in cascade order: what [TokenSheet.parseAll] made of the same stylesheets some
-  /// other time. The app's own is made as it is built (tool/token_sheet.dart writes lib/app/token_sheet.g.dart), so
+  /// other time. The app's own is made as it is built (packages/glacier/lib/token_sheet.dart writes lib/app/token_sheet.g.dart), so
   /// its start reads and parses no CSS; a test holds the two to be the same, rule for rule.
   TokenSheet.kept(Iterable<TokenRule> rules) : rules = List.of(rules);
 

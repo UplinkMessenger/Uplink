@@ -22,7 +22,7 @@
  *   - The package found is the version tool/web/package.json pins, with the integrity package-lock.json has for it
  *     (`npm ci` held the download to that when it was installed).
  *   - What was built gives every vector in test/vectors/argon2id.json, the same file the Dart half is held to
- *     (test/argon2_test.dart). A file that fails one is not written.
+ *     (packages/uplink_crypto/test/argon2_test.dart). A file that fails one is not written.
  *
  * Nothing is fetched: not here (the packages are already in tool/web/node_modules), and not by the page, which
  * loads the file from where it came from itself.

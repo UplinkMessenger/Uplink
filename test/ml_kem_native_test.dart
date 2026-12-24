@@ -12,7 +12,7 @@ import 'package:uplink_crypto/ml_kem_native_web.dart' as web;
 import 'package:pointycastle/export.dart';
 
 /// ML-KEM-768 in the Rust core (native/p2p, src/mlkem.rs: libcrux; packages/uplink_crypto/lib/ml_kem_native.dart) held to the pure-Dart
-/// one (packages/uplink_crypto/lib/ml_kem.dart), which test/ml_kem_test.dart holds to Go and OpenSSL: the same bytes for every vector in
+/// one (packages/uplink_crypto/lib/ml_kem.dart), which packages/uplink_crypto/test/ml_kem_test.dart holds to Go and OpenSSL: the same bytes for every vector in
 /// test/vectors/ml_kem_768.json and for a few hundred random seeds and messages, each one's ciphertexts opened by the
 /// other, the same keys refused, and forward secrecy's post-quantum sealing across the two.
 ///
@@ -22,7 +22,7 @@ import 'package:pointycastle/export.dart';
 ///     GHOST_P2P_LIB=$PWD/native/p2p/target/release/libghost_p2p.dylib flutter test test/ml_kem_native_test.dart
 ///
 /// Where none loads (no GHOST_P2P_LIB, or a core from before ML-KEM, such as an older build/p2p/mac), every test that
-/// needs it is skipped and says why; test/ml_kem_test.dart and test/forward_secrecy_test.dart then run on the Dart one.
+/// needs it is skipped and says why; packages/uplink_crypto/test/ml_kem_test.dart and test/forward_secrecy_test.dart then run on the Dart one.
 /// GHOST_MLKEM_BENCH=1 adds a measurement of each, printed.
 void main() {
   final loaded = MlKemNative.available;

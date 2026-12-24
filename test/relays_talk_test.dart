@@ -255,7 +255,7 @@ void main() {
   });
 
   // A relay takes what another relay passes it for someone only where they have signed in there or given it their own
-  // record there (relay/lib/federation.dart, `_knows`). The record naming the new relay went to the relay being left,
+  // record there (services/relay/lib/federation.dart, `_knows`). The record naming the new relay went to the relay being left,
   // and on to friends, before the app had signed in there: what a friend wrote in the moments between was refused twice,
   // and their app said "their relay would not take it" until it sent it again (found with the live suite on Uplink's
   // relays, 2026-12-11). Homes.moveTo signs in at the new relay first.
