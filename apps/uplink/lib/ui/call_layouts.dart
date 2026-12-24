@@ -617,7 +617,7 @@ class _CallPeopleState extends State<CallPeople> {
   /// The strip's order in the speaker view.
   List<String> _strip = const [];
 
-  /// Who sits where, as last drawn: when it changes, each one moves up to their new place (lib/ui/motion/seats.dart).
+  /// Who sits where, as last drawn: when it changes, each one moves up to their new place (lib/ui/motion/settle.dart).
   String _plan = '';
 
   DateTime get _now => (widget.now ?? DateTime.now)();

@@ -1,7 +1,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-import 'motion.dart';
+import 'pace.dart';
 
 // What moving costs. A thing on its way is a finished picture that is carried along: while it moves it has a layer of
 // its own, so nothing in it is painted again and nothing round it is either. At rest the layer is gone.

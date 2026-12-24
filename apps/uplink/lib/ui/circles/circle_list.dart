@@ -8,7 +8,7 @@
 library;
 
 import '../sidebar_typing.dart';
-import '../motion/fold_mark.dart';
+import '../motion/fold.dart' show FoldMark;
 import '../motion/motion.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;

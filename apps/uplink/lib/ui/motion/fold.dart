@@ -1,7 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-import 'motion.dart';
+import '../../art/app_icon.dart';
+import 'lifted.dart';
+import 'pace.dart';
 
 /// One thing drawn as far as [clock] has brought it: faded, a little short of its place and a little small, and with
 /// [room] taking only that much of its own height (or width). The clock moves layout and paint alone, so nothing is
@@ -242,4 +246,327 @@ class RenderFold extends RenderBox with RenderObjectWithChildMixin<RenderBox>, L
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
     if (!_going) super.visitChildrenForSemantics(visitor);
   }
+}
+
+/// **Unfold.** Something that comes and goes: give it as [child], or null when it is not there. It opens from [from]
+/// and leaves the same way, holding what it last showed until it has gone. With [room] the space it takes opens and
+/// closes with it; without, it only moves where it stands (an overlay, a card).
+class Unfold extends StatefulWidget {
+  const Unfold({
+    super.key,
+    required this.child,
+    this.from = Alignment.bottomCenter,
+    this.room = true,
+    this.axis = Axis.vertical,
+    this.rise = Pace.rise,
+    this.scale = 1,
+    this.ms = Pace.medium,
+    this.onInsert = false,
+    this.onGone,
+  });
+
+  final Widget? child;
+
+  /// The edge or corner it opens from, and goes back to.
+  final Alignment from;
+  final bool room;
+  final Axis axis;
+
+  /// How far it moves, and how small it starts.
+  final double rise, scale;
+  final int ms;
+
+  /// Whether what is there in the first frame opens too. Off, it is simply there, as a page that opens with it has it.
+  final bool onInsert;
+
+  /// It has gone: what stood for it can be let go.
+  final VoidCallback? onGone;
+
+  @override
+  State<Unfold> createState() => _UnfoldState();
+}
+
+class _UnfoldState extends State<Unfold> with SingleTickerProviderStateMixin {
+  AnimationController? _clock;
+  Widget? _held;
+  bool _first = true;
+
+  /// While the clock is set in the middle of a build: what it says then is dealt with by who set it.
+  bool _setting = false;
+
+  AnimationController get _c => _clock ??= AnimationController(vsync: this, value: widget.child == null ? 0 : 1)
+    ..addStatusListener((s) {
+      if (s != AnimationStatus.dismissed || _setting || !mounted) return;
+      setState(() => _held = null);
+      widget.onGone?.call();
+    });
+
+  /// It has gone in this very build: nothing of it was seen yet, or nothing moves here. Whoever keeps its place hears of
+  /// it once the build is over.
+  void _over() {
+    _held = null;
+    if (widget.onGone == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.child == null) widget.onGone?.call();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_first) {
+      if (Pace.still(context) && (_clock?.isAnimating ?? false)) {
+        _setting = true;
+        _clock!.value = widget.child == null ? 0 : 1;
+        _setting = false;
+        if (widget.child == null) _over();
+      }
+      return;
+    }
+    _first = false;
+    _held = widget.child;
+    if (widget.onInsert && _held != null) _show(true, from: 0);
+  }
+
+  @override
+  void didUpdateWidget(Unfold old) {
+    super.didUpdateWidget(old);
+    if (widget.child != null) _held = widget.child;
+    if ((widget.child == null) != (old.child == null)) _show(widget.child != null);
+  }
+
+  void _show(bool on, {double? from}) {
+    // Once the frame is done: while it is built, what holds the focus may be on its way out of the tree.
+    if (!on) WidgetsBinding.instance.addPostFrameCallback((_) => _letGo());
+    final time = Pace.time(context, widget.ms);
+    _setting = true;
+    if (time == Duration.zero) {
+      _clock?.value = on ? 1 : 0;
+    } else {
+      final c = _c;
+      if (from != null) {
+        c.value = from;
+      } else if (on && !c.isAnimating) {
+        c.value = 0;
+      } else if (!on && !c.isAnimating) {
+        c.value = 1;
+      }
+      on ? c.land(time) : c.animateBack(0, duration: time * Pace.leaving);
+    }
+    _setting = false;
+    if (!on && !(_clock?.isAnimating ?? false)) _over();
+  }
+
+  /// What is on its way out holds no focus.
+  void _letGo() {
+    if (!mounted || widget.child != null) return;
+    final node = FocusManager.instance.primaryFocus;
+    final at = node?.context;
+    if (at == null || !at.mounted) return;
+    var inside = false;
+    at.visitAncestorElements((e) {
+      if (identical(e, context)) inside = true;
+      return !inside;
+    });
+    if (inside) node!.unfocus();
+  }
+
+  @override
+  void dispose() {
+    _clock?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final held = _held;
+    if (held == null) return const SizedBox.shrink();
+    // One tree throughout, so what is inside keeps its state as it opens and closes.
+    return Fold(
+      clock: _clock ?? kAlwaysCompleteAnimation,
+      going: widget.child == null,
+      from: widget.from,
+      room: widget.room,
+      axis: widget.axis,
+      rise: widget.rise,
+      scale: widget.scale,
+      child: widget.room ? Apart(clock: _clock, child: held) : held,
+    );
+  }
+}
+
+/// **Unfold**, for a short column (or a row) whose parts come and go: one that comes opens where it stands and one that
+/// goes closes up from where it stood, while the rest only make room. What is there in the first frame is simply there.
+///
+/// A part is known by its key, or by its type where it has none ([same] says otherwise). A change of more than [most]
+/// at once is another list, not something that came, and [group] says outright when it is one: neither moves.
+class Comings extends StatefulWidget {
+  const Comings({
+    super.key,
+    required this.children,
+    this.axis = Axis.vertical,
+    this.from,
+    this.cross = CrossAxisAlignment.stretch,
+    this.same,
+    this.most = 6,
+    this.rise = Pace.rise,
+    this.ms = Pace.medium,
+    this.group,
+  });
+  final List<Widget> children;
+  final Axis axis;
+
+  /// The edge each opens from: by default the one before it.
+  final Alignment? from;
+  final CrossAxisAlignment cross;
+  final bool Function(Widget a, Widget b)? same;
+  final int most, ms;
+  final double rise;
+  final Object? group;
+
+  @override
+  State<Comings> createState() => _ComingsState();
+}
+
+/// One part, and whether it came after the first frame or is on its way out.
+class _Part {
+  _Part(this.child, {this.came = false}) : id = _next++;
+  static int _next = 0;
+  final int id;
+  Widget child;
+  final bool came;
+  bool gone = false;
+}
+
+class _ComingsState extends State<Comings> {
+  late List<_Part> _parts = [for (final c in widget.children) _Part(c)];
+
+  bool _same(Widget a, Widget b) => Widget.canUpdate(a, b) && (widget.same?.call(a, b) ?? true);
+
+  @override
+  void didUpdateWidget(Comings old) {
+    super.didUpdateWidget(old);
+    final here = [for (final p in _parts) if (!p.gone) p], next = widget.children;
+    if (widget.group != old.group) {
+      _parts = [for (final c in next) _Part(c)];
+    } else if (!_stay(here, next)) {
+      _match(here, next);
+    }
+  }
+
+  /// Most rebuilds change nothing about who is here: each part takes its new self, and that is all.
+  bool _stay(List<_Part> here, List<Widget> next) {
+    if (here.length != next.length) return false;
+    for (var i = 0; i < next.length; i++) {
+      if (!Widget.canUpdate(here[i].child, next[i])) return false;
+    }
+    for (var i = 0; i < next.length; i++) {
+      here[i].child = next[i];
+    }
+    return true;
+  }
+
+  void _match(List<_Part> here, List<Widget> next) {
+    // The longest run both have in common, in order: what stays.
+    final n = here.length, m = next.length;
+    final run = [for (var i = 0; i <= n; i++) List.filled(m + 1, 0)];
+    for (var i = n - 1; i >= 0; i--) {
+      for (var j = m - 1; j >= 0; j--) {
+        run[i][j] = _same(here[i].child, next[j]) ? run[i + 1][j + 1] + 1 : math.max(run[i + 1][j], run[i][j + 1]);
+      }
+    }
+    final kept = run[0][0];
+    final still = Pace.still(context) || (kept == 0 && n > 0) || math.max(n, m) - kept > widget.most;
+    final now = <_Part>[], out = <_Part>[], came = <Widget>[];
+
+    // Between two that stay: one of the same kind takes the place of one that went, and the rest go or come.
+    void close() {
+      while (out.isNotEmpty || came.isNotEmpty) {
+        final p = out.isEmpty ? null : out.removeAt(0), w = came.isEmpty ? null : came.removeAt(0);
+        if (p != null && w != null && Widget.canUpdate(p.child, w)) {
+          now.add(p..child = w);
+          continue;
+        }
+        if (p != null && !still) now.add(p..gone = true);
+        if (w != null) now.add(_back(w, still) ?? _Part(w, came: !still));
+      }
+    }
+
+    var i = 0, j = 0;
+    while (i < n || j < m) {
+      if (i < n && j < m && _same(here[i].child, next[j])) {
+        close();
+        now.add(here[i++]..child = next[j++]);
+      } else if (j < m && (i == n || run[i][j + 1] >= run[i + 1][j])) {
+        came.add(next[j++]);
+      } else {
+        out.add(here[i++]);
+      }
+    }
+    close();
+    // What was already leaving stays beside what it stood after.
+    if (!still) {
+      for (var at = 0; at < _parts.length; at++) {
+        final p = _parts[at];
+        if (!p.gone || now.contains(p)) continue;
+        now.insert(at == 0 ? 0 : now.indexOf(_parts[at - 1]) + 1, p);
+      }
+    }
+    _parts = now;
+  }
+
+  /// One that comes again while it is still on its way out turns round, and is not there twice.
+  _Part? _back(Widget w, bool still) {
+    if (still) return null;
+    for (final p in _parts) {
+      if (p.gone && _same(p.child, w)) {
+        return p
+          ..gone = false
+          ..child = w;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) => Flex(
+    direction: widget.axis,
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: widget.cross,
+    children: [
+      for (final p in _parts)
+        Unfold(
+          key: ValueKey(p.id),
+          axis: widget.axis,
+          from: widget.from ?? (widget.axis == Axis.vertical ? Alignment.topCenter : Alignment.centerLeft),
+          rise: widget.rise,
+          ms: widget.ms,
+          onInsert: p.came,
+          onGone: () => _forget(p),
+          child: p.gone ? null : p.child,
+        ),
+    ],
+  );
+
+  /// It has closed up: its place is no longer kept.
+  void _forget(_Part p) {
+    if (mounted && p.gone) setState(() => _parts.remove(p));
+  }
+}
+
+/// The mark at the end of a heading that folds: down while its rows show, turned to the reading direction while they
+/// are put away.
+class FoldMark extends StatelessWidget {
+  const FoldMark({super.key, required this.folded, required this.size, required this.color});
+  final bool folded;
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => AnimatedRotation(
+        turns: folded ? (Directionality.of(context) == TextDirection.rtl ? .25 : -.25) : 0,
+        duration: Pace.time(context),
+        curve: Pace.arrive,
+        child: AppIcon(Lucide.chevronDown, size: size, color: color),
+      );
 }

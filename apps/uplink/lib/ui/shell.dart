@@ -2574,7 +2574,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               ),
               if (membersOf != null && membersBeside) PositionedDirectional(end: asideW, top: 0, bottom: 0, width: 1, child: ColoredBox(color: t.color('app-rule'))),
               // The page takes or gives its room at once; the aside itself comes in from the window's end over it, and
-              // leaves the same way (lib/ui/motion/unfold.dart).
+              // leaves the same way (lib/ui/motion/fold.dart).
               PositionedDirectional(
                 key: const ValueKey('members-place'),
                 end: 0,

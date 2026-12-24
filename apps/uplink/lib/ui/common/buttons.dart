@@ -129,7 +129,7 @@ class IconTap extends StatelessWidget implements UsageLabeled {
       if (RetroIcons.of(context)) return RetroButton(onPressed: onPressed, icon: mark == null ? icon : null, semanticLabel: label, padding: EdgeInsets.zero, child: mark);
       return DialupTool(icon: icon, mark: mark, label: label, onPressed: onPressed, size: size, color: color, box: box);
     }
-    // A Copy says it was done where it was pressed (lib/ui/motion/copy_mark.dart).
+    // A Copy says it was done where it was pressed (lib/ui/motion/trace.dart).
     final press = onPressed;
     if (icon == Lucide.copy && mark == null && press != null) {
       final ink = color ?? t.color(filled ? 'app-on-accent' : 'app-ink');
