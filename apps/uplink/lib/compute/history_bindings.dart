@@ -102,7 +102,8 @@ HistoryRead? nativeHistoryUnread(HistoryRows rows, int readAt, int take) {
 external int _restore(Pointer<Uint8> buffer, int length);
 
 /// Read only on the storage isolate. [unpack] must copy the page bytes that
-/// outlive this call. Very large files stay on the streaming Dart path.
+/// outlive this call. Very large files stay on the streaming Dart path, and
+/// so do those with too little in long chats to be worth packing.
 (T, int)? nativeRestore<T>(String path, T Function(Uint8List bytes) unpack) {
   if (!useNativeCompute) return null;
   final source = File(path).openSync();

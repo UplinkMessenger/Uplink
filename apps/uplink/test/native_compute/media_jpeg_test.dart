@@ -40,7 +40,10 @@ void main() {
     final limit = base64Encode(small).length;
     expect(nativePictureJpeg(rgba, 120, 40, [95], most: limit), isEmpty);
     expect(nativePictureJpeg(rgba, 120, 40, [95, 44], most: limit), orderedEquals(small));
-    expect(nativePictureJpeg(rgba, 120, 40, [44], most: limit - 1), isEmpty);
+    // Just too large: a little under the quality asked for fits, and it is not given up on.
+    final under = nativePictureJpeg(rgba, 120, 40, [44], most: limit - 1)!;
+    expect(under, orderedEquals(nativePictureJpeg(rgba, 120, 40, [41], most: 100000)!));
+    expect(nativePictureJpeg(rgba, 120, 40, [95, 44], most: limit ~/ 2), isEmpty);
     expect(nativePictureJpeg(rgba, 120, 40, [44], most: 1), isEmpty);
     expect(_sampling(small), 0x22);
     expect(_sampling(nativePictureJpeg(rgba, 120, 40, [44])!), 0x11);

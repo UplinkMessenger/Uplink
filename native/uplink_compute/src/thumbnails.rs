@@ -222,6 +222,33 @@ mod tests {
         assert!(rgb[(40, 8)][0] > 240 && rgb[(40, 150)][2] > 240);
     }
 
+    // Encoders that tune their tables, as many sites and cameras do, write each
+    // colour in a scan of its own. The decoder once read half of such a picture.
+    #[test]
+    fn a_scan_for_each_colour_reads_as_one_for_all() {
+        use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
+        let source = RgbImage::from_fn(240, 176, |x, y| {
+            Rgb([x as u8, (y + 40) as u8, 255 - (x / 2 + y / 3) as u8])
+        });
+        for sampling in [
+            SamplingFactor::R_4_2_0,
+            SamplingFactor::R_4_2_2,
+            SamplingFactor::R_4_4_4,
+        ] {
+            let read = |scans: bool| {
+                let mut bytes = Vec::new();
+                let mut encoder = Encoder::new(&mut bytes, 90);
+                encoder.set_sampling_factor(sampling);
+                encoder.set_optimized_huffman_tables(scans);
+                encoder
+                    .encode(source.as_raw(), 240, 176, ColorType::Rgb)
+                    .unwrap();
+                result(&bytes, REGULAR_BUDGET).2.into_rgb8()
+            };
+            assert!(read(true) == read(false), "{sampling:?}");
+        }
+    }
+
     #[test]
     fn animated_first_frame_and_transparency() {
         let mut gif = Vec::new();

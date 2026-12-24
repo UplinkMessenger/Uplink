@@ -22,6 +22,18 @@ fn composite(pixel: &Rgba<u8>) -> Rgb<u8> {
     Rgb([blend(pixel[0]), blend(pixel[1]), blend(pixel[2])])
 }
 
+// These JPEGs come out 1 to 3% larger than the Dart encoder's. A little under
+// each quality asked for is tried too, so that never costs a whole step of
+// quality or size. (Not the encoder's optimized tables: those write a scan for
+// each colour, which the decoder in apps already out there misreads.)
+fn steps(qualities: &[u8]) -> impl Iterator<Item = u8> {
+    qualities.iter().enumerate().flat_map(move |(i, &quality)| {
+        let next = qualities.get(i + 1).copied().unwrap_or(0);
+        let under = quality.checked_sub(3).filter(|&under| under > next);
+        [Some(quality), under].into_iter().flatten()
+    })
+}
+
 fn encode(crop: &Crop, sizes: &[u32], qualities: &[u8], limit: usize) -> Vec<u8> {
     let mut jpeg = Vec::new();
     for &side in sizes {
@@ -34,7 +46,7 @@ fn encode(crop: &Crop, sizes: &[u32], qualities: &[u8], limit: usize) -> Vec<u8>
             let smaller = resize(crop, side, side, Triangle);
             RgbImage::from_fn(side, side, |x, y| composite(smaller.get_pixel(x, y)))
         };
-        for &quality in qualities {
+        for quality in steps(qualities) {
             jpeg.clear();
             let mut encoder = Encoder::new(&mut jpeg, quality);
             encoder.set_sampling_factor(SamplingFactor::R_4_2_0);
@@ -119,7 +131,7 @@ fn picture_jpeg(
             pixel[..3].copy_from_slice(&rgb.0);
         }
     }
-    for &quality in qualities {
+    for quality in steps(qualities) {
         let mut sink = &mut output[..];
         let mut encoder = Encoder::new(&mut sink, quality);
         encoder.set_sampling_factor(if bounded {
@@ -221,6 +233,25 @@ mod tests {
         );
         assert_eq!(limited, expected);
         assert_eq!(picture_jpeg(&mut rgba, 128, 64, &[96], false, limited), -1);
+    }
+
+    #[test]
+    fn a_little_under_each_quality_is_tried_before_the_next() {
+        assert_eq!(
+            steps(&[84, 74, 72, 2]).collect::<Vec<_>>(),
+            [84, 81, 74, 72, 69, 2]
+        );
+        let mut rgba: Vec<u8> = (0..160u32 * 64)
+            .flat_map(|i| [(i * 71) as u8, (i * 39 / 7) as u8, (i / 5) as u8, 255])
+            .collect();
+        let mut output = vec![0; rgba.len()];
+        let mut at = |quality: u8, room: usize| {
+            picture_jpeg(&mut rgba, 160, 64, &[quality, 64], true, &mut output[..room]) as usize
+        };
+        let (asked, under) = (at(84, 1 << 15), at(81, 1 << 15));
+        // As much too large as this encoder's files are: not down to 64.
+        assert!(under < asked * 97 / 100);
+        assert_eq!(at(84, asked * 97 / 100), under);
     }
 
     #[test]

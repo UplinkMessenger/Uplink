@@ -88,12 +88,19 @@ void main() {
     expect(file.readAsBytesSync(), data);
   });
 
-  test('outgrowing the scratch buffer leaves the original snapshot intact', () {
-    // A compact empty record cannot accommodate the output length trailer.
-    const raw = '{"prefs":{},"buddies":"[]","next":1,"threads":[]}';
-    file.writeAsStringSync(raw);
-    expect(restorePackedHistory(file.path), isNull);
-    expect(file.readAsStringSync(), raw);
+  test('an account with little in long chats is left to the Dart reader, untouched', () {
+    // Dart reads the rows of a short chat either way, so asking Rust first only adds to it.
+    for (final (chats, rows, native) in [(0, 0, false), (300, 1, false), (40, 50, false), (3, 64, false), (3, 100, true)]) {
+      final original = UsernameChats(save: () {}, buddies: () => const []);
+      for (var id = 1; id <= chats; id++) {
+        original.threads[id] = ChatThread(id: id, address: '@f$id')
+          ..rows.addAll([for (var i = 0; i < rows; i++) ChatRow(id: id * 100 + i, body: 'hey 👋 $i', at: i, out: i.isOdd, state: 'sent')]);
+      }
+      final data = encodeStandaloneStateBytes(const {}, '[]', null, original.snapshotForWrite());
+      file.writeAsBytesSync(data);
+      expect(restorePackedHistory(file.path), native && useNativeCompute ? isNotNull : isNull, reason: '$chats chats of $rows');
+      expect(file.readAsBytesSync(), data);
+    }
   });
 
   test('rejects unknown schema, malformed files and lone surrogates for the original reader', () {

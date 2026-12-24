@@ -3,6 +3,7 @@
 //! record goes back through the existing streaming loader and migration logic.
 
 use flate2::{Compression, write::ZlibEncoder};
+use memchr::memmem::{self, Finder};
 use serde::{
     Deserialize, Deserializer, Serialize,
     de::{Error, MapAccess, SeqAccess, Visitor, value::MapAccessDeserializer},
@@ -240,6 +241,36 @@ fn page(rows: &[Row], max_kept: &mut i64) -> Option<Page> {
     Some(summary)
 }
 
+// Rows of a long chat are packed here and never read in Dart, which is several
+// times quicker than Dart. Rows of a short one are read here and then by Dart
+// all the same, about a quarter as much again. So a record is worth it when
+// enough of its rows are in long chats. An account of short ones once took both
+// readers in turn. Neither word looked for can be in what someone wrote, where
+// a quote has a backslash before it.
+fn worth_packing(record: &[u8]) -> bool {
+    const PLENTY: usize = 2048;
+    let row = Finder::new(b"{\"i\":");
+    let mut chats = memmem::find_iter(record, b"\"rows\":[").peekable();
+    let (mut packed, mut loose) = (0, 0);
+    while let Some(start) = chats.next() {
+        let end = chats.peek().copied().unwrap_or(record.len());
+        let rows = row
+            .find_iter(&record[start..end])
+            .take(PLENTY + TAIL)
+            .count();
+        if rows > PACK_ABOVE {
+            packed += rows - TAIL;
+            loose += TAIL;
+        } else {
+            loose += rows;
+        }
+        if packed >= PLENTY && packed * 4 >= loose {
+            return true;
+        }
+    }
+    packed > 0 && packed * 4 >= loose
+}
+
 // Each page's bytes and optional Bloom filter are followed by one JSON
 // directory containing the original headers, page metadata and live tails.
 // Its little-endian byte length occupies the final four bytes.
@@ -263,7 +294,7 @@ fn pack(buffer: &mut [u8]) -> Option<usize> {
 
 #[allow(unsafe_code)]
 mod ffi {
-    use super::{MAX_FILE, pack};
+    use super::{MAX_FILE, pack, worth_packing};
     /// # Safety
     /// Caller grants exclusive access to `len` initialized bytes through
     /// return. The scratch buffer is consumed even when packing fails.
@@ -274,7 +305,8 @@ mod ffi {
         }
         std::panic::catch_unwind(|| {
             // SAFETY: pointer and length checked above, ownership kept by caller.
-            pack(unsafe { std::slice::from_raw_parts_mut(buffer, len) })
+            let record = unsafe { std::slice::from_raw_parts_mut(buffer, len) };
+            worth_packing(record).then(|| pack(record)).flatten()
         })
         .ok()
         .flatten()
@@ -311,6 +343,42 @@ mod tests {
         assert_eq!(pages[1]["count"], 256);
         assert_eq!(pages[2]["count"], 1);
         assert_eq!(pages[2]["size"], pages[2]["raw"]);
+    }
+
+    #[test]
+    fn only_a_record_with_enough_in_long_chats_is_packed() {
+        let record = |chats: &[usize], said: &str| {
+            let threads: Vec<_> = chats
+                .iter()
+                .map(|&rows| {
+                    let rows: Vec<_> = (0..rows)
+                        .map(|i| serde_json::json!({"i":i,"b":said,"t":i,"o":false,"s":""}))
+                        .collect();
+                    serde_json::json!({"id":1,"a":"@desk","rows":rows})
+                })
+                .collect();
+            // As the app writes it: serde_json here would sort the names.
+            serde_json::to_string(&serde_json::json!({"threads":threads}))
+                .unwrap()
+                .replace("{\"b\":", "{\"i\":0,\"b\":")
+        };
+        for (chats, worth) in [
+            (vec![], false),
+            (vec![0, 1, 64], false),
+            (vec![65], true),
+            (vec![50; 200], false),
+            (vec![100; 5], true),
+            // 84 packed of 5,100, then 984 of 6,000.
+            ([vec![100], vec![50; 100]].concat(), false),
+            ([vec![50; 60], vec![1000]].concat(), true),
+            (vec![5000], true),
+        ] {
+            let text = record(&chats, "hello");
+            assert_eq!(worth_packing(text.as_bytes()), worth, "{chats:?}");
+            // Someone writing about the record itself changes nothing.
+            let sly = record(&chats, r#"{"i":1},"rows":[{"i":2},{"i":3}]"#);
+            assert_eq!(worth_packing(sly.as_bytes()), worth, "{chats:?}");
+        }
     }
 
     #[test]
