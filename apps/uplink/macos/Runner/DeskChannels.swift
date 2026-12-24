@@ -347,7 +347,7 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
       guard status == errSecSuccess else { return unavailable(status) }
       return true
     case "keyDelete":
-      let status = SecItemDelete(q as CFDictionary)
+      let status = KeychainItems.delete(q)
       guard status == errSecSuccess || status == errSecItemNotFound else { return unavailable(status) }
       return true
     default:
