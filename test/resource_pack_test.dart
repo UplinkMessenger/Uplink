@@ -80,7 +80,7 @@ void main() {
 
   test('the pixel icons are in the app, each with its licence beside it', () {
     // Every icon the app names is drawn in pixels too, so nothing in the look is smooth.
-    final named = (jsonDecode(File('tool/phosphor-map.json').readAsStringSync()) as Map).keys.toSet();
+    final named = (jsonDecode(File('tool/icons/phosphor-map.json').readAsStringSync()) as Map).keys.toSet();
     expect(pixelIcons.keys.toSet(), named);
     expect(pixelIcons.values.every((d) => d.startsWith('M') && !d.contains('NaN')), isTrue);
     expect(File('packages/uplink_icons/PIXELARTICONS_LICENSE').readAsStringSync(), allOf(contains('MIT License'), contains('Gerrit Halfmann')));

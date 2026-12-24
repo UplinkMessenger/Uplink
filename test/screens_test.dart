@@ -1030,19 +1030,19 @@ void main() {
       await _shoot(tester, sheet, StandaloneWelcome(onDone: () {}), '0-welcome', dark: dark);
       expect(find.text('Choose a username'), findsOneWidget);
       expect(find.byKey(const ValueKey('welcome-sign-in')), findsOneWidget);
-      // The whole first-run flow, a picture a step in the order someone meets it (tool/figma's "Onboarding flow" page).
+      // The whole first-run flow, a picture a step in the order someone meets it (the "Onboarding flow" page in Figma).
       await _onboardingFlow(tester, sheet, dark: dark);
       // Each effect at a moment of its run, over the conversation.
       const night = {ScreenEffect.fireworks, ScreenEffect.celebration, ScreenEffect.lasers, ScreenEffect.snow, ScreenEffect.goodNight, ScreenEffect.party, ScreenEffect.spotlight};
       for (final effect in ScreenEffect.values) {
         final at = switch (effect) { ScreenEffect.fireworks || ScreenEffect.celebration => 0.3, ScreenEffect.lasers => 0.4, ScreenEffect.wow => 0.35, _ => 0.5 };
         if (dark != night.contains(effect)) continue;
-        // The effect's own pictures (assets/effects/, cut by tool/generators/effect_sprites.py), decoded off the fake clock.
+        // The effect's own pictures (assets/effects/, cut by generators/effect_sprites.py in UplinkMessenger/design), decoded off the fake clock.
         final sprites = await tester.runAsync(() => EffectSprites.of(effect));
         expect(sprites, isNotNull, reason: '${effect.name} has no pictures in assets/effects/');
         expect(sprites!.heroes, isNotEmpty, reason: '${effect.name} has no characters');
         expect(sprites.props, isNotEmpty, reason: '${effect.name} has no props');
-        // Its characters move (tool/generators/effect_anims.py): all four, but for the two Matt has not drawn yet.
+        // Its characters move (generators/effect_anims.py in UplinkMessenger/design): all four, but for the two Matt has not drawn yet.
         expect(sprites.animated, effect == ScreenEffect.balloons || effect == ScreenEffect.confetti ? 3 : 4, reason: '${effect.name} has ${sprites.animated} moving characters');
         await _shoot(
           tester,

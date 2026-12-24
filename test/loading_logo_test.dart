@@ -18,7 +18,7 @@ void main() {
     expect(file.existsSync(), isTrue);
     expect(file.lengthSync(), lessThan(1200 * 1024), reason: 'under 1.2 MB of every platform\'s download');
     final codec = await ui.instantiateImageCodec(file.readAsBytesSync());
-    expect(codec.frameCount, 97, reason: 'the film\'s 97 frames (tool/art/loading_logo.mp4, tool/generators/loading_logo.sh)');
+    expect(codec.frameCount, 97, reason: 'the film\'s 97 frames (art/loading_logo.mp4, made by generators/loading_logo.sh, both in UplinkMessenger/design)');
     expect(codec.repetitionCount, -1, reason: 'round and round, for as long as it is shown');
     final first = await codec.getNextFrame();
     expect((first.image.width, first.image.height), (640, 548));

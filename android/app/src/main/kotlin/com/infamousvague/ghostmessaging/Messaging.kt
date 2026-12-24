@@ -77,7 +77,7 @@ object Sender {
         val sub = defaultSub()
         val config = try { smsManager(context, sub).carrierConfigValues } catch (_: Exception) { Bundle() }
         val budget = config.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE, 300 * 1024).coerceAtLeast(100 * 1024) - 8 * 1024
-        // A sticker that moves (an animated PNG, tool/generators/sticker_packs.py) goes as it is: made over, it would be its
+        // A sticker that moves (an animated PNG, generators/sticker_packs.py in UplinkMessenger/design) goes as it is: made over, it would be its
         // first drawing alone. It is a still picture to any phone that does not know the kind.
         val png: ByteArray = if (Stickers.moves(picture) && picture.size <= budget) picture else {
             var bitmap = BitmapFactory.decodeByteArray(picture, 0, picture.size) ?: throw IllegalStateException("That sticker could not be read")

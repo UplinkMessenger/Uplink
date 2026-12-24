@@ -14,8 +14,7 @@ Scripts that build, check, release and draw things for the app. None of it ships
 | [net](net/) | Checks against the real relays, run by hand |
 | [perf](perf/), [voicebench](voicebench/) | Speed comparisons, and calls between many copies of the app |
 | [mms](mms/), [spotify](spotify/) | A stand-in for a carrier's picture messages, and silent checks of Spotify's sound in calls |
-| [generators](generators/) | Makes icons, sounds, stickers and other assets |
-| [art](art/) | The source pictures those generators read |
-| [nameplates](nameplates/), [name_tags](name_tags/), [avatar_frames](avatar_frames/), [profile_frames](profile_frames/), [orbit_set](orbit_set/), [cosmetic_motion](cosmetic_motion/) | Draw the shop's cosmetics |
-| [phosphor-own](phosphor-own/) | Our own icons, in Phosphor's style |
-| [design-studio](design-studio/), [motion-lab](motion-lab/), [motion](motion/), [figma](figma/) | Try colors and animations, and copy screens to Figma |
+| [icons](icons/) | Turns icon packs into Dart, with our own icons in Phosphor's style in `own` |
+| [design-studio](design-studio/), [motion](motion/) | The app's screens with sample people, to try colors on, and films of its animations |
+
+The artwork, and the scripts that make icons, stickers, effects and sounds from it, are in [UplinkMessenger/design](https://github.com/UplinkMessenger/design).

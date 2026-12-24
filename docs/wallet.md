@@ -297,7 +297,7 @@ specification as the client, so a misreading would pass both. Before a release, 
 
 - Tokens beyond USDC on Monad. Other networks were offered and taken out (below): each is another way to be confused.
 - A page in the public docs (`website/docs/pages/`), the words in other languages, and an icon of its own (it wears the
-  coin: a new one needs the icon packs fetched, `tool/phosphor.mjs`).
+  coin: a new one needs the icon packs fetched, `tool/icons/phosphor.mjs`).
 - Android opening any installed wallet through the `wc:` scheme, in place of the three named.
 - The browser.
 

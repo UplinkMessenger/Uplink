@@ -1,10 +1,10 @@
 """Tor's onion, drawn the way Phosphor draws its duotone icons, since Phosphor has none (Matt, 2026-12-05: "add the Tor
 bubble to the titlebar on mac through an icon find a tor icon that fits our pack"): 16-unit strokes with round ends and
 joins on the 256 grid, the outline filled (traced from the strokes with potrace, as Phosphor's outlines are filled), and
-the bulb at 20% underneath. Writes onion-duotone.svg beside itself, in Phosphor's own format, which tool/phosphor.mjs
-draws as Lucide.onion ("onion": "own:onion" in tool/phosphor-map.json).
+the bulb at 20% underneath. Writes onion-duotone.svg beside itself, in Phosphor's own format, which tool/icons/phosphor.mjs
+draws as Lucide.onion ("onion": "own:onion" in tool/icons/phosphor-map.json).
 
-    python3 tool/phosphor-own/onion.py && node tool/phosphor.mjs
+    python3 tool/icons/own/onion.py && node tool/icons/phosphor.mjs
 
 Needs Pillow and potrace (brew install potrace). Its working files (and a preview PNG) go to a temporary folder."""
 import os, re, subprocess, sys, tempfile

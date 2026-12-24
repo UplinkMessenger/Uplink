@@ -1,10 +1,10 @@
-// What a screen paints, written down for Figma (tool/figma/): every box, text, icon, picture and clip, where it
+// What a screen paints, written down for Figma (figma/ in UplinkMessenger/design): every box, text, icon, picture and clip, where it
 // is on the screen, in paint order, grouped by the app's own widgets. Off unless FIGMA_DUMP names a folder:
 //
 //   FIGMA_DUMP=build/figma FIGMA_SIZES=all flutter test --update-goldens test/screens_test.dart
 //
 // writes build/figma/<phone|unfolded|desktop>/<shot>-<light|dark>.json for each picture a test takes, the pictures it holds under
-// img/, and tokens.json, every colour and length of the stylesheets in light and in dark (what tool/figma/ binds
+// img/, and tokens.json, every colour and length of the stylesheets in light and in dark (what its scripts bind
 // the colours to). The tests' own pictures are left alone: run it without --update-goldens.
 //
 // How: the screen is painted once more into a PaintingContext of our own, whose canvas records each call rather
@@ -63,7 +63,7 @@ class FigmaDumpComparator extends GoldenFileComparator {
     final width = top.size.width;
     final bucket = width >= 1000 ? 'desktop' : (width >= 700 ? 'unfolded' : 'phone');
     try {
-      // The picture the test took, beside the dump: what the Figma frame is checked against (tool/figma/compare.py).
+      // The picture the test took, beside the dump: what the Figma frame is checked against (its figma/compare.py).
       final ref = File('${figmaDumpDir!}/$bucket/ref/$name-${dark ? 'dark' : 'light'}.png');
       ref.parent.createSync(recursive: true);
       ref.writeAsBytesSync(imageBytes);

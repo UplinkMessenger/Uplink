@@ -120,7 +120,7 @@ const books = [
 for (const b of books) b.pages = b.sections.flatMap((s) => s.pages.map((p) => ({ ...p, section: s.title, book: b })));
 const pages = books.flatMap((b) => b.pages);
 
-// --- icons: the app's own, Phosphor's duotone under their Lucide names (tool/phosphor.mjs) ----------------------------
+// --- icons: the app's own, Phosphor's duotone under their Lucide names (tool/icons/phosphor.mjs) ----------------------------
 
 const icons = new Map();
 for (const f of ['packages/uplink_icons/lib/lucide.g.dart', 'packages/uplink_icons/lib/lucide_more.dart']) {

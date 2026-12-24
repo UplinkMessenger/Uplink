@@ -24,7 +24,7 @@ void main() {
   test(
     'assistant attachment end to end including the worker',
     () async {
-      const path = 'tool/art/app-icon.png';
+      const path = 'macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png';
       final bytes = await File(path).readAsBytes();
       final native = await runAside(() => nativeAssistantPicture(bytes, ClaudeAgent.pictureBytes));
       expect(native, isNotNull, reason: 'Do not measure a fallback');

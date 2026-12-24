@@ -5,13 +5,13 @@ Matt, 2026-11-27: "find a pixelated icon pack to go with this theme". The pack i
 github.com/halfmage/pixelarticons; MIT, lib/art/PIXELARTICONS_LICENSE), as Iconify packages it: one file of every
 icon, each a few filled paths on a 24 by 24 grid, which is the grid the app's own names come from.
 
-    python3 tool/generators/pixel_icons.py            # fetches the two packages into build/ first, if missing
-    python3 tool/generators/pixel_icons.py --sheet    # and writes build/pixel-icons.png, every icon in a grid, for looking over
+    python3 tool/icons/pixel_icons.py            # fetches the two packages into build/ first, if missing
+    python3 tool/icons/pixel_icons.py --sheet    # and writes build/pixel-icons.png, every icon in a grid, for looking over
 
 The code calls each icon by its Lucide name (packages/uplink_icons/lib/app_icon.dart). An icon is drawn here by the Pixelarticons icon
-of the same name where there is one, else by the one tool/pixel-map.json names for it. Where the pack has nothing
+of the same name where there is one, else by the one tool/icons/pixel-map.json names for it. Where the pack has nothing
 like it (the map says null), it is made from the icon the app draws everywhere else: Phosphor's, in its bold weight
-(tool/phosphor-map.json), drawn 24 across and each pixel kept or dropped, so it is square pixels too and nothing in
+(tool/icons/phosphor-map.json), drawn 24 across and each pixel kept or dropped, so it is square pixels too and nothing in
 the look is smooth. ImageMagick (`magick`) does that drawing.
 
 The packages are read as data: nothing in them is run.
@@ -52,11 +52,11 @@ def of_pack(icons, name):
 def of_phosphor(package, name):
     """Phosphor's bold [name] as square pixels: drawn 24 across, each pixel on where the drawing covers 45% of it."""
     if name.startswith('own:'):
-        # One of the app's own, drawn in Phosphor's manner where Phosphor has none (tool/phosphor-own): its lines, not
+        # One of the app's own, drawn in Phosphor's manner where Phosphor has none (tool/icons/own): its lines, not
         # its faint fill.
-        svg = os.path.join(ROOT, 'tool', 'phosphor-own', f'{name[4:]}-duotone.svg')
+        svg = os.path.join(ROOT, 'tool', 'icons', 'own', f'{name[4:]}-duotone.svg')
         if not os.path.exists(svg):
-            sys.exit(f'No icon of the app\'s own "{name[4:]}" in tool/phosphor-own')
+            sys.exit(f'No icon of the app\'s own "{name[4:]}" in tool/icons/own')
         drawing = re.sub(r'<path[^>]*opacity="0\.2"[^>]*/>', '', open(svg).read()).replace('currentColor', '#000000')
     else:
         svg = os.path.join(package, 'assets', 'bold', f'{name}-bold.svg')
@@ -94,18 +94,18 @@ def of_phosphor(package, name):
 def main():
     icons = json.load(open(os.path.join(fetch(PIXEL, f'@iconify-json/pixelarticons@{PIXEL_VERSION}'), 'icons.json')))['icons']
     phosphor = fetch(PHOSPHOR, f'@phosphor-icons/core@{PHOSPHOR_VERSION}')
-    names = json.load(open(os.path.join(ROOT, 'tool', 'phosphor-map.json')))
-    chosen = json.load(open(os.path.join(ROOT, 'tool', 'pixel-map.json')))
+    names = json.load(open(os.path.join(ROOT, 'tool', 'icons', 'phosphor-map.json')))
+    chosen = json.load(open(os.path.join(ROOT, 'tool', 'icons', 'pixel-map.json')))
     drawn, made = {}, []
     for name in sorted(names):
         if name in chosen:
             pack = chosen[name]
             if pack is not None and pack not in icons:
-                sys.exit(f'tool/pixel-map.json: no Pixelarticons icon "{pack}" (for {name})')
+                sys.exit(f'tool/icons/pixel-map.json: no Pixelarticons icon "{pack}" (for {name})')
         else:
             pack = name if name in icons else None
             if pack is None:
-                sys.exit(f'{name}: not in Pixelarticons under that name; say which draws it, or null, in tool/pixel-map.json')
+                sys.exit(f'{name}: not in Pixelarticons under that name; say which draws it, or null, in tool/icons/pixel-map.json')
         if pack is None:
             drawn[name] = of_phosphor(phosphor, names[name])
             made.append(name)
@@ -114,7 +114,7 @@ def main():
     lines = [
         '// Every icon of the app\'s in square pixels, by its Lucide name, on a 24 grid: Pixelarticons\' (MIT,',
         '// lib/art/PIXELARTICONS_LICENSE) where it has the icon, and the app\'s own Phosphor icon drawn in pixels where it',
-        f'// has not ({len(made)} of {len(drawn)}). Made by `python3 tool/generators/pixel_icons.py` from tool/pixel-map.json; drawn by',
+        f'// has not ({len(made)} of {len(drawn)}). Made by `python3 tool/icons/pixel_icons.py` from tool/icons/pixel-map.json; drawn by',
         '// packages/uplink_icons/lib/app_icon.dart under a look that asks for them (`--app-icons: pixel`, Runestone).',
         '// coverage:ignore-file',
         '',

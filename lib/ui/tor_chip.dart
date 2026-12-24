@@ -1,5 +1,5 @@
 /// The Tor bubble on the Mac's title strip, beside the IP bubble: Tor's onion alone (Lucide.onion, drawn in
-/// Phosphor's manner by tool/phosphor-own/onion.py, as Phosphor has none), faint while Uplink doesn't go through Tor,
+/// Phosphor's manner by tool/icons/own/onion.py, as Phosphor has none), faint while Uplink doesn't go through Tor,
 /// in the colour of being online once it does, and in the warning colour while it finds its way in or can't. Pressed
 /// while off it goes through Tor; while on, a sheet says how it stands and stops it. Not drawn where this build of
 /// Uplink has no Tor.
