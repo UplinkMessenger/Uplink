@@ -1,3 +1,5 @@
+// Faces (lib/ui/common/avatar.dart), and the bevelled buttons, wells and title bars of the Dial-Up look
+// (lib/ui/dialup/dialup.dart).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

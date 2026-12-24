@@ -1,3 +1,5 @@
+// Several pictures sent together, shown as a stack to swipe through (lib/ui/photo_stack.dart), in circles, networks and
+// texts. Small previews stand in for the pictures behind; an original is loaded only once its picture is at the front.
 import 'dart:io';
 
 import 'package:flutter/services.dart';

@@ -1,3 +1,6 @@
+// Android's home screen widgets (lib/ui/tldr/home_widgets.dart): the data they are handed, clearing it when the account
+// changes, and where each row opens. A space's secret seed must never be in that data.
+
 import 'dart:convert';
 
 import 'package:flutter/services.dart';

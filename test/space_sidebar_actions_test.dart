@@ -1,3 +1,5 @@
+// Spaces in the sidebar: the person's own groups of them (lib/voice/space_groups.dart), kept on this device only,
+// and the controls beside each caller in a space (lib/ui/sidebar_voice.dart).
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -1,3 +1,5 @@
+// The app lock's pages (lib/ui/app_lock_ui.dart): setting it up, unlocking, waiting after wrong tries, and recovery.
+// test/app_lock_test.dart covers the lock itself.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

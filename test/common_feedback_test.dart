@@ -1,3 +1,5 @@
+// Small shared parts: where the update banner sits under a header (lib/ui/common/page.dart), the spinner, the line
+// above unread messages, and the dates of a digest.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';

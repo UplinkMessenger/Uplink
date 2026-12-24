@@ -1,3 +1,5 @@
+// Requests from another device to sign in (lib/ui/sign_in_asks.dart) are shown one at a time, in the order they came.
+// One that arrives before the app has a window to show it in is kept, and shown once.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';

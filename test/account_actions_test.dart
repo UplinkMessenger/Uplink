@@ -1,3 +1,5 @@
+// The account pages worked by hand (lib/ui/account_screens.dart): signing up, the recovery words, signing in, another
+// device's approval, signing out and deleting. Only the answers of the services underneath are made up.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

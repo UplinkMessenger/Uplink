@@ -1,3 +1,5 @@
+// Plugins that play sounds or music in a call (lib/plugins/pack/call_media.dart). A preview stays on this device, and
+// sharing needs the person's yes, the circle's permission and the right to speak.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

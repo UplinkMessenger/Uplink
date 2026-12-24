@@ -1,3 +1,5 @@
+// The app's own title bar on a computer (lib/ui/window_chrome.dart) and Windows' minimise, maximise and close buttons
+// (lib/desktop/ui/windows_caption.dart).
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';

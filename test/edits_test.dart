@@ -1,3 +1,6 @@
+// Edited messages on Telegram and Signal (lib/inbox/telegram.dart, lib/inbox/signal.dart): marked edited, with what
+// they said before kept, also across a restart.
+
 import 'dart:io';
 
 import 'package:flutter/services.dart';

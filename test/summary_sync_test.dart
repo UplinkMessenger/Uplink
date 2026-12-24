@@ -1,3 +1,5 @@
+// A computer writes summaries and shares them with the same account's phone (lib/ai/summary_sync.dart).
+// Covers how long the phone waits, what it falls back to, and answers that are old, too large or malformed.
 import 'dart:convert';
 
 import 'package:flutter/services.dart';

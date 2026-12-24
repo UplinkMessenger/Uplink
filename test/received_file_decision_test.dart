@@ -1,3 +1,5 @@
+// Opening a received file that could run a program (lib/files/received_file.dart). It is marked as coming from the
+// internet and the person is warned; it is saved only if they then ask.
 import 'dart:async';
 import 'dart:io';
 

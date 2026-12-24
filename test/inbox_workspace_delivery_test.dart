@@ -1,3 +1,6 @@
+// Sending in a Slack workspace through the real adapter (lib/inbox/account_helper.dart) and a fake helper process:
+// mentions, threads, uploads and drafts. What was allowed before a lost connection is not allowed after it.
+
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show kSecondaryButton, PointerDeviceKind;

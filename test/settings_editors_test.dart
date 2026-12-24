@@ -1,3 +1,5 @@
+// The one-field editors in Settings: keys and tokens, the LoRa board, a keyboard shortcut, a circle's welcome and the
+// time picker. Nothing is kept until it is confirmed, and secrets stay hidden as they are typed.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

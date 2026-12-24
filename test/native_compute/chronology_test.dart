@@ -1,3 +1,6 @@
+// Sorting messages by time in Rust (lib/compute/native_compute.dart) gives the same order as Dart, ties included. Short
+// lists are left to Dart.
+
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';

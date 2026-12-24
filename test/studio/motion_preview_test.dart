@@ -1,3 +1,5 @@
+// Replaying animations in Uplink Studio (test/studio/motion_bench.dart): every one plays on its own control, moves no
+// layout, and stops for a real press or for reduced motion.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ui/interaction_motion.dart';

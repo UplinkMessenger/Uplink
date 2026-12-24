@@ -1,3 +1,5 @@
+// Keeps moderation in busy spaces cheap, mostly by counting work: signatures are checked only when needed, saves are
+// batched, and the word list is cached with the same results as without the cache.
 import 'dart:convert';
 import 'dart:io';
 

@@ -1,3 +1,5 @@
+// Account pieces outside the main sign-in: leaving phone verification or approval half way, an RCS setup left
+// unfinished at launch, importing friends from a linked network, and turning off the sync of connections.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

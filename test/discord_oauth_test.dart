@@ -1,3 +1,5 @@
+// Signing in to Discord to prove a username (lib/inbox/discord_oauth.dart). A server on this machine stands in for
+// Discord, and an answer that is forged, late or asks for more than the profile must be turned away.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

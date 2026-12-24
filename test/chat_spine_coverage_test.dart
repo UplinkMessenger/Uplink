@@ -1,3 +1,5 @@
+// The scroll bar of a long chat on a computer (lib/ui/chat_spine.dart) and the photos it shows, and two other drawings
+// in a chat: a voice message on its way out, and a vote changed on a poll.
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';

@@ -1,3 +1,5 @@
+// The caret and the tools of the message box (lib/ui/composer_box.dart) stay where they are from the first letter on,
+// checked frame by frame.
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

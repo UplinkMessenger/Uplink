@@ -1,3 +1,5 @@
+// The Agents page of the settings (lib/ui/agents_pane.dart): making an agent, copying how to connect it, revoking it
+// and removing it. No port is opened: every attempt to serve the local API is refused here.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

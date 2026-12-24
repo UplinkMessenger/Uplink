@@ -1,3 +1,5 @@
+// Threads listed in the sidebar (lib/ui/sidebar_thread.dart): a press opens the side panel, a right click only the
+// menu. A quote from outside the loaded chat opens the original in its own network's conversation.
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

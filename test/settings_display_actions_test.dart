@@ -1,3 +1,5 @@
+// Three small drawing rules: Settings' icons are all different, app scale keeps a fold and a camera cutout where they
+// are, and a shared relay's size is worded right (lib/ui/host_relay_public.dart).
 import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/widgets.dart';

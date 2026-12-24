@@ -1,3 +1,5 @@
+// The sticker sheet (lib/ui/sticker_picker.dart): what it shows with no stickers, and that it remembers the chosen
+// pack. The app ships one pack, so the tests repeat its pictures to fill several tabs.
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';

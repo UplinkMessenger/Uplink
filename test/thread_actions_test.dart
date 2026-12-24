@@ -1,3 +1,5 @@
+// Everything a person can do in a one-to-one or phone group chat (lib/ui/thread.dart): send, edit, retry, react,
+// record. Most cases guard against the wrong person, or a private message falling back to a plain text.
 import 'dart:async';
 import 'dart:convert' show base64Decode;
 import 'dart:io';

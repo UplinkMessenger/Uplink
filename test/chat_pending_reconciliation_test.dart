@@ -1,3 +1,5 @@
+// Matching a message being sent to the copy the phone reports (lib/chat/pending_reconciliation.dart), where the same
+// words sent twice stay two messages, and one read of a chat at a time (lib/chat/thread_read_queue.dart).
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';

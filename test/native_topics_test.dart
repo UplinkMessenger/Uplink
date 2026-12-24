@@ -1,3 +1,5 @@
+// How a chat is cut into topics for the rail beside it: the Rust answer against the Dart one in
+// lib/topics/chat_topics.dart, over the same conversation as it grows and is edited.
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';

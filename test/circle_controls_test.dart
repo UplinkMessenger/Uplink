@@ -1,3 +1,5 @@
+// Controls in a circle that must not act by themselves or for the wrong person: hosting it on this device
+// (lib/ui/circles/local_relay_switch.dart), a space's moderation, and giving an admin's rights to a new identity.
 import 'package:glacier/glacier.dart' show GlacierSwitch;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

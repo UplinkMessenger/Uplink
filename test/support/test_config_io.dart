@@ -1,3 +1,5 @@
+// Setup for every test that does not run in a browser, called from test/flutter_test_config.dart.
+// It chooses how screenshots are compared, and PERF_LEAKS=1 turns leak tracking on. test_config_web.dart is its twin.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

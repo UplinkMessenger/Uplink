@@ -1,3 +1,5 @@
+// Text, Markdown and code files shown inside a chat (lib/ui/chat_text_file.dart): which files count, reading a long one
+// a part at a time, and the preview. test/chat_text_file_actions_test.dart covers failures and the reader.
 import 'dart:convert';
 import 'dart:io';
 

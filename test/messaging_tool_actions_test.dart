@@ -1,3 +1,7 @@
+// The built-in plugins as pressed in a chat: message shortcuts, unknown senders, translation, reminders, reply
+// summaries, captions, watch together and image embeds (lib/plugins/). CI runs it on a Mac too
+// (tool/ci/optional_tests.dart).
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

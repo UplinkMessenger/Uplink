@@ -1,3 +1,5 @@
+// The way to archived conversations when the side rail is showing: a row at the foot of Messages, with its count and
+// its unread number. The count must hold however the list learns of a change.
 import 'dart:async';
 import 'dart:io';
 

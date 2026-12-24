@@ -1,3 +1,6 @@
+// Reading saved message history back at launch in Rust (lib/standalone/restore.dart). A file it doesn't fully
+// understand is left to the Dart reader, never read in part.
+
 import 'dart:convert';
 import 'dart:io';
 

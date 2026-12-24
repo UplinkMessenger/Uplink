@@ -1,3 +1,5 @@
+// The frame times a phone writes to its developer log (watchPhoneFrames in lib/main.dart). Off unless the Android side
+// allows it, and nothing is written for a stretch without frames.
 import 'dart:ui' show FrameTiming;
 
 import 'package:flutter/services.dart';

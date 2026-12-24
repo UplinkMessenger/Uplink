@@ -1,3 +1,5 @@
+// A computer's own pages (lib/desktop/ui/desk_settings.dart): the welcome, pairing with a phone and unpairing, the
+// storage it uses, and what it says of updates. The pairing runs for real, but no phone is ever dialled.
 import 'dart:async';
 import 'dart:io';
 

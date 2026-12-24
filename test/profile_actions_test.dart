@@ -1,3 +1,5 @@
+// A person's own profile: the small panel, the full editor, the username and the friends list (lib/ui/profile.dart).
+// Saving sends only what was changed, so an edit from another device is not overwritten.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

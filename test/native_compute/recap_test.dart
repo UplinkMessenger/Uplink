@@ -1,3 +1,6 @@
+// Cutting a week of messages into pieces for the summary (lib/tldr/tldr_week.dart). Rust has to cut in exactly the same
+// places as Dart, or summaries already made would not be found again.
+
 import 'dart:convert';
 import 'dart:math';
 

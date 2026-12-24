@@ -1,3 +1,6 @@
+// Emoji suggestions while typing (lib/ui/emoji_suggestions.dart): the arrow keys, emoticons turned into emoji, and a
+// composer that closes while the catalog is still loading.
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

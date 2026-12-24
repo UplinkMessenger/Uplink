@@ -1,3 +1,5 @@
+// The wallet page (lib/ui/wallet/wallet_home.dart): balances, deposit, sending and payment cards in a chat.
+// The wallet is made up and no money moves. A page opened for one wallet must never act on the next.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

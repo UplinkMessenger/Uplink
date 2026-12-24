@@ -1,3 +1,6 @@
+// Inviting people to a space, a circle or a call (lib/ui/invite_people.dart): friends in the app, others by a shared
+// link. A failed send can be tried again without leaving the sheet.
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';

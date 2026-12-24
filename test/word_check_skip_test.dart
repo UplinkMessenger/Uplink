@@ -1,3 +1,5 @@
+// Skipping the check of the recovery words after signing up (lib/ui/account_screens.dart).
+// The account is already made by then, so Skip closes the check and leaves the app underneath.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';

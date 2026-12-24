@@ -1,3 +1,5 @@
+// An invite link from the web page to a new account: read once after the download, filled in at signup, and claimed
+// only when the username is really made. Someone who already has an account sees the pass first.
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';

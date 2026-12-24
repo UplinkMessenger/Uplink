@@ -1,3 +1,5 @@
+// The quill beside a conversation in the list while someone there is typing (lib/ui/sidebar_typing.dart).
+// In a group it stays until the last of them stops.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/sms.dart';

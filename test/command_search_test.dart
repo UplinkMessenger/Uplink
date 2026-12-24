@@ -1,3 +1,5 @@
+// The search behind the command palette, without its screen (lib/command_search.dart): filters, typed operators, dates,
+// and saved searches that run by themselves.
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';

@@ -1,3 +1,5 @@
+// Reading the old messages of a cloned Discord server (lib/ui/discord_archive_view.dart): parts that overlap, files
+// that are missing, and the circle's own automod over what is shown.
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';

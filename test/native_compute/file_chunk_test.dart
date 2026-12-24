@@ -1,3 +1,6 @@
+// Sealing and opening file pieces (lib/files/transfer_crypto.dart): Rust and Dart read each other's bytes exactly, and
+// a changed or cut piece is refused by both.
+
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';

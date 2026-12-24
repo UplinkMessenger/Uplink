@@ -1,3 +1,5 @@
+// Two things a build must not get wrong: the relay a fresh app connects to, and the repository paths in the guide given
+// to the app's coding assistant (lib/claude/uplink_project.dart), which go stale when folders move.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/claude/uplink_project.dart';
 import 'package:ghost_messaging/net/net.dart';

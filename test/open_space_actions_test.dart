@@ -1,3 +1,5 @@
+// What a person can do on an open space's floor (lib/ui/open_space_view.dart): walk, drag, chat and make groups. Most
+// cases change space, account or call halfway through, so nothing typed or held carries over to the wrong one.
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;

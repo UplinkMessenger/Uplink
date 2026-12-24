@@ -1,3 +1,5 @@
+// The app's own video player (lib/ui/video_screen.dart): its buttons, keys, double tap and full screen, and opening
+// files. A call's recording opens in the mixer instead, whatever the file is named.
 import 'dart:io';
 import 'dart:typed_data';
 

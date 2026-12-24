@@ -1,3 +1,5 @@
+// Reads the website's own files (the website submodule) and tool/release/deploy-site.mjs as text.
+// It fails if a page stops counting visits, or the counting script could send more than the visit.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

@@ -1,3 +1,5 @@
+// The box a message is written in (lib/ui/composer_box.dart): its buttons stay on the line of the words as typing
+// starts and as the box grows, and Shift+Enter makes a new line and never sends.
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

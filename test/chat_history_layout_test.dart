@@ -1,3 +1,5 @@
+// A chat's list of rows (lib/ui/chat_rows.dart) with thousands of messages of very different heights: the row jumped to
+// must stay put while the rows around it change size.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ui/chat_rows.dart';

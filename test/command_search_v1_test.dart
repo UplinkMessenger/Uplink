@@ -1,3 +1,5 @@
+// The Dart side of a contract with the Rust search: both must give the answers in
+// native/uplink_compute/fixtures/search_v1.json, which native/uplink_compute/tests/search_v1.rs reads too.
 import 'dart:convert';
 import 'dart:io';
 

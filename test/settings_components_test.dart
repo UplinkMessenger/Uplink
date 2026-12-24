@@ -1,3 +1,5 @@
+// The parts every Settings page is built from (lib/kit/settings_kit.dart): copy buttons, shortcut rows, status lights,
+// empty pages, and search scrolling to the row it found.
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';

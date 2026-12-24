@@ -1,3 +1,5 @@
+// What a circle's list shows of a call going on: the song playing in it (lib/voice/spotify_queue.dart), which space the
+// row speaks for, and the latest message.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';

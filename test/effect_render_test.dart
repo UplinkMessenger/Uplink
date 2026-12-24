@@ -1,3 +1,6 @@
+// Draws single frames of every screen effect (lib/effects.dart) and looks at the pixels: each can be seen, fades out,
+// and leaves the newest message clear. test/effects_test.dart has what sets an effect off.
+
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 

@@ -1,3 +1,6 @@
+// Pictures and stickers made by an image plugin, in the composer of another network's chat. They wait as a draft that
+// is deleted when the chat changes and never sent from another account.
+
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';

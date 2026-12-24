@@ -1,3 +1,6 @@
+// Pictures made ready for the assistant (lib/claude/claude_agent.dart): small ones go as they are, and larger ones are
+// made smaller in Rust with the same pixels as the Dart version.
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';

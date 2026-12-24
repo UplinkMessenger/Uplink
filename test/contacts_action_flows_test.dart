@@ -1,3 +1,5 @@
+// What can be done from a row in Contacts (lib/ui/contacts.dart): copy, text, block, or open a network's chat, with the
+// phone gone or a lookup failing half way.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

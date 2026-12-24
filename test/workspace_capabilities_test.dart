@@ -1,3 +1,5 @@
+// Plugins and saved collections in Slack and Discord workspaces: each may touch only the one message or channel picked.
+// The rules are in lib/plugins/workspace_access.dart. Other tests take formPack from here.
 import 'dart:convert';
 import 'dart:io';
 import 'package:ghost_messaging/inbox/inbox.dart';

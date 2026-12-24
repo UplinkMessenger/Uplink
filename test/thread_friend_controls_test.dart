@@ -1,3 +1,5 @@
+// A chat with a friend on Uplink (lib/ui/thread.dart), as opposed to a phone number: files, calls, tips, logins and
+// reports. The friend or the account can change while something waits, and it must then not be sent.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Directory, File, FileSystemException, ProcessResult;

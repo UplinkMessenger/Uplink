@@ -1,3 +1,5 @@
+// The Plugins page as it is used: finding, adding and opening a plugin, choosing the circle for one that needs a
+// circle, and trying a package from a link or a shared file.
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';

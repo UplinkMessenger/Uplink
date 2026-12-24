@@ -1,3 +1,5 @@
+// The offer to bring back a draft begun on another device (lib/ui/synced_draft.dart).
+// Turning the sync off keeps the text. When the store behind it is replaced, unsaved words still go to the old one.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';

@@ -1,3 +1,5 @@
+// Using the TL;DR page's widgets (lib/ui/tldr/tldr_dashboard.dart): replies, live rooms, media, activity and weekly
+// catch-up. Summaries come from a stand-in, and pressing a card must open the exact chat it came from.
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind, SemanticsAction;

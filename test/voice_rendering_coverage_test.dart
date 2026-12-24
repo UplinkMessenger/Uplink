@@ -1,3 +1,5 @@
+// Voice clips and calls as they are drawn: waveforms, the light around a caller, live chat cards and the Orbit artwork.
+// Most cases are fallbacks, such as a circle that is gone or a player that cannot start.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;

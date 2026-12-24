@@ -1,3 +1,5 @@
+// A call recording's timeline, live and played back (lib/ui/recording_ui.dart): seeking, markers, the mixer, stopping
+// and saving. Playback and the recorder are stand-ins; the mix that is saved is really built.
 import 'dart:async';
 import 'dart:io';
 

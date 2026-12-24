@@ -1,3 +1,6 @@
+// A file's SHA-256 (lib/files/file_digest.dart) worked out in Rust: the same as Dart's across every read, and never a
+// checksum of half a file.
+
 import 'dart:io';
 import 'dart:typed_data';
 

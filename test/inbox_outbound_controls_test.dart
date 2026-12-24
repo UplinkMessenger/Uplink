@@ -1,3 +1,6 @@
+// Sending from the composer of another network's chat (lib/ui/inbox_ui.dart): threads, stickers, pastes and retries.
+// Whatever was begun on one account or chat never goes out through another.
+
 import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 

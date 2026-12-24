@@ -1,3 +1,6 @@
+// The account key section of the profile (lib/ui/identity_ui.dart): copying the address, signing a statement and
+// checking one. A late or refused answer never lands on words edited since.
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';

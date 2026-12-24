@@ -1,3 +1,5 @@
+// The Performance report a person can record and send with feedback (lib/perf/profile.dart), and the queue that spaces
+// out AI summaries (lib/ai/summary_pacer.dart). No message, prompt or answer may end up in the report.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' show FrameTiming;

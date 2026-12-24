@@ -1,3 +1,6 @@
+// The TL;DR page's picture widgets, such as the seating chart, link echoes and call rewind
+// (lib/tldr/visual_insights.dart). They show only what was really said or sent, and looking at one marks nothing read.
+// The rewind tests do not run on Linux.
 import 'dart:convert';
 import 'dart:io';
 

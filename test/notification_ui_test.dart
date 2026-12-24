@@ -1,3 +1,5 @@
+// What a new message looks and sounds like: the sound previews in Settings, the desktop notice with and without its
+// words, and the island in the sidebar (lib/island_notice.dart).
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

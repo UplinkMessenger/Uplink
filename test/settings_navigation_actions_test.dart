@@ -1,3 +1,5 @@
+// Moving around Settings (lib/ui/settings.dart): search, folding rows, the account preview and recording shortcut keys.
+// Slow answers from the phone arrive late on purpose, and must not undo what a newer one already said.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

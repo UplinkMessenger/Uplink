@@ -1,3 +1,5 @@
+// The settings that need the phone: paired computers, Android's permissions, RCS setup, notifications and app updates.
+// The phone is a stand-in that can refuse, and each row must then show what really happened.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

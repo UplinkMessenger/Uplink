@@ -1,3 +1,5 @@
+// Smaller screens around the profile: an empty friends page, the watch list, the resource pack shelf, a payment request
+// card and the profile frames.
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';

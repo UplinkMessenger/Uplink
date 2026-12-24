@@ -1,3 +1,5 @@
+// Running a relay from the app and joining one (lib/ui/relay_host_section.dart): its address, port, pass phrase and
+// invitations. A relay somebody else offers is contacted only once the person agrees.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

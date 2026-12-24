@@ -1,3 +1,5 @@
+// The front page widget of the TL;DR page: its lead story, the smaller stories and where the lead picture comes from.
+// A broken or missing picture falls back to the next best thing.
 import 'dart:io';
 
 import 'package:flutter/services.dart';

@@ -1,3 +1,5 @@
+// The badge on what an agent posts in a space (lib/ui/common/agent_badge.dart): who it acts for, its signed details,
+// and its owner revoking it. The signatures are real, made with keys created here.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/agents/agents.dart';

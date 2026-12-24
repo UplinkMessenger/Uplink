@@ -1,3 +1,6 @@
+// Other networks' screens by keyboard and hover: the inbox tabs, the sign-in form (lib/ui/inbox_signin_helper.dart),
+// and the replies in a thread (lib/ui/inbox_thread.dart).
+
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';

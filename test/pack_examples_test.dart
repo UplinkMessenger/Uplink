@@ -1,3 +1,5 @@
+// The example plugins in docs/plugins, a submodule, checked against the hashes in tool/ci/plugin-examples.json. Where
+// one replaces an older package in test/fixtures/packs, its rules and settings must be the same.
 import 'dart:convert';
 import 'dart:io';
 

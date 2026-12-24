@@ -1,3 +1,6 @@
+// The small animations (lib/ui/interaction_motion.dart, lib/ui/motion/): badges, new rows, reaction counts, the plus
+// button and pictures opening. They stop at rest, and reduced motion turns them off. See docs/motion.md.
+
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';

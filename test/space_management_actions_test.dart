@@ -1,3 +1,5 @@
+// Running a space: roles, what newcomers may do, bans, removing someone and the automod page.
+// What a person may do comes from lib/voice/roles.dart, and it can be lost while an editor is still open.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

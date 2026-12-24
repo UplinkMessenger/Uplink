@@ -1,3 +1,5 @@
+// A made-up friend list and profile for tests that add, accept or remove a friend.
+// It notes each request, and can act as if offline or keep the answer waiting.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';

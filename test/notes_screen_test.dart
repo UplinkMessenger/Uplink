@@ -1,3 +1,5 @@
+// Notes to self as one written note (lib/ui/notes_screen.dart): saving, edits from another device, and the old
+// conversation kept to read. Run with --update-goldens, it also draws the pictures in test/shots.
 import 'dart:convert';
 import 'dart:io';
 

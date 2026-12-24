@@ -1,3 +1,7 @@
+// A space's Files page and its previews (lib/files/ui/files_screen.dart, lib/files/ui/file_preview.dart): folders,
+// search, saving and opening, with broken, missing, large and risky files. CI runs it on a Mac too
+// (tool/ci/optional_tests.dart).
+
 import 'dart:async';
 import 'dart:io';
 

@@ -1,3 +1,5 @@
+// The puff when a message is deleted (lib/ui/poof.dart). Its frames are kept as a picture, so the look can be checked
+// without running the app.
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';

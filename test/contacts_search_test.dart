@@ -1,3 +1,5 @@
+// Searching for people over every linked network at once (lib/inbox/contact_search.dart), in Contacts and in a new
+// message. One slow or failing network must not hold back or replace the others' results.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

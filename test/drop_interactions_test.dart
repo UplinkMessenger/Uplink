@@ -1,3 +1,6 @@
+// The Drop and Share Location panel (lib/drop/screen.dart) as it is pressed. The clipboard and GPS are used only when
+// asked, and nothing leaves before it is confirmed. test/drop_test.dart has the sealed transfer behind it.
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

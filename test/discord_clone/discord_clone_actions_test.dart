@@ -1,3 +1,5 @@
+// The page that clones a Discord server into a circle (lib/ui/discord_cloner_screen.dart): choosing the server,
+// channels and days, then cancelling or failing part way without leaving two circles or a stray folder.
 import 'dart:async';
 import 'dart:io';
 

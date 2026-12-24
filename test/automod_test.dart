@@ -1,3 +1,5 @@
+// The automod, from its word lists to its review pages. The engine must answer test/automod_vectors.json as the SDK
+// does, and the relay's copy in services/relay/lib/automod must stay the very same files.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

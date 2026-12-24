@@ -1,3 +1,6 @@
+// Page headers draw without an opacity layer, which would split the page into extra layers to paint. The test counts
+// the layers Flutter built. A disabled icon is dimmed by its ink instead.
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

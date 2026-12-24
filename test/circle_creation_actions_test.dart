@@ -1,3 +1,5 @@
+// Making a circle and its spaces (lib/ui/circles/new_circle.dart): the draft is kept when creation fails, a picture may
+// still be uploading, and only a device that can text may offer an SMS space.
 import 'dart:io';
 
 import 'package:flutter/services.dart';

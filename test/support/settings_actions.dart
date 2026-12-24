@@ -1,3 +1,5 @@
+// Short helpers for tests of settings pages: draw one, press, go back, and check the page name usage tracking would
+// see. Many tests outside Settings use press and keyed too.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/analytics/analytics.dart';

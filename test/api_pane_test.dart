@@ -1,3 +1,5 @@
+// The local API's page (lib/ui/api_pane.dart): an example is copied exactly as written, and a method runs only with
+// valid input, and one that changes something only once that is confirmed.
 import 'dart:convert';
 
 import 'package:flutter/services.dart';

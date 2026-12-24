@@ -1,3 +1,5 @@
+// The first pages a new person sees: the Orbit artwork, signing in, signing up and typing the texted code.
+// It has nothing to do with the Signal network, whatever the file's name suggests.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

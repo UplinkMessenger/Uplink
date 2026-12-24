@@ -1,3 +1,5 @@
+// Sparks at the caret from an effect plugin (lib/ui/composer_effects.dart): drawn only once allowed on this device, no
+// more of them than the plugin declares, and gone when it is removed.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

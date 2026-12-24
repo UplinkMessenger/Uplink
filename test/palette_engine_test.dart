@@ -1,3 +1,5 @@
+// The search behind the command palette and message search: the native engine must rank and filter exactly as the web
+// one does (lib/compute/palette_web.dart), broken UTF-16 and very long rows included.
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';

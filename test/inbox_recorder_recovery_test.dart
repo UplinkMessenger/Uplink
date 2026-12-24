@@ -1,3 +1,6 @@
+// Recording a voice message on another network when the microphone is refused or the recording can't be finished, with
+// the voice changer on (lib/voice/voice_changer.dart). Both return to the composer and send nothing.
+
 import 'dart:io';
 
 import 'package:flutter/services.dart';

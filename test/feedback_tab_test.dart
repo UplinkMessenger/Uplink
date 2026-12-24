@@ -1,3 +1,6 @@
+// The feedback nudge over the compose box (lib/ui/feedback_tab.dart): it comes after the fifth message sent, and once
+// put away it stays away.
+
 import 'dart:io';
 
 import 'package:flutter/services.dart';

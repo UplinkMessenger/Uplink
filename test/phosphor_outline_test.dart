@@ -1,3 +1,5 @@
+// The app's icons are drawn from Phosphor outlines in one flat colour (lib/art/app_icon.dart), and the sidebar button
+// shows two panes, checked on the outline itself.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/art/app_icon.dart';

@@ -1,3 +1,5 @@
+// Downloading a desktop update in four parts at once (lib/desktop/update_download.dart), from a local server that cuts
+// off, ignores or misanswers a range. test/desk_update_chunks_test.dart covers fetching only what changed.
 import 'dart:async';
 import 'dart:io';
 

@@ -1,3 +1,5 @@
+// Controls over a chat's messages: mentions, snoozing, the message menu, the banner of a new message, and the button
+// back to the latest. lib/ui/thread.dart is the chat they sit in.
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';

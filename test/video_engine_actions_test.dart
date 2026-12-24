@@ -1,3 +1,5 @@
+// The two players under the video screen (lib/ui/video_engine.dart): media_kit, and video_player for iPhone and the
+// web. Only the decoder is made up, so opening, failing, languages and captions run the app's real code.
 import 'dart:async';
 import 'dart:io';
 

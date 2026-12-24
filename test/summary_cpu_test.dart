@@ -1,3 +1,5 @@
+// Automatic summaries wait for a quiet machine (lib/ai/summary_pacer.dart, lib/desktop/summary_cpu.dart).
+// One the person asks for goes first, and a phone does the automatic ones only while the app is open.
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/summary_pacer.dart';

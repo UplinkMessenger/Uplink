@@ -1,3 +1,6 @@
+// The card for a circle's live space or chat, and the gatherings started from it (lib/circles/live_chat.dart). It
+// counts only people who wrote lately, and never suggests inviting someone who is there already, away or blocked.
+
 import 'dart:convert';
 
 import 'package:flutter/services.dart';

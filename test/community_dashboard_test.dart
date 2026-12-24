@@ -1,3 +1,5 @@
+// A dashboard for one Slack workspace, Discord server or circle (lib/ui/community_dashboard.dart): it reads only from
+// its own community, and is added, laid out and removed apart from Home's.
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;

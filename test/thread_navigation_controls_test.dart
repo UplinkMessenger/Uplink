@@ -1,3 +1,5 @@
+// Jumping to one message in a conversation from a search or reminder, and its highlight.
+// When the message is too far back to load, that is said once.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';

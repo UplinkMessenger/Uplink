@@ -1,3 +1,5 @@
+// Editing the TL;DR page's layout: add, move, resize, undo and save, by mouse, touch and keyboard.
+// It never reads or sends a message while editing. The grid's own rules are in test/tldr_layout_test.dart.
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/services.dart';

@@ -1,3 +1,5 @@
+// Small drawing parts used all over the app: watched rows, the held and edited marks, menu shortcuts, loading shapes,
+// pixel emoji and the developer's test status page.
 import 'package:flutter/rendering.dart' show BoxHitTestResult;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

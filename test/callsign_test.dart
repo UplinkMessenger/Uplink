@@ -1,3 +1,5 @@
+// The short tune and mark each account has (lib/ui/call_sign.dart): shown once to a returning account, played again on
+// the profile (lib/ui/your_callsign.dart), and kept through a rename.
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';

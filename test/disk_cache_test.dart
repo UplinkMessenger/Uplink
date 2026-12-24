@@ -1,3 +1,6 @@
+// The sweep of downloaded and streamed files (lib/files/disk_cache.dart): what is counted, and what age and size limits
+// remove. It deletes only names it knows, never follows a link, and leaves files in use alone.
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

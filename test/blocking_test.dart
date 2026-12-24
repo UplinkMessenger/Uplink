@@ -1,3 +1,5 @@
+// Blocking someone on Telegram or Signal from here (lib/inbox/inbox.dart): it is done on the network itself, and a
+// block made in the network's own app is followed here.
 import 'dart:io';
 
 import 'package:flutter/services.dart';

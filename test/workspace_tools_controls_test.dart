@@ -1,3 +1,5 @@
+// Saved messages and plugin forms in a workspace (lib/ui/workspace/workspace_tools.dart).
+// Follow, remove and Open act on the chosen message alone, and a form that could not be inserted stays open to edit.
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';

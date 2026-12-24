@@ -1,3 +1,5 @@
+// Runs in a browser, where there is no Rust library: every native operation (lib/compute/native_compute.dart) must
+// decline so that the Dart version does the work. integration_test/native_compute_test.dart is its pair on a device.
 @TestOn('browser')
 library;
 

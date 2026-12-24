@@ -1,3 +1,5 @@
+// Claude and Codex as two chats of their own (lib/ui/assistant_tasks.dart): each keeps its own threads, layout, model
+// and starters, on narrow and wide screens. test/assistant_settings_actions_test.dart covers their settings.
 import 'dart:convert';
 import 'dart:io';
 

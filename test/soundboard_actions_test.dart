@@ -1,3 +1,5 @@
+// Renaming, removing and playing a circle's sounds (lib/ui/soundboard_screen.dart).
+// Mostly about old menus and screens left open while someone else changes the board.
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';

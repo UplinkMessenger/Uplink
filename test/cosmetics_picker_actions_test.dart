@@ -1,3 +1,5 @@
+// Choosing what to wear on a profile (lib/ui/cosmetics_picker.dart): levels, the way to the shop, and a banner of one's
+// own.
 import 'dart:io';
 
 import 'package:flutter/services.dart';

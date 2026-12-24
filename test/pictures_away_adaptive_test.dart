@@ -1,3 +1,5 @@
+// Picture caches that shrink when memory runs low and grow back slowly (lib/pictures_away.dart). Linux is asked how
+// much is free on a timer; other systems tell the app themselves.
 import 'dart:async';
 import 'dart:ui' as ui;
 

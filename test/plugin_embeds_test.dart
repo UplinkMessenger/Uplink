@@ -1,3 +1,5 @@
+// Link previews under a message (lib/plugins/embeds.dart): known services, other pages, pictures and GIFs. Pages are
+// asked for through the relay, so a site never sees this device's address.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

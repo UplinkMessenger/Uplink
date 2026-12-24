@@ -1,3 +1,5 @@
+// The hover ground behind a settings row (lib/kit/settings_kit.dart): it leaves room around the icons, moves nothing,
+// and the whole of it can be pressed. Checked in both reading directions.
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

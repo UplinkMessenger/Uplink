@@ -1,3 +1,6 @@
+// A group's drawer on another network (lib/ui/group_drawer.dart) when the network refuses a change, answers late, or
+// the group is gone.
+
 import 'dart:async';
 import 'dart:io';
 

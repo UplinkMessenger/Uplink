@@ -1,3 +1,5 @@
+// Single controls worked on their own: the recording fader and meter, the sync monitor, the Marketplace's forms, emoji
+// shortcodes, bubble colours, subtitles and release notes.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';

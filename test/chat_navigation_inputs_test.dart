@@ -1,3 +1,5 @@
+// Moving about a chat by pointer, wheel and keys: the map at its side (lib/ui/chat_rail.dart), its rows
+// (lib/ui/chat_rows.dart) and a stack of photos (lib/ui/photo_stack.dart), read left to right and right to left.
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';

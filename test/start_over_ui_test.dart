@@ -1,3 +1,5 @@
+// The Start over pages (lib/ui/start_over_screens.dart), which give an account new keys after someone else had access.
+// Checks each lock on the way in, and that a stop halfway says how far it got. See docs/COMPROMISE_RECOVERY.md.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

@@ -1,3 +1,5 @@
+// A Slack workspace's pages (lib/ui/workspace/workspace_pages.dart): members, search, pins, emoji, new channels.
+// A stand-in helper answers for Slack, and what it refuses must be said and change nothing.
 import 'dart:io';
 import 'dart:ui' as ui_engine;
 

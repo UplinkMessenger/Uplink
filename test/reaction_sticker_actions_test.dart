@@ -1,3 +1,5 @@
+// Reactions stuck on a message bubble (lib/ui/reaction_stickers.dart), and the list of who reacted. The list is fetched
+// when asked for, and must not appear on a message that has since taken the bubble's place.
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 

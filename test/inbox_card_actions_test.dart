@@ -1,3 +1,6 @@
+// Link and image cards inside messages from other networks (lib/ui/inbox_cards.dart): what a press or right-click does,
+// and what shows when previews are off or fail.
+
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';

@@ -1,3 +1,5 @@
+// The rules of the TL;DR page's grid (lib/tldr/tldr_layout.dart): no overlaps, nothing out of bounds, bad saves
+// repaired. One test makes thousands of random edits and checks the grid after each.
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';

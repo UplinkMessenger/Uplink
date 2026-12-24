@@ -1,3 +1,6 @@
+// A message's menu as it opens (showMessageChoices in lib/ui/common/menus.dart): right-click, long press, keyboard,
+// short windows and right-to-left. test/message_menu_interactions_test.dart has its hover and press colours.
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';

@@ -1,3 +1,5 @@
+// Settings of the AI assistants (lib/ui/claude_settings.dart and lib/ui/claude_ui.dart): keys, folders, limits and
+// models, on a computer and in a circle. A key refused or a role lost must leave what was saved as it was.
 import 'dart:async';
 import 'dart:convert';
 

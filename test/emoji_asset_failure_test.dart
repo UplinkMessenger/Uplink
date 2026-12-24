@@ -1,3 +1,6 @@
+// Typing an emoji shortcode still works as plain text when the bundled emoji catalog can't be read. It has a file of
+// its own because the catalog is read once and then kept.
+
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';

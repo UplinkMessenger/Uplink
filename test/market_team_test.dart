@@ -1,3 +1,6 @@
+// Marketplace approvals signed by a team wallet (lib/market/team_uplink.dart), with the list of reviewers read from the
+// chain. It also checks that lib/market/team_protocol.dart is the same as the relay's copy.
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

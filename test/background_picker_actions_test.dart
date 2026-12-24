@@ -1,3 +1,5 @@
+// Choosing a chat's background (lib/ui/background_picker.dart): pictures, and sending it to the other person, which
+// happens once, on leaving the page, and has to be turned on first for someone not known to use Uplink.
 import 'dart:async';
 
 import 'package:flutter/services.dart';

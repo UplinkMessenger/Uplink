@@ -1,3 +1,5 @@
+// Poll votes in a space (lib/voice/space_votes.dart): the newest vote wins whatever order votes arrive in, and each
+// one's signature can come later. Only a change to the count redraws the chat.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';

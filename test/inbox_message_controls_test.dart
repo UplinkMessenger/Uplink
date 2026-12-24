@@ -1,3 +1,6 @@
+// The messages of other networks' chats and what can be done with each (lib/ui/inbox_ui.dart): media, stickers, edit
+// history, send later and deletion, also in a person's chats merged from several networks.
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

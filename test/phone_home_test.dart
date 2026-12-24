@@ -1,3 +1,5 @@
+// The phone app from the outside: opened from a notification, a home screen widget, a link or shared text, and through
+// its first setup. A slow answer about an earlier tap must not replace the newest one.
 import 'dart:async';
 import 'dart:convert';
 

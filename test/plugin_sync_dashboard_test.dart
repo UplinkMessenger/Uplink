@@ -1,3 +1,5 @@
+// What follows a person between devices, on one screen: the sync switches, the list of connected accounts, and unsent
+// drafts offered on the TL;DR page. Uses the real local stores, with nothing connected.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';

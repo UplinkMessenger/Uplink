@@ -1,3 +1,5 @@
+// Every test file runs exactly once in CI, in Chrome or in one of four shards (tool/ci/offline_shard.dart). A file that
+// fell between them would never run and nobody would notice.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

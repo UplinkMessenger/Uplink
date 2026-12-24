@@ -1,3 +1,6 @@
+// The segmented picker, switch and slider while they move (lib/ui/slider_track.dart has the slider): the thumb
+// stretches, turns back when tapped again, and stands still with reduced motion.
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

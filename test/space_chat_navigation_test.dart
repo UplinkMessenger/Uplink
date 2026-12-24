@@ -1,3 +1,5 @@
+// Finding your way in a space's chat (lib/ui/hangout_screen.dart): threads, search results, pins, tips and message
+// menus. Two spaces can hold the same message ID, so a stale tap must never act on the other space.
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';

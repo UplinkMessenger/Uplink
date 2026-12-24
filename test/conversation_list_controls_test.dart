@@ -1,3 +1,5 @@
+// The list of conversations (lib/ui/conversations.dart): search, swipes, menus, joining a call from a row, and holding
+// the order of the rows still while the pointer is over them.
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';

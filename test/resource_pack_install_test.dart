@@ -1,3 +1,5 @@
+// Installing a resource pack from the hub page (lib/ui/resource_packs_ui.dart): trying again after a failure, and
+// leaving the page while the download runs.
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';

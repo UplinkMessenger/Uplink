@@ -1,3 +1,5 @@
+// The card that opens from someone's picture (lib/ui/profile_card.dart): their name style, adding them, and writing to
+// them by the address that was chosen.
 import 'dart:async';
 import 'dart:convert';
 

@@ -1,3 +1,5 @@
+// A circle's picture, its role overrides, deleting it, and the card of a chat that is live now
+// (lib/ui/circles/live_chat_card.dart). The call that a card joins has a stand-in microphone.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

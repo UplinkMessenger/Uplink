@@ -1,3 +1,5 @@
+// Settings' Security page (lib/ui/security_page.dart) where nothing should happen: Tor missing from this build, and the
+// encryption method that is already in use chosen again.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';

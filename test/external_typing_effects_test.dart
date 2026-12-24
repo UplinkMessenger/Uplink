@@ -1,3 +1,6 @@
+// Typing effects that come from an installed plugin (lib/ui/composer_effects.dart): sparks at the caret and a shake.
+// Only typing sets them off, not a paste, a deletion or a restored draft, and reduced motion turns them off.
+
 import 'dart:io';
 
 import 'package:flutter/services.dart';

@@ -1,3 +1,5 @@
+// Settings for summaries: sharing them between a computer and a phone, and choosing, downloading or removing a model.
+// No model runs and nothing is downloaded; lib/ai/qwen.dart is given an empty folder and a made-up state.
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';

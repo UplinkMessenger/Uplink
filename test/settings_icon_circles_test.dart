@@ -1,3 +1,5 @@
+// Every row in Settings' list has the same round icon and starts its words at the same place, whether the app, the
+// Assistant or a plugin added it.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';

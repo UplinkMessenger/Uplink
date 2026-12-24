@@ -1,3 +1,5 @@
+// The rule that decides whether a change made the app slower (tool/perf/compare.dart). A slow CI machine must not fail
+// a change, and must not hide a screen that really is slower.
 import 'package:flutter_test/flutter_test.dart';
 
 import '../tool/perf/compare.dart';

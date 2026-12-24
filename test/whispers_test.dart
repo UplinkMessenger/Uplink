@@ -1,3 +1,5 @@
+// Whispering to one person during a call (lib/ui/whispers.dart): the others, the recording and the captions must not
+// get it. It compiles the real microphone filter from native/whispers with cc, so it does nothing on Windows.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';

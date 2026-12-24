@@ -1,3 +1,6 @@
+// Old street map tiles are cleared when the cache is first used (lib/drop/street_map.dart). It has a file of its own
+// because the sweep runs on the first request, and then at most twice a day.
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';

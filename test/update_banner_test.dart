@@ -1,3 +1,5 @@
+// The banner that says a new version is ready (lib/ui/update_banner.dart), across the window on a computer. Covers each
+// step from Update now to Relaunch now, and the places it stays out of. On a phone it is a card in the list.
 import 'dart:io';
 
 import 'package:flutter/services.dart';

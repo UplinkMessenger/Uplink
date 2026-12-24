@@ -1,3 +1,5 @@
+// Making, joining, inviting to and leaving spaces from the Spaces page (lib/ui/voice_screen.dart).
+// Most of it runs with no relay, and the page must say so and lose nothing.
 import 'dart:convert';
 
 import 'package:flutter/services.dart';

@@ -1,3 +1,5 @@
+// What a computer brings up once its storage is read (startDesktopServices in lib/desktop/main.dart): a service that
+// fails must not stop the others, and optional work waits. Runs once for each kind of profile.
 import 'dart:async';
 import 'dart:io';
 

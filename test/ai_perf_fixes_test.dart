@@ -1,3 +1,5 @@
+// Speed fixes of the on-device AI that must not come undone: a loaded model stays loaded, a cancelled summary stops at
+// once, background summaries keep their rests, and a recording's levels are never read from disk synchronously.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

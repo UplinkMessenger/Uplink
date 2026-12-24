@@ -1,3 +1,6 @@
+// One person's chats on several networks shown as one (lib/ui/merged_chat_ui.dart): choosing which to link, opening a
+// single one of them, and separating them again.
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';

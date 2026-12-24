@@ -1,3 +1,6 @@
+// A space opened in the desktop shell's pane (lib/ui/shell.dart): joining voice, recording beside the chat, plugin
+// buttons in the header, and the room replay. test/hangout_actions_test.dart has the page by itself.
+
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';

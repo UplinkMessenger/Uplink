@@ -1,3 +1,5 @@
+// The ways to write to one person, in the contact menu (lib/ui/person_reach.dart): by phone number, or by the network
+// account that was picked. A chat found after that account has changed must not open.
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';

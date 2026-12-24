@@ -1,3 +1,5 @@
+// Roles, permissions, invite words and links in a circle's settings (lib/ui/circles/circle_settings.dart). The person's
+// rights are checked again as each change is made, so a page left open after they are lost changes nothing.
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 

@@ -1,3 +1,6 @@
+// The Google Messages connection page (lib/ui/gm_web_screen.dart): signing in, the QR code shown on another screen, and
+// unpairing. The phone's answers and the pairing room are fakes.
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';

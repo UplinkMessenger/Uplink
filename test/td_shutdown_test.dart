@@ -1,3 +1,5 @@
+// Closing Telegram's real library, TDLib, with two clients open (lib/inbox/td_json.dart). No account is needed.
+// It is skipped unless tool/build/build-tdlib.sh has built the library on this Mac.
 import 'dart:async';
 import 'dart:io';
 

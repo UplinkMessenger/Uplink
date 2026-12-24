@@ -1,3 +1,6 @@
+// Clearing the background of a generated sticker (lib/mcp_images/sticker.dart), including a checkerboard painted where
+// it should be transparent. Artwork it can't be sure of is left as it came.
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/mcp_images/mcp.dart';
 import 'package:image/image.dart' as img;

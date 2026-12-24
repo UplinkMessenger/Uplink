@@ -1,3 +1,5 @@
+// The checks a workspace collection plugin's file must pass (lib/plugins/pack/pack.dart), while developed and when
+// submitted. Asking for one permission or feature too many is refused.
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'support/plugin_modules.dart';
