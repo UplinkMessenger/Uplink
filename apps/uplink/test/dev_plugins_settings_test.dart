@@ -12,7 +12,7 @@ import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/ui/conversations.dart';
-import 'package:ghost_messaging/ui/files_space/share_in.dart';
+import 'package:ghost_messaging/files/ui/share_in.dart';
 import 'package:ghost_messaging/ui/market/dev_plugins.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch;

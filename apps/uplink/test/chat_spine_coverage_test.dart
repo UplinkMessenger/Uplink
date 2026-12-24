@@ -18,6 +18,7 @@ import 'package:ghost_messaging/ui/standing.dart';
 import 'package:ghost_messaging/ui/thread.dart';
 import 'package:ghost_messaging/ui/voice.dart' show voiceClock;
 import 'package:ghost_messaging/ui/voice_strands.dart';
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';

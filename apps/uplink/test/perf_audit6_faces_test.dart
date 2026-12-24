@@ -54,7 +54,7 @@ import 'package:ghost_messaging/ui/common.dart';
 import 'package:ghost_messaging/ui/conversations.dart' show ConversationsScreen;
 import 'package:ghost_messaging/ui/cosmetics_ui.dart' show DressedFace;
 import 'package:ghost_messaging/ui/emoji_picker.dart' show EmojiSheet;
-import 'package:ghost_messaging/ui/files_space/files_screen.dart' show FilesSpaceScreen;
+import 'package:ghost_messaging/files/ui/files_screen.dart' show FilesSpaceScreen;
 import 'package:ghost_messaging/ui/hangout_screen.dart' show HangoutChat;
 import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatScreen;
 import 'package:ghost_messaging/ui/message_hover_bar.dart';

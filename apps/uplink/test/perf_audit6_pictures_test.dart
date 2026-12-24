@@ -20,7 +20,7 @@ import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/ui/circles/circle_face.dart';
-import 'package:ghost_messaging/ui/files_space/file_preview.dart' show FilePreviewScreen;
+import 'package:ghost_messaging/files/ui/file_preview.dart' show FilePreviewScreen;
 import 'package:ghost_messaging/ui/hangout_screen.dart' show SpacePicture;
 import 'package:ghost_messaging/ui/nav_bar.dart' show NavItem;
 import 'package:ghost_messaging/ui/nav_rail.dart';

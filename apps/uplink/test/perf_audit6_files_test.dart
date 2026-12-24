@@ -20,7 +20,7 @@ import 'package:uplink_crypto/file_seal.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/ui/command_palette/command_palette.dart' show CommandPalette;
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
-import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/ui/nav_style.dart' show NavStyle;
 import 'package:ghost_messaging/ui/shell.dart' show AppShell, AppShellState;
 import 'package:ghost_messaging/ui/space_chat_files.dart' show autoFetchMost;

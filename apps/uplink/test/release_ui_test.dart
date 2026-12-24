@@ -20,7 +20,7 @@ import 'package:ghost_messaging/ui/compose.dart';
 import 'package:ghost_messaging/ui/contacts.dart';
 import 'package:ghost_messaging/ui/conversations.dart';
 import 'package:ghost_messaging/ui/emoji_picker.dart';
-import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/market/marketplace_screen.dart' show MarketplaceScreen;
 import 'package:ghost_messaging/ui/new_group.dart';

@@ -120,8 +120,8 @@ const PARTS = {
     },
   },
 
-  // Plugins are data, never code: each is read by the format's own library ($KIT, plugin-kit), as the app reads
-  // one, and its SHA-256 held to the one the README gives.
+  // Parse each pack with the app's kit and compare its canonical bytes against
+  // Uplink's reviewed digests. The upstream examples README is a usage guide.
   'plugins': {
     tests: false,
     says: 'checked, no tests',
@@ -133,12 +133,15 @@ const PARTS = {
       mkdirSync(join(kit, 'tool'), { recursive: true });
       writeFileSync(join(kit, 'tool/read_packs.dart'), READ_PACKS);
       if (!(await t.must('dart pub get', 'dart', ['pub', 'get'], kit))) return;
-      const given = readFileSync(join(t.at, 'examples/README.md'), 'utf8');
+      const expected = JSON.parse(readFileSync(new URL('./plugin-examples.json', import.meta.url), 'utf8'));
+      for (const file of Object.keys(expected)) {
+        if (!packs.includes(file)) t.failed(`Missing plugin example: ${file}`);
+      }
       for (const p of packs) {
         const read = await t.must(p, 'dart', ['run', 'tool/read_packs.dart', join(t.at, 'examples', p)], kit);
         if (!read) continue;
         const sha = /^sha256 ([0-9a-f]{64})$/m.exec(read)?.[1];
-        if (!given.includes(`\`${sha}\``)) t.failed(`${p} is ${sha}, which examples/README.md doesn't give`);
+        if (!sha || expected[p] !== sha) t.failed(`${p} is ${sha}, expected ${expected[p] ?? 'a reviewed entry in plugin-examples.json'}`);
       }
       t.note(`${packs.length} example plugins, read by plugin-kit`);
     },

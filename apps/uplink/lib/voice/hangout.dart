@@ -9,6 +9,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../files/chat_uploads.dart';
 import '../files/file_kinds.dart';
 import '../files/files_model.dart';
 import '../chat/mentions.dart';
@@ -1216,7 +1217,7 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Whether this device may write here at all: the roster's Send messages, and not put out. Files and stickers are
   /// part of writing: whoever may write may send them (in a circle its roles say more:
-  /// lib/ui/space_chat_files.dart spaceMayAttach).
+  /// lib/circles/access.dart spaceMayAttach).
   bool get mayWrite => can(Perm.chat) && _mayAtAll;
 
   /// Whether this device may comment here: write in a thread, under a post, as a feed's members do where only its
@@ -4037,36 +4038,6 @@ class HangoutMessage {
   static int storedMade = 0, parsed = 0;
 }
 
-/// A file on its way up for a message in a space's chat ([OutgoingMessage]): where it is here, and how far it has got.
-class OutgoingFile {
-  OutgoingFile({required this.path, required this.name, required this.size, required this.mime, this.owned = false});
-
-  /// Where it is on this device; [owned]: a copy the app made (a phone's pick, a recording), let go once it is up.
-  final String path;
-  final bool owned;
-  final String name;
-  final int size;
-  final String mime;
-
-  /// From 0 to 1, as it goes up.
-  double progress = 0;
-
-  /// What it waits for (the relay, out of reach), while it waits: it goes on by itself.
-  String? waiting;
-
-  /// Why it stopped, where it did; and whether a try again could mend that.
-  String? error;
-  bool retryable = true;
-
-  /// Once it is all there: what the message carries of it.
-  SpaceFile? file;
-
-  /// What [ChatUploads] keeps of it between tries.
-  Object? handle;
-
-  FileKind get kind => FileKind.of(name, mime);
-}
-
 /// A message with files, shown in the chat while they go up: sent once all of them are there, kept
 /// with a try again where one fails. Only on this device, and only while the app is open. It tells of each step they
 /// take, to the row that shows them (lib/ui/space_chat_files.dart SpaceOutgoing): the room, which tells everyone, says
@@ -4108,18 +4079,6 @@ class OutgoingMessage extends ChangeNotifier {
     if (total <= 0) return files.every((f) => f.file != null) ? 1 : 0;
     return files.fold<double>(0, (n, f) => n + (f.file != null ? 1 : f.progress) * f.size) / total;
   }
-}
-
-/// What sends a chat's files up, sealed, into the space's own storage on the relay (FilesStore in the app; a test's
-/// own in a test).
-abstract class ChatUploads {
-  /// [f] up into [c]'s storage: its description once it is all there, with a small picture of no more than
-  /// [thumbMost] bytes where it is a picture or a video. [moved] is told as it goes; it fails with why where it stops,
-  /// and asked again for the same [f], goes on from where it got to.
-  Future<SpaceFile> uploadForChat(VoiceChannel c, OutgoingFile f, {required String byName, required int thumbMost, required void Function() moved});
-
-  /// Stops [f] and lets go of what of it is on the relay.
-  void drop(OutgoingFile f);
 }
 
 /// A space's description: its words, numbered and signed by the owner or an admin, as the roster is but apart from it

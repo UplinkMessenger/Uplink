@@ -21,7 +21,7 @@ import 'package:ghost_messaging/plugins/pack/installed.dart' show InstalledPlugi
 import 'package:ghost_messaging/ui/chat_settings.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/ui/feedback_screen.dart';
-import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
@@ -43,7 +43,7 @@ import 'package:glacier/glacier.dart';
 import '../themes_test.dart' show ThemeScreen, themeScreens;
 import 'package:ghost_messaging/ui/circles/circle_settings.dart';
 import 'package:ghost_messaging/ui/circles/arrange_spaces.dart';
-import 'package:ghost_messaging/ui/files_space/my_files.dart';
+import 'package:ghost_messaging/files/ui/my_files.dart';
 import 'package:ghost_messaging/web/settings.dart' show browserSettings;
 import 'fixtures.dart';
 import 'color_picker.dart';

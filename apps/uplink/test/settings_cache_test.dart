@@ -10,7 +10,7 @@ import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/settings.dart';
-import 'package:ghost_messaging/ui/settings_cache.dart';
+import 'package:ghost_messaging/files/ui/settings_cache.dart';
 import 'package:ghost_messaging/ui/settings_panes.dart';
 import 'package:glacier/glacier.dart';
 

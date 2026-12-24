@@ -60,13 +60,13 @@ make bootstrap
 make run
 ```
 
-After bootstrap, use `make check AREA=chat` for a focused test run. Other areas are `settings`, `files`, `inbox`, `desktop` and `memory`. These targets work without the website submodule.
+After bootstrap, use `make check AREA=chat` for a focused test run. Other areas are `settings`, `files`, `plugins`, `inbox`, `desktop` and `memory`. These targets work without the website submodule. The plugin checks fetch the pinned examples on first use.
 
 On Linux, `make dev` starts a loopback relay and a fresh desktop profile in a private temporary directory. The console prints the profile, relay URL and process IDs. Quit Flutter with `q` to stop both. The temporary profile and relay data remain available for inspection. Use test accounts, since other integrations can still reach external services. Use separate worktrees for simultaneous Flutter builds.
 
 To try smaller image caches and process-local glibc allocator settings, run `make dev LOW_MEMORY=1`. For a **release build using the regular desktop profile**, quit any existing instance and use `make run-low-memory`. The next normal launch uses the usual settings.
 
-The app builds from a regular checkout. For documentation and cross-project tests, run **make website** to fetch the pinned [website](https://github.com/UplinkMessenger/website). **make test** includes this step.
+The app builds from a regular checkout. For documentation and cross-project tests, run **make website** to fetch the pinned [website](https://github.com/UplinkMessenger/website) and [plugin examples](https://github.com/UplinkMessenger/plugins). **make test** initializes missing fixtures. Use **make examples** to fetch just the examples.
 
 [Source layout](docs/REPOS.md) · [Run the tests](docs/TESTING.md) · [Build an installable plugin](https://uplinkmessenger.com/docs/build-a-plugin/)
 

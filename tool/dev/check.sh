@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "${AREA:-}" == plugins && ! -d docs/plugins/examples ]]; then
+  make examples
+fi
 cd apps/uplink
 case "${AREA:-}" in
   chat) suites=(chat_pending_reconciliation thread_pending thread_actions) ;;
   settings) suites=(settings settings_modular settings_cache settings_navigation_actions settings_shell_actions) ;;
   inbox) suites=(inbox_{telegram,whatsapp,matrix,signal,account_helper,bluesky,mastodon} perf_audit6_inboxcore) ;;
   files) suites=(files_sha files_stream files_body_sha files_space file_cache_manager disk_cache) ;;
+  plugins) suites=(pack_examples market_review_summary market_submit) ;;
   desktop) suites=(desk_store desk_cache desk_link desktop_profile_isolation desktop_launch development_defaults) ;;
   memory) suites=(memory_policy memory_sampler pictures_away_adaptive fx_cache perf_audit6_memory2 standalone standalone_history_memory history_handover) ;;
-  *) echo 'Usage: make check AREA=chat|settings|inbox|files|desktop|memory' >&2; exit 2 ;;
+  *) echo 'Usage: make check AREA=chat|settings|inbox|files|plugins|desktop|memory' >&2; exit 2 ;;
 esac
 if [[ ! -f .dart_tool/package_config.json ]]; then
   echo 'Run make bootstrap in this worktree first.' >&2

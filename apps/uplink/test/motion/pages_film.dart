@@ -11,7 +11,7 @@ import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show NetSigner;
 import 'package:ghost_messaging/plugins/bundled.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
-import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/ui/motion/motion.dart';
 import 'package:ghost_messaging/ui/plugins_page/plugin_cards.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';

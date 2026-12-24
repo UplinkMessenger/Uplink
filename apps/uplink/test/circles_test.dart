@@ -14,7 +14,6 @@ import 'package:ghost_messaging/ui/circles/circle_screen.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/circles/circle_list.dart';
 import 'package:ghost_messaging/ui/shell.dart';
-import 'package:ghost_messaging/ui/space_chat_files.dart' show spaceMayAttach, spaceMayWrite;
 import 'package:ghost_messaging/voice/hangout.dart' show HangoutRoom, MemoryHangoutStore;
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/roles.dart';

@@ -116,7 +116,7 @@ Future<void> showRecordingMixer(BuildContext context, {CallRecorder? recorder}) 
 /// A recording kept on this device opened in the timeline and the mixer, to play and mix again: the same drawer as
 /// while recording, filling the window, with a play button and a playhead in place of Stop and the live end.
 ///
-/// Also what a recording opens in from a Files space or a chat (lib/ui/files_space/file_preview.dart).
+/// Also what a recording opens in from a Files space or a chat (lib/files/ui/file_preview.dart).
 /// There [plain] is given: the way to the app's video player for the same file, a button in the drawer's header and
 /// under the words where the voices couldn't be opened; the drawer is closed first. And [passing] is true: the file
 /// is in no list here, so what is decoded of it goes when the drawer closes (RecordingPlayback.passing).

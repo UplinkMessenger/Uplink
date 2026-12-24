@@ -12,12 +12,12 @@ import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show Pick;
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/ui/files_space/deal_room.dart';
+import 'package:ghost_messaging/files/ui/deal_room.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/space_call_harness.dart';
 
-/// A deal room's screens (lib/ui/files_space/deal_room.dart): Share as a
+/// A deal room's screens (lib/files/ui/deal_room.dart): Share as a
 /// link makes the link with what was chosen (how long it stays open, whether viewers are asked who they are, whether
 /// downloads are offered, its title), copies it and shows it; Shared links lists the space's links with how each
 /// stands and how often it was opened; one link shows who opened what, and is turned off, on again, and removed after

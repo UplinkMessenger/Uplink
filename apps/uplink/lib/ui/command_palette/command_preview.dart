@@ -68,6 +68,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
   _Hit? _filesScope;
   List<_Hit> _hits = const [];
   int _cursor = -1;
+  bool _provisional = false;
   bool _waiting = false, _driveLoading = false;
   Future<VoiceChannel?>? _drive;
   (_PaletteIndex, int)? _driveFor;
@@ -155,12 +156,10 @@ class _CommandPreviewState extends State<_CommandPreview> {
   void _redraw({bool keep = false}) => setState(() => _refresh(keep: keep));
 
   void _sourceChanged() {
-    // A source change invalidates a pending reply immediately, before the
-    // 300 ms rebuild timer fires.
-    if (_session != null) {
-      _retireSession();
-      _ranking = true;
-    }
+    // A pending query stays pending until the replacement index is ready.
+    // A completed one can still use the displayed selection once the source
+    // check below has removed any newly inaccessible destinations.
+    _retireSession();
     if (_reload?.isActive ?? false) return;
     _reload = Timer(const Duration(milliseconds: 300), () {
       if (!mounted || _scope?.results != null) return;
@@ -307,6 +306,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   void _run(_Hit? hit) {
     if (_ranking || hit == null || !hit.enabled) return;
+    if (hit.content && (_reload?.isActive ?? false)) return;
     if (_library != widget.owner._tasks.library || _profile != widget.owner._tasks._bound) return;
     if (hit.id.startsWith('quick:')) {
       hit.row.run();
@@ -328,7 +328,8 @@ class _CommandPreviewState extends State<_CommandPreview> {
       _next = null;
       if (_scope != null) _sourceChanged();
     }
-    final was = _selected, wanted = keep ? _wanted ?? was?.id : null;
+    final preserve = keep && !_provisional;
+    final was = _selected, wanted = preserve ? _wanted ?? was?.id : null;
     _examples.clear();
     _index.asked = false;
     // A tab or filter change may reuse the same in-flight query. An Enter
@@ -363,7 +364,10 @@ class _CommandPreviewState extends State<_CommandPreview> {
     int at(String? id) => _hits.indexWhere((h) => h.id == id && h.enabled);
     _cursor = at(wanted);
     _wanted = _cursor < 0 && (_index.scanning || _index.resolving || _waiting || _next != null) ? wanted : null;
-    if (_cursor < 0 && keep) _cursor = at(was?.id);
+    if (_cursor < 0 && preserve) _cursor = at(was?.id);
+    // Local files can appear before the first message ranking. The automatic
+    // first choice should follow the top result until the scan finishes.
+    _provisional = _cursor < 0 && _wanted == null && _index.scanning;
     if (_cursor < 0) _cursor = _hits.indexWhere((h) => h.enabled);
     if (!keep) {
       _shown = null;
@@ -515,6 +519,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
     if (_ranking || i >= _hits.length) return;
     setState(() {
       _cursor = i;
+      _provisional = false;
       _wanted = null;
     });
   }

@@ -26,7 +26,7 @@ import '../net/official_relays.dart' show sharedHubHere;
 import '../voice/channels.dart';
 import '../voice/roles.dart';
 import '../voice/seal_check.dart' show signSeal;
-import '../voice/hangout.dart' show ChatUploads, OutgoingFile;
+import 'chat_uploads.dart' show ChatUploads, OutgoingFile;
 import '../voice/voice.dart';
 import 'package:uplink_crypto/file_seal_async.dart';
 import 'file_digest.dart';

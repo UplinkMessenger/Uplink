@@ -23,7 +23,7 @@ import '../ui/common.dart' hide clock;
 import '../ui/plugins_page/market_parts.dart';
 import '../ui/safety_number_ui.dart';
 import '../vault/host.dart' show verifiedBuddy;
-import '../voice/hangout.dart' show OutgoingFile;
+import '../files/chat_uploads.dart' show OutgoingFile;
 import 'host.dart';
 import 'street_map.dart';
 import 'wire.dart';

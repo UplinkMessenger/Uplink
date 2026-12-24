@@ -17,6 +17,7 @@ import 'package:ghost_messaging/ui/space_chat_files.dart';
 import 'package:ghost_messaging/ui/space_thread.dart';
 import 'package:ghost_messaging/ui/tips_ui.dart';
 import 'package:ghost_messaging/voice/channels.dart';
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 import 'package:glacier/glacier.dart';

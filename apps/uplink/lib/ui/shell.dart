@@ -26,6 +26,7 @@ import '../desktop/platform.dart' show MacPlatform;
 import '../drop/host.dart' show Transfers;
 import '../drop/screen.dart' show receiveDrop;
 import '../files/drive.dart' show Drive;
+import '../files/files_store.dart' show FilesStore, FileKind;
 import '../friends/buddies.dart';
 import '../friends/pending_add_link.dart';
 import '../inbox/account_helper.dart' show AccountHelper;
@@ -71,7 +72,7 @@ import 'compose.dart';
 import 'contacts.dart';
 import 'conversations.dart';
 import 'dialup/dialup.dart';
-import 'files_space/my_files.dart' show MyFilesScreen, myFilesHere;
+import '../files/files.dart' show FilesHost, FilesSpaceScreen, MyFilesScreen, myFilesHere;
 import 'launch_gate.dart' show PhoneSplash;
 import 'market/marketplace_screen.dart';
 import 'message_banner.dart';
@@ -1960,7 +1961,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         ),
       );
 
-  /// My files' ring on the rail (lib/ui/files_space/my_files.dart), or null where there is no drive to show (myFilesHere):
+  /// My files' ring on the rail (lib/files/ui/my_files.dart), or null where there is no drive to show (myFilesHere):
   /// no account here or on the phone this computer is paired with (the drive is made from its key), or a browser whose
   /// build has no Files.
   NavItem? get _railFiles => myFilesHere() ? const NavItem(id: 'files', icon: Lucide.folder, label: Drive.name) : null;
@@ -1969,7 +1970,26 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// in the list's place put away first, as the rail's other places do ([_dockGo]).
   void _openMyFiles() {
     if (circleOpen || _circlePage) leaveCircle();
-    show(const MyFilesScreen(key: ValueKey('my-files')), showing: 'files:mine');
+    _showMyFiles();
+  }
+
+  Widget _withFiles(Widget child) => FilesHost(
+        openDrive: _showMyFiles,
+        openShared: _openSharedSpace,
+        sidebarOf: AppShell.filesSidebarOf,
+        search: _searchFiles,
+        child: child,
+      );
+
+  void _showMyFiles() => show(const MyFilesScreen(key: ValueKey('my-files')), showing: 'files:mine');
+
+  void _openSharedSpace(BuildContext context, VoiceChannel channel) {
+    if (channel.circle != null) return openCircleSpace(context, channel);
+    show(FilesSpaceScreen(key: ValueKey('files-space-${channel.seed}'), channel: channel), showing: 'files:${channel.seed}');
+  }
+
+  void _searchFiles(BuildContext context, VoiceChannel channel, FilesStore store, String? folder, FileKind? kind, ValueChanged<String> openFolder) {
+    quickSwitch(search: ChatSearch.files(context, channel, store, folder: folder, kind: kind, openFolder: openFolder));
   }
 
   /// The wallet's ring on the rail.
@@ -2290,7 +2310,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         aside: aside?.id,
         rings: _dockRings,
         status: widget.status,
-        child: ListenableBuilder(
+        child: _withFiles(ListenableBuilder(
           listenable: _backs,
           builder: (_, frame) => PopScope(
             canPop: !(_paneBack.value || _sideBack.value || (!membersBeside && membersOf != null) || asideOver),
@@ -2705,7 +2725,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
             ]),
           ),
           ),
-        ),
+        )),
       );
     });
   }
