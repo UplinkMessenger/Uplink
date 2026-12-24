@@ -14,6 +14,7 @@ import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/command_search.dart';
+import 'package:ghost_messaging/compute/search_factory.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
@@ -83,6 +84,29 @@ class _Chats extends FakeNetwork {
     while (slow && watch.elapsedMicroseconds < 2700) {}
     return super.messagesOf(chatId);
   }
+}
+
+/// Keep the production worker. Fake time advances the source scan and its
+/// debounce, but the isolate needs real event-loop turns for each batch.
+class _AuditSearch implements MessageWorker {
+  _AuditSearch(SearchInput input) : _worker = platformSearch!(input);
+
+  final MessageWorker _worker;
+  static int pending = 0;
+
+  @override
+  FutureOr<MessageReply?> find(MessageQuery query) {
+    final result = _worker.find(query);
+    if (result is! Future<MessageReply?>) return result;
+    pending++;
+    return result.whenComplete(() => pending--);
+  }
+
+  @override
+  void cancel() => _worker.cancel();
+
+  @override
+  void close() => _worker.close();
 }
 
 class _Account extends Account {
@@ -308,6 +332,8 @@ void main() {
     late AppShellState shell;
 
     setUp(() {
+      CommandPalette.debugSearchWorker = _AuditSearch.new;
+      addTearDown(() => CommandPalette.debugSearchWorker = null);
       app = AppState()
         ..setTheme('dark')
         ..set(NavStyle.pref, NavStyle.rail.name);
@@ -374,11 +400,18 @@ void main() {
       return null;
     }
 
+    Future<void> frame(WidgetTester t) async {
+      if (_AuditSearch.pending != 0) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      }
+      await t.pump(const Duration(milliseconds: 16));
+    }
+
     /// Long enough for news to be looked at (300 ms) and for all of the messages to be gone through a chat at a time
     /// (4 ms between slices).
     Future<void> still(WidgetTester t) async {
       for (var i = 0; i < 80; i++) {
-        await t.pump(const Duration(milliseconds: 16));
+        await frame(t);
       }
     }
 
@@ -429,7 +462,7 @@ void main() {
       var least = rows().length, lost = 0;
       news();
       for (var i = 0; i < 80; i++) {
-        await t.pump(const Duration(milliseconds: 16));
+        await frame(t);
         least = min(least, rows().length);
         if (said(t) != was) lost = 1;
       }
@@ -586,7 +619,7 @@ void main() {
       var least = read();
       say(5, 'fresh', 'Nothing of the kind');
       for (var i = 0; i < 100; i++) {
-        await t.pump(const Duration(milliseconds: 16));
+        await frame(t);
         least = min(least, read());
       }
       perf('sources1', 'times the number of messages beside a filter fell by itself as one more message came', least < 6001 ? 1 : 0, 'times', most: 0); // 1 before
@@ -875,7 +908,7 @@ void main() {
       /// Long enough for all of it to be read again more than once, [there] in the rows in every frame.
       Future<void> through(List<String> there) async {
         for (var i = 0; i < 240; i++) {
-          await t.pump(const Duration(milliseconds: 16));
+          await frame(t);
           expect(who(), there);
         }
       }
@@ -913,11 +946,11 @@ void main() {
       expect(who(), ['0', '199', 'ann', 'ben', 'eve', 'fay']);
       eve(true);
       for (var i = 0; i < 40 && who().contains('eve'); i++) {
-        await t.pump(const Duration(milliseconds: 16));
+        await frame(t);
       }
       expect(who(), isNot(contains('eve')));
       for (var i = 0; i < 240; i++) {
-        await t.pump(const Duration(milliseconds: 16));
+        await frame(t);
         expect(who(), isNot(contains('eve')));
       }
       expect(who(), ['0', '199', 'ann', 'ben', 'fay']);
@@ -933,7 +966,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 301));
       expect(who(), isNot(anyOf(contains('ben'), contains('fay'))));
       for (var i = 0; i < 240; i++) {
-        await t.pump(const Duration(milliseconds: 16));
+        await frame(t);
         expect(who(), isNot(anyOf(contains('ben'), contains('fay'))));
       }
       expect(who(), ['0', '199', 'dan']);
