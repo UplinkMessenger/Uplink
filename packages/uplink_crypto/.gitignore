@@ -1,3 +1,5 @@
+# What fetching, building and testing the cryptography package on its own leaves behind.
+# Its pubspec.lock is not kept because it is a library: the app's pubspec.lock is the one that counts.
 .dart_tool/
 pubspec.lock
 build/

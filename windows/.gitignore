@@ -1,3 +1,4 @@
+# What git leaves out of windows/: Flutter's copy of its engine and what Visual Studio writes.
 flutter/ephemeral/
 
 # Visual Studio user-specific files.

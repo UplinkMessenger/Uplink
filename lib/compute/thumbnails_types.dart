@@ -1,3 +1,5 @@
+// What a file's thumbnail is, and the two ways of having none: keep the file's badge, or try Flutter's codec.
+// Shared by lib/compute/images_bindings.dart and the browser's build, which cannot name the bindings.
 import 'dart:typed_data';
 
 typedef FileThumbnail = ({Uint8List png, int width, int height});

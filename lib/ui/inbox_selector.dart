@@ -1,3 +1,5 @@
+// The bar above the conversations that picks Messages, a section or one network, in Uplink's own look (Graphite).
+// lib/ui/conversations.dart shows it. It moves through both of its groups with the arrow keys as if they were one.
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';

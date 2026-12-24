@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The Pinned space widget (SpaceWidget in WidgetCatalog.kt): one space, its last messages and how many are
+     unread. WidgetChoice.kt lets the person pick the space. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_space_about"
     android:initialLayout="@layout/widget_loading"

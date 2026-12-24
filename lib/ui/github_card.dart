@@ -1,3 +1,4 @@
+// The preview under a GitHub link in a chat. lib/ui/link_cards.dart draws it and lib/github/github.dart reads it.
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 

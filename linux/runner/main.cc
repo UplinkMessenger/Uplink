@@ -1,3 +1,4 @@
+// Where the Linux app starts. The window is made by linux/runner/my_application.cc.
 #include "my_application.h"
 
 int main(int argc, char** argv) {

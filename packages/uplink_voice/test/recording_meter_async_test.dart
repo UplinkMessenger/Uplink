@@ -1,3 +1,5 @@
+// The recording's level meter reads without holding up the screen, gives the same levels as the plain way and skips a
+// tick while one is still being read. Its stand-in disk throws at any blocking call. For lib/voice/recorder.dart.
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';

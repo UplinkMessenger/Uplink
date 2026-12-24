@@ -1,3 +1,5 @@
+// Lets the Mac app's Swift import whisper.h, the gate for whispers in calls (macos/Runner/VoiceFx.swift).
+// The iPhone app takes it in by ios/Runner/Runner-Bridging-Header.h.
 module WhisperCapture {
   header "whisper.h"
   export *

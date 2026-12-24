@@ -1,3 +1,5 @@
+// The words the command palette and its message search share: a query, a row, an answer and the worker that finds it.
+// The worker itself is lib/compute/search_io.dart.
 import 'dart:async';
 
 import '../kit/fold.dart';

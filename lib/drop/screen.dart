@@ -1,3 +1,5 @@
+// The panels of Drop (text and files to your other devices or a verified friend) and Share Location (one place, once).
+// Opened from a chat, the shell and the Marketplace. What it sends goes through lib/drop/host.dart.
 import 'dart:async';
 import 'dart:io';
 

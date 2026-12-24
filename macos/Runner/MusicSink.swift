@@ -1,3 +1,5 @@
+// Plays a circle's music on the Mac and the iPhone. macos/Runner and ios/Runner each hold this file, and the two must
+// stay the same: tool/spotify/check.sh compares them. Only the Mac follows its speakers and microphones by CoreAudio.
 import AVFoundation
 import Foundation
 import os

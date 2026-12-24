@@ -1,3 +1,5 @@
+// The folders and file types of a drive in the app's sidebar, beside the open Files page on a wide window.
+// Part of lib/files/ui/files_screen.dart, which hands it to the sidebar only once the page is laid out.
 part of 'files_screen.dart';
 
 extension _DriveNavigation on _FilesSpaceScreenState {

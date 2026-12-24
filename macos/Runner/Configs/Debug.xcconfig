@@ -1,2 +1,3 @@
+// The Mac app's settings in Xcode for a Debug build: Flutter's, then the compiler warnings.
 #include "../../Flutter/Flutter-Debug.xcconfig"
 #include "Warnings.xcconfig"

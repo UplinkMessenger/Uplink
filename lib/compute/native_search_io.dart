@@ -1,3 +1,5 @@
+// The device's half of lib/compute/native_search.dart: an index of messages held in Rust (native/uplink_compute).
+// Its two parts are lib/compute/search_io.dart, the worker, and lib/compute/palette_io.dart, one-off matching.
 @DefaultAsset('package:ghost_messaging/compute/native_search_io.dart')
 library;
 

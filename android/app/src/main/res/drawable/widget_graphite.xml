@@ -1,3 +1,4 @@
+<!-- The dark rounded ground behind every home screen widget. WidgetArt.kt draws its own of the same colour over it. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <solid android:color="#19191C" />
     <corners android:radius="26dp" />

@@ -1,3 +1,5 @@
+// Writes out a recorded call on the Mac and the iPhone. macos/Runner and ios/Runner each hold this file, and the two
+// must stay the same: tool/ci/mac_media.test.mjs compares them. They differ only in which Flutter they import (`#if`).
 import AVFoundation
 import Foundation
 import Speech

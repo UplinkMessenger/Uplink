@@ -1,3 +1,5 @@
+// Which rows and layout each home screen widget gets (WidgetContent.kt, WidgetCatalog.kt). A pinned space or chat
+// that is gone leaves its widget empty: another never takes its place.
 package com.infamousvague.ghostmessaging
 
 import org.json.JSONArray

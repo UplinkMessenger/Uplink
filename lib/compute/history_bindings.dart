@@ -1,3 +1,5 @@
+// Reads saved pages of messages in Rust, and picks out the unread ones. Used by lib/standalone/.
+// Part of lib/compute/native_compute_io.dart. The Rust side is in native/uplink_compute.
 part of 'native_compute_io.dart';
 
 @Native<Size Function(Pointer<Uint8>, Size, Size, Size, Uint32, Int64, Size, Pointer<Uint8>, Size)>(symbol: 'uplink_history_v1_page')

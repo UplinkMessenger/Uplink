@@ -1,3 +1,5 @@
+// Turns an account's recovery words into its seed with the Mac's own CommonCrypto instead of in Dart.
+// Null anywhere but a Mac: the caller then uses AccountCrypto.seedOf. A browser gets lib/account/apple_seed_web.dart.
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:typed_data';

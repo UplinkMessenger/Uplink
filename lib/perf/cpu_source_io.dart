@@ -1,3 +1,5 @@
+// The processor time the app has used, for the Performance plugin, and how busy the whole computer is.
+// This is the device's half of lib/perf/cpu_source.dart. lib/desktop/summary_cpu.dart asks the second.
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';

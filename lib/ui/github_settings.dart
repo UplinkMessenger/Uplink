@@ -1,3 +1,5 @@
+// The GitHub plugin's settings: its accounts, signing in with a code or a token, and signing out.
+// The row is added by lib/plugins/github.dart. The accounts are kept by lib/github/github.dart.
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';

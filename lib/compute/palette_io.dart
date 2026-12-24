@@ -1,3 +1,5 @@
+// Sends one batch of rows to Rust and gets back which match, in order. Part of lib/compute/native_search_io.dart.
+// A browser does the same in Dart, in lib/compute/palette_web.dart. The two must agree.
 part of 'native_search_io.dart';
 
 @Native<Int32 Function(Uint32, Pointer<Uint32>, Size, Pointer<Uint32>, Size)>(symbol: 'uplink_search_v2_palette')

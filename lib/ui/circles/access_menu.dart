@@ -1,3 +1,5 @@
+// A circle member's menu of role changes, and the review that says what a change will do before it is signed.
+// Part of lib/ui/circles/new_circle.dart.
 part of 'new_circle.dart';
 
 String memberLabel(CirclePerson p) => '${p.name} · ${p.id.substring(0, math.min(8, p.id.length))}';

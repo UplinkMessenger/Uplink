@@ -1,3 +1,5 @@
+// Pictures made smaller in Rust: profile pictures, stickers, file thumbnails and what is shown to Claude.
+// Part of lib/compute/native_compute_io.dart. What Rust cannot do is left to Flutter or Dart.
 part of 'native_compute_io.dart';
 
 @Native<Int32 Function(Pointer<Uint8>, Size, Pointer<Uint8>, Size)>(symbol: 'uplink_assistant_picture_v1')

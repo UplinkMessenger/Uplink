@@ -1,3 +1,5 @@
+// Which files the app may send as pictures made by an assistant (generatedPicture in Store.kt): PNGs named as Uplink
+// names them, straight in its own cache folder, and no other path.
 package com.infamousvague.ghostmessaging
 
 import java.io.File

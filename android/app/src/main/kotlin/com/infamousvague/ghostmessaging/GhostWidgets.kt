@@ -1,3 +1,5 @@
+// Keeps the home screen widgets up to date. Dart sends what they show (lib/ui/tldr/home_widgets.dart); it is kept
+// encrypted here, so a widget can be drawn again while the app is closed, and WidgetArt.kt draws it.
 package com.infamousvague.ghostmessaging
 
 import android.app.PendingIntent

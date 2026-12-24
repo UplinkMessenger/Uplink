@@ -1,3 +1,5 @@
+// Writes a file only this person can read, whole or not at all, in the way each system allows.
+// Free of Flutter, since the relay host uses it too. The app's secrets go through lib/desktop/private_files.dart.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';

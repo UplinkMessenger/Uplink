@@ -1,3 +1,5 @@
+# The crate behind small app updates: it finds which pieces of a new version are already on the device.
+# The app loads it as a library, and tool/lib/update_chunks.mjs runs it as a program at release.
 [package]
 name = "uplink-update"
 version = "0.1.0"

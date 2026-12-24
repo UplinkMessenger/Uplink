@@ -1,3 +1,5 @@
+// The pages of the topics a person follows, and the "Follow this topic" choice in a message's menu.
+// What is kept of them is in lib/topics/followed_topics.dart, a file of the same name.
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';

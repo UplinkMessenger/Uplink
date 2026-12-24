@@ -1,3 +1,5 @@
+// Live captions of a call on the Mac and the iPhone. macos/Runner and ios/Runner each hold this file, the same in both:
+// change the two together. They differ only in which Flutter they import (`#if`).
 import AVFoundation
 import Foundation
 import Speech

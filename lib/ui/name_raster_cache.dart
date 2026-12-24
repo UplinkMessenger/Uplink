@@ -1,3 +1,5 @@
+// Names drawn once as pictures, so that an animated name does not lay its text out again at every frame.
+// Used by lib/ui/shader_name.dart and lib/ui/ion_name.dart. lib/pictures_away.dart empties it when memory is short.
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 

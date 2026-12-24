@@ -1,3 +1,5 @@
+// A reply to a group in Google Messages goes to that very group (GmGroup.kt). Where its notification can't be matched
+// for certain, nothing is sent, however alike the names and words are.
 package com.infamousvague.ghostmessaging
 
 import org.junit.Assert.*

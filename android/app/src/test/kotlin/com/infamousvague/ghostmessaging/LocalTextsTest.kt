@@ -1,3 +1,5 @@
+// Drafts and the first words of edited messages stay encrypted on the phone (LocalTexts.kt), and go only once their
+// chat is known to be gone. The last test reads the manifest's backup rules: neither may reach a backup or a new phone.
 package com.infamousvague.ghostmessaging
 
 import java.io.File

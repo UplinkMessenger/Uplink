@@ -1,3 +1,5 @@
+// Picks and downloads the models Ollama runs on this computer, for the assistant's chat and its settings.
+// The list of models and the downloads are in lib/claude/local_models.dart.
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 

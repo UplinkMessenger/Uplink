@@ -1,3 +1,5 @@
+// What a plugin will be able to do, shown before it is added, and again when an update asks for more.
+// Opened by lib/ui/market/market_flows.dart. Nothing is installed until this returns true.
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 

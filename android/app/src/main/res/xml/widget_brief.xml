@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The TL;DR widget (BriefWidget in WidgetCatalog.kt): what was missed in up to three unread chats. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_brief_about"
     android:initialLayout="@layout/widget_loading"

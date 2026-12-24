@@ -1,3 +1,5 @@
+// Signs in to GitHub, on one or more accounts, and reads what a link's preview shows. Private links need a sign-in.
+// The card is lib/ui/github_card.dart and the accounts page is lib/ui/github_settings.dart.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

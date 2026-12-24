@@ -1,3 +1,5 @@
+# Checks what the website serves to search engines and agents: the docs match the pinned submodules, the links work,
+# and the first SDK example compiles as published. It runs when website, docs/plugins or the docs tools change.
 name: Site discovery
 on:
   pull_request:

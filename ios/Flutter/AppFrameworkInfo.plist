@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Flutter's Info.plist for App.framework, the app's compiled Dart on the iPhone.
+     The app's own is ios/Runner/Info.plist. -->
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key>

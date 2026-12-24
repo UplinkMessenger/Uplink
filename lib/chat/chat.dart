@@ -1,3 +1,5 @@
+// One import for a screen that needs several parts of a conversation: replies, mentions, reactions and scheduling.
+// Files inside lib/chat/ import each other directly, and test/source_guards_test.dart checks it.
 export 'composer_handoff.dart';
 export 'conversation_feed.dart';
 export 'dm_reply.dart';

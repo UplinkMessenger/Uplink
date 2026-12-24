@@ -1,3 +1,5 @@
+# The icons of the app, drawn by its AppIcon widget. lib/art/app_icon.dart is how the app reaches them.
+# The app's own pubspec.yaml replaces the glacier address below with packages/glacier.
 name: uplink_icons
 description: Uplink's icons in Flutter - Phosphor duotone under Lucide's names, Uplink's own, and Pixelarticons for square-pixel looks - drawn by AppIcon.
 version: 0.1.0

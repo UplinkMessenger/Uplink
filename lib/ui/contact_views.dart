@@ -1,3 +1,5 @@
+// The three ways to see Contacts (Directory, Cards and Networks) and the row of networks to narrow them by.
+// Part of lib/ui/contacts.dart.
 part of 'contacts.dart';
 
 enum _ContactView {

@@ -1,3 +1,5 @@
+// What a dashboard widget shows of the day: its filter, the questions still waiting for a reply, topics and activity.
+// Works on the messages lib/tldr/tldr.dart has already read, and opens no chat of its own.
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'tldr.dart';

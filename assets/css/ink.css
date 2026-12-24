@@ -1,3 +1,5 @@
+/* The app's own paper and ink, laid over the UI kit's tokens. No browser reads it as a stylesheet:
+   lib/appearance/accent.dart loads it for the token engine in packages/glacier, before assets/css/app.css. */
 /*
  * INK. Glyph's palette is paper and ink and the greys between them, with no hue
  * anywhere, and dark mode is the same page printed in reverse.

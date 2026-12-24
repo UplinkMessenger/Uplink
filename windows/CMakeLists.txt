@@ -1,3 +1,6 @@
+# Builds the Windows app and puts its files beside the program. Beyond Flutter's template it corrects a copy of one
+# flutter_webrtc file, so that a call never takes over the servers of the call before.
+
 # Project-level configuration.
 cmake_minimum_required(VERSION 3.14)
 project(ghost_messaging LANGUAGES CXX)

@@ -1,3 +1,5 @@
+// The short animations of controls: a tick, a pulse, a count that rolls. Each plays once, as it appears or changes.
+// MotionPreview is there for the motion studio in test/studio/ to slow them down and replay them.
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';

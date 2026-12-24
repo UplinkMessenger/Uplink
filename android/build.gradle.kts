@@ -1,3 +1,5 @@
+// Settings for every Android module, the plugins' own included. All of them build into build/ at the repository's root,
+// where Flutter looks for the finished app.
 allprojects {
     repositories {
         google()

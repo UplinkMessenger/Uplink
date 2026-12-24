@@ -1,3 +1,5 @@
+// What moves in the sign-in scene: windmills, waterfalls, beacons, flowers and light on the crystals.
+// Part of lib/ui/orbit/orbit_scene.dart. Its positions are measured on the paintings in assets/art/orbit/.
 part of 'orbit_scene.dart';
 
 const _turn = math.pi * 2;

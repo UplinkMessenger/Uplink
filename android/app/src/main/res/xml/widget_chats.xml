@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The Recent chats widget (ChatsWidget in WidgetCatalog.kt): the latest chats, whichever app each is from. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_chats_about"
     android:initialLayout="@layout/widget_loading"

@@ -1,3 +1,5 @@
+// Reads and changes the phone's texts and chats in the message database Android itself keeps, and finds who each number
+// is in the contacts. Sending is done by Messaging.kt.
 package com.infamousvague.ghostmessaging
 
 import android.content.ContentValues

@@ -1,3 +1,5 @@
+# Short names for everyday work: make bootstrap, run, test, analyze, doctor, and check AREA=chat for one area's tests.
+# make test first fetches the docs/plugins and website submodules, because some tests read them.
 .PHONY: bootstrap website examples run analyze test web
 
 bootstrap:

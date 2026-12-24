@@ -1,3 +1,5 @@
+// Which modules Gradle builds, and the versions of the Android and Kotlin plugins. The Flutter SDK is found through
+// android/local.properties, which Flutter writes and git leaves out.
 pluginManagement {
     val flutterSdkPath =
         run {

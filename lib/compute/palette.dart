@@ -1,3 +1,5 @@
+// Filters and ranks rows of anything by a typed query, for the inbox, the command palette and saved search rules.
+// The matching is done by lib/compute/native_search.dart. This file turns rows into its packets and back.
 import 'message_search.dart' show splitTerms;
 import 'palette_types.dart';
 import 'native_search.dart' as engine;

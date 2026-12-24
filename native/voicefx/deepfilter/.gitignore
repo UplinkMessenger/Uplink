@@ -1,2 +1,3 @@
+# target/ is cargo's output. build/ is the library for the Mac that build.sh puts together from it.
 target/
 build/

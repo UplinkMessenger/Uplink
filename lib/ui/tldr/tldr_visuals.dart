@@ -1,3 +1,5 @@
+// The dashboard widgets drawn as pictures: handoffs between apps, buried mentions, repeated links, topic tides.
+// Part of lib/ui/tldr/tldr_dashboard.dart. What they draw is worked out in lib/tldr/visual_insights.dart.
 part of 'tldr_dashboard.dart';
 
 String _hhmm(DateTime at) => '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';

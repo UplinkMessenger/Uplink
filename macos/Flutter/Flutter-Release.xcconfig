@@ -1,2 +1,4 @@
+// CocoaPods' and Flutter's settings for the Mac app's Release and Profile builds, taken in by
+// macos/Runner/Configs/Release.xcconfig. Flutter writes the generated one at each build, so git leaves it out.
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
 #include "ephemeral/Flutter-Generated.xcconfig"

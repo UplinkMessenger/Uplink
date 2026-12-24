@@ -1,3 +1,5 @@
+// The Roles page of a circle's settings: a table of roles against permissions, where each cell can be switched.
+// Part of lib/ui/circles/circle_settings.dart. Each switch is reviewed first, by access_menu.dart beside it.
 part of 'circle_settings.dart';
 
 class _AccessButton extends StatelessWidget {

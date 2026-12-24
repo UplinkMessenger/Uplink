@@ -1,3 +1,4 @@
+// Flutter's own helpers for windows/runner/main.cpp: a console to print to, and the command line as UTF-8.
 #include "utils.h"
 
 #include <flutter_windows.h>

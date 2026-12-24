@@ -1,3 +1,5 @@
+# The Windows program itself: its own source files, the Windows libraries they need, and the voice effects in
+# native/voicefx. DeepFilterNet is left out where it was not built first; calls then use RNNoise alone.
 cmake_minimum_required(VERSION 3.14)
 project(runner LANGUAGES C CXX)
 

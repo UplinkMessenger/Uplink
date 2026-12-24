@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The Live lounge widget (LoungeWidget in WidgetCatalog.kt): who is in a voice room now. WidgetChoice.kt lets the
+     person pick the room. It goes empty once its data is half an hour old. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_lounge_about"
     android:initialLayout="@layout/widget_loading"

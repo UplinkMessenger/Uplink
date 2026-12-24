@@ -1,3 +1,5 @@
+// The Vault plugin's own model: logins, PINs and notes, whom each is shared with, and the password generator.
+// lib/vault/device_store.dart writes it to disk and lib/vault/exchange.dart shares from it.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';

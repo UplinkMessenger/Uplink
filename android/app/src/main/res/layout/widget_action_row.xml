@@ -1,3 +1,5 @@
+<!-- A row of places to tap in a home screen widget. WidgetArt.kt fills it with widget_action.xml and puts it in
+     widget_surface.xml. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/home_row" android:orientation="horizontal"
     android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />

@@ -1,3 +1,4 @@
+// How tall a line of text is in a browser, so that the app's text sits where the same text sits on a page.
 import 'package:flutter/painting.dart';
 
 final Map<String, (double, double)> _faceMetrics = {};
