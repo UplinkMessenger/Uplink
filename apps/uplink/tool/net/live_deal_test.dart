@@ -16,7 +16,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 ///
 ///     flutter test tool/net/live_deal_test.dart --dart-define=FILES=http://127.0.0.1:8799/files --dart-define=OUT=/tmp/deal.txt
 ///
-/// Makes a Files space, seals two files into it as the app does (lib/net/file_seal.dart, a small chunk size so a file
+/// Makes a Files space, seals two files into it as the app does (packages/uplink_crypto/lib/file_seal.dart, a small chunk size so a file
 /// is several chunks), makes a link to both that asks who's viewing, and writes the link to OUT. Run again with
 /// `--dart-define=VIEWS=1` to read back who opened the link written there.
 const files = String.fromEnvironment('FILES');

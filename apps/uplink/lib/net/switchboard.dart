@@ -122,7 +122,7 @@ abstract class PeerBook {
 /// **Arriving.** A packet is put back together if it came in pieces, opened, told apart from copies that came
 /// another way, answered, and passed on ([received]).
 ///
-/// **Forward secrecy** (GMFB-26, lib/net/forward_secrecy.dart). With [fs] given, everything sealed carries this
+/// **Forward secrecy** (GMFB-26, packages/uplink_crypto/lib/forward_secrecy.dart). With [fs] given, everything sealed carries this
 /// device's prekey, and what goes to someone whose devices offered theirs is sealed under a one-off key for those
 /// devices; to anyone else (a build from before, or someone not heard from in a week) it goes sealed the old way. A
 /// route that carries only small packets (a data text) takes the old sealing, without the prekey. A packet sealed for

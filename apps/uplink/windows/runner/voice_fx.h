@@ -4,7 +4,7 @@
 
 #include <flutter/binary_messenger.h>
 
-// Answers lib/voice/voice_fx.dart on "ghost/voicefx".
+// Answers packages/uplink_voice/lib/voice_fx.dart on "ghost/voicefx".
 void RegisterVoiceFx(flutter::BinaryMessenger* messenger);
 
 #endif

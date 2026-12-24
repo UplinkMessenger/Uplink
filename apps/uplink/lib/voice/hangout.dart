@@ -1254,7 +1254,7 @@ class HangoutRoom extends ChangeNotifier {
   /// Writes [text], with [files] that are up already or a [sticker], to the hangout; false where this device may not or
   /// there is nothing to send. [id]: the one an [OutgoingMessage] was shown under.
   /// [mentions]: who is meant by an "@Name" in [text], counted in [text] as given (lib/chat/mentions.dart).
-  /// [note]: a plugin's, for it to draw as a card over [text] (lib/voice/plugin_note.dart); only with words alone.
+  /// [note]: a plugin's, for it to draw as a card over [text] (packages/uplink_plugin_sdk/lib/plugin_note.dart); only with words alone.
   /// [reply]: the message this answers (GMFB-13), shown over it as a quote.
   /// [thread]: the message whose thread this goes in (GMFB-36); it quotes that message where nothing else is answered.
   /// [byName]: the name it is written under, where not this device's own (Claude's answers: lib/circles/claude.dart).
@@ -3773,7 +3773,7 @@ class HangoutMessage {
   /// A poll, whose question is [text] (lib/voice/polls.dart); null for any other message.
   final PollSpec? poll;
 
-  /// What a plugin is saying, for it to draw as a card (lib/voice/plugin_note.dart); [text] is the same in words, which
+  /// What a plugin is saying, for it to draw as a card (packages/uplink_plugin_sdk/lib/plugin_note.dart); [text] is the same in words, which
   /// is what a build without the plugin shows. Since 2026-11-19 (`pn`).
   final PluginChatNote? note;
 

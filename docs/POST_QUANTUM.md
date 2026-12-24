@@ -5,8 +5,8 @@ of modern standards ranked post-quantum key exchange first (the Website session,
 what is added to forward secrecy (docs/FORWARD_SECRECY.md), what it protects, what it costs, the wire format, and how
 it works with builds from before.
 
-Code: `lib/net/ml_kem.dart` (ML-KEM-768, FIPS 203, in Dart), `native/p2p/src/mlkem.rs` and `lib/net/ml_kem_native.dart`
-(the same in the app's Rust core, Cryspen's libcrux, used wherever the core is there), `lib/net/forward_secrecy.dart` (the hybrid sealing, the offers),
+Code: `packages/uplink_crypto/lib/ml_kem.dart` (ML-KEM-768, FIPS 203, in Dart), `native/p2p/src/mlkem.rs` and `packages/uplink_crypto/lib/ml_kem_native.dart`
+(the same in the app's Rust core, Cryspen's libcrux, used wherever the core is there), `packages/uplink_crypto/lib/forward_secrecy.dart` (the hybrid sealing, the offers),
 `lib/net/switchboard.dart` (when a packet is sealed which way), `lib/net/net.dart` (the kept choice),
 `lib/ui/post_quantum.dart` (Settings › Security › Encryption method). Tests: `test/ml_kem_test.dart` (against Go's crypto/mlkem,
 with vectors `tool/ml_kem_vectors.go` writes to `test/vectors/ml_kem_768.json`, and OpenSSL run live),

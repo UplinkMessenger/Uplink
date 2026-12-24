@@ -253,7 +253,7 @@ List<SettingsSection> _sectionsEach() => [
     summary: (m) => 'Delivery ${_onOff(m.app.flag('delivery_reports')).toLowerCase()} · read ${_onOff(m.app.readReports).toLowerCase()}',
     page: _receipts,
   ),
-  // Calls (lib/voice/voice_settings.dart), on the phone and on a computer alike.
+  // Calls (packages/uplink_voice/lib/voice_settings.dart), on the phone and on a computer alike.
   SettingsSection(
     id: 'voice',
     // Nothing to set where there are no calls (a browser, for now).

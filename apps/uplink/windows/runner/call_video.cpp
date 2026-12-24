@@ -2,9 +2,9 @@
 // tracks"): the call's cameras and shared
 // screens drawn into one video, 1280 by 720 at fifteen frames a second, encoded as it goes into an MP4 of its own
 // beside the voices' files. The app puts that file's track into the recording after the voices
-// (lib/voice/mp4_merge.dart). As the Mac's (macos/Runner/CallVideo.swift).
+// (packages/uplink_voice/lib/mp4_merge.dart). As the Mac's (macos/Runner/CallVideo.swift).
 //
-// What is drawn where is Dart's to say (lib/voice/recording_video.dart): it hands over a plate, the whole picture with
+// What is drawn where is Dart's to say (packages/uplink_voice/lib/recording_video.dart): it hands over a plate, the whole picture with
 // every tile's back and name painted on it, and for each camera or screen that may be drawn (only of people whose own
 // app said yes to voice and video) a track and a place. Nothing here decides who is seen.
 //

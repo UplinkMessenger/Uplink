@@ -93,7 +93,7 @@ class FilesApi {
   /// The hex SHA-256 of a body to sign. A blob's piece is 4 MB: hashed on the UI's isolate with pointycastle that was
   /// some 200 ms each, the app frozen for the whole of an upload (GMFB-6, @matt: "The app is super laggy when in a
   /// voice call and uploading a video to the files"). A large body is hashed on another isolate, with Rust where enabled;
-  /// in a browser, which has no other isolate, by the browser's own SHA-256 (lib/net/file_seal_async.dart).
+  /// in a browser, which has no other isolate, by the browser's own SHA-256 (packages/uplink_crypto/lib/file_seal_async.dart).
   static Future<String> bodySha(List<int> body) async {
     if (body.length < 256 * 1024) return crypto.sha256.convert(body).toString();
     final bytes = body is Uint8List ? body : Uint8List.fromList(body);

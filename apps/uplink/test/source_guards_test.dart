@@ -65,7 +65,7 @@ void main() {
   });
 
   // A file that can't be compiled for a browser, or would be wrong in one, has a half for each (lib/platform_info.dart,
-  // lib/aside.dart, lib/net/fast_gcm.dart, …), chosen by a file that exports one or the other, or imports one or the
+  // packages/uplink_crypto/lib/aside.dart, packages/uplink_crypto/lib/fast_gcm.dart, …), chosen by a file that exports one or the other, or imports one or the
   // other under a name (lib/net/hub_link.dart, lib/web/browser.dart). Naming a half from anywhere else takes the
   // choice away: fast_gcm_64.dart in a browser seals bytes nothing else can open, and td_json_io.dart stops the build.
   test('a half is reached only through the file that chooses it, and a browser gets the one for a browser', () {
@@ -194,7 +194,7 @@ void main() {
       'lib/perf/cpu_source_io.dart': 'the system\'s count of the processor time the app has used, for the Performance plugin (lib/perf/cpu_source.dart)',
       'lib/net/tunnel/tor_core_io.dart': 'Tor in the direct network\'s core, for "Hide it from your relay too" (lib/net/tunnel/tor_core.dart)',
       'lib/vpn/core_tunnel_io.dart': 'WireGuard in the direct network\'s core, the VPN for Uplink alone (lib/vpn/core_tunnel.dart)',
-      '../../packages/uplink_crypto/lib/ml_kem_native_io.dart': 'ML-KEM-768 in the direct network\'s core (lib/net/ml_kem_native.dart)',
+      '../../packages/uplink_crypto/lib/ml_kem_native_io.dart': 'ML-KEM-768 in the direct network\'s core (packages/uplink_crypto/lib/ml_kem_native.dart)',
     };
     final named = RegExp(r'''^\s*(?:import|export)\s+['"](?:dart:ffi|package:ffi/)''');
     final roots = [Directory('lib'), for (final p in Directory('../../packages').listSync().whereType<Directory>()) Directory('${p.path}/lib')];
@@ -248,7 +248,7 @@ void main() {
   test('nothing in lib/ shifts by 32 bits or more', () {
     // Where it may, and why.
     const allowed = {
-      '../../packages/uplink_crypto/lib/fast_gcm_64.dart': 'the half of lib/net/fast_gcm.dart for 64-bit integers; a browser gets fast_gcm_web.dart',
+      '../../packages/uplink_crypto/lib/fast_gcm_64.dart': 'the half of packages/uplink_crypto/lib/fast_gcm.dart for 64-bit integers; a browser gets fast_gcm_web.dart',
       '../../packages/uplink_crypto/lib/keccak.dart': 'its 64-bit lanes (Int64List, << 32 and >>> 63) are used only off the web (_web); a browser runs _permute32 on 32-bit halves',
       '../../packages/uplink_crypto/lib/ml_kem.dart': 'Compress takes a product\'s top bits with >> 32 only off the web (_web); in a browser it divides by 2^32, exact for a double',
     };
@@ -270,7 +270,7 @@ void main() {
       }
     }
     expect(files, greaterThan(300));
-    expect(found, isEmpty, reason: 'A shift keeps 32 bits in a browser: write the number out, or split the file as lib/net/fast_gcm.dart is.\n${found.join('\n')}');
+    expect(found, isEmpty, reason: 'A shift keeps 32 bits in a browser: write the number out, or split the file as packages/uplink_crypto/lib/fast_gcm.dart is.\n${found.join('\n')}');
     // And the four that were `1 << 40` are still 2^40 here.
     expect(SpaceFile.maxSize, 1099511627776);
     expect(UsernameOverlay.base, 1099511627776);

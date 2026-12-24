@@ -27,6 +27,11 @@ Build native helpers from the repository root using the scripts under **tool/bui
 
 ## Flutter imports
 
+Import libraries from their owning package. For example, use `package:uplink_routes/carrier.dart` for `Carrier`.
+Declare the package directly in each consuming app's `pubspec.yaml`. Keep platform selection inside the
+package by importing its public entry point. App libraries that combine several APIs or add behavior can
+still re-export those APIs.
+
 Shared controls live in [lib/ui/common/](../apps/uplink/lib/ui/common/). Screens that combine controls can import
 [common.dart](../apps/uplink/lib/ui/common.dart). Inside a component, import the individual files it uses to avoid
 a dependency on unrelated screens. The [icon exports](../apps/uplink/lib/art/app_icon.dart) and

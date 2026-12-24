@@ -1,4 +1,4 @@
-// The browser's own sealing of a Files space's chunks (lib/net/file_seal_async_web.dart, WebCrypto) held to the app's
+// The browser's own sealing of a Files space's chunks (packages/uplink_crypto/lib/file_seal_async_web.dart, WebCrypto) held to the app's
 // (FileSeal, FastGcm): the same bytes, both ways, and the same refusals. Run in a browser:
 //   flutter test --platform chrome test/file_seal_browser_test.dart
 // (on a computer it is passed over: it needs a page's crypto.subtle).

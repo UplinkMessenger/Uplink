@@ -35,7 +35,7 @@ Uint8List _box(String type, List<Uint8List> body) {
   return b.toBytes();
 }
 
-/// A sound track as a muxer writes one, enough of it to be named (lib/voice/mp4_names.dart): a header and a handler.
+/// A sound track as a muxer writes one, enough of it to be named (packages/uplink_voice/lib/mp4_names.dart): a header and a handler.
 Uint8List _soundTrak() => _box('trak', [
       _box('tkhd', [Uint8List(84)]),
       _box('mdia', [

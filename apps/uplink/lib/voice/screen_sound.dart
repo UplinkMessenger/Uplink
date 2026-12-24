@@ -4,7 +4,7 @@
 ///
 /// - **Whoever shares** a screen or a window from a PC or a Mac may send what the computer plays with it: everything
 ///   but this app's own sound (so nobody hears the call back), or the one app whose window is shared. Their 'me' says
-///   so ('sa' beside 's'). The sound is taken by the media ([ShareSoundSource], lib/voice/rtc.dart): on a PC what
+///   so ('sa' beside 's'). The sound is taken by the media ([ShareSoundSource], packages/uplink_voice/lib/rtc.dart): on a PC what
 ///   flutter_webrtc's own capture gives with the screen, on a Mac a Core Audio tap (macos/Runner/ScreenSound.swift).
 /// - **It goes** from their device to each viewer's over a connection of its own, asked for by the viewer and made by
 ///   the sharer, as the music played to a call does (spotify.dart, whose listener's connection this uses): stereo

@@ -55,7 +55,7 @@ enum SpaceKind {
 /// **Who is connected** is shown without joining: the hub is asked to say who is in each channel ([VoiceRoute.look]).
 /// Names come from the members themselves, sealed, as they join ([VoiceSession]).
 ///
-/// **The sound and picture** go between the phones directly (WebRTC; lib/voice/rtc.dart), each to each: the hub
+/// **The sound and picture** go between the phones directly (WebRTC; packages/uplink_voice/lib/rtc.dart), each to each: the hub
 /// carries only how to connect. Sound is Opus at its highest: 48 kHz, stereo, 510 kb/s, no discontinuous
 /// transmission ([highestOpus]); video is sent at up to 1080p and 12 Mb/s, holding resolution over frame rate.
 /// That is as close to lossless as a live call carries: Opus at 510 kb/s is beyond what people hear as different
@@ -238,7 +238,7 @@ abstract class VoicePeer {
   Future<void> close();
 }
 
-/// Media whose connections say when they fail, and can be made to go through the relay alone (lib/voice/rtc.dart).
+/// Media whose connections say when they fail, and can be made to go through the relay alone (packages/uplink_voice/lib/rtc.dart).
 ///
 /// Matt, 2026-11-21: "Sometimes calls are not negotiating in voice chats and I can't connect to another person, if p2p
 /// fails please connect over voice through the relay", then "Try to negotiate over the relay first". Where the hub
@@ -255,7 +255,7 @@ abstract class FallbackMedia implements VoiceMedia {
   bool get hasRelay;
 }
 
-/// Media that can share this device's screen in a call (GMFB-27; lib/voice/rtc.dart). Apart from [VoiceMedia] so the
+/// Media that can share this device's screen in a call (GMFB-27; packages/uplink_voice/lib/rtc.dart). Apart from [VoiceMedia] so the
 /// stand-ins in tests need not.
 abstract class ScreenMedia {
   /// This device can capture its screen: a computer, or Android.
@@ -287,7 +287,7 @@ class ScreenSource {
   final Uint8List? thumbnail;
 }
 
-/// This device's microphone and camera, and the connections to the others (lib/voice/rtc.dart).
+/// This device's microphone and camera, and the connections to the others (packages/uplink_voice/lib/rtc.dart).
 abstract class VoiceMedia {
   /// How loud each one is now, 0 to 1: `me` for this device's microphone, and each other member by id. What the
   /// call's faces ripple with while someone talks.
@@ -370,7 +370,7 @@ class VoiceMember {
 class VoiceSession extends ChangeNotifier {
   VoiceSession({required this.channel, required this.route, required this.media, required this.name, this.username, this.kbps = 510, this.stereo = true});
 
-  /// Opus as the settings ask (lib/voice/voice_settings.dart).
+  /// Opus as the settings ask (packages/uplink_voice/lib/voice_settings.dart).
   final int kbps;
   final bool stereo;
 

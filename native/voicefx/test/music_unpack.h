@@ -1,4 +1,4 @@
-/* Reads what music_pack made back, for the tests alone (the app reads it in lib/voice/flac.dart): written from FLAC's
+/* Reads what music_pack made back, for the tests alone (the app reads it in packages/uplink_voice/lib/flac.dart): written from FLAC's
  * format (RFC 9639), not from music_pack.c. Answers the frames, or a negative number naming what is wrong. */
 #ifndef MUSIC_UNPACK_H
 #define MUSIC_UNPACK_H

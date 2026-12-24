@@ -284,7 +284,7 @@ class WindowsMusic implements MusicSource {
   WindowsMusic(this.settings);
 
   /// The call's own: WebRTC keeps one set of sound processing for every track a device sends, and the last track
-  /// added sets it. So the music's track asks for just what the microphone's does (lib/voice/rtc.dart, _audioAsked),
+  /// added sets it. So the music's track asks for just what the microphone's does (packages/uplink_voice/lib/rtc.dart, _audioAsked),
   /// and the microphone's echo cancelling is never switched off by it. A custom track's sound goes through none of it.
   final VoiceSettings settings;
 

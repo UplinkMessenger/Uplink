@@ -9,7 +9,7 @@ import 'package:ghost_relay/keccak.dart' as relay_keccak;
 import 'package:ghost_relay/secp256k1.dart';
 import 'package:pointycastle/export.dart' show Argon2BytesGenerator, Argon2Parameters;
 
-/// An Uplink account's cryptography (lib/account/account_crypto.dart) held to the published vectors, so
+/// An Uplink account's cryptography (packages/uplink_crypto/lib/account_crypto.dart) held to the published vectors, so
 /// the words written down open the same address in any BIP-39 wallet, and to the relay's own arithmetic, so what the
 /// app signs is what the relay recovers.
 void main() {

@@ -11,7 +11,7 @@ import 'package:uplink_crypto/ml_kem.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
-/// Forward secrecy between friends and between an account's own devices (GMFB-26, lib/net/forward_secrecy.dart,
+/// Forward secrecy between friends and between an account's own devices (GMFB-26, packages/uplink_crypto/lib/forward_secrecy.dart,
 /// docs/FORWARD_SECRECY.md): the sealing on its own, then switchboards talking over a stand-in for the relay's hub that
 /// hands a packet for an id to every device of it that is connected, or keeps it for the first to come.
 

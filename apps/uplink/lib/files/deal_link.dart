@@ -6,7 +6,7 @@
 ///   what the link names and when it runs out, and can open none of it.
 /// - **What it says** ([DealManifest]) is sealed with that key: a title, who shared it, whether a viewer is asked who
 ///   they are and has that drawn across every file (watermark), whether downloads are offered, and each file's name,
-///   size, kind, blob and the key and nonce prefix it was sealed with in the space (lib/net/file_seal.dart). The files
+///   size, kind, blob and the key and nonce prefix it was sealed with in the space (packages/uplink_crypto/lib/file_seal.dart). The files
 ///   themselves are the space's own sealed bytes: nothing is sealed or uploaded again.
 /// - **Each view** is written by the viewer's browser, sealed with the same key ([DealView]): their name and email
 ///   where asked, which file, and their browser.

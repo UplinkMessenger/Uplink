@@ -18,7 +18,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// Recording a call (lib/voice/recorder.dart, lib/voice/mp4_names.dart, lib/plugins/record_call.dart).
+/// Recording a call (lib/voice/recorder.dart, packages/uplink_voice/lib/mp4_names.dart, lib/plugins/record_call.dart).
 
 Uint8List _box(String type, List<Uint8List> body) {
   final size = 8 + body.fold<int>(0, (n, b) => n + b.length);

@@ -36,7 +36,7 @@ bool namedAsRecording(String name) => RegExp(r'^rec[0-9a-f]+\.mp4$', caseSensiti
 
 /// The call's recording in the file at [path], to open in the mixer, or null where it is not one.
 ///
-/// A recording is known by what the recorder wrote in it (lib/voice/mp4_names.dart): sound in every track, the first
+/// A recording is known by what the recorder wrote in it (packages/uplink_voice/lib/mp4_names.dart): sound in every track, the first
 /// named Everyone, then a track for each voice. One with a picture in it is left to the player, which shows it: a
 /// recording made with video (GMFB-42) opened from a Files space or a chat plays there with its picture. From the list
 /// of recordings it still opens in the mixer, which reads the voices and never the video (it is the last track).

@@ -1,7 +1,7 @@
 /// A plugin's note in a space's chat drawn as its card: the plugin's icon on its
 /// colour (on red for something going on now), a title, a line under it, and facts in a row, each with its icon.
 ///
-/// The note is lib/voice/plugin_note.dart; what a plugin draws for it is GhostPlugin.card. A note no plugin here draws
+/// The note is packages/uplink_plugin_sdk/lib/plugin_note.dart; what a plugin draws for it is GhostPlugin.card. A note no plugin here draws
 /// is shown as its words.
 library;
 

@@ -58,7 +58,7 @@ class MicNotSwitched implements Exception {
 typedef HeadsetOffer = ({String headset, OwnMic mic});
 
 abstract final class HeadsetNote {
-  /// How often a call looks again: a headset is put on, or its microphone let go of (lib/voice/rtc.dart lets go of a
+  /// How often a call looks again: a headset is put on, or its microphone let go of (packages/uplink_voice/lib/rtc.dart lets go of a
   /// headset's after a while muted), at any time. A look opens nothing: it reads what the system says of two devices.
   static const lookEvery = Duration(seconds: 2);
 
@@ -110,7 +110,7 @@ abstract final class HeadsetNote {
   ///
   /// The press changes the system's own microphone, which a call follows where it is told none ([RtcMedia.input]
   /// empty): none chosen in Settings › Voice and video, or a Mac's call without Apple's voice processing, which is told
-  /// the system's own alone (lib/voice/rtc.dart). Where it talks through one chosen, nothing is said. Where the system's
+  /// the system's own alone (packages/uplink_voice/lib/rtc.dart). Where it talks through one chosen, nothing is said. Where the system's
   /// own is this computer's already, or another that is no headset's (a USB microphone), the headset's microphone is
   /// some other app's: changing the system's would change only what the person chose.
   static Future<HeadsetOffer?> look(RtcMedia media, {AppState? app}) async {
@@ -126,7 +126,7 @@ abstract final class HeadsetNote {
   /// (MusicOut.useMic): the call, talking through the system's own, follows it, and the headset, its microphone let go
   /// of, plays as it should again. The call's WebRTC is not told a microphone, and nothing is kept in Settings › Voice
   /// and video: a Mac's call without Apple's voice processing, as a call is unless "Lower other sounds in calls" is on,
-  /// can be told no microphone but the system's own (lib/voice/rtc.dart: one chosen in it stopped the call's sound
+  /// can be told no microphone but the system's own (packages/uplink_voice/lib/rtc.dart: one chosen in it stopped the call's sound
   /// until it ended, measured 2026-12-04). Throws [MicNotSwitched] where the system would not.
   static Future<void> use(OwnMic mic) async {
     final test = useForTest;

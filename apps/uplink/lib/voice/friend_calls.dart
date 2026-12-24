@@ -2,7 +2,7 @@
 /// video call, the way you would a phone, without making a space first").
 ///
 /// A call between two friends by username is a channel of its own that only the two of them can work out: its seed is
-/// made from their two names ([channelWith]), so the call is the existing WebRTC call of a space (lib/voice/rtc.dart,
+/// made from their two names ([channelWith]), so the call is the existing WebRTC call of a space (packages/uplink_voice/lib/rtc.dart,
 /// with the relay's TURN server where the two can't reach each other), with no space made and nothing listed.
 ///
 /// Ringing is said in sealed `voice` envelopes, as a group's ringing is (lib/voice/channels.dart):

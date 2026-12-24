@@ -1,4 +1,4 @@
-// What is done to the microphone before Opus, on Windows (lib/voice/voice_fx.dart): RNNoise, DeepFilterNet where the
+// What is done to the microphone before Opus, on Windows (packages/uplink_voice/lib/voice_fx.dart): RNNoise, DeepFilterNet where the
 // build made it, and the gain, from native/voicefx, set as
 // the capture post-processing of flutter_webrtc's own WebRTC. flutter_webrtc's DLL hands out its instance
 // (FlutterWebRTCPluginSharedInstance), and its audio_processing() is libwebrtc's RTCAudioProcessing, whose

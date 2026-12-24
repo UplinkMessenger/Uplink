@@ -9,7 +9,7 @@ import 'package:ghost_messaging/voice/spotify_lossless.dart';
 import 'support/lossless_stand_ins.dart';
 
 /// The music's chunks as native/voicefx/music_pack.c makes them (test/support/music_chunks.bin, written by
-/// native/voicefx/test/run_pack.sh fixture), read in Dart (lib/voice/flac.dart, lib/voice/spotify_lossless.dart).
+/// native/voicefx/test/run_pack.sh fixture), read in Dart (packages/uplink_voice/lib/flac.dart, lib/voice/spotify_lossless.dart).
 void main() {
   final chunks = musicChunks();
 

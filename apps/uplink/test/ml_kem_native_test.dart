@@ -11,8 +11,8 @@ import 'package:uplink_crypto/ml_kem_native.dart';
 import 'package:uplink_crypto/ml_kem_native_web.dart' as web;
 import 'package:pointycastle/export.dart';
 
-/// ML-KEM-768 in the Rust core (native/p2p, src/mlkem.rs: libcrux; lib/net/ml_kem_native.dart) held to the pure-Dart
-/// one (lib/net/ml_kem.dart), which test/ml_kem_test.dart holds to Go and OpenSSL: the same bytes for every vector in
+/// ML-KEM-768 in the Rust core (native/p2p, src/mlkem.rs: libcrux; packages/uplink_crypto/lib/ml_kem_native.dart) held to the pure-Dart
+/// one (packages/uplink_crypto/lib/ml_kem.dart), which test/ml_kem_test.dart holds to Go and OpenSSL: the same bytes for every vector in
 /// test/vectors/ml_kem_768.json and for a few hundred random seeds and messages, each one's ciphertexts opened by the
 /// other, the same keys refused, and forward secrecy's post-quantum sealing across the two.
 ///

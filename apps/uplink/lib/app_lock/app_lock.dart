@@ -623,7 +623,7 @@ class AppLock extends ChangeNotifier {
 /// Works a PIN and its salt into the hash that is kept: [PinHash.of] in the app, something quick in a test.
 typedef PinHasher = Future<Uint8List> Function(String pin, Uint8List salt, int memoryKiB, int passes);
 
-/// The PIN's hash: Argon2id (pointycastle's, as the account's password is hashed, lib/account/account_crypto.dart)
+/// The PIN's hash: Argon2id (pointycastle's, as the account's password is hashed, packages/uplink_crypto/lib/account_crypto.dart)
 /// under a salt of its own, off the main isolate. Lighter than a password's (19 MiB, 2 passes: a few tenths of a
 /// second on a phone) since it is run at every unlock; with at most a hundred million PINs no setting would keep the
 /// hash safe from someone who holds it.

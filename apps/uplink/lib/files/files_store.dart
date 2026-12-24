@@ -61,7 +61,7 @@ export 'file_sink.dart' show HeldFiles;
 /// - **Live.** When a device adds to the log it says `{"t": "files", "seq": n}` in the space's chat room, sealed with
 ///   the space's key; everyone with the space open reads the log again. An older build ignores the word. A device that
 ///   was away catches up from its last number on opening, and an open space looks again every [poll] besides.
-/// - **Going up** ([upload]): one file at a time, sealed in chunks (lib/net/file_seal.dart) a few megabytes a request.
+/// - **Going up** ([upload]): one file at a time, sealed in chunks (packages/uplink_crypto/lib/file_seal.dart) a few megabytes a request.
 ///   The queue is kept on disk, so a file half sent when the app closes picks up where the relay says it got to.
 ///   On a phone the picked file is first copied into the app's own folder ([FilePlatform.keep]), since Android's
 ///   permission to read what was picked ends with the app. Once it is all there it is added to the log, and a line is

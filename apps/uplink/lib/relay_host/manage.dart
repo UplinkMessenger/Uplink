@@ -33,7 +33,7 @@ abstract final class ManageOp {
 const manageWindow = Duration(minutes: 5);
 const manageNonces = 4096;
 
-/// The contracts' canonical JSON as bytes: keys sorted at every depth, no spaces (as lib/plugins/pack/canonical.dart
+/// The contracts' canonical JSON as bytes: keys sorted at every depth, no spaces (as packages/uplink_plugin_kit/lib/canonical.dart
 /// makes it, which brings in the app; this half must not).
 List<int> canonicalBytes(Object? value) => utf8.encode(jsonEncode(_sorted(value)));
 

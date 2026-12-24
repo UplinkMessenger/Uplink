@@ -1,4 +1,4 @@
-// Windows' own default microphone and speaker, for a call's "System default" (lib/voice/rtc.dart, RtcMedia._systemOwn):
+// Windows' own default microphone and speaker, for a call's "System default" (packages/uplink_voice/lib/rtc.dart, RtcMedia._systemOwn):
 // the `ghost/default_devices` channel. flutter_webrtc opens a sound device by its place in its list, and the first
 // listed for a track that asks for none; that list is Windows' order of its devices, not Windows' choice of one. So
 // "System default" opened whichever came first, and with a Bluetooth headset paired that could be the headset's

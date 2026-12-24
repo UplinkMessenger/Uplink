@@ -1030,7 +1030,7 @@ class Sms {
   static String browserName = 'Browser';
 
   /// Whether a voice or video call can be made or joined here: on every phone and computer; in a browser where its
-  /// build has them ([browserCalls]), through the page's own WebRTC (lib/voice/call_sound.dart plays what arrives).
+  /// build has them ([browserCalls]), through the page's own WebRTC (packages/uplink_voice/lib/call_sound.dart plays what arrives).
   static bool get callsHere => !browser || browserCalls;
 
   /// Calls in a browser (GMFB-30, GMFB-51): lib/web/app.dart sets this as the page starts, on in every build unless it

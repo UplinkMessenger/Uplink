@@ -324,7 +324,7 @@ The [Team Uplink workflow](#review-with-team-uplink) controls plugin moderation.
   developer, where one can't be fetched as the package names it, until each has loaded, and where one can't be shown
   here (it can't be checked). Notes, a report's words and the reviewer's notes are checked as the relay holds them (a
   plugin's rule for words, their length in UTF-16 code units) before they are sent, and line ends are made one kind.
-- **Legacy signatures** use the P-256 device keys in `lib/plugins/pack/review_keys.dart`. New wallet approvals use the on-chain Team Uplink roster. Each signature format is checked using its own message format and key type.
+- **Legacy signatures** use the P-256 device keys in `packages/uplink_plugin_kit/lib/review_keys.dart`. New wallet approvals use the on-chain Team Uplink roster. Each signature format is checked using its own message format and key type.
 - **Retiring a legacy P-256 key.** Make the retirement as soon as the key is pinned (Make a retirement for this key copies it) and
   keep it offline. If the key is ever lost or taken, send it:
 

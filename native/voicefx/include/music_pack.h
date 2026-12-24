@@ -2,7 +2,7 @@
  * quality for the other user they said it sounds compressed I'd like it to stream lossless audio"): 48 kHz stereo 16-bit
  * made FLAC frames of their own, each of which stands by itself, so one that is lost takes nothing with it. Only what is
  * quick and small of FLAC is used: its fixed predictors, Rice coding, and the four ways two channels may be told, which
- * any FLAC decoder takes (the Mac's own does: tool/spotify/check.sh). The other end is lib/voice/flac.dart. */
+ * any FLAC decoder takes (the Mac's own does: tool/spotify/check.sh). The other end is packages/uplink_voice/lib/flac.dart. */
 #ifndef MUSIC_PACK_H
 #define MUSIC_PACK_H
 

@@ -180,7 +180,7 @@ class DeskCrypto {
 
   /// Seals or opens one frame under [key], with [counter] as its nonce. Throws where a frame does not open.
   static Uint8List _gcm(bool seal, List<int> key, int counter, List<int> input) {
-    // FastGcm: pointycastle's GCM bytes, about ten times faster (lib/net/fast_gcm.dart); a failed opening throws, as
+    // FastGcm: pointycastle's GCM bytes, about ten times faster (packages/uplink_crypto/lib/fast_gcm.dart); a failed opening throws, as
     // pointycastle's did.
     final g = FastGcm(key);
     final data = Uint8List.fromList(input);

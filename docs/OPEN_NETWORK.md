@@ -371,7 +371,7 @@ Tried against a relay on this machine (`dart run services/relay/bin/relay.dart`)
 **Calls** (GMFB-30, GMFB-51) are the app's own call code (`lib/voice/`: the room protocol, its sealing, the TURN relay
 the hub hands out) on the browser's WebRTC: flutter_webrtc has a browser half, so `RtcMedia` runs there as it is. What
 differs is small: a browser plays a received sound only through a media element of the page's, so
-`lib/voice/call_sound.dart` puts each person's sound in an audio element (at their volume, up to as loud as they
+`packages/uplink_voice/lib/call_sound.dart` puts each person's sound in an audio element (at their volume, up to as loud as they
 arrive; silenced as muting and deafening say; through the speaker chosen where the browser lets a page choose one,
 which Safari doesn't). Settings › Voice and video there has the microphone, the browser's own noise suppression, the
 sound's bit rate, stereo, echo cancellation and automatic gain, and the camera's quality, and says what a browser's call leaves out: recording, the voice changer, noise
@@ -387,7 +387,7 @@ more reason the app has an address of its own.
 
 **Files spaces** (GMFB-30's last box) are the app's own files layer (`lib/files/`) with the few places it touches the
 device split off, as the rest of the web client was. What a browser does differently is only where bytes come from and
-go to; every rule stays in one place for both: the sealing and its chunks (`lib/net/file_seal.dart`), the relay's
+go to; every rule stays in one place for both: the sealing and its chunks (`packages/uplink_crypto/lib/file_seal.dart`), the relay's
 files routes, their signing and their errors (`FilesApi`), and the log, the roster, the queue and the rules of who may
 do what (`FilesStore`). The split, smallest first:
 
@@ -395,7 +395,7 @@ do what (`FilesStore`). The split, smallest first:
 | --- | --- |
 | dart:io's `HttpClient` under `FilesApi` | The page's own `fetch`, its answer read as it streams (`lib/files/files_http.dart`: a pair, with the request built and its answer read in plain Dart, `files_http_fetch.dart`, so a test drives it with a stand-in fetch) |
 | A file's path, read a piece at a time and hashed on another isolate (`FileSource`, `lib/files/file_source.dart`) | The picked or dropped `File`, read a piece at a time with `Blob.slice` and hashed a megabyte at a time between frames |
-| AES-GCM in Dart on isolates (`FastGcm`) | The browser's own AES-GCM (WebCrypto), chunk by chunk, with `FileSeal`'s own nonces and bindings (`lib/net/file_seal_async.dart`); the Dart one in a browser is a megabyte or two a second and holds the page still |
+| AES-GCM in Dart on isolates (`FastGcm`) | The browser's own AES-GCM (WebCrypto), chunk by chunk, with `FileSeal`'s own nonces and bindings (`packages/uplink_crypto/lib/file_seal_async.dart`); the Dart one in a browser is a megabyte or two a second and holds the page still |
 | The part file and the cache folder | What comes down goes into a `Blob` a chunk at a time (`lib/files/file_sink.dart`), checked against its SHA-256 as it comes, then saved with the browser's own download or shown in the page (pictures, videos and sounds where the app shows them) |
 | The lists, the queue and the cache kept on disk | Nothing kept: a space's list is read from the relay each time the page opens it, an upload stops with the tab (the relay lets its part go a day later, or Remove does), and what came down lasts until the tab closes |
 

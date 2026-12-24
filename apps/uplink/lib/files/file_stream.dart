@@ -49,7 +49,7 @@ abstract class StreamedMedia {
 ///   of 128 bits made for this stream: another app on the device can reach the port, but can't guess the address.
 /// - It answers Range requests (206, Content-Range, HEAD) as any file server does, so ExoPlayer, AVFoundation and
 ///   libmpv seek in it as they would in a file on a website. For each range it works out which sealed chunks
-///   (lib/net/file_seal.dart) hold those bytes, asks the relay for only those with a ranged read, opens each here (its
+///   (packages/uplink_crypto/lib/file_seal.dart) hold those bytes, asks the relay for only those with a ranged read, opens each here (its
 ///   tag checked, so a changed, moved or short chunk is refused, never played), and writes out the plain slice. The
 ///   relay sees what it always has: sealed chunks.
 /// - Each chunk opened is kept on disk beside the app's downloads (`<id>.stream`, written in the order chunks come,

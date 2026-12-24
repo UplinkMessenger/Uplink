@@ -3,7 +3,7 @@ import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 
-/// The phrase language plugins from other developers match texts with (lib/plugins/pack/phrases.dart):
+/// The phrase language plugins from other developers match texts with (packages/uplink_plugin_kit/lib/phrases.dart):
 /// every vector of the format's A.10.11, the two patterns the format pins, the person's own words, the text as it is
 /// prepared, and what a phrase may not hold; then its speed, a full pack of every token on texts made to be slow, and
 /// sixteen packs over a conversation's bubbles (each a median, and proven with every core busy: 0.3 of the spec).

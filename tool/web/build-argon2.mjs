@@ -13,7 +13,7 @@
  * WHAT IS IN THE FILE
  *   Argon2id (version 0x13) and nothing else of the package, to be run as a worker: the page starts it, posts
  *   `{password, salt, memoryKiB, passes, lanes, length}` (bytes and numbers) and is posted `{key}` back, or `{error}`
- *   (lib/account/argon2_browser_web.dart). A second of work is then on a thread of its own, and the page goes on
+ *   (packages/uplink_crypto/lib/argon2_browser_web.dart). A second of work is then on a thread of its own, and the page goes on
  *   drawing. The package's own "async" Argon2 would not do: it gives way only to promises, never to the page.
  *   Run anywhere else (here, to check it) it defines `globalThis.ghostArgon2id(password, salt, memoryKiB, passes,
  *   lanes, length)` and does nothing.

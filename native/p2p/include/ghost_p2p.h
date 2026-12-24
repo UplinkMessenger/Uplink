@@ -168,7 +168,7 @@ void ghost_vpn_stop(void);
 /*
  * ML-KEM-768 (NIST FIPS 203; native/p2p/src/mlkem.rs, Cryspen's libcrux-ml-kem): the post-quantum half of forward
  * secrecy's one-off keys. Looked up apart from the functions above, and outside GHOST_P2P_ABI: a library without them
- * leaves the app its own ML-KEM in Dart (lib/net/ml_kem.dart). They keep no state and start nothing; each may be
+ * leaves the app its own ML-KEM in Dart (packages/uplink_crypto/lib/ml_kem.dart). They keep no state and start nothing; each may be
  * called from any thread, from several at once. Every input is read whole before anything is written, so an answer
  * may go into the buffer an input came in. The caller makes the seed and the message from a secure random source.
  */

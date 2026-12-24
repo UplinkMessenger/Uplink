@@ -4,7 +4,7 @@
 
 #include <flutter/binary_messenger.h>
 
-// Answers lib/voice/rtc.dart's "get" on "ghost/default_devices" (SoundDevices.defaults).
+// Answers packages/uplink_voice/lib/rtc.dart's "get" on "ghost/default_devices" (SoundDevices.defaults).
 void RegisterDefaultDevices(flutter::BinaryMessenger* messenger);
 
 #endif

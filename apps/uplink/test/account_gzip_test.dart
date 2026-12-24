@@ -9,7 +9,7 @@ import 'package:uplink_crypto/gzip_io.dart' as io;
 import 'package:uplink_crypto/gzip_web.dart' as web;
 import 'package:uplink_crypto/crypto.dart';
 
-/// gzip for the account's backup (lib/account/gzip.dart): a backup packed on a phone is
+/// gzip for the account's backup (packages/uplink_crypto/lib/gzip.dart): a backup packed on a phone is
 /// opened in a browser and one packed in a browser on a phone, so each half must open what the other packed.
 void main() {
   final rnd = Random(7);

@@ -1,5 +1,5 @@
 // The cryptography of an Uplink account, ported to the browser from the app's Dart so that the extension
-// arrives at the same keys the app does: messaging/lib/account/account_crypto.dart and messaging/lib/net/crypto.dart.
+// arrives at the same keys the app does: packages/uplink_crypto/lib/account_crypto.dart and packages/uplink_crypto/lib/crypto.dart.
 // Every constant and label here is copied from there; a mismatch would seal a blob the app cannot open.
 //
 // - Recovery words -> BIP-39 seed (PBKDF2-HMAC-SHA512, 2048 rounds, salt "mnemonic").
