@@ -24,6 +24,15 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.16.3', '2026-12-24', [
+    'Discord connects again after a change on its side on 23 December. Sign in by scanning a code with Discord on your phone.',
+    'On a Mac, Slack, X, Instagram, Messenger and Google Messages open their own sign-in page inside Uplink, with no browser extension.',
+    'Set up a new computer in one window: your language, other apps, look, security and notifications.',
+    'Connect another app from the ring under More, without going through Settings.',
+    'X and Messenger follow recent changes in how both send messages, so fewer go missing.',
+    'You can remove a community\'s TL;DR dashboard from its row or its page.',
+    'A phone paired under the app\'s old name can be unpaired from a Mac again.',
+  ]),
   ReleaseNotes('0.16.2', '2026-12-23', [
     'Uplink rests when you look away: decorations pause while you use another app, so an open chat asks far less of your computer.',
     'Search answers as you type, even across tens of thousands of messages, without holding up the keyboard.',

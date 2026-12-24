@@ -69,6 +69,13 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['discord connects again'], LucideMore.qrCode),
+  (['open their own sign-in page inside uplink'], LucideMore.appWindow),
+  (['set up a new computer in one window'], Lucide.laptop),
+  (['connect another app from the ring'], Lucide.link),
+  (['x and messenger follow recent changes'], Lucide.messageSquare),
+  (["remove a community's tl;dr dashboard"], Lucide.trash2),
+  (['a phone paired under the app'], Lucide.unlink),
   (['uplink rests when you look away'], Lucide.pause),
   (['search answers as you type'], Lucide.search),
   (['sending big files, cutting photos'], Lucide.gauge),
