@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -23,6 +24,8 @@ void main() {
 
     test('all example files load and round trip with the same signature payload', () {
       final files = examples.listSync().whereType<File>().where((f) => f.path.endsWith('.uplinkplugin'));
+      final expected = (jsonDecode(File('../../tool/ci/plugin-examples.json').readAsStringSync()) as Map).cast<String, String>();
+      expect(expected, isNotEmpty);
       final ids = <String>{};
       for (final file in files) {
         final checked = parse(file.path);
@@ -31,12 +34,13 @@ void main() {
         expect(pack.portable, isTrue);
         expect(ids.add(pack.id), isTrue);
         expect(file.uri.pathSegments.last, '${pack.id}.uplinkplugin');
+        expect(checked.sha256, expected[file.uri.pathSegments.last], reason: file.path);
         expect(parsePack(checked.canonical!, appVersion: '0.14.4').sha256, checked.sha256);
         if (pack.id == 'stagecues') expect(pack.json, starterBoard(pack.id));
         if (pack.id == 'listeningroom') expect(pack.json, starterMusic(pack.id));
         if (pack.id == 'roundtable') expect(pack.json, starterTool('roundtable'));
       }
-      expect(ids, containsAll(['bills', 'parcels', 'myturn', 'roundtable', 'draftdemo', 'listeningroom', 'stagecues']));
+      expect(ids.map((id) => '$id.uplinkplugin'), unorderedEquals(expected.keys));
     });
 
     for (final name in ['bills', 'parcels', 'myturn']) {

@@ -41,7 +41,9 @@ Other features have entry points for [emoji](../apps/uplink/lib/emoji/emoji.dart
 
 [UplinkMessenger/plugins](https://github.com/UplinkMessenger/plugins) owns the SDK examples. Run `make examples` to check out the recorded commit under `docs/plugins`. Run `make check AREA=plugins` after bootstrap to exercise the SDK, review and submission flows. The three legacy packs in `apps/uplink/test/fixtures/packs` remain independent migration fixtures.
 
-To update examples, merge the changes in the plugins repository first. Check out the reviewed commit in `docs/plugins` and stage that directory in Uplink. Rebuild the docs with both submodules present. If the published downloads change, review and merge the generated site changes in the website repository, then stage its updated pin alongside the examples. Verify both pins with `node tool/build-docs.mjs --check`. To roll back, revert the pin update in Uplink and run `make website`.
+To update examples, merge the changes in the plugins repository first. Check out the reviewed commit in `docs/plugins` and stage that directory in Uplink. For each changed example, review its permissions and use the canonical SHA-256 reported by `dart run bin/uplink_plugin.dart check <path>` from `packages/uplink_plugin_kit` to update `tool/ci/plugin-examples.json`. The standalone verifier and Flutter tests both check that list.
+
+Rebuild the docs with both submodules present. If the published downloads change, review and merge the generated site changes in the website repository, then stage its updated pin alongside the examples. Verify both pins with `node tool/build-docs.mjs --check`. To roll back, revert the pin update in Uplink and run `make website`.
 
 ## Website
 
