@@ -1,6 +1,6 @@
 # Uplink Flutter plugin SDK
 
-Use this package for reviewed Flutter code built into an Uplink distribution. The [DraftSize example](example/draft_size.dart) implements a composer action with only the SDK import. For installable files use the [portable author kit](../uplink_plugin_kit) instead.
+Use this package for reviewed Flutter code built into an Uplink distribution. The [DraftSize example](example/draft_size.dart) implements a composer action with only the SDK import. For installable files use the [portable author kit](https://github.com/UplinkMessenger/plugin-kit) instead.
 
 1. Depend on `uplink_plugin_sdk` by path in the Uplink checkout. Import `package:uplink_plugin_sdk/uplink_plugin_sdk.dart`.
 2. Extend `UplinkPlugin`. Set a stable lowercase ID and name and implement `description`. The default is opt-in, device scope, and a home in Plugins. The constructor also accepts `home`, `settingsOrder`, `requirements`, `onByDefault`, `shelf` and `scopes`.

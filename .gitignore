@@ -56,7 +56,6 @@ app.*.map.json
 
 # Local Go and Rust builds
 /native/link-check/target/
-/native/p2p/target/
 /native/uplink-update/target/
 
 # Local desktop OAuth pilot registration (public client IDs only).

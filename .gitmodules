@@ -7,3 +7,30 @@
 [submodule "native/bridges"]
 	path = native/bridges
 	url = https://github.com/UplinkMessenger/bridges.git
+[submodule "services/relay"]
+	path = services/relay
+	url = https://github.com/UplinkMessenger/relay.git
+[submodule "packages/uplink_crypto"]
+	path = packages/uplink_crypto
+	url = https://github.com/UplinkMessenger/crypto.git
+[submodule "packages/uplink_icons"]
+	path = packages/uplink_icons
+	url = https://github.com/UplinkMessenger/icons.git
+[submodule "packages/glacier"]
+	path = packages/glacier
+	url = https://github.com/UplinkMessenger/glacier-flutter.git
+[submodule "packages/uplink_routes"]
+	path = packages/uplink_routes
+	url = https://github.com/UplinkMessenger/routes.git
+[submodule "packages/uplink_plugin_kit"]
+	path = packages/uplink_plugin_kit
+	url = https://github.com/UplinkMessenger/plugin-kit.git
+[submodule "packages/uplink_voice"]
+	path = packages/uplink_voice
+	url = https://github.com/UplinkMessenger/voice.git
+[submodule "native/voicefx"]
+	path = native/voicefx
+	url = https://github.com/UplinkMessenger/voicefx.git
+[submodule "native/p2p"]
+	path = native/p2p
+	url = https://github.com/UplinkMessenger/p2p.git

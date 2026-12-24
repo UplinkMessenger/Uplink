@@ -835,6 +835,23 @@ void main() {
       expect(ClaudeFixer.nextVersion('name: ghost_messaging\nversion: 0.12.94+1203\n'), '0.12.95');
     });
 
+    test('a fix\'s new worktree gets the parts Uplink pins from their own repositories, before Claude Code starts', () async {
+      final c = await circle(host: owner.id);
+      const dir = '/code/uplink/.claude/worktrees/claude-fix-d00dfe';
+      final f = fixer()..readFile = (path) async => path == '$dir/.gitmodules' ? '[submodule "packages/glacier"]\n\tpath = packages/glacier\n' : 'name: ghost_messaging\n';
+      final q = said('@claude fix the badge', id: 'd00dfeed', from: owner.id);
+      final room = roomOf(c, owner, [q]);
+      hostWith()
+        ..host.fixer = f
+        ..host.heard(room, [q]);
+      await pump();
+      final names = [for (final r in ran) r.exe == 'git' ? r.args[2] : 'claude'];
+      expect(names, ['rev-parse', 'rev-parse', 'worktree', 'submodule', 'claude']);
+      expect(ran[3].args, ['-C', dir, 'submodule', 'update', '--init', '-q', '--', 'native', 'packages', 'services']);
+      claudeDone.complete((code: 0, out: '{}', err: ''));
+      await pump();
+    });
+
     test('landing, in a real git repository: every fix branch onto main, what a fix left uncommitted with it, a fix that no longer applies left alone, and the checkout\'s own uncommitted work untouched', () async {
       final root = await Directory.systemTemp.createTemp('claude-land');
       addTearDown(() => root.delete(recursive: true));

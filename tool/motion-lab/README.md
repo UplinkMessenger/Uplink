@@ -10,10 +10,10 @@ In Uplink, go to **Settings → Appearance → Interface motion**. Subtle is the
 
 | Study | Try it | Implementation |
 | --- | --- | --- |
-| Segment selection | Jump between All and Groups, reverse quickly, then use the arrow keys. | [Segmented control](../../packages/glacier/lib/src/components/segmented_control.dart) and [permission toggles](../../lib/ui/circles/perm_toggle.dart) |
-| Field focus | Click Search and type. The outline shows focus and the text stays in place. | [Field core](../../packages/glacier/lib/src/components/field_core.dart) and [composer](../../lib/ui/composer_box.dart) |
-| Slider feedback | Open chat settings and drag the volume thumb. | [Shared slider](../../lib/ui/slider_track.dart) and [color picker](../../packages/glacier/lib/src/components/color_picker.dart) |
-| Settings switch | Toggle notifications or pinning. The thumb stretches briefly as it changes position. | [Switch](../../packages/glacier/lib/src/components/switch.dart) |
+| Segment selection | Jump between All and Groups, reverse quickly, then use the arrow keys. | [Segmented control](https://github.com/UplinkMessenger/glacier-flutter/blob/main/lib/src/components/segmented_control.dart) and [permission toggles](../../lib/ui/circles/perm_toggle.dart) |
+| Field focus | Click Search and type. The outline shows focus and the text stays in place. | [Field core](https://github.com/UplinkMessenger/glacier-flutter/blob/main/lib/src/components/field_core.dart) and [composer](../../lib/ui/composer_box.dart) |
+| Slider feedback | Open chat settings and drag the volume thumb. | [Shared slider](../../lib/ui/slider_track.dart) and [color picker](https://github.com/UplinkMessenger/glacier-flutter/blob/main/lib/src/components/color_picker.dart) |
+| Settings switch | Toggle notifications or pinning. The thumb stretches briefly as it changes position. | [Switch](https://github.com/UplinkMessenger/glacier-flutter/blob/main/lib/src/components/switch.dart) |
 
 ## Conversation studies
 

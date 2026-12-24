@@ -1,6 +1,6 @@
 # Uplink source layout
 
-This checkout includes the source for local dependencies. Run **make bootstrap** at the root, then **make run**. Use **make run ARGS="-d macos"** to select a device.
+Run **make bootstrap** at the root, then **make run**. Bootstrap fetches the [parts pinned from their own repositories](#parts-pinned-from-their-own-repositories). Use **make run ARGS="-d macos"** to select a device.
 The native entry point is [lib/main.dart](../lib/main.dart). The [browser entry point](../lib/web/main.dart)
 uses the same Flutter package and the host page in [web](../web/).
 
@@ -13,7 +13,7 @@ The folders `lib`, `test`, `tool`, `native`, `packages` and `assets` each have a
 | [packages](../packages/) | Local Dart packages including Glacier, icons, crypto, routing, plugin APIs and voice |
 | [Notes](https://github.com/UplinkMessenger/notes) | Markdown editor, merge library, renderer, fonts and editor tests, pinned in the [app manifest](../pubspec.yaml) |
 | [native](../native/) including [bridges](https://github.com/UplinkMessenger/bridges) | Native libraries and network helpers, built by the scripts in [tool](../tool/) |
-| [services/relay](../services/relay/) | Dart relay server, also used when hosting inside the app |
+| [services/relay](https://github.com/UplinkMessenger/relay) | Dart relay server, also used when hosting inside the app |
 | [docs/plugins](https://github.com/UplinkMessenger/plugins) | Pinned installable examples for the [plugin SDK](plugin-sdk.md) |
 | [tool](../tool/) | Dart tools that use the Flutter package and its tests |
 | [tool/build](../tool/build/) | Native bridge, client and relay build scripts |
@@ -59,6 +59,15 @@ These folders are submodules. Uplink builds with the commit it pins, and the cod
 | Folder | Repository | Contents |
 | --- | --- | --- |
 | native/bridges | [bridges](https://github.com/UplinkMessenger/bridges) | The network helpers |
+| native/p2p | [p2p](https://github.com/UplinkMessenger/p2p) | Direct connections, Tor and post-quantum keys |
+| native/voicefx | [voicefx](https://github.com/UplinkMessenger/voicefx) | Noise removal and voice effects for calls |
+| packages/glacier | [glacier-flutter](https://github.com/UplinkMessenger/glacier-flutter) | The UI kit |
+| packages/uplink_crypto | [crypto](https://github.com/UplinkMessenger/crypto) | Message sealing, keys and account cryptography |
+| packages/uplink_icons | [icons](https://github.com/UplinkMessenger/icons) | The icons |
+| packages/uplink_plugin_kit | [plugin-kit](https://github.com/UplinkMessenger/plugin-kit) | The format of installable plugins |
+| packages/uplink_routes | [routes](https://github.com/UplinkMessenger/routes) | The local network and LoRa |
+| packages/uplink_voice | [voice](https://github.com/UplinkMessenger/voice) | The engine behind calls |
+| services/relay | [relay](https://github.com/UplinkMessenger/relay) | The relay server, which the app can also run |
 
 **make bootstrap** fetches them. So does `git clone --recurse-submodules`. After pulling a change that moves a pin, run **make parts**.
 
@@ -69,6 +78,10 @@ To change a part:
 3. In the folder, check out the merged commit. In Uplink, stage the folder and open a pull request that moves the pin. Uplink's checks then run with the new commit.
 
 **make parts** puts each folder back to its pinned commit, so commit your work in a part first.
+
+Some files are the same in two parts, and tests here hold them so. For example, `lib/market_core.dart` in the relay is `lib/core_feature.dart` in the plugin kit. Change both, then move both pins together.
+
+A relay pin that reaches main runs the [relay workflow](../.github/workflows/relay.yml), which publishes a new version when the relay's `pubspec.yaml` names one. It doesn't change the running relays. `tool/release/deploy-relays.mjs` does that.
 
 A helper's version is the Git tree of its folder. Uplink accepts only a published helper of the same version, so moving the bridges pin to a commit that changes a helper means publishing that helper too. The bridges branch `next-helpers` collects small changes for the next time.
 

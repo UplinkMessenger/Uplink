@@ -66,7 +66,7 @@ On Linux, `make dev` starts a loopback relay and a fresh desktop profile in a pr
 
 To try smaller image caches and process-local glibc allocator settings, run `make dev LOW_MEMORY=1`. For a **release build using the regular desktop profile**, quit any existing instance and use `make run-low-memory`. The next normal launch uses the usual settings.
 
-The app builds from a regular checkout. For documentation and cross-project tests, run **make website** to fetch the pinned [website](https://github.com/UplinkMessenger/website) and [plugin examples](https://github.com/UplinkMessenger/plugins). **make test** initializes missing fixtures. Use **make examples** to fetch just the examples.
+Bootstrap fetches the parts of the app that have [repositories of their own](docs/REPOS.md#parts-pinned-from-their-own-repositories). For documentation and cross-project tests, run **make website** to fetch the pinned [website](https://github.com/UplinkMessenger/website) and [plugin examples](https://github.com/UplinkMessenger/plugins). **make test** initializes missing fixtures. Use **make examples** to fetch just the examples.
 
 [Source layout](docs/REPOS.md) · [Run the tests](docs/TESTING.md) · [Build an installable plugin](https://uplinkmessenger.com/docs/build-a-plugin/)
 

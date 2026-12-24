@@ -6,7 +6,7 @@ Use a **portable plugin** for an installable feature that fits an existing host 
 
 ## Image generation over MCP
 
-Starting with 0.15.19, a portable package can request only `mcp.images` and supply a single [image service profile](../packages/uplink_plugin_kit/README.md#mcp-image-providers). The manifest owns the provider identity, HTTPS endpoint, sign-in metadata, tool selection, PNG icon and optional PNG cover. Reviewers need a compatible client. Verify the exact hosts, authorization issuer, ownership, public client IDs, cost, logo rights and image tool behavior before signing.
+Starting with 0.15.19, a portable package can request only `mcp.images` and supply a single [image service profile](https://github.com/UplinkMessenger/plugin-kit/blob/main/README.md#mcp-image-providers). The manifest owns the provider identity, HTTPS endpoint, sign-in metadata, tool selection, PNG icon and optional PNG cover. Reviewers need a compatible client. Verify the exact hosts, authorization issuer, ownership, public client IDs, cost, logo rights and image tool behavior before signing.
 
 Only a reviewed, enabled installation can connect. A development preview or unapproved download cannot start a session. The host discovers tools and permits one explicit image generation per request with optional status checks. It never forwards a chat or credentials to the plugin. Separate device grants are bound to the account, publisher and connection details. Changing endpoints requires reconnecting. Dismissing a preview never sends the image.
 
@@ -20,7 +20,7 @@ The standalone Personal Spaces pack also used `ghost-plugin/3`. The CLI identifi
 
 Visual packs (`ghost-plugin/3`) already supported scoped typing effects. The fixed `ghost-plugin/4` declarations for Vault, Drop and Share Location select native features. Both paths now use the same SDK adapter while retaining their validation, permission checks, original bytes and signatures. The CLI preserves both during migration.
 
-The new model moves the Flutter contract into [uplink_plugin_sdk](../packages/uplink_plugin_sdk), puts placement and scope on each plugin and makes [bundled.dart](../lib/plugins/bundled.dart) the distribution's ordered list of trusted entry points. The host still owns navigation, grants, message eligibility, storage and revocation. The [author kit](../packages/uplink_plugin_kit) compiles and checks the portable instruction set. A single [adapter](../lib/plugins/pack/pack_plugin.dart) maps checked modules to SDK hooks.
+The new model moves the Flutter contract into [uplink_plugin_sdk](../packages/uplink_plugin_sdk), puts placement and scope on each plugin and makes [bundled.dart](../lib/plugins/bundled.dart) the distribution's ordered list of trusted entry points. The host still owns navigation, grants, message eligibility, storage and revocation. The [author kit](https://github.com/UplinkMessenger/plugin-kit) compiles and checks the portable instruction set. A single [adapter](../lib/plugins/pack/pack_plugin.dart) maps checked modules to SDK hooks.
 
 | Change | Builder | App | Marketplace relay |
 | --- | --- | --- | --- |
@@ -41,7 +41,7 @@ dart packages/uplink_plugin_kit/bin/uplink_plugin.dart build standup.json standu
 
 In a development build, tap **Settings → About → Version** twelve times. Open **Settings → Developer → Plugins in development**, load the file or paste the JSON, then choose **Try it**. Enter 39 minutes and add one person. The result is 13 minutes. The copy button previews the value there. Enable it after reviewing the disclosures to use it in the text composer, workspace menu or call controls. Closing the page clears its inputs and state.
 
-To write Dart instead of hand-editing JSON, see the runnable [label formatter](../packages/uplink_plugin_kit/example/formatter.dart). Import `package:uplink_plugin_kit/sdk.dart` and use `ToolBuilder`, `MessageBuilder` or `FormBuilder`. The Dart generator runs on the builder's machine. Distribute the checked JSON only.
+To write Dart instead of hand-editing JSON, see the runnable [label formatter](https://github.com/UplinkMessenger/plugin-kit/blob/main/example/formatter.dart). Import `package:uplink_plugin_kit/sdk.dart` and use `ToolBuilder`, `MessageBuilder` or `FormBuilder`. The Dart generator runs on the builder's machine. Distribute the checked JSON only.
 
 ```sh
 dart packages/uplink_plugin_kit/example/formatter.dart > labelmaker.uplinkplugin
@@ -61,7 +61,7 @@ A `.uplinkplugin` is one JSON object with `format: "uplink-plugin/1"`, normal li
 | `messages` | `sms.read` enables existing phrase rules, settings, tabs, actions and incoming rules. Up to eight computed tags can read normalized `text`, `tag.name` and `has.name` for phrase tags. `ui.card` displays a named detail below the original message with attribution. Other effects retain their own permissions. | [Bills](https://github.com/UplinkMessenger/plugins/blob/main/examples/bills.uplinkplugin), [Parcels](https://github.com/UplinkMessenger/plugins/blob/main/examples/parcels.uplinkplugin), [My Turn](https://github.com/UplinkMessenger/plugins/blob/main/examples/myturn.uplinkplugin) |
 | `form` | `write` only. One to eight typed fields in a template. The selected Slack or Discord destination and combined draft are previewed before insertion. The user sends it. | [Example note](https://github.com/UplinkMessenger/plugins/blob/main/examples/draftdemo.uplinkplugin) |
 
-A program is a list of literals and instructions in evaluation order. For example, `[["read","minutes"],["number"],["read","people"],["div"],["text"]," min",["concat"]]` computes the time per speaker. The [interpreter](../packages/uplink_plugin_kit/lib/program.dart) checks every operand and requires one result. It supports strings, integers, booleans, comparisons and conditional selection. There are no calls, loops, jumps, network, filesystem, platform channels or dynamic code loading. A tool receives no composer contents, conversation IDs, account handles or chat history.
+A program is a list of literals and instructions in evaluation order. For example, `[["read","minutes"],["number"],["read","people"],["div"],["text"]," min",["concat"]]` computes the time per speaker. The [interpreter](https://github.com/UplinkMessenger/plugin-kit/blob/main/lib/program.dart) checks every operand and requires one result. It supports strings, integers, booleans, comparisons and conditional selection. There are no calls, loops, jumps, network, filesystem, platform channels or dynamic code loading. A tool receives no composer contents, conversation IDs, account handles or chat history.
 
 - Each expression has 1–64 steps. Text values are limited to 2,000 UTF-16 units, numbers to ±90,000,000. Invalid integer input and division by zero produce zero.
 - Tools allow up to six each of inputs, state values, result lines and buttons. Copy is user-initiated, limited to 200 UTF-16 units and ten requests per plugin per minute. Preview never writes the clipboard.
