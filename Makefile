@@ -1,9 +1,12 @@
-.PHONY: bootstrap website run analyze test web
+.PHONY: bootstrap website examples run analyze test web
 
 bootstrap:
 	cd apps/uplink && flutter pub get --enforce-lockfile
 
-website:
+examples:
+	git submodule update --init -- docs/plugins
+
+website: examples
 	git submodule update --init -- apps/website
 
 run:
@@ -13,7 +16,8 @@ analyze:
 	cd apps/uplink && flutter analyze --no-pub lib test integration_test
 
 test:
-	@test -f apps/website/public/stats.js || $(MAKE) website
+	@test -d docs/plugins/examples || $(MAKE) examples
+	@test -f apps/website/public/stats.js || git submodule update --init -- apps/website
 	cd apps/uplink && flutter test --no-pub $(ARGS)
 
 web:

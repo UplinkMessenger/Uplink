@@ -10,8 +10,8 @@ echo "CI uses Flutter $expected for the app and Dart $(pin DART_VERSION) for sta
 for tool in flutter dart node cargo clang cmake ninja pkg-config; do
   printf '%-12s %s\n' "$tool" "$(command -v "$tool" || echo missing)"
 done
-if [[ ! -f apps/website/public/stats.js ]]; then
-  echo 'Website fixtures absent. Use make website for the full suite.'
+if [[ ! -f apps/website/public/stats.js || ! -d docs/plugins/examples ]]; then
+  echo 'Website or plugin fixtures absent. Use make website for the full suite.'
 fi
 actual=$(flutter --version --machine | sed -n 's/^ *"frameworkVersion": *"\([^"]*\)".*/\1/p')
 if [[ -z "$expected" || "$actual" != "$expected" ]]; then
