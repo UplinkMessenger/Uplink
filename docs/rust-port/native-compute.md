@@ -8,6 +8,19 @@ when it differs from the host. Linux and iOS retain their existing search
 library and Dart paths for these operations. Web uses the
 browser exports and needs no native library.
 
+## Adding an operation
+
+Callers import [native_compute.dart](../../apps/uplink/lib/compute/native_compute.dart).
+Keep the FFI declaration and its Dart wrapper together in the matching
+[native library part](../../apps/uplink/lib/compute/native_compute_io.dart)
+for history, images, transfers, text or recording. Add the same signature
+to [the browser implementation](../../apps/uplink/lib/compute/native_compute_web.dart)
+with the fallback result the caller expects. Keep browser calls free of
+file access and native callbacks.
+
+Exercise the native operation under [test/native_compute](../../apps/uplink/test/native_compute/)
+and check the fallback in [the Chrome test](../../apps/uplink/test/browser/native_compute_test.dart).
+
 ## Implementation
 
 - **History.** Read marks and page summaries rule out already read pages.
