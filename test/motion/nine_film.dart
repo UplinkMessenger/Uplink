@@ -27,7 +27,7 @@ class _Phone implements SmsCalls, CapableCalls {
   final StudioPhone phone;
 
   /// A photo to look at: one put beside the films, or a face from the design studio.
-  static final cover = [File('../../build/motion/in/cabin-tall.png'), File('../../tool/design-studio/faces/3.jpg')].firstWhere((f) => f.existsSync()).readAsBytesSync();
+  static final cover = [File('build/motion/in/cabin-tall.png'), File('tool/design-studio/faces/3.jpg')].firstWhere((f) => f.existsSync()).readAsBytesSync();
 
   @override
   Set<String> get caps => phone.caps;

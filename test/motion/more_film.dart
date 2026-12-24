@@ -375,7 +375,7 @@ void main() {
   }, () => data);
 
   film('picked-files', 'Unfold: files to go with a message', (f) async {
-    final faces = [for (final i in [0, 1, 2]) '../../tool/design-studio/faces/$i.jpg'];
+    final faces = [for (final i in [0, 1, 2]) 'tool/design-studio/faces/$i.jpg'];
     final at = GlobalKey<StageState>();
     var files = <PickedFile>[];
     await f.open(

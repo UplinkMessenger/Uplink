@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Builds apps/website/src/hero-automod/places.json: which country each time zone is in, for the home page chat's "Hello, from
+ * Builds website/src/hero-automod/places.json: which country each time zone is in, for the home page chat's "Hello, from
  * Canada." From the system's copy of the time zone database (public domain), its old names for a zone too.
  *
  *   node tool/build-hero-places.mjs
@@ -23,5 +23,5 @@ for (let more = true; more;) {
 }
 const by = {};
 for (const z of Object.keys(zones).sort()) (by[zones[z]] ??= []).push(z);
-writeFileSync(join(root, 'apps/website/src', 'hero-automod', 'places.json'), JSON.stringify(by) + '\n');
+writeFileSync(join(root, 'website/src', 'hero-automod', 'places.json'), JSON.stringify(by) + '\n');
 console.log(`${Object.keys(by).length} countries, ${Object.keys(zones).length} zones`);

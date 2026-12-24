@@ -24,7 +24,7 @@ void main() {
       for (final p in shippedPlugins)
         '| ${p.id} | ${p.name} | ${p.home.label} | ${p.onByDefault ? "On" : "Off"} | ${p.scopes.map((s) => s.name).join(", ")} | ${StoreBuild.pluginsLeftOut.containsKey(p.id) || p.home == FeatureHome.developer || p is NetworkPlugin ? "No" : "Yes"} |',
     ];
-    final doc = File('../../docs/plugin-catalog.md');
+    final doc = File('docs/plugin-catalog.md');
     final content = [
       '# Feature catalog',
       '',
@@ -37,7 +37,7 @@ void main() {
     ].join('\n');
     if (const bool.fromEnvironment('UPDATE_PLUGIN_CATALOG')) doc.writeAsStringSync(content);
     expect(doc.readAsStringSync(), content);
-    final guide = File('../../apps/website/docs/pages/plugins.html');
+    final guide = File('website/docs/pages/plugins.html');
     if (guide.existsSync()) {
       final rows = guide.readAsLinesSync().where((s) => s.contains('data-feature='));
       expect(rows, hasLength(features.length));

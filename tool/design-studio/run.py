@@ -12,8 +12,7 @@ from urllib.parse import unquote, urlparse
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-APP = ROOT / 'apps/uplink'
-os.chdir(APP)
+os.chdir(ROOT)
 motion = '--build-motion' in sys.argv
 out = ROOT / ('build/motion-studio' if motion else 'build/studio')
 out.mkdir(parents=True, exist_ok=True)
@@ -30,7 +29,7 @@ if not Path('.dart_tool/package_config.json').exists():
 project = out / 'project'
 project.mkdir(exist_ok=True)
 for name in ['lib','assets','packages','shaders','test']:
-    source = (ROOT if name == 'packages' else APP) / name
+    source = ROOT / name
     link = project / name
     if link.is_symlink() and link.resolve() != source:
         link.unlink()
@@ -42,7 +41,7 @@ shutil.copyfile('pubspec.lock', project / 'pubspec.lock')
 config = project / '.dart_tool'
 config.mkdir(exist_ok=True)
 for name in ['package_config.json','package_graph.json','version']:
-    src = APP / '.dart_tool' / name
+    src = ROOT / '.dart_tool' / name
     if name == 'package_config.json':
         packages = json.loads(src.read_text())
         for package in packages['packages']:
@@ -64,7 +63,7 @@ def encode(path):
 assets = project / 'studio_assets'
 assets.mkdir(exist_ok=True)
 images = {p.stem:encode(p) for p in (ROOT / 'tool/design-studio/faces').glob('*.jpg')}
-images['cover'] = encode(ROOT / 'apps/website/public/art/space/hero.webp')
+images['cover'] = encode(ROOT / 'website/public/art/space/hero.webp')
 (assets / 'images.json').write_text(json.dumps(images))
 
 if motion:
@@ -79,7 +78,7 @@ if motion:
 
 # Follow the resolved editor, including local pubspec overrides.
 def package_root(name):
-    package_config = APP / '.dart_tool/package_config.json'
+    package_config = ROOT / '.dart_tool/package_config.json'
     entries = json.loads(package_config.read_text())['packages']
     uri = urlparse(next(p['rootUri'] for p in entries if p['name'] == name))
     return (package_config.parent / unquote(uri.path)).resolve()
@@ -93,8 +92,7 @@ def snapshot():
                            (notes_lib,'**/*.dart'),('assets/css','*.css'),
                            ('test/studio','*.dart'),('test','*shots.dart'),('test','themes_test.dart'),
                            (out,'restart')]:
-        base = ROOT if str(folder).startswith('packages/') else APP
-        for path in (base / folder).glob(pattern):
+        for path in (ROOT / folder).glob(pattern):
             try:
                 stamps[path] = path.stat().st_mtime_ns
             except FileNotFoundError:

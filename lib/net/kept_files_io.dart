@@ -7,7 +7,7 @@ import '../platform_info.dart';
 import 'package:uplink_crypto/forward_secrecy.dart' show FsStore;
 import 'kept_paths.dart';
 
-/// Where another app built on this one keeps these folders instead (apps/admin: Uplink Admin, its own folder), so it
+/// Where another app built on this one keeps these folders instead (UplinkMessenger/admin: Uplink Admin, its own folder), so it
 /// never shares Uplink's on Windows and Linux, which name theirs by the app's name. Null for Uplink itself.
 String? keptBase;
 

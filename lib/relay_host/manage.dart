@@ -8,7 +8,7 @@ import '../platform_info.dart';
 
 /// Managing a relay from another device (docs/CIRCLE_RELAYS.md, section 9, "A home server"): Uplink Relay running
 /// headless on a server with no screen is set up and watched from Uplink on a phone or computer, over the official
-/// relays, with nothing open on the server. Pure Dart: the headless relay (apps/relay/bin) and the app's "Manage a relay
+/// relays, with nothing open on the server. Pure Dart: the headless relay (UplinkMessenger/relay-app) and the app's "Manage a relay
 /// on another device" screens both use it.
 ///
 /// - **Pairing.** The relay prints a code ([PairingSlot.open]) and a link holding its name and the code
@@ -339,7 +339,7 @@ class ManagersBook {
   }
 }
 
-/// What a managed relay does for a request: the headless relay's (apps/relay/lib/headless/headless_relay.dart).
+/// What a managed relay does for a request: the headless relay's (UplinkMessenger/relay-app's headless/lib/headless_relay.dart).
 abstract class ManagedRelay {
   /// `limits.json` as it is (null: none set, the relay as small as an app's), and whether it is paused.
   Future<Map<String, Object?>?> limits();

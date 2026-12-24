@@ -1,4 +1,4 @@
-// The home page's calls (apps/website/public/call.js) end to end:
+// The home page's calls (website/public/call.js) end to end:
 //
 //   PLAYWRIGHT=<path to playwright's index.mjs> node tool/voicebench/site_call_test.mjs [--shots <folder>]
 //
@@ -11,7 +11,7 @@ import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
-const site = join(dirname(fileURLToPath(import.meta.url)), '../../apps/website/public');
+const site = join(dirname(fileURLToPath(import.meta.url)), '../../website/public');
 const shots = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp' };

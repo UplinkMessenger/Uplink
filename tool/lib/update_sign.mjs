@@ -16,7 +16,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 export const KEY_PATH = join(homedir(), '.config/uplink/update-signing-key.pem');
-export const KEYS_DART = 'apps/uplink/lib/desktop/update_keys.dart';
+export const KEYS_DART = 'lib/desktop/update_keys.dart';
 
 /** Which file of a release a signature is on (UpdateSignature.windows, .linuxDeb, .linuxTar). */
 export const WINDOWS = 'windows';

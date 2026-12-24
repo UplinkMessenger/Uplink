@@ -9,8 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const app = join(root, 'apps/uplink');
-const packages = join(app, '.dart_tool/package_config.json');
+const packages = join(root, '.dart_tool/package_config.json');
 if (process.platform !== 'linux') throw new Error('make dev currently targets Linux.');
 if (!existsSync(packages)) throw new Error('Run make bootstrap in this worktree first.');
 
@@ -57,7 +56,7 @@ try {
     'run', '--no-pub', '-d', 'linux', `--dart-define=GHOST_HUB=${hub}`,
     ...(low ? ['--dart-define=UPLINK_LOW_MEMORY=true'] : []),
   ], {
-    cwd: app, stdio: 'inherit',
+    cwd: root, stdio: 'inherit',
     env: {
       ...process.env, GHOST_DESK_DIR: profile, GHOST_DESK_BONJOUR: 'off',
       GHOST_DESK_UPDATES: 'off', GHOST_DESK_PEERS: '',

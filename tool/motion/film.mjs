@@ -1,4 +1,4 @@
-// Films the app's motion: runs the films in apps/uplink/test/motion, then makes each one a GIF (real speed, then a
+// Films the app's motion: runs the films in test/motion, then makes each one a GIF (real speed, then a
 // quarter) and an MP4 in build/motion/.
 //
 //   node tool/motion/film.mjs                 every film
@@ -10,7 +10,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const app = path.join(root, 'apps/uplink')
 const out = path.join(root, 'build/motion')
 const only = process.argv.includes('--encode-only')
 const cost = process.argv.includes('--cost')
@@ -21,15 +20,15 @@ const names = process.argv.slice(2).filter((a) => !a.startsWith('--'))
 mkdirSync(raw, { recursive: true })
 let failed = 0
 if (!only) {
-  const files = readdirSync(path.join(app, 'test/motion')).filter((f) => f.endsWith('_film.dart'))
+  const files = readdirSync(path.join(root, 'test/motion')).filter((f) => f.endsWith('_film.dart'))
     // A film is asked for by the name it is declared with, so only the files that declare one are compiled.
-    .filter((f) => !names.length || names.some((n) => readFileSync(path.join(app, 'test/motion', f), 'utf8').includes(`'${n}'`)))
+    .filter((f) => !names.length || names.some((n) => readFileSync(path.join(root, 'test/motion', f), 'utf8').includes(`'${n}'`)))
   if (!files.length) throw new Error(`No film is named ${names.join(', ')}`)
   const run = spawnSync('flutter', ['test', '--no-pub', ...files.map((f) => `test/motion/${f}`)], {
-    cwd: app, stdio: 'inherit', env: { ...process.env, MOTION_FILM: raw, MOTION_ONLY: names.join(','), ...(cost ? { MOTION_COST: '1' } : {}) },
+    cwd: root, stdio: 'inherit', env: { ...process.env, MOTION_FILM: raw, MOTION_ONLY: names.join(','), ...(cost ? { MOTION_COST: '1' } : {}) },
   })
   // The sample accounts write a folder each beside the app.
-  for (const d of ['studio-slack', 'studio-discord']) rmSync(path.join(app, d), { recursive: true, force: true })
+  for (const d of ['studio-slack', 'studio-discord']) rmSync(path.join(root, d), { recursive: true, force: true })
   // One that broke does not cost the others their film.
   failed = run.status ?? 1
 }

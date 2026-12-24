@@ -1,5 +1,5 @@
 import { badges } from './website_badges.mjs';
-import { projects } from '../../apps/website/public/tests/projects.mjs';
+import { projects } from '../../website/public/tests/projects.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

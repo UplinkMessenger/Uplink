@@ -47,7 +47,7 @@ String browserNameOf(String userAgent) {
 const pageNotes = {'signed-out', 'removed', 'lost'};
 
 /// What this app keeps in the browser under, and the name its tabs share a lock and speak by: Uplink's own. Another app
-/// built on this one and served from the same address names its own (apps/admin: `uplink-admin`), so the two never
+/// built on this one and served from the same address names its own (UplinkMessenger/admin: `uplink-admin`), so the two never
 /// open one store or take one tab's place.
 String browserKeptName = 'ghost-messaging';
 

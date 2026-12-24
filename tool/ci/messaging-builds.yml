@@ -3,8 +3,8 @@
 # Kept in the app's repository as tool/ci/messaging-builds.yml, with what it runs in tool/ci/builds/; on glyph it is
 # .github/workflows/messaging-builds.yml, and the app is under messaging/.
 #
-# WHAT IT BUILDS is what was only ever built on Matt's Mac: Uplink for Android, the Mac, the iPhone and the web; Uplink
-# Admin for the web, the Mac, Windows and Linux; and Uplink Relay for the Mac. Each is built with the release's own
+# WHAT IT BUILDS is what was only ever built on Matt's Mac: Uplink for Android, the Mac, the iPhone and the web
+# (Uplink Admin and Uplink Relay are built in their own repositories). Each is built with the release's own
 # scripts and then opened, where a person would see it open. Uplink for Windows and Linux are built, installed and opened
 # by messaging-windows.yml and messaging-linux.yml at every release, so they are not built again: their last runs on main
 # are read, and their downloads measured.
@@ -273,7 +273,7 @@ jobs:
             ${{ runner.temp }}/ios.png
           retention-days: 14
 
-  # The web app and Uplink Admin's, each opened in a browser against a relay on the runner. What two people do with the
+  # The web app, opened in a browser against a relay on the runner. What two people do with the
   # web app is tool/web/e2e.mjs's, not this.
   web:
     name: Web
@@ -285,8 +285,8 @@ jobs:
         with: { ref: '${{ env.COMMIT }}' }
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: { flutter-version: '${{ env.FLUTTER }}', channel: stable, cache: true }
-      # GTK's headers: apps/admin's own page test is run before its web build, and a test on Linux builds the packages'
-      # native halves for Linux (cnativeapi's asks for these).
+      # GTK's headers: the page's test is run before the web build, and a test on Linux builds the packages' native
+      # halves for Linux.
       - name: Packages, and a browser
         run: |
           sudo apt-get update -q > /dev/null
@@ -307,23 +307,10 @@ jobs:
       - name: How much a first visit fetches
         if: always() && steps.web.outcome == 'success'
         run: python3 tool/ci/builds/measure.py "$RUNNER_TEMP/web.json" --bytes "$(jq .bytes "$RUNNER_TEMP/visit.json")" --folder build/web
-      - name: Build Uplink Admin
-        id: admin
-        if: always() && steps.web.conclusion != 'skipped'
-        run: |
-          (cd apps/admin && flutter pub get)
-          node tool/build/build-web.mjs --admin --base /app/ --hub ws://127.0.0.1:8787/hub --out build/web-admin
-      - name: Open Uplink Admin
-        id: admin-open
-        env:
-          GHOST_PLAYWRIGHT: ${{ runner.temp }}/browser/node_modules/playwright/index.mjs
-        if: always() && steps.admin.outcome == 'success'
-        run: node tool/ci/builds/open-web.mjs build/web-admin --shot "$RUNNER_TEMP/web-admin.png"
       - name: Say what came of it
         if: always()
         run: |
           python3 tool/ci/builds/record.py web --built "${{ steps.web.outcome == 'success' && 'success' || 'failure' }}" --opened "${{ steps.web-open.outcome }}" --size "$RUNNER_TEMP/web.json"
-          python3 tool/ci/builds/record.py admin-web --built "${{ steps.admin.outcome == 'success' && 'success' || 'failure' }}" --opened "${{ steps.admin-open.outcome }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -331,108 +318,6 @@ jobs:
           path: |
             ${{ runner.temp }}/record-*.json
             ${{ runner.temp }}/web*.png
-          retention-days: 14
-
-  admin-linux:
-    name: Uplink Admin, Linux
-    # The Ubuntu Uplink's own is built on, so the library versions it asks for are the oldest it should.
-    runs-on: ubuntu-22.04
-    timeout-minutes: 45
-    permissions: { contents: read }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: '${{ env.COMMIT }}' }
-      - name: Build tools and libraries
-        run: |
-          sudo apt-get update -q > /dev/null
-          sudo apt-get install -yq clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libmpv-dev mpv patchelf xvfb imagemagick > /dev/null
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: { flutter-version: '${{ env.FLUTTER }}', channel: stable, cache: true }
-      - name: Build the app
-        id: built
-        working-directory: messaging/apps/admin
-        run: flutter pub get && flutter build linux --release
-      - name: Open it
-        id: open
-        run: bash tool/ci/builds/open-linux.sh "$PWD/apps/admin/build/linux/x64/release/bundle/uplink-admin" "$RUNNER_TEMP/admin-linux.png"
-      - name: Say what came of it
-        if: always()
-        run: python3 tool/ci/builds/record.py admin-linux --built "${{ steps.built.outcome == 'success' && 'success' || 'failure' }}" --opened "${{ steps.open.outcome }}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: record-admin-linux
-          path: |
-            ${{ runner.temp }}/record-*.json
-            ${{ runner.temp }}/admin-linux.png
-          retention-days: 14
-
-  admin-windows:
-    name: Uplink Admin, Windows
-    runs-on: windows-latest
-    timeout-minutes: 45
-    permissions: { contents: read }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: '${{ env.COMMIT }}' }
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: { flutter-version: '${{ env.FLUTTER }}', channel: stable, cache: true }
-      - name: Build the app
-        id: built
-        working-directory: messaging/apps/admin
-        run: flutter pub get && flutter build windows --release
-      - name: Open it
-        id: open
-        shell: pwsh
-        run: ./tool/ci/builds/open-windows.ps1 "$PWD\apps\admin\build\windows\x64\runner\Release\uplink_admin.exe"
-      - name: Say what came of it
-        if: always()
-        run: python tool/ci/builds/record.py admin-windows --built "${{ steps.built.outcome == 'success' && 'success' || 'failure' }}" --opened "${{ steps.open.outcome }}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with: { name: record-admin-windows, path: '${{ runner.temp }}/record-*.json', retention-days: 14 }
-
-  # Uplink's two smaller apps for the Mac: tool/release/release-admin-mac.mjs and tool/release/release-relay-apps.mjs, built as they are.
-  admin-relay-mac:
-    name: Uplink Admin and Uplink Relay, Mac
-    runs-on: xcode-27
-    timeout-minutes: 60
-    permissions: { contents: read }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: '${{ env.COMMIT }}' }
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with: { flutter-version: '${{ env.FLUTTER }}', channel: stable }
-      - name: Build Uplink Admin
-        id: admin
-        working-directory: messaging/apps/admin
-        run: flutter pub get && bash ../../tool/ci/builds/again.sh flutter build macos --release
-      - name: Open Uplink Admin
-        id: admin-open
-        env:
-          GHOST_PLAYWRIGHT: ${{ runner.temp }}/browser/node_modules/playwright/index.mjs
-        run: bash tool/ci/builds/open-mac.sh "$(ls -d apps/admin/build/macos/Build/Products/Release/*.app)" "$RUNNER_TEMP/admin-mac.png"
-      - name: Build Uplink Relay
-        id: relay
-        if: always()
-        working-directory: messaging/apps/relay
-        run: flutter pub get && bash ../../tool/ci/builds/again.sh flutter build macos --release
-      - name: Open Uplink Relay
-        id: relay-open
-        if: always() && steps.relay.outcome == 'success'
-        run: bash tool/ci/builds/open-mac.sh "$(ls -d apps/relay/build/macos/Build/Products/Release/*.app)" "$RUNNER_TEMP/relay-mac.png"
-      - name: Say what came of it
-        if: always()
-        run: |
-          python3 tool/ci/builds/record.py admin-mac --built "${{ steps.admin.outcome == 'success' && 'success' || 'failure' }}" --opened "${{ steps.admin-open.outcome }}"
-          python3 tool/ci/builds/record.py relay-mac --built "${{ steps.relay.outcome == 'success' && 'success' || 'failure' }}" --opened "${{ steps.relay-open.outcome }}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: record-admin-relay-mac
-          path: |
-            ${{ runner.temp }}/record-*.json
-            ${{ runner.temp }}/*-mac.png
           retention-days: 14
 
   # What the release's own Windows and Linux builds of this version came to, and how big what they made is.
@@ -480,7 +365,7 @@ jobs:
 
   report:
     name: Report
-    needs: [android, android-open, mac, ios, web, admin-linux, admin-windows, admin-relay-mac, released, speed]
+    needs: [android, android-open, mac, ios, web, released, speed]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 15

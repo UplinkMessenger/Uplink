@@ -13,8 +13,8 @@ import '../relay_host/hosting.dart';
 import '../sms.dart';
 import 'common/navigation.dart' show toast;
 
-/// Where Uplink Relay is downloaded, and the page saying how to run the relay on a server (apps/website/docs/pages/host-relay.html;
-/// tool/release/release-relay-apps.mjs --publish puts the files there).
+/// Where Uplink Relay is downloaded, and the page saying how to run the relay on a server (website/docs/pages/host-relay.html;
+/// UplinkMessenger/relay-app's tool/release.mjs --publish puts the files there).
 const uplinkRelayDownload = 'https://uplinkmessenger.com/uplink-relay-mac.dmg';
 const uplinkRelayServerDocs = 'https://uplinkmessenger.com/docs/host-relay/#server';
 

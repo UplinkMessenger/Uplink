@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PW = process.env.PLAYWRIGHT ?? `${process.env.HOME}/.npm/_npx/e41f203b7505f1fb/node_modules`;
 const { chromium } = createRequire(join(PW, 'x.js'))('playwright');
-const logo = `data:image/webp;base64,${readFileSync(join(ROOT, 'apps/website/public/art/uplink-logo.webp')).toString('base64')}`;
+const logo = `data:image/webp;base64,${readFileSync(join(ROOT, 'website/public/art/uplink-logo.webp')).toString('base64')}`;
 const BOOKS = { the_book: 'GUIDE', under_the_hood: 'UNDER THE HOOD' };
 const html = (label, pad) => `<!doctype html><html><head><style>
 html,body{margin:0;width:512px;height:512px;background:#000;overflow:hidden}
@@ -33,7 +33,7 @@ const page = await browser.newPage({ viewport: { width: 512, height: 512 } });
 for (const [dir, label] of Object.entries(BOOKS)) {
   for (const [name, pad] of [['icon', 52], ['icon-maskable', 104]]) {
     await page.setContent(html(label, pad), { waitUntil: 'networkidle' });
-    writeFileSync(join(ROOT, 'apps/website/public/docs', dir, `${name}-512.png`), await page.screenshot());
+    writeFileSync(join(ROOT, 'website/public/docs', dir, `${name}-512.png`), await page.screenshot());
   }
 }
 await browser.close();

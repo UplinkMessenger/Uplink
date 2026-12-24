@@ -35,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
-const target = join(root, 'apps/uplink/web', 'argon2id.js');
+const target = join(root, 'web', 'argon2id.js');
 const check = process.argv.includes('--check');
 const stop = (words) => {
   console.error(`build-argon2: ${words}`);
@@ -98,7 +98,7 @@ delete globalThis.ghostArgon2id;
 new Function(code)();
 const stretch = globalThis.ghostArgon2id;
 if (typeof stretch !== 'function') stop('what was built does not define ghostArgon2id.');
-const { vectors } = JSON.parse(readFileSync(join(root, 'apps/uplink/test', 'vectors', 'argon2id.json'), 'utf8'));
+const { vectors } = JSON.parse(readFileSync(join(root, 'test', 'vectors', 'argon2id.json'), 'utf8'));
 let slowest = 0;
 for (const v of vectors) {
   const began = Date.now();

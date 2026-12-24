@@ -61,17 +61,17 @@ void main() {
       'lib/platform_info_io.dart': 'the half of lib/platform_info.dart that hands on Platform\'s answers',
       // Packages of their own (2026-12-10), which can't reach lib/platform_info.dart: each a half only dart:io loads,
       // never a browser.
-      '../../packages/uplink_crypto/lib/ml_kem_native_io.dart': 'where Uplink\'s Rust core is, for native ML-KEM',
-      '../../packages/uplink_routes/lib/lan/lan_ground_io.dart': 'the local network\'s sockets',
-      '../../packages/uplink_routes/lib/lora/mesh_link_io.dart': 'a LoRa radio\'s serial port',
-      '../../packages/uplink_voice/lib/src/platform_info_io.dart': 'the voice engine\'s own small PlatformInfo, for calls and recordings',
+      'packages/uplink_crypto/lib/ml_kem_native_io.dart': 'where Uplink\'s Rust core is, for native ML-KEM',
+      'packages/uplink_routes/lib/lan/lan_ground_io.dart': 'the local network\'s sockets',
+      'packages/uplink_routes/lib/lora/mesh_link_io.dart': 'a LoRa radio\'s serial port',
+      'packages/uplink_voice/lib/src/platform_info_io.dart': 'the voice engine\'s own small PlatformInfo, for calls and recordings',
     };
     // `Platform.` as a name of its own, with or without a prefix (`io.Platform.`): not FilePlatform. or
     // TargetPlatform., which are other things.
     final use = RegExp(r'(?<![A-Za-z0-9_$])Platform\s*\.');
     // And the name let in by an import of dart:io that lists what it takes.
     final shown = RegExp(r'''import\s+['"]dart:io['"][^;]*\bshow\b[^;]*\bPlatform\b''');
-    final roots = [Directory('lib'), for (final p in Directory('../../packages').listSync().whereType<Directory>()) Directory('${p.path}/lib')];
+    final roots = [Directory('lib'), for (final p in Directory('packages').listSync().whereType<Directory>()) Directory('${p.path}/lib')];
     final found = <String>[];
     var files = 0;
     for (final root in roots) {

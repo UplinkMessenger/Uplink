@@ -9,10 +9,10 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('the browser\'s file is the one its script builds, from the version pinned', () {
     final built = File('web/argon2id.js').readAsStringSync();
-    final pinned = (jsonDecode(File('../../tool/web/package.json').readAsStringSync()) as Map)['dependencies']['@noble/hashes'] as String;
+    final pinned = (jsonDecode(File('tool/web/package.json').readAsStringSync()) as Map)['dependencies']['@noble/hashes'] as String;
     expect(pinned, matches(RegExp(r'^\d+\.\d+\.\d+$')), reason: 'one version, not a range');
     expect(built, contains('From @noble/hashes $pinned ('));
-    final integrity = ((jsonDecode(File('../../tool/web/package-lock.json').readAsStringSync()) as Map)['packages'] as Map)['node_modules/@noble/hashes']['integrity'] as String;
+    final integrity = ((jsonDecode(File('tool/web/package-lock.json').readAsStringSync()) as Map)['packages'] as Map)['node_modules/@noble/hashes']['integrity'] as String;
     expect(built, contains(integrity));
     expect(built, contains('tool/web/build-argon2.mjs'));
     // Nothing in it reaches out: no address, and nothing that fetches.

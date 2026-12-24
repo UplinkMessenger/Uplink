@@ -41,7 +41,6 @@ jobs:
           # Release reports must come from fresh, locked dependencies.
           cache: false
       - run: flutter pub get --enforce-lockfile
-        working-directory: apps/uplink
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: UplinkMessenger/sdk
@@ -76,8 +75,7 @@ jobs:
         run: |
           args=(--without-files)
           if [[ "$INCLUDE_FILES" == true ]]; then args=(); fi
-          cd apps/uplink
-          dart tool/ci/live_once.dart "${args[@]}" ../../build/qa/live
+          dart tool/ci/live_once.dart "${args[@]}" build/qa/live
       - name: Summarize the selected scope
         if: always()
         run: |

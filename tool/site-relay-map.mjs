@@ -4,12 +4,12 @@
  * work as one network): drawn from the app's own data, so the site's map is the app's (lib/ui/relay_web.dart). The
  * world's land and seas from lib/ui/world_land.dart, each relay where lib/net/official_relays.dart puts it, every link
  * between two as the same gentle arc, each name above or below its dot as the app places it. Colours are the page's
- * own (classes styled in apps/website/public/uplink.css), so it follows the site's dark and light looks.
+ * own (classes styled in website/public/uplink.css), so it follows the site's dark and light looks.
  *
- *   node tool/site-relay-map.mjs          writes the map into apps/website/public/relays/index.html, between its relay-map markers
+ *   node tool/site-relay-map.mjs          writes the map into website/public/relays/index.html, between its relay-map markers
  *   node tool/site-relay-map.mjs --print  prints the SVG and writes nothing
  *
- * Beside the drawn SVG it writes the tiled map's place (#rm-tiles) with the relays as data: apps/website/public/map/relay-map.js
+ * Beside the drawn SVG it writes the tiled map's place (#rm-tiles) with the relays as data: website/public/map/relay-map.js
  * draws them on a flat map of the world's own map tiles (Matt, 2026-12-06: "the map on the website is very low poly and
  * looks terrible ... use something like mapbox tiles", choosing tiles served from our own box, then "I want them on a
  * flat map, not a globe"), and the SVG is what a browser without WebGL or scripts still shows.
@@ -19,9 +19,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const land = readFileSync(join(ROOT, 'apps/uplink/lib/ui/world_land.dart'), 'utf8');
-const relaysDart = readFileSync(join(ROOT, 'apps/uplink/lib/net/official_relays.dart'), 'utf8');
-const webDart = readFileSync(join(ROOT, 'apps/uplink/lib/ui/relay_web.dart'), 'utf8');
+const land = readFileSync(join(ROOT, 'lib/ui/world_land.dart'), 'utf8');
+const relaysDart = readFileSync(join(ROOT, 'lib/net/official_relays.dart'), 'utf8');
+const webDart = readFileSync(join(ROOT, 'lib/ui/relay_web.dart'), 'utf8');
 
 /** The coasts of a `const name = <List<double>>[ … ];` list: each `[lon, lat, …]` as numbers. */
 function coasts(name) {
@@ -81,11 +81,11 @@ const dots = relays
 
 const svg = `<svg class="rm-map" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="rm-title"><title id="rm-title">Uplink's ${relays.length} relays on a map of the world: ${relays.map((r) => r.city).join(', ')}, each linked to every other</title><path class="rm-land" d="${landPath}" fill-rule="evenodd"/><g class="rm-links">${links.join('')}</g>${dots}</svg>`;
 
-// The tiled map (apps/website/public/map/relay-map.js) draws over the drawn one where the browser can: the relays it puts on the world,
+// The tiled map (website/public/map/relay-map.js) draws over the drawn one where the browser can: the relays it puts on the world,
 // from the same list, and the flat map stays for a browser without WebGL or scripts.
 // Each relay's own address, as OfficialRelay.host has it (the box at backendHost, the others at <code>.backendHost), for
 // the page to time its /mesh from the visitor's browser.
-const backend = /const backendHost = '([^']+)'/.exec(readFileSync(join(ROOT, 'apps/uplink/lib/site.dart'), 'utf8'))[1];
+const backend = /const backendHost = '([^']+)'/.exec(readFileSync(join(ROOT, 'lib/site.dart'), 'utf8'))[1];
 const home = /const homeCode = '(\w+)'/.exec(relaysDart)[1];
 const tiledRelays = relays.map((r) => ({ code: r.code, city: r.city, lon: r.lon, lat: r.lat, side: side(r.code), host: r.code === home ? backend : `${r.code}.${backend}` }));
 const attr = (s) => s.replace(/&/g, '&amp;').replace(/'/g, '&#39;').replace(/</g, '&lt;');
@@ -95,13 +95,13 @@ const out = svg + tiled;
 if (process.argv.includes('--print')) {
   console.log(out);
 } else {
-  const page = join(ROOT, 'apps/website/public/relays/index.html');
+  const page = join(ROOT, 'website/public/relays/index.html');
   const html = readFileSync(page, 'utf8');
   const start = '<!-- relay-map:start -->';
   const stop = '<!-- relay-map:end -->';
   const a = html.indexOf(start);
   const b = html.indexOf(stop);
-  if (a < 0 || b < a) throw new Error(`apps/website/public/relays/index.html has no ${start} … ${stop} markers`);
+  if (a < 0 || b < a) throw new Error(`website/public/relays/index.html has no ${start} … ${stop} markers`);
   writeFileSync(page, html.slice(0, a + start.length) + out + html.slice(b));
-  console.log(`ok the map of ${relays.length} relays and ${links.length} links is in apps/website/public/relays/index.html (${out.length} bytes)`);
+  console.log(`ok the map of ${relays.length} relays and ${links.length} links is in website/public/relays/index.html (${out.length} bytes)`);
 }

@@ -51,7 +51,7 @@ void perf(String finding, String what, num number, String unit) {
 const sheetAssets = [glacierTokensAsset, 'assets/css/ink.css', 'assets/css/app.css'];
 
 /// Where a file of the app's assets stands in the repository.
-File assetFile(String key) => File(key.startsWith('packages/glacier/') ? '../../$key' : key);
+File assetFile(String key) => File(key);
 String assetText(String key) => assetFile(key).readAsStringSync();
 
 /// What a string of the VM's holds in memory: a byte a character where all of them are Latin-1, two otherwise.

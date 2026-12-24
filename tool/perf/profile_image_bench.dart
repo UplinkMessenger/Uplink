@@ -12,7 +12,7 @@ import 'package:image/image.dart' as img;
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('create all three profile JPEGs including the worker', () async {
-    final bytes = await File('../../tool/art/app-icon.png').readAsBytes();
+    final bytes = await File('tool/art/app-icon.png').readAsBytes();
     final samples = [<int>[], <int>[]];
     final results = <int, ProfilePicture>{};
     for (var pass = 0; pass < 8; pass++) {

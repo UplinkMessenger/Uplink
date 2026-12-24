@@ -80,10 +80,10 @@ void main() {
 
   test('the pixel icons are in the app, each with its licence beside it', () {
     // Every icon the app names is drawn in pixels too, so nothing in the look is smooth.
-    final named = (jsonDecode(File('../../tool/phosphor-map.json').readAsStringSync()) as Map).keys.toSet();
+    final named = (jsonDecode(File('tool/phosphor-map.json').readAsStringSync()) as Map).keys.toSet();
     expect(pixelIcons.keys.toSet(), named);
     expect(pixelIcons.values.every((d) => d.startsWith('M') && !d.contains('NaN')), isTrue);
-    expect(File('../../packages/uplink_icons/PIXELARTICONS_LICENSE').readAsStringSync(), allOf(contains('MIT License'), contains('Gerrit Halfmann')));
+    expect(File('packages/uplink_icons/PIXELARTICONS_LICENSE').readAsStringSync(), allOf(contains('MIT License'), contains('Gerrit Halfmann')));
     // No pack's pictures are in the app or its source: they are fetched to the device (lib/packs/resource_pack.dart).
     expect(Directory('assets').listSync(recursive: true).whereType<File>().where((f) => f.path.contains('resource-pack') || f.path.contains('duckscape') || f.path.contains('vanilla')), isEmpty);
   });

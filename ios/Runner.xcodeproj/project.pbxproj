@@ -260,7 +260,7 @@
 /* Begin PBXLegacyTarget section */
 		5A1E10000000000000000017 /* WireGuardGoBridge */ = {
 			isa = PBXLegacyTarget;
-			buildArgumentsString = "\"$(SRCROOT)/../../../tool/wireguard-go-bridge.sh\" $(ACTION)";
+			buildArgumentsString = "\"$(SRCROOT)/../tool/wireguard-go-bridge.sh\" $(ACTION)";
 			buildConfigurationList = 5A1E10000000000000000018 /* Build configuration list for PBXLegacyTarget "WireGuardGoBridge" */;
 			buildPhases = (
 			);
@@ -1098,7 +1098,7 @@
 /* Begin XCLocalSwiftPackageReference section */
 		4D5E6F7A8B9C0D1E2F310001 /* XCLocalSwiftPackageReference "voicefx" */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = ../../../native/voicefx;
+			relativePath = ../native/voicefx;
 		};
 		781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "FlutterGeneratedPluginSwiftPackage" */ = {
 			isa = XCLocalSwiftPackageReference;
@@ -1106,7 +1106,7 @@
 		};
 		5A1E10000000000000000016 /* XCLocalSwiftPackageReference "wireguardkit" */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = ../../../native/wireguardkit;
+			relativePath = ../native/wireguardkit;
 		};
 /* End XCLocalSwiftPackageReference section */
 

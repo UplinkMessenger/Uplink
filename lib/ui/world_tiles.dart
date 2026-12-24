@@ -38,7 +38,7 @@ const _maxZoom = 5.0;
 
 Future<PmTilesVectorTileProvider>? _provider;
 
-/// Where a test reads the tiles from (a file on this computer, apps/website/public/map/world.pmtiles) and keeps their pieces; under the
+/// Where a test reads the tiles from (a file on this computer, website/public/map/world.pmtiles) and keeps their pieces; under the
 /// tests there are none unless one says where.
 @visibleForTesting
 String? worldTilesForTests;

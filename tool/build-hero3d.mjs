@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Builds the hero's 3D phone for the site: apps/website/src/hero3d/main.js and what it imports, with three.js, into the one
- * file the landing page loads, apps/website/public/hero3d.js; and writes the app's views that lie on the phone's screens
- * (apps/website/src/hero3d/views/*.html) into apps/website/public/inbox/index.html, between its H3 marks.
+ * Builds the hero's 3D phone for the site: website/src/hero3d/main.js and what it imports, with three.js, into the one
+ * file the landing page loads, website/public/hero3d.js; and writes the app's views that lie on the phone's screens
+ * (website/src/hero3d/views/*.html) into website/public/inbox/index.html, between its H3 marks.
  *
  *   node tool/build-hero3d.mjs            build
- *   node tool/build-hero3d.mjs --check    fail if apps/website/public/hero3d.js is not what the source builds to
+ *   node tool/build-hero3d.mjs --check    fail if website/public/hero3d.js is not what the source builds to
  *
  * three.js (MIT) and esbuild are fetched from npm into build/hero3d/ (which git ignores) at the versions pinned
  * here, the first time and whenever a version changes. Nothing else is fetched, and the page loads nothing from
@@ -19,7 +19,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const THREE = '0.187.0', ESBUILD = '0.25.10';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const work = join(root, 'build', 'hero3d');
-const out = join(root, 'apps/website/public', 'hero3d.js');
+const out = join(root, 'website/public', 'hero3d.js');
 
 mkdirSync(work, { recursive: true });
 const have = (name, version) => {
@@ -32,7 +32,7 @@ if (!have('three', THREE) || !have('esbuild', ESBUILD)) {
 
 const esbuild = await import(pathToFileURL(join(work, 'node_modules', 'esbuild', 'lib', 'main.js')).href);
 const result = await esbuild.build({
-  entryPoints: [join(root, 'apps/website/src', 'hero3d', 'main.js')],
+  entryPoints: [join(root, 'website/src', 'hero3d', 'main.js')],
   bundle: true,
   format: 'esm',
   minify: true,
@@ -40,18 +40,18 @@ const result = await esbuild.build({
   legalComments: 'none',
   nodePaths: [join(work, 'node_modules')],
   write: false,
-  banner: { js: `/* Uplink's hero phone. Built by tool/build-hero3d.mjs from apps/website/src/hero3d; edit that, not this. Includes three.js r${THREE.split('.')[1]} (https://threejs.org), MIT licence: /hero3d.licence.txt */` },
+  banner: { js: `/* Uplink's hero phone. Built by tool/build-hero3d.mjs from website/src/hero3d; edit that, not this. Includes three.js r${THREE.split('.')[1]} (https://threejs.org), MIT licence: /hero3d.licence.txt */` },
 });
 const built = result.outputFiles[0].text;
 
-// The app's views on the phone's screens: each file of apps/website/src/hero3d/views holds the panes of one view (a pane is
+// The app's views on the phone's screens: each file of website/src/hero3d/views holds the panes of one view (a pane is
 // one screen's worth: `<div class="gm h3-pane" data-screen="cover|inner-l|inner-r" ...>` at the start of a line),
 // and the landing page holds every screen's panes between that screen's H3 marks.
 const VIEWS = ['thread', 'plugins', 'space'];
 const panes = { cover: [], 'inner-l': [], 'inner-r': [] };
 for (const view of VIEWS) {
-  const file = join(root, 'apps/website/src', 'hero3d', 'views', view + '.html');
-  if (!existsSync(file)) { console.warn(`no view ${view} yet (apps/website/src/hero3d/views/${view}.html)`); continue; }
+  const file = join(root, 'website/src', 'hero3d', 'views', view + '.html');
+  if (!existsSync(file)) { console.warn(`no view ${view} yet (website/src/hero3d/views/${view}.html)`); continue; }
   const text = readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->\n?/g, '');
   const starts = [...text.matchAll(/^<div class="gm h3-pane"[^>]*data-screen="([^"]+)"/gm)];
   starts.forEach((m, i) => {
@@ -59,29 +59,29 @@ for (const view of VIEWS) {
     panes[m[1]].push(text.slice(m.index, i + 1 < starts.length ? starts[i + 1].index : text.length).trimEnd());
   });
 }
-const pagePath = join(root, 'apps/website/public', 'inbox', 'index.html');
+const pagePath = join(root, 'website/public', 'inbox', 'index.html');
 let page = readFileSync(pagePath, 'utf8');
 for (const [screen, list] of Object.entries(panes)) {
   const open = `<!-- H3:${screen} -->\n`, close = `<!-- /H3:${screen} -->`;
   const a = page.indexOf(open), b = page.indexOf(close);
-  if (a < 0 || b < a) throw new Error(`apps/website/public/inbox/index.html has no H3:${screen} marks`);
+  if (a < 0 || b < a) throw new Error(`website/public/inbox/index.html has no H3:${screen} marks`);
   page = page.slice(0, a + open.length) + list.map((p) => p + '\n').join('') + page.slice(b);
 }
 
 // three.js's licence goes with it, as the licence asks.
-const licencePath = join(root, 'apps/website/public', 'hero3d.licence.txt');
-const licence = `apps/website/public/hero3d.js includes three.js ${THREE} (https://threejs.org), under this licence:\n\n` + readFileSync(join(work, 'node_modules', 'three', 'LICENSE'), 'utf8');
+const licencePath = join(root, 'website/public', 'hero3d.licence.txt');
+const licence = `website/public/hero3d.js includes three.js ${THREE} (https://threejs.org), under this licence:\n\n` + readFileSync(join(work, 'node_modules', 'three', 'LICENSE'), 'utf8');
 
 if (process.argv.includes('--check')) {
   let ok = true;
-  if (!existsSync(licencePath) || readFileSync(licencePath, 'utf8') !== licence) { console.error('apps/website/public/hero3d.licence.txt is not three.js\'s licence as pinned'); ok = false; }
-  if (!existsSync(out) || readFileSync(out, 'utf8') !== built) { console.error('apps/website/public/hero3d.js is not what apps/website/src/hero3d builds to'); ok = false; }
-  if (readFileSync(pagePath, 'utf8') !== page) { console.error("apps/website/public/inbox/index.html's H3 views are not those of apps/website/src/hero3d/views"); ok = false; }
+  if (!existsSync(licencePath) || readFileSync(licencePath, 'utf8') !== licence) { console.error('website/public/hero3d.licence.txt is not three.js\'s licence as pinned'); ok = false; }
+  if (!existsSync(out) || readFileSync(out, 'utf8') !== built) { console.error('website/public/hero3d.js is not what website/src/hero3d builds to'); ok = false; }
+  if (readFileSync(pagePath, 'utf8') !== page) { console.error("website/public/inbox/index.html's H3 views are not those of website/src/hero3d/views"); ok = false; }
   if (!ok) { console.error('run node tool/build-hero3d.mjs'); process.exit(1); }
-  console.log('apps/website/public/hero3d.js and the views in apps/website/public/inbox/index.html are current');
+  console.log('website/public/hero3d.js and the views in website/public/inbox/index.html are current');
 } else {
   writeFileSync(out, built);
   writeFileSync(licencePath, licence);
   writeFileSync(pagePath, page);
-  console.log(`apps/website/public/hero3d.js: ${(built.length / 1024).toFixed(0)} KB; views: ${Object.entries(panes).map(([k, v]) => `${k} ${v.length}`).join(', ')}`);
+  console.log(`website/public/hero3d.js: ${(built.length / 1024).toFixed(0)} KB; views: ${Object.entries(panes).map(([k, v]) => `${k} ${v.length}`).join(', ')}`);
 }

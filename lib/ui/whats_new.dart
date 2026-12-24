@@ -357,7 +357,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['stardust on monadscan'], Lucide.externalLink),
   (['a claude chat'], Lucide.bot),
   // 0.13.44: Settings › VPN's wallet section (lib/ui/vpn_page.dart), the week's wallet wait skipped for the next 1,000
-  // accounts (relay f2cec12), and the docs audited with the book beside them (apps/website/public/docs).
+  // accounts (relay f2cec12), and the docs audited with the book beside them (website/public/docs).
   (['why the vpn needs a wallet'], LucideMore.qrCode),
   (['withdraw stardust sooner'], Lucide.hourglass),
   (['the guide, complete'], Lucide.bookOpen),

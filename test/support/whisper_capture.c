@@ -1,6 +1,6 @@
 // Drive the production capture filter without opening a device. The caller
 // reads back the exact samples a WebRTC sender and the room taps would see.
-#include "../../../../native/whispers/whisper.h"
+#include "../../native/whispers/whisper.h"
 
 WhisperCapture *create_gate(void) { return whisper_create(); }
 void free_gate(WhisperCapture *w) {

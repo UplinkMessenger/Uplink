@@ -859,7 +859,7 @@ void main() {
     // Last of the file: the font it brings stays for whatever runs after it.
     testWidgets('a font that arrives is measured anew: no style keeps the line of the face that stood in for it', (tester) async {
       // A face nothing has loaded yet, asked for by a sheet of this test's own over the kit's.
-      final arimo = Tokens.root(TokenSheet.parse("${File('../../packages/glacier/assets/css/tokens.css').readAsStringSync()} :root { --glacier-font-sans: 'Audit Six Arimo', sans-serif; }"));
+      final arimo = Tokens.root(TokenSheet.parse("${File('packages/glacier/assets/css/tokens.css').readAsStringSync()} :root { --glacier-font-sans: 'Audit Six Arimo', sans-serif; }"));
       expect(arimo.families('glacier-font-sans'), ['Audit Six Arimo']);
       final before = pageText(arimo, 16);
       final fixed = pageText(arimo, 16, height: 1.5);

@@ -174,7 +174,7 @@ class CircleSettingsPage extends StatefulWidget implements UsagePage {
   final CircleSettingsSection section;
   final bool qr;
 
-  /// Drawn inside another page rather than over the window (Uplink Admin, apps/admin): no way back or close, which
+  /// Drawn inside another page rather than over the window (Uplink Admin, UplinkMessenger/admin): no way back or close, which
   /// would take away the page it is in.
   final bool embedded;
 

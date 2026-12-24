@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Serves apps/website/public/ on this computer, for looking at it in a browser before it ships.
+ * Serves website/public/ on this computer, for looking at it in a browser before it ships.
  *
- *   node tool/serve-site.mjs [folder] [port]      apps/website/public/ and 8792 unless said
+ *   node tool/serve-site.mjs [folder] [port]      website/public/ and 8792 unless said
  *
  * Byte ranges are answered, which a film needs before Safari will play it (python3 -m http.server does not answer
  * them). Files are served uncached on 127.0.0.1. Only the public newsletter
@@ -12,7 +12,7 @@ import { createServer } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const root = resolve(process.argv[2] || join(dirname(fileURLToPath(import.meta.url)), '..', 'apps/website/public')), port = +process.argv[3] || 8792;
+const root = resolve(process.argv[2] || join(dirname(fileURLToPath(import.meta.url)), '..', 'website/public')), port = +process.argv[3] || 8792;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.bin': 'application/octet-stream', '.txt': 'text/plain', '.mp4': 'video/mp4', '.webm': 'video/webm' };
 // Deployment links newsletter.json into the site. A local build lacks that
 // link, so read only the public total, without forwarding any request data.

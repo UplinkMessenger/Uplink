@@ -47,10 +47,10 @@ void main() {
   });
 
   test("others' code and what a tool made is not measured, tests and examples only for warnings", () {
-    for (final f in ['third_party/x/lib/a.dart', 'native/p2p/vendor/x/src/lib.rs', 'native/voicefx/rnnoise/rnn.c', 'apps/website/public/hero3d.js', 'lib/a.g.dart', 'macos/Flutter/GeneratedPluginRegistrant.swift']) {
+    for (final f in ['third_party/x/lib/a.dart', 'native/p2p/vendor/x/src/lib.rs', 'native/voicefx/rnnoise/rnn.c', 'website/public/hero3d.js', 'lib/a.g.dart', 'macos/Flutter/GeneratedPluginRegistrant.swift']) {
       expect(isOurs(f), isFalse, reason: f);
     }
-    for (final f in ['test/a_test.dart', 'relay/test/a.dart', 'native/bridges/slack/main_test.go', 'apps/extension/test/a.test.ts', 'native/p2p/src/vpn/tests.rs', 'apps/website/docs/sdk/go/main.go', 'windows/runner/win32_window.cpp']) {
+    for (final f in ['test/a_test.dart', 'relay/test/a.dart', 'native/bridges/slack/main_test.go', 'web/test/a.test.ts', 'native/p2p/src/vpn/tests.rs', 'website/docs/sdk/go/main.go', 'windows/runner/win32_window.cpp']) {
       expect(isOurs(f), isTrue, reason: f);
       expect(isMeasured(f), isFalse, reason: f);
     }
@@ -59,12 +59,12 @@ void main() {
   });
 
   test('each tool is given its own files', () {
-    const all = ['lib/a.dart', 'test/a_test.dart', 'tool/a.mjs', 'relay/bin/r.dart', 'apps/admin/lib/m.dart', 'apps/relay/headless/bin/h.dart', 'native/a.c', 'tool/check/stub.c', 'x.sh', 'third_party/b.js'];
+    const all = ['lib/a.dart', 'test/a_test.dart', 'tool/a.mjs', 'relay/bin/r.dart', 'packages/kit/lib/m.dart', 'packages/kit/bin/h.dart', 'native/a.c', 'tool/check/stub.c', 'x.sh', 'third_party/b.js'];
     expect(filesFor('js', all), ['tool/a.mjs']);
     expect(filesFor('c', all), ['native/a.c']);
     expect(filesFor('sh', all), ['x.sh']);
-    expect(filesFor('dart', all), ['lib', 'test', 'relay', 'apps']);
-    expect(filesFor('dart-code', all), ['lib', 'relay/bin', 'apps/admin/lib', 'apps/relay/headless/bin']);
+    expect(filesFor('dart', all), ['lib', 'test', 'relay', 'packages']);
+    expect(filesFor('dart-code', all), ['lib', 'relay/bin', 'packages/kit/lib', 'packages/kit/bin']);
     expect(filesFor('code', all), isNot(contains('test/a_test.dart')));
     expect(() => filesFor('cobol', all), throwsArgumentError);
   });
@@ -92,13 +92,13 @@ void main() {
       final found = readDartAnalyze(
         jsonEncode({
           'version': 1,
-          'diagnostics': [said('/w/lib/a.dart', 'unused_import'), said('/w/apps/relay/lib/b.dart', 'uri_does_not_exist'), said('/w/third_party/c.dart', 'x')],
+          'diagnostics': [said('/w/lib/a.dart', 'unused_import'), said('/w/packages/kit/lib/b.dart', 'uri_does_not_exist'), said('/w/third_party/c.dart', 'x')],
         }),
         _repos,
         '/w',
-        unresolved: {'apps/relay': 'no version'},
+        unresolved: {'packages/kit': 'no version'},
       );
-      expect([for (final f in found) '${f.file}:${f.line} ${f.rule} ${f.level}'], ['apps/relay/pubspec.yaml:1 pub_get_fails error', 'lib/a.dart:7 unused_import warning']);
+      expect([for (final f in found) '${f.file}:${f.line} ${f.rule} ${f.level}'], ['packages/kit/pubspec.yaml:1 pub_get_fails error', 'lib/a.dart:7 unused_import warning']);
     });
 
     test('clippy: once, though the library and its tests both say it', () {

@@ -62,7 +62,7 @@ and failed saved searches stay due. There is no native Dart fallback.
 ## Build and verify
 
 Install Rust through rustup. The crate pins the toolchain. Flutter invokes
-`apps/uplink/hook/build.dart` and bundles the resulting library as a native
+`hook/build.dart` and bundles the resulting library as a native
 asset for each requested ABI. No manual library copy or feature flag is
 needed. Web builds skip the hook's native work.
 
@@ -83,7 +83,6 @@ Run from the repository root with the pinned Flutter SDK.
 make doctor
 make bootstrap
 (cd native/uplink_compute && cargo test --release --locked)
-cd apps/uplink
 flutter test --no-pub test/command_search_v1_test.dart test/command_worker_test.dart test/message_worker_test.dart test/command_palette_sources_test.dart test/palette_engine_test.dart
 ```
 
@@ -118,7 +117,7 @@ space in the keyword field.
 
 ## Release benchmarks
 
-Use the Dart SDK bundled with the pinned Flutter version. From `apps/uplink`
+Use the Dart SDK bundled with the pinned Flutter version. From the repository root
 run the following on a Mac. The palette target is a standalone benchmark
 that exits after printing its result. Rebuild the normal entry point
 before launching the app again.

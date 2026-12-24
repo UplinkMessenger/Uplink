@@ -18,6 +18,6 @@ The kit and relay share a closed vocabulary, tested for equality. Future core op
 
 ## Verification
 
-Run `flutter test test/vault_test.dart`, `cd services/relay && dart test test/market_core_test.dart test/market_pack_test.dart test/market_test.dart` and `node --test apps/website/src/redesigns/*.test.mjs` from the root in separate shells. Use only fake values in testing.
+Run `flutter test test/vault_test.dart`, `cd services/relay && dart test test/market_core_test.dart test/market_pack_test.dart test/market_test.dart` and `node --test website/src/redesigns/*.test.mjs` from the root in separate shells. Use only fake values in testing.
 
 Before general availability, test with two distinct verified accounts on physical devices. Check the PIN and biometric prompts, backgrounding, one-time races, clipboard replacement, revocation, stale replies, changing or blocking a friend, storage failures, switching accounts and withdrawing the plugin. An independent review of the native boundary, protocol and platform storage is recommended before using real credentials.

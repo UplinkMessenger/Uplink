@@ -21,4 +21,4 @@ got = caf[at + 16:at + 16 + len(raw)]
 sys.exit('FAIL: the Mac read something else' if got != raw else print("the Mac's own FLAC decoder read it bit for bit:", len(raw), 'bytes'))
 PY
 fi
-if [ "$1" = fixture ]; then cp "$out/music_chunks.bin" "$here/../../apps/uplink/test/support/music_chunks.bin"; fi
+if [ "$1" = fixture ]; then cp "$out/music_chunks.bin" "$here/../../test/support/music_chunks.bin"; fi

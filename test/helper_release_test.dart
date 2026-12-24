@@ -40,7 +40,7 @@ Future<void> runs(String key, String name, String path, Directory root) async {
 }
 
 void main() {
-  final out = Directory('../../build/release-helpers');
+  final out = Directory('build/release-helpers');
   final pinsFile = File('${out.path}/pins.json');
   final built = pinsFile.existsSync() ? (jsonDecode(pinsFile.readAsStringSync()) as Map).cast<String, Object?>() : const <String, Object?>{};
   // Only what this run of the tool left on disk: a pin carried over from an earlier release has no file here.

@@ -9,3 +9,6 @@ analyzer:
     - ios/**
     - linux/**
     - web/**
+    # Repositories of their own, with examples whose packages are not fetched here.
+    - website/**
+    - docs/plugins/**

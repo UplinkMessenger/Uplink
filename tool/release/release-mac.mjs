@@ -116,7 +116,7 @@ if (process.platform !== 'darwin') fail('The Mac app is built and signed on a Ma
 
 /** The version's name in pubspec.yaml, without its build number: the Mac's build number is made below. */
 function pubspecVersion() {
-  const match = /^version:\s*([0-9]+\.[0-9]+\.[0-9]+)/m.exec(readFileSync(join(ROOT, 'apps/uplink/pubspec.yaml'), 'utf8'));
+  const match = /^version:\s*([0-9]+\.[0-9]+\.[0-9]+)/m.exec(readFileSync(join(ROOT, 'pubspec.yaml'), 'utf8'));
   if (!match) fail('pubspec.yaml has no version.');
   return match[1];
 }
@@ -195,8 +195,8 @@ if (has('no-p2p')) {
 const telegram = telegramDefines();
 say(telegram.said);
 say('> Building the Flutter app');
-run('flutter', ['build', 'macos', '--release', `--build-name=${versionName}`, `--build-number=${versionCode}`, '--dart-define=GHOST_BUILD=' + versionCode, ...telegram.args, ...clientArgs], { cwd: join(ROOT, 'apps/uplink') });
-const built = join(ROOT, 'apps/uplink/build/macos/Build/Products/Release', APP);
+run('flutter', ['build', 'macos', '--release', `--build-name=${versionName}`, `--build-number=${versionCode}`, '--dart-define=GHOST_BUILD=' + versionCode, ...telegram.args, ...clientArgs], { cwd: ROOT });
+const built = join(ROOT, 'build/macos/Build/Products/Release', APP);
 if (!existsSync(join(built, 'Contents/Info.plist'))) fail(`No app at ${built}.`);
 
 if (!existsSync(join(built, 'Contents/Frameworks/uplink_compute.framework/uplink_compute'))) fail('Missing message search framework.');
@@ -253,7 +253,7 @@ function walk(dir) {
   return found;
 }
 
-const entitlements = join(ROOT, 'apps/uplink/macos/Runner/Release.entitlements');
+const entitlements = join(ROOT, 'macos/Runner/Release.entitlements');
 // Developer ID, a secure timestamp and the hardened runtime: what notarisation asks of every piece of code.
 const sign = (target, more = []) => run('codesign', ['--force', '--timestamp', '--options', 'runtime', '--sign', IDENTITY, ...more, target], { stdio: ['ignore', 'ignore', 'inherit'] });
 
@@ -311,10 +311,10 @@ if (existsSync(tunnel)) {
   run('cp', [profileOf(BUNDLE_ID, 'uplink-mac'), join(app, 'Contents/embedded.provisionprofile')]);
   const inner = join(tunnel, 'Contents/Frameworks');
   if (existsSync(inner)) for (const at of walk(inner)) if (/\.(framework|dylib)$/.test(at)) sign(at);
-  sign(tunnel, ['--entitlements', withIds(join(ROOT, 'apps/uplink/macos/UplinkVpn/UplinkVpn.entitlements'), tunnelId)]);
-  appEntitlements = withIds(join(ROOT, 'apps/uplink/macos/Runner/Release+Vpn.entitlements'), BUNDLE_ID);
+  sign(tunnel, ['--entitlements', withIds(join(ROOT, 'macos/UplinkVpn/UplinkVpn.entitlements'), tunnelId)]);
+  appEntitlements = withIds(join(ROOT, 'macos/Runner/Release+Vpn.entitlements'), BUNDLE_ID);
   say('ok the VPN tunnel signed with its profile');
-} else if (/^\s*UPLINK_VPN_SIGNED = YES;/m.test(readFileSync(join(ROOT, 'apps/uplink/macos/Runner.xcodeproj/project.pbxproj'), 'utf8'))) {
+} else if (/^\s*UPLINK_VPN_SIGNED = YES;/m.test(readFileSync(join(ROOT, 'macos/Runner.xcodeproj/project.pbxproj'), 'utf8'))) {
   fail('UPLINK_VPN_SIGNED is YES but the built app has no VPN tunnel.');
 }
 sign(app, ['--entitlements', appEntitlements]);

@@ -13,7 +13,7 @@
 /// - **The keys** are kept on this device ([DealRooms], in the install's vault), so its links can be copied again and
 ///   their views read. The relay knows a link's maker by this install's hub key, which alone may turn it off.
 ///
-/// The viewer (apps/website/public/d/deal.js) opens what this seals: the words each seal is bound to, and the file's chunks, must stay
+/// The viewer (website/public/d/deal.js) opens what this seals: the words each seal is bound to, and the file's chunks, must stay
 /// the same on both sides.
 library;
 

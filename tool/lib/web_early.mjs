@@ -21,7 +21,7 @@ export const earlyFiles = (families) => [...new Set([
 
 const EMPTY = 'const early = [];';
 
-/** [loader], the built flutter_bootstrap.js, asking for [files] by itself (apps/uplink/web/flutter_bootstrap.js). */
+/** [loader], the built flutter_bootstrap.js, asking for [files] by itself (web/flutter_bootstrap.js). */
 export function loaderAsking(loader, files) {
   if (loader.split(EMPTY).length !== 2) throw new Error(`flutter_bootstrap.js does not hold its empty list, \`${EMPTY}\`, once.`);
   return loader.replace(EMPTY, () => `const early = ${JSON.stringify(files.map((file) => encodeURI(file)))};`);

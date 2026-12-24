@@ -17,4 +17,4 @@ PRODUCT_BUNDLE_IDENTIFIER = com.infamousvague.ghostmessaging.mac
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Uplink for the Mac: your phone's texts, sealed between the two.
 
-SWIFT_INCLUDE_PATHS = $(inherited) "$(SRCROOT)/../../../native/whispers"
+SWIFT_INCLUDE_PATHS = $(inherited) "$(SRCROOT)/../native/whispers"

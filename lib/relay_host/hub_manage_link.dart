@@ -19,7 +19,7 @@ import 'remote_relay.dart';
 RelayManageLink? makeManageLink() => HubManageLink();
 
 /// The official relay a relay on another device dials unless told another: the headless relay's own default
-/// (apps/relay/headless/lib/headless_relay.dart, `HeadlessRelay.defaultVia`).
+/// (UplinkMessenger/relay-app's headless/lib/headless_relay.dart, `HeadlessRelay.defaultVia`).
 const relayDefaultVia = 'wss://deepspaceshipping.co/hub';
 
 /// The official relay to ask a relay through, by what was typed to pair with it: the one its link names; where only

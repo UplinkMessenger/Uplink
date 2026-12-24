@@ -1,6 +1,6 @@
 /// Someone's add-me link (GMFB-34: "A gogho.st/add/USERNAME link and QR code that opens a friend request"):
 /// `https://satellite.im/add/USERNAME#KEY`, shown with its QR code in Profile and shared from there. Opened, the app asks
-/// whether to send that person a friend request (lib/main.dart); the site's page (apps/website/public/add) does the same for someone
+/// whether to send that person a friend request (lib/main.dart); the site's page (website/public/add) does the same for someone
 /// without the app, leading to it.
 ///
 /// `#KEY` is the person's whole account name, 32 hex digits (the first 16 bytes of the SHA-256 of their key, as
@@ -12,7 +12,7 @@
 ///
 /// **Which relay** (GMFB-25). A username is a name on one relay, so a link from someone on a relay of their own says
 /// which, after the key: `#KEY@relay.example.com`. Still after `#`, so no server is told it, and still under satellite.im's
-/// address, whose page (apps/website/public/add) carries it into the app. A link with none is someone on Uplink's relay. The
+/// address, whose page (website/public/add) carries it into the app. A link with none is someone on Uplink's relay. The
 /// app asks that relay for the name (Buddies.add as `name@relay`), and the key holds the answer to the person who
 /// shared the link whichever relay gives it.
 library;

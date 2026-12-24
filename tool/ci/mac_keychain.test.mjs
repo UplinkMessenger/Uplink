@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 // updated, so a phone paired then could not be unpaired (2026-12-24). The app's own KeychainItems.swift is compiled as
 // it is and run by mac_keychain/items.swift on a keychain made here: the person's own is never opened.
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const native = join(root, 'apps/uplink/macos/Runner/KeychainItems.swift');
+const native = join(root, 'macos/Runner/KeychainItems.swift');
 const skip = process.platform === 'darwin' && spawnSync('xcrun', ['--find', 'swiftc']).status === 0 ? false : 'needs a Mac with Xcode';
 
 let dir, keychain;
@@ -70,7 +70,7 @@ test('a key of the app\'s own is deleted, and one that isn\'t there is said not 
 });
 
 test('the Mac app deletes from the Keychain through it alone', () => {
-  const channels = readFileSync(join(root, 'apps/uplink/macos/Runner/DeskChannels.swift'), 'utf8');
+  const channels = readFileSync(join(root, 'macos/Runner/DeskChannels.swift'), 'utf8');
   assert.match(channels, /KeychainItems\.delete\(q\)/);
   assert.doesNotMatch(channels, /SecItemDelete/);
 });

@@ -101,7 +101,7 @@ void main() {
     await f.tester.runAsync(() async {
       for (final i in [1, 4, 6]) {
         final got = Completer<ImageInfo>();
-        FileImage(File('../../tool/design-studio/faces/$i.jpg')).resolve(ImageConfiguration.empty).addListener(ImageStreamListener((info, _) => got.isCompleted ? null : got.complete(info)));
+        FileImage(File('tool/design-studio/faces/$i.jpg')).resolve(ImageConfiguration.empty).addListener(ImageStreamListener((info, _) => got.isCompleted ? null : got.complete(info)));
         pictures.add(_Late(await got.future));
       }
     });

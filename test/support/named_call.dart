@@ -6,9 +6,9 @@ import 'dart:io';
 
 /// Every such place in the app's code and its packages', as `path:line`.
 List<String> gettersNamedCall() {
-  final roots = [Directory('lib'), for (final p in Directory('../../packages').listSync().whereType<Directory>()) Directory('${p.path}/lib')];
+  final roots = [Directory('lib'), for (final p in Directory('packages').listSync().whereType<Directory>()) Directory('${p.path}/lib')];
   final files = [for (final root in roots) ...root.listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))];
-  if (files.length < 300) throw StateError('only ${files.length} files to read: run from apps/uplink');
+  if (files.length < 300) throw StateError('only ${files.length} files to read: run from the repository root');
   return [
     for (final file in files)
       for (final line in linesNamedCall(file.readAsStringSync())) '${file.path.replaceAll('\\', '/')}:$line',

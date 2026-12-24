@@ -99,7 +99,6 @@ Run from the repository root on Linux after resolving Flutter dependencies.
 (cd native/uplink-update && cargo test --locked --all-features && cargo build --locked --release --lib)
 node --test tool/ci/update_chunks.test.mjs tool/ci/release_*.test.mjs tool/ci/workflow_inventory.test.mjs
 lib="$PWD/native/uplink-update/target/release/libuplink_update.so"
-cd apps/uplink
 flutter test --no-pub --dart-define="UPLINK_UPDATE_TEST_LIBRARY=$lib" test/desk_update*test.dart test/platform_info_test.dart test/aside_test.dart test/source_guards_test.dart
 flutter test --no-pub test/desk_update*test.dart test/platform_info_test.dart test/aside_test.dart test/source_guards_test.dart
 ```

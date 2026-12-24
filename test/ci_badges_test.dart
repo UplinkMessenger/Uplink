@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('the README\'s badges, and the CI behind them, hold every repository Uplink is built from', () async {
     if ((await Process.run('which', ['node'])).exitCode != 0) return markTestSkipped('no node on this machine');
-    final ran = await Process.run('node', ['--test', '../../tool/ci/badges.test.mjs']);
+    final ran = await Process.run('node', ['--test', 'tool/ci/badges.test.mjs']);
     expect(ran.exitCode, 0, reason: '${ran.stdout}${ran.stderr}');
   });
 }

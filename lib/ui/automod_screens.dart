@@ -3,7 +3,7 @@
 // moderator chose one;
 // the line a moderator sees over a space's chat while something there waits; and why a message didn't go.
 //
-// [AutomodReview] is the one review list: in a circle's settings, a space's, and the admin app (apps/admin).
+// [AutomodReview] is the one review list: in a circle's settings, a space's, and the admin app (UplinkMessenger/admin).
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';

@@ -5,7 +5,7 @@
 #include <stdlib.h>
 
 #include "voicefx.h"
-#include "../../../../../../../native/whispers/whisper.h"
+#include "../../../../../native/whispers/whisper.h"
 
 static WhisperCapture *whisper;
 

@@ -2,12 +2,11 @@ name: Site discovery
 on:
   pull_request:
     paths:
-      - apps/website
+      - website
       - .gitmodules
       - docs/plugins
       - tool/build-docs.mjs
       - tool/sdk-chat.mjs
-      - apps/admin/lib/ui/widget_script.g.dart
       - tool/lib/widget_script.mjs
       - tool/lib/html_md.mjs
       - tool/lib/site_facts.mjs
@@ -32,11 +31,11 @@ jobs:
       - name: Verify the published docs and plugin downloads against both pins
         run: node tool/build-docs.mjs --check
       - name: Check sitemap, direct links, widget integrity and analytics
-        run: node --test apps/website/test/site_*test.mjs apps/website/src/redesigns/*.test.mjs
+        run: node --test website/test/site_*test.mjs website/src/redesigns/*.test.mjs
       - name: Type-check the first program exactly as served to agents
         run: |
           mkdir "$RUNNER_TEMP/example"
-          awk '/^```ts$/ {copy=1; next} copy && /^```$/ {exit} copy' apps/website/public/docs/sdk.md > "$RUNNER_TEMP/example/hello.mts"
+          awk '/^```ts$/ {copy=1; next} copy && /^```$/ {exit} copy' website/public/docs/sdk.md > "$RUNNER_TEMP/example/hello.mts"
           cd "$RUNNER_TEMP/example"
           test -s hello.mts
           npm install --ignore-scripts --no-fund --no-audit typescript@5.9.3 @uplinkmessenger/uplink-sdk@0.1.0

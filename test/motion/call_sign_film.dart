@@ -13,7 +13,7 @@ import 'package:ghost_messaging/ui/call_sign.dart';
 import '../studio/fixtures.dart';
 import 'film.dart';
 
-File _heardIn(String film) => File('../../build/motion/$film.notes.json')..parent.createSync(recursive: true);
+File _heardIn(String film) => File('build/motion/$film.notes.json')..parent.createSync(recursive: true);
 
 void main() {
   late StudioData data;

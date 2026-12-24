@@ -37,5 +37,5 @@ flutter test --no-pub test/crystal_valley_test.dart
 The [approved sheet](design.png) supplies the pink flowers, pendants, crystals
 and trim. The renderer moves the original blossoms and pendants over a
 [clean underlay](underlay.png) that fills exposed gaps. It uses the website's
-[wind and star functions](../../../../apps/website/src/redesigns/public/valley.js).
-The shop banner uses [the Crystal Valley landscape](../../../../apps/website/src/redesigns/public/art/crystal-valley.webp).
+[wind and star functions](../../../../website/src/redesigns/public/valley.js).
+The shop banner uses [the Crystal Valley landscape](../../../../website/src/redesigns/public/art/crystal-valley.webp).

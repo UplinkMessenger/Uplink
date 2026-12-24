@@ -35,7 +35,7 @@ for (const file of readdirSync(join(from, 'src')).filter((f) => f.endsWith('.sol
 }
 if (!domains['StardustBridge.sol'] || !domains['StardustBridgeV2.sol']) stop('the bridges name no EIP-712 domain');
 
-const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'apps/uplink/test/fixtures/contracts');
+const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'test/fixtures/contracts');
 const files = {
   'monad-testnet.json': readFileSync(join(from, 'deployments/monad-testnet.json'), 'utf8'),
   'domains.json': `${JSON.stringify({ from: 'https://github.com/UplinkMessenger/contracts', commit: git('rev-parse', 'HEAD'), domains }, null, 2)}\n`,

@@ -1,4 +1,4 @@
-// In apps/uplink, create build/ and run:
+// At the repository's root, create build/ and run:
 // dart compile exe tool/perf/restore_memory_bench.dart -o build/restore
 // build/restore <previous release library> <current release library>
 // Pass paths to the previous and current release libraries built by cargo.

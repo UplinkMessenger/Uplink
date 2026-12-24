@@ -50,14 +50,14 @@ void main() {
     FilesStore.instance = FilesStore.forTest(base: null, signer: KeysSigner(data.keys), data: Directory(out));
     await data.start(
       images: {
-        for (var i = 0; i < names.length; i++) '$i': encode('../../tool/design-studio/faces/$i.jpg'),
-        'cover': encode('../../apps/website/public/art/space/hero.webp'),
+        for (var i = 0; i < names.length; i++) '$i': encode('tool/design-studio/faces/$i.jpg'),
+        'cover': encode('website/public/art/space/hero.webp'),
       },
     );
     final cover = FilesStore.instance.of(data.files).files.values.first;
     final path = FilesStore.instance.cachedPath(cover);
     File(path).parent.createSync(recursive: true);
-    File('../../apps/website/public/art/space/desktop.webp').copySync(path);
+    File('website/public/art/space/desktop.webp').copySync(path);
     final phone = data.phone;
     phone.rows.removeWhere((row) => [3, 7].contains(row['id']));
     phone.rows.first['snippet'] = 'Can you make it by six?';

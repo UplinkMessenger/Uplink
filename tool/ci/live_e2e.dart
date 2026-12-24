@@ -558,7 +558,7 @@ Future<({List<Went> went, int ms})> runBatch(String root, List<String> files, {r
   final t0 = DateTime.now();
   final process = await Process.start(
     media ? 'bash' : 'flutter',
-    media ? ['../../tool/net/live_media.sh', '--machine'] : ['test', '--machine', '-j', '1', if (nameFilter != null) ...['--no-pub', '--name', nameFilter], ...files],
+    media ? ['tool/net/live_media.sh', '--machine'] : ['test', '--machine', '-j', '1', if (nameFilter != null) ...['--no-pub', '--name', nameFilter], ...files],
     workingDirectory: root,
     environment: {'UPLINK_LIVE': dry ? '0' : '1'},
   );

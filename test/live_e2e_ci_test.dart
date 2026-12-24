@@ -236,7 +236,7 @@ void main() {
   });
 
   group('the workflow', () {
-    final yml = File('../../tool/ci/messaging-e2e.yml').readAsStringSync();
+    final yml = File('tool/ci/messaging-e2e.yml').readAsStringSync();
 
     test('one live suite at a time, whatever branch it is of, and none cut off by another', () {
       expect(yml, contains('    concurrency:\n      group: uplink-live-suite\n      cancel-in-progress: false\n'));
@@ -278,7 +278,7 @@ void main() {
     });
     Future<(int, String)> ask(String version) async {
       final at = 'http://127.0.0.1:${server.port}';
-      final r = await Process.run('bash', ['../../tool/ci/release-out.sh', version], environment: {'FEEDS': '$at/mac.json $at/linux.json'});
+      final r = await Process.run('bash', ['tool/ci/release-out.sh', version], environment: {'FEEDS': '$at/mac.json $at/linux.json'});
       return (r.exitCode, '${r.stdout}');
     }
 

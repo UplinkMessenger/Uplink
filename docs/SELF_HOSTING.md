@@ -65,7 +65,7 @@ everyone on the same relay), and its people can now also be friends with people 
   they leave and the one they join, and tells their friends a few at a time. The relay they left tells any relay that
   still sends it their packets where they live now.
 
-The protocol itself, every message of it, is in [services/relay/README.md](../relay/README.md) ("Other relays").
+The protocol itself, every message of it, is in [services/relay/README.md](../services/relay/README.md) ("Other relays").
 
 ### Not done yet
 

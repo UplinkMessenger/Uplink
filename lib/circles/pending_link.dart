@@ -3,7 +3,7 @@
 /// Two ways one comes to be held:
 /// - opened while the app is still being set up (the welcome, on a phone or a computer), when there is
 ///   no list to show it in yet;
-/// - copied by the invite page (apps/website/public/join) as its Get the app button is pressed: read from the clipboard once, the
+/// - copied by the invite page (website/public/join) as its Get the app button is pressed: read from the clipboard once, the
 ///   first time the app is set up on this install, where that is a circle's link.
 ///
 /// Once the app is set up (the list on the screen, lib/ui/shell.dart), the held link is taken: the circle joined and

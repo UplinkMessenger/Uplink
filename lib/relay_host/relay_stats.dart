@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
-/// Pure Dart (no Flutter), so Uplink Relay's headless half (apps/relay/bin) makes the same stats and sends them as JSON
+/// Pure Dart (no Flutter), so Uplink Relay's headless half (UplinkMessenger/relay-app) makes the same stats and sends them as JSON
 /// to the device that manages it ([toJson], [fromJson]; lib/relay_host/manage.dart).
 ///
 /// What Settings › Host Relay's dashboard draws of a circle relay (docs/CIRCLE_RELAYS.md, section 1): its traffic over

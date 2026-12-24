@@ -173,7 +173,7 @@ void main() {
   });
 
   test("CI's unit workflow publishes where the app reads, and from a release alone", () {
-    final yml = File('../../tool/ci/messaging-tests.yml').readAsStringSync();
+    final yml = File('tool/ci/messaging-tests.yml').readAsStringSync();
     final [_, _, branch, file] = TestStatusStore.ciUrl.pathSegments;
     expect(file, 'test_status.json', reason: 'as tool/ci/publish-test-status.sh names it');
     expect(yml, contains("RESULTS: \${{ github.ref_name == 'main' && '$branch' || format('$branch-{0}', github.ref_name) }}"));

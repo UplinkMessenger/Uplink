@@ -65,12 +65,14 @@ Set<String>? sharedTestSources(List<List<String>> inventories, {bool balanced = 
   return sources;
 }
 
-const _driver = 'apps/uplink/test/support/ci_benchmark.dart';
+const _driver = 'test/support/ci_benchmark.dart';
+
+// Where the app was until it moved to the repository's root, for a base commit from before that.
+const _oldRoot = 'apps/uplink/';
 
 // Preserve paths and modes even for unrelated tests. Production files,
 // dependencies, assets and imported test fixture contents always count.
 String benchmarkInputs(String tree, {Set<String>? sources, List<int>? driverBytes}) {
-  const app = 'apps/uplink/';
   final testSource = RegExp(r'^test/(?:\w+_test|support/\w+)\.dart$');
   final inputs = <String>[];
   for (final entry in const LineSplitter().convert(tree)) {
@@ -78,13 +80,13 @@ String benchmarkInputs(String tree, {Set<String>? sources, List<int>? driverByte
     if (tab <= 0) throw const FormatException('Invalid git tree');
     final path = entry.substring(tab + 1);
     if (path.startsWith('.github/readme/') ||
-        const {'README.md', 'docs/CI.md', '.github/workflows/pr-ci.yml', 'apps/uplink/tool/perf/compare.dart'}.contains(path)) {
+        const {'README.md', 'docs/CI.md', '.github/workflows/pr-ci.yml', 'tool/perf/compare.dart', '${_oldRoot}tool/perf/compare.dart'}.contains(path)) {
       continue;
     }
-    final relative = path.startsWith(app) ? path.substring(app.length) : '';
+    final relative = path.startsWith(_oldRoot) ? path.substring(_oldRoot.length) : path;
     // CI copies the same driver into both checkouts before running Flutter.
     // Compare the actual bytes on each side. Never substitute a suite or fixture.
-    if (path == _driver && entry.startsWith('100644 blob ') && driverBytes != null) {
+    if (relative == _driver && entry.startsWith('100644 blob ') && driverBytes != null) {
       inputs.add('100644 driver ${base64Encode(driverBytes)}\t$path');
     } else if (sources != null && entry.startsWith('100644 blob ') && testSource.hasMatch(relative) && !sources.contains(relative)) {
       inputs.add('100644 unimported-test\t$path');
@@ -100,7 +102,7 @@ String _checkoutInputs(String dir, Set<String> sources) {
   if (!Directory('$dir/.git').existsSync() && !File('$dir/.git').existsSync()) throw StateError('Missing checkout at $dir');
   final tree = Process.runSync('git', ['-C', dir, 'ls-tree', '--full-tree', '-r', 'HEAD']);
   if (tree.exitCode != 0) throw StateError('Cannot read the benchmark inputs at $dir');
-  return benchmarkInputs(tree.stdout as String, sources: sources, driverBytes: File('$dir/$_driver').readAsBytesSync());
+  return benchmarkInputs(tree.stdout as String, sources: sources, driverBytes: [_driver, '$_oldRoot$_driver'].map((path) => File('$dir/$path')).firstWhere((file) => file.existsSync()).readAsBytesSync());
 }
 
 bool _isControl(String directory, {required bool balanced}) {
@@ -110,7 +112,7 @@ bool _isControl(String directory, {required bool balanced}) {
   ];
   if (files.any((file) => !file.existsSync())) return false;
   final sources = sharedTestSources([for (final file in files) List<String>.from(jsonDecode(file.readAsStringSync()) as List)], balanced: balanced);
-  return sources != null && _checkoutInputs('../..', sources) == _checkoutInputs('../../build/previous', sources);
+  return sources != null && _checkoutInputs('.', sources) == _checkoutInputs('build/previous', sources);
 }
 
 // Fewer screens than this cannot tell a slow machine from a slow screen.

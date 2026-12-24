@@ -2,15 +2,12 @@
 # strictly read-only permissions, and full unmodified test suites on compatible runners.
 #
 # What it checks (when touched directly or via a shared local dependency):
-#   - Flutter client in apps/uplink (ubuntu-24.04, Flutter 3.47.6): lockfile-enforced pub get, `flutter analyze` (warnings fatal, infos kept),
-#     and 4-shard non-live unit suite (apps/uplink/test/flutter_test_config.dart installs OffTheMac on Linux).
+#   - Flutter client (ubuntu-24.04, Flutter 3.47.6): lockfile-enforced pub get, `flutter analyze` (warnings fatal, infos kept),
+#     and 4-shard non-live unit suite (test/flutter_test_config.dart installs OffTheMac on Linux).
 #   - Relay server (ubuntu-24.04, Dart 3.11.6): lockfile-enforced pub get, `dart analyze lib bin test` (warnings fatal, infos kept),
 #     full `dart test` in UTC, `Europe/Rome` timezone regressions (`stardust_locks_test.dart`, `handles_utc_date_test.dart`),
 #     and `dart compile exe bin/relay.dart` + `--help` smoke check.
-#   - Independent apps (Flutter 3.47.6, lockfile-enforced pub get):
-#       - `apps/admin` (macos-26): full `flutter analyze` + `flutter test` including macOS golden screenshots.
-#       - `apps/relay` (ubuntu-24.04): `flutter analyze` + `flutter test`.
-#       - `apps/relay/headless` (ubuntu-24.04, Flutter's bundled Dart): `dart analyze`, `dart test`, and `dart build cli` + `help` check.
+#   - Uplink Admin and Uplink Relay are UplinkMessenger/admin and UplinkMessenger/relay-app, with checks of their own there.
 #   - Affected packages (`packages/*`): full suites with no test exclusions; `uplink_notes` and `uplink_voice` (with verified
 #     Homebrew `ffmpeg`/`ffprobe`) run on `macos-26`; pure-Dart `uplink_crypto` and `uplink_plugin_kit` use Dart 3.11.6.
 #   - Native P2P (`native/p2p`): `cargo test --release --locked` and `cargo build --release --locked` using `rust-toolchain.toml`.
@@ -52,8 +49,6 @@ jobs:
       compute: ${{ steps.detect.outputs.compute }}
       relay: ${{ steps.detect.outputs.relay }}
       p2p: ${{ steps.detect.outputs.p2p }}
-      has_apps: ${{ steps.detect.outputs.has_apps }}
-      apps_matrix: ${{ steps.detect.outputs.apps_matrix }}
       has_packages: ${{ steps.detect.outputs.has_packages }}
       packages_matrix: ${{ steps.detect.outputs.packages_matrix }}
     steps:
@@ -118,9 +113,12 @@ jobs:
                           return True
               return False
 
+          app_paths = (
+              "android/", "assets/", "hook/", "integration_test/", "ios/", "lib/", "linux/", "macos/", "shaders/",
+              "test/", "test_driver/", "web/", "windows/", "pubspec.yaml", "pubspec.lock", "analysis_options.yaml",
+          )
           root_app_paths = (
-              "apps/uplink/", "apps/website", ".gitmodules", "apps/admin/",
-              "docs/", "tool/", "services/relay/", "packages/", "native/",
+              *app_paths, "website", ".gitmodules", "docs/", "tool/", "services/relay/", "packages/", "native/",
               ".github/workflows/pr-ci.yml",
           )
 
@@ -129,38 +127,9 @@ jobs:
           run_p2p = run_app or any_prefix((
               "native/p2p/",
               "packages/uplink_crypto/test/vectors/",
-              "apps/uplink/test/vectors/",
+              "test/vectors/",
               ".github/workflows/p2p-core.yml",
           ))
-
-          shared_app_deps = ("apps/uplink/", "native/", "services/relay/", "packages/")
-
-          all_apps = [
-              {
-                  "name": "admin",
-                  "dir": "apps/admin",
-                  "os": "macos-26",
-                  "triggers": ("apps/admin/", ".github/workflows/admin.yml", *shared_app_deps),
-              },
-              {
-                  "name": "relay-window",
-                  "dir": "apps/relay",
-                  "os": "ubuntu-24.04",
-                  "triggers": ("apps/relay/", *shared_app_deps),
-              },
-              {
-                  "name": "relay-headless",
-                  "dir": "apps/relay/headless",
-                  "os": "ubuntu-24.04",
-                  "triggers": ("apps/relay/headless/", *shared_app_deps),
-              },
-          ]
-
-          apps_matrix = [
-              {"name": a["name"], "dir": a["dir"], "os": a["os"]}
-              for a in all_apps
-              if any_prefix(a["triggers"])
-          ]
 
           all_packages = [
               {
@@ -224,7 +193,7 @@ jobs:
                   "sdk": "flutter",
                   "test": True,
                   "brew": "",
-                  "triggers": ("apps/uplink/pubspec.yaml", "apps/uplink/pubspec.lock", "packages/glacier/", "packages/uplink_icons/", "tool/ci/parts.mjs"),
+                  "triggers": ("pubspec.yaml", "pubspec.lock", "packages/glacier/", "packages/uplink_icons/", "tool/ci/parts.mjs"),
               },
           ]
 
@@ -240,17 +209,15 @@ jobs:
           outputs = {
               "app": b(run_app),
               "compute": b(any_prefix((
-                  "native/uplink_compute/", "apps/uplink/hook/", "apps/uplink/lib/compute/",
-                  "apps/uplink/lib/standalone/", "apps/uplink/lib/files/", "apps/uplink/lib/topics/",
-                  "apps/uplink/test/native_compute/", "apps/uplink/lib/ai/qwen_files_io.dart",
-                  "apps/uplink/test/native_history_test.dart", "apps/uplink/test/native_topics_test.dart",
-                  "apps/uplink/test/native_thumbnail_test.dart", "apps/uplink/test/compute_asset_test.dart",
-                  "apps/uplink/pubspec.yaml", "apps/uplink/pubspec.lock", ".github/workflows/pr-ci.yml",
+                  "native/uplink_compute/", "hook/", "lib/compute/",
+                  "lib/standalone/", "lib/files/", "lib/topics/",
+                  "test/native_compute/", "lib/ai/qwen_files_io.dart",
+                  "test/native_history_test.dart", "test/native_topics_test.dart",
+                  "test/native_thumbnail_test.dart", "test/compute_asset_test.dart",
+                  "pubspec.yaml", "pubspec.lock", ".github/workflows/pr-ci.yml",
               ))),
               "relay": b(run_relay),
               "p2p": b(run_p2p),
-              "has_apps": b(bool(apps_matrix)),
-              "apps_matrix": json.dumps(apps_matrix, separators=(",", ":")),
               "has_packages": b(bool(packages_matrix)),
               "packages_matrix": json.dumps(packages_matrix, separators=(",", ":")),
           }
@@ -267,16 +234,12 @@ jobs:
                   s.write(f"- Root app: `{outputs['app']}`\n")
                   s.write(f"- Relay server: `{outputs['relay']}`\n")
                   s.write(f"- Native P2P: `{outputs['p2p']}`\n")
-                  s.write(f"- Independent apps: `{', '.join(a['name'] for a in apps_matrix) or 'none'}`\n")
                   s.write(f"- Packages: `{', '.join(p['name'] for p in packages_matrix) or 'none'}`\n")
 
           print(json.dumps(outputs, indent=2), file=sys.stdout)
           PY
 
   app-analyze:
-    defaults:
-      run:
-        working-directory: apps/uplink
     name: App analyze
     needs: changes
     if: needs.changes.outputs.app == 'true'
@@ -300,7 +263,7 @@ jobs:
       - name: Review new Dart processing on the PR
         if: github.event_name == 'pull_request'
         continue-on-error: true
-        working-directory: apps/uplink/tool/ci/quality
+        working-directory: tool/ci/quality
         run: |
           dart pub get --enforce-lockfile
           dart dart_processing_test.dart
@@ -312,18 +275,15 @@ jobs:
 
       - name: Exercise the desktop updater and file reader with the bundled Rust library
         run: |
-          (cd ../../native/uplink-update && cargo build --locked --release --lib)
+          (cd native/uplink-update && cargo build --locked --release --lib)
           flutter test --no-pub --dart-define="UPLINK_UPDATE_TEST_LIBRARY=$GITHUB_WORKSPACE/native/uplink-update/target/release/libuplink_update.so" test/desk_update_chunks_test.dart test/files_sha_test.dart
 
       - name: Verify message ranking and the packaged search library
         run: |
-          (cd ../../native/uplink_compute && cargo test --release --locked)
+          (cd native/uplink_compute && cargo test --release --locked)
           flutter test --no-pub test/message_worker_test.dart test/palette_engine_test.dart
 
   app-test:
-    defaults:
-      run:
-        working-directory: apps/uplink
     name: App tests (${{ matrix.shard }}/4)
     needs: [changes, p2p]
     if: needs.changes.outputs.app == 'true'
@@ -351,11 +311,11 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: test-p2p
-          path: apps/uplink/build/qa/native
+          path: build/qa/native
 
       - name: Prepare compiled adapters and a synthetic seek fixture
         run: |
-          bash ../../tool/ci/ubuntu-packages.sh ffmpeg libmpv2
+          bash tool/ci/ubuntu-packages.sh ffmpeg libmpv2
           python3 -c 'import ctypes; ctypes.CDLL("libmpv.so.2")'
           mkdir -p build/adapters
           for service in teams googlechat; do
@@ -371,8 +331,8 @@ jobs:
           GHOST_MLKEM_BENCH: '1'
           TZ: UTC
           UPLINK_LIVE: '0'
-          GHOST_P2P_LIB: ${{ github.workspace }}/apps/uplink/build/qa/native/libghost_p2p.so
-          STREAM_FFMPEG: ${{ github.workspace }}/apps/uplink/build/qa/stream-check.mkv
+          GHOST_P2P_LIB: ${{ github.workspace }}/build/qa/native/libghost_p2p.so
+          STREAM_FFMPEG: ${{ github.workspace }}/build/qa/stream-check.mkv
         run: |
           mkdir -p build/qa/reports
           dart tool/ci/offline_shard.dart "$SHARD" 4
@@ -381,7 +341,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: app-coverage-${{ matrix.shard }}
-          path: apps/uplink/build/qa/reports/
+          path: build/qa/reports/
           if-no-files-found: error
           retention-days: 14
 
@@ -391,9 +351,6 @@ jobs:
     if: needs.changes.outputs.compute == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: apps/uplink
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -408,9 +365,6 @@ jobs:
         run: flutter test --no-pub test/compute_asset_test.dart test/native_history_test.dart test/native_topics_test.dart test/native_thumbnail_test.dart test/native_compute
 
   mac-native:
-    defaults:
-      run:
-        working-directory: apps/uplink
     name: Mac file channels, media, TDLib and CommonCrypto
     needs: changes
     if: needs.changes.outputs.app == 'true'
@@ -435,23 +389,20 @@ jobs:
       - name: Verify the published library against the app's pin
         run: flutter test --no-pub tool/ci/prepare_tdlib_test.dart
       - name: Verify the bundled media frameworks
-        run: bash ../../tool/ci/prepare_mpv.sh
+        run: bash tool/ci/prepare_mpv.sh
       - name: Run native suites and fail on skipped cases
         env:
-          UPLINK_MPV_FRAMEWORKS: ${{ github.workspace }}/apps/uplink/build/qa/player/Frameworks
+          UPLINK_MPV_FRAMEWORKS: ${{ github.workspace }}/build/qa/player/Frameworks
         run: dart tool/ci/optional_tests.dart --mac-ci
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: app-coverage-mac
-          path: apps/uplink/build/qa/reports/
+          path: build/qa/reports/
           if-no-files-found: error
           retention-days: 14
 
   browser:
-    defaults:
-      run:
-        working-directory: apps/uplink
     name: Chrome with both autoplay policies
     needs: changes
     if: needs.changes.outputs.app == 'true'
@@ -473,14 +424,11 @@ jobs:
         if: always()
         with:
           name: chrome-tests
-          path: apps/uplink/build/qa/browser.jsonl
+          path: build/qa/browser.jsonl
           if-no-files-found: error
           retention-days: 14
 
   ui-coverage:
-    defaults:
-      run:
-        working-directory: apps/uplink
     name: UI methods and line coverage
     needs: [changes, app-test, mac-native]
     if: always() && !cancelled() && needs.changes.outputs.app == 'true'
@@ -500,7 +448,7 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: app-coverage-*
-          path: apps/uplink/build/qa/reports
+          path: build/qa/reports
           merge-multiple: true
       - name: Include files no test imports and check all shards
         run: |
@@ -520,16 +468,13 @@ jobs:
         with:
           name: ui-coverage
           path: |
-            apps/uplink/build/qa/*.json
-            apps/uplink/build/qa/*.md
-            apps/uplink/build/qa/reports/every.info
+            build/qa/*.json
+            build/qa/*.md
+            build/qa/reports/every.info
           if-no-files-found: error
           retention-days: 30
 
   benchmark:
-    defaults:
-      run:
-        working-directory: apps/uplink
     name: Compare UI performance against the base commit
     needs: changes
     if: needs.changes.outputs.app == 'true'
@@ -560,15 +505,16 @@ jobs:
       - name: Measure both versions on this worker without coverage
         run: |
           mkdir -p build/qa
-          prev=../../build/previous
-          if [[ -f "$prev/apps/uplink/pubspec.yaml" ]]; then prev="$prev/apps/uplink"; fi
+          prev=build/previous
+          # The app was in apps/uplink until it moved to the root.
+          if [[ ! -f "$prev/pubspec.yaml" ]]; then prev="$prev/apps/uplink"; fi
           (cd "$prev" && flutter pub get --enforce-lockfile)
           # Use the same order on both sides without replacing either suite.
           cp test/support/ci_benchmark.dart "$prev"/test/support/ci_benchmark.dart
           # Fixed, counterbalanced measurements. A failed process stops the job.
           measure() {
             local dir="$1" label="$2"
-            (cd "$dir" && UPLINK_BENCH_BLOCK="${label##*-}" UPLINK_BENCH_OUT="$GITHUB_WORKSPACE/apps/uplink/build/qa/$label.json" \
+            (cd "$dir" && UPLINK_BENCH_BLOCK="${label##*-}" UPLINK_BENCH_OUT="$GITHUB_WORKSPACE/build/qa/$label.json" \
               flutter test --no-pub --enable-vmservice -j 1 test/support/ci_benchmark.dart)
           }
           # Every block includes both orders on this worker. Keep all 30
@@ -594,7 +540,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: screen-performance
-          path: apps/uplink/build/qa/
+          path: build/qa/
           if-no-files-found: error
           retention-days: 30
 
@@ -639,63 +585,6 @@ jobs:
           trap 'rm -rf "$help_dir"' EXIT
           (cd "$help_dir" && timeout 10 "$RUNNER_TEMP/ghost-relay" --help > /dev/null)
 
-  apps:
-    name: App (${{ matrix.name }})
-    needs: changes
-    if: needs.changes.outputs.has_apps == 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJson(needs.changes.outputs.apps_matrix) }}
-    defaults:
-      run:
-        working-directory: ${{ matrix.dir }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          submodules: true
-          persist-credentials: false
-
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-
-      - name: Install Linux desktop headers (relay-window)
-        if: matrix.name == 'relay-window'
-        run: |
-          bash "$GITHUB_WORKSPACE/tool/ci/ubuntu-packages.sh" pkg-config libgtk-3-dev libx11-dev libxi-dev
-
-      - name: Resolve dependencies
-        run: flutter pub get --enforce-lockfile
-
-      - name: Analyze and test (Flutter)
-        if: matrix.name != 'relay-headless'
-        env:
-          TZ: UTC
-        run: |
-          flutter analyze --no-pub --no-fatal-infos
-          flutter test --no-pub
-
-      # apps/relay/headless depends transitively on Flutter plugins and qr ^4.0.1 (Dart 3.13+), so it uses
-      # Flutter's bundled Dart SDK and `dart build cli` (required because transitive packages have build hooks).
-      - name: Analyze, test, and build (headless)
-        if: matrix.name == 'relay-headless'
-        env:
-          TZ: UTC
-        run: |
-          set -euo pipefail
-          dart --version
-          dart analyze
-          dart test
-          dart build cli -t bin/uplink_relay.dart -o "$RUNNER_TEMP/headless-cli"
-          help_dir="$(mktemp -d)"
-          trap 'rm -rf "$help_dir"' EXIT
-          (cd "$help_dir" && timeout 10 "$RUNNER_TEMP/headless-cli/bundle/bin/uplink_relay" help > /dev/null)
-
   packages:
     name: Package (${{ matrix.name }})
     needs: changes
@@ -719,7 +608,7 @@ jobs:
         id: editor
         working-directory: .
         run: |
-          pin=$(node tool/ci/parts.mjs notes-pin < apps/uplink/pubspec.lock)
+          pin=$(node tool/ci/parts.mjs notes-pin < pubspec.lock)
           echo "pin=$pin" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -845,7 +734,7 @@ jobs:
 
   summary:
     name: PR CI Gate
-    needs: [changes, app-analyze, app-test, windows-compute, mac-native, browser, ui-coverage, benchmark, relay, apps, packages, p2p]
+    needs: [changes, app-analyze, app-test, windows-compute, mac-native, browser, ui-coverage, benchmark, relay, packages, p2p]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -859,7 +748,6 @@ jobs:
       RES_UI: ${{ needs.ui-coverage.result }}
       RES_BENCHMARK: ${{ needs.benchmark.result }}
       RES_RELAY: ${{ needs.relay.result }}
-      RES_APPS: ${{ needs.apps.result }}
       RES_PACKAGES: ${{ needs.packages.result }}
       RES_P2P: ${{ needs.p2p.result }}
     steps:
@@ -880,7 +768,6 @@ jobs:
             "ui-coverage:$RES_UI" \
             "benchmark:$RES_BENCHMARK" \
             "relay:$RES_RELAY" \
-            "apps:$RES_APPS" \
             "packages:$RES_PACKAGES" \
             "p2p:$RES_P2P"
           do

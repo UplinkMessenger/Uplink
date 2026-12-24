@@ -55,7 +55,7 @@ Open [Uplink Motion](http://127.0.0.1:7361/), [play the tour](http://127.0.0.1:7
 [Mic toggle](http://127.0.0.1:7361/?motion=microphone). Press Control-C to stop the server.
 
 The [21 studies](../../test/studio/motion_studies.dart) keep their original review numbers.
-[Control effects](../../apps/uplink/lib/ui/interaction_motion.dart) run on real interactions in the app.
+[Control effects](../../lib/ui/interaction_motion.dart) run on real interactions in the app.
 To try them directly without the replay controls, open [Messages](http://127.0.0.1:7361/?scene=Messages)
 or [TL;DR](http://127.0.0.1:7361/?scene=TL%3BDR).
 System reduced motion and Uplink’s motion preferences take precedence over playback.

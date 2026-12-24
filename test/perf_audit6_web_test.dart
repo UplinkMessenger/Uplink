@@ -5,7 +5,7 @@
 //
 // The other half of this batch is outside Dart: what a deploy has a browser download again
 // (tool/ci/site_delta.test.mjs), what the build packs (tool/ci/release_pipeline.test.mjs), and the Orbit scene's
-// pictures on each platform (apps/admin/test/pubspec_test.dart).
+// pictures on each platform (UplinkMessenger/admin's test/pubspec_test.dart).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';

@@ -8,7 +8,7 @@ import 'support/plugin_modules.dart' show coreBytes;
 
 void main() {
   PluginPack example(String id) {
-    final source = File('../../docs/plugins/examples/$id.uplinkplugin');
+    final source = File('docs/plugins/examples/$id.uplinkplugin');
     return parsePack(source.readAsBytesSync(), appVersion: '0.14.5').pack!;
   }
 

@@ -41,7 +41,7 @@ export function sentBeside(hub) {
   const at = `${u.protocol === 'wss:' ? 'https:' : 'http:'}//${u.host}${u.pathname.replace(/\/hub$/, '').replace(/\/$/, '')}`;
   const own = ['satellite.im', 'gogho.st', 'ghost-sms.com'].includes(u.hostname);
   // Usage events go through the hub's relay (lib/analytics/analytics.dart, Analytics.usageUrl; services/relay/lib/usage_pass.dart),
-  // never to PostHog straight. PostHog's own address stays for the marketing site's visits (apps/website/public/stats.js), which are
+  // never to PostHog straight. PostHog's own address stays for the marketing site's visits (website/public/stats.js), which are
   // held to this policy too. Stardust sent to a friend and its receipts go to the page's own relay (lib/souls/souls_send.dart,
   // sharedHubHere), as Files and feedback do.
   return [...(own ? [`${at}/market/abuse`] : []), `${at}/feedback`, `${at}/files/`, `${at}/share`, `${at}/share/`, `${at}/usage`, `${at}/souls/`, 'https://satellite.im/rewards', 'https://satellite.im/rewards/', 'https://us.i.posthog.com/batch/'];
@@ -69,7 +69,7 @@ export function pageWithHub(html, hub) {
 
 /** The policy of the app's build, as the page in web/ (under [root]) says it with satellite.im's hub. */
 export function appPolicy(root) {
-  const policy = policyOf(readFileSync(`${root}/apps/uplink/web/index.html`, 'utf8'));
+  const policy = policyOf(readFileSync(`${root}/web/index.html`, 'utf8'));
   if (policy == null) throw new Error('web/index.html has no Content-Security-Policy.');
   return withHub(policy, APP_HUB);
 }

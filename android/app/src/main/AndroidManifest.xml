@@ -116,14 +116,14 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="ghostmsg" android:host="pair" />
             </intent-filter>
-            <!-- A circle's invite opened from its page's Open in Uplink (apps/website/public/join: ghostmsg://join/#c.…), as the
+            <!-- A circle's invite opened from its page's Open in Uplink (website/public/join: ghostmsg://join/#c.…), as the
                  https link above is, for a browser that keeps the https one to itself. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="ghostmsg" android:host="join" />
-                <!-- Someone's add-me link, from the page's Open in Uplink (apps/website/public/add; GMFB-34). -->
+                <!-- Someone's add-me link, from the page's Open in Uplink (website/public/add; GMFB-34). -->
                 <data android:scheme="ghostmsg" android:host="add" />
                 <!-- A relay's link, from the QR code of a relay hosted from someone's app (ghostmsg://relay?a=…;
                      lib/relay_host): the app asks whether to use it. -->

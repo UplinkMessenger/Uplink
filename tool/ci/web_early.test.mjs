@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { earlyFiles, loaderAsking, pageAsking } from '../lib/web_early.mjs';
 
-const web = new URL('../../apps/uplink/web/', import.meta.url);
+const web = new URL('../../web/', import.meta.url);
 const loader = readFileSync(new URL('flutter_bootstrap.js', web), 'utf8');
 const families = [
   { family: 'Inter', fonts: [{ asset: 'assets/fonts/Inter.ttf' }, { asset: 'assets/fonts/Inter-Bold.ttf', weight: 700 }] },
@@ -42,18 +42,16 @@ test('what the app starts from is asked for by the page: the lists, every font o
   assert.deepEqual(asked, files.map(file => [file.replace(' ', '%20')]));
 });
 
-test('the page names the script and nothing else, for Uplink and Uplink Admin', () => {
-  for (const at of [web, new URL('../../apps/admin/web/', import.meta.url)]) {
-    const page = readFileSync(new URL('index.html', at), 'utf8');
-    const asking = pageAsking(page, 'main.dart.0123456789abcdef.js');
-    const link = '<link rel="preload" as="script" href="main.dart.0123456789abcdef.js">';
-    assert.equal(asking.split(link).length, 2);
-    // After where the app is served from and what the page may do are said, and with every other word as it was.
-    assert(asking.indexOf('<base ') < asking.indexOf(link) && asking.indexOf('http-equiv="Content-Security-Policy"') < asking.indexOf(link));
-    assert(asking.indexOf(link) < asking.indexOf('</head>'));
-    assert.equal(asking.replace('  ' + link + '\n', ''), page);
-    assert.throws(() => pageAsking(page.replace('</head>', ''), 'main.dart.js'));
-  }
+test('the page names the script and nothing else', () => {
+  const page = readFileSync(new URL('index.html', web), 'utf8');
+  const asking = pageAsking(page, 'main.dart.0123456789abcdef.js');
+  const link = '<link rel="preload" as="script" href="main.dart.0123456789abcdef.js">';
+  assert.equal(asking.split(link).length, 2);
+  // After where the app is served from and what the page may do are said, and with every other word as it was.
+  assert(asking.indexOf('<base ') < asking.indexOf(link) && asking.indexOf('http-equiv="Content-Security-Policy"') < asking.indexOf(link));
+  assert(asking.indexOf(link) < asking.indexOf('</head>'));
+  assert.equal(asking.replace('  ' + link + '\n', ''), page);
+  assert.throws(() => pageAsking(page.replace('</head>', ''), 'main.dart.js'));
 });
 
 test('an answer asked for early is given once, to who asks for the file', async () => {

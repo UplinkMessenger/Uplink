@@ -23,7 +23,7 @@ class _Phone implements SmsCalls, CapableCalls {
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
     if (method != 'part') return phone.invokeMethod<T>(method, arguments);
-    final kept = File('../../build/motion/in/cabin.png');
+    final kept = File('build/motion/in/cabin.png');
     return (kept.existsSync() ? Uint8List.fromList(kept.readAsBytesSync()) : studioFace(0)) as T?;
   }
 }

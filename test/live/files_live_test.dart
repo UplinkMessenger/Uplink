@@ -82,7 +82,7 @@ Future<({int status, Map<String, dynamic> json})> signedFiles(Uri base, String m
   }
 }
 
-/// A plain request to [url], as a browser with nothing of the space's sends it (the deal room's viewer, apps/website/public/d/deal.js):
+/// A plain request to [url], as a browser with nothing of the space's sends it (the deal room's viewer, website/public/d/deal.js):
 /// its status, its bytes, and its JSON where it is JSON.
 Future<({int status, Uint8List bytes, Map<String, dynamic>? json})> plain(String method, Uri url, {Object? json, Map<String, String> headers = const {}}) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
@@ -111,7 +111,7 @@ Future<({int status, Uint8List bytes, Map<String, dynamic>? json})> plain(String
   }
 }
 
-/// The deal room's viewer (apps/website/public/d/deal.js) in Dart: what the link's `#` holds, and the relay's address it reads from.
+/// The deal room's viewer (website/public/d/deal.js) in Dart: what the link's `#` holds, and the relay's address it reads from.
 ({String id, Uint8List key, Uri base}) openDealUrl(String url) {
   final hash = url.substring(url.indexOf('#'));
   final m = RegExp(r'^#([0-9a-f]{32})\.([A-Za-z0-9_-]{43})(?:@([a-z0-9.-]+(?::\d{1,5})?))?$').firstMatch(hash);
@@ -194,8 +194,8 @@ void main() {
   test('the public share viewer matches this checkout byte for byte', () async {
     final js = await plain('GET', Uri.parse('$siteUrl/d/deal.js'));
     expect(js.status, HttpStatus.ok);
-    expect(crypto.sha256.convert(js.bytes), crypto.sha256.convert(await File('../../apps/website/public/d/deal.js').readAsBytes()),
-        reason: 'the deployed viewer is not apps/website/public/d/deal.js');
+    expect(crypto.sha256.convert(js.bytes), crypto.sha256.convert(await File('website/public/d/deal.js').readAsBytes()),
+        reason: 'the deployed viewer is not website/public/d/deal.js');
   });
 
   // The app in a browser at satellite.im/app/ (lib/web/app.dart): its hub is the page's own address's (hubFor, no

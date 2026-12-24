@@ -55,17 +55,17 @@ void main() {
     expect(Proof.refuse('a\n${Proof.end}'), isNotNull);
   });
 
-  test('../../tool/check-proof.mjs checks a proof with nothing but Node, as docs/proofs.md says anyone can', () async {
+  test('tool/check-proof.mjs checks a proof with nothing but Node, as docs/proofs.md says anyone can', () async {
     final mine = NetKeys.generate();
     final block = await Proof.make('I am @matt on Uplink.\nAnd this is a second line ✓', publicKey: mine.public, sign: (m) async => NetCrypto.sign(mine, m));
     final dir = Directory.systemTemp.createTempSync('proof');
     addTearDown(() => dir.deleteSync(recursive: true));
     final good = File('${dir.path}/good.txt')..writeAsStringSync('pasted from somewhere:\n$block\n');
     final bad = File('${dir.path}/bad.txt')..writeAsStringSync(block.replaceFirst('second', 'third'));
-    final ok = await Process.run('node', ['../../tool/check-proof.mjs', good.path]);
+    final ok = await Process.run('node', ['tool/check-proof.mjs', good.path]);
     expect(ok.exitCode, 0, reason: '${ok.stdout}${ok.stderr}');
     expect('${ok.stdout}', contains('Checks out'));
-    final no = await Process.run('node', ['../../tool/check-proof.mjs', bad.path]);
+    final no = await Process.run('node', ['tool/check-proof.mjs', bad.path]);
     expect(no.exitCode, 1, reason: '${no.stdout}${no.stderr}');
     expect('${no.stdout}', contains('Does not check out'));
   });
@@ -94,7 +94,7 @@ void main() {
     addTearDown(() => dir.deleteSync(recursive: true));
     for (final e in cases.entries) {
       final f = File('${dir.path}/${e.key.hashCode}.txt')..writeAsStringSync(e.value.$1);
-      final node = await Process.run('node', ['../../tool/check-proof.mjs', f.path]);
+      final node = await Process.run('node', ['tool/check-proof.mjs', f.path]);
       expect(Proof.check(e.value.$1).good, e.value.$2, reason: 'the app, ${e.key}');
       expect(node.exitCode == 0, e.value.$2, reason: 'check-proof.mjs, ${e.key}: ${node.stdout}');
     }

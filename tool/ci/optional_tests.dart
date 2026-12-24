@@ -118,14 +118,14 @@ Future<void> main(List<String> args) async {
   if (value != null && (port == null || port < 1 || port > 65535)) {
     throw ArgumentError('UPLINK_TEST_OLLAMA_PORT must be a local TCP port.');
   }
-  final bin = env['GHOST_GMSIDECAR_LIVE'] ?? File('../../build/gmsidecar/mac/gmsidecar').absolute.path;
+  final bin = env['GHOST_GMSIDECAR_LIVE'] ?? File('build/gmsidecar/mac/gmsidecar').absolute.path;
   final missing = [
     for (final name in ['QWEN_GGUF', 'STREAM_FFMPEG'])
       if (!File(env[name] ?? '').existsSync()) name,
     for (final path in [
       bin,
       'build/tdlib/mac/libtdjson.dylib',
-      '../../build/release-helpers/pins.json',
+      'build/release-helpers/pins.json',
       'build/adapters/teams-sidecar',
       'build/adapters/googlechat-sidecar',
     ])

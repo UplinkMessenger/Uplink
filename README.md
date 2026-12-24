@@ -50,7 +50,7 @@ You can also [connect your existing chats](https://uplinkmessenger.com/docs/netw
 
 ## Build it
 
-The Flutter project lives in [apps/uplink](apps/uplink/). Run these targets from the repository root or use Flutter directly in that directory.
+The repository root is the Flutter project. Run these targets there or use Flutter directly.
 
 Use the [Flutter version pinned by CI](.github/workflows/pr-ci.yml). Connect a device or start an emulator, then run these commands from the project root.
 

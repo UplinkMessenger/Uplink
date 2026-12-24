@@ -702,12 +702,12 @@ void main() {
         verified.add(h.group(1)!);
       }
     }
-    final ours = jsonDecode(File('../../apps/website/public/.well-known/assetlinks.json').readAsStringSync()) as List;
+    final ours = jsonDecode(File('website/public/.well-known/assetlinks.json').readAsStringSync()) as List;
     final package = RegExp(r'applicationId = "([^"]+)"').firstMatch(File('android/app/build.gradle.kts').readAsStringSync())!.group(1)!;
     final prints = {for (final s in ours) if (s['target']['package_name'] == package) ...(s['target']['sha256_cert_fingerprints'] as List).cast<String>()};
     print('Android verifies $verified for $package, key ${prints.join(' ')}');
     expect(verified, isNotEmpty);
-    expect(prints, isNotEmpty, reason: '../../apps/website/public/.well-known/assetlinks.json names no key for $package');
+    expect(prints, isNotEmpty, reason: 'website/public/.well-known/assetlinks.json names no key for $package');
     for (final host in {...verified, 'uplinkmessenger.com', backendHost}) {
       final must = verified.contains(host);
       final u = Uri.https(host, '/.well-known/assetlinks.json');

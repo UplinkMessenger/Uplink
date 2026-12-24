@@ -70,7 +70,7 @@ function* dartFiles(dir) {
 }
 let changed = [];
 // The app's own code, and its icons' package (UplinkMessenger/icons, a submodule since 2026-12-05).
-for (const f of [...dartFiles(join(ROOT, 'apps/uplink/lib')), ...dartFiles(join(ROOT, 'packages/uplink_icons/lib'))]) {
+for (const f of [...dartFiles(join(ROOT, 'lib')), ...dartFiles(join(ROOT, 'packages/uplink_icons/lib'))]) {
   const text = readFileSync(f, 'utf8');
   if (!/LucideIcon(\.phosphor)?\('/.test(text)) continue;
   const next = rewrite(text);

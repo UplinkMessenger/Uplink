@@ -8,7 +8,7 @@ import { loadEnv, openBox } from '../lib/box.mjs';
 import { readFeeds, withVersions } from '../lib/site_ship.mjs';
 
 const { values } = parseArgs({ options: { 'dry-run': { type: 'boolean' }, 'keep-connection': { type: 'boolean' } } });
-const version = readFileSync(new URL('../../apps/uplink/pubspec.yaml', import.meta.url), 'utf8').match(/^version:\s*(\d+\.\d+\.\d+)\+/m)[1];
+const version = readFileSync(new URL('../../pubspec.yaml', import.meta.url), 'utf8').match(/^version:\s*(\d+\.\d+\.\d+)\+/m)[1];
 const feeds = await readFeeds();
 for (const name of ['apk', 'linux', 'windows', 'mac']) {
   const d = feeds[name];

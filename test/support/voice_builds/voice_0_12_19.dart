@@ -123,7 +123,7 @@ class VoiceChannel {
   /// Discord bridge and the circle are not carried.
   Map<String, Object> toJson() => {'s': seed, 'n': name, if (mine) 'm': 1, if (owner.isNotEmpty) 'o': owner, if (kind != SpaceKind.voice) 'k': kind.wire};
 
-  /// A link anyone can open in a browser to hop in, as a guest or signed up (apps/website/public/join; Matt, 2026-11-14: "Make the
+  /// A link anyone can open in a browser to hop in, as a guest or signed up (website/public/join; Matt, 2026-11-14: "Make the
   /// voice hangouts possible to share via a link so people can join to talk anonymously or sign up through the
   /// browser similar to a zoom meeting"). The seed is in the part after the #, which a browser never sends to any
   /// server, so the link opens the channel and the relay still can't read it. Whoever has it is in, as with a

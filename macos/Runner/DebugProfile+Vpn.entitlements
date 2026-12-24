@@ -34,7 +34,7 @@
 		<string>F6ZAL7ANAD.com.infamousvague.ghostmessaging.mac</string>
 	</array>
 	<!-- A security key as the app lock's second step (DeskSecurityKey in DeskChannels.swift): Apple lets the app ask a
-	     key for satellite.im's credentials only where satellite.im's apple-app-site-association (apps/website/public/.well-known)
+	     key for satellite.im's credentials only where satellite.im's apple-app-site-association (website/public/.well-known)
 	     names it. A restricted entitlement on the Mac: macOS lets a copy carrying it open only with a provisioning profile
 	     that grants it, so it is in the +Vpn files alone, which are signed with one (the App ID's profile needs
 	     Associated Domains switched on); Release.entitlements and DebugProfile.entitlements leave it out. -->

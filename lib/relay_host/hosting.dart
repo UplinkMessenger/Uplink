@@ -93,7 +93,7 @@ abstract class ManagedRelay implements Listenable {
   void circleRooms(Map<String, Set<String>> byCircle);
 }
 
-/// The relay on this computer, which Uplink Relay (apps/relay) runs instead where the person chooses, with Uplink closed
+/// The relay on this computer, which Uplink Relay (UplinkMessenger/relay-app) runs instead where the person chooses, with Uplink closed
 /// (lib/relay_host/handover.dart).
 abstract class SharedWithUplinkRelay {
   /// Whether this side may hand it over at all: a computer's Uplink, never a phone's.

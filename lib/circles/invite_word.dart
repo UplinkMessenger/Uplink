@@ -2,7 +2,7 @@
 /// in place of the circle's long link, as a Discord server's vanity invite is, for every circle and for nothing.
 ///
 /// The relay keeps it (relay/lib/invite_words.dart) by [inviteWordHash], never the word, with the circle's link sealed
-/// by [inviteWordKey], a key made from the word by PBKDF2. The site's /c/ page (apps/website/public/c/index.html) does the same in the
+/// by [inviteWordKey], a key made from the word by PBKDF2. The site's /c/ page (website/public/c/index.html) does the same in the
 /// browser, so the derivation and the sealing here and there must stay the same. A word is meant to be shared: anyone
 /// who knows it can join, as anyone with the link can.
 library;

@@ -155,7 +155,7 @@ void main() {
 
   for (final id in ['stagecues', 'listeningroom']) {
     testWidgets('$id can be submitted with the original SDK module and permission list', (tester) async {
-      final source = jsonDecode(File('../../docs/plugins/examples/$id.uplinkplugin').readAsStringSync()) as Map<String, dynamic>;
+      final source = jsonDecode(File('docs/plugins/examples/$id.uplinkplugin').readAsStringSync()) as Map<String, dynamic>;
       final meta = billsJson();
       final bytes = packFile({...source, 'developer': 'maya', 'support': meta['support'], 'icon': meta['icon']});
       await named(tester, 'maya');

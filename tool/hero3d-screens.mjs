@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 /**
- * Draws the page the hero's phone folds away with as a picture: apps/website/public/art/hero/space-dark.webp and space-light.webp.
+ * Draws the page the hero's phone folds away with as a picture: website/public/art/hero/space-dark.webp and space-light.webp.
  *
  *   PLAYWRIGHT=<a node_modules folder with playwright in it> node tool/hero3d-screens.mjs
  *   node tool/hero3d-screens.mjs --check     fail if the pictures are older than what they are pictures of
  *
- * The phone's screens are the app in HTML, laid over the phone (apps/website/src/hero3d). HTML cannot be folded, nor hidden
+ * The phone's screens are the app in HTML, laid over the phone (website/src/hero3d). HTML cannot be folded, nor hidden
  * behind the phone it lies over, so for the moment the phone shuts with its screen still lit (Matt, 2026-11-27: "leave
  * the screen on and fold it inside the phone") the inner page becomes a picture of itself on the phone's own display.
  * This makes that picture from the same markup and the same styles the page uses (the inner screen's last view,
- * apps/website/src/hero3d/views/space.html, on its glass as apps/website/public/inbox/index.html has it), once for each theme, at twice the
+ * website/src/hero3d/views/space.html, on its glass as website/public/inbox/index.html has it), once for each theme, at twice the
  * app's size. Run it again whenever that view, its styles or the kit's change: --check, which needs no browser,
  * says when (it compares what the pictures were made from, kept beside them in space.json).
  *
@@ -24,14 +24,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const site = join(root, 'apps/website/public');
+const site = join(root, 'website/public');
 const outDir = join(site, 'art', 'hero');
 const VIEW = 'space';
 const fail = (m) => { console.error(m); process.exit(1); };
 
 // What the picture is of: the view's two panes, each on its screen's glass as the landing page has it.
 const page = readFileSync(join(site, 'inbox', 'index.html'), 'utf8');
-const view = readFileSync(join(root, 'apps/website/src', 'hero3d', 'views', VIEW + '.html'), 'utf8').replace(/<!--[\s\S]*?-->\n?/g, '');
+const view = readFileSync(join(root, 'website/src', 'hero3d', 'views', VIEW + '.html'), 'utf8').replace(/<!--[\s\S]*?-->\n?/g, '');
 const starts = [...view.matchAll(/^<div class="gm h3-pane"[^>]*data-screen="([^"]+)"/gm)];
 const pane = (screen) => {
   const i = starts.findIndex((m) => m[1] === screen);
@@ -40,7 +40,7 @@ const pane = (screen) => {
 };
 const glass = (screen) => {
   const m = page.match(new RegExp(`<div class="gm h3-screen" data-screen="${screen}">\\s*(<div class="h3-paper">.*)\\n<!-- H3:${screen} -->`));
-  if (!m) fail(`apps/website/public/inbox/index.html has no glass for ${screen}`);
+  if (!m) fail(`website/public/inbox/index.html has no glass for ${screen}`);
   return m[1];
 };
 const styles = ['uplink.css', ...readdirSync(join(site, 'mock')).filter((f) => f.endsWith('.css')).sort().map((f) => 'mock/' + f)];
@@ -58,8 +58,8 @@ const notePath = join(outDir, VIEW + '.json');
 
 if (process.argv.includes('--check')) {
   const ok = existsSync(notePath) && JSON.parse(readFileSync(notePath, 'utf8')).from === made && ['dark', 'light'].every((t) => existsSync(join(outDir, `${VIEW}-${t}.webp`)));
-  if (!ok) fail(`apps/website/public/art/hero/${VIEW}-*.webp are not pictures of the ${VIEW} view as it is now: run node tool/hero3d-screens.mjs`);
-  console.log(`apps/website/public/art/hero/${VIEW}-*.webp are current`);
+  if (!ok) fail(`website/public/art/hero/${VIEW}-*.webp are not pictures of the ${VIEW} view as it is now: run node tool/hero3d-screens.mjs`);
+  console.log(`website/public/art/hero/${VIEW}-*.webp are current`);
   process.exit(0);
 }
 

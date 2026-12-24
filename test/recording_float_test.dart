@@ -252,7 +252,7 @@ void main() {
   }
 
   // The pictures on gogho.st/docs/record-call: a call of eight on a computer, in both themes, kept in
-  // build/themes/recording/docs-*.png, made into apps/website/public/shots/record-*.webp. The drawer is drawn dark in either theme.
+  // build/themes/recording/docs-*.png, made into website/public/shots/record-*.webp. The drawer is drawn dark in either theme.
   for (final dark in [true]) {
     testWidgets('the docs\' pictures: the timeline and the mixer of a call of eight (${dark ? 'dark' : 'light'})', (tester) async {
       await tester.runAsync(_fonts);

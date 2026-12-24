@@ -13,7 +13,7 @@ class AppDelegate: FlutterAppDelegate {
     return true
   }
 
-  /// A circle's invite opened from its page (apps/website/public/join: ghostmsg://join/#c.…): handed to the app (lib/desktop/links.dart),
+  /// A circle's invite opened from its page (website/public/join: ghostmsg://join/#c.…): handed to the app (lib/desktop/links.dart),
   /// or held until it asks, when it is still starting.
   override func application(_ application: NSApplication, open urls: [URL]) {
     for url in urls { DeskLinks.shared.opened(url.absoluteString) }

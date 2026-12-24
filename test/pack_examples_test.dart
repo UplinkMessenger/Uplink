@@ -14,7 +14,7 @@ void main() {
       (call) async => null,
     );
   });
-  final examples = Directory('../../docs/plugins/examples');
+  final examples = Directory('docs/plugins/examples');
   PackParse parse(String path) => parsePack(File(path).readAsBytesSync(), appVersion: '0.14.4');
 
   group('SDK examples', () {
@@ -24,7 +24,7 @@ void main() {
 
     test('all example files load and round trip with the same signature payload', () {
       final files = examples.listSync().whereType<File>().where((f) => f.path.endsWith('.uplinkplugin'));
-      final expected = (jsonDecode(File('../../tool/ci/plugin-examples.json').readAsStringSync()) as Map).cast<String, String>();
+      final expected = (jsonDecode(File('tool/ci/plugin-examples.json').readAsStringSync()) as Map).cast<String, String>();
       expect(expected, isNotEmpty);
       final ids = <String>{};
       for (final file in files) {
@@ -47,7 +47,7 @@ void main() {
       test('$name preserves every legacy rule and setting, and adds a computed card', () {
         final file = '$name.uplinkplugin';
         final legacy = parse('test/fixtures/packs/$file').pack!;
-        final upgraded = parse('../../docs/plugins/examples/$file').pack!;
+        final upgraded = parse('docs/plugins/examples/$file').pack!;
         final expected = migratePack(legacy);
         final messages = (upgraded.json['rules'] as Map)['messages'] as Map;
         expect(upgraded.json, {
@@ -69,7 +69,7 @@ void main() {
       });
     }
     test('cards run code on message details, separately from filing', () {
-      String? card(String id, String text) => tryPack(parse('../../docs/plugins/examples/$id.uplinkplugin').pack!, text: text).card;
+      String? card(String id, String text) => tryPack(parse('docs/plugins/examples/$id.uplinkplugin').pack!, text: text).card;
       expect(card('parcels', 'Your parcel has shipped! Tracking number: abcd12345678'), 'Tracking · ABCD12345678');
       expect(card('bills', r'Your bill is ready. Amount due: $45.20'), r'Amount due · $45.20');
       expect(card('myturn', 'Your table is ready. Return within 10 minutes.'), 'Hold time · 10 min');

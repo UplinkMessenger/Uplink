@@ -115,7 +115,7 @@ void main() {
   });
 
   test('the box: satellite.im has the whole block, gogho.st keeps what copies and links from before need', () {
-    final deploy = File('../../tool/release/deploy-site.mjs').readAsStringSync();
+    final deploy = File('tool/release/deploy-site.mjs').readAsStringSync();
     expect(deploy, contains("const DOMAIN = 'satellite.im';"));
     expect(deploy, contains("const FORMER = 'gogho.st';"));
     final at = deploy.indexOf('\${FORMER} {'), end = deploy.indexOf('\nwww.\${FORMER} {');

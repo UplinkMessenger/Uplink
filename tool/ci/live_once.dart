@@ -7,7 +7,7 @@ import 'journey_step.dart';
 import 'live_e2e.dart' show Went, completePairs, firstWithin, mediaPath, pairedSuites, relaysIn, runBatch;
 
 Map<String, List<String>> cases() {
-  final manifest = jsonDecode(File('../../tool/ci/live_cases.json').readAsStringSync()) as Map;
+  final manifest = jsonDecode(File('tool/ci/live_cases.json').readAsStringSync()) as Map;
   return {for (final e in manifest.entries) e.key as String: List<String>.from(e.value as List)};
 }
 

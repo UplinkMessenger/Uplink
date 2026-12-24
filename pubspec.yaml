@@ -13,9 +13,9 @@ dependencies:
   clock: ^1.1.3
   vector_math: ^2.2.0
   glacier:
-    path: ../../packages/glacier
+    path: packages/glacier
   uplink_icons:
-    path: ../../packages/uplink_icons
+    path: packages/uplink_icons
   uplink_notes:
     git:
       url: https://github.com/UplinkMessenger/notes.git
@@ -31,28 +31,28 @@ dependencies:
   code_assets: ^2.2.0
   hooks: ^2.2.0
   uplink_crypto:
-    path: ../../packages/uplink_crypto
+    path: packages/uplink_crypto
   uplink_routes:
-    path: ../../packages/uplink_routes
+    path: packages/uplink_routes
   uplink_plugin_sdk:
-    path: ../../packages/uplink_plugin_sdk
+    path: packages/uplink_plugin_sdk
   uplink_plugin_kit:
-    path: ../../packages/uplink_plugin_kit
+    path: packages/uplink_plugin_kit
   uplink_voice:
-    path: ../../packages/uplink_voice
+    path: packages/uplink_voice
   web: ^1.1.0
   video_player: ^2.14.1
   media_kit: ^1.2.6
   media_kit_video: ^2.0.1
   media_kit_libs_macos_video:
-    path: ../../native/media/media_kit_libs_macos_video
+    path: native/media/media_kit_libs_macos_video
   media_kit_libs_windows_video:
-    path: ../../native/media/media_kit_libs_windows_video
+    path: native/media/media_kit_libs_windows_video
   media_kit_libs_android_video:
-    path: ../../native/media/media_kit_libs_android_video
+    path: native/media/media_kit_libs_android_video
   media_kit_libs_linux: ^1.2.1
   ghost_relay:
-    path: ../../services/relay
+    path: services/relay
   llamadart: 0.26.2
   flutter_map: ^7.0.2
   vector_map_tiles: ^8.0.0
@@ -66,11 +66,11 @@ dependencies:
 # Resolve transitive references to the same local packages as the app.
 dependency_overrides:
   uplink_icons:
-    path: ../../packages/uplink_icons
+    path: packages/uplink_icons
   glacier:
-    path: ../../packages/glacier
+    path: packages/glacier
   uplink_crypto:
-    path: ../../packages/uplink_crypto
+    path: packages/uplink_crypto
 
 dev_dependencies:
   fake_async: ^1.3.3
@@ -137,7 +137,7 @@ flutter:
     - assets/stickers/mischief/
     - assets/legacy/ghost/
     - assets/art/
-    # The Orbit scene of signup and sign-in (lib/ui/orbit), each picture where it is drawn (apps/admin/test/pubspec_test.dart).
+    # The Orbit scene of signup and sign-in (lib/ui/orbit), each picture where it is drawn (UplinkMessenger/admin's test/pubspec_test.dart).
     - assets/art/orbit/cirrus.webp
     - assets/art/orbit/crystal-lake.webp
     - assets/art/orbit/east.webp

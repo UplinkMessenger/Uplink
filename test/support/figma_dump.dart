@@ -262,7 +262,7 @@ const _framework = {
 final Set<String> _ours = () {
   final names = <String>{};
   final decl = RegExp(r'^class (\w+)(?:<[^>]*>)? extends (?:StatelessWidget|StatefulWidget|SingleChildRenderObjectWidget|LeafRenderObjectWidget|MultiChildRenderObjectWidget|InheritedWidget|ImplicitlyAnimatedWidget|AnimatedWidget|\w+Widget\b)', multiLine: true);
-  for (final root in ['lib', '../../packages/glacier/lib']) {
+  for (final root in ['lib', 'packages/glacier/lib']) {
     final dir = Directory(root);
     if (!dir.existsSync()) continue;
     for (final f in dir.listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {

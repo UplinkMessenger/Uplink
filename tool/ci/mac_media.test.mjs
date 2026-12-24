@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 // What a recorded voice and a pasted picture cost on a Mac, and a recorded voice on an iPhone, whose files are the
 // Mac's (the performance audit of 2026-12-21, batch "media"). The app's own Swift is compiled as it is, against
 // mac_media/standins.swift in place of Flutter and WebRTC, and run by mac_media/voice.swift and mac_media/paste.swift.
-const app = fileURLToPath(new URL('../../apps/uplink/', import.meta.url));
+const app = fileURLToPath(new URL('../../', import.meta.url));
 const programs = fileURLToPath(new URL('./mac_media/', import.meta.url));
 const runner = file => join(app, 'macos/Runner', file);
 const sdk = name => process.platform === 'darwin' && spawnSync('xcrun', ['--sdk', name, '--find', 'swiftc']).status === 0;

@@ -22,7 +22,7 @@ import 'package:ghost_messaging/voice/voice.dart' show HubVoiceRoute;
 
 /// The policy's connect-src, from APP_CSP in tool/release/deploy-site.mjs.
 List<String> appConnectSrc() {
-  final csp = RegExp(r'const APP_CSP = "([^"]+)";').firstMatch(File('../../tool/release/deploy-site.mjs').readAsStringSync())!.group(1)!;
+  final csp = RegExp(r'const APP_CSP = "([^"]+)";').firstMatch(File('tool/release/deploy-site.mjs').readAsStringSync())!.group(1)!;
   return RegExp(r'connect-src ([^;]*)').firstMatch(csp)!.group(1)!.trim().split(RegExp(r'\s+'));
 }
 
@@ -46,7 +46,7 @@ bool allows(List<String> sources, Uri url, Uri page) {
 void main() {
   /// The hub the app's build names (tool/lib/web_site.mjs APP_HUB, GHOST_WEB_HUB; the page at satellite.im/app/ has it
   /// too, hubFor's own address).
-  final hub = RegExp(r"export const APP_HUB = '([^']+)';").firstMatch(File('../../tool/lib/web_site.mjs').readAsStringSync())!.group(1)!;
+  final hub = RegExp(r"export const APP_HUB = '([^']+)';").firstMatch(File('tool/lib/web_site.mjs').readAsStringSync())!.group(1)!;
 
   /// Every address the app asks from a page on [hub] over HTTP or a WebSocket, by what asks it.
   Map<String, Uri> asked() {

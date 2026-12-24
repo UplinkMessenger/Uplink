@@ -251,7 +251,7 @@ void main() {
 
     test('the relay\'s copy is this one', () {
       for (final f in ['automod.dart', 'automod_lexicon.dart']) {
-        expect(File('../../services/relay/lib/automod/$f').readAsStringSync(), File('lib/automod/$f').readAsStringSync(), reason: f);
+        expect(File('services/relay/lib/automod/$f').readAsStringSync(), File('lib/automod/$f').readAsStringSync(), reason: f);
       }
     });
   });

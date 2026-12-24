@@ -973,7 +973,7 @@ open class MainActivity : FlutterActivity() {
         intent.data?.let { link -> if (link.scheme.equals("ghostmsg", ignoreCase = true) && link.host == "pair") return mapOf("pair" to link.toString()) }
         // A circle's invite link (https://satellite.im/join/#c.…) opened here: the app raises the circle's invite, with Join
         // and Not now (lib/ui/circles/circle_invite_card.dart). A shared text holding one is still a text to send, as
-        // any shared text is. The invite page's Open in Uplink (apps/website/public/join): ghostmsg://join/#c.…, the
+        // any shared text is. The invite page's Open in Uplink (website/public/join): ghostmsg://join/#c.…, the
         // https link's words.
         intent.data?.let { link ->
             if (link.scheme.equals("ghostmsg", ignoreCase = true) && link.host == "join") {
@@ -1027,7 +1027,7 @@ open class MainActivity : FlutterActivity() {
                 // Any other /join link is a space's. With the filter verified as an App Link (assetlinks.json; Matt,
                 // 2026-11-17: invites texted to contacts open the app straight away) Android no longer offers the
                 // browser for it, and the app has no page for a space's link opened from outside yet: it goes on to a
-                // browser, where the space opens as it always did (apps/website/public/join). The App Link fragment is not matched by
+                // browser, where the space opens as it always did (website/public/join). The App Link fragment is not matched by
                 // a filter, so this is the one place the two are told apart. Where the app was opened only for the
                 // link, it steps back out of the way rather than staying behind the browser.
                 openInBrowser(link)

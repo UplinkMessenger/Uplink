@@ -35,7 +35,7 @@ void main() {
 
   for (final isolate in [false, true]) {
     test('every fixture using the bundled Rust library, force isolate = $isolate', () async {
-      final file = File('../../native/uplink_compute/fixtures/search_v1.json');
+      final file = File('native/uplink_compute/fixtures/search_v1.json');
       final fixtures = jsonDecode(file.readAsStringSync()) as Map;
       for (final snapshot in fixtures['snapshots'] as List) {
         final byId = <int, SearchRow>{};

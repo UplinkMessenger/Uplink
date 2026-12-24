@@ -60,7 +60,7 @@ const out = (cmd, cmdArgs) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const pubspec = readFileSync(join(ROOT, 'apps/uplink/pubspec.yaml'), 'utf8');
+const pubspec = readFileSync(join(ROOT, 'pubspec.yaml'), 'utf8');
 const [, versionName, versionCode] = pubspec.match(/^version:\s*([0-9.]+)\+(\d+)/m) ?? fail('No version in pubspec.yaml.');
 if (!args.includes('--no-source')) verifyReleaseSource(ROOT);
 requireNotes(ROOT, versionName, args, fail);

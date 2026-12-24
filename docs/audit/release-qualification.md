@@ -21,7 +21,7 @@ The 10,525 uncovered UI lines include 432 in threads, 429 in hangouts, 336 in co
 
 ## Changes and deployment
 
-- The public share viewer recognizes `.apng`. Only `apps/website/public/d/deal.js` was deployed. Both satellite.im and uplinkmessenger.com returned SHA-256 `042190b70c30e4761dc44d830187a25d7b0c1a1d03ac36fb35d61ca690aa441b`.
+- The public share viewer recognizes `.apng`. Only `website/public/d/deal.js` was deployed. Both satellite.im and uplinkmessenger.com returned SHA-256 `042190b70c30e4761dc44d830187a25d7b0c1a1d03ac36fb35d61ca690aa441b`.
 - Home keeps scroll containers and stable controls mounted when messages change. Home recorded 79 rebuilds against a limit below 80. The space view recorded 365 against a limit below 400.
 - The app orders rapid replies and vote withdrawals consistently. Marketplace root API requests handle an empty path. Friend persistence handles account closure and reminder chips fit narrow screens.
 - Added interaction checks for lock-screen calls, rejected sends, file operations, playback, roles, inboxes, private Vault edits, settings and relay setup. Profile image references use stock rendering with deterministic fixtures. Production sites and real accounts are unnecessary for these UI tests.
@@ -55,13 +55,13 @@ Seven independent product defects have regression tests. For each check, we rest
 
 | Affected behavior | Failure reproduced | Regression test |
 |---|---|---|
-| Public Files viewer | The image extension list omitted `.apng`. | [File kinds](../../apps/uplink/test/deal_link_test.dart) |
-| Circle chat | Two messages sent in the same millisecond appeared in reverse order. | [Same-tick sends](../../apps/uplink/test/claude_circle_test.dart) |
-| Assistant DMs | An instant reply and the next prompt could share a timestamp and sort by random ID. | [Reply order after reload and out-of-order delivery](../../apps/uplink/test/claude_dm_test.dart) |
-| Polls | A withdrawal in the same clock tick as the vote was ignored. | [Vote and withdrawal across two devices](../../apps/uplink/test/space_votes_test.dart) |
-| Marketplace | The app tried to read the first segment of an empty path when decoding a response from `GET /market`. | [Root responses and refusals](../../apps/uplink/test/market_state_test.dart) |
-| Friends | A pending save notified a disposed friends list after account closure. | [Account closure during a save](../../apps/uplink/test/relay_journey_test.dart) |
-| Reminders | The reminder text overflowed its row on a phone. | [Composer reminder](../../apps/uplink/test/plugin_surfaces_test.dart) |
+| Public Files viewer | The image extension list omitted `.apng`. | [File kinds](../../test/deal_link_test.dart) |
+| Circle chat | Two messages sent in the same millisecond appeared in reverse order. | [Same-tick sends](../../test/claude_circle_test.dart) |
+| Assistant DMs | An instant reply and the next prompt could share a timestamp and sort by random ID. | [Reply order after reload and out-of-order delivery](../../test/claude_dm_test.dart) |
+| Polls | A withdrawal in the same clock tick as the vote was ignored. | [Vote and withdrawal across two devices](../../test/space_votes_test.dart) |
+| Marketplace | The app tried to read the first segment of an empty path when decoding a response from `GET /market`. | [Root responses and refusals](../../test/market_state_test.dart) |
+| Friends | A pending save notified a disposed friends list after account closure. | [Account closure during a save](../../test/relay_journey_test.dart) |
+| Reminders | The reminder text overflowed its row on a phone. | [Composer reminder](../../test/plugin_surfaces_test.dart) |
 
 Separate performance changes reduced redundant work on [Home](https://github.com/UplinkMessenger/Uplink/commit/425f2b5f7), [Thread and Presence](https://github.com/UplinkMessenger/Uplink/commit/45d5392d0). A local comparison of the pre-fix build and `ddf4e32fc` passed all 124 layouts with 45 measured mounts per side. Thread p90 fell from 30.87 to 26.80 ms. Presence p90 fell from 5.90 to 4.29 ms on phone and from 5.26 to 3.21 ms on desktop.
 

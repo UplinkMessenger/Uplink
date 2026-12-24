@@ -11,7 +11,7 @@ import 'package:ghost_messaging/relay_host/remote_relay.dart';
 /// Settings › Host Relay managing a relay on another device (lib/relay_host/hub_manage_link.dart): each request signed
 /// by this install's key, handed to the official relay the relay dialled, and its answer taken only where the relay's
 /// own key signed it for this request. The relay at the other end is the real [ManageServer] the headless relay runs
-/// (its own tests are apps/relay/headless/test); the official relay between them is [_Official], which passes frames
+/// (its own tests are UplinkMessenger/relay-app's headless/test); the official relay between them is [_Official], which passes frames
 /// as relay/lib/manage_link.dart does. Nothing leaves this machine: the app's own connection is to the official relay
 /// pairing links name, so no other is dialled.
 void main() {

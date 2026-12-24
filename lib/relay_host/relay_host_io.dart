@@ -110,7 +110,7 @@ class _HostedCircleStore extends CircleStore {
 }
 
 /// This device's relay host (lib/relay_host/relay_host.dart): one where the device can host one (the Mac, Windows,
-/// Linux, Android), none on an iPhone. On a computer it shares its relay with Uplink Relay (apps/relay), which may run
+/// Linux, Android), none on an iPhone. On a computer it shares its relay with Uplink Relay (UplinkMessenger/relay-app), which may run
 /// it instead where the person chose (lib/relay_host/handover.dart); a phone has no Uplink Relay.
 RelayHosting? makeRelayHost() {
   if (!RelayHost.canHost) return null;

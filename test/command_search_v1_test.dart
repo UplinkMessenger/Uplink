@@ -9,7 +9,7 @@ import 'package:ghost_messaging/ui/command_palette/command_palette.dart';
 import 'support/search_pilot.dart';
 
 void main() {
-  final data = jsonDecode(File('../../native/uplink_compute/fixtures/search_v1.json').readAsStringSync()) as Map;
+  final data = jsonDecode(File('native/uplink_compute/fixtures/search_v1.json').readAsStringSync()) as Map;
   test('v1 limits and malformed UTF-16 round trips', () {
     expect(data['version'], 1);
     expect(data['limit'], CommandPalette.peopleMost);

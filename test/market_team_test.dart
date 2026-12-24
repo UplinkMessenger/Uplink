@@ -19,7 +19,7 @@ void main() {
   String roster(int chain) => '0x${[chain, 64, 1].map((n) => n.toRadixString(16).padLeft(64, '0')).join()}${address.substring(2).padLeft(64, '0')}';
 
   test('registry wire format matches relay and fails closed on another chain or malformed result', () async {
-    final relay = File('../../services/relay/lib/market_team_protocol.dart');
+    final relay = File('services/relay/lib/market_team_protocol.dart');
     if (relay.existsSync()) expect(relay.readAsStringSync(), File('lib/market/team_protocol.dart').readAsStringSync());
     expect(TeamProtocol.decode(roster(10143)), [address]);
     for (final answer in ['0x', roster(143), '${roster(10143)}00', roster(10143).substring(0, 209)]) {

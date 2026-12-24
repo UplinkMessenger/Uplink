@@ -31,10 +31,10 @@ from PIL import Image, ImageChops
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ART = os.path.join(ROOT, 'tool', 'art', 'app-icon.png')
-RES = os.path.join(ROOT, 'apps/uplink/android', 'app', 'src', 'main', 'res')
-SITE = os.path.join(ROOT, 'apps/website/public')
-MAC = os.path.join(ROOT, 'apps/uplink/macos', 'Runner', 'Assets.xcassets', 'AppIcon.appiconset')
-WEB = os.path.join(ROOT, 'apps/uplink/web')
+RES = os.path.join(ROOT, 'android', 'app', 'src', 'main', 'res')
+SITE = os.path.join(ROOT, 'website/public')
+MAC = os.path.join(ROOT, 'macos', 'Runner', 'Assets.xcassets', 'AppIcon.appiconset')
+WEB = os.path.join(ROOT, 'web')
 # The mark's farthest point (the bubble's lower left corner) is 48.1% of the picture from its centre: 52dp of the
 # 108. At 0.63 it is 32.7dp, inside the safe circle's 33. main() measures the picture it is given and refuses one
 # this would cut.
@@ -232,7 +232,7 @@ WINDOWS_SIZES = [16, 24, 32, 48, 64, 128, 256]
 def windows_icon(picture):
     """The Windows app's icon (windows/runner/resources/app_icon.ico): the full square, each size made from the
     whole picture and kept as a PNG inside the file."""
-    picture.save(os.path.join(ROOT, 'apps/uplink/windows', 'runner', 'resources', 'app_icon.ico'), format='ICO',
+    picture.save(os.path.join(ROOT, 'windows', 'runner', 'resources', 'app_icon.ico'), format='ICO',
                  sizes=[(n, n) for n in WINDOWS_SIZES])
 
 
@@ -240,7 +240,7 @@ def ios_icons(picture):
     """The iPhone app's icon (ios/Runner): the full square, with no alpha, at each size its catalog names. iOS rounds
     the corners itself."""
     import json
-    folder = os.path.join(ROOT, 'apps/uplink/ios', 'Runner', 'Assets.xcassets', 'AppIcon.appiconset')
+    folder = os.path.join(ROOT, 'ios', 'Runner', 'Assets.xcassets', 'AppIcon.appiconset')
     for entry in json.load(open(os.path.join(folder, 'Contents.json')))['images']:
         side = round(float(entry['size'].split('x')[0]) * int(entry['scale'][0]))
         picture.resize((side, side), LANCZOS).save(os.path.join(folder, entry['filename']), optimize=True)
@@ -293,8 +293,8 @@ def main():
     # The app in a browser: its tab's icon and its manifest's.
     web_icons(picture)
     # In the app: the mark on the setup screen.
-    os.makedirs(os.path.join(ROOT, 'apps/uplink/assets', 'art'), exist_ok=True)
-    silhouette(picture, 256).save(os.path.join(ROOT, 'apps/uplink/assets', 'art', 'ghost-mark.png'), optimize=True)
+    os.makedirs(os.path.join(ROOT, 'assets', 'art'), exist_ok=True)
+    silhouette(picture, 256).save(os.path.join(ROOT, 'assets', 'art', 'ghost-mark.png'), optimize=True)
     # The Mac app's icon (macos/, the desktop companion), in the outline macOS draws whole (mac_icon).
     for size in (16, 32, 64, 128, 256, 512, 1024):
         icon = mac_icon(picture, size)

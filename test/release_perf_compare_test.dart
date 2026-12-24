@@ -186,16 +186,15 @@ void main() {
 
   test('controls require identical tracked app, dependencies, fixtures and assets', () {
     String blob(String path, {String id = 'abc'}) => '100644 blob $id\t$path\n';
-    const app = 'apps/uplink';
-    const sources = ['$app/lib/main.dart', '$app/test/themes_test.dart', '$app/pubspec.lock'];
+    const sources = ['lib/main.dart', 'test/themes_test.dart', 'pubspec.lock'];
     // The website now appears as one pinned submodule entry in git ls-tree.
-    final tree = '${sources.map(blob).join()}160000 commit abc\tapps/website\n';
+    final tree = '${sources.map(blob).join()}160000 commit abc\twebsite\n';
     expect(benchmarkInputs(tree + blob('README.md') + blob('.github/readme/screen.webp')), benchmarkInputs(tree));
     expect(benchmarkInputs(tree.replaceFirst('commit abc', 'commit def')), isNot(benchmarkInputs(tree)));
     for (final path in sources) {
       expect(benchmarkInputs(tree.replaceFirst(blob(path), blob(path, id: 'def'))), isNot(benchmarkInputs(tree)));
     }
-    for (final path in ['$app/assets/button.png', 'packages/ui/lib/button.dart', '$app/test/support/ci_benchmark.dart', 'apps/website/public/map/world.pmtiles', 'new-input']) {
+    for (final path in ['assets/button.png', 'packages/ui/lib/button.dart', 'test/support/ci_benchmark.dart', 'website/public/map/world.pmtiles', 'new-input']) {
       expect(benchmarkInputs(tree + blob(path)), isNot(benchmarkInputs(tree)));
     }
     expect(benchmarkInputs(tree.replaceFirst('100644', '100755')), isNot(benchmarkInputs(tree)));
@@ -213,22 +212,31 @@ void main() {
     final sources = sharedTestSources([...inputs.take(5), files.reversed.toList()]);
     expect(sources, files.toSet());
 
-    String input(String path, String id) => benchmarkInputs('100644 blob $id\tapps/uplink/$path\n', sources: sources);
+    String input(String path, String id) => benchmarkInputs('100644 blob $id\t$path\n', sources: sources);
     for (final file in [...files, 'lib/ui/thread.dart', 'test/fixtures/example.json', 'test/fixtures/example.dart', 'assets/image.png', 'pubspec.lock']) {
       expect(input(file, 'abc'), isNot(input(file, 'def')), reason: file);
     }
     expect(input('test/other_test.dart', 'abc'), input('test/other_test.dart', 'def'));
     expect(input('test/support/other.dart', 'abc'), input('test/support/other.dart', 'def'));
-    expect(benchmarkInputs('100644 blob abc\tapps/uplink/test/other_test.dart\n'), isNot(benchmarkInputs('100644 blob def\tapps/uplink/test/other_test.dart\n')));
+    expect(benchmarkInputs('100644 blob abc\ttest/other_test.dart\n'), isNot(benchmarkInputs('100644 blob def\ttest/other_test.dart\n')));
     expect(input('test/other_test.dart', 'abc'), isNot(input('test/new_test.dart', 'abc')));
-    expect(input('test/other_test.dart', 'abc'), isNot(benchmarkInputs('100755 blob abc\tapps/uplink/test/other_test.dart\n', sources: sources)));
+    expect(input('test/other_test.dart', 'abc'), isNot(benchmarkInputs('100755 blob abc\ttest/other_test.dart\n', sources: sources)));
+  });
+
+  test("a base from before the app moved to the root has its suites read the same way", () {
+    const sources = {'test/support/ci_benchmark.dart', 'test/themes_test.dart'};
+    String input(String path, String id) => benchmarkInputs('100644 blob $id\tapps/uplink/$path\n', sources: sources, driverBytes: [1]);
+    expect(input('test/support/ci_benchmark.dart', 'abc'), input('test/support/ci_benchmark.dart', 'def'));
+    expect(input('test/other_test.dart', 'abc'), input('test/other_test.dart', 'def'));
+    expect(input('test/themes_test.dart', 'abc'), isNot(input('test/themes_test.dart', 'def')));
+    expect(input('lib/main.dart', 'abc'), isNot(benchmarkInputs('100644 blob abc\tlib/main.dart\n', sources: sources, driverBytes: [1])));
   });
 
   test('controls compare the shared driver on disk while keeping the measured suites separate', () {
     String input(String revision, List<int> driver, {String fixture = 'abc', String app = 'abc'}) => benchmarkInputs(
-      '100644 blob $revision\tapps/uplink/test/support/ci_benchmark.dart\n'
-      '100644 blob $fixture\tapps/uplink/test/themes_test.dart\n'
-      '100644 blob $app\tapps/uplink/lib/ui/thread.dart\n',
+      '100644 blob $revision\ttest/support/ci_benchmark.dart\n'
+      '100644 blob $fixture\ttest/themes_test.dart\n'
+      '100644 blob $app\tlib/ui/thread.dart\n',
       sources: {'test/support/ci_benchmark.dart', 'test/themes_test.dart'},
       driverBytes: driver,
     );

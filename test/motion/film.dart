@@ -28,7 +28,7 @@ import 'package:glacier/glacier.dart';
 import '../studio/fixtures.dart';
 import '../support/list_harness.dart';
 
-const _root = '../..';
+const _root = '.';
 
 /// Where tool/motion/film.mjs asks for its frames. Unset, the films are skipped.
 final filmOut = Platform.environment['MOTION_FILM'];

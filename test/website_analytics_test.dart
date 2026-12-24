@@ -3,13 +3,13 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  // The site's visits (apps/website/public/stats.js):
+  // The site's visits (website/public/stats.js):
   // every page of satellite.im reports, to the one PostHog address the app's own policy already lets it speak to (so
   // /app/ and the pages around it are held to one place), and from the site's own script, never a CDN's; nothing
   // typed, no #fragment (a deal room's or an invite's key), and nothing from a browser that asks not to be tracked.
   test('the site\'s pages report their visits to PostHog\'s address in the app\'s policy, and nothing more', () {
-    final stats = File('../../apps/website/public/stats.js').readAsStringSync();
-    final csp = RegExp(r'const APP_CSP = "([^"]+)";').firstMatch(File('../../tool/release/deploy-site.mjs').readAsStringSync())!.group(1)!;
+    final stats = File('website/public/stats.js').readAsStringSync();
+    final csp = RegExp(r'const APP_CSP = "([^"]+)";').firstMatch(File('tool/release/deploy-site.mjs').readAsStringSync())!.group(1)!;
     final connect = csp.split(';').map((p) => p.trim()).firstWhere((p) => p.startsWith('connect-src ')).split(' ');
     final sent = RegExp(r'''https://[a-z0-9.-]+/[A-Za-z0-9/_.-]*''').allMatches(stats).map((m) => m.group(0)!).toSet();
     expect(sent, {'https://us.i.posthog.com/batch/'});
@@ -24,13 +24,13 @@ void main() {
     expect(stats, contains("nav.doNotTrack === '1'"));
     expect(stats, contains('nav.globalPrivacyControl === true'));
     expect(stats, contains(r'$process_person_profile: false'));
-    final pages = Directory('../../apps/website/public').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.html'));
+    final pages = Directory('website/public').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.html'));
     for (final page in pages) {
       final html = page.readAsStringSync();
       if (html.contains('http-equiv="refresh"')) continue;
       expect(html, contains('<script src="/stats.js" defer></script>'), reason: page.path);
       expect(html, isNot(contains('posthog.com')), reason: '${page.path} loads PostHog from elsewhere');
     }
-    expect(File('../../tool/build-docs.mjs').readAsStringSync(), contains('<script src="/stats.js" defer></script>'));
+    expect(File('tool/build-docs.mjs').readAsStringSync(), contains('<script src="/stats.js" defer></script>'));
   });
 }

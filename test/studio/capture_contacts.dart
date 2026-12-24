@@ -39,7 +39,7 @@ void main() {
   tearDown(() => Inbox.instance = null);
 
   testWidgets('Capture all contact views from local Studio portraits', (tester) async {
-    String photo(int i) => File('../../tool/design-studio/faces/$i.jpg').absolute.path;
+    String photo(int i) => File('tool/design-studio/faces/$i.jpg').absolute.path;
     String number(int i) => '+1 555 010 0${120 + i}';
     final phone = ListPhone(const []);
     for (final i in [0, 1, 2, 4, 5]) {

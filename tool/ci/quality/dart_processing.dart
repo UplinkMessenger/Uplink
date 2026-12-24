@@ -1,4 +1,4 @@
-// Run from apps/uplink, e.g. dart tool/ci/quality/dart_processing.dart HEAD^1
+// Run from the repository's root, e.g. dart tool/ci/quality/dart_processing.dart HEAD^1
 import 'dart:convert';
 import 'dart:io';
 
@@ -232,7 +232,7 @@ void main(List<String> args) {
     for (final entry in hits.entries) {
       if (++count > 12) continue;
       print(
-        '::warning file=apps/uplink/${property(path)},line=${entry.key},title=Dart processing review::'
+        '::warning file=${property(path)},line=${entry.key},title=Dart processing review::'
         '${entry.value}. Check input size and frequency. For large workloads compare an existing native batch with Dart including transfer costs.',
       );
     }

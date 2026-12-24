@@ -27,11 +27,6 @@ BUILDS = {
     'web': 'Web',
     'windows': 'Windows',
     'linux': 'Linux',
-    'admin-web': 'Uplink Admin, web',
-    'admin-mac': 'Uplink Admin, Mac',
-    'admin-windows': 'Uplink Admin, Windows',
-    'admin-linux': 'Uplink Admin, Linux',
-    'relay-mac': 'Uplink Relay, Mac',
 }
 DOWNLOADS = {
     'android': 'Android',
