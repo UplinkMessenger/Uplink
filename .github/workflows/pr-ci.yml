@@ -219,12 +219,12 @@ jobs:
               },
               {
                   "name": "uplink_notes",
-                  "dir": "packages/uplink_notes",
+                  "dir": "build/uplink_notes",
                   "os": "macos-26",
                   "sdk": "flutter",
                   "test": True,
                   "brew": "",
-                  "triggers": ("packages/uplink_notes/", "packages/glacier/", "packages/uplink_icons/"),
+                  "triggers": ("apps/uplink/pubspec.yaml", "apps/uplink/pubspec.lock", "packages/glacier/", "packages/uplink_icons/", "tool/ci/parts.mjs"),
               },
           ]
 
@@ -713,6 +713,33 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+
+      - name: Read the editor revision used by Uplink
+        if: matrix.name == 'uplink_notes'
+        id: editor
+        working-directory: .
+        run: |
+          pin=$(node tool/ci/parts.mjs notes-pin < apps/uplink/pubspec.lock)
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: matrix.name == 'uplink_notes'
+        with:
+          repository: UplinkMessenger/notes
+          ref: ${{ steps.editor.outputs.pin }}
+          path: ${{ matrix.dir }}
+          persist-credentials: false
+
+      - name: Exercise the pinned editor with the app's own UI packages
+        if: matrix.name == 'uplink_notes'
+        run: |
+          cat > pubspec_overrides.yaml <<'YAML'
+          dependency_overrides:
+            glacier:
+              path: ../../packages/glacier
+            uplink_icons:
+              path: ../../packages/uplink_icons
+          YAML
 
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         if: matrix.sdk == 'flutter'

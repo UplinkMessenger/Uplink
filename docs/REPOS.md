@@ -8,7 +8,8 @@ uses the same Flutter package and the host page in [web](../apps/uplink/web/).
 | --- | --- |
 | [lib](../apps/uplink/lib/) | Application logic, screens in `ui/` and shared controls in `kit/` |
 | [assets](../apps/uplink/assets/) and [shaders](../apps/uplink/shaders/) | Runtime files declared in [pubspec.yaml](../apps/uplink/pubspec.yaml) |
-| [packages](../packages/) | Local Dart packages including Glacier, icons, notes, crypto, routing, plugin APIs and voice |
+| [packages](../packages/) | Local Dart packages including Glacier, icons, crypto, routing, plugin APIs and voice |
+| [Notes](https://github.com/UplinkMessenger/notes) | Markdown editor, merge library, renderer, fonts and editor tests, pinned in the [app manifest](../apps/uplink/pubspec.yaml) |
 | [native](../native/) including [bridges](../native/bridges/) | Native libraries and network helpers, built by the scripts in [tool](../tool/) |
 | [services/relay](../services/relay/) | Dart relay server, also used when hosting inside the app |
 | [apps/admin](../apps/admin/) and [apps/relay](../apps/relay/) | Companion apps with separate dependency manifests |
@@ -24,6 +25,14 @@ uses the same Flutter package and the host page in [web](../apps/uplink/web/).
 | [test](../apps/uplink/test/) and [integration_test](../apps/uplink/integration_test/) | Automated checks, fixtures and golden images. See [Testing](TESTING.md) |
 
 Build native helpers from the repository root using the scripts under **tool/build**. Use **tool/release/release-helpers.mjs** for packaging. The source tree for each individual bridge is versioned by its Git tree ID, including its upstream README.
+
+## Updating Notes
+
+The [app screen](../apps/uplink/lib/ui/notes_screen.dart), [document storage](../apps/uplink/lib/notes/notes_doc.dart) and chat integrations stay here. Update the editor and its test fixtures in [UplinkMessenger/notes](https://github.com/UplinkMessenger/notes). Keep its math fork in the same revision. Each application overrides Glacier and Icons with the local UI packages.
+
+1. After Notes passes its own tests, set the Git `ref` in `apps/uplink/pubspec.yaml` to the full reviewed commit. Refresh dependencies with `flutter pub get` in `apps/uplink`, `apps/admin`, `apps/relay` and `apps/relay/headless`. Commit all four lockfiles together.
+2. Run `node --test tool/ci/badges.test.mjs` to verify the four clients agree. CI runs the editor suite on macOS against the local UI packages. In `apps/uplink`, run `flutter test --no-pub test/notes_doc_test.dart test/notes_row_test.dart test/notes_screen_test.dart test/chat_text_file_test.dart`.
+3. A fresh cache needs Git access once. After bootstrap, verify `flutter pub get --offline --enforce-lockfile` in each client. To roll back a pin update, revert that manifest and lockfile change together and bootstrap again.
 
 ## Flutter imports
 

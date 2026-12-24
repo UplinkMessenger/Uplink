@@ -453,12 +453,31 @@ export function gather(from, to, { run = process.env.RUN ?? '', at = now() } = {
   }
 }
 
+// Read just the two Git entries from pub's generated lockfile. CI checks out a
+// fixed repository and accepts only the exact revision shared by both packages.
+export function notesPin(lock) {
+  function revision(name) {
+    const entry = lock.split('\n  ' + name + ':\n')[1]?.split(/\n  \S/)[0] ?? '';
+    const sha = /^      resolved-ref: "([0-9a-f]{40})"$/m.exec(entry)?.[1];
+    if (!sha || !entry.includes('      ref: "' + sha + '"') ||
+        !entry.includes('      url: "https://github.com/UplinkMessenger/notes.git"')) {
+      throw new Error('Expected a pinned Notes revision for ' + name);
+    }
+    return sha;
+  }
+  lock = lock.replaceAll('\r\n', '\n');
+  const sha = revision('uplink_notes');
+  if (revision('flutter_math_fork') !== sha) throw new Error('Editor and math renderer pins differ');
+  return sha;
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const [what, ...a] = process.argv.slice(2);
-  if (what === 'run' && a.length === 3) process.exit(await run(...a));
+  if (what === 'notes-pin' && !a.length) console.log(notesPin(readFileSync(0, 'utf8')));
+  else if (what === 'run' && a.length === 3) process.exit(await run(...a));
   else if (what === 'gather' && a.length === 2) gather(...a);
   else {
-    console.error('node tool/ci/parts.mjs run <repo> <folder> <result.json> | gather <results> <status folder>');
+    console.error('node tool/ci/parts.mjs run <repo> <folder> <result.json> | gather <results> <status folder> | notes-pin < pubspec.lock');
     process.exit(64);
   }
 }

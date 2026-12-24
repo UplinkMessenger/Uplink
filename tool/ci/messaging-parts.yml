@@ -9,7 +9,6 @@
 # WHAT EACH JOB TESTS. The repository alone: its folder of messaging/ is copied out, so that nothing of the app is around
 # it. What it is run with is in tool/ci/parts.mjs. A few can't stand by themselves, and get what `beside` names, from the
 # other repositories at their pinned commits and never from the app:
-#   notes     glacier and uplink_icons, which its pubspec.yaml names by path
 #   p2p       crypto, for the ML-KEM vectors one of its tests reads two folders up
 #   plugins   plugin-kit, which reads a plugin as the app does
 #   docs      sdk, which the examples on its pages are written for
@@ -65,7 +64,7 @@ jobs:
           - { repo: bridges, at: native/bridges }
           - { repo: keys-extension, at: apps/extension }
           - { repo: icons, at: packages/uplink_icons, flutter: 3.47.6 }
-          - { repo: notes, at: packages/uplink_notes, flutter: 3.47.6, os: macos-26, beside: packages/glacier packages/uplink_icons }
+          - { repo: notes, flutter: 3.47.6, os: macos-26 }
           - { repo: docs, at: apps/website/docs, dart: stable, sdk: true }
           - { repo: crypto, at: packages/uplink_crypto, dart: stable }
           - { repo: routes, at: packages/uplink_routes, flutter: 3.47.6 }
@@ -89,6 +88,21 @@ jobs:
           path: sdk
           persist-credentials: false
 
+      - name: Read the editor revision used by Uplink
+        if: matrix.repo == 'notes'
+        id: editor
+        run: |
+          pin=$(git show HEAD:messaging/apps/uplink/pubspec.lock | node messaging/tool/ci/parts.mjs notes-pin)
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.repo == 'notes'
+        with:
+          repository: UplinkMessenger/notes
+          ref: ${{ steps.editor.outputs.pin }}
+          path: notes
+          persist-credentials: false
+
       # $ALONE/<at>, and what is beside it at its own place: the app's layout, with nothing of the app in it. The commit
       # is the one in the repository's history whose files are these (git's name for a folder is the same everywhere),
       # since glyph's own commits often don't name it.
@@ -105,7 +119,10 @@ jobs:
             mkdir -p "$alone/$(dirname "$p")"
             cp -R "messaging/$p" "$alone/$p"
           done
-          if [ -n "$AT" ]; then
+          if [ "$REPO" = notes ]; then
+            part="$GITHUB_WORKSPACE/notes"
+            commit=$(git -C "$part" rev-parse HEAD)
+          elif [ -n "$AT" ]; then
             tree=$(git rev-parse "HEAD:messaging/$AT")
             git clone -q --bare --filter=tree:0 "https://github.com/UplinkMessenger/$REPO.git" "$RUNNER_TEMP/history"
             commit=$(git -C "$RUNNER_TEMP/history" log --all --format='%H %T' | awk -v t="$tree" '$2 == t && !c { c = $1 } END { print c }')

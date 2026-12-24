@@ -350,7 +350,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['the guide, complete'], Lucide.bookOpen),
   // 0.13.43: the VPN on the title strip (lib/ui/vpn_pill.dart), the wallet made from the account
   // (lib/wallet/own_wallet.dart), Stardust withdrawn and deposited (lib/ui/wallet/stardust_move.dart), and Notes as one
-  // note (packages/uplink_notes, first out in this release).
+  // note (uplink_notes, first out in this release).
   (['vpn in the title bar'], Lucide.globe),
   (['uplink wallet built in'], LucideMore.wallet),
   (['stardust to your wallet'], Lucide.arrowDownToLine),
