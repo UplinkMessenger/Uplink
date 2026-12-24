@@ -19,7 +19,7 @@ import 'package:ghost_messaging/ui/circles/circle_screen.dart';
 import 'package:ghost_messaging/ui/circles/circle_settings.dart';
 import 'package:ghost_messaging/ui/circles/circle_view.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
-import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/invite_people.dart' show InvitePeopleSheet;
 import 'package:ghost_messaging/voice/voice.dart';

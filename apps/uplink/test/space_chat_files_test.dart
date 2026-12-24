@@ -13,6 +13,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/space_thread.dart' show SpaceThreadView;
+import 'package:ghost_messaging/files/chat_uploads.dart' show ChatUploads, OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';

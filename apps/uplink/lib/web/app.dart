@@ -18,7 +18,7 @@ import '../kit/settings_css.dart';
 import '../appearance/looks.dart';
 import '../ui/app_scale.dart';
 import '../ui/text_scale.dart';
-import '../main.dart' show InkOverrides, ghostTypography;
+import '../main.dart' show InkOverrides, ghostTypography, connectSoundboardFiles;
 import '../me/me.dart';
 import '../net/carrier.dart' show CarrierState;
 import '../net/hub_carrier.dart' show HubCarrier;
@@ -268,6 +268,7 @@ void startBrowserServices(
   Future<void> Function()? startFiles,
 }) {
   _stopChecking();
+  connectSoundboardFiles();
   unawaited(Future<void>.sync(() => connectPeople(state)).catchError((Object error) {
     debugPrint('Browser conversation startup failed: ${error.runtimeType}');
   }));

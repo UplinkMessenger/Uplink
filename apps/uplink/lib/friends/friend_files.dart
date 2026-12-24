@@ -6,7 +6,7 @@ import '../files/files_store.dart';
 import '../me/me.dart' show Me;
 import '../platform_info.dart';
 import '../sms.dart';
-import '../voice/hangout.dart' show OutgoingFile;
+import '../files/chat_uploads.dart' show OutgoingFile;
 import 'buddies.dart';
 import 'file_card.dart';
 import 'friends.dart';

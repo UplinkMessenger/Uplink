@@ -26,7 +26,7 @@ import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/ui/market/marketplace_screen.dart';
 import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
-import 'package:ghost_messaging/voice/hangout.dart' show OutgoingFile;
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 

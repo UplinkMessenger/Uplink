@@ -24,7 +24,7 @@ import 'package:glacier/glacier.dart';
 import '../../account/account.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
-import '../../files/files_store.dart';
+import '../files_store.dart';
 import '../../friends/buddies.dart';
 import '../../friends/file_card.dart';
 import '../../friends/friends.dart';
@@ -34,10 +34,10 @@ import '../../platform_info.dart';
 import '../../sms.dart';
 import '../../standalone/chats.dart';
 import '../../voice/channels.dart';
+import '../chat_uploads.dart' show ChatUploads, OutgoingFile;
 import '../../voice/hangout.dart';
 import '../../voice/voice.dart';
-import '../common.dart';
-import '../space_chat_files.dart' show spaceMayAttach;
+import '../../ui/common.dart';
 import '../../l10n/words.dart';
 
 /// The spaces whose chat a file can be sent to from here: every space with a chat (not a group's call) that this

@@ -3,7 +3,7 @@
 // 2026-11-17: "Finish the missing pieces that went unfinished" (of Circles and Files spaces, released in 0.9.2).
 import 'package:flutter/widgets.dart';
 import 'package:ghost_messaging/circles/circle.dart';
-import 'package:ghost_messaging/ui/files_space/share_in.dart';
+import 'package:ghost_messaging/files/ui/share_in.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 

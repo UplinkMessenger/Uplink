@@ -9,10 +9,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../../files/files_store.dart';
+import '../files_store.dart';
 import '../../voice/voice.dart' show VoiceChannel;
-import '../skeleton.dart' show SkeletonPicture;
-import '../space_chat_files.dart' show autoFetchMost;
+import '../../ui/common/skeleton.dart' show SkeletonPicture;
+import '../../ui/space_chat_files.dart' show autoFetchMost;
 import 'file_badge.dart';
 import 'file_preview.dart' show browserShowsHere;
 import 'held_picture.dart';

@@ -343,10 +343,10 @@ extension _FileViews on _FilesSpaceScreenState {
               if (FilePlatform.canSave)
                 if (box.maxWidth >= 201)
                   Flexible(
-                    child: _ToolButton(icon: LucideMore.download, label: _saveWord, onPressed: save),
+                    child: _ToolButton(icon: LucideMore.download, label: saveFileLabel, onPressed: save),
                   )
                 else
-                  IconTap(icon: LucideMore.download, label: _saveWord, box: 38, size: 18, onPressed: save),
+                  IconTap(icon: LucideMore.download, label: saveFileLabel, box: 38, size: 18, onPressed: save),
               if (box.maxWidth >= 266) ...[
                 SizedBox(width: t.space(2)),
                 Flexible(

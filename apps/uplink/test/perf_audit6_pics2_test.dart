@@ -33,6 +33,7 @@ import 'package:ghost_messaging/ui/picture_overlay.dart';
 import 'package:ghost_messaging/ui/stardust_pass.dart';
 import 'package:ghost_messaging/ui/text_attachment.dart';
 import 'package:ghost_messaging/ui/thread.dart';
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:glacier/glacier.dart';
 

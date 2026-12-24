@@ -77,8 +77,8 @@ import '../circles/new_circle.dart' show CirclePerson, circlePeople, circlePerso
 import '../common.dart';
 import '../conversations.dart';
 import '../feedback_screen.dart' show FeedbackButton;
-import '../files_space/file_preview.dart' show openSpaceFile;
-import '../files_space/my_files.dart' show myFilesHere, openMyFiles;
+import '../../files/files.dart' show myFilesHere, openMyFiles;
+import '../../files/ui/file_preview.dart' show openSpaceFile;
 import '../followed_topics.dart';
 import '../hide_from_relay.dart' show chooseTunnel, tunnelSays;
 import '../inbox_ui.dart' show openInboxChat;

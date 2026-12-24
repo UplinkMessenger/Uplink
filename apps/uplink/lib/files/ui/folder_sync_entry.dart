@@ -12,10 +12,10 @@ import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
 import '../../desktop/windows_programs.dart';
-import '../../files/folder_sync.dart';
+import '../folder_sync.dart';
 import '../../kit/settings_kit.dart';
 import '../../platform_info.dart';
-import '../common.dart';
+import '../../ui/common.dart';
 import '../../l10n/words.dart';
 
 typedef FolderPickerHost = ({String? system, Future<ProcessResult> Function(String, List<String>) run});

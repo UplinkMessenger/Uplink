@@ -26,6 +26,14 @@ void main() {
       ('claude/claude_network.dart', 'inbox.dart'),
       ('files/file_stream.dart', 'files_store.dart'),
       ('files/file_digest.dart', 'files_store.dart'),
+      ('files/files_store.dart', 'hangout.dart'),
+      ('files/chat_uploads.dart', 'hangout.dart'),
+      ('files/chat_uploads.dart', 'files_store.dart'),
+      ('voice/soundboard.dart', 'files_store.dart'),
+      ('files/ui/file_actions.dart', 'files_screen.dart'),
+      ('files/ui/file_actions.dart', 'file_preview.dart'),
+      ('files/ui/file_preview.dart', 'files_screen.dart'),
+      ('files/ui/send_to_chat.dart', 'space_chat_files.dart'),
       ('app_version.dart', 'settings_panes.dart'),
     ]) {
       final code = File('lib/$source').readAsStringSync();
@@ -34,9 +42,9 @@ void main() {
     }
   });
 
-  test('chat and appearance stay independent of screens and their own barrels', () {
+  test('feature implementations stay independent of the shell and their own public entry points', () {
     final directive = RegExp(r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''', multiLine: true);
-    for (final feature in ['chat', 'appearance']) {
+    for (final feature in ['chat', 'appearance', 'files']) {
       final barrel = 'lib/$feature/$feature.dart';
       final exports = directive.allMatches(File(barrel).readAsStringSync());
       expect(exports, isNotEmpty);
@@ -45,7 +53,11 @@ void main() {
         if (!path.endsWith('.dart')) continue;
         for (final match in directive.allMatches(source.readAsStringSync())) {
           final target = _resolve(path, match.group(1)!);
-          expect(target, isNot(startsWith('lib/ui/')), reason: path);
+          if (feature == 'files') {
+            expect(target, isNot('lib/ui/shell.dart'), reason: path);
+          } else {
+            expect(target, isNot(startsWith('lib/ui/')), reason: path);
+          }
           expect(target, isNot(barrel), reason: path);
           if (path == barrel) expect(target, startsWith('lib/$feature/'), reason: barrel);
         }

@@ -10,15 +10,14 @@ import 'package:glacier/glacier.dart';
 
 import '../../account/account.dart' show Account;
 import '../../analytics/analytics.dart';
-import '../../files/drive.dart';
-import '../../files/files_store.dart';
-import '../../files/folder_sync.dart';
+import '../drive.dart';
+import '../files_store.dart';
+import '../folder_sync.dart';
 import '../../kit/settings_kit.dart';
 import '../../sms.dart';
 import '../../voice/voice.dart';
-import '../account_screens.dart' show phoneAccountHere;
-import '../common.dart';
-import '../shell.dart';
+import '../../ui/account_screens.dart' show phoneAccountHere;
+import '../../ui/common.dart';
 import 'files_screen.dart';
 import 'folder_sync_entry.dart';
 
@@ -30,11 +29,9 @@ bool myFilesHere() => Sms.filesHere && (Account.instance.signedIn || phoneAccoun
 
 /// Opens My files where a space opens: in the shell's pane (beside the list in a wide window), else as a page.
 void openMyFiles(BuildContext context) {
-  const page = MyFilesScreen(key: ValueKey('my-files'));
-  final shell = AppShell.maybeOf(context);
-  // 'files:' as a Files space on its own is, so the dock puts it away as it does one (AppShellState._loosePage).
-  if (shell != null) return shell.show(page, showing: 'files:mine');
-  unawaited(push<void>(context, (_) => page));
+  final host = context.getInheritedWidgetOfExactType<FilesHost>();
+  if (host != null) return host.openDrive();
+  unawaited(push<void>(context, (_) => const MyFilesScreen(key: ValueKey('my-files'))));
 }
 
 /// The account's drive, once it is made from the account's key; else why there is none here.
@@ -87,7 +84,7 @@ class _MyFilesScreenState extends State<MyFilesScreen> {
         }
         // On a computer: a folder of its own kept in step with the drive (GMFB-38).
         final sync = widget.sync ?? (widget.store == null && FolderSync.here ? FolderSync.instance : null);
-        return FilesSpaceScreen(key: ValueKey('files-space-${c.seed}'), channel: c, store: widget.store, sidebar: AppShell.filesSidebarOf(context), above: sync == null ? null : FolderSyncEntry(sync: sync, pick: widget.pickFolder));
+        return FilesSpaceScreen(key: ValueKey('files-space-${c.seed}'), channel: c, store: widget.store, sidebar: FilesHost.maybeOf(context)?.sidebarOf(context), above: sync == null ? null : FolderSyncEntry(sync: sync, pick: widget.pickFolder));
       },
     );
   }

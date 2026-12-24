@@ -8,7 +8,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/files/files_model.dart';
+import 'package:ghost_messaging/files/files_store.dart' show FilesStore, FileSource;
+import 'package:ghost_messaging/main.dart' show connectSoundboardFiles;
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
@@ -146,12 +149,69 @@ class _Played {
 SpaceFile _file(String id, {int size = 4000, String name = 'sound.mp3'}) =>
     SpaceFile.fromJson({'id': id, 'n': name, 'z': size, 'm': 'audio/mpeg', 'h': 'ab' * 32, 'k': base64Encode(List.filled(32, 7)), 'p': base64Encode(List.filled(8, 1)), 'u': 'Book club', 'at': 1}, by: 'x')!;
 
+class _ClipStore extends Fake implements FilesStore {
+  late OutgoingFile uploaded;
+  SpaceFile? fetched;
+  late String storage;
+  late String by;
+
+  @override
+  Future<SpaceFile> uploadForChat(VoiceChannel c, OutgoingFile f, {required String byName, required int thumbMost, required void Function() moved, FileSource? source}) async {
+    uploaded = f;
+    storage = c.seed;
+    by = byName;
+    f.progress = 1;
+    moved();
+    return _file('a' * 32, size: f.size, name: f.name);
+  }
+
+  @override
+  Future<String> fetch(VoiceChannel c, SpaceFile f) async {
+    fetched = f;
+    return '${c.seed}/${f.id}';
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
   tearDown(() async {
     Circles.instance.signerOverride = null;
     await Circles.instance.clear();
+  });
+
+  test('soundboard transfers use the active profile and the circle’s own storage', () async {
+    final previous = FilesStore.instance;
+    final board = Soundboard.instance;
+    final upload = board.upload, fetch = board.fetch;
+    final dir = Directory.systemTemp.createTempSync('ghost-board-files-test');
+    addTearDown(() {
+      FilesStore.instance = previous;
+      board.upload = upload;
+      board.fetch = fetch;
+      dir.deleteSync(recursive: true);
+    });
+    final owner = NetCrypto.hex(NetKeys.generate().public);
+    final lounge = CircleSpace(seed: '5c' * 32, name: 'Lounge');
+    final circle = Circle(seed: '5' * 64, owner: owner, manifest: CircleManifest(owner: owner, version: 1, name: 'Book club', spaces: [lounge]), mine: true);
+    Circles.instance.join(circle);
+    final file = File('${dir.path}/original.mp3')..writeAsBytesSync([1, 2, 3]);
+    connectSoundboardFiles();
+    final sender = _ClipStore();
+    FilesStore.instance = sender;
+    final clip = await board.upload!(circle, file, 'sound.mp3');
+    expect(sender.storage, circle.bannerChannel.seed);
+    expect(sender.by, circle.name);
+    expect(sender.uploaded.path, file.path);
+    expect(sender.uploaded.name, 'sound.mp3');
+    expect(sender.uploaded.size, 3);
+    expect(sender.uploaded.progress, 1);
+    expect(sender.uploaded.mime, 'audio/mpeg');
+    final receiver = _ClipStore();
+    FilesStore.instance = receiver;
+    final sound = BoardSound(id: clip.id, name: 'Wow', emoji: '😂', file: clip);
+    expect(await board.fileOf(sound, circle.channelOf(lounge)), '${circle.bannerChannel.seed}/${clip.id}');
+    expect(receiver.fetched, same(clip));
   });
 
   test('a pad pressed is said to the call, and each device plays its own copy at its own loudness', () async {
@@ -422,9 +482,9 @@ void main() {
       board
         ..followSession(null)
         ..player = Soundboard.playClip
-        ..locate = Soundboard.fileOf
+        ..locate = board.fileOf
         ..isOn = SoundboardPlugin.onInCall
-        ..upload = Soundboard.uploadClip
+        ..upload = null
         ..app = null;
     });
 

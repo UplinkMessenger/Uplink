@@ -8,7 +8,7 @@ import '../platform_info.dart';
 bool Function() readsHeic = () => PlatformInfo.isAndroid || PlatformInfo.isIOS || PlatformInfo.isMacOS;
 
 /// What kind of file something is, by its type or its name's ending: what a Files space draws it as (its icon and
-/// colour, lib/ui/files_space/file_badge.dart), how it is previewed, and how the list is filtered and sorted by type.
+/// colour, lib/files/ui/file_badge.dart), how it is previewed, and how the list is filtered and sorted by type.
 enum FileKind {
   image('Picture', 'Pictures'),
   video('Video', 'Videos'),

@@ -1,7 +1,7 @@
 /// Files, GIFs, stickers and voice messages in a space's chat: who may send them, and how they are drawn.
 ///
 /// - **Who may.** Whoever may write in the space ([HangoutRoom.mayWrite]: its roster's Send messages) and, in a circle,
-///   whose circle roles let them write; a file needs the circle's Share files too ([spaceMayAttach]), a sticker only
+///   whose circle roles let them write; a file needs the circle's Share files too (spaceMayAttach), a sticker only
 ///   writing. A Files space's own Add files is for its list, which a chat's files never go in.
 /// - **Coming in.** A picture shows its small picture at once (it came in the message) and, where it is no bigger than
 ///   [autoFetchMost], brings the file itself down as it is drawn and shows that (a GIF moving); a tap opens it whole.
@@ -24,7 +24,6 @@ import 'motion/motion.dart';
 
 import '../art/app_icon.dart';
 import '../appearance/backgrounds.dart';
-import '../circles/circles.dart' show Circles, CirclePerm;
 import '../files/files_store.dart';
 import '../kit/picture_decode.dart' show fittedPicture;
 import '../kit/settings_type.dart';
@@ -40,19 +39,11 @@ import 'boned.dart';
 import 'skeleton.dart' show SkeletonPicture;
 import 'picture_overlay.dart';
 import 'photo_stack.dart';
-import 'files_space/file_badge.dart';
-import 'files_space/file_preview.dart' show openSpaceFile;
+import '../files/ui/file_badge.dart' show FileBadge;
+import '../files/ui/file_preview.dart' show openSpaceFile;
 import 'space_voice.dart';
 import 'voice.dart' show voiceClock, voiceWidth;
 import 'voice_strands.dart';
-
-/// Whether this device may write in [room]'s chat, or in [thread] where given (a feed's members comment there and
-/// nowhere else: HangoutRoom.mayWriteIn): the space's roster, and in a circle its roles (CirclePerm.write).
-bool spaceMayWrite(HangoutRoom room, {Circles? circles, String? thread}) => room.mayWriteIn(thread) && (circles ?? Circles.instance).allows(room.channel, CirclePerm.write);
-
-/// Whether this device may send files in [room]'s chat (or [thread]): whoever may write there, and in a circle whose
-/// roles let them share files (CirclePerm.files, on for everyone unless the owner took it off).
-bool spaceMayAttach(HangoutRoom room, {Circles? circles, String? thread}) => spaceMayWrite(room, circles: circles, thread: thread) && (circles ?? Circles.instance).allows(room.channel, CirclePerm.files);
 
 /// A picture no bigger than this comes down by itself as it is drawn; a bigger one waits for a tap.
 const autoFetchMost = 12 << 20;

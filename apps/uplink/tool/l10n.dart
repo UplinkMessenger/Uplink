@@ -40,7 +40,7 @@ String keyOf(String english) {
 /// In Settings' own files, every literal that reads as words (a capital, then letters): the state lines under each
 /// section are made of them ("Light · White bubbles"), returned from small functions the patterns above don't see,
 /// and drawn translated piece by piece (translatedParts).
-final _settingsFiles = RegExp(r'lib/ui/settings[a-z_]*\.dart$');
+final _settingsFiles = RegExp(r'lib/(?:files/)?ui/settings[a-z_]*\.dart$');
 final _wordsLiteral = RegExp(r"""'([A-Z][a-z][^'\\$\n]*)'""");
 
 final _summaryStart = RegExp(r'String [a-zA-Z]*[sS]ummary\(|summary: \(');

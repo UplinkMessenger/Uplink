@@ -27,7 +27,7 @@ import 'package:ghost_messaging/ui/account_screens.dart' show DevicesScreen, ask
 import 'package:ghost_messaging/ui/circles/circle_face.dart' show spaceKindsOffered;
 import 'package:ghost_messaging/ui/circles/circle_screen.dart' show FilesNotHere, circleSpacePage;
 import 'package:ghost_messaging/ui/composer_box.dart' show composerButtons;
-import 'package:ghost_messaging/ui/files_space/files_screen.dart' show FilesSpaceScreen;
+import 'package:ghost_messaging/files/ui/files_screen.dart' show FilesSpaceScreen;
 import 'package:ghost_messaging/ui/hangout_screen.dart' show HangoutScreen;
 import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/ui/settings_panes.dart';
