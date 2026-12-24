@@ -669,12 +669,13 @@ class _PaletteIndex {
 
   /// Lets go of all that is from a place [next] has no more (signed out, held back, archived, deleted, blocked, left)
   /// and, where what is shown is [filtered], from a conversation blocked since, which is found by its words alone.
-  /// Whether there was any.
-  bool leave(_PaletteIndex next, {required bool filtered}) {
+  /// The places gone, each its id and account.
+  Set<(String, String)> leave(_PaletteIndex next, {required bool filtered}) {
     (String, String, bool?) key(_Hit h) => (h.id, h.account, filtered ? h.row.conversation?.blocked : null);
     final there = next.destinations.map(key).toSet();
     bool gone(_Hit h) => !there.contains(key(h));
-    if (!destinations.any(gone)) return false;
+    final left = {for (final h in destinations.where(gone)) (h.id, h.account)};
+    if (left.isEmpty) return left;
     invalidate();
     _messages.removeWhere((_, h) => gone(h.parent!));
     _files.removeWhere((_, h) => h.parent != null && gone(h.parent!));
@@ -684,7 +685,7 @@ class _PaletteIndex {
     actions
       ..clear()
       ..addAll(next.actions);
-    return true;
+    return left;
   }
 
   Iterable<_Hit> _contacts() sync* {

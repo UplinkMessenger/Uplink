@@ -32,7 +32,14 @@ class _CommandPreviewState extends State<_CommandPreview> {
   /// everything; that one's [_PaletteIndex.generation] as it was begun; and whether there has been more news since.
   _PaletteIndex? _next;
   _MessageSession? _session;
-  bool _windowed = false, _ranking = false, _workerFailed = false, _retainSession = false;
+  bool _windowed = false, _workerFailed = false, _retainSession = false;
+
+  /// The rows on the screen are not the answer to what is typed: a worker has that still to give, so none of them can be
+  /// opened. Rows that are the answer stay ones to open while they are ranked again for news.
+  bool _ranking = false;
+
+  /// Enter was pressed for what is typed before its answer came. It opens the answer's first row.
+  bool _submitted = false;
   int _requestId = 0;
   int _nextAt = 0;
   bool _again = false;
@@ -153,13 +160,13 @@ class _CommandPreviewState extends State<_CommandPreview> {
     super.dispose();
   }
 
-  void _redraw({bool keep = false}) => setState(() => _refresh(keep: keep));
+  void _redraw({bool keep = false, Set<(String, String)> left = const {}}) => setState(() => _refresh(keep: keep, left: left));
 
   void _sourceChanged() {
-    // A pending query stays pending until the replacement index is ready.
-    // A completed one can still use the displayed selection once the source
-    // check below has removed any newly inaccessible destinations.
-    _retireSession();
+    // A source change invalidates a pending reply immediately, before the
+    // 300 ms rebuild timer fires. One that has come is on the screen, and
+    // stays there to be opened until the news has been read.
+    if (_session != null && _session!.reply == null) _retireSession();
     if (_reload?.isActive ?? false) return;
     _reload = Timer(const Duration(milliseconds: 300), () {
       if (!mounted || _scope?.results != null) return;
@@ -213,8 +220,10 @@ class _CommandPreviewState extends State<_CommandPreview> {
       _next?.leave(next, filtered: filtered);
       _again = true;
     }
-    if (left || filtered) _redraw(keep: true);
+    if (left.isNotEmpty || filtered) _redraw(keep: true, left: left);
     if (_next == next) _readNext();
+    // Someone waits for an answer: from what has been read already, not after the news, which may never stop coming.
+    if (_ranking && _next != null && _session == null) _redraw(keep: true);
   }
 
   /// Reads on in [_next], and puts it in the place of the one on the screen once it has all that is asked of that: the
@@ -306,7 +315,8 @@ class _CommandPreviewState extends State<_CommandPreview> {
 
   void _run(_Hit? hit) {
     if (_ranking || hit == null || !hit.enabled) return;
-    if (hit.content && (_reload?.isActive ?? false)) return;
+    // Blocked, hidden or signed out of a moment ago, before the news of that has been read.
+    if (hit.content && !_index.visible(hit)) return;
     if (_library != widget.owner._tasks.library || _profile != widget.owner._tasks._bound) return;
     if (hit.id.startsWith('quick:')) {
       hit.row.run();
@@ -320,7 +330,9 @@ class _CommandPreviewState extends State<_CommandPreview> {
     hit.row.run();
   }
 
-  void _refresh({bool keep = false}) {
+  /// [keep]: made again by itself, not for something the person did, so the row chosen stays that. [left]: the places
+  /// that are gone from the index since.
+  void _refresh({bool keep = false, Set<(String, String)> left = const {}}) {
     // The person has gone on to something else with the one on the screen (one chat, older messages): the one made from
     // the latest news is begun again for that.
     if (_next case final next? when _scope != null || _index.generation != _nextAt) {
@@ -334,7 +346,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
     _index.asked = false;
     // A tab or filter change may reuse the same in-flight query. An Enter
     // intended for the old view must not open a row from the new one.
-    if (!keep) _session?.submit = false;
+    if (!keep) _submitted = false;
     _retainSession = false;
     List<_Hit>? results;
     _unavailable = false;
@@ -347,15 +359,44 @@ class _CommandPreviewState extends State<_CommandPreview> {
       results = const [];
     }
     if (!_retainSession) _retireSession();
-    _ranking = results == null;
     if (results == null) {
+      if (!keep) _ranking = true;
       _reads = true;
+      // What is gone, or may not be shown any more, does not wait for the worker.
+      final hits = [
+        for (final h in _hits)
+          if (!left.contains(((h.parent ?? h).id, (h.parent ?? h).account)) && (_collection == null || _index.available(h))) h,
+      ];
+      if (keep && hits.length < _hits.length) _place(hits, was, wanted, keep: true, preserve: preserve);
       _continueScan();
       return;
     }
+    _ranking = false;
     _windowed = _kind == _Kind.messages && _session?.reply != null && results.length > 16;
-    _hits = results;
-    _reads = _index.asked || _hits.any((h) => h.content);
+    _reads = _index.asked || results.any((h) => h.content);
+    _place(results, was, wanted, keep: keep, preserve: preserve);
+    final token = (_index, _index.generation);
+    if (_driveFor != token) _driveLoading = false;
+    if (_driveFor != token &&
+        _scope == null &&
+        (_kind == _Kind.files ||
+            (_kind == _Kind.all &&
+                (_plain.length >= 2 ||
+                    _chosen.isNotEmpty ||
+                    _collection != null ||
+                    _panel == _Panel.picker ||
+                    _parsed?.pending != null))) &&
+        myFilesHere()) {
+      _driveFor = token;
+      _driveLoading = true;
+      unawaited(_loadDrive(token));
+    }
+  }
+
+  /// Puts [hits] on the screen. To [preserve] is to leave the row chosen before ([was], or [wanted] while that is being
+  /// read) the one chosen.
+  void _place(List<_Hit> hits, _Hit? was, String? wanted, {required bool keep, required bool preserve}) {
+    _hits = hits;
     _restoreKept();
     _continueScan();
     final visible = _hits.map((hit) => hit.id).toSet();
@@ -376,22 +417,6 @@ class _CommandPreviewState extends State<_CommandPreview> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _shown = null);
     }
     if (!keep && _scroll.hasClients) _scroll.jumpTo(0);
-    final token = (_index, _index.generation);
-    if (_driveFor != token) _driveLoading = false;
-    if (_driveFor != token &&
-        _scope == null &&
-        (_kind == _Kind.files ||
-            (_kind == _Kind.all &&
-                (_plain.length >= 2 ||
-                    _chosen.isNotEmpty ||
-                    _collection != null ||
-                    _panel == _Panel.picker ||
-                    _parsed?.pending != null))) &&
-        myFilesHere()) {
-      _driveFor = token;
-      _driveLoading = true;
-      unawaited(_loadDrive(token));
-    }
   }
 
   Future<void> _loadDrive((_PaletteIndex, int) token) async {

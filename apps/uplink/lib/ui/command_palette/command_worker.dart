@@ -13,7 +13,6 @@ class _MessageSession {
   late final MessageWorker worker;
   MessageQuery? query;
   MessageReply? reply;
-  bool submit = false;
 }
 
 extension _MessageRanking on _CommandPreviewState {
@@ -84,7 +83,7 @@ extension _MessageRanking on _CommandPreviewState {
 
   void _submit() {
     if (_ranking) {
-      _session?.submit = true;
+      _submitted = true;
     } else {
       _run(_entered);
     }
@@ -92,14 +91,6 @@ extension _MessageRanking on _CommandPreviewState {
 
   List<_Hit>? _rankMessages(List<_Hit>? subset, {required bool keep}) {
     _index.asked = true;
-    if (_reload?.isActive ?? false) return null;
-    if (_next != null || _again) {
-      // A block, sign-out or filter change must remove ineligible hits now,
-      // while the replacement source is still being read. Recheck the
-      // current index without starting a worker for a retiring snapshot.
-      if (!keep) return null;
-      return _index.rank(subset ?? _index._messages.values, fold(_plain.trim()));
-    }
     final snapshot = (epoch: widget.owner._tasks._epoch, revision: _index.revision);
     try {
       if (_session?.snapshot != snapshot ||
@@ -115,7 +106,6 @@ extension _MessageRanking on _CommandPreviewState {
         final q = MessageQuery(snapshot, ++_requestId, text);
         session.query = q;
         session.reply = null;
-        session.submit = false;
         final result = session.worker.find(q);
         if (result is Future<MessageReply?>) {
           unawaited(_resolve(session, q, result, keep: keep));
@@ -167,13 +157,13 @@ extension _MessageRanking on _CommandPreviewState {
         _index.revision != q.snapshot.revision) {
       return;
     }
-    final submit = session.submit;
-    session.submit = false;
+    final submit = _submitted;
     if (!_accept(session, q, reply)) {
       _workerFailed = true;
       _retireSession();
     }
     _redraw(keep: keep);
+    _submitted = submit && _ranking;
     if (submit && !_ranking) {
       final id = _requestId, selected = _entered, current = _session;
       WidgetsBinding.instance.addPostFrameCallback((_) {
