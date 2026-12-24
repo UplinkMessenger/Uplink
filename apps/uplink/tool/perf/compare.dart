@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 /// Perf is compared on an equivalent runner with the same Dart toolchain.
 /// A regression must clear both the relative and absolute noise allowances.
 typedef Timing = ({int median, int p90});
+typedef Alerts = ({int median, int p90, bool confirmed});
 typedef Comparison = ({String markdown, bool failed});
 
 Map<String, Timing> timings(Map<String, dynamic> report) {
@@ -111,6 +113,41 @@ bool _isControl(String directory, {required bool balanced}) {
   return sources != null && _checkoutInputs('../..', sources) == _checkoutInputs('../../build/previous', sources);
 }
 
+// Fewer screens than this cannot tell a slow machine from a slow screen.
+const _screensToJudgeAMachine = 20;
+
+double _middle(Iterable<double> values) {
+  final sorted = values.toList()..sort();
+  final middle = sorted.length ~/ 2;
+  return sorted.length.isOdd ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/// How much slower the machine was during each measurement than during most of them, or 1.
+///
+/// A hosted machine often spends one measurement 10 to 20 percent slower, on every screen at once. What most of the
+/// measurements share is not the machine but the app, so it is never taken out: a change that slows every screen counts.
+List<double> oneOffSlowness(List<Report> current, List<Report> baseline) {
+  final pace = <double>[];
+  for (var i = 0; i < current.length; i++) {
+    final a = timings(current[i]), b = timings(baseline[i]);
+    final shared = b.keys.where(a.containsKey).toList();
+    if (shared.length < _screensToJudgeAMachine) return List.filled(current.length, 1);
+    pace.add(_middle([for (final name in shared) a[name]!.median / b[name]!.median]));
+  }
+  final app = max(1.0, _middle(pace));
+  return [for (final p in pace) max(1.0, p / app)];
+}
+
+Report _without(double slowness, Report report) => slowness == 1
+    ? report
+    : {
+        ...report,
+        'samplesUs': {
+          for (final entry in (report['samplesUs'] as Map).entries)
+            entry.key: [for (final us in List<int>.from(entry.value as List)) max(1, (us / slowness).round())],
+        },
+      };
+
 Comparison compareBlocks(List<Report> current, List<Report> baseline, {
   bool control = false,
   List<Report>? reverseCurrent,
@@ -121,14 +158,18 @@ Comparison compareBlocks(List<Report> current, List<Report> baseline, {
   if (control && (current.first['version'] != baseline.first['version'] || now.length != before.length || !now.keys.every(before.containsKey))) {
     throw const FormatException('Identical benchmark inputs must have matching versions and layouts');
   }
-  final counts = <String, Timing>{};
+  final slowness = oneOffSlowness([...current, ...?reverseCurrent], [...baseline, ...?reverseBaseline]);
+  final steady = [for (final (i, report) in [...current, ...?reverseCurrent].indexed) _without(slowness[i], report)];
+  final together = _pooled(steady);
+  final counts = <String, Alerts>{};
   final details = StringBuffer()
     ..writeln()
-    ..writeln('Times summarize all ${reverseCurrent == null ? 45 : 90} mounts. A slowdown must exceed both limits for the same metric in at least two of three matched pairs.')
+    ..writeln('Times summarize all ${reverseCurrent == null ? 45 : 90} mounts. A slowdown must exceed both limits for the same metric in at least two of three matched pairs, and show in all mounts together.')
+    ..writeln('One-off machine slowness taken out before judging, by measurement: ${[for (final s in slowness) '${((s - 1) * 100).round()}%'].join(', ')}.')
     ..writeln()
     ..writeln('#### Individual block alerts');
   for (var i = 0; i < current.length; i++) {
-    final a = _pooled([current[i], if (reverseCurrent != null) reverseCurrent[i]]);
+    final a = _pooled([steady[i], if (reverseCurrent != null) steady[current.length + i]]);
     final b = _pooled([baseline[i], if (reverseBaseline != null) reverseBaseline[i]]);
     final alerts = <String>[];
     for (final name in b.keys.where(a.containsKey)) {
@@ -136,8 +177,11 @@ Comparison compareBlocks(List<Report> current, List<Report> baseline, {
       final p90 = _tailSlower(a[name]!, b[name]!);
       if (!median && !p90) continue;
       alerts.add('$name (${[if (median) 'median', if (p90) 'p90'].join(' + ')})');
-      final prior = counts[name] ?? (median: 0, p90: 0);
-      counts[name] = (median: prior.median + (median ? 1 : 0), p90: prior.p90 + (p90 ? 1 : 0));
+      final medians = (counts[name]?.median ?? 0) + (median ? 1 : 0), tails = (counts[name]?.p90 ?? 0) + (p90 ? 1 : 0);
+      final all = together[name]!, prior = before[name]!;
+      // Two pairs can cross a limit by chance. All the mounts together hardly do.
+      final confirmed = (medians >= 2 && all.median > prior.median * 1.15) || (tails >= 2 && all.p90 > prior.p90 * 1.40);
+      counts[name] = (median: medians, p90: tails, confirmed: confirmed);
     }
     details.writeln('- Block ${i + 1} · ${alerts.isEmpty ? 'none' : alerts.join(', ')}');
   }
@@ -150,7 +194,7 @@ bool _tailSlower(Timing a, Timing b) => a.p90 > b.p90 * 1.40 && a.p90 - b.p90 > 
 
 Comparison compare(Report current, Report? baseline) => _compare(current, baseline, timings(current), baseline == null ? {} : timings(baseline));
 
-Comparison _compare(Report current, Report? baseline, Map<String, Timing> now, Map<String, Timing> before, {Map<String, Timing>? pairs, bool control = false}) {
+Comparison _compare(Report current, Report? baseline, Map<String, Timing> now, Map<String, Timing> before, {Map<String, Alerts>? pairs, bool control = false}) {
   if (baseline != null && current['runner'] != baseline['runner']) {
     throw ArgumentError('Different benchmark runners: ${current['runner']} and ${baseline['runner']}');
   }
@@ -176,10 +220,10 @@ Comparison _compare(Report current, Report? baseline, Map<String, Timing> now, M
     } else if (b == null) {
       result = 'new';
     } else if (pairs != null) {
-      final count = pairs[name] ?? (median: 0, p90: 0);
-      final slower = count.median >= 2 || count.p90 >= 2;
+      final count = pairs[name] ?? (median: 0, p90: 0, confirmed: false);
+      final slower = count.confirmed;
       final label = !slower
-          ? 'OK'
+          ? (count.median >= 2 || count.p90 >= 2 ? 'OK, not in all mounts together' : 'OK')
           : control
           ? 'control drift'
           : 'slower';

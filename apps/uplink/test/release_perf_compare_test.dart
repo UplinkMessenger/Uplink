@@ -56,9 +56,13 @@ void main() {
       isTrue,
     );
     expect(
-      compareBlocks([tail, same, tail], base, reverseCurrent: [tail, same, tail], reverseBaseline: base).failed,
+      compareBlocks([tail, tail, tail], base, reverseCurrent: [tail, same, tail], reverseBaseline: base).failed,
       isTrue,
     );
+    // Eight slow mounts of 90 are above p90, so two pairs with a slow tail are not enough.
+    final two = compareBlocks([tail, same, tail], base, reverseCurrent: [tail, same, tail], reverseBaseline: base);
+    expect(two.failed, isFalse);
+    expect(two.markdown, contains('OK, not in all mounts together (median 0/3, p90 2/3)'));
     // Three outliers in 30 are above nearest-rank p90. Four reach it.
     final one = report();
     one['samplesUs']['chat'][0] = 17000;
@@ -109,7 +113,8 @@ void main() {
     expect(failing(burst.markdown), isEmpty);
     expect(compareBlocks([slow, slow, same], baseline).failed, isTrue);
     expect(failing(compareBlocks([slow, slow, same], baseline).markdown).single, startsWith('| chat |'));
-    expect(compareBlocks([tail, same, tail], baseline).failed, isTrue);
+    expect(compareBlocks([tail, tail, tail], baseline).failed, isTrue);
+    expect(compareBlocks([tail, same, tail], baseline).failed, isFalse);
     expect(compareBlocks(baseline, [slow, same, same]).failed, isFalse);
     expect(compareBlocks([slow, slow, slow], [same, slow, same]).failed, isTrue);
     expect(compareBlocks(List.filled(3, report(name: 'other')), baseline).failed, isTrue);
@@ -122,13 +127,61 @@ void main() {
     final one = compareBlocks([low, mid, high], [low, low, high]);
     expect(one.failed, isFalse);
     expect(one.markdown, contains('median 1/3, p90 0/3'));
-    // Both middle estimates are 13, but the first two matched runs regressed.
-    final two = compareBlocks([mid, high, low], [low, mid, high]);
+    final two = compareBlocks([mid, high, high], [low, mid, high]);
     expect(two.failed, isTrue);
-    expect(two.markdown, contains('slower (median 2/3, p90 0/3)'));
+    expect(two.markdown, contains('| slower (median 2/3, p90 0/3)'));
+    // The same two are slower, but the third is as much faster: all the mounts together took the same time.
+    final evened = compareBlocks([mid, high, low], [low, mid, high]);
+    expect(evened.failed, isFalse);
+    expect(evened.markdown, contains('OK, not in all mounts together (median 2/3, p90 0/3)'));
+    expect(failing(evened.markdown), isEmpty);
     final split = compareBlocks([mid, report(tail: 15000), low], [low, low, low]);
     expect(split.failed, isFalse);
     expect(split.markdown, contains('median 1/3, p90 1/3'));
+  });
+
+  group('a hosted machine that is slow for a while', () {
+    // Thirty screens of 10 to 39 ms. Every time is [machine] times longer, and [screen]'s [by] times as well.
+    Map<String, dynamic> run({double machine = 1, String? screen, double by = 1}) => {
+      ...report(),
+      'samplesUs': {
+        for (var n = 0; n < 30; n++)
+          's$n': List.filled(15, ((10000 + n * 1000) * machine * ('s$n' == screen ? by : 1)).round()),
+      },
+    };
+    final base = List.filled(3, run());
+    Comparison judge(List<Map<String, dynamic>> now, List<Map<String, dynamic>> reverse) =>
+        compareBlocks(now, base, reverseCurrent: reverse, reverseBaseline: base);
+
+    test('does not fail a change, in one measurement or in two', () {
+      expect(oneOffSlowness([run(), run(machine: 1.25), run()], base), [1, closeTo(1.25, .001), 1]);
+      final one = judge([run(), run(machine: 1.5), run()], base);
+      expect(one.failed, isFalse);
+      expect(one.markdown, contains('by measurement: 0%, 50%, 0%, 0%, 0%, 0%.'));
+      expect(judge([run(machine: 1.5), run(), run()], [run(), run(machine: 1.5), run()]).failed, isFalse);
+    });
+
+    test('does not hide a slow screen', () {
+      final slow = run(screen: 's7', by: 1.3), busy = run(machine: 1.25, screen: 's7', by: 1.3);
+      final result = judge([slow, busy, slow], [slow, slow, slow]);
+      expect(result.failed, isTrue);
+      expect(failing(result.markdown).single, allOf(startsWith('| s7 |'), contains('median 3/3')));
+    });
+
+    test('is told from an app that is slower on every screen', () {
+      final slow = run(machine: 1.25);
+      expect(oneOffSlowness(List.filled(3, slow), base), [1, 1, 1]);
+      final all = judge(List.filled(3, slow), List.filled(3, slow));
+      expect(all.failed, isTrue);
+      expect(failing(all.markdown), hasLength(30));
+      // Both measurements of two blocks are enough to say it is the app.
+      expect(judge([slow, slow, run()], [slow, slow, run()]).failed, isTrue);
+    });
+
+    test('is not judged from a few screens, nor by a faster measurement', () {
+      expect(oneOffSlowness([report(), report(us: 20000), report()], List.filled(3, report())), [1, 1, 1]);
+      expect(oneOffSlowness([run(machine: .5), run(), run()], base), [1, 1, 1]);
+    });
   });
 
   test('controls require identical tracked app, dependencies, fixtures and assets', () {
