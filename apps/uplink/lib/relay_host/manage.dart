@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../platform_info.dart';
 
 /// Managing a relay from another device (docs/CIRCLE_RELAYS.md, section 9, "A home server"): Uplink Relay running

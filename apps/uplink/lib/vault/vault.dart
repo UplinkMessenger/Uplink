@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 typedef Json = Map<String, dynamic>;
 final _id = RegExp(r'^[a-f0-9]{32}$');

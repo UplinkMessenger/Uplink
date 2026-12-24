@@ -1,4 +1,4 @@
-import '../net/carrier.dart';
+import 'package:uplink_routes/carrier.dart';
 
 /// Sees that this computer slept, by its clock having run on while no timer of the app's did, and has the app come back
 /// as the phone's does on coming back to the screen (Net.resume, lib/main.dart): the relay is asked whether the

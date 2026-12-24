@@ -25,10 +25,10 @@ import 'package:flutter/foundation.dart';
 
 import '../friends/buddies.dart';
 import '../me/me.dart';
-import '../net/carrier.dart' show Peer;
-import '../net/crypto.dart';
+import 'package:uplink_routes/carrier.dart' show Peer;
+import 'package:uplink_crypto/crypto.dart';
 import '../net/net.dart';
-import '../net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
 import '../sounds.dart';

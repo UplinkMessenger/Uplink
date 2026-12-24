@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/groups.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/ui/network.dart' show peerLabel;
 
 import 'support/fake_groups.dart';

@@ -3,12 +3,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/lora/lora_carrier.dart';
-import 'package:ghost_messaging/net/lora/mesh_link_io.dart';
-import 'package:ghost_messaging/net/lora/meshtastic_wire.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_routes/lora/lora_carrier.dart';
+import 'package:uplink_routes/lora/mesh_link_io.dart';
+import 'package:uplink_routes/lora/meshtastic_wire.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
 /// The LoRa route (lib/net/lora, docs/LORA.md): Meshtastic's frames and messages, and Uplink texts crossing a mesh of

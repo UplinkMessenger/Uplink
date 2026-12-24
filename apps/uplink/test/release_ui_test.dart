@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/emoji/emoji_data.dart';
 import 'package:ghost_messaging/files/files_store.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/account_screens.dart' show DevicesScreen;
 import 'package:ghost_messaging/ui/add_friend_drawer.dart';

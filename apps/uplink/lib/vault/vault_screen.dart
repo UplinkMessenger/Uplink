@@ -13,7 +13,7 @@ import '../friends/buddies.dart';
 import '../friends/friends.dart';
 import '../kit/gradient_fill.dart';
 import '../kit/settings_kit.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../plugins/registry.dart';
 import '../ui/app_lock_ui.dart';
 import '../ui/common.dart' hide clock;

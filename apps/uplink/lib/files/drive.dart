@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../me/me.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart' show KeysSigner, NetSigner;
 import '../voice/voice.dart' show SpaceKind, VoiceChannel;
 

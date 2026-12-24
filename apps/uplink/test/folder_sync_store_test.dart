@@ -3,12 +3,12 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/account/account_crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/folder_sync.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_relay/files.dart';
 import 'package:ghost_relay/relay.dart';

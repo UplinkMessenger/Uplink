@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/files_api.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// GMFB-6 (@matt, Mac 0.11.3: "The app is super laggy when in a voice call and uploading a video to the files"): each
 /// 4 MB piece going up was hashed on the UI's isolate. It is hashed aside now, and must give the very hash the relay

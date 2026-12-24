@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:ghost_messaging/net/crypto.dart' show NetCrypto, NetKeys;
+import 'package:uplink_crypto/crypto.dart' show NetCrypto, NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/tldr/tldr_layout.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatScreen;

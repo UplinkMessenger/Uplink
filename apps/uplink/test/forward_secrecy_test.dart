@@ -4,11 +4,11 @@ import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/forward_secrecy.dart';
-import 'package:ghost_messaging/net/ml_kem.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart';
+import 'package:uplink_crypto/ml_kem.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
 /// Forward secrecy between friends and between an account's own devices (GMFB-26, lib/net/forward_secrecy.dart,

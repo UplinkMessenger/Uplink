@@ -13,7 +13,7 @@ import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/me/pictures.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';

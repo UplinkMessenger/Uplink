@@ -11,7 +11,7 @@ import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/invites/invite_relay.dart' show InviteRelayError;
 import 'package:ghost_messaging/invites/invite_seal.dart' show inviteWorker;
 import 'package:ghost_messaging/kit/graphite.dart';
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
+import 'package:uplink_crypto/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/ui/circles/alpha_invite.dart';

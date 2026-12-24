@@ -6,7 +6,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../account/account_crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 import '../app_state.dart';
 import '../desktop/platform.dart' show KeychainUnavailable, MacPlatform;
 import '../desktop/private_files.dart';

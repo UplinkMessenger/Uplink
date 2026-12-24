@@ -3,8 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/account/account_crypto.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/stardust/stardust_voucher.dart';
 import 'package:ghost_messaging/wallet/chains.dart';

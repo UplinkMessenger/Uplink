@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'package:ghost_messaging/compute/native_compute.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/restore.dart';

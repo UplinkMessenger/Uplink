@@ -29,7 +29,7 @@ import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 import '../art/app_icon.dart';
 import '../circles/circles.dart';
 import '../files/files_store.dart';
-import '../net/file_seal.dart';
+import 'package:uplink_crypto/file_seal.dart';
 import '../ui/recording_ui.dart';
 import '../voice/recorder.dart';
 import '../voice/voice.dart';

@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../net/file_seal.dart';
+import 'package:uplink_crypto/file_seal.dart';
 import '../net/home_record.dart' show canonicalHub;
 import '../relay_host/address.dart';
 import '../relay_host/hosting.dart';

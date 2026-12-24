@@ -7,12 +7,12 @@ import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../desktop/desk_voice.dart';
 import '../desktop/platform.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart' show Friends;
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../sms.dart';
 import 'bookkeeping.dart';
 import 'chat_notice.dart';

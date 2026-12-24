@@ -5,7 +5,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaDeviceInfo, MediaS
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/live_chat.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/ui/circles/circle_picture.dart';
 import 'package:ghost_messaging/ui/circles/circle_settings.dart';
@@ -16,7 +16,7 @@ import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
-import 'package:ghost_messaging/voice/rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 
 import 'support/list_harness.dart';
 import 'support/open_space_fakes.dart';

@@ -16,7 +16,7 @@ import '../account/account.dart';
 import '../account/strangers.dart';
 import '../net/moves.dart';
 import '../app_state.dart';
-import '../account/account_crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 import 'secure_reminder.dart' show wordsBackedUp;
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';

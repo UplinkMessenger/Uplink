@@ -7,7 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../net/kept_files.dart' show keptDir;
 
 /// Where there are files (space_history.dart): a file for each space, `<room>.json`, in the folder [ready] finds. Read

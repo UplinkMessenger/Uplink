@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/circles/alpha_invite.dart';
 import 'package:ghost_messaging/ui/whats_new.dart' show changelogSeenKey;

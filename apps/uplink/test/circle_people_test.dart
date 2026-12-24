@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_store.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;

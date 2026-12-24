@@ -3,7 +3,7 @@
 // in.
 import 'package:flutter/widgets.dart' show Size;
 import 'package:ghost_messaging/account/account.dart';
-import 'package:ghost_messaging/account/account_crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/ui/account_screens.dart';
 import 'package:ghost_messaging/ui/settings.dart' show SettingsSectionScreen;
 

@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// A circle relay's limits (docs/CIRCLE_RELAYS.md, "Contracts between the stages", Limits): what its host chose in
 /// Settings › Host Relay's wizard, kept as `limits.json` in the relay's folder, which the relay reads as it starts

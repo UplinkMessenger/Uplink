@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode, visibleForTesting;
 import '../platform_info.dart';
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../standalone/bookkeeping.dart';
 import 'link/link.dart';
 import 'platform.dart';

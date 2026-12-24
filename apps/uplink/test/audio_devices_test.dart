@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart' show MethodChannel, MissingPluginException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
-import 'package:ghost_messaging/voice/rtc.dart';
-import 'package:ghost_messaging/voice/voice_settings.dart';
+import 'package:uplink_voice/rtc.dart';
+import 'package:uplink_voice/voice_settings.dart';
 
 /// The microphone and the
 /// speaker chosen are told to WebRTC when a call starts and when changed in one, the new microphone's track takes the

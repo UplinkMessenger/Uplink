@@ -13,7 +13,7 @@ import 'package:ghost_messaging/chat/typing.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/file_platform.dart';
 import 'package:ghost_messaging/files/files_model.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/plugins/portable_sync.dart';
 import 'package:ghost_messaging/stickers.dart';

@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
-import 'package:ghost_messaging/account/account_crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/file_platform.dart';

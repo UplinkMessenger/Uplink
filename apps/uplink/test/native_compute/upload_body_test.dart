@@ -4,7 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/compute/native_compute.dart';
 import 'package:ghost_messaging/files/files_api.dart';
-import 'package:ghost_messaging/net/file_seal.dart';
+import 'package:uplink_crypto/file_seal.dart';
 
 void main() {
   test('the cached hash signs exactly the sealed batch and never its resumed suffix', () async {

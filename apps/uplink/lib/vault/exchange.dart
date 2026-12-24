@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'vault.dart';
 
 /// The only portion of a share that can enter chat history or notifications.

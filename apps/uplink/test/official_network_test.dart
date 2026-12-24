@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
-import 'package:ghost_messaging/net/carrier.dart';
+import 'package:uplink_routes/carrier.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 
 import 'support/hub_pair.dart';

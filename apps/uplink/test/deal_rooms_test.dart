@@ -7,7 +7,7 @@ import 'package:ghost_messaging/files/deal_link.dart';
 import 'package:ghost_messaging/files/files_api.dart' show FilesError;
 import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_model.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 
 /// A device's deal room links as the Files space's Share sheet keeps them (lib/files/deal_link.dart's [DealRooms]):

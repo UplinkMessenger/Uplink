@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart';
-import 'package:ghost_messaging/voice/rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 
 import 'support/list_harness.dart';
 

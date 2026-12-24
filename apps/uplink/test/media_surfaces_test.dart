@@ -12,7 +12,7 @@ import 'package:ghost_messaging/ui/space_chat_files.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/recorder.dart';
-import 'package:ghost_messaging/voice/rtc.dart' show RtcMedia;
+import 'package:uplink_voice/rtc.dart' show RtcMedia;
 import 'package:ghost_messaging/voice/scribe.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 

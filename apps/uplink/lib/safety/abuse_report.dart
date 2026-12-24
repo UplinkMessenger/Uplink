@@ -19,7 +19,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 
 /// Why someone is reported, as the report names it.

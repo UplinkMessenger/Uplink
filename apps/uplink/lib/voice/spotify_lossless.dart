@@ -12,7 +12,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'flac.dart';
+import 'package:uplink_voice/flac.dart';
 import 'music_sink.dart';
 
 /// The label of the channel it goes on.

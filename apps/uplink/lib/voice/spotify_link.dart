@@ -9,9 +9,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
-import 'call_sound.dart';
+import 'package:uplink_voice/call_sound.dart';
 import 'music_sink.dart';
-import 'rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 import 'spotify_app.dart' show musicOpus;
 import 'spotify_lossless.dart';
 

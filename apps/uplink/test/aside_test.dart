@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/aside.dart';
-import 'package:ghost_messaging/aside_web.dart' as web;
+import 'package:uplink_crypto/aside.dart';
+import 'package:uplink_crypto/aside_web.dart' as web;
 
 /// Changed by the work in the tests below: an isolate changes its own copy, work done in place changes this one.
 var _touched = 0;

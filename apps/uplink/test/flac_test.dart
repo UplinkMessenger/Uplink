@@ -3,7 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/voice/flac.dart';
+import 'package:uplink_voice/flac.dart';
 import 'package:ghost_messaging/voice/spotify_lossless.dart';
 
 import 'support/lossless_stand_ins.dart';

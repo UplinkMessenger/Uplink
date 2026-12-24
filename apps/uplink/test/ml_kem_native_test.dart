@@ -4,11 +4,11 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/forward_secrecy.dart';
-import 'package:ghost_messaging/net/ml_kem.dart';
-import 'package:ghost_messaging/net/ml_kem_native.dart';
-import 'package:ghost_messaging/net/ml_kem_native_web.dart' as web;
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart';
+import 'package:uplink_crypto/ml_kem.dart';
+import 'package:uplink_crypto/ml_kem_native.dart';
+import 'package:uplink_crypto/ml_kem_native_web.dart' as web;
 import 'package:pointycastle/export.dart';
 
 /// ML-KEM-768 in the Rust core (native/p2p, src/mlkem.rs: libcrux; lib/net/ml_kem_native.dart) held to the pure-Dart

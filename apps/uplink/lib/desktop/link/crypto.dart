@@ -3,7 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart';
-import '../../net/fast_gcm.dart';
+import 'package:uplink_crypto/fast_gcm.dart';
 
 /// The sealing between the Mac and the phone it is paired with (docs/desktop.md): the Dart half of the phone's
 /// `DeskCrypto.kt`, held to the same examples (test/desk_vectors.json, made by tool/desk_vectors.mjs).

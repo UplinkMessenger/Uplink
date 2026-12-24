@@ -6,10 +6,10 @@
 // 2026-12-07 (two connections of one identity: the packet crossed on one relay, and never between New Jersey, Toronto
 // and Seattle), and here on the relays the tests run in memory.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/own_room.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
 import 'support/hub_pair.dart';

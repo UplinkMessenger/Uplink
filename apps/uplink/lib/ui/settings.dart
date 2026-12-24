@@ -11,7 +11,7 @@ import 'boned.dart';
 import 'profile_card.dart' show ProfileFace;
 import 'interaction_motion.dart';
 import '../art/app_icon.dart';
-import '../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../dev/test_status.dart' show TestStatusStore;
 import '../wallet/wallet.dart' show Wallet;
 import '../analytics/analytics.dart';

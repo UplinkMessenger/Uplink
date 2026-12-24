@@ -8,7 +8,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/desktop/ui/qr.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/safety_number.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/ui/safety_number_ui.dart';
 
 import 'support/list_harness.dart';

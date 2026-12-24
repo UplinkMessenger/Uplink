@@ -10,7 +10,7 @@ import 'package:ghost_messaging/files/deal_link.dart';
 import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show Pick;
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/files_space/deal_room.dart';
 import 'package:ghost_messaging/voice/voice.dart';

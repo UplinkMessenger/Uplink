@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/analytics/analytics.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/net/carrier.dart';
+import 'package:uplink_routes/carrier.dart';
 import 'package:ghost_messaging/net/relay_web.dart';
 
 import 'support/list_harness.dart';

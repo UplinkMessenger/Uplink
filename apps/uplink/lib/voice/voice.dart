@@ -12,7 +12,7 @@ import 'package:uplink_voice/recording_video.dart' show RecordedMember;
 
 import '../circles/blend.dart' show BlendKeys;
 import '../circles/circle_keys.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
 import '../sounds.dart';
 import '../invites/link_relay.dart';

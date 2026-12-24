@@ -6,11 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/automod/automod.dart';
 import 'package:ghost_messaging/automod/automod_signed.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/fast_gcm.dart';
-import 'package:ghost_messaging/net/forward_secrecy.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/fast_gcm.dart';
+import 'package:uplink_crypto/forward_secrecy.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
-import 'package:ghost_messaging/net/ml_kem.dart';
+import 'package:uplink_crypto/ml_kem.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 

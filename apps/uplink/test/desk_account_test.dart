@@ -12,7 +12,7 @@ import 'package:ghost_messaging/desktop/store.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/me/me.dart' show Me, MemoryMeStore;
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/settings.dart' show SettingsSectionScreen;
 import 'package:ghost_relay/accounts.dart';

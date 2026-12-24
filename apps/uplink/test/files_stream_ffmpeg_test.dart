@@ -8,8 +8,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/file_stream.dart';
 import 'package:ghost_messaging/files/files_model.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/file_seal.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/file_seal.dart';
 
 void main() {
   final clip = Platform.environment['STREAM_FFMPEG'];

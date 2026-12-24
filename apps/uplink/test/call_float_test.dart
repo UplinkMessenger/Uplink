@@ -18,7 +18,7 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/discord_voice.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
 import 'package:ghost_messaging/plugins/plugin.dart' show GhostPlugin, PluginAction, SlotFill, Slots;
 import 'package:ghost_messaging/plugins/record_call.dart' show RecordCallPlugin;
@@ -42,7 +42,7 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice, VoiceRing;
 import 'package:ghost_messaging/voice/hangout.dart' show HangoutPerson;
 import 'package:ghost_messaging/voice/leveler.dart' show AutoLeveler;
 import 'package:ghost_messaging/voice/roles.dart' show Roster;
-import 'package:ghost_messaging/voice/rtc.dart' show RtcMedia;
+import 'package:uplink_voice/rtc.dart' show RtcMedia;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 

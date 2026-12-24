@@ -6,7 +6,7 @@ import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
 import '../net/net.dart';
-import '../net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart';
 import '../platform_info.dart';
 import '../plugins/pack/pack.dart';

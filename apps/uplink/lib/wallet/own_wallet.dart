@@ -16,8 +16,8 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../account/account_crypto.dart';
-import '../aside.dart';
+import 'package:uplink_crypto/account_crypto.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'chains.dart';
 import 'eth_tx.dart';
 import 'rpc.dart';

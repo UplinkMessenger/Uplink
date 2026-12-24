@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
-import 'package:ghost_messaging/voice/recording_video.dart';
+import 'package:uplink_voice/recording_video.dart';
 import 'package:integration_test/integration_test.dart';
 
 /// A recording with video made by the app itself, on a Mac or on Windows, from a real connection (GMFB-42: "Stays In progress until a Mac

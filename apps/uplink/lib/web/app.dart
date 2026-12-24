@@ -20,7 +20,7 @@ import '../ui/app_scale.dart';
 import '../ui/text_scale.dart';
 import '../main.dart' show InkOverrides, ghostTypography;
 import '../me/me.dart';
-import '../net/carrier.dart' show CarrierState;
+import 'package:uplink_routes/carrier.dart' show CarrierState;
 import '../net/hub_carrier.dart' show HubCarrier;
 import '../net/net.dart';
 import '../people.dart';

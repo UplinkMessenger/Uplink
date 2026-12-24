@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/analytics/analytics.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/feedback/feedback_api.dart';
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
+import 'package:uplink_crypto/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show HubCarrier, KeysSigner;
 import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/ui/composer_box.dart';

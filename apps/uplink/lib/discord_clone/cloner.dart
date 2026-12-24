@@ -16,7 +16,7 @@ import 'package:flutter/foundation.dart';
 import '../circles/circle.dart';
 import '../files/file_kinds.dart' show FileKind;
 import '../files/files_model.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'archive.dart';
 import 'mapping.dart';
 

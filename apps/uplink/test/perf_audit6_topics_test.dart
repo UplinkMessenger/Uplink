@@ -23,7 +23,7 @@ import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
 import 'package:ghost_messaging/local_ai.dart';
-import 'package:ghost_messaging/net/crypto.dart' show NetCrypto, NetKeys;
+import 'package:uplink_crypto/crypto.dart' show NetCrypto, NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/sms.dart' show Sms;

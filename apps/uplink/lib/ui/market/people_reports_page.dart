@@ -18,7 +18,7 @@ import '../../kit/settings_kit.dart';
 import '../../market/market_api.dart';
 import '../../market/market_models.dart';
 import '../../market/market_state.dart';
-import '../../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../../safety/abuse_report.dart';
 import '../../sms.dart';
 import 'admin_sign_in.dart' show AdminSignIn;

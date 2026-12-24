@@ -9,7 +9,7 @@ import 'package:ghost_messaging/files/deal_link.dart';
 import 'package:ghost_messaging/friends/add_link.dart';
 import 'package:ghost_messaging/invites/invite_seal.dart';
 import 'package:ghost_messaging/market/market_api.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/relay_choice.dart';

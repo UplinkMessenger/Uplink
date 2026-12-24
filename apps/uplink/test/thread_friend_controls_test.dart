@@ -17,7 +17,7 @@ import 'package:ghost_messaging/friends/friend_devices.dart';
 import 'package:ghost_messaging/friends/friend_files.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/friends/safety_number.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/plugins/registry.dart';

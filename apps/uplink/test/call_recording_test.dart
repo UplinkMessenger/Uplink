@@ -10,7 +10,7 @@ import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/record_call.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/scribe.dart';
-import 'package:ghost_messaging/voice/mp4_names.dart';
+import 'package:uplink_voice/mp4_names.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:ghost_messaging/voice/recording_playback.dart';
 import 'package:ghost_messaging/voice/scribe.dart';

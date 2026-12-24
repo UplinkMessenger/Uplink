@@ -5,7 +5,7 @@ import 'package:uplink_voice/leveler.dart';
 
 import '../plugins/auto_leveler.dart';
 import 'channels.dart';
-import 'rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 
 // The leveler's arithmetic (LevelerCore): in the uplink_voice package since 2026-12-10, and still answered here for the
 // app's own imports.

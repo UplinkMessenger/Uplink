@@ -7,7 +7,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'package:meta/meta.dart';
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../platform_info.dart';
 
 /// Secrets kept by the computer itself where it isn't a Mac (system_vault.dart): on Windows sealed with DPAPI for this

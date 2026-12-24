@@ -11,9 +11,9 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/record_call.dart';
 import 'package:ghost_messaging/voice/channels.dart';
-import 'package:ghost_messaging/voice/mp4_names.dart';
+import 'package:uplink_voice/mp4_names.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
-import 'package:ghost_messaging/voice/recording_video.dart';
+import 'package:uplink_voice/recording_video.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 /// A recording's picture (GMFB-42: "Extend the Record call plugin so a recording can also capture the webcams and

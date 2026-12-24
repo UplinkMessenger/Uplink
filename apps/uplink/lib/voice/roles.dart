@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'voice.dart' show SpaceKind;
 
 /// Roles and permissions in a hangout, as Discord has them.

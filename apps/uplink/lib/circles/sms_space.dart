@@ -30,7 +30,7 @@ import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
 import '../me/me.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../sms.dart';
 import '../voice/channels.dart';
 import '../voice/hangout.dart';

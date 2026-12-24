@@ -23,7 +23,7 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../platform_info.dart';
 import 'music_sink.dart';
-import 'rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 
 /// This computer's own microphone, as the system names it: by its UID ([id]), which the call's WebRTC lists it by too,
 /// and its name ([name]).

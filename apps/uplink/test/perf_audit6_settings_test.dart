@@ -10,9 +10,9 @@ import 'package:ghost_messaging/emoji/emoji_sets.dart';
 import 'package:ghost_messaging/kit/fold.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/l10n/words.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/net.dart';
-import 'package:ghost_messaging/net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/ui/settings_panes.dart' show settingsSections;
 

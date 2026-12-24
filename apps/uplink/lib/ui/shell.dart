@@ -16,7 +16,7 @@ import '../app_lock/app_lock.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/loading_logo.dart';
-import '../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../circles/circles.dart';
 import '../circles/invite_word.dart';
 import '../circles/pending_link.dart';

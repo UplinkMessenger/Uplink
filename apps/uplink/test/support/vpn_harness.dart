@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 
 /// The authority (`/vpn`) and its nodes (`/node-<code>`) as relay/lib/vpn_authority.dart and vpn_node.dart answer.

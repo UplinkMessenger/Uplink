@@ -16,7 +16,7 @@ import 'package:ghost_messaging/files/file_platform.dart';
 import 'package:ghost_messaging/files/media_inside.dart' show NotPlayable;
 import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/files/files_store.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart' show circleSpacePage;
 import 'package:ghost_messaging/ui/common.dart' show GhostPage, HeaderEnd, IconTap;

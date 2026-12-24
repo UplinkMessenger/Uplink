@@ -18,7 +18,7 @@ import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/desktop/main.dart' show desktopMain;
 import 'package:ghost_messaging/effects.dart';
 import 'package:ghost_messaging/files/files_store.dart';
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
+import 'package:uplink_crypto/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/net/net.dart' show Net;
 import 'package:ghost_messaging/pictures_away.dart';

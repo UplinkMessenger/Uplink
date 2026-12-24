@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../desktop/platform.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../platform_info.dart';
 import '../plugins/pack/installed.dart';
 import '../sms.dart';

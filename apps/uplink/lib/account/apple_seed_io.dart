@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import '../platform_info.dart';
-import 'account_crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 
 typedef _Bytes = Pointer<Uint8>;
 typedef _Native = Int32 Function(Uint32, _Bytes, Size, _Bytes, Size, Uint32, Uint32, _Bytes, Size);

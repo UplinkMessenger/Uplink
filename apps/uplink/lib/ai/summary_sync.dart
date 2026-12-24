@@ -12,7 +12,7 @@ import 'package:flutter/foundation.dart';
 import '../app_state.dart';
 import '../net/net.dart';
 import '../net/own_room.dart';
-import '../net/packet.dart';
+import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart' show Received;
 import '../platform_info.dart';
 import '../sms.dart';

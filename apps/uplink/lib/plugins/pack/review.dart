@@ -5,9 +5,9 @@ library;
 import 'dart:convert';
 
 import 'package:uplink_plugin_kit/review.dart';
-import '../../account/account_crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 import '../../market/team_protocol.dart';
-import '../../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'format.dart' show packTextOk;
 
 export 'package:uplink_plugin_kit/review.dart';

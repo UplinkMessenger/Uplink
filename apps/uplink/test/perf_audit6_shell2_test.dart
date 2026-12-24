@@ -8,7 +8,7 @@ import 'package:ghost_messaging/appearance/looks.dart' show ghostAttrs;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
+import 'package:uplink_crypto/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/tldr.dart' show TldrScope;
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';

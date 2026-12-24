@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:ghost_messaging/net/fast_gcm.dart';
+import 'package:uplink_crypto/fast_gcm.dart';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../platform_info.dart';
 import '../sms.dart';
 

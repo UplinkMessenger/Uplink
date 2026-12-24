@@ -10,7 +10,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../inbox/discord_voice.dart' show DiscordVoiceRoute;
-import 'rtc.dart' show PeerLink;
+import 'package:uplink_voice/rtc.dart' show PeerLink;
 import 'voice.dart';
 
 @immutable

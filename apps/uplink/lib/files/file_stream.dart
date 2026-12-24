@@ -1,14 +1,14 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart';
-import '../net/file_seal.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/file_seal.dart';
 import 'transfer_crypto.dart';
 import 'file_sink.dart' show heldType;
 import 'files_api.dart';

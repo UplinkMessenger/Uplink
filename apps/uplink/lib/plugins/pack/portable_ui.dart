@@ -8,7 +8,7 @@ import '../../ui/common.dart' show GhostPage, Choice, showChoices;
 import '../../voice/soundboard.dart';
 import '../../voice/spotify_queue.dart';
 import 'call_media.dart';
-import 'manifest.dart';
+import 'package:uplink_plugin_kit/manifest.dart';
 
 /// Message content stays intact. The attribution, layout and typography
 /// belong to the app, including when a computed detail contains a URL.

@@ -3,8 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:ghost_messaging/voice/voice_fx.dart';
-import 'package:ghost_messaging/voice/voice_settings.dart';
+import 'package:uplink_voice/voice_fx.dart';
+import 'package:uplink_voice/voice_settings.dart';
 
 /// Settings › Voice and video's choices and what they make of a call, and the native half they are handed to
 /// (lib/voice/voice_fx.dart).

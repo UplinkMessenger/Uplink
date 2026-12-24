@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 
 /// An account's name for the rest of the world (GMFB-33): a `did:key` made from its P-256 public key, the key the
 /// network already knows it by (lib/net/crypto.dart, NetKeys). Nothing is looked up anywhere to read one: the key is

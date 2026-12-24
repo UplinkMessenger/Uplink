@@ -28,7 +28,7 @@ import '../app_state.dart';
 import '../chat/reaction_usage.dart';
 import '../chat/reactions.dart' show bareEmoji;
 import '../art/app_icon.dart';
-import '../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../appearance/backgrounds.dart';
 import '../inbox/bluesky.dart';
 import '../inbox/alerts.dart';

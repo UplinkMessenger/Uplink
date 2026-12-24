@@ -23,7 +23,7 @@ import 'dart:isolate';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'official_relays.dart';
 import 'tunnel/tunnel.dart' show Tunnel;
 

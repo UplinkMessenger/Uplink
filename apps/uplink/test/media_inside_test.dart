@@ -8,8 +8,8 @@ import 'package:ghost_messaging/files/file_stream.dart';
 import 'package:ghost_messaging/files/files_model.dart';
 import 'package:ghost_messaging/files/media_inside.dart';
 import 'package:ghost_messaging/files/video_frame.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/file_seal.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/file_seal.dart';
 import 'package:ghost_messaging/ui/video_engine.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 

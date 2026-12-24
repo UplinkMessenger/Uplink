@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:meta/meta.dart' show visibleForTesting;
 
-import '../net/carrier.dart';
+import 'package:uplink_routes/carrier.dart';
 import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../net/home_record.dart' show canonicalHub;

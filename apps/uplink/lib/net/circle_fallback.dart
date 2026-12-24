@@ -24,7 +24,7 @@ import 'package:flutter/foundation.dart';
 import '../app_state.dart';
 import '../circles/circles.dart';
 import '../platform_info.dart';
-import 'carrier.dart' show CarrierState;
+import 'package:uplink_routes/carrier.dart' show CarrierState;
 import 'net.dart';
 import 'official_relays.dart';
 import '../relay_host/address.dart';

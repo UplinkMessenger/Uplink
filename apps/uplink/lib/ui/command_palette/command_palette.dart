@@ -38,7 +38,7 @@ import '../../account/account.dart';
 import '../../app_lock/app_lock.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../art/plugin_icon.dart';
+import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../circles/circles.dart';
 import '../../command_search.dart';
 import '../../compute/classic.dart';

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'net.dart';
 import '../invites/link_relay.dart';
 import '../site.dart';

@@ -27,7 +27,7 @@ import 'dart:convert';
 import 'dart:io';
 import '../analytics/analytics.dart';
 import '../platform_info.dart';
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../compute/native_compute.dart' show nativeMixPcm;
 
 import 'package:flutter/foundation.dart';
@@ -39,10 +39,10 @@ import '../desktop/private_files.dart' show PrivateFiles;
 import 'channels.dart';
 import '../plugins/record_call.dart' show RecordCallPlugin, RecordDestination;
 import '../plugins/scribe.dart' show ScribePlugin;
-import 'mp4_merge.dart';
-import 'mp4_names.dart';
-import 'plugin_note.dart';
-import 'recording_video.dart';
+import 'package:uplink_voice/mp4_merge.dart';
+import 'package:uplink_voice/mp4_names.dart';
+import 'package:uplink_plugin_sdk/plugin_note.dart';
+import 'package:uplink_voice/recording_video.dart';
 import 'scribe.dart';
 import 'voice.dart';
 

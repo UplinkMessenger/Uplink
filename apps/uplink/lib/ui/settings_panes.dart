@@ -35,7 +35,7 @@ import '../safety/abuse_report.dart' show MadeReport;
 import '../sms.dart';
 import '../store_build.dart';
 import '../summaries.dart';
-import '../voice/voice_settings.dart';
+import 'package:uplink_voice/voice_settings.dart';
 import 'account_screens.dart' show DevicesScreen;
 import 'agents_pane.dart';
 import 'api_pane.dart';

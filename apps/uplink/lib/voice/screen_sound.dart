@@ -24,9 +24,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'channels.dart';
-import 'rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 import 'spotify_link.dart';
 import 'voice.dart';
 

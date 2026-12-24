@@ -10,7 +10,7 @@ import '../../sms.dart';
 import '../../store_build.dart' show appStoreBuild;
 import '../codes.dart' show signInCode;
 import '../plugin.dart';
-import 'manifest.dart';
+import 'package:uplink_plugin_kit/manifest.dart';
 
 export 'package:uplink_plugin_kit/format.dart';
 

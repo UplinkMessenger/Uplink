@@ -10,7 +10,7 @@ import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart';
 
-import '../account/account_crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
 import 'chains.dart';
 
 // --- RLP (Ethereum's Yellow Paper, appendix B) ---------------------------------------------------------------------

@@ -11,7 +11,7 @@ import 'package:ghost_messaging/ui/screen_share.dart';
 import 'package:ghost_messaging/ui/slider_track.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart' show StreamView;
 import 'package:ghost_messaging/voice/channels.dart';
-import 'package:ghost_messaging/voice/rtc.dart' show RtcMedia;
+import 'package:uplink_voice/rtc.dart' show RtcMedia;
 import 'package:ghost_messaging/voice/screen_sound.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 

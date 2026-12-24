@@ -12,7 +12,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import '../boned.dart';
-import '../../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;

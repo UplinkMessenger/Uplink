@@ -3,12 +3,12 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
-import 'carrier.dart';
-import 'crypto.dart';
-import 'forward_secrecy.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart';
 import 'moves.dart';
-import 'packet.dart';
-import 'seen.dart';
+import 'package:uplink_crypto/packet.dart';
+import 'package:uplink_crypto/seen.dart';
 
 /// What became of something sent.
 class Delivery {

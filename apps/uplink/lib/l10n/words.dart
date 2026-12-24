@@ -23,7 +23,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../app_state.dart';
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 
 class Words extends ChangeNotifier {
   Words._();

@@ -14,7 +14,7 @@ import 'package:ghost_messaging/files/files_model.dart';
 import 'package:ghost_messaging/files/file_source.dart' show BytesSource;
 import 'package:ghost_messaging/files/files_store.dart' show FileSource, FilesStore, HeldFiles;
 import 'package:ghost_messaging/me/picture_make.dart';
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/circles/circle_face.dart' show CircleFace, CircleFulls, SpaceKindBadge, circleIconOf, pictureWidthOf;

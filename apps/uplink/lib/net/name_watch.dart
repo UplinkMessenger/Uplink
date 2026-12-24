@@ -4,9 +4,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../me/lookup_budget.dart';
-import 'crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'ledger.dart' show LedgerTimer;
-import 'packet.dart';
+import 'package:uplink_crypto/packet.dart';
 
 /// A friend added by username, as the name watch knows them: the username they go by, and the account name and key
 /// the relay answered with when they were added, which is who they are from then on (lib/friends/buddies.dart).

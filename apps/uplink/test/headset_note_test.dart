@@ -12,12 +12,12 @@ import 'package:ghost_messaging/ui/settings.dart' show SettingsSectionScreen;
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
 import 'package:ghost_messaging/ui/voice_pane.dart';
 import 'package:ghost_messaging/voice/channels.dart';
-import 'package:ghost_messaging/voice/ducking.dart';
+import 'package:uplink_voice/ducking.dart';
 import 'package:ghost_messaging/voice/headset_note.dart';
 import 'package:ghost_messaging/voice/music_sink.dart';
-import 'package:ghost_messaging/voice/rtc.dart';
+import 'package:uplink_voice/rtc.dart';
 import 'package:ghost_messaging/voice/voice.dart';
-import 'package:ghost_messaging/voice/voice_settings.dart';
+import 'package:uplink_voice/voice_settings.dart';
 
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';

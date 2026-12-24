@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
-import 'carrier.dart';
+import 'package:uplink_routes/carrier.dart';
 import 'home_record.dart';
 import 'hub_carrier.dart';
 import 'hub_link.dart';

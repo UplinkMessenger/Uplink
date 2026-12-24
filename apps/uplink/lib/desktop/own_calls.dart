@@ -5,7 +5,7 @@ import '../platform_info.dart';
 import 'package:flutter/foundation.dart';
 
 import '../friends/buddies.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import '../sms.dart';
 import '../standalone/chat_notice.dart';
 import '../standalone/chats.dart';

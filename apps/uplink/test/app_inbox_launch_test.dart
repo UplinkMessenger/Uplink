@@ -10,7 +10,7 @@ import 'package:ghost_messaging/desktop/private_files.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/main.dart' show openStandalonePhone, startAppInbox;
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';

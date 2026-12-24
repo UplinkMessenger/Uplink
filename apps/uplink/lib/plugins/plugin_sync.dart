@@ -48,7 +48,7 @@ import '../app_state.dart';
 import '../inbox/inbox.dart';
 import '../market/market_state.dart';
 import '../me/me.dart';
-import '../net/crypto.dart';
+import 'package:uplink_crypto/crypto.dart';
 import 'catalog.dart' show featureHomes;
 import 'networks.dart';
 import 'pack/format.dart' show compareVersions, packIdOf;

@@ -23,8 +23,8 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 
-import '../net/crypto.dart' show NetCrypto;
-import '../net/fast_gcm.dart';
+import 'package:uplink_crypto/crypto.dart' show NetCrypto;
+import 'package:uplink_crypto/fast_gcm.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import 'files_api.dart' show FilesError;
 import 'files_http.dart';

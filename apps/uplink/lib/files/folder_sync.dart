@@ -48,8 +48,8 @@ import 'package:flutter/foundation.dart';
 
 import '../desktop/profile.dart' show DeskProfile;
 import '../analytics/analytics.dart';
-import '../aside.dart';
-import '../net/file_seal.dart';
+import 'package:uplink_crypto/aside.dart';
+import 'package:uplink_crypto/file_seal.dart';
 import '../platform_info.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/voice.dart' show SpaceKind, VoiceChannel;

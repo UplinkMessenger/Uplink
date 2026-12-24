@@ -13,7 +13,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 import '../platform_info.dart';
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../compute/native_compute.dart' show nativeMixPcm, nativePcmReadings, useNativeCompute;
 import 'dart:math' as math;
 
@@ -24,7 +24,7 @@ import 'package:video_player/video_player.dart';
 
 import '../files/held_player.dart';
 import '../files/media_inside.dart';
-import 'mp4_names.dart';
+import 'package:uplink_voice/mp4_names.dart';
 import 'mpv_property.dart';
 import 'recorder.dart';
 

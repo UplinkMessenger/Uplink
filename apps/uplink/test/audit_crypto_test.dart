@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/forward_secrecy.dart';
-import 'package:ghost_messaging/net/packet.dart';
-import 'package:ghost_messaging/net/carrier.dart';
-import 'package:ghost_messaging/net/seen.dart';
+import 'package:uplink_crypto/crypto.dart';
+import 'package:uplink_crypto/forward_secrecy.dart';
+import 'package:uplink_crypto/packet.dart';
+import 'package:uplink_routes/carrier.dart';
+import 'package:uplink_crypto/seen.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
 import 'forward_secrecy_test.dart' show Account, Book, Bus, BusCarrier, Clock, Dev;

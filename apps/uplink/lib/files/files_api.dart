@@ -5,12 +5,12 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart' show immutable, kIsWeb;
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../compute/native_compute.dart' show nativeFileDigest, useNativeCompute;
-import '../net/file_seal.dart' show SealRun;
+import 'package:uplink_crypto/file_seal.dart' show SealRun;
 import 'transfer_crypto.dart' show sealFileRun;
-import '../net/crypto.dart' show NetCrypto;
-import '../net/file_seal_async.dart';
+import 'package:uplink_crypto/crypto.dart' show NetCrypto;
+import 'package:uplink_crypto/file_seal_async.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import '../voice/seal_check.dart' show signSeal;
 import 'files_http.dart';

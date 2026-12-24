@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
-import '../aside.dart';
+import 'package:uplink_crypto/aside.dart';
 import '../platform_info.dart';
 
 typedef _Update = Int32 Function(Pointer<Uint8>, Size, Pointer<Uint8>, Size, Pointer<Uint8>, Size);

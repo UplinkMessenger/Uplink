@@ -3,11 +3,11 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/account/account_crypto.dart';
-import 'package:ghost_messaging/account/gzip.dart';
-import 'package:ghost_messaging/account/gzip_io.dart' as io;
-import 'package:ghost_messaging/account/gzip_web.dart' as web;
-import 'package:ghost_messaging/net/crypto.dart';
+import 'package:uplink_crypto/account_crypto.dart';
+import 'package:uplink_crypto/gzip.dart';
+import 'package:uplink_crypto/gzip_io.dart' as io;
+import 'package:uplink_crypto/gzip_web.dart' as web;
+import 'package:uplink_crypto/crypto.dart';
 
 /// gzip for the account's backup (lib/account/gzip.dart): a backup packed on a phone is
 /// opened in a browser and one packed in a browser on a phone, so each half must open what the other packed.

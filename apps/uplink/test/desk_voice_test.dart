@@ -8,7 +8,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/desktop/desk_voice.dart';
 import 'package:ghost_messaging/desktop/linux_voice.dart';
 import 'package:ghost_messaging/files/files_model.dart';
-import 'package:ghost_messaging/net/crypto.dart' show NetCrypto;
+import 'package:uplink_crypto/crypto.dart' show NetCrypto;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/ui/voice.dart';

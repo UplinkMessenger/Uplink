@@ -21,7 +21,7 @@ import 'package:ghost_messaging/standalone/unreadable.dart';
 import 'package:ghost_messaging/standalone/welcome.dart';
 import 'package:ghost_messaging/ui/username_prompt.dart' show usernamePromptLive;
 import 'package:ghost_messaging/voice/recorder.dart';
-import 'package:ghost_messaging/voice/rtc.dart' show CallSeen;
+import 'package:uplink_voice/rtc.dart' show CallSeen;
 import 'package:ghost_messaging/voice/space_history.dart';
 
 import 'support/list_harness.dart';
