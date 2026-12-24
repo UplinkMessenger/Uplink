@@ -160,6 +160,8 @@ class _ClipStore extends Fake implements FilesStore {
     uploaded = f;
     storage = c.seed;
     by = byName;
+    f.progress = 1;
+    moved();
     return _file('a' * 32, size: f.size, name: f.name);
   }
 
@@ -203,6 +205,7 @@ void main() {
     expect(sender.uploaded.path, file.path);
     expect(sender.uploaded.name, 'sound.mp3');
     expect(sender.uploaded.size, 3);
+    expect(sender.uploaded.progress, 1);
     expect(sender.uploaded.mime, 'audio/mpeg');
     final receiver = _ClipStore();
     FilesStore.instance = receiver;
