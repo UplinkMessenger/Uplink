@@ -142,7 +142,7 @@ List<Widget> apiPane(BuildContext context, SettingsModel m, {
             icon: _icon(Lucide.copy),
             label: 'Copy an example',
             hint: const Tr('Calls app.info with tool/ghost-api.mjs, from the repository.'),
-            onPress: () => copyWithFeedback(context, 'node messaging/tool/ghost-api.mjs --remote ${ApiRemote.connection(app)} app.info', 'Example copied'),
+            onPress: () => copyWithFeedback(context, 'node tool/ghost-api.mjs --remote ${ApiRemote.connection(app)} app.info', 'Example copied'),
           ),
           SettingRow(icon: _icon(Lucide.refreshCw), label: 'Make a new connection string', hint: const Tr('The old one stops working at once.'), onPress: () {
             ApiRemote.newConnection(app);

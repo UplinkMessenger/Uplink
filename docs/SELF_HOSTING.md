@@ -129,7 +129,7 @@ cp services/relay/deploy/relay.env.example relay.env   # edit; keep it readable 
 ### With Docker Compose (relay and Caddy, TLS included)
 
 ```sh
-cd messaging/relay/deploy
+cd services/relay/deploy
 cp relay.env.example relay.env               # and edit
 cp Caddyfile.example Caddyfile               # put your domain in place of relay.example.com
 docker compose up -d
@@ -151,7 +151,7 @@ docker run -d --name ghost-relay --restart unless-stopped -p 127.0.0.1:8787:8787
   -v ghost-relay-data:/data --env-file relay.env ghcr.io/infamousvague/ghost-relay:latest
 ```
 
-Built yourself instead: `docker build -t ghost-relay messaging/relay`, and `ghost-relay` in place of the published name.
+Built yourself instead: `docker build -t ghost-relay services/relay`, and `ghost-relay` in place of the published name.
 
 It runs as an unprivileged user in an image with nothing but the program, the C library and certificates.
 
@@ -159,7 +159,7 @@ It runs as an unprivileged user in an image with nothing but the program, the C 
 
 Each release publishes the program for Linux on x64 and arm64, with `deploy/` beside it, as `relay-<version>` on the
 public repository's releases page. Download, check and install it (or build it yourself with Dart 3.11 or later:
-`dart compile exe bin/relay.dart -o ghost-relay` in `messaging/relay`), then follow the steps at the top of
+`dart compile exe bin/relay.dart -o ghost-relay` in `services/relay`), then follow the steps at the top of
 `deploy/ghost-relay.service`:
 
 ```sh
