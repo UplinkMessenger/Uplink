@@ -47,7 +47,7 @@ Use [MenuTarget and showChoices](../lib/ui/common/menus.dart) to keep pointer pl
 ## Keep the existing interaction
 
 - [Circles and spaces](../lib/ui/circles/circle_screen.dart), [rail folders](../lib/ui/rail_folders.dart), [workspace channels](../lib/ui/workspace/workspace_pages.dart), inbox filters, Archive and Settings already have useful menus. Preserve role checks, drag behavior and scoped read actions.
-- Keep the [Notes editor](../packages/uplink_notes/lib/src/editor/input/gestures.dart) in control of its selection, links and blocks. Keep ordinary search and settings fields on Glacier's editing controls.
+- Keep the [Notes editor](https://github.com/UplinkMessenger/notes/blob/main/lib/src/editor/input/gestures.dart) in control of its selection, links and blocks. Keep ordinary search and settings fields on Glacier's editing controls.
 - Keep existing menus for [plugin cards](../lib/ui/plugins_page/plugins_page.dart), themes and resource packs, recordings, paired computers and soundboard items. Skip generic menus on simple toggles, decorative backgrounds, skeletons and one-action buttons.
 - Keep account recovery, approvals, payments, call joining, sending and voting on explicit controls. Never perform those actions on secondary click.
 

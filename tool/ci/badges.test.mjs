@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { draw, LISTED, OLD_DAYS, PARTS, read, svg, table } from './badges.mjs';
-import { gather, readCargo, readChecks, readDart, readGo, readTap, readVitest, REPOS, verdict } from './parts.mjs';
+import { gather, notesPin, readCargo, readChecks, readDart, readGo, readTap, readVitest, REPOS, verdict } from './parts.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const temp = mkdtempSync(join(tmpdir(), 'badges-'));
@@ -105,6 +105,25 @@ test('the branch is drawn whole: what is listed, what else was said, and nothing
   const before = again();
   draw(root, { now });
   assert.equal(again(), before);
+});
+
+test('Notes CI follows the app lock and rejects a drifted renderer or floating ref', () => {
+  // The companion workflow checks out only tool/ci. Read the locked
+  // versions directly from the commit when the app trees are sparse.
+  const readLock = app => {
+    const file = 'apps/' + app + '/pubspec.lock';
+    return existsSync(join(ROOT, file)) ? readFileSync(join(ROOT, file), 'utf8')
+      : execFileSync('git', ['show', 'HEAD:./' + file], { cwd: ROOT, encoding: 'utf8' });
+  };
+  const lock = readLock('uplink');
+  const sha = notesPin(lock);
+  assert.match(sha, /^[0-9a-f]{40}$/);
+  for (const app of ['admin', 'relay', 'relay/headless']) {
+    assert.equal(notesPin(readLock(app)), sha, app);
+  }
+  assert.throws(() => notesPin(lock.replace('ref: "' + sha + '"', 'ref: main')), /pinned Notes revision/);
+  const other = '0'.repeat(40);
+  assert.throws(() => notesPin(lock.replace(sha, other).replace(sha, other)), /pins differ/);
 });
 
 test("the companion checks cover the repositories listed in the badge table", () => {

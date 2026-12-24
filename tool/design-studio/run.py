@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from urllib.parse import unquote, urlparse
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -76,11 +77,20 @@ if motion:
     print('Serve with python3 -m http.server 7361 --bind 127.0.0.1 --directory build/motion-studio/web')
     sys.exit(0)
 
+# Follow the resolved editor, including local pubspec overrides.
+def package_root(name):
+    package_config = APP / '.dart_tool/package_config.json'
+    entries = json.loads(package_config.read_text())['packages']
+    uri = urlparse(next(p['rootUri'] for p in entries if p['name'] == name))
+    return (package_config.parent / unquote(uri.path)).resolve()
+
+notes_lib = package_root('uplink_notes') / 'lib'
+
 def snapshot():
     stamps = {}
     for folder,pattern in [('lib','**/*.dart'),('packages/glacier/lib','**/*.dart'),
                            ('packages/uplink_icons/lib','**/*.dart'),
-                           ('packages/uplink_notes/lib','**/*.dart'),('assets/css','*.css'),
+                           (notes_lib,'**/*.dart'),('assets/css','*.css'),
                            ('test/studio','*.dart'),('test','*shots.dart'),('test','themes_test.dart'),
                            (out,'restart')]:
         base = ROOT if str(folder).startswith('packages/') else APP

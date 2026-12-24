@@ -2874,7 +2874,7 @@ class ConversationRow extends StatelessWidget {
   final NotesDoc? notes;
 
   /// Notes' row draws the note itself, a few lines of it as Markdown, as Ghost.md's note card does (its NotePeek:
-  /// MarkdownView in packages/uplink_notes). Null for any other row, and for Notes while the note isn't kept here
+  /// MarkdownView in uplink_notes). Null for any other row, and for Notes while the note isn't kept here
   /// (a computer that follows its phone), which still shows its last words.
   NotesDoc? get _note {
     final c = conversation;

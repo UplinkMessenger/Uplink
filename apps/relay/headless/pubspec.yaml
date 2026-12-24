@@ -20,6 +20,8 @@ dependencies:
   qr: ^4.0.1
 
 dependency_overrides:
+  uplink_icons:
+    path: ../../../packages/uplink_icons
   uplink_crypto:
     path: ../../../packages/uplink_crypto
   glacier:

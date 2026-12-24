@@ -1,4 +1,4 @@
-/// Notes: one Markdown note, written in Ghost.md's editor (packages/uplink_notes) and the same on every device of the
+/// Notes: one Markdown note, written in Ghost.md's editor (uplink_notes) and the same on every device of the
 /// account (lib/notes/notes_doc.dart). Opened where Notes to self opened as a conversation (lib/chat/notes_to_self.dart): the
 /// first time, what was written there is folded into the note; the conversation itself stays, behind the header's
 /// Earlier notes, with its pictures and files.
@@ -195,7 +195,7 @@ class _NoteLines extends StatelessWidget {
   }
 }
 
-/// The editor's own words (packages/uplink_notes, `notePagePhrases`) in this language: those the Notes page can show
+/// The editor's own words (uplink_notes, `notePagePhrases`) in this language: those the Notes page can show
 /// or speak. A `$` is where a name or a reason goes. Anything else the editor says is left in English.
 String editorWords(String english) => switch (english) {
   'Format' => 'Format'.t,
