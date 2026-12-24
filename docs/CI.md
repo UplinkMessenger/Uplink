@@ -55,6 +55,8 @@ in `tool/ci/security.mjs`:
 4. **No script template injection.** Untrusted inputs, outputs, and secrets are passed through `env:` variables rather
    than interpolated directly inside shell `run:` scripts.
 
+Workflows that build the app, the relay or the native code fetch the [pinned parts](REPOS.md#parts-pinned-from-their-own-repositories) first. Moving a pin counts as a change to that folder, so its checks run.
+
 Release signing and client verification checks remain unchanged: desktop update signature verification
 (`lib/desktop/updates.dart`) and downloaded helper SHA-256 pin verification (`lib/inbox/helper_store.dart`,
 `.github/workflows/helpers-check.yml`) continue to gate shipped binaries.

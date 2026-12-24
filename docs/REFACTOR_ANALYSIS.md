@@ -181,7 +181,7 @@ For Hangout, follow the existing [HangoutOutbox extraction](../lib/voice/hangout
 
 ## 3. Where Rust can help
 
-Uplink already uses Rust for [P2P networking](../native/p2p/Cargo.toml), [updates](../native/uplink-update/Cargo.toml), and [audio filtering](../native/voicefx/deepfilter/Cargo.toml). The best first candidate for reuse is the updater's [file_hash](../native/uplink-update/src/lib.rs#L236). Dart already exposes it through [nativeUpdateDigest](../lib/desktop/update_native_io.dart#L52), and the [helper store](../lib/inbox/helper_store.dart#L217) already uses it.
+Uplink already uses Rust for [P2P networking](https://github.com/UplinkMessenger/p2p/blob/main/Cargo.toml), [updates](../native/uplink-update/Cargo.toml), and [audio filtering](https://github.com/UplinkMessenger/voicefx/blob/main/deepfilter/Cargo.toml). The best first candidate for reuse is the updater's [file_hash](../native/uplink-update/src/lib.rs#L236). Dart already exposes it through [nativeUpdateDigest](../lib/desktop/update_native_io.dart#L52), and the [helper store](../lib/inbox/helper_store.dart#L217) already uses it.
 
 ### Local file checksum benchmark
 
@@ -234,7 +234,7 @@ The current [test target](../Makefile#L15) initializes the website submodule if 
 
 ### Isolate each development run
 
-Derive a worktree identifier from its absolute path and add an instance identifier for multiple runs in the same checkout. Create private profile storage outside the source tree. Start the [local relay](../services/relay/bin/relay.dart#L107) on loopback with a dedicated `--data` directory and an OS-assigned port. Read the [actual listening port](../services/relay/bin/relay.dart#L575), set `GHOST_DESK_DIR`, and pass `--dart-define=GHOST_HUB=ws://127.0.0.1:<port>/hub` to Flutter.
+Derive a worktree identifier from its absolute path and add an instance identifier for multiple runs in the same checkout. Create private profile storage outside the source tree. Start the [local relay](https://github.com/UplinkMessenger/relay/blob/ce9bf9907441d5103c94cbe69fac9b8275662db0/bin/relay.dart#L107) on loopback with a dedicated `--data` directory and an OS-assigned port. Read the [actual listening port](https://github.com/UplinkMessenger/relay/blob/ce9bf9907441d5103c94cbe69fac9b8275662db0/bin/relay.dart#L575), set `GHOST_DESK_DIR`, and pass `--dart-define=GHOST_HUB=ws://127.0.0.1:<port>/hub` to Flutter.
 
 Verify which relay the client actually selects. Use disposable profiles and test accounts. Stop only processes started by the current invocation and make profile deletion an explicit operation.
 

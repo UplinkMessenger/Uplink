@@ -15,9 +15,15 @@ done
 if [[ ! -f website/public/stats.js || ! -d docs/plugins/examples ]]; then
   echo 'Website or plugin fixtures absent. Use make website for the full suite.'
 fi
+if [[ ! -f packages/uplink_crypto/pubspec.yaml ]]; then
+  echo 'The parts pinned from their own repositories are absent. make bootstrap fetches them.'
+fi
 actual=$(flutter --version --machine | sed -n 's/^ *"frameworkVersion": *"\([^"]*\)".*/\1/p')
 if [[ -z "$expected" || "$actual" != "$expected" ]]; then
   echo "Found Flutter $actual. Select Flutter $expected before bootstrapping." >&2
   exit 1
 fi
-flutter pub get --dry-run --enforce-lockfile
+# Without the pinned parts there is nothing to resolve yet.
+if [[ -f packages/uplink_crypto/pubspec.yaml ]]; then
+  flutter pub get --dry-run --enforce-lockfile
+fi

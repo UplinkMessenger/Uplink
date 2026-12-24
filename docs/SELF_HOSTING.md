@@ -65,7 +65,7 @@ everyone on the same relay), and its people can now also be friends with people 
   they leave and the one they join, and tells their friends a few at a time. The relay they left tells any relay that
   still sends it their packets where they live now.
 
-The protocol itself, every message of it, is in [services/relay/README.md](../services/relay/README.md) ("Other relays").
+The protocol itself, every message of it, is in [services/relay/README.md](https://github.com/UplinkMessenger/relay/blob/main/README.md) ("Other relays").
 
 ### Not done yet
 
@@ -121,6 +121,8 @@ nothing else), Files limits (`GHOST_FILES_*`, lower `GHOST_FILES_TOTAL` to fit y
 checks (`GHOST_TWILIO_*`), network sign-ins (`GHOST_DISCORD_*`, `GHOST_X_*`, `GHOST_TELEGRAM_*`,
 `GHOST_GITHUB_TOKEN`). The rest (`GHOST_APNS_*`, `GHOST_NOTION_*`, `GHOST_BOUNTY_KEY`) only Uplink's own relay
 can use; leave them empty.
+
+The relay is [a repository of its own](https://github.com/UplinkMessenger/relay), and Uplink pins it at `services/relay`. In a checkout of Uplink, run `make parts` first. In a checkout of the relay alone, leave out `services/relay/` below.
 
 ```sh
 cp services/relay/deploy/relay.env.example relay.env   # edit; keep it readable by root (or the relay's user) only

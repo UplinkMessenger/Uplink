@@ -107,7 +107,8 @@ jobs:
               for path in changed:
                   for prefix in prefixes:
                       if prefix.endswith("/"):
-                          if path.startswith(prefix):
+                          # A folder pinned from its own repository changes as one entry, named without the slash.
+                          if path.startswith(prefix) or path == prefix[:-1]:
                               return True
                       elif path == prefix:
                           return True
@@ -251,6 +252,9 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      # The parts kept in repositories of their own, at the commits this one pins (docs/REPOS.md).
+      - run: git submodule update --init --depth 1 -- native packages services
+
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -355,6 +359,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      # The parts kept in repositories of their own, at the commits this one pins (docs/REPOS.md).
+      - run: git submodule update --init --depth 1 -- native packages services
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -502,6 +508,8 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha || github.event.before || 'main' }}
           path: build/previous
           persist-credentials: false
+      - name: Fetch the parts the previous version pins
+        run: git -C build/previous submodule update --init --depth 1 -- native packages services
       - name: Measure both versions on this worker without coverage
         run: |
           mkdir -p build/qa
@@ -558,6 +566,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # The parts kept in repositories of their own, at the commits this one pins (docs/REPOS.md).
+      - run: git submodule update --init --depth 1 -- native packages services
+        working-directory: .
+
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
         with:
           sdk: ${{ env.DART_VERSION }}
@@ -602,6 +614,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+
+      # The parts kept in repositories of their own, at the commits this one pins (docs/REPOS.md).
+      - run: git submodule update --init --depth 1 -- native packages services
+        working-directory: .
 
       - name: Read the editor revision used by Uplink
         if: matrix.name == 'uplink_notes'
@@ -702,6 +718,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+
+      # The parts kept in repositories of their own, at the commits this one pins (docs/REPOS.md).
+      - run: git submodule update --init --depth 1 -- native packages services
+        working-directory: .
 
       - name: Install Rust toolchain from rust-toolchain.toml
         run: |
