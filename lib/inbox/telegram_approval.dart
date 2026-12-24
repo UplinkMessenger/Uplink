@@ -85,7 +85,7 @@ class TelegramApproval {
   final String _me;
   static String _name() {
     final r = Random.secure();
-    return [for (var i = 0; i < 4; i++) r.nextInt(1 << 32).toRadixString(36)].join();
+    return [for (var i = 0; i < 4; i++) r.nextInt(0x100000000).toRadixString(36)].join();
   }
 
   bool _in = false, _asked = false, _signingIn = false;
