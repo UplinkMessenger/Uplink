@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Releases pubspec.yaml's version for Android, Mac, Windows, Linux and the web, then updates the website's labels and
+// publishes the GitHub release. How far it got is kept in build/releases/<version>.json.
 // Run in a clean, dedicated release checkout. Repeat the command to resume.
 // --status only reads. --relay-first is for changes needing compatible servers first.
 import { execFileSync, spawn } from 'node:child_process';

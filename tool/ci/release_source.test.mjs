@@ -1,3 +1,5 @@
+// A release is made only from a clean checkout of the commit on GitHub's main (tool/lib/release_source.mjs). git and gh
+// are stand-ins here, and any command but the expected read-only ones fails the test.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {verifyReleaseSource} from '../lib/release_source.mjs';

@@ -1,3 +1,5 @@
+// Every public repository has a badge for its own workflow (tool/ci/website_badges.mjs), and the workflows here keep
+// the shape the reports rely on: pull requests stay offline and only they cancel a running job. Run with node --test.
 import { badges } from './website_badges.mjs';
 import { projects } from '../../website/public/tests/projects.mjs';
 import assert from 'node:assert/strict';

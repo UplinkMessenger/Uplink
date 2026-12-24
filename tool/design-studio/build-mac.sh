@@ -1,4 +1,6 @@
 #!/bin/sh
+# Builds a review copy of the Mac app, named Uplink Design and with updates off, so it never replaces itself with a
+# release. Run with sh tool/design-studio/build-mac.sh. It prints where the copy is, under build/design/.
 set -eu
 cd "$(dirname "$0")/../.."
 

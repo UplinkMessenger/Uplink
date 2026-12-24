@@ -1,3 +1,5 @@
+/* The looks of the Stardust preview page. tool/design-studio/stardust/pack.mjs puts this into template.html after the
+   website's own stardust.css, and builds in the font and picture named in the url() calls. */
 @font-face {
   font-family: Inter;
   src: url('Inter.ttf') format('truetype');

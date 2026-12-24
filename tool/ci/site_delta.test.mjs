@@ -1,3 +1,5 @@
+// How a site deploy sends only what changed (tool/lib/site_delta.mjs), with the real rsync on folders of this computer.
+// Unchanged files keep their times, or every browser would download them again. Run with node --test.
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';

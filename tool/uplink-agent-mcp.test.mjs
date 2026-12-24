@@ -1,3 +1,5 @@
+// The bridge that lets coding agents into a circle's spaces (tool/uplink-agent-mcp.mjs), against a stand-in for the
+// app's local gateway. Run with node --test tool/uplink-agent-mcp.test.mjs.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import http from 'node:http';

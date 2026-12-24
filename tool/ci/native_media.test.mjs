@@ -1,3 +1,5 @@
+// Holds the list of media libraries the app ships (tool/ci/security/native.json) to what native/media builds: the same
+// versions and sources, and no GPL parts. Run with node --test tool/ci/native_media.test.mjs.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

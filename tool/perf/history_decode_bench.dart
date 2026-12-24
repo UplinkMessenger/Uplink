@@ -1,3 +1,5 @@
+// Times reading a chat's unread lines for a notification, and decoding a page of kept history in Rust and in Dart.
+// Needs a Mac or Windows: it fails where the Rust library is not used.
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/compute/native_compute.dart';

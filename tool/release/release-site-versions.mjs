@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Puts a release's version numbers and download sizes on the live home and download pages, once every platform is out.
+// tool/release/release-all.mjs runs it near the end. With --dry-run it only says what would change.
 // Refresh the two pages already served, including their no-JavaScript download
 // sizes. Never replace the rest of the site with a release checkout's snapshot.
 import { createHash } from 'node:crypto';

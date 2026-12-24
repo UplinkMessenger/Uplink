@@ -1,3 +1,5 @@
+// The controls of the Stardust preview page: layout, animation, star design and the timeline. pack.mjs joins this on
+// after website/public/stardust.js and motion.js, which define the canvas and the animations used here.
 const $ = (id) => document.getElementById(id);
 const glyph = (name) => '<svg aria-hidden="true"><use href="#i-' + name + '"/></svg>';
 const state = { layout: 'Invite', design: current, motion: 0, size: 20, compare: false };

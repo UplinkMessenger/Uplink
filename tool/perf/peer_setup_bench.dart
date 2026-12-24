@@ -1,3 +1,6 @@
+// Times working out the keys shared with 100 friends, in Rust and in Dart: the first time, and again once kept.
+// Run with flutter test --no-pub --reporter expanded tool/perf/peer_setup_bench.dart on a Mac or Windows.
+
 // ignore_for_file: invalid_use_of_visible_for_testing_member
 import 'dart:convert';
 import 'package:flutter/foundation.dart';

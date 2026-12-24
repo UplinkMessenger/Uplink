@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Runs the tests of one area of the app instead of the whole suite. Use it as make check AREA=chat.
 set -euo pipefail
 if [[ "${AREA:-}" == plugins && ! -d docs/plugins/examples ]]; then
   make examples

@@ -1,2 +1,3 @@
+# What the tests here leave behind: the measurements of run.mjs and the screenshots of join_test.mjs.
 results.json
 join-*.png

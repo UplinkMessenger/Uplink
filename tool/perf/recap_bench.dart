@@ -1,3 +1,5 @@
+// Times splitting a week of messages into batches for the TL;DR summary (lib/tldr/tldr_week.dart), in Rust and in Dart.
+// Run with flutter test --no-pub --reporter expanded tool/perf/recap_bench.dart on a Mac or Windows.
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/compute/native_compute.dart';

@@ -1,3 +1,6 @@
+"""Tests the website's CI badges (tool/ci/ci_badges.py): which run counts as the latest, how each result is drawn, and
+how long one is kept when GitHub does not answer. Run from the root: python3 -B -m unittest tool.ci.test_badges."""
+
 import json
 import tempfile
 import unittest
