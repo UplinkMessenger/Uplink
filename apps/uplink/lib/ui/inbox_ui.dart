@@ -2141,9 +2141,12 @@ List<Widget> _connectionsBody(BuildContext context) {
 String _summary(InboxNetwork n) => n.soon ? 'Coming soon' : n.fetching != null ? 'Downloading…' : switch (n.state) {
       InboxState.ready => 'Signed in${n.account == null ? '' : ' as ${n.account}'}',
       InboxState.signingIn => 'Signing in…',
-      InboxState.signedOut => 'Not signed in',
+      InboxState.signedOut => _finishHere(n) ? 'Enter your passcode to finish'.t : 'Not signed in',
       InboxState.unavailable => n.wanting ? 'Setup needed' : 'Not in this build',
     };
+
+/// Signed in to on another of the person's devices, and only its passcode is asked for here (X's).
+bool _finishHere(InboxNetwork n) => n is AccountHelper && n.waitsForPasscode;
 
 /// [_summary] for a network's plugin: the line under its name in Settings' list (lib/plugins/settings.dart).
 String networkSummary(InboxNetwork n) => _summary(n);
@@ -2253,7 +2256,7 @@ Widget _accountCard(BuildContext context, InboxNetwork n, {required String title
         else if (n.state == InboxState.unavailable)
           SettingRow(icon: _icon(Lucide.info), label: 'Not in this build', hint: Text(n.error ?? '${n.name} isn\'t set up in this build of the app.'), disabled: true)
         else
-          SettingRow(icon: _icon(Lucide.arrowRight), label: n.state == InboxState.signingIn ? 'Carry on signing in' : 'Sign in', onPress: () => unawaited(openInboxSignIn(context, n))),
+          SettingRow(icon: _icon(Lucide.arrowRight), label: n.state == InboxState.signingIn ? 'Carry on signing in' : (_finishHere(n) ? 'Enter your passcode'.t : 'Sign in'), onPress: () => unawaited(openInboxSignIn(context, n))),
       ],
     );
 }

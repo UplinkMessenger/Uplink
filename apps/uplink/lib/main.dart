@@ -98,6 +98,7 @@ import 'files/files_store.dart';
 import 'voice/soundboard.dart' show Soundboard;
 import 'inbox/inbox.dart';
 import 'inbox/telegram.dart';
+import 'inbox/telegram_approval.dart';
 import 'ui/inbox_ui.dart';
 import 'app_version.dart' show appVersion;
 import 'analytics/analytics.dart';
@@ -605,9 +606,10 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     Net.instance.resume(_left == null ? Duration.zero : DateTime.now().difference(_left!));
     _left = null;
     _check();
-    // A sign-in the browser extension synced while the app was away: read on the relay's hello alone, a connection
-    // that stayed up never saw it.
+    // A sign-in made on another device or synced by the browser extension while the app was away: read on the relay's
+    // hello alone, a connection that stayed up never saw it.
     unawaited(CurlSync.instance.pull());
+    unawaited(TelegramApproval.instance?.say());
     // The wallpaper may have changed while the app was away: what is drawn from its palette is drawn again.
     PhonePalette.load().then((changed) {
       if (changed && mounted) AppState.of(context).changed();

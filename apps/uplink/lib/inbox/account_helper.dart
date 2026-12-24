@@ -21,6 +21,7 @@ import 'inbox_network.dart';
 import 'kept_writer.dart';
 import 'sign_in_page.dart';
 import 'signal.dart' show signalReactions;
+import 'synced_sign_in.dart';
 import 'workspaces.dart';
 import '../plugins/workspace_access.dart';
 
@@ -575,39 +576,42 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     }
   }
 
-  /// The sign-in this device holds now, as the cookies (and Discord's and Slack's token) a synced entry carries: read
-  /// back from the helper's own session.json, so a sign-in made before sign-ins were shared, or whose sharing failed,
-  /// still reaches the account's other devices (CurlSync.pull). Null where it is not signed in, or what the helper
-  /// keeps lacks a cookie the service needs.
-  Future<Map<String, String>?> heldSignIn() async {
+  /// The sign-in this device holds now, whole, as a synced entry carries it: read back from the helper's own session.json,
+  /// so a sign-in made before sign-ins were shared, or whose sharing failed, still reaches the account's other devices
+  /// (CurlSync.pull). Null where it is not signed in, or what the helper keeps lacks a cookie the service needs.
+  Future<SyncedSignIn?> heldSignIn() async {
     if (_state != InboxState.ready) return null;
     try {
-      // A helper of several workspaces keeps a list of sign-ins, one each (Slack's sessions.json): the first is the one a
-      // synced entry carries, as a service has one entry; the rest are added on each device by hand.
+      // A helper of several workspaces keeps a list of sign-ins, one each (Slack's sessions.json).
       final name = await File('$_dir/sessions.json').exists() ? 'sessions.json' : 'session.json';
       final f = File('$_dir/$name');
       if (!await f.exists()) return null;
       final text = HelperSeal.open(await f.readAsBytes(), name: name, key: _sealKey);
       if (text == null) return null;
       final read = jsonDecode(text);
-      final first = read is List ? read.whereType<Map>().firstOrNull : read;
-      if (first is! Map) return null;
-      final m = first.cast<String, Object?>();
-      // Made here with a code, for this device alone: another one signs in with a code of its own.
-      if (m['own'] == true) return null;
-      // Only the cookies the service takes, as a pasted sign-in shares ([cookiesOf]): a helper may keep more of the site's.
-      final named = service.taken;
-      final out = <String, String>{
-        for (final e in ((m['cookies'] as Map?) ?? const {}).entries)
-          if ('${e.value}'.isNotEmpty && (named == null || named.contains('${e.key}'))) '${e.key}': '${e.value}',
-      };
-      final token = m['token'];
-      if (token is String && token.isNotEmpty) out['token'] = token;
-      if (out.isEmpty || cookiesMissing(out, service.needed).isNotEmpty) return null;
-      return out;
+      final all = [for (final one in read is List ? read : [read]) ?_heldOf(one)];
+      if (all.isEmpty) return null;
+      final first = all.first;
+      return SyncedSignIn(first.cookies, agent: first.agent, site: first.site, others: all.sublist(1));
     } catch (_) {
       return null;
     }
+  }
+
+  /// One session as the helper keeps it.
+  SyncedSignIn? _heldOf(Object? session) {
+    // One made here with a code is for this device alone: another signs in with a code of its own.
+    if (session is! Map || session['own'] == true) return null;
+    // Only the cookies the service takes, as a pasted sign-in shares ([cookiesOf]): a helper may keep more of the site's.
+    final named = service.taken;
+    final cookies = <String, String>{
+      for (final e in ((session['cookies'] as Map?) ?? const {}).entries)
+        if ('${e.value}'.isNotEmpty && (named == null || named.contains('${e.key}'))) '${e.key}': '${e.value}',
+    };
+    final token = session['token'], agent = session['agent'], site = session['platform'];
+    if (token is String && token.isNotEmpty) cookies['token'] = token;
+    if (cookies.isEmpty || cookiesMissing(cookies, service.needed).isNotEmpty) return null;
+    return SyncedSignIn(cookies, agent: agent is String ? agent : '', site: site is String ? site : '');
   }
 
   // --- signing in ---------------------------------------------------------------------------------------------------
@@ -624,8 +628,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return cookies;
   }
 
-  /// Told of a sign-in made on this device by what was pasted (not one that came synced), so every device on the Uplink
-  /// account is signed in too (CurlSync.share). Null in a test.
+  /// Told of a sign-in the person made on this device (not one that came synced), so every device on the Uplink account is
+  /// signed in too (CurlSync.share, which reads the rest of it by [heldSignIn]). Null in a test.
   static void Function(String serviceId, Map<String, String> cookies)? onShare;
 
   /// Signs in with the cookies in [pasted] (a copied request, a Cookie header, or the pairs; and [passcode], where the
@@ -633,6 +637,15 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// with [error] saying why, where it did not. [share] false: a sign-in that came synced from another device, not
   /// told on to [onShare] again.
   Future<bool> signIn(String pasted, {String? passcode, bool share = true}) => _signInWith(cookiesOf(pasted), passcode: passcode, share: share);
+
+  /// Signs in with one made on another of the account's devices ([one]), as the browser it was made in; not its
+  /// [SyncedSignIn.others]. Not told on to [onShare]: it came from there.
+  Future<bool> signInSynced(SyncedSignIn one, {String? passcode}) => _signInWith(
+        cookiesOf(jsonEncode(one.cookies)),
+        passcode: passcode,
+        share: false,
+        more: {if (one.agent.isNotEmpty) 'agent': one.agent, if (one.site.isNotEmpty) 'site': one.site},
+      );
 
   /// Signs in with what the service's own page ended with ([HelperService.page]). The helper then goes by the name of the
   /// browser the page was in. More than one workspace may have been signed in to on it, each with a token of its own: each
@@ -770,6 +783,16 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// An error as the person is shown it: the helper's own words where it gave them.
   static String _words(Object e) => e is StateError ? e.message : '$e';
 
+  /// Signed in to on another of the account's devices, and only the passcode is missing here (X's, which is never kept, so
+  /// it isn't handed on: CurlSync).
+  bool get waitsForPasscode => _waitsForPasscode && _state == InboxState.signedOut;
+  bool _waitsForPasscode = false;
+  set waitsForPasscode(bool waits) {
+    if (_waitsForPasscode == waits) return;
+    _waitsForPasscode = waits;
+    notifyListeners();
+  }
+
   /// Whether the session here is one of this device's own, made with a code: no browser's, and shared with no device.
   bool get ownSession => _ownSession && _state == InboxState.ready;
   bool _ownSession = false;
@@ -790,6 +813,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _ownSession = s['own'] == true;
     _state = InboxState.ready;
     _error = null;
+    _waitsForPasscode = false;
     _code = null;
     if (service.workspaces) {
       for (final w in s['workspaces'] as List? ?? const []) {
@@ -3059,7 +3083,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     notifyListeners();
     // The account keeps one sign-in of the service: one still signed in, in place of what may be the one let go.
     final held = await heldSignIn();
-    if (held != null) onShare?.call(service.id, held);
+    if (held != null) onShare?.call(service.id, held.cookies);
   }
 
   /// Whether [m] is a reply in a thread, where the service keeps threads ([HelperService.threads]): it leaves its chat's

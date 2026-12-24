@@ -359,10 +359,16 @@ void main() {
     expect(kept, contains('Beta Club'));
   });
 
-  test('the sign-in shared to the account\'s other devices is the first of the workspaces kept', () async {
+  test('the sign-in shared to the account\'s other devices has every workspace, the first where an older build looks', () async {
     final (n, _) = await started(answer: (r) => null);
-    File('${dir.path}/sessions.json').writeAsStringSync('[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"}},{"team":"T2","token":"xoxc-2","cookies":{"d":"xoxd-2"}}]');
-    expect(await n.heldSignIn(), {'d': 'xoxd-1', 'token': 'xoxc-1'});
+    File('${dir.path}/sessions.json').writeAsStringSync('[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"},"agent":"Browser/1"},{"team":"T2","token":"xoxc-2","cookies":{"d":"xoxd-2"}}]');
+    expect((await n.heldSignIn())?.toJson(), {
+      'cookies': {'d': 'xoxd-1', 'token': 'xoxc-1'},
+      'agent': 'Browser/1',
+      'others': [
+        {'cookies': {'d': 'xoxd-2', 'token': 'xoxc-2'}},
+      ],
+    });
   });
 
   test('a channel\'s name as Slack takes it, a face\'s letters, the time where someone is', () {

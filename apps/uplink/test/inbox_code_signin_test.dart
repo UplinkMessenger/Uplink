@@ -220,7 +220,7 @@ void main() {
       kept.writeAsStringSync('{"token": "a-session-of-its-own", "me": "7", "own": true}');
       expect(await n.heldSignIn(), isNull);
       kept.writeAsStringSync('{"token": "a-browsers-session", "me": "7"}');
-      expect(await n.heldSignIn(), {'token': 'a-browsers-session'});
+      expect((await n.heldSignIn())?.cookies, {'token': 'a-browsers-session'});
     });
 
     test('Discord alone has it, and its warning says how it signs in', () {

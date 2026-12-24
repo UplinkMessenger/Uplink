@@ -7,6 +7,7 @@ import '../kit/settings_type.dart';
 import '../ui/common.dart';
 import '../inbox/curl_sync.dart';
 import '../inbox/sign_in_page.dart';
+import '../inbox/synced_sign_in.dart';
 import '../ui/sign_in_page.dart';
 import '../ui/sign_in_window.dart';
 import 'google_signin.dart';
@@ -22,7 +23,7 @@ class GoogleSignInFlow extends StatefulWidget {
   /// The Google sign-in the browser extension synced to this account (GMFB-10, @kevin: "Getting rcs is annoying due to
   /// the workaround we are using so maybe making a chrome extension to automate is a better solution"): it does steps
   /// 1 to 3 in a private window of its own. Read from CurlSync where not given (a test gives its own).
-  final Future<({Map<String, String> cookies, int at})?> Function()? synced;
+  final Future<SyncedSignIn?> Function()? synced;
 
   /// Hands the cookies to the helper; an error's words, or null once it is asked.
   final Future<String?> Function(Map<String, String> cookies) onPair;
@@ -56,7 +57,7 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
   bool _opened = false;
 
   /// The extension's synced Google sign-in, once read; null where there is none.
-  ({Map<String, String> cookies, int at})? _synced;
+  SyncedSignIn? _synced;
 
   @override
   void initState() {

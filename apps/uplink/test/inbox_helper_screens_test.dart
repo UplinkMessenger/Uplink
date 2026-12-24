@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glacier/glacier.dart';
+import 'package:ghost_messaging/inbox/synced_sign_in.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
@@ -147,16 +148,17 @@ void main() {
     final helper = _Helper();
     final n = AccountHelper(discordService, link: () async => helper, folder: '${dir.path}/discord');
     await tester.runAsync(() => n.start(AppState()));
-    await h.shoot(tester, HelperSignInScreen(network: n, synced: () async => (cookies: {'token': 'synced-token'}, at: 1)), 'helper-synced');
+    await h.shoot(tester, HelperSignInScreen(network: n, synced: () async => const SyncedSignIn({'token': 'synced-token'}, at: 1)), 'helper-synced');
+    expect(find.textContaining('Android phones'), findsNothing, reason: 'the session its code makes stays on this computer');
     await tester.tap(find.byKey(const ValueKey('helper-agree')));
     await tester.pump();
     // On a computer a code comes first (inbox_code_signin_test.dart); the browser's sign-in is one press further.
-    expect(find.text('Use the sign-in from your browser'), findsNothing);
+    expect(find.text('Use the sign-in you have'), findsNothing);
     await tester.pump(const Duration(milliseconds: 300)); // the window grows to the step
     await tester.ensureVisible(find.byKey(const ValueKey('code-other-way')));
     await tester.tap(find.byKey(const ValueKey('code-other-way')));
     await tester.pumpAndSettle();
-    expect(find.text('Use the sign-in from your browser'), findsOneWidget);
+    expect(find.text('Use the sign-in you have'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('helper-synced-sign-in')));
     await tester.tap(find.byKey(const ValueKey('helper-synced-sign-in')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
@@ -164,5 +166,37 @@ void main() {
     final asked = helper.asked.lastWhere((r) => r['op'] == 'sign_in');
     expect((asked['cookies'] as Map)['token'], 'synced-token');
     await tester.pump(const Duration(seconds: 7)); // the "Signed in" toast goes
+  });
+
+  testWidgets('X, signed in to on another device, asks for its passcode alone, and offers the other ways', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
+    final helper = _Helper();
+    final n = AccountHelper(xService, link: () async => helper, folder: '${dir.path}/x');
+    await tester.runAsync(() => n.start(AppState()));
+    n.waitsForPasscode = true;
+    await h.shoot(tester, HelperSignInScreen(network: n, synced: () async => const SyncedSignIn({'auth_token': 'a', 'ct0': 'c'}, at: 1, agent: 'Browser/1')), 'helper-x-passcode');
+    expect(find.byKey(const ValueKey('helper-agree')), findsNothing, reason: 'agreed to where it was signed in to');
+    expect(find.text('Use the sign-in you have'), findsOneWidget);
+    expect(find.byKey(const ValueKey('helper-pasted')), findsNothing);
+    await tester.enterText(find.descendant(of: find.byKey(const ValueKey('helper-passcode')), matching: find.byType(EditableText)), '1234');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('helper-synced-sign-in')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+    final asked = helper.asked.lastWhere((r) => r['op'] == 'sign_in');
+    expect((asked['cookies'], asked['passcode'], asked['agent']).toString(), '({auth_token: a, ct0: c}, 1234, Browser/1)');
+    await tester.pump(const Duration(seconds: 7));
+
+    // Another way, for a person who would rather: the ways there have always been.
+    n.waitsForPasscode = false;
+    final again = AccountHelper(xService, link: () async => _Helper(), folder: '${dir.path}/x2');
+    await tester.runAsync(() => again.start(AppState()));
+    again.waitsForPasscode = true;
+    await h.shoot(tester, HelperSignInScreen(key: UniqueKey(), network: again, synced: () async => const SyncedSignIn({'auth_token': 'a', 'ct0': 'c'}, at: 1)), 'helper-x-passcode-2');
+    await tester.ensureVisible(find.byKey(const ValueKey('helper-another-way')));
+    await tester.tap(find.byKey(const ValueKey('helper-another-way')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('helper-pasted')), findsOneWidget);
   });
 }

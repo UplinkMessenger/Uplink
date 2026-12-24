@@ -44,7 +44,8 @@ List<SetupApp> connectApps() {
 /// wrong is said, and nothing is opened. Setting up a new computer signs in by it too ([DeskSetup.signIn], lib/desktop/main.dart).
 Future<void> connectNetwork(BuildContext context, InboxNetwork n) async {
   if (!n.enabled || n.state == InboxState.unavailable) {
-    // As its switch in Settings does it. The account's other devices keep their own download decision.
+    // As its switch in Settings does it. The account's other computers keep their own
+    // download decision; its phones fetch it once there is a sign-in for them (lib/inbox/curl_sync.dart).
     PluginSync.instance.switched('net${n.id}', true);
     await Inbox.instance.enable(n);
   }

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/inbox/synced_sign_in.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/gm/google_signin.dart';
 import 'package:ghost_messaging/gm/google_signin_flow.dart';
@@ -86,7 +87,7 @@ void main() {
     await showFlow(
       t,
       GoogleSignInFlow(
-        synced: () async => (cookies: _google, at: 1),
+        synced: () async => const SyncedSignIn(_google, at: 1),
         onPair: (_) async {
           if (++calls == 1) throw StateError('internal details');
           return null;
@@ -152,7 +153,7 @@ void main() {
     await showFlow(
       t,
       GoogleSignInFlow(
-        synced: () async => (cookies: _google, at: 1),
+        synced: () async => const SyncedSignIn(_google, at: 1),
         onOpenPrivate: () async {
           windows++;
           return true;
@@ -221,7 +222,7 @@ void main() {
             paired = c;
             return null;
           },
-          synced: () async => (cookies: _google, at: 1),
+          synced: () async => const SyncedSignIn(_google, at: 1),
         ),
       ),
       AppState(),
@@ -240,7 +241,7 @@ void main() {
     await pumpScreen(
       tester,
       sheet,
-      SingleChildScrollView(child: GoogleSignInFlow(onPair: (_) async => null, synced: () async => (cookies: const {'SID': 's'}, at: 1))),
+      SingleChildScrollView(child: GoogleSignInFlow(onPair: (_) async => null, synced: () async => const SyncedSignIn({'SID': 's'}, at: 1))),
       AppState(),
     );
     await settle(tester);

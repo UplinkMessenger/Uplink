@@ -209,10 +209,10 @@ void main() {
     test('what a helper is signed in with is read back from its session.json, for the account\'s other devices', () async {
       File('${dir.path}/session.json').writeAsStringSync('{"me":"1","name":"Matt","token":"tok-abc","heartbeat":{"x":1}}');
       final (discord, _) = await started(linked: true, service: discordService);
-      expect(await discord.heldSignIn(), {'token': 'tok-abc'}, reason: 'Discord keeps its token alone');
+      expect((await discord.heldSignIn())?.cookies, {'token': 'tok-abc'}, reason: 'Discord keeps its token alone');
       File('${dir.path}/session.json').writeAsStringSync('{"cookies":{"sessionid":"s","csrftoken":"c","ds_user_id":"9","rur":""},"me":"9"}');
       final (ig, _) = await started(linked: true);
-      expect(await ig.heldSignIn(), {'sessionid': 's', 'csrftoken': 'c', 'ds_user_id': '9'}, reason: 'cookies, none blank');
+      expect((await ig.heldSignIn())?.cookies, {'sessionid': 's', 'csrftoken': 'c', 'ds_user_id': '9'}, reason: 'cookies, none blank');
       File('${dir.path}/session.json').writeAsStringSync('{"cookies":{"csrftoken":"c"}}');
       expect(await ig.heldSignIn(), isNull, reason: 'missing a cookie the service needs');
       final (out, _) = await started();

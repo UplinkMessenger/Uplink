@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import '../native_client.dart';
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapitalization;
@@ -13,6 +12,7 @@ import '../inbox/account_helper.dart';
 import '../inbox/curl_sync.dart';
 import '../inbox/inbox.dart';
 import '../inbox/sign_in_page.dart';
+import '../inbox/synced_sign_in.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../sms.dart';
@@ -77,8 +77,8 @@ class HelperSignInScreen extends StatefulWidget {
   const HelperSignInScreen({super.key, required this.network, this.onOpenPrivate, this.synced});
   final AccountHelper network;
 
-  /// The extension's synced sign-in for this service; CurlSync's where not given (a test gives its own).
-  final Future<({Map<String, String> cookies, int at})?> Function()? synced;
+  /// The sign-in the account keeps for this service; CurlSync's where not given (a test gives its own).
+  final Future<SyncedSignIn?> Function()? synced;
 
   /// Opens the sign-in page in a private window of a browser on this computer; false where none could be. Null: this
   /// device's own way (a computer's browsers; nothing on a phone).
@@ -92,9 +92,14 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
   final _pasted = TextEditingController();
   final _passcode = TextEditingController();
 
-  /// The sign-in the browser extension synced for this service, where there is one: offered first, so a device that
-  /// has not picked it up yet (or X, which needs the passcode typed here; CurlSync leaves it) signs in with one press.
-  Map<String, String>? _synced;
+  /// The sign-in the account keeps for this service, made on another device or by the browser extension, where there is
+  /// one: offered first, so a device that has not picked it up yet (or X, which needs the passcode typed here; CurlSync
+  /// leaves it) signs in with one press.
+  SyncedSignIn? _synced;
+
+  /// Only the passcode is missing (X on a phone, signed in to on another device, where its warning was agreed to): that is
+  /// asked for alone, until the person would rather sign in another way.
+  late bool _finishing = _n.waitsForPasscode;
 
   @override
   void initState() {
@@ -102,13 +107,13 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
     if (_s.byCode) _n.addListener(_codeDone);
     if (_extensionServices.contains(_s.id)) {
       (widget.synced ?? () => CurlSync.instance.entryOf(_s.id))().then((e) {
-        if (mounted && e != null) setState(() => _synced = e.cookies);
+        if (mounted) setState(() => e == null ? _finishing = false : _synced = e);
       }).catchError((_) {});
     }
   }
 
   /// The warning agreed to: only then are the steps shown.
-  bool _agreed = false;
+  late bool _agreed = _finishing;
   bool _opened = false;
 
   /// The way in hand: the first one there is here, until the person takes another.
@@ -207,12 +212,13 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
   bool _canSignIn({bool synced = false}) =>
       !_n.signingIn && (synced ? _synced != null : _pasted.text.trim().isNotEmpty) && (!_s.passcode || _passcodeWhole);
 
-  /// Signs in with what was pasted, or ([synced]) with the cookies the extension synced. Only a pasted sign-in is
-  /// shared on to the account's other devices: a synced one came from there.
+  /// Signs in with what was pasted, or ([synced]) with the sign-in the account keeps. Only a pasted one is shared on to
+  /// the account's other devices: the other came from there.
   Future<void> _signIn({bool synced = false}) async {
     if (!_canSignIn(synced: synced)) return;
-    final what = synced && _synced != null ? jsonEncode(_synced) : _pasted.text;
-    final ok = await _n.signIn(what, passcode: _s.passcode ? _passcode.text.trim() : null, share: !synced);
+    final kept = synced ? _synced : null, passcode = _s.passcode ? _passcode.text.trim() : null;
+    final ok = await (kept == null ? _n.signIn(_pasted.text, passcode: passcode) : _n.signInSynced(kept, passcode: passcode));
+    if (ok && kept != null) CurlSync.instance.took(_s.id, kept);
     if (!mounted || !ok) return;
     _pasted.clear();
     _passcode.clear();
@@ -253,7 +259,17 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
             SettingRow(icon: _icon(Lucide.arrowLeft), label: 'Not now', onPress: () => SignInWindow.leave(context)),
           ],
         ),
+        // Not Discord's: the session its code makes stays on this computer.
+        if (_onComputer && !_s.byCode) ...[
+          SizedBox(height: t.space(3)),
+          SettingsFootnote(child: Text(_onPhones)),
+        ],
       ];
+
+  /// What becomes of the sign-in on the account's phones (CurlSync), said before it is made.
+  String get _onPhones => _s.passcode
+      ? 'Android phones on your Uplink account get this sign-in too, and ask only for your {name} Chat passcode. It goes to them sealed: only your own devices can open it.'.tf({'name': _s.name})
+      : 'Android phones on your Uplink account are signed in to {name} too, with nothing to do there. The sign-in goes to them sealed: only your own devices can open it.'.tf({'name': _s.name});
 
   /// After the page: the passcode where the service asks for one beside it (X's), the wait while the helper signs in with
   /// what the page ended with, and why it didn't work where it didn't. The page itself is gone by now.
@@ -427,16 +443,19 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
           padding: EdgeInsets.only(bottom: t.space(4)),
           child: Align(alignment: AlignmentDirectional.centerStart, child: button('Sign in on {name}\'s page here instead'.tf({'name': _s.name}), () => _way(_Way.page), key: const ValueKey('helper-by-page'))),
         ),
-      // The extension's synced sign-in: one press (X: and its passcode).
+      // The sign-in the account keeps: one press (X: and its passcode).
       if (_synced != null)
-        card(0, 'Use the sign-in from your browser', [
+        card(0, 'Use the sign-in you have', [
           text(_s.passcode
-              ? 'The browser extension has synced your ${_s.name} sign-in. Enter your ${_s.name} Chat passcode to finish: ${_s.name} uses it to open your encrypted chats, and Uplink doesn\'t keep it.'
-              : 'The browser extension has synced your ${_s.name} sign-in from your browser. Sign in with it here.'),
+              ? 'You\'re signed in to {name} in your browser or on another device. Enter your {name} Chat passcode to finish: {name} uses it to open your encrypted chats, and Uplink doesn\'t keep it.'.tf({'name': _s.name})
+              : 'You\'re signed in to {name} in your browser or on another device. Sign in with that here.'.tf({'name': _s.name})),
           if (_s.passcode) passcodeField(),
           button(busy ? 'Asking ${_s.name}…' : 'Sign in', _canSignIn(synced: true) ? () => _signIn(synced: true) : null, filled: true, key: const ValueKey('helper-synced-sign-in')),
           if (error != null) errorRow(),
         ], current: true),
+      if (_finishing) ...[
+        if (_synced != null) Align(alignment: AlignmentDirectional.centerStart, child: button('Sign in another way'.t, () => setState(() => _finishing = false), key: const ValueKey('helper-another-way'))),
+      ] else ...[
       if (_extensionServices.contains(_s.id) && _synced == null) extensionSuggestion(),
       if (!_onComputer)
         text('This needs a computer\'s browser (its developer tools). Do steps 1 and 2 on a computer, then get the copied text to this phone (a note or an email to yourself) and paste it in step 3. Or sign in to ${_s.name} from Uplink on the computer itself.'),
@@ -480,7 +499,8 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
         if (error != null && _synced == null) errorRow(),
       ], current: _pasted.text.isNotEmpty),
       SizedBox(height: t.space(2)),
-      SettingsFootnote(child: Text('What you paste is your sign-in: Uplink gives it to the ${_s.name} helper on this device and nowhere else. Your messages go between this device and ${_s.name} only, never through Uplink\'s servers.')),
+      SettingsFootnote(child: Text('What you paste is your sign-in. Your other devices on your Uplink account sign in with it too: it goes to them sealed, and only they can open it. Your messages go between this device and {name} only, never through Uplink\'s servers.'.tf({'name': _s.name}))),
+      ],
     ];
   }
 }

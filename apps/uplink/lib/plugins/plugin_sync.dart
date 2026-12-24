@@ -6,7 +6,8 @@
 /// Marketplace pack the version that was on. The app's own plugins, the network plugins (WhatsApp, Matrix, Teams, ...;
 /// lib/plugins/networks.dart) and packs from the Marketplace. Never a plugin in development (it came from this device's
 /// own files), never a plugin's own choices, and never a sign-in: a network plugin synced on is switched on so it
-/// offers its sign-in on that device, nothing more. Sessions stay on the device that made them, both ways.
+/// offers its sign-in on that device, nothing more, and one that has to fetch what it runs on is left off. A phone
+/// fetches it once there is a sign-in to use it with (lib/inbox/curl_sync.dart, which asks [PluginSync.saidOn]).
 ///
 /// **Where it lives.** Beside the extension's cURL entries in the account's one sealed blob on the relay (`curl-keep`,
 /// lib/inbox/curl_sync.dart), under `plugins`: `{v:1, entries:{...}, plugins:{v:1, list:{<id>:{on, at, ver?}}}}`. The
@@ -323,6 +324,15 @@ class PluginSync {
     return _list[id]?.on == false;
   }
 
+  /// Whether the newest line for [id] is on: the person switched it on, here or on another of their devices, by this
+  /// device's own list or by [kept], the account's (its blob's `plugins`) as just read. False where nothing is synced.
+  bool saidOn(String id, Object? kept) {
+    if (!enabled) return false;
+    _load();
+    final here = _list[id], there = PluginSyncList.parse(kept)[id];
+    return (here == null || (there != null && PluginSyncList.wins(there, here)) ? there : here)?.on == true;
+  }
+
   /// The person switched [id] on or off here (a pack added or removed, a network's switch in Settings › Connections):
   /// a line, kept for the other devices a few seconds later.
   void switched(String id, bool on, {String? version}) {
@@ -583,7 +593,7 @@ class AppPluginSyncHost implements PluginSyncHost {
     if (p == null) return;
     if (p is PackPlugin && (p.source != PluginSource.reviewed || (on && p.pack.portable))) return;
     if (p is NetworkPlugin) {
-      // A synced preference cannot opt this device into downloading a runtime.
+      // A synced preference alone doesn't download a runtime: a sign-in that comes with it does (CurlSync).
       if (on && p.connection?.enabled != true && p.connection?.helperName != null) return;
       return p.turn(on);
     }

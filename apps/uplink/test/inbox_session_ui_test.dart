@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/inbox/synced_sign_in.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/desktop/ui/qr.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
@@ -229,6 +230,9 @@ class _Helper extends AccountHelper {
     notifyListeners();
     return false;
   }
+
+  @override
+  Future<bool> signInSynced(SyncedSignIn one, {String? passcode}) => signIn('${one.cookies}', passcode: passcode, share: false);
 }
 
 void main() {
@@ -499,7 +503,7 @@ void main() {
       await loadSheet(t),
       HelperSignInScreen(
         network: n,
-        synced: () async => (cookies: {'test': 'local-only'}, at: 1),
+        synced: () async => const SyncedSignIn({'test': 'local-only'}, at: 1),
         onOpenPrivate: (url) async {
           opened.add(url);
           return false;
@@ -508,6 +512,7 @@ void main() {
       AppState(),
       size: const Size(660, 1480),
     );
+    expect(find.textContaining('ask only for your X Chat passcode'), findsOneWidget);
     await press(t, 'I understand, sign in to X');
     await press(t, 'Open in a private window');
     expect(opened, [xService.signInUrl]);

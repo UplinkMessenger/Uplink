@@ -2085,7 +2085,9 @@ class Sms {
 
   /// On a computer: the networks' sign-ins its phone holds or can read of the account's (lib/inbox/curl_sync.dart
   /// forComputer; android DartAsk "signins"), for a computer that can't open what the account keeps itself.
-  Future<Map<Object?, Object?>> signInsOfPhone() async => (await _calls.invokeMethod<Map>('signins', {'what': const <String, Object?>{}})) ?? const {};
+  /// [held]: those this computer holds, which the phone then signs in with.
+  Future<Map<Object?, Object?>> signInsOfPhone({Map<String, Object?> held = const {}}) async =>
+      (await _calls.invokeMethod<Map>('signins', {'what': <String, Object?>{if (held.isNotEmpty) 'held': held}})) ?? const {};
 
   /// On a computer: how RCS stands on its phone (lib/gm/rcs_share.dart; android DartAsk "rcs").
   Future<Map<Object?, Object?>> rcsOfPhone() async => (await _calls.invokeMethod<Map>('rcs', {'what': const <String, Object?>{}})) ?? const {};
