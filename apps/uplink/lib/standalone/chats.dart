@@ -300,39 +300,44 @@ class UsernameChats {
   bool debugDartPeerKeys = false;
 
   static Future<Map<(String, String), Uint8List>> _derive(Uint8List scalar, List<(String, String)> missing, bool native) => runAside(() async {
-    if (native) {
-      try {
-        final result = <(String, String), Uint8List>{};
-        for (var start = 0; start < missing.length; start += 512) {
-          final ids = <(String,String)>[];
-          final publicKeys = <Uint8List>[];
-          for (final id in missing.getRange(start, min(start + 512, missing.length))) {
-            final pub = _publicKey(id.$1, id.$2);
-            if (pub == null) continue;
-            ids.add(id);
-            publicKeys.add(pub);
-          }
-          if (ids.isEmpty) continue;
-          final batch = nativePeerKeys(scalar, publicKeys);
-          if (batch == null) throw StateError('Peer worker unavailable');
-          for(var i=0;i<ids.length;i++){
-            if (batch[i] case final key?) result[ids[i]]=key;
-          }
-        }
-        return result;
-      } finally {
-        scalar.fillRange(0,scalar.length,0);
+    try {
+      if (native) {
+        if (_nativeKeys(scalar, missing) case final found?) return found;
+      }
+      final keys = NetKeys.fromScalar(scalar);
+      final result = <(String, String), Uint8List>{};
+      for (final id in missing) {
+        if (kIsWeb) await Future<void>.delayed(Duration.zero);
+        final key = _peerKey(keys, id.$1, id.$2);
+        if (key != null) result[id] = key;
+      }
+      return result;
+    } finally {
+      scalar.fillRange(0, scalar.length, 0);
+    }
+  });
+
+  /// Null where this copy of the app has no native library to ask, so the keys are worked out in Dart.
+  static Map<(String, String), Uint8List>? _nativeKeys(Uint8List scalar, List<(String, String)> missing) {
+    final result = <(String, String), Uint8List>{};
+    for (var start = 0; start < missing.length; start += 512) {
+      final ids = <(String, String)>[];
+      final publicKeys = <Uint8List>[];
+      for (final id in missing.getRange(start, min(start + 512, missing.length))) {
+        final pub = _publicKey(id.$1, id.$2);
+        if (pub == null) continue;
+        ids.add(id);
+        publicKeys.add(pub);
+      }
+      if (ids.isEmpty) continue;
+      final batch = nativePeerKeys(scalar, publicKeys);
+      if (batch == null) return null;
+      for (var i = 0; i < ids.length; i++) {
+        if (batch[i] case final key?) result[ids[i]] = key;
       }
     }
-    final keys = NetKeys.fromScalar(scalar);
-    final result = <(String, String), Uint8List>{};
-    for (final id in missing) {
-      if (kIsWeb) await Future<void>.delayed(Duration.zero);
-      final key = _peerKey(keys, id.$1, id.$2);
-      if (key != null) result[id] = key;
-    }
     return result;
-  });
+  }
 
   static bool _eligible(Buddy b) => b.state == 'yes' || b.state == 'asked' || b.state == 'invited';
 

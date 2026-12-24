@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import '../compute/native_compute.dart' show nativeFileChunk, useNativeCompute;
+import '../compute/native_compute.dart' show NativeMissing, nativeFileChunk, useNativeCompute;
 import 'package:uplink_crypto/file_seal.dart';
 
 /// FileSeal remains the sole definition of chunk boundaries, nonces and
@@ -32,8 +32,13 @@ Uint8List? _chunks(
 
 Uint8List sealFileRun(SealRun run) {
   if (!useNativeCompute || run.chunkSize > (4 << 20)) return FileSeal.sealRun(run);
-  return _chunks(run.key, run.prefix, run.fileId, run.size, run.first, run.chunkSize, run.plain, seal: true) ??
-      (throw ArgumentError('Invalid upload chunk'));
+  try {
+    return _chunks(run.key, run.prefix, run.fileId, run.size, run.first, run.chunkSize, run.plain, seal: true) ??
+        (throw ArgumentError('Invalid upload chunk'));
+  } on NativeMissing {
+    // The same bytes, more slowly: an app without its library still sends.
+    return FileSeal.sealRun(run);
+  }
 }
 
 Uint8List? openFileRun(OpenRun run) {
@@ -43,5 +48,7 @@ Uint8List? openFileRun(OpenRun run) {
     return _chunks(run.key, run.prefix, run.fileId, run.size, run.first, run.chunkSize, run.sealed, seal: false);
   } on FormatException {
     return null;
+  } on NativeMissing {
+    return FileSeal.openRun(run);
   }
 }

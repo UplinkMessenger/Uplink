@@ -3,8 +3,18 @@ part of 'native_compute_io.dart';
 @Native<Int32 Function(Pointer<Uint8>, Size, Size, Uint32)>(symbol: 'uplink_file_chunk_v1')
 external int _fileChunk(Pointer<Uint8> packet, int length, int aadLength, int seal);
 
+@Native<Int32 Function(Pointer<Uint8>, Size)>(symbol: 'uplink_wipe_v1')
+external int _clear(Pointer<Uint8> buffer, int length);
+
+/// Clears what a key or an opened file was in, before the memory goes back.
+/// For 4 MiB, Dart's own fill takes longer than the encryption does.
+void _wipe(Pointer<Uint8> buffer, int length) {
+  if (ifFound(() => _clear(buffer, length)) != 1) buffer.asTypedList(length).fillRange(0, length, 0);
+}
+
 /// [data] includes its trailing 16-byte tag when opening. A failed
 /// authentication never exposes partial output or selects a second decoder.
+/// Throws [NativeMissing] where there is no library to ask.
 Uint8List? nativeFileChunk(Uint8List key, Uint8List nonce, Uint8List aad, Uint8List data, {required bool seal}) {
   if (!useNativeCompute || key.length != 32 || nonce.length != 12 || aad.length > 1024) return null;
   const tag = 16;
@@ -21,10 +31,11 @@ Uint8List? nativeFileChunk(Uint8List key, Uint8List nonce, Uint8List aad, Uint8L
         ..setAll(32, nonce)
         ..setAll(44, aad)
         ..setAll(start, data);
-      if (_fileChunk(packet, size, aad.length, seal ? 1 : 0) != 1) return null;
+      final done = ifFound(() => _fileChunk(packet, size, aad.length, seal ? 1 : 0)) ?? (throw const NativeMissing());
+      if (done != 1) return null;
       return bytes.sublist(start, seal ? size : size - tag);
     } finally {
-      bytes.fillRange(0, size, 0);
+      _wipe(packet, size);
     }
   });
 }
@@ -85,13 +96,15 @@ List<Uint8List?>? nativePeerKeys(Uint8List scalar, List<Uint8List> peers) {
       for (var i = 0; i < peers.length; i++) {
         bytes.setAll(32 + 33 * i, peers[i]);
       }
-      if (_peerKeys(buffer, size) != 1) throw StateError('Could not prepare peer keys');
+      final done = ifFound(() => _peerKeys(buffer, size));
+      if (done == null) return null;
+      if (done != 1) throw StateError('Could not prepare peer keys');
       return [
         for (var pos = 32; pos < size; pos += 33)
           if (bytes[pos] == 1) bytes.sublist(pos + 1, pos + 33) else null,
       ];
     } finally {
-      bytes.fillRange(0, size, 0);
+      _wipe(buffer, size);
     }
   });
 }

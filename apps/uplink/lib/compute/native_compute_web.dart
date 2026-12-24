@@ -4,6 +4,7 @@ import 'history_types.dart';
 import 'thumbnails_types.dart';
 
 export 'history_types.dart';
+export 'native_missing.dart';
 export 'thumbnails_types.dart';
 
 // Return each operation's fallback value without running callbacks or opening files.

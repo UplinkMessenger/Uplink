@@ -11,7 +11,8 @@ Uint8List? nativeAssistantPicture(Uint8List bytes, int capacity) {
     final source = arena<Uint8>(bytes.length);
     source.asTypedList(bytes.length).setAll(0, bytes);
     final output = arena<Uint8>(capacity);
-    final n = _assistantPicture(source, bytes.length, output, capacity);
+    final n = ifFound(() => _assistantPicture(source, bytes.length, output, capacity));
+    if (n == null) return null;
     if (n == -1 && bytes.length <= capacity) return bytes;
     return n <= 0 || n > capacity ? null : Uint8List.fromList(output.asTypedList(n));
   });
@@ -28,8 +29,8 @@ external int _profileImage(Pointer<Uint8> source, int length, int side, Pointer<
     final source = arena<Uint8>(bytes.length);
     source.asTypedList(bytes.length).setAll(0, bytes);
     final output = arena<Uint8>(capacity);
-    final n = _profileImage(source, bytes.length, side, output, capacity);
-    if (n <= 12 || n > capacity) return null;
+    final n = ifFound(() => _profileImage(source, bytes.length, side, output, capacity));
+    if (n == null || n <= 12 || n > capacity) return null;
     final jpg = output.asTypedList(n);
     final header = ByteData.sublistView(jpg, 0, 12);
     final sharp = header.getUint32(0, Endian.little);
@@ -80,8 +81,8 @@ Uint8List? nativePictureJpeg(Uint8List rgba, int width, int height, List<int> qu
       levels[i] = qualities[i].clamp(1, 100);
     }
     final output = arena<Uint8>(capacity);
-    final n = _pictureJpeg(source, rgba.length, width, height, levels, qualities.length, most == null ? 0 : 1, output, capacity);
-    if (n < 0 || n > capacity || (n == 0 && most == null)) return null;
+    final n = ifFound(() => _pictureJpeg(source, rgba.length, width, height, levels, qualities.length, most == null ? 0 : 1, output, capacity));
+    if (n == null || n < 0 || n > capacity || (n == 0 && most == null)) return null;
     return Uint8List.fromList(output.asTypedList(n));
   });
 }
@@ -99,8 +100,8 @@ external int _sticker(Pointer<Uint8> rgba, int length, int width, int height, Po
     source.asTypedList(rgba.length).setAll(0, rgba);
     final capacity = rgba.length + 65536;
     final output = arena<Uint8>(capacity);
-    final n = _sticker(source, rgba.length, width, height, output, capacity);
-    if (n < 0 || n > capacity) return null;
+    final n = ifFound(() => _sticker(source, rgba.length, width, height, output, capacity));
+    if (n == null || n < 0 || n > capacity) return null;
     return (png: n == 0 ? null : Uint8List.fromList(output.asTypedList(n)));
   });
 }
@@ -135,8 +136,8 @@ ThumbnailAttempt nativeThumbnail(int most, {Uint8List? bytes, String? path}) {
       // A 160 x 160 RGBA thumbnail cannot require more than 128 KiB.
       final capacity = 8 + most.clamp(1, 128 << 10);
       final output = arena<Uint8>(capacity);
-      final size = _thumbnail(input, length, output, capacity);
-      if (size == -1) return platformThumbnail;
+      final size = ifFound(() => _thumbnail(input, length, output, capacity));
+      if (size == null || size == -1) return platformThumbnail;
       if (size <= 8 || size > capacity) return noThumbnail;
       final data = output.asTypedList(size);
       final header = ByteData.sublistView(data, 0, 8);

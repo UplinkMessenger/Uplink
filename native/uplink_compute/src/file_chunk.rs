@@ -72,11 +72,44 @@ mod ffi {
         }
         i32::from(ok)
     }
+
+    /// Clears a buffer that held a key or an opened file, once the caller has
+    /// copied its answer out. Dart does the same a byte at a time, which takes
+    /// longer than the encryption did.
+    ///
+    /// # Safety
+    /// The buffer is one exclusive writable allocation of len bytes. It is the
+    /// caller's to read afterwards, so these writes are never left out.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn uplink_wipe_v1(ptr: *mut u8, len: usize) -> i32 {
+        if ptr.is_null() || len > isize::MAX as usize {
+            return 0;
+        }
+        // SAFETY: exclusive allocation of len bytes provided by the caller.
+        unsafe { ptr.write_bytes(0, len) };
+        1
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn wiping_clears_the_buffer_and_nothing_beside_it() {
+        let mut bytes = [7u8; 40];
+        // SAFETY: 30 bytes inside this test's own array.
+        assert_eq!(
+            unsafe { ffi::uplink_wipe_v1(bytes[5..].as_mut_ptr(), 30) },
+            1
+        );
+        assert_eq!(bytes[..5], [7; 5]);
+        assert_eq!(bytes[5..35], [0; 30]);
+        assert_eq!(bytes[35..], [7; 5]);
+        // SAFETY: a null pointer is refused before it is used.
+        assert_eq!(unsafe { ffi::uplink_wipe_v1(std::ptr::null_mut(), 1) }, 0);
+    }
 
     #[test]
     fn standard_empty_message_and_wrong_tag() {
