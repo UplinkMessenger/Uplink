@@ -10,7 +10,7 @@ import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/workspace_layout.dart';
 import 'package:ghost_messaging/keys.dart' show KeyCommand;
 import 'package:ghost_messaging/ui/command_palette/command_palette.dart' show CommandPalette;
-import 'package:ghost_messaging/ui/motion/fold_mark.dart' show FoldMark;
+import 'package:ghost_messaging/ui/motion/fold.dart' show FoldMark;
 import 'package:ghost_messaging/ui/shell.dart' show AppShell, AppShellState;
 import 'package:ghost_messaging/ui/workspace/arrange_channels.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart';

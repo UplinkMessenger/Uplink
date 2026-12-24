@@ -53,6 +53,19 @@ void main() {
     }
   });
 
+  test('motion implementations use their dependencies directly', () {
+    final directive = RegExp(r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''', multiLine: true);
+    const controls = 'lib/ui/interaction_motion.dart';
+    for (final source in [File(controls), ...Directory('lib/ui/motion').listSync(recursive: true).whereType<File>()]) {
+      final path = source.path.replaceAll('\\', '/');
+      if (!path.endsWith('.dart')) continue;
+      for (final match in directive.allMatches(source.readAsStringSync())) {
+        final target = _resolve(path, match.group(1)!);
+        expect(target, isNot(anyOf('lib/ui/motion/motion.dart', controls)), reason: path);
+      }
+    }
+  });
+
   // A file that can't be compiled for a browser, or would be wrong in one, has a half for each (lib/platform_info.dart,
   // lib/aside.dart, lib/net/fast_gcm.dart, …), chosen by a file that exports one or the other, or imports one or the
   // other under a name (lib/net/hub_link.dart, lib/web/browser.dart). Naming a half from anywhere else takes the

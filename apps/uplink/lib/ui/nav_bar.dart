@@ -11,7 +11,7 @@ import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import 'dialup/dialup.dart';
 import 'logo_signal.dart';
-import 'motion/rail_count.dart';
+import 'motion/roll.dart' show RailCount;
 
 /// One place the navigation pill goes to: one ring.
 class NavItem {

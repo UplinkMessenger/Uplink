@@ -2517,7 +2517,7 @@ class RefreshableList extends StatefulWidget {
   final String? filter;
   final int firstResult;
 
-  /// The results' ids in the order they stand: a row whose place changes glides to it (lib/ui/motion/glide.dart).
+  /// The results' ids in the order they stand: a row whose place changes glides to it (lib/ui/motion/settle.dart).
   final List<Object>? order;
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;

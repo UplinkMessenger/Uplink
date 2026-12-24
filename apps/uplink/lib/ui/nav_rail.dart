@@ -36,7 +36,7 @@ import 'circles/new_circle.dart' show CircleHuePicker, askCircleWords;
 import 'common.dart' show Choice, UnreadBadge, showChoices;
 import 'dialup/dialup.dart';
 import 'motion/motion.dart';
-import 'motion/rail_count.dart';
+import 'motion/roll.dart' show RailCount;
 import 'nav_bar.dart';
 import 'profile_bubble.dart';
 import 'rail_order.dart';

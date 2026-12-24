@@ -5,7 +5,7 @@
 /// make one, the people, search, sign the workspace out.
 library;
 
-import '../motion/fold_mark.dart';
+import '../motion/fold.dart' show FoldMark;
 import '../motion/motion.dart';
 import '../../topics/chat_map_warmup.dart';
 import '../sidebar_typing.dart';

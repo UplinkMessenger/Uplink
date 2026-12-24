@@ -99,7 +99,7 @@ import 'flat_line.dart' show FlatQuote, FlatLine, faceOfPicture;
 import 'followed_topics.dart';
 import 'interaction_motion.dart';
 import 'motion/motion.dart';
-import 'motion/ticks.dart';
+import 'motion/trace.dart' show MessageTicks;
 import 'jump_to_latest.dart';
 import 'loud.dart';
 import 'both_here.dart';

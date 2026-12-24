@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/motion/motion.dart';
-import 'package:ghost_messaging/ui/motion/ticks.dart' show MessageTicks;
+import 'package:ghost_messaging/ui/motion/trace.dart' show MessageTicks;
 import 'package:glacier/glacier.dart' show GlacierTheme;
 
 import 'support/list_harness.dart';

@@ -846,7 +846,7 @@ class _DesktopAppState extends State<DesktopApp> {
               // Over all of that, while this copy is older than the least version let on, the cover that asks for the
               // update (lib/ui/required_version_gate.dart).
               child: AppTextScale(child: InkOverrides(
-                // Another theme spreads from where it was chosen (lib/ui/motion/wash.dart).
+                // Another theme spreads from where it was chosen (lib/ui/motion/light.dart).
                 child: ThemeWash(child: RequiredVersionGate(desk: updates, dragStrip: true, child: AppLockGate(
                   dragStrip: true,
                   child: GlacierToastProvider(
