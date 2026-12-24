@@ -18,6 +18,7 @@ import '../store_build.dart';
 import '../ui/account_screens.dart';
 import '../ui/common.dart' show openDocs, toast;
 import '../ui/computers.dart' show PairButton;
+import '../ui/desk_setup.dart' show DeskSetup;
 import '../ui/orbit/orbit_scene.dart';
 import '../ui/referral_page.dart' show referralErrorWords;
 import '../ui/signal_entry.dart';
@@ -118,6 +119,13 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     unawaited(PendingAddLink.prepare(fresh: Circles.instance.all.isEmpty));
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A computer that starts here is set up next, whether an account is made or signed in to.
+    DeskSetup.expect(AppState.of(context));
+  }
+
   void _inviteArrived() {
     final link = PendingAddLink.link.value;
     final code = PendingAddLink.localCode(link);
@@ -175,6 +183,17 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
       if (mounted) setState(() => _busy = null);
       return;
     }
+    // The app may open under this from here on. Its set-up waits for the account and the callsign.
+    DeskSetup.hold();
+    try {
+      await _account(app, navigator, want, password, code);
+    } finally {
+      DeskSetup.release();
+    }
+  }
+
+  /// The rest of signing up, once [want] is this device's: the friend's [code], the account, and its callsign.
+  Future<void> _account(AppState app, NavigatorState navigator, String want, String password, String code) async {
     // The friend's code, now there is a username for it to belong to.
     if (!StoreBuild.on && code.isNotEmpty) {
       if (mounted) setState(() => _busy = 'Adding your friend\'s code…'.t);

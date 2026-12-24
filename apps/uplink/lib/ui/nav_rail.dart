@@ -79,9 +79,9 @@ class NavRail extends StatelessWidget {
   /// under it, and the last of them, and the places under them, scroll clear of it.
   final double footRoom;
 
-  /// The places that scroll with the circles, under them: Contacts, My files and New, and the wallet under them
-  /// (lib/ui/wallet/wallet_home.dart).
-  static const scrolled = {'new', 'contacts', 'files', 'wallet', 'shop', 'plugins'};
+  /// The places that scroll with the circles, under them: Contacts, My files and the wallet (lib/ui/wallet/wallet_home.dart)
+  /// in More, and Connect (lib/ui/connect_apps.dart) and New under it.
+  static const scrolled = {'new', 'connect', 'contacts', 'files', 'wallet', 'shop', 'plugins'};
 
   /// The order the person put the circles and workspaces in, and their folders (lib/ui/rail_order.dart): each is taken
   /// and moved by a held finger or the mouse, and dropped onto another to make a folder of the two. Where it is null,
@@ -108,7 +108,7 @@ class NavRail extends StatelessWidget {
   /// The ring at its head: Home, the conversations.
   final NavItem home;
 
-  /// The app's own rings: More and New under the circles ([scrolled]), the rest at its foot (unless
+  /// The app's own rings: More, Connect and New under the circles ([scrolled]), the rest at its foot (unless
   /// [foot] is false).
   final List<NavItem> items;
 
@@ -296,17 +296,18 @@ class NavRail extends StatelessWidget {
   /// New remains one press away.
   List<Widget> _places(BuildContext context) {
     final t = context.tokens;
-    final tools = [for (final item in items) if (scrolled.contains(item.id) && item.id != 'new') item];
-    final plus = items.where((item) => item.id == 'new').firstOrNull;
-    if (tools.isEmpty && plus == null) return const [];
+    final tools = [for (final item in items) if (scrolled.contains(item.id) && item.id != 'new' && item.id != 'connect') item];
+    // Connect and New are rings of their own under More.
+    final rings = [for (final id in const ['connect', 'new']) ?items.where((item) => item.id == id).firstOrNull];
+    if (tools.isEmpty && rings.isEmpty) return const [];
     return [
       if (t.graphite && (circles.isNotEmpty || workspaces.isNotEmpty))
         Center(child: Container(width: t.len('app-rail-ring') * 0.6, height: t.len('app-line'), margin: EdgeInsets.symmetric(vertical: t.space(2)), color: t.color('app-rule'))),
       if (tools.isNotEmpty) Center(child: _flyout(context, tools)),
-      if (plus != null)
+      for (final ring in rings)
         Padding(
-          padding: EdgeInsets.only(top: tools.isEmpty ? 0 : t.space(2)),
-          child: Center(child: NavRing(key: const ValueKey('rail-new'), item: plus, shown: active == plus.id, onPressed: () => onSelect(plus.id))),
+          padding: EdgeInsets.only(top: tools.isEmpty && ring == rings.first ? 0 : t.space(2)),
+          child: Center(child: NavRing(key: ValueKey('rail-${ring.id}'), item: ring, shown: active == ring.id, onPressed: () => onSelect(ring.id))),
         ),
     ];
   }

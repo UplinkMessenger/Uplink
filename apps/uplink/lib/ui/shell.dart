@@ -69,10 +69,12 @@ import 'circles/new_circle.dart';
 import 'command_palette/command_palette.dart';
 import 'common.dart';
 import 'compose.dart';
+import 'connect_apps.dart' show connectHere, showConnect;
 import 'contacts.dart';
 import 'conversations.dart';
 import 'dialup/dialup.dart';
 import '../files/files.dart' show FilesHost, FilesSpaceScreen, MyFilesScreen, myFilesHere;
+import 'desk_setup.dart' show DeskSetup;
 import 'launch_gate.dart' show PhoneSplash;
 import 'market/marketplace_screen.dart';
 import 'message_banner.dart';
@@ -892,15 +894,22 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       if (!mounted) return;
       // Not over the recovery words just after signing up, which the app opens under: once they close.
       await MacChrome.afterOnboarding();
+      await DeskSetup.afterWelcome();
       if (!mounted) return;
       // The welcome flow handles new accounts. A username-only installation
       // that has run the app before also qualifies for the introduction.
       final returning = Account.instance.signedIn || AppState.of(context).choice(changelogSeenKey, '').isNotEmpty;
       await showWhatsNewIfUpdated(context);
-      if (!mounted || !returning || !Me.instance.started || Account.instance.ended || Sms.followsPhone) return;
-      if (AppLock.instance.locked || Voice.instance.session != null || ModalRoute.of(context)?.isCurrent != true) return;
-      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
-      await showYourCallsign(Navigator.of(context, rootNavigator: true), once: true);
+      if (!mounted) return;
+      if (returning && Me.instance.started && !Account.instance.ended && !Sms.followsPhone) {
+        if (AppLock.instance.locked || Voice.instance.session != null || ModalRoute.of(context)?.isCurrent != true) return;
+        if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+        await showYourCallsign(Navigator.of(context, rootNavigator: true), once: true);
+      }
+      // A new computer is set up last of all, once (lib/ui/desk_setup.dart).
+      if (!mounted) return;
+      final picked = await DeskSetup.showIfDue(context);
+      if (mounted && picked.isNotEmpty) settings('connections');
     });
     // The circles' invite words this device may change, claimed again so the relay keeps them (it lets one go a year
     // after it was last set; lib/circles/invite_word.dart): once the hub is likely reached.
@@ -1941,6 +1950,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               // The wallet under them, in its own page the whole window's (lib/ui/wallet/wallet_home.dart): not in
               // the App Store build, which has no wallet (lib/store_build.dart).
               items: [
+                // The other apps whose chats can come in, under More (lib/ui/connect_apps.dart).
+                if (connectHere) const NavItem(id: 'connect', icon: Lucide.link, label: 'Connect'),
                 for (final r in rings)
                   if (r.id != 'messages' && r.id != 'archive') ...[
                     r,
@@ -1953,7 +1964,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   ],
               ],
               active: _activeRing == 'archive' ? 'messages' : (_activeRing == 'files:mine' ? 'files' : _activeRing),
-              onSelect: (id) => id == 'files' ? _openMyFiles() : (id == 'wallet' ? openWallet() : _dockGo(id)),
+              onSelect: (id) => switch (id) {
+                'files' => _openMyFiles(),
+                'wallet' => openWallet(),
+                'connect' => unawaited(showConnect(context)),
+                _ => _dockGo(id),
+              },
               onCircle: _railCircle,
               onCircleMenu: (c, folders) => showCircleMenu(context, c, folders: folders),
               // The networks' workspaces after the circles (lib/inbox/workspaces.dart).

@@ -69,15 +69,17 @@ Listenable _everything(Net? net) => Listenable.merge([net ?? Net.instance, Tunne
 /// The page: the shield, the switches. [open] opens a part's own page by its id, at a setting on it where given.
 List<Widget> securityPage(BuildContext context, {required void Function(String id, {String? seek}) open, Net? net}) => [
       SecurityShield(net: net),
-      PaneLive(listenable: _everything(net), cards: () => _switches(context, open, net ?? Net.instance)),
+      PaneLive(listenable: _everything(net), cards: () => securitySwitches(context, open: open, net: net)),
       // Starting over with new keys (docs/COMPROMISE_RECOVERY.md, section 10): while Recovery.on, or once one is made.
       startOverSection(context),
     ];
 
 Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
 
-/// The card of switches, as things stand now.
-PaneSection _switches(BuildContext context, void Function(String id, {String? seek}) open, Net net) {
+/// The card of switches, as things stand now. With no [open] (setting up a new computer, lib/ui/desk_setup.dart) a row
+/// is its switch alone, and another relay, whose address is typed on its own page, is left to Settings.
+PaneSection securitySwitches(BuildContext context, {void Function(String id, {String? seek})? open, Net? net}) {
+  net ??= Net.instance;
   final tunnel = Tunnel.instance;
   final way = tunnel.way;
   final torOffered = tunnel.torOffered;
@@ -104,7 +106,7 @@ PaneSection _switches(BuildContext context, void Function(String id, {String? se
             onCheckedChange: (v) => push<void>(context, (_) => PinSetScreen(lock: lock, mode: v ? PinSetMode.set : PinSetMode.off)),
             ariaLabel: 'Lock the app',
           ),
-          onPress: () => open('app-lock'),
+          onPress: open == null ? null : () => open('app-lock'),
         ),
       SettingRow(
         key: const ValueKey('security-pq'),
@@ -116,7 +118,7 @@ PaneSection _switches(BuildContext context, void Function(String id, {String? se
                 ? 'On, from another of your devices'.t
                 : 'Off: P-256 alone, the smallest messages'.t),
         control: GlacierSwitch(checked: net.postQuantum, onCheckedChange: (v) => chooseEncryptionMethod(context, v, net: net), ariaLabel: 'Post-quantum encryption'),
-        onPress: () => open('encryption-method'),
+        onPress: open == null ? null : () => open('encryption-method'),
       ),
       SettingRow(
         key: const ValueKey('security-ip-mask'),
@@ -128,7 +130,7 @@ PaneSection _switches(BuildContext context, void Function(String id, {String? se
                 ? 'Masked while you go through another relay or Tor'.t
                 : 'Calls and links with friends can show your address'.t),
         control: GlacierSwitch(checked: net.masked, onCheckedChange: (v) => setIpMask(context, v, net: net), ariaLabel: ipMaskLabel),
-        onPress: () => open('ip-mask'),
+        onPress: open == null ? null : () => open('ip-mask'),
       ),
       if (hideFromRelayOffered()) ...[
         SettingRow(
@@ -145,9 +147,9 @@ PaneSection _switches(BuildContext context, void Function(String id, {String? se
             onCheckedChange: torOffered || way == TunnelWay.tor ? (v) => unawaited(go(v ? TunnelWay.tor : TunnelWay.off)) : null,
             ariaLabel: 'Route through Tor',
           ),
-          onPress: () => open('ip-mask', seek: 'Through Tor'.t),
+          onPress: open == null ? null : () => open('ip-mask', seek: 'Through Tor'.t),
         ),
-        SettingRow(
+        if (open != null) SettingRow(
           key: const ValueKey('security-hop'),
           icon: _icon(Lucide.route),
           label: 'Route through another relay',

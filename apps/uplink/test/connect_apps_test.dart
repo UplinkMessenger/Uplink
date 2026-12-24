@@ -1,0 +1,313 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/inbox/account_helper.dart';
+import 'package:ghost_messaging/inbox/helper_store.dart';
+import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/connect_apps.dart';
+import 'package:ghost_messaging/ui/desk_setup.dart';
+import 'package:ghost_messaging/ui/desk_setup_steps.dart';
+import 'package:ghost_messaging/ui/inbox_signin_helper.dart' show HelperSignInScreen;
+import 'package:ghost_messaging/ui/settings.dart';
+import 'package:ghost_messaging/ui/shell.dart' show AppShell, AppShellState;
+import 'package:glacier/glacier.dart';
+
+import 'support/list_harness.dart';
+import 'support/space_call_harness.dart' show SpaceHarness;
+
+/// A network as far as the window sees it: [onStart] is what switching it on comes to.
+class _Net extends InboxNetwork {
+  _Net(this.id, {String? name, this.here = true, this.helper}) : name = name ?? id;
+  @override
+  final String id;
+  @override
+  final String name;
+
+  /// Whether this build has it at all.
+  final bool here;
+  final String? helper;
+  Future<InboxState> Function()? onStart;
+  var starts = 0;
+  late InboxState _state = here && helper == null ? InboxState.signedOut : InboxState.unavailable;
+
+  @override
+  String? get helperName => helper;
+  @override
+  InboxState get state => _state;
+  set state(InboxState state) {
+    _state = state;
+    notifyListeners();
+  }
+
+  @override
+  String? error;
+  @override
+  String? get account => null;
+  @override
+  List<InboxChat> get chats => const [];
+  @override
+  List<InboxMessage> messagesOf(String chatId) => const [];
+  @override
+  Future<void> load(String chatId, {bool older = false}) async {}
+  @override
+  Future<void> send(String chatId, String text) async {}
+  @override
+  Future<void> markRead(String chatId) async {}
+  @override
+  set watching(String? chatId) {}
+  @override
+  Future<void> start(AppState app) async {
+    starts++;
+    if (onStart != null) state = await onStart!();
+  }
+
+  @override
+  Future<void> signOut() async => state = InboxState.signedOut;
+}
+
+/// Discord's helper, not signed in to.
+class _Helper implements HelperLink {
+  final _out = StreamController<Map<String, Object?>>.broadcast();
+  @override
+  Stream<Map<String, Object?>> get heard => _out.stream;
+  @override
+  void say(Map<String, Object?> line) => scheduleMicrotask(() => _out.add({'id': line['id'], 'ok': true, 'result': line['op'] == 'status' ? {'linked': false, 'connected': false} : null}));
+  @override
+  Future<void> close() async {}
+}
+
+/// A computer of its own, as far as it is asked (Sms.computer).
+class _Computer extends Fake implements SmsCalls {
+  @override
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async => null;
+}
+
+Finder _key(String key) => find.byKey(ValueKey(key));
+Finder _in(String key, Finder what) => find.descendant(of: _key(key), matching: what);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late SmsCalls before;
+  setUp(() {
+    ListPhone([]).install();
+    before = Sms.calls;
+    Sms.calls = _Computer();
+  });
+  tearDown(() {
+    Sms.calls = before;
+    Inbox.instance = null;
+    DeskSetup.signIn = null;
+  });
+
+  Future<AppState> shell(WidgetTester tester, List<InboxNetwork> networks, {TokenSheet? sheet, Size size = const Size(1280, 800), bool light = false}) async {
+    Inbox.instance = Inbox.of(networks);
+    final app = AppState();
+    if (light) app.setTheme('light');
+    for (final n in networks) {
+      n.listStore = app;
+    }
+    await pumpScreen(tester, sheet ?? await loadSheet(tester), const AppShell(), app, size: size, platform: 'desktop');
+    await settle(tester);
+    return app;
+  }
+
+  Future<void> open(WidgetTester tester) async {
+    await tester.tap(_key('rail-connect'));
+    await settle(tester);
+  }
+
+  /// Lets what is really waited on (files, the helper) come, until [seen] is drawn.
+  Future<void> real(WidgetTester tester, Finder seen) async {
+    for (var i = 0; i < 60 && seen.evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await settle(tester);
+  }
+
+  testWidgets('Connect is a ring between More and New, and opens the apps alone, with none of the other steps', (tester) async {
+    final app = await shell(tester, [_Net('discord'), _Net('slack'), _Net('matrix', name: 'Matrix'), _Net('teams', name: 'Teams', here: false)]);
+    double y(String key) => tester.getCenter(_key(key)).dy;
+    expect([y('rail-more') < y('rail-connect'), y('rail-connect') < y('rail-new')], [true, true]);
+    await tester.tap(_key('rail-more'));
+    await settle(tester);
+    expect(find.text('Connect'), findsNothing, reason: 'not in More\'s menu too');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+
+    await open(tester);
+    expect(_key('connect-window'), findsOneWidget);
+    expect(_key('desk-setup'), findsNothing);
+    for (final step in SetupStep.values) {
+      expect(_key('setup-step-${step.name}'), findsNothing);
+    }
+    expect([_key('setup-next'), _key('setup-not-now')], everyElement(findsNothing));
+    expect([for (final a in connectApps()) a.id], ['discord', 'slack', androidTexts, 'matrix'], reason: 'the known ones first, and nothing this build has no way in to');
+    expect(_in('setup-app-matrix', find.text('Matrix')), findsOneWidget);
+    expect(find.text('Connect'), findsNWidgets(4));
+
+    // Asked for again while it is open: still the one.
+    unawaited(showConnect(tester.element(find.byType(AppShell))));
+    await settle(tester);
+    expect(_key('connect-window'), findsOneWidget);
+    await tester.tap(_key('connect-close'));
+    await settle(tester);
+    expect(_key('connect-window'), findsNothing);
+    // A press outside, and Escape.
+    await open(tester);
+    await tester.tapAt(const Offset(1270, 790));
+    await settle(tester);
+    expect(_key('connect-window'), findsNothing);
+    await open(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(_key('connect-window'), findsNothing);
+    expect(app.choice(DeskSetup.pref, ''), '', reason: 'the set-up is not touched');
+  });
+
+  testWidgets('no Connect on a phone', (tester) async {
+    Sms.calls = before;
+    await shell(tester, [_Net('discord')]);
+    expect(_key('rail-more'), findsOneWidget);
+    expect(_key('rail-connect'), findsNothing);
+  });
+
+  testWidgets('a press on an app switches its plugin on, then opens its sign-in in the window, with the way back', (tester) async {
+    final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('connect-discord')))!;
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final discord = AccountHelper(discordService, link: () async => _Helper(), folder: folder.path);
+    final app = await shell(tester, [discord]);
+    expect(app.choice('inbox_on_discord', ''), isEmpty);
+    await open(tester);
+    expect(app.choice('inbox_on_discord', ''), isEmpty, reason: 'nothing is installed until it is pressed');
+    await tester.tap(_key('setup-app-discord'));
+    await real(tester, find.byType(HelperSignInScreen));
+    expect(app.choice('inbox_on_discord', ''), 'on');
+    expect(find.descendant(of: _key('connect-window'), matching: find.byType(HelperSignInScreen)), findsOneWidget);
+    // Escape is back to the apps, and only then closes the window.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.byType(HelperSignInScreen), findsNothing);
+    expect(_in('setup-app-discord', find.text('Connect')), findsOneWidget);
+    // Installed by now: straight to the sign-in.
+    await tester.tap(_key('setup-app-discord'));
+    await settle(tester);
+    expect(find.byType(HelperSignInScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a download is counted on the tile; one that fails is said and opens nothing; a session kept is connected', (tester) async {
+    final signal = _Net('signal', name: 'Signal', helper: 'signal');
+    final root = (await tester.runAsync(() => Directory.systemTemp.createTemp('connect-helper')))!;
+    addTearDown(() => root.deleteSync(recursive: true));
+    final gate = Completer<void>();
+    HelperStore.instance = HelperStore(
+      pins: const {'mac-arm64/signal': HelperPin(file: 'signal-sidecar', version: 'v', sha256: 'aa', bytes: 400)},
+      root: root,
+      platform: 'mac-arm64',
+      fetch: (url, path, {most, required got, required stop}) async {
+        got(100, 400);
+        await gate.future;
+        throw const SocketException('no route');
+      },
+    );
+    addTearDown(() => HelperStore.instance = HelperStore());
+    signal.onStart = () async {
+      final found = await HelperStore.instance.ensure('signal');
+      signal.error = HelperStore.instance.error('signal');
+      return found == null ? InboxState.unavailable : InboxState.signedOut;
+    };
+    final slack = _Net('slack')..onStart = () async => InboxState.ready;
+    await shell(tester, [signal, slack]);
+    await open(tester);
+    await tester.tap(_key('setup-app-signal'));
+    await tester.tap(_key('setup-app-signal'), warnIfMissed: false);
+    await real(tester, find.text('25%'));
+    expect(_in('setup-app-signal', find.text('25%')), findsOneWidget);
+    expect(signal.starts, 1);
+    gate.complete();
+    await real(tester, find.textContaining('Couldn\'t download it.'));
+    expect(_in('setup-app-signal', find.text('Connect')), findsOneWidget, reason: 'to be tried again');
+    expect(find.textContaining('Couldn\'t download it.'), findsOneWidget);
+
+    await tester.tap(_key('setup-app-slack'));
+    await tester.pump();
+    await settle(tester);
+    expect(_in('setup-app-slack', find.text('Connected')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('a sign-in handed to setting up is what Connect opens too, and one is said to be under way meanwhile', (tester) async {
+    final discord = _Net('discord');
+    final asked = <String>[], under = Completer<void>();
+    DeskSetup.signIn = (context, network) {
+      asked.add(network.id);
+      return under.future;
+    };
+    await shell(tester, [discord]);
+    await open(tester);
+    await tester.tap(_key('setup-app-discord'));
+    await tester.pump();
+    expect(asked, ['discord']);
+    expect(discord.starts, 0, reason: 'nothing else is started by the window');
+    expect(_in('setup-app-discord', find.text('Connecting…')), findsOneWidget);
+    // Closed while it goes on: nothing is drawn, or thrown, after it.
+    await tester.tap(_key('connect-close'));
+    await settle(tester);
+    under.complete();
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Android texts are linked in Settings, at the phone\'s own page', (tester) async {
+    // The desktop app's own section (lib/desktop/ui/desk_settings.dart), which a test has to add.
+    List<SettingsSection> phone() => [SettingsSection(id: 'phone', label: 'Your phone', icon: const SizedBox(), hue: 'blue', group: 'computer', page: (_, _) => const [])];
+    SettingsSources.add(phone);
+    addTearDown(() => SettingsSources.remove(phone));
+    await shell(tester, [_Net('discord')]);
+    await open(tester);
+    await tester.tap(_key('setup-app-$androidTexts'));
+    await settle(tester);
+    expect(_key('connect-window'), findsNothing);
+    expect(AppShellState.live!.settingsOpen, isTrue);
+    expect(AppShellState.live!.settingsSection.value, 'phone');
+  });
+
+  testWidgets('pictures with real fonts: the apps, one coming, the sign-in, light and small (build/desk-setup/connect-*)', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('connect-shots')))!;
+    addTearDown(() => folder.deleteSync(recursive: true));
+    Future<void> keep(String name) async {
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull, reason: name);
+      if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/desk-setup/connect-$name.png'));
+    }
+
+    for (final (name, size, light) in [('dark', const Size(1280, 800), false), ('light', const Size(1280, 800), true), ('small', const Size(700, 520), false)]) {
+      final discord = AccountHelper(discordService, link: () async => _Helper(), folder: folder.path);
+      final slack = _Net('slack')..onStart = () => Completer<InboxState>().future;
+      await shell(tester, [
+        discord,
+        slack,
+        for (final (id, label) in [('telegram', 'Telegram'), ('whatsapp', 'WhatsApp'), ('signal', 'Signal'), ('messenger', 'Messenger'), ('instagram', 'Instagram'), ('twitter', 'X'), ('linkedin', 'LinkedIn'), ('bluesky', 'Bluesky'), ('mastodon', 'Mastodon'), ('matrix', 'Matrix')]) _Net(id, name: label),
+      ], sheet: h.sheet, size: size, light: light);
+      (Inbox.instance.named('telegram')! as _Net).state = InboxState.ready;
+      await open(tester);
+      await tester.tap(_key('setup-app-slack'));
+      await settle(tester);
+      await keep(name);
+      if (name == 'dark') {
+        await tester.tap(_key('setup-app-discord'));
+        await real(tester, find.byType(HelperSignInScreen));
+        await keep('sign-in');
+      }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    }
+  });
+}

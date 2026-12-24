@@ -13,9 +13,6 @@ import '../l10n/words.dart';
 class ThemePicker extends StatelessWidget implements PaneFindable {
   const ThemePicker({super.key, required this.app});
 
-  // Preview styles depend only on the sheet and the built-in preset. Keep
-  // selection, locale and hover state on the live controls, outside this cache.
-  static final _previews = Expando<Map<(Look, TextDirection), _WindowPreview>>();
   final AppState app;
 
   @override
@@ -37,15 +34,11 @@ class ThemePicker extends StatelessWidget implements PaneFindable {
     final minimum = MediaQuery.textScalerOf(context).scale(labelSize) * 8;
     const gap = 10.0;
     final direction = Directionality.of(context);
-    final previews = _previews[t.sheet] ??= {};
     final ink = t.color('app-ink');
 
     Widget option(Look look, double width) {
       final on = chosen == look && (look != Look.ghost || app.theme == 'dark');
-      final preview = previews.putIfAbsent(
-        (look, direction),
-        () => _WindowPreview(Tokens.root(t.sheet, attrs: look.attrs(platform: 'desktop', theme: 'dark')), direction),
-      );
+      final preview = WindowPreview.of(t, look, direction);
       return SizedBox(
         width: width,
         child: GlacierPressable(
@@ -136,10 +129,20 @@ class ThemePicker extends StatelessWidget implements PaneFindable {
 
 /// A miniature conversation at a fixed logical scale. No screenshot assets
 /// or sample account are needed to show the selected row and bubble edges.
-class _WindowPreview extends CustomPainter {
-  _WindowPreview(this.page, this.direction)
+class WindowPreview extends CustomPainter {
+  WindowPreview._(this.page, this.direction)
     : side = page.child(classes: {'app-side'}),
       rail = page.child(classes: {'app-side', 'app-rail'});
+
+  // Preview styles depend only on the sheet and the built-in preset. Keep
+  // selection, locale and hover state on the live controls, outside this cache.
+  static final _made = Expando<Map<(Look, String, TextDirection), WindowPreview>>();
+
+  /// [look] as a window of the app, [theme] being which half of a look that has both.
+  static WindowPreview of(Tokens t, Look look, TextDirection direction, {String theme = 'dark'}) => (_made[t.sheet] ??= {}).putIfAbsent(
+        (look, theme, direction),
+        () => WindowPreview._(Tokens.root(t.sheet, attrs: look.attrs(platform: 'desktop', theme: theme)), direction),
+      );
 
   final Tokens page, side, rail;
   final TextDirection direction;
@@ -224,14 +227,16 @@ class _WindowPreview extends CustomPainter {
     bubble(75, 23, 49);
     bubble(111, 40, 38, mine: true);
     bubble(75, 57, 32);
-    final edge = page.colorOf('var(--app-control-rule, var(--app-graphite-edge))');
+    // As the box itself is drawn (ComposerBox): Graphite's light half has none of its own.
+    final styled = page.graphite || page.raw('app-compose-shape') != null;
+    final edge = styled ? page.colorOf('var(--app-control-rule, var(--app-graphite-edge))') : page.controlRule;
     final line = page.raw('app-compose-shape') == 'line';
     box(
       75,
       76,
       74,
       9,
-      page.color('app-graphite-compose'),
+      page.color(styled ? 'app-graphite-compose' : 'app-paper-2'),
       r: page.lenOf('var(--app-compose-radius, 10px)') / 4,
       edge: line ? null : edge,
     );
@@ -241,5 +246,5 @@ class _WindowPreview extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_WindowPreview old) => old.page != page || old.direction != direction;
+  bool shouldRepaint(WindowPreview old) => old.page != page || old.direction != direction;
 }
