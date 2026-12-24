@@ -1397,9 +1397,15 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     } catch (e) {
       // Stopped, its connections closed under it ([leaveDrives]): nothing to say, and the uploads behind it go on.
       if (t._cancel) return;
-      // A browser's file that can't be read any more (moved, deleted or changed since it was picked: NotReadableError).
-      if (src == null) rethrow;
-      t._fail('The file couldn\'t be read. Add it again.');
+      if (src != null) {
+        // A browser's file that can't be read any more (moved, deleted or changed since it was picked: NotReadableError).
+        t._fail('The file couldn\'t be read. Add it again.');
+      } else {
+        // Anything else, such as an answer from the relay this app can't read: said, with Try again, or it would stand
+        // as going up for good and the message waiting on it would never be told.
+        debugPrint('An upload stopped: ${e.runtimeType}');
+        t._fail('It didn\'t go up. Try again.');
+      }
       await _settle(t);
     }
   }
