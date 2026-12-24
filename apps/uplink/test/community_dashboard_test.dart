@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -347,6 +348,103 @@ void main() {
     await settle(tester);
     expect(_key('tldr-widget-dms'), findsNothing);
     expect(_key('tldr-card-net:slack:general'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  // Home's TL;DR is on unless switched off, and fills an empty pane: with nothing opened in the community's place,
+  // removing its dashboard only seemed to swap one TL;DR for another.
+  testWidgets("a workspace's dashboard is removed from its row or its page, with Home's TL;DR on", (tester) async {
+    final (n, _) = (await tester.runAsync(() => connected(slackService)))!;
+    Inbox.instance = Inbox.of([n]);
+    app.setFlag(tldrChoice, true);
+    final scope = TldrScope.workspace(n, n.workspaces.first)..setEnabled(app, true);
+    await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(1440, 920), platform: 'desktop');
+    AppShellState.live!.openWorkspace(n, scope.workspace!);
+    await settle(tester);
+
+    String shown() => tester.widget<InboxChatScreen>(find.byType(InboxChatScreen)).chatId;
+    void removed() {
+      expect(scope.enabled(app), isFalse);
+      expect(_key('tldr-row-${scope.key}'), findsNothing);
+      expect(find.byType(TldrDashboard), findsNothing);
+      // What it opens on without a dashboard: a conversation of its own, the other workspace's left alone.
+      expect(shown(), isIn(['dm', 'general']));
+    }
+
+    await tester.tap(_key('tldr-row-${scope.key}'), buttons: kSecondaryButton);
+    await settle(tester);
+    await _press(tester, find.text('Remove TL;DR dashboard'));
+    removed();
+
+    await _press(tester, _key('workspace-title'));
+    await _press(tester, find.text('Add TL;DR dashboard'));
+    expect(_key('tldr-dashboard-${scope.key}'), findsOneWidget);
+    await _press(tester, _key('tldr-more'));
+    await _press(tester, find.text('Remove TL;DR dashboard'));
+    removed();
+
+    await _press(tester, _key('workspace-title'));
+    await _press(tester, find.text('Add TL;DR dashboard'));
+    await _press(tester, _key('workspace-title'));
+    await _press(tester, find.text('Remove TL;DR dashboard'));
+    removed();
+
+    // With a conversation open beside the list, that conversation stays.
+    final open = shown();
+    scope.setEnabled(app, true);
+    await settle(tester);
+    await tester.tap(_key('tldr-row-${scope.key}'), buttons: kSecondaryButton);
+    await settle(tester);
+    await _press(tester, find.text('Remove TL;DR dashboard'));
+    removed();
+    expect(shown(), open);
+    await tester.pump(AccountHelper.saveAfter);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("a circle's dashboard is removed from its row, with Home's TL;DR on", (tester) async {
+    final circle = _circle('8');
+    app.setFlag(tldrChoice, true);
+    final scope = TldrScope.circle(circle)..setEnabled(app, true);
+    await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(1440, 920), platform: 'desktop');
+    final shell = AppShellState.live!;
+    shell.openCircle(circle);
+    await settle(tester);
+    expect(_key('tldr-dashboard-${scope.key}'), findsOneWidget);
+    await tester.tap(_key('tldr-row-${scope.key}'), buttons: kSecondaryButton);
+    await settle(tester);
+    await _press(tester, find.text('Remove TL;DR dashboard'));
+    expect(scope.enabled(app), isFalse);
+    expect(_key('tldr-row-${scope.key}'), findsNothing);
+    expect(find.byType(TldrDashboard), findsNothing);
+    expect(shell.pageOpen, isTrue);
+    expect(shell.circleOpen, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("on a phone a dashboard is removed by holding its row, or from its page", (tester) async {
+    final circle = _circle('9');
+    final scope = TldrScope.circle(circle)..setEnabled(app, true);
+    await pumpScreen(tester, await loadSheet(tester), const AppShell(), app, size: const Size(375, 820));
+    AppShellState.live!.openCircle(circle);
+    await settle(tester);
+    await tester.longPress(_key('tldr-row-${scope.key}'));
+    await settle(tester);
+    await _press(tester, find.text('Remove TL;DR dashboard'));
+    expect(scope.enabled(app), isFalse);
+    expect(_key('tldr-row-${scope.key}'), findsNothing);
+
+    scope.setEnabled(app, true);
+    await settle(tester);
+    await _press(tester, _key('tldr-row-${scope.key}'));
+    expect(_key('tldr-dashboard-${scope.key}'), findsOneWidget);
+    await _press(tester, _key('tldr-more'));
+    await _press(tester, find.text('Remove TL;DR dashboard'));
+    expect(scope.enabled(app), isFalse);
+    expect(find.byType(TldrDashboard), findsNothing);
+    expect(find.byType(CircleScreen), findsOneWidget);
+    expect(_key('tldr-row-${scope.key}'), findsNothing);
+    expect(Circles.instance.unread(circle), 2);
     expect(tester.takeException(), isNull);
   });
 

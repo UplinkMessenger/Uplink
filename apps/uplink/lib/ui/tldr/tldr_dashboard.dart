@@ -63,6 +63,7 @@ import '../circles/circle_screen.dart' show CircleRowFace, pressCircleSpace;
 import '../circles/circle_view.dart' show CircleSpaceView;
 import '../circles/members_drawer.dart' show showMembersDrawer;
 import '../command_palette/command_palette.dart' show SearchDigestStrip;
+import '../community_dashboard.dart' show showDashboardMenu;
 import '../common.dart' show push, MenuTarget, showChoices, Choice, Avatar, IconTap, UnreadBadge, listWhen, messageWhen, shortDateRange, toast, longDay;
 import '../followed_topics.dart';
 import '../inbox_ui.dart' show inboxTab, inboxMark, openInboxChat, InboxChatScreen;
@@ -873,6 +874,10 @@ class _Head extends StatelessWidget {
             Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: editAction))
           else
             editAction,
+          // A community's dashboard is removed here too, as Home's has its switch.
+          if (scope != null)
+            IconTap(key: const ValueKey('tldr-more'), icon: Lucide.ellipsis, label: 'More', size: 18, box: 40,
+                color: t.color('app-ink-2'), onPressed: () => showDashboardMenu(context, scope)),
           if (scope == null && !standalone) SizedBox(width: t.space(3)),
           if (scope == null && !standalone && box.maxWidth >= 475) ...[
             ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * .28), child: Tr('Dashboard', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-2')))),

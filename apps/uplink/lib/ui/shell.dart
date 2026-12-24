@@ -1542,10 +1542,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       });
     });
     if (_wide && !dashboard && !here && !bare) {
-      // Its first channel with something unread, else its first channel by name.
-      final chats = [for (final c in network.shownChats) if (w?.workspaceOf(c.id)?.id == ws.id) c];
-      final channel = chats.where((c) => c.unread > 0).firstOrNull ??
-          (chats.where((c) => w?.kindOf(c.id) == WorkspaceChatKind.channel).toList()..sort((a, b) => a.title.compareTo(b.title))).firstOrNull;
+      final channel = _firstChannel(network, ws.id);
       if (channel != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           final ctx = _side.currentContext;
@@ -1555,6 +1552,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         });
       }
     }
+  }
+
+  /// What a workspace opens on: its first channel with something unread, else its first channel by name.
+  InboxChat? _firstChannel(InboxNetwork network, String workspace) {
+    final w = workspacesOf(network);
+    final chats = [for (final c in network.shownChats) if (w?.workspaceOf(c.id)?.id == workspace) c];
+    return chats.where((c) => c.unread > 0).firstOrNull ??
+        (chats.where((c) => w?.kindOf(c.id) == WorkspaceChatKind.channel).toList()..sort((a, b) => a.title.compareTo(b.title))).firstOrNull;
   }
 
   /// A wide pane keeps the local dashboard under its conversations, just as
@@ -1577,10 +1582,23 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     }
   }
 
-  /// A phone may have unfolded with the dashboard still on its own route.
+  /// Puts [scope]'s dashboard away once it is removed. A pane that showed it opens what the community opens on without
+  /// one: left empty it would show Home's TL;DR, as though the dashboard were still there. Any other page stays.
   void closeDashboard(TldrScope scope) {
+    // On a route of its own on a phone, which may have unfolded since.
     final page = _page;
-    if (page is TldrDashboard && page.scope?.key == scope.key) close();
+    final routed = page is TldrDashboard && page.scope?.key == scope.key;
+    if (routed) close();
+    if (!_wide || settingsOpen || (_open != null && !routed)) return;
+    if (scope.isCircle && _circleSeed == scope.id) {
+      setState(() => _landing = (seed: scope.id, until: DateTime.now().add(const Duration(minutes: 2))));
+      _landIfReady();
+    } else if (!scope.isCircle && _workspaceKey == scope.key) {
+      final network = scope.network!;
+      final channel = _firstChannel(network, scope.id);
+      final ctx = _side.currentContext;
+      if (channel != null && ctx != null) openWorkspaceChat(ctx, network, channel.id, title: channel.title);
+    }
   }
 
   /// Takes the workspace [key] out of the list's place, where it is open (signed out of, or hidden).
