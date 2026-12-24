@@ -74,12 +74,18 @@ void main() {
       expect([p.r, p.g, p.b], [closeTo(255, 4), closeTo(127, 4), closeTo(127, 4)], reason: who);
     }
 
-    // Red with nothing beside it: as much red at the edge as in the red and the white either side of it.
-    final edge = img.Image(width: 500, height: 500, numChannels: 4);
-    img.fillRect(edge, x1: 0, y1: 0, x2: 250, y2: 499, color: img.ColorRgba8(255, 0, 0, 255));
-    void hasNoRim(String b64, String who) {
-      final made = img.decodeJpg(base64Decode(b64))!;
-      expect(made.map((p) => p.r).reduce(min), greaterThan(225), reason: who);
+    // Red with nothing beside it, and the same with white beside it: a JPEG blends colours at an edge by itself, so the
+    // one is held to the other and not to a number.
+    final clear = img.Image(width: 500, height: 500, numChannels: 4);
+    final white = img.Image(width: 500, height: 500)..clear(img.ColorRgb8(255, 255, 255));
+    for (final picture in [clear, white]) {
+      img.fillRect(picture, x1: 0, y1: 0, x2: 250, y2: 499, color: img.ColorRgba8(255, 0, 0, 255));
+    }
+    void areAlike(String? one, String? other, String who) {
+      final a = img.decodeJpg(base64Decode(one!))!, b = img.decodeJpg(base64Decode(other!))!;
+      expect((a.width, a.height), (b.width, b.height));
+      final (x, y) = (a.getBytes(), b.getBytes());
+      expect([for (var i = 0; i < x.length; i++) (x[i] - y[i]).abs()].reduce(max), lessThan(12), reason: who);
     }
 
     addTearDown(() => forceDartPictureJpegs = false);
@@ -91,10 +97,13 @@ void main() {
     isPink(face.sharp, 'a face');
     isPink(face.small, 'a small face');
     isPink(inDart.sharp, 'a face, by Dart');
-    final rimmed = img.encodePng(edge), cut = (await profilePictureOf(rimmed))!;
-    hasNoRim(cut.sharp, 'a face');
-    hasNoRim(cut.small, 'a small face');
-    hasNoRim((await profilePictureInDart(rimmed))!.small, 'a small face, by Dart');
+    final (rim, plain) = (img.encodePng(clear), img.encodePng(white));
+    for (final (who, make) in [('as this device does', profilePictureOf), ('by Dart', profilePictureInDart)]) {
+      final (a, b) = ((await make(rim))!, (await make(plain))!);
+      areAlike(a.sharp, b.sharp, 'a face, $who');
+      areAlike(a.small, b.small, 'a small face, $who');
+      areAlike(a.full, b.full, 'a whole face, $who');
+    }
   });
 
   test('crop coordinates follow EXIF orientation before JPEG encoding', () async {
