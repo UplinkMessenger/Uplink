@@ -3,7 +3,7 @@
 Matt, 2026-11-15: "Lets wire it up for signal through the mautrix". A helper process, `signal-sidecar`, built on
 mautrix-signal's signalmeow (AGPL) and Signal's libsignal, linked to the person's Signal account as a secondary device
 (as Signal Desktop is). The app (lib/inbox/signal.dart) runs it as a child process on the phone and on a computer and
-speaks JSON lines over its stdin and stdout, as it does with the Google Messages helper (sidecar/gmessages).
+speaks JSON lines over its stdin and stdout, as it does with the Google Messages helper (native/bridges/gmessages).
 
 Run: `signal-sidecar --dir <folder>`. The folder holds its SQLite store (`signal.db`). Logs go to stderr.
 

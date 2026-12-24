@@ -3,7 +3,7 @@
 Matt, 2026-11-17: "Let's add support for matrix, microsoft teams and google chat". A helper process, `matrix-sidecar`,
 built on mautrix-go (MPL-2.0) with its pure-Go Olm/Megolm (`goolm`), signed in to the person's Matrix account as a
 device of its own. The app (lib/inbox/matrix.dart) runs it as a child process on the phone and on a computer and speaks
-JSON lines over its stdin and stdout, as it does with the Signal helper (sidecar/signal).
+JSON lines over its stdin and stdout, as it does with the Signal helper (native/bridges/signal).
 
 Run: `matrix-sidecar --dir <folder>`. The folder holds `session.json`, `matrix.db`, `rooms.json` and `avatars/`
 (README.md). Logs go to stderr.

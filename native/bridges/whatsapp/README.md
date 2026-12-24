@@ -17,7 +17,7 @@ Uplink itself is a separate program: it starts this one (`whatsapp-sidecar --dir
 over its standard input and output, one JSON object a line (PROTOCOL.md). The folder holds the SQLite store
 (`whatsapp.db`, the device's keys, readable by the person alone), `whatsapp.log` and cached avatars.
 
-Build (Go 1.26 or later, cgo): `tool/build-whatsappsidecar.sh mac` or `android` (the NDK's clang), or here
+Build (Go 1.26 or later, cgo): `tool/build/build-whatsappsidecar.sh mac` or `android` (the NDK's clang), or here
 
     CGO_ENABLED=1 go build -trimpath -ldflags=-s -o whatsapp-sidecar .
 

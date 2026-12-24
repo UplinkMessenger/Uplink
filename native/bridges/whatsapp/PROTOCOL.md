@@ -4,7 +4,7 @@ Matt, 2026-11-17: "enable whatsapp but warn the user that it's unsupported by wh
 `whatsapp-sidecar`, built on [whatsmeow](https://github.com/tulir/whatsmeow) (MPL-2.0, the library mautrix-whatsapp is
 built on), linked to the person's WhatsApp account as a linked device (as WhatsApp Web is). The app
 (lib/inbox/whatsapp.dart) runs it as a child process on the phone and on a computer and speaks JSON lines over its
-stdin and stdout, in the same shape as the Signal helper (sidecar/signal/PROTOCOL.md).
+stdin and stdout, in the same shape as the Signal helper (native/bridges/signal/PROTOCOL.md).
 
 WhatsApp does not support or allow other apps. WhatsApp may suspend or ban accounts it finds using unofficial ones; the
 app says so before linking (lib/ui/inbox_signin_whatsapp.dart).

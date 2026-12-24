@@ -3,7 +3,7 @@
 //
 // Matt, 2026-11-17: "enable whatsapp but warn the user that it's unsupported by whatsapp". It links to the person's
 // WhatsApp account as a linked device, as WhatsApp Web does, and speaks JSON lines over standard input and output, in
-// the same shape as the Signal helper (sidecar/signal). Requests, each with an "id" its answer carries back:
+// the same shape as the Signal helper (native/bridges/signal). Requests, each with an "id" its answer carries back:
 //
 //	{"id":1,"op":"status"}                                    → {"linked","connected","jid","number","name"}
 //	{"id":2,"op":"link","name":"Uplink"}             → null, then events "qr" (a new one every ~20 s) and "linked" or "link_failed"

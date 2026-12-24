@@ -1,10 +1,10 @@
 # Uplink's account helpers: the protocol they share
 
-Matt, 2026-11-20: "Let's do the feasible ones but skip X and google voice": Facebook Messenger (`sidecar/messenger`,
-on mautrix-meta's messagix), Instagram (`sidecar/instagram`, on mautrix-meta's instameow: that project moved
-Instagram off messagix in 2026) and LinkedIn (`sidecar/linkedin`, on mautrix-linkedin's linkedingo). Each is a helper
+Matt, 2026-11-20: "Let's do the feasible ones but skip X and google voice": Facebook Messenger (`native/bridges/messenger`,
+on mautrix-meta's messagix), Instagram (`native/bridges/instagram`, on mautrix-meta's instameow: that project moved
+Instagram off messagix in 2026) and LinkedIn (`native/bridges/linkedin`, on mautrix-linkedin's linkedingo). Each is a helper
 process the app runs beside itself and speaks to in JSON lines over stdin and stdout, in the shape of the WhatsApp
-helper (sidecar/whatsapp/PROTOCOL.md). They speak the **same** protocol, written here, so one class in the app drives
+helper (native/bridges/whatsapp/PROTOCOL.md). They speak the **same** protocol, written here, so one class in the app drives
 all three (lib/inbox/account_helper.dart).
 
 None of these services supports or allows other apps. Each helper signs in as the person, **with the cookies of a
@@ -54,11 +54,11 @@ Every request has `id` (a number the app picks) and `op`. No other field of a re
 
 ### Optional ops: Slack only for now
 
-A helper that holds more than one workspace (Slack's: sidecar/slack/PROTOCOL.md, Workspaces) also takes `team` on
+A helper that holds more than one workspace (Slack's: native/bridges/slack/PROTOCOL.md, Workspaces) also takes `team` on
 `unlink` (that workspace alone), `chats`, `who`, `people` and `open` (the first workspace where none is named), and
 says `team`, `team_name`, `team_domain` in `sign_in`'s answer and `linked`, `workspaces` in `status`, and `team` in
 `unlinked`. The ops below are Slack's only for now; an op a helper does not know is answered with an error, so the app
-can ask any helper and fall back. Shapes in sidecar/slack/PROTOCOL.md.
+can ask any helper and fall back. Shapes in native/bridges/slack/PROTOCOL.md.
 
 | op | fields | result |
 | --- | --- | --- |
@@ -105,7 +105,7 @@ can ask any helper and fall back. Shapes in sidecar/slack/PROTOCOL.md.
 
 Slack's `chat` also carries `team`, `kind` (`channel`, `private`, `dm`, `group`), `name`, `topic`, `purpose`,
 `archived`, `member`, `mentions`; its `message` also `thread`, `replies`, `reply_users`, `last_reply`, `edited`,
-`pinned`, `mentions` (sidecar/slack/PROTOCOL.md). A helper that has none of these leaves them out.
+`pinned`, `mentions` (native/bridges/slack/PROTOCOL.md). A helper that has none of these leaves them out.
 
 A helper says only what it knows: a field it has nothing for is left out or empty, never guessed. What a helper does
 not do yet is an error from that op, in words, and is listed in its own README.

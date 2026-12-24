@@ -1,6 +1,6 @@
 package main
 
-// Discord's own markup turned into what Uplink draws (Uplink's lib/message_format.dart: **bold**, *italic*, ~~strike~~,
+// Discord's own markup turned into what Uplink draws (Uplink's lib/chat/message_format.dart: **bold**, *italic*, ~~strike~~,
 // `code`, > quotes, ||spoilers||, [words](links) are drawn as written, so those pass as they are), and a message's
 // embeds and poll as the cards Uplink draws under a message (as Slack's helper gives an app's attachments: ../slack,
 // cards.go). Nothing here reaches the network.
