@@ -295,7 +295,8 @@ class _RenderTravelMark extends RenderProxyBox {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    if (_on) _trip?.take(this, chosen: false);
+    // A row moved whole into another list comes with the scope it left, which may be gone. [show] gives it its new one.
+    if (_on && (_trip?.ground?.attached ?? false)) _trip!.take(this, chosen: false);
   }
 
   @override

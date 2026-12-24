@@ -55,6 +55,31 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Travel: the chosen row moves whole into another list, and the one it left goes ($motion)', (tester) async {
+      final kept = GlobalKey();
+      var short = false, chosen = 0;
+      final set = await stage(
+        tester,
+        () => TravelScope(
+          key: ValueKey(short),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [KeyedSubtree(key: kept, child: row(0, chosen)), for (var i = 1; i < (short ? 2 : 4); i++) row(i, chosen)]),
+        ),
+        motion: motion,
+      );
+      set(() => short = true);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await settle(tester);
+      // The new list's own mark goes on from there.
+      set(() => chosen = 1);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(SchedulerBinding.instance.hasScheduledFrame, moves);
+      await settle(tester);
+      still();
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('Unfold: opens room, holds what it showed while it leaves, then is gone ($motion)', (tester) async {
       Widget? bar;
       const box = SizedBox(key: ValueKey('bar'), width: 200, height: 60);
