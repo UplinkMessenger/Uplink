@@ -1,3 +1,5 @@
+// The chunk maps that let an update fetch only the parts that changed (tool/lib/update_chunks.mjs). The Rust code in
+// native/uplink-update must write the same bytes, so this needs cargo. Run with node --test.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';

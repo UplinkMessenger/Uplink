@@ -1,3 +1,5 @@
+// The parts a release is made of, tried without a server: resuming only from unchanged sources, judging what each
+// update feed says, packing the web build, and rolling relays out with a canary first. Run with node --test.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';

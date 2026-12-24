@@ -1,3 +1,6 @@
+// Tests tool/ci/quality/dart_processing.dart, which points out heavy work a pull request adds to the main thread. In
+// the sample below, each line that should be reported ends in a tick. Uses no test package: run it with
+// dart dart_processing_test.dart from this folder.
 import 'dart_processing.dart';
 
 void main() {

@@ -1,3 +1,5 @@
+// Runs tool/release/release-all.mjs whole in a scratch folder, with stand-ins for git, gh and each platform's script.
+// A release that stopped half way picks up only what is missing, and never without a passed security check.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

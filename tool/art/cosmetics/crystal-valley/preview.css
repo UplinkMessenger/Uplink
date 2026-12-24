@@ -1,3 +1,5 @@
+/* The looks of the Crystal Valley preview page (index.html here): the views, the backgrounds to try the art on, and a
+   sample profile card. */
 * { box-sizing:border-box }
 :root {
   --line:#ffffff18; --active:#282a38; --ink:#f5f5fa; --muted:#b1b4c3; --tint:#c9ceff;

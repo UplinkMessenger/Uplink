@@ -1,3 +1,5 @@
+// The check that stops a deploy from turning off a relay's sign-in protections (tool/lib/relay_policy.py), on made-up
+// settings. Also reads the script tool/release/deploy-relay.mjs would send, for its order and for leaked secrets.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, copyFileSync, writeFileSync, rmSync } from 'node:fs';

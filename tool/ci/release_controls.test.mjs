@@ -1,3 +1,5 @@
+// Rules the CI workflows must keep: actions pinned to a commit, write access only in reviewed jobs, and no pull request
+// code in the jobs that publish. Reads the YAML in .github/workflows and tool/ci with Ruby. Run with node --test.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';

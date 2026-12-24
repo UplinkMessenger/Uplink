@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// The Android release, and the web client after it. The other platforms have scripts of their own beside this one, and
+// tool/release/release-all.mjs runs them all.
 /**
  * Builds, checks and publishes an Uplink release to the box (the server Ghost.md and Ghost Keyboard deploy
  * to), where installed copies find it and update themselves (android/.../Updater.kt). Ghost Keyboard's

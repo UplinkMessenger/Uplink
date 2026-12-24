@@ -1,3 +1,5 @@
+/* The looks and the motion of the motion lab (tool/motion-lab/index.html). It imitates the app's animations in CSS:
+   the real ones are in lib/ui/interaction_motion.dart. */
 @font-face {
   font-family: Inter;
   src: url('../../assets/fonts/InterVariable-latin.ttf');

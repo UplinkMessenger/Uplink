@@ -1,3 +1,5 @@
+// Moves running relays to a new build: put it on every host, restart one as a canary, then a few at a time, and roll
+// back any that stops answering. tool/release/deploy-relays.mjs is the command, and supplies the hosts and SSH.
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Checks that this checkout is clean and is the commit on GitHub's main, as every release needs. Despite its name, it
+// publishes nothing. Run with node tool/publish-source.mjs.
 // Historical command kept for release automation. All checks are read-only.
 import {fileURLToPath} from 'node:url';
 import {verifyReleaseSource} from './lib/release_source.mjs';

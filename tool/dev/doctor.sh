@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Says what this computer lacks for building the app, and fails unless Flutter is the version CI pins in
+# .github/workflows/pr-ci.yml. Use it as make doctor.
 set -euo pipefail
 
 pin() {

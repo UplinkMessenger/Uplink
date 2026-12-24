@@ -1,3 +1,5 @@
+// The files the web app's page asks for ahead of time (tool/lib/web_early.mjs), run through web/flutter_bootstrap.js:
+// each is fetched once, and one that failed is asked for again. Run with node --test.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

@@ -1,3 +1,5 @@
+// Switches the Crystal Valley preview between its views, backgrounds and speeds. Half speed is made by the server
+// (tool/cosmetic_motion/serve.mjs), so that button is hidden when the page is opened as a file.
 const root = document.documentElement;
 const $ = selector => document.querySelector(selector);
 const all = selector => document.querySelectorAll(selector);

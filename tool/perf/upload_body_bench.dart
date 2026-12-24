@@ -1,3 +1,6 @@
+// Times preparing a 4 MiB upload: sealing it and taking its checksum in one trip to a worker (UploadBody in
+// lib/files/files_api.dart), and in two, as it was before.
+// Run with flutter test --no-pub --reporter expanded tool/perf/upload_body_bench.dart on a Mac or Windows.
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';

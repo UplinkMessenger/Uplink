@@ -1,3 +1,5 @@
+// Compresses the files of a web build ahead of time, a .br and a .gz beside each, for the relay to send as they are.
+// tool/build/build-web.mjs keeps the results in build/web-compression, so an unchanged file is not packed again.
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

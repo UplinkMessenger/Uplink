@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Moves the relays that are already set up to this checkout's build (tool/lib/relay_rollout.mjs), never their settings.
+// The hosts are listed in ~/.config/uplink/relays.tsv. tool/release/deploy-relay.mjs sends the settings.
 // Check by default. --deploy rolls the regions, --deploy --primary rolls Seattle alone.
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';

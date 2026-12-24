@@ -1,3 +1,6 @@
+// Times loading 50,000 kept messages as the app starts: the Rust reader (lib/standalone/restore.dart) and the Dart
+// one it falls back on.
+// Run with flutter test --no-pub --reporter expanded tool/perf/standalone_restore_bench.dart on a Mac or Windows.
 import 'dart:convert';
 import 'dart:io';
 

@@ -1,3 +1,5 @@
+// Which CI badges the website serves: a label, a repository and a workflow for each. tool/release/deploy-badges.mjs
+// sends this list to the server, where tool/ci/ci_badges.py draws them. tool/ci/badges.mjs draws a separate set.
 import { projects } from '../../website/public/tests/projects.mjs';
 
 const labels = {

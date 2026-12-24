@@ -1,3 +1,6 @@
+// Times sealing and opening 4 MiB of a shared file on a worker, in Rust and in Dart. Both must give the same bytes.
+// Run with flutter test --no-pub --reporter expanded tool/perf/file_chunk_bench.dart on a Mac or Windows.
+
 // ignore_for_file: invalid_use_of_visible_for_testing_member
 
 import 'package:flutter/foundation.dart';

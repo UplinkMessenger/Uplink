@@ -1,3 +1,5 @@
+// The pictures of each companion repository's latest CI run (tool/ci/project_status.mjs): which run counts as the
+// latest, which reports are refused, and that the website draws the same picture. Run with node --test.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';

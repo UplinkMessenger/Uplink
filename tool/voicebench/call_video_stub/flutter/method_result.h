@@ -1,3 +1,4 @@
+// Stand-in for Flutter's own, so windows/runner/call_video.h compiles on a Mac or Linux.
 #ifndef STUB_METHOD_RESULT_H_
 #define STUB_METHOD_RESULT_H_
 namespace flutter {

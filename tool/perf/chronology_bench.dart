@@ -1,3 +1,5 @@
+// Times putting messages in order of date, in Rust and in the Dart it replaced, for chats and for network inboxes.
+// Run with flutter test --no-pub --reporter expanded tool/perf/chronology_bench.dart on a Mac or Windows.
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/compute/native_compute.dart';
