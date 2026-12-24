@@ -84,7 +84,7 @@ bool isEmojiRun(String s, {int max = 12}) {
   return true;
 }
 
-/// How many times [parseReaction] has run: a test counts by it (test/perf_audit6_convlist_test.dart).
+/// How many times [parseReaction] has run: a test counts by it (test/ui/chat/perf_audit6_convlist_test.dart).
 int reactionParses = 0;
 
 /// Reads [text] as a reaction, or null when it is an ordinary message.
@@ -168,7 +168,7 @@ bool quoteMatches(String quote, String body) {
   return q.length >= 2 && same(q, b);
 }
 
-/// The same of words said loud (lib/ui/loud.dart), quoted with or without what says so.
+/// The same of words said loud (lib/ui/calls/loud.dart), quoted with or without what says so.
 bool _quotes(String quote, String body) {
   if (quoteMatches(quote, body)) return true;
   final said = sentWith(body).text;

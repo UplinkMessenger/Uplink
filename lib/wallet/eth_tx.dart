@@ -2,7 +2,7 @@
 /// EIP-1559 transaction (type 2) Monad takes, and a signature over a 32-byte hash with the account's curve.
 ///
 /// Nothing here talks to anything or keeps anything: a transaction is written out, signed with a key it is handed,
-/// and given back as the bytes `eth_sendRawTransaction` takes. test/own_wallet_test.dart holds it to transactions
+/// and given back as the bytes `eth_sendRawTransaction` takes. test/wallet/own_wallet_test.dart holds it to transactions
 /// Foundry's `cast mktx` signed with the same key.
 library;
 

@@ -25,7 +25,7 @@ import '../sms.dart';
 import '../chat/snooze.dart';
 import '../stardust/tips.dart' show foldTips;
 import '../summaries.dart';
-import '../ui/chat_rail.dart' show ChatRail, RailMark;
+import '../ui/chat/chat_rail.dart' show ChatRail, RailMark;
 import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart' show HangoutMessage;
 import '../voice/voice.dart' show VoiceChannel;
@@ -55,7 +55,7 @@ class ChatMapWarmup {
   final _nearbySpaces = <String>{};
 
   /// How many chats were taken up to be looked at, in debug builds alone: a test counts by it
-  /// (test/perf_audit6_topics_test.dart).
+  /// (test/topics/perf_audit6_topics_test.dart).
   @visibleForTesting
   static int debugTasks = 0;
 

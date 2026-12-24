@@ -1,4 +1,4 @@
-// Call signs on film (lib/ui/call_sign.dart). Each film also writes the notes it heard beside itself, as JSON, which
+// Call signs on film (lib/ui/calls/call_sign.dart). Each film also writes the notes it heard beside itself, as JSON, which
 // tool/motion/call_sign.py makes into sound.
 import 'dart:convert';
 import 'dart:io';
@@ -7,8 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/island_notice.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/ui/add_me.dart';
-import 'package:ghost_messaging/ui/call_sign.dart';
+import 'package:ghost_messaging/ui/people/add_me.dart';
+import 'package:ghost_messaging/ui/calls/call_sign.dart';
 
 import '../studio/fixtures.dart';
 import 'film.dart';

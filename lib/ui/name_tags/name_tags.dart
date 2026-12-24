@@ -20,9 +20,9 @@ import 'package:flutter/widgets.dart';
 import 'package:uplink_icons/svg_path.dart';
 
 import '../../me/cosmetics.dart' show CosmeticCatalog;
-import '../crystal_valley.dart';
-import '../fx_cache.dart';
-import '../ion_name.dart' show IonClock;
+import '../look/crystal_valley.dart';
+import '../look/fx_cache.dart';
+import '../look/ion_name.dart' show IonClock;
 
 
 part 'name_tag_emblems.g.dart';
@@ -489,7 +489,7 @@ class NameTag extends StatelessWidget {
   static double plateFor(double fontSize) => fontSize * 2.15;
 
   /// How much of the plate [id]'s box, at its left, is room for its effect (wings, an orbit) and not the plate, for a
-  /// name of [fontSize]: what a chat may let hang out past the name's column (lib/ui/flat_line.dart). 0 for no plate.
+  /// name of [fontSize]: what a chat may let hang out past the name's column (lib/ui/chat/flat_line.dart). 0 for no plate.
   static double leftRoomOf(String id, double fontSize) {
     final s = nameplateStyle(id);
     if (s == null) return 0;

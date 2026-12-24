@@ -281,7 +281,7 @@ class TopicSuggestions extends ChangeNotifier with WidgetsBindingObserver {
   static const recent = 100;
 
   /// How many looks were begun and how many messages' words they went through, in debug builds alone: a test counts by
-  /// them (test/perf_audit6_topics_test.dart).
+  /// them (test/topics/perf_audit6_topics_test.dart).
   @visibleForTesting
   static int debugLooks = 0, debugRead = 0;
 

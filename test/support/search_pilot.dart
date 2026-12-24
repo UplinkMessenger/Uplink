@@ -4,10 +4,10 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/ui/command_palette/command_palette.dart';
-import 'package:ghost_messaging/ui/nav_style.dart';
-import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/shell/nav_style.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart';
 
-import '../inbox_screens_test.dart' show FakeNetwork;
+import '../inbox/inbox_screens_test.dart' show FakeNetwork;
 import 'list_harness.dart';
 
 /// Drive the shipped Messages tab with a synthetic local inbox.

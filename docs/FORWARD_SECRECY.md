@@ -21,8 +21,8 @@ circles' keys since 2026-12-06.
 
 Code: `packages/uplink_crypto/lib/forward_secrecy.dart` (friends and an account's own devices), `lib/circles/circle_keys.dart` (circles),
 with the switchboard (`lib/net/switchboard.dart`), the circle's room (`CircleRoom` in `lib/circles/circles.dart`) and a
-space's chat (`HangoutRoom` in `lib/voice/hangout.dart`) using them. Tests: `test/forward_secrecy_test.dart`,
-`test/circle_keys_test.dart`.
+space's chat (`HangoutRoom` in `lib/voice/hangout.dart`) using them. Tests: `test/friends/forward_secrecy_test.dart`,
+`test/circles/circle_keys_test.dart`.
 
 Post-quantum (ML-KEM-768 beside P-256 in each friends' packet, a choice in Settings › Security › Encryption method since
 0.13.17 and the default from 0.13.18) is designed in docs/POST_QUANTUM.md.
@@ -225,7 +225,7 @@ undone for a circle. So, in steps:
 
 1. **Every device takes part, none makes a key** (2026-11-26, `enabled` on, `makes` off). Devices that update hold
    inboxes and can take and read a key the day one is made. Nothing changes for anyone meanwhile. Tested:
-   `test/circle_keys_test.dart`, "a device that doesn't make keys changes nothing at a ban, and still takes and reads a
+   `test/circles/circle_keys_test.dart`, "a device that doesn't make keys changes nothing at a ban, and still takes and reads a
    key a device that does made".
 2. **Close the gaps for chat and calls** (2026-11-28, done):
    - *A brand-new device sealing with the seed's key.* Every new key is named in the manifest too (`ke`, signed by the
@@ -239,7 +239,7 @@ undone for a circle. So, in steps:
      connection, as on coming back to the room.
    - *Packets under an old key taken forever.* See "Nothing under an older key is taken" below.
 
-   Tested in `test/circle_keys_test.dart` (the tests after "GMFB-26, step 2").
+   Tested in `test/circles/circle_keys_test.dart` (the tests after "GMFB-26, step 2").
 3. **Switch `makes` on** once nearly every device has updated past step 1 (Matt's call: it is the moment older builds
    stop reading a circle that bans someone). Done in 0.13.13 (2026-12-04; Matt: "switch on next release").
 4. **Files spaces** under epochs (D10, 2026-12-06): built behind `CircleKeys.files`, off at first, **on** since
@@ -355,7 +355,7 @@ Matt, 2026-12-05, of the gap "Keys heal after a device is broken into": "Yes, B5
 `CircleKeys.renews`, built off and staged as `makes` was, and **on** since 2026-12-06 (Matt: "Turn on B5"). It needs
 `makes` on too, and an owner's or admin's device online with the circle's room open: a circle whose owner and admins
 are all away gets its new key when one of them next comes. Code: `CircleKeys.renewDue`, `CircleKeys.noteSaid`,
-`Circles.lookRenewKeys`, with HangoutRoom noting messages. Tests: `test/circle_keys_test.dart`, "a new key each week".
+`Circles.lookRenewKeys`, with HangoutRoom noting messages. Tests: `test/circles/circle_keys_test.dart`, "a new key each week".
 
 Every 30 minutes, the device of a circle's owner or an admin, with the circle's room open, looks whether the circle is
 due a new key:
@@ -415,7 +415,7 @@ circle, shared with the schedule (`renewingKey`). It is **not** behind `CircleKe
 on any build that makes keys (`CircleKeys.makes`). Use it after a member's device was lost or taken, or whenever the
 owner wants a copy of an old key to stop reading. Messages from before stay readable to members, who keep every epoch
 key they held. Builds from before `enabled` stop reading the circle until they update, as at a ban. Tests:
-`test/circle_keys_test.dart` ("the owner renews the key with a press"), `test/circle_settings_test.dart` ("renew this
+`test/circles/circle_keys_test.dart` ("the owner renews the key with a press"), `test/ui/circles/circle_settings_test.dart` ("renew this
 circle's key", right to left in ar, fa, he and ur).
 
 ### Files spaces
@@ -450,7 +450,7 @@ from the seed, which someone put out still holds.
 before 0.13.23 can't open an entry under an epoch's key, so in a circle's Files space it stops seeing files added (and
 renames, moves and removals made) by updated devices once the circle has a key; files from before stay listed and
 open, and it sees the rest once it updates. What it uploads itself is still sealed the old way and still read by every
-build. Tests: `test/files_space_test.dart`, "in a circle, under its keys".
+build. Tests: `test/files/files_space_test.dart`, "in a circle, under its keys".
 
 ### History from devices, signed by each writer
 
@@ -506,7 +506,7 @@ signs it again.
   Signing is the device's own net key (`netSign`), and in a browser the browser's own too: pointycastle compiled to
   JavaScript held the page still for some 190 ms at each thing said, WebCrypto takes about one. The check was run over
   Wycheproof's 260 cases for P-256 with SHA-256 (none differed) and is held to pointycastle's in
-  `test/space_seals_test.dart`.
+  `test/voice/space_seals_test.dart`.
 - **Builds from before** read none of it: the fields are ones they pass over, a vote's and a reaction's signatures go
   in maps of their own beside them (`vs`, `rs`), and `dels` is a kind they have no case for.
 - **What it costs:** a signature is proof anyone can check. A member who shows someone a message with its signature shows
@@ -516,8 +516,8 @@ signs it again.
   their writer. A deletion from a build before has no signature: it is kept by whoever took it, so that the message
   isn't taken again, but not handed on. A signed one reaches a device that was away only from a device that took it
   signed, and only where the answer names it: a member who leaves one out can't be caught at it. The SDK doesn't speak
-  in a circle's spaces yet; when it does, the vectors are what it signs by. Tests: `test/space_seals_test.dart`,
-  `test/hangout_test.dart` ("signed history"), `test/circle_keys_test.dart` ("what was said under an older key"),
+  in a circle's spaces yet; when it does, the vectors are what it signs by. Tests: `test/voice/space_seals_test.dart`,
+  `test/voice/hangout_test.dart` ("signed history"), `test/circles/circle_keys_test.dart` ("what was said under an older key"),
   `test/live/circles_messages_live_test.dart`.
 
 ### Mixed versions in circles
@@ -612,7 +612,7 @@ connection"; `DeskLinks`, `lib/desktop/link/session.dart`).
 ## A device that isn't on your list
 
 Matt, 2026-12-05, of the gap "Keys heal after a device is broken into": "Start with A1". Code:
-`lib/account/strangers.dart`; tests: `test/strangers_test.dart`.
+`lib/account/strangers.dart`; tests: `test/account/strangers_test.dart`.
 
 Every device of an account holds its recovery words and identity key, so whoever copies one can sign in to the hub as
 another device of the identity, under a device name they make up. The hub checks only the identity's signature, and
@@ -657,8 +657,8 @@ don't say their hub name are gone (services/relay/README.md, "Devices not on the
 ## A friend's new device
 
 Matt, 2026-12-06, of the gap "Keys heal after a device is broken into": "Yes, A2 next". Code:
-`lib/friends/friend_devices.dart`, `ForwardSecrecy.onDevice` and `onUnnamedOld`, the line in `lib/ui/thread.dart`
-(`_withDeviceLines`, `_deviceLine`); tests: `test/friend_devices_test.dart`.
+`lib/friends/friend_devices.dart`, `ForwardSecrecy.onDevice` and `onUnnamedOld`, the line in `lib/ui/chat/thread.dart`
+(`_withDeviceLines`, `_deviceLine`); tests: `test/friends/friend_devices_test.dart`.
 
 The list check above sees a copied device only where it sends copies to its own account. Its friends see it however
 it is used: to read anything they send, it has to offer them a prekey under its own device name. So each app keeps the

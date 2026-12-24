@@ -6,12 +6,12 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/backgrounds.dart';
 import 'package:ghost_messaging/changelog.dart';
 import 'package:ghost_messaging/emoji/emoji_data.dart';
-import 'package:ghost_messaging/ui/emoji_suggestions.dart';
+import 'package:ghost_messaging/ui/chat/emoji_suggestions.dart';
 import 'package:ghost_messaging/ui/market/market_forms.dart';
-import 'package:ghost_messaging/ui/recording_float.dart';
-import 'package:ghost_messaging/ui/sync_watch.dart';
-import 'package:ghost_messaging/ui/video_engine.dart';
-import 'package:ghost_messaging/ui/whats_new.dart';
+import 'package:ghost_messaging/ui/calls/recording_float.dart';
+import 'package:ghost_messaging/ui/settings/sync_watch.dart';
+import 'package:ghost_messaging/ui/calls/video_engine.dart';
+import 'package:ghost_messaging/ui/shell/whats_new.dart';
 
 import 'support/list_harness.dart';
 

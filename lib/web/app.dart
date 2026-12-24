@@ -1,11 +1,11 @@
-import '../ui/sign_in_asks.dart';
-import '../ui/username_prompt.dart' show usernamePromptLive;
+import '../ui/inbox/sign_in_asks.dart';
+import '../ui/people/username_prompt.dart' show usernamePromptLive;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../ui/common.dart' show RightClick;
+import '../ui/common/common.dart' show RightClick;
 import '../appearance/accent.dart';
 import '../account/account.dart';
 import '../app_seen.dart';
@@ -16,8 +16,8 @@ import '../files/files_store.dart' show FilesStore;
 import '../keys.dart';
 import '../kit/settings_css.dart';
 import '../appearance/looks.dart';
-import '../ui/app_scale.dart';
-import '../ui/text_scale.dart';
+import '../ui/common/app_scale.dart';
+import '../ui/common/text_scale.dart';
 import '../main.dart' show InkOverrides, ghostTypography, connectSoundboardFiles;
 import '../me/me.dart';
 import 'package:uplink_routes/carrier.dart' show CarrierState;
@@ -34,8 +34,8 @@ import '../standalone/store.dart' show StoreLost;
 import '../standalone/welcome.dart';
 import '../friends/add_link.dart';
 import '../friends/pending_add_link.dart';
-import '../ui/settings.dart' show SettingsSources;
-import '../ui/shell.dart';
+import '../ui/settings/settings.dart' show SettingsSources;
+import '../ui/shell/shell.dart';
 import '../voice/space_groups.dart';
 import 'browser.dart';
 import 'emoji.dart';
@@ -334,7 +334,7 @@ void Function() watchForRemoval(Browser b, {DateTime Function()? now, Net? route
   };
 }
 
-/// The app in the page: the one frame every device has (lib/ui/shell.dart), which puts the list and what is open side
+/// The app in the page: the one frame every device has (lib/ui/shell/shell.dart), which puts the list and what is open side
 /// by side in a wide window and one over the other in a narrow one. A wide window is read at a computer's sizes and a
 /// narrow one at a phone's ([Sms.browserWide]).
 final _webNavigator = GlobalKey<NavigatorState>();
@@ -361,7 +361,7 @@ class _WebAppState extends State<WebApp> {
         child: ListenableBuilder(
           listenable: state,
           builder: (context, _) => WidgetsApp(
-            // What a new device asking to sign in is put to the person on (lib/ui/sign_in_asks.dart).
+            // What a new device asking to sign in is put to the person on (lib/ui/inbox/sign_in_asks.dart).
             navigatorKey: _webNavigator,
             title: 'Uplink',
             color: const Color(0xFF4F5BD5),
@@ -375,7 +375,7 @@ class _WebAppState extends State<WebApp> {
                 sheet: accents.of(state),
                 attrs: ghostAttrs(state, wide ? 'desktop' : 'mobile'),
                 typography: ghostTypography(state.emoji),
-                // The text size chosen in Settings, over every page, sheet and toast (GMFB-41, lib/ui/text_scale.dart).
+                // The text size chosen in Settings, over every page, sheet and toast (GMFB-41, lib/ui/common/text_scale.dart).
                 child: AppTextScale(child: InkOverrides(child: ThemeWash(child: GlacierToastProvider(child: child!)))),
               ));
             },

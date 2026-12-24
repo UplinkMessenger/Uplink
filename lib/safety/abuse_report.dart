@@ -13,7 +13,7 @@
 /// - **Opened** only on a device holding a review key ([openReport]): Marketplace › Review queue › Reports of people, on Matt's
 ///   phone or a computer that is the same him.
 ///
-/// Pure Dart, no Flutter: the relay's tests and the app's share none of this, but test/abuse_report_test.dart holds it.
+/// Pure Dart, no Flutter: the relay's tests and the app's share none of this, but test/safety/abuse_report_test.dart holds it.
 library;
 
 import 'dart:convert';

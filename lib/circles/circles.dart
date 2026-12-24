@@ -523,7 +523,7 @@ class Circles extends ChangeNotifier {
     return {for (final e in (_seen[c.seed] ?? const <String, String>{}).entries) e.key: bareName(e.value)};
   }
 
-  /// How many times [seenIn] has made its map, for a test to count (test/perf_audit6_circlechat_test.dart).
+  /// How many times [seenIn] has made its map, for a test to count (test/circles/perf_audit6_circlechat_test.dart).
   @visibleForTesting
   static int seenInCalls = 0;
 
@@ -2534,7 +2534,7 @@ class Circles extends ChangeNotifier {
   static const joinNews = Duration(days: 3);
 
   /// Someone new in one of this device's circles:
-  /// the notification on a phone, a toast in the app (lib/main.dart, lib/ui/shell.dart).
+  /// the notification on a phone, a toast in the app (lib/main.dart, lib/ui/shell/shell.dart).
   final StreamController<CircleJoin> _joined = StreamController.broadcast();
   Stream<CircleJoin> get joined => _joined.stream;
 

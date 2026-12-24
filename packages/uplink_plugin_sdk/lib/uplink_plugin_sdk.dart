@@ -596,8 +596,8 @@ enum PluginScope {
   final String hint;
 }
 
-/// Every place there is. The ones in the list of conversations and in Settings are drawn (lib/ui/conversations.dart,
-/// settings.dart here); the ones in a conversation are defined and wait for lib/ui/thread.dart to ask for them.
+/// Every place there is. The ones in the list of conversations and in Settings are drawn (lib/ui/chat/conversations.dart,
+/// settings.dart here); the ones in a conversation are defined and wait for lib/ui/chat/thread.dart to ask for them.
 abstract final class Slots {
   /// Buttons in the list's header, before New message.
   static const listHeader = ActionSlot<ListPlace>('list.header');

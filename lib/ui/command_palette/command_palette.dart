@@ -68,29 +68,29 @@ import '../../topics/followed_topics.dart' show FollowedTopics;
 import '../../voice/channels.dart';
 import '../../voice/voice.dart' show VoiceChannel, SpaceKind;
 import '../../vpn/vpn.dart';
-import '../boned.dart';
+import '../common/boned.dart';
 import '../circles/circle_face.dart' show CircleFace;
 import '../circles/circle_list.dart' show CircleBanner;
 import '../circles/circle_screen.dart' show openCircleSpaceSeed;
 import '../circles/members_drawer.dart' show CircleMemberFace, memberSearchTerms;
 import '../circles/new_circle.dart' show CirclePerson, circlePeople, circlePersonMenu;
-import '../common.dart';
-import '../conversations.dart';
-import '../feedback_screen.dart' show FeedbackButton;
+import '../common/common.dart';
+import '../chat/conversations.dart';
+import '../settings/feedback_screen.dart' show FeedbackButton;
 import '../../files/files.dart' show myFilesHere, openMyFiles;
 import '../../files/ui/file_preview.dart' show openSpaceFile;
-import '../followed_topics.dart';
-import '../hide_from_relay.dart' show chooseTunnel, tunnelSays;
-import '../inbox_ui.dart' show openInboxChat;
+import '../chat/followed_topics.dart';
+import '../network/hide_from_relay.dart' show chooseTunnel, tunnelSays;
+import '../inbox/inbox_ui.dart' show openInboxChat;
 import '../plugins_page/plugins_page.dart' show marketPlugins, pluginSearchText;
-import '../settings.dart';
-import '../settings_panes.dart' show settingsSections;
-import '../shell.dart';
-import '../watched.dart' show Look;
-import '../skeleton.dart' show SkeletonPicture;
-import '../thread.dart' show callFriend, callableFriend;
-import '../tor_chip.dart' show TorChip;
-import '../watched.dart' show DrawnFor;
+import '../settings/settings.dart';
+import '../settings/settings_panes.dart' show settingsSections;
+import '../shell/shell.dart';
+import '../calls/watched.dart' show Look;
+import '../chat/skeleton.dart' show SkeletonPicture;
+import '../chat/thread.dart' show callFriend, callableFriend;
+import '../network/tor_chip.dart' show TorChip;
+import '../calls/watched.dart' show DrawnFor;
 
 part 'command_results.dart';
 part 'command_preview.dart';
@@ -120,7 +120,7 @@ class PaletteRow {
 /// What Settings › Keyboard shortcuts calls each command the palette has a row for (lib/keys.dart), in the language
 /// drawn. Each is written out here because the words file is made from words written in the code (tool/l10n.dart),
 /// which the commands' own names, handed on by name, are not; so a row here and the same command's row in Settings
-/// are both translated by it. test/command_palette_test.dart holds the two to the same English.
+/// are both translated by it. test/ui/command_palette/command_palette_test.dart holds the two to the same English.
 String keyCommandLabel(KeyCommand c) => switch (c) {
       KeyCommand.quickSwitch => 'Command palette'.t,
       KeyCommand.search => 'Search'.t,
@@ -167,7 +167,7 @@ class CommandPalette extends StatefulWidget {
   @visibleForTesting
   static CommandPaletteState? live;
 
-  /// How many messages have been gone through for its index, counted in a test (test/perf_audit6_sources_test.dart).
+  /// How many messages have been gone through for its index, counted in a test (test/inbox/perf_audit6_sources_test.dart).
   @visibleForTesting
   static int debugMessagesRead = 0;
 
@@ -265,7 +265,7 @@ class CommandPaletteState extends State<CommandPalette> {
       if (_contacts.isNotEmpty) setState(() => _contacts = const []);
       return;
     }
-    // The phone's contacts, once the typing has stopped for a moment (as the Contacts page asks, lib/ui/contacts.dart):
+    // The phone's contacts, once the typing has stopped for a moment (as the Contacts page asks, lib/ui/people/contacts.dart):
     // typing never waits for them.
     _debounce = Timer(const Duration(milliseconds: 150), () => unawaited(_lookContacts(q)));
   }
@@ -518,7 +518,7 @@ class CommandPaletteState extends State<CommandPalette> {
     return out;
   }
 
-  /// Goes through Tor, or stops: what the title strip's onion does (lib/ui/tor_chip.dart), saying why where it can't.
+  /// Goes through Tor, or stops: what the title strip's onion does (lib/ui/network/tor_chip.dart), saying why where it can't.
   Future<void> _tor(bool on) async {
     final problem = await chooseTunnel(_shell.mounted ? _shell.context : null, on ? TunnelWay.tor : TunnelWay.off, tunnel: _tunnel);
     if (problem != null && _shell.mounted) toast(_shell.context, tunnelSays(problem), tone: GlacierToastTone.danger);

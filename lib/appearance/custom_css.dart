@@ -5,7 +5,7 @@ import '../app_state.dart';
 import 'custom_theme.dart' show contrast;
 
 /// CSS of the person's own, laid over the look in use (GMFB-41). Written in Settings › Appearance › Custom CSS
-/// (lib/ui/custom_css_editor.dart) and kept on this device ('custom_css', with 'custom_css_on').
+/// (lib/ui/look/custom_css_editor.dart) and kept on this device ('custom_css', with 'custom_css_on').
 ///
 /// What it can be is what the app's own stylesheets are to the app: the app is drawn by widgets that read named
 /// values (CSS custom properties, `--app-accent`, `--glacier-radius-md`) from rules about the page, so the CSS that

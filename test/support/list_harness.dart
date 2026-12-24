@@ -12,7 +12,7 @@ import 'package:glacier/glacier.dart';
 /// Tests that inspect SectionTabs need the light layout. Orbit uses SplitInboxSelector.
 AppState classicListState() => AppState()..set('theme', 'light');
 
-/// A phone made up for a test of the list of conversations with plugins (test/plugins_list_test.dart and the
+/// A phone made up for a test of the list of conversations with plugins (test/plugins/plugins_list_test.dart and the
 /// plugins' own tests): the channel answered from [conversations], what the screens asked of it kept in [asked],
 /// what they put on the clipboard in [copied], and the person's choices as they would be kept.
 class ListPhone {

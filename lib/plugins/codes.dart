@@ -24,7 +24,7 @@ final RegExp _notDigit = RegExp(r'\D');
 
 /// The sign-in code in [text], if it reads like one: 4 to 8 digits (or 123-456) in a text of 400 characters at
 /// most that speaks of a code. Notifier.otp's rules, to the letter: a change to one is a change to both, and
-/// test/plugin_codes_test.dart holds this one to the cases the Kotlin tests hold that one to.
+/// test/plugins/plugin_codes_test.dart holds this one to the cases the Kotlin tests hold that one to.
 String? signInCode(String text) {
   if (text.length > 400 || !_codeWord.hasMatch(text)) return null;
   return _codeDigits.firstMatch(text)?.group(0)!.replaceAll(_notDigit, '');

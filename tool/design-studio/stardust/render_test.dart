@@ -8,8 +8,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/ui/referral_page.dart';
-import 'package:ghost_messaging/ui/stardust_pass.dart';
+import 'package:ghost_messaging/ui/people/referral_page.dart';
+import 'package:ghost_messaging/ui/wallet/stardust_pass.dart';
 
 import '../../../test/support/space_call_harness.dart';
 

@@ -16,17 +16,17 @@ import '../../platform_info.dart';
 import '../../presence.dart';
 import '../../sms.dart';
 import '../../standalone/chats.dart' show UsernameChats;
-import '../watched.dart' show Watched;
-import '../boned.dart';
+import '../calls/watched.dart' show Watched;
+import 'boned.dart';
 import '../dialup/dialup.dart';
-import '../watched.dart' show Told;
+import '../calls/watched.dart' show Told;
 import 'assistant_badge.dart' show ClaudeFace;
 import 'skeleton.dart' show SkeletonPicture;
 
 /// The section colours of settings.css, one per person by their number, so a face keeps its colour everywhere.
 const _hues = ['blue', 'purple', 'coral', 'green', 'amber', 'indigo', 'orange', 'cyan', 'rose', 'mint', 'magenta', 'slate'];
 
-/// Counted in a debug build only, for a test that measures (test/perf_audit6_tokens_test.dart): how many times a
+/// Counted in a debug build only, for a test that measures (test/files/perf_audit6_tokens_test.dart): how many times a
 /// colour's name and a face's letters were worked out from the words.
 @visibleForTesting
 int debugHuesWorked = 0;
@@ -105,7 +105,7 @@ class Avatar extends StatelessWidget {
   /// How wide the mark of how someone is (online, away, busy) is on a face [face] across: a third smaller than the
   /// 0.45 of it, from 12 to 24, it was, so 0.3 of it, then a quarter. Both were too
   /// small, so 0.58 of it, with no least or most: the mark grows and shrinks with every face. Your own face at
-  /// the rail's foot and on your profile card wear it at the same share (lib/ui/profile_bubble.dart); a circle's
+  /// the rail's foot and on your profile card wear it at the same share (lib/ui/people/profile_bubble.dart); a circle's
   /// members list a little less ([dotInListOn]).
   static double dotOn(double face) => face * 0.58;
 
@@ -117,7 +117,7 @@ class Avatar extends StatelessWidget {
   /// list's, so the same share read large there.
   static double dotInSidebarOn(double face) => face * 0.44;
 
-  /// The mark on your own face at the rail's foot (lib/ui/profile_bubble.dart), well under [dotOn]: alone at the foot
+  /// The mark on your own face at the rail's foot (lib/ui/people/profile_bubble.dart), well under [dotOn]: alone at the foot
   /// of a narrow column, the share a list's faces wear read as a second face. Near its own 14 of old on the rail's
   /// face.
   static double dotInRailOn(double face) => face * 0.36;

@@ -4,8 +4,8 @@ import 'package:flutter/widgets.dart';
 
 /// The logo as it turns while the app loads or looks for an update: his film of it, four seconds that come back to
 /// where they began, going round for as long as it is
-/// shown. On a computer's launch splash (lib/desktop/ui/launch_splash.dart) and a phone's (lib/ui/launch_gate.dart),
-/// and since 2026-11-28 in the pane beside the list before a conversation is chosen (lib/ui/shell.dart, PaneLogo).
+/// shown. On a computer's launch splash (lib/desktop/ui/launch_splash.dart) and a phone's (lib/ui/shell/launch_gate.dart),
+/// and since 2026-11-28 in the pane beside the list before a conversation is chosen (lib/ui/shell/shell.dart, PaneLogo).
 ///
 /// The film is the white logo on black. The app carries it as a picture that moves (assets/art/loading-logo.webp,
 /// made by generators/loading_logo.sh in UplinkMessenger/design, which says why not the film itself), still black and white, and draws it in

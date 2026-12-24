@@ -195,7 +195,7 @@ class Words extends ChangeNotifier {
   }
 
   /// How many characters of ARB files this isolate has read so far, for the test that counts them
-  /// (test/perf_audit6_startup_test.dart).
+  /// (test/web/perf_audit6_startup_test.dart).
   @visibleForTesting
   static int parsedChars = 0;
 

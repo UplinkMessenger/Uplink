@@ -36,7 +36,7 @@ exact match; admin and treasury the Stardust owner wallet, fee 5%), which `OwnCh
 | A new key when time runs out | `Circles.paidLapsed`, from `Circles.lookRenewKeys` |
 | Posts that cost | `Circles.billsIn`, `Circles.wirePaidPosts`; `HangoutRoom.stamp`, `.mayPay`, `.pays`; `HangoutMessage.paid` (`pr`) |
 | Screens | `lib/ui/circles/circle_paid.dart` and `circle_pass_ui.dart` implement Pricing, invite terms, the chat indicator and My access |
-| Tests | `test/paid_circle_test.dart`, `test/paid_circle_gate_test.dart`, `test/paid_circle_ui_test.dart` |
+| Tests | `test/circles/paid_circle_test.dart`, `test/circles/paid_circle_gate_test.dart`, `test/circles/paid_circle_ui_test.dart` |
 
 ### The contract
 

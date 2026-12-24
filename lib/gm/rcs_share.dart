@@ -13,7 +13,7 @@ class RcsState {
   final bool webPaired;
   final bool webConnected;
 
-  /// The phone finished RCS setup (lib/ui/rcs_setup.dart `rcs_setup`), and said RCS chats are on in Google Messages.
+  /// The phone finished RCS setup (lib/ui/inbox/rcs_setup.dart `rcs_setup`), and said RCS chats are on in Google Messages.
   final bool setUp;
   final bool rcsOn;
 

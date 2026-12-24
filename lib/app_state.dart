@@ -147,7 +147,7 @@ class AppState extends ChangeNotifier implements VoiceChoices {
 
   /// The size of all the app's words, in percent of the device's own (GMFB-41: "a text-size slider"): the number
   /// kept under `text_scale`, or, where none has been, what the old four sizes were (90, 100, 115, 130). Laid over
-  /// the whole app at its root (lib/ui/text_scale.dart), where the old sizes changed a message's words only.
+  /// the whole app at its root (lib/ui/common/text_scale.dart), where the old sizes changed a message's words only.
   int get textPercent {
     final kept = num.tryParse(choice('text_scale', ''));
     return textStep(kept ?? switch (textSize) { 'small' => 90, 'large' => 115, 'larger' => 130, _ => 100 });

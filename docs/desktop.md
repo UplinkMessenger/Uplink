@@ -34,7 +34,7 @@ devices for syncing, and that computers linked the old way are converted quietly
 
 | Part | Where | What |
 | --- | --- | --- |
-| The phone's half | `android/…/Desk*.kt`, `WsClient.kt`, `ScanActivity.kt`; `lib/ui/computers.dart` | Answers the Mac from Android's own messages, sends what it asks; Settings › Computers |
+| The phone's half | `android/…/Desk*.kt`, `WsClient.kt`, `ScanActivity.kt`; `lib/ui/account/computers.dart` | Answers the Mac from Android's own messages, sends what it asks; Settings › Computers |
 | The Mac app | `macos/` and `lib/desktop/` (the same Flutter project, so the phone's screens, fonts and Glacier are its own) | The wizard, the conversations beside the one open, a composer, Settings |
 | The relay | `relay/` (Dart's own library and nothing else) | Passes sealed frames between the two when they are on different networks |
 

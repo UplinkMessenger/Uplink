@@ -47,7 +47,7 @@ class MacPlatform {
   /// Windows, the iPhone's own browser through iOS (DeskChannels.swift). Only http and https addresses with a host,
   /// handed over alone.
   static Future<bool> openLink(String url) async {
-    // Exactly as given: an address with a space before it is refused rather than tidied (test/desk_link_test.dart).
+    // Exactly as given: an address with a space before it is refused rather than tidied (test/desktop/desk_link_test.dart).
     final uri = Uri.tryParse(url);
     if (uri == null || url != url.trim() || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) return false;
     if (PlatformInfo.isIOS) {

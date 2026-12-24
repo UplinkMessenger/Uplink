@@ -273,7 +273,7 @@ class NameWatch extends ChangeNotifier {
   /// What to show the person at once: something about their own username, said once.
   final ValueNotifier<NameChange?> notice = ValueNotifier(null);
 
-  /// The app's own watch's [notice]s as they come, for the frame to show (lib/ui/shell.dart), whichever watch is the
+  /// The app's own watch's [notice]s as they come, for the frame to show (lib/ui/shell/shell.dart), whichever watch is the
   /// app's by then.
   static Stream<NameChange> get notices => _notices.stream;
   static final _notices = StreamController<NameChange>.broadcast();

@@ -5,7 +5,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/open_space.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// Stand-ins an open space's tests share (test/open_space_test.dart, open_space_view_test.dart): the relay's rooms, a
+/// Stand-ins an open space's tests share (test/ui/spaces/open_space_test.dart, open_space_view_test.dart): the relay's rooms, a
 /// call's media that remembers each person's gain, and somewhere to keep a space's groups.
 
 class FakeHub {

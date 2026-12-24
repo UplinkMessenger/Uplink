@@ -648,7 +648,7 @@ class _RowRulePainter extends BoxPainter {
 /// implementing this.
 abstract interface class PaneRow {}
 
-/// A page's own widget that Settings' search can read (lib/ui/settings.dart's pageEntries): what it draws, as (name,
+/// A page's own widget that Settings' search can read (lib/ui/settings/settings.dart's pageEntries): what it draws, as (name,
 /// caption) pairs, where it isn't the kit's cards and rows handed over plain. Without it, a widget of a page's own is
 /// nothing to the search.
 abstract interface class PaneFindable {

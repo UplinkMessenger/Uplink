@@ -94,8 +94,8 @@ Use the [pinned SDKs and full CI commands](../CI.md). Run each group from the re
 ```sh
 flutter pub get --enforce-lockfile
 flutter analyze --no-pub --no-fatal-infos lib test
-flutter test --no-pub test/desk_store_test.dart test/desk_cache_test.dart \
-  test/desk_link_test.dart test/desk_vault_test.dart test/private_files_test.dart
+flutter test --no-pub test/desktop/desk_store_test.dart test/desktop/desk_cache_test.dart \
+  test/desktop/desk_link_test.dart test/desktop/desk_vault_test.dart test/desktop/private_files_test.dart
 ```
 
 With Dart 3.11.6 on the path, run the server checks in a subshell.

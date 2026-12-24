@@ -7,7 +7,7 @@
 ///
 ///     UPLINK_LIVE=1 flutter test test/live/notes_live_test.dart
 ///
-/// The end to end cases of test/notes_doc_test.dart, on the relays. It leaves nothing but what the account's own room
+/// The end to end cases of test/notes/notes_doc_test.dart, on the relays. It leaves nothing but what the account's own room
 /// keeps for a month, under a room nobody else can name, of an account made here and never used again.
 library;
 

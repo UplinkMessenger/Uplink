@@ -1,5 +1,5 @@
 #version 460 core
-// A profile effect (lib/ui/shader_cosmetics.dart; Matt, 2026-12-01, chosen from the "Decorations and Profile Effects" page).
+// A profile effect (lib/ui/look/shader_cosmetics.dart; Matt, 2026-12-01, chosen from the "Decorations and Profile Effects" page).
 // Solar Wind: Streams of charged particles flowing across the card in pink and blue.
 // It plays, winds down in its own way (the wind stops at its source and what is left blows on off the card), rests, and comes back the same way: life() says how
 // far along, from uC, the seconds into its cycle. Lengths are in the page's units: uv is 0 to 1 across the card, y up.

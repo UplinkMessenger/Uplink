@@ -39,7 +39,7 @@ class AccentSheets {
   final List<TokenRule> _plain;
 
   /// How many characters of CSS have been read here so far, for the test that counts them
-  /// (test/perf_audit6_startup_test.dart).
+  /// (test/web/perf_audit6_startup_test.dart).
   @visibleForTesting
   static int parsedChars = 0;
 

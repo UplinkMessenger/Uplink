@@ -385,7 +385,7 @@ class AgentsManager extends ChangeNotifier {
 
   HangoutRoom? _roomFor(VoiceChannel channel) => _roomLookup != null ? _roomLookup(channel) : Voice.instance.hangoutFor(channel);
 
-  /// How many times [accessibleSpaces] went through the circles, counted in a test (test/perf_audit6_cards_test.dart).
+  /// How many times [accessibleSpaces] went through the circles, counted in a test (test/ui/chat/perf_audit6_cards_test.dart).
   @visibleForTesting
   static int debugWalks = 0;
 

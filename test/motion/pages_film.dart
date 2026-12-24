@@ -16,8 +16,8 @@ import 'package:ghost_messaging/ui/motion/motion.dart';
 import 'package:ghost_messaging/ui/plugins_page/plugin_cards.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
-import 'package:ghost_messaging/ui/vpn_page.dart' show VpnHero;
-import 'package:ghost_messaging/ui/vpn_pill.dart';
+import 'package:ghost_messaging/ui/network/vpn_page.dart' show VpnHero;
+import 'package:ghost_messaging/ui/network/vpn_pill.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -29,7 +29,7 @@ import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 import 'package:glacier/glacier.dart';
 
-import '../files_shots.dart' show png;
+import '../files/files_shots.dart' show png;
 import '../studio/fixtures.dart';
 import '../support/wallet_harness.dart';
 import 'film.dart';
@@ -404,5 +404,5 @@ void main() {
   }, () => data);
 }
 
-/// The names of the ways Contacts can be seen (lib/ui/contacts.dart).
+/// The names of the ways Contacts can be seen (lib/ui/people/contacts.dart).
 const contactViews = ['directory', 'cards', 'directory'];

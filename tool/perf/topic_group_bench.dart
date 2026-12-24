@@ -7,7 +7,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/compute/native_compute.dart';
 import 'package:ghost_messaging/topics/chat_topics.dart';
-import 'package:ghost_messaging/ui/chat_rail.dart' show RailMark;
+import 'package:ghost_messaging/ui/chat/chat_rail.dart' show RailMark;
 
 RailMark _mark(int i) => RailMark(
   id: '$i',

@@ -31,7 +31,7 @@ import 'net/name_watch.dart';
 import 'net/net.dart';
 import 'chat/scheduled.dart';
 import 'inbox/telegram_approval.dart';
-import 'ui/rail_sync.dart';
+import 'ui/shell/rail_sync.dart';
 import 'voice/channels.dart';
 
 /// The app's own network, started where it runs here rather than on a paired phone: on the Android phone, on an
@@ -47,7 +47,7 @@ Future<void> startOwnFriends(AppState app) {
   SummarySync.instance.start(app);
   // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
   NotesDoc.startApp(app);
-  // The rail's order and folders, the same on every device too (lib/ui/rail_sync.dart).
+  // The rail's order and folders, the same on every device too (lib/ui/shell/rail_sync.dart).
   RailSync.startApp(app);
   // Telegram on a phone, let in by a device of the account that is signed in (lib/inbox/telegram_approval.dart).
   TelegramApproval.startApp(app);
@@ -138,7 +138,7 @@ Future<void> startPeople(AppState app) {
   SummarySync.instance.start(app);
   // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
   NotesDoc.startApp(app);
-  // The rail's order and folders, the same on every device too (lib/ui/rail_sync.dart).
+  // The rail's order and folders, the same on every device too (lib/ui/shell/rail_sync.dart).
   RailSync.startApp(app);
   // Telegram on a phone, let in by a device of the account that is signed in (lib/inbox/telegram_approval.dart).
   TelegramApproval.startApp(app);

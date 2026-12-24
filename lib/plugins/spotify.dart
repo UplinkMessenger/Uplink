@@ -1,5 +1,5 @@
 /// Spotify: songs queued by anyone in a circle's call and played to everyone in it from the Spotify app of one of
-/// them. The work is lib/voice/spotify.dart's and the queue's panel is lib/ui/spotify_panel.dart; this puts Spotify
+/// them. The work is lib/voice/spotify.dart's and the queue's panel is lib/ui/inbox/spotify_panel.dart; this puts Spotify
 /// in a call's menu and in
 /// the space's header while in its call, and the line over the call saying what plays.
 ///
@@ -10,7 +10,7 @@ import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
 import '../circles/circles.dart';
-import '../ui/spotify_panel.dart';
+import '../ui/inbox/spotify_panel.dart';
 import '../voice/channels.dart';
 
 class SpotifyPlugin extends UplinkPlugin {

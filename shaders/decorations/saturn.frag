@@ -1,5 +1,5 @@
 #version 460 core
-// A profile picture decoration (lib/ui/shader_cosmetics.dart; Matt, 2026-12-01, chosen from the "Decorations and Profile Effects" page).
+// A profile picture decoration (lib/ui/look/shader_cosmetics.dart; Matt, 2026-12-01, chosen from the "Decorations and Profile Effects" page).
 // Saturn: Planetary rings tilted round the picture, passing behind it and in front.
 // It plays, winds down in its own way (the rings tip edge-on to a line, and are gone), rests, and comes back the same way: life() says how
 // far along, from uC, the seconds into its cycle. Lengths are in the page's units: p is 1 across the box, which is the picture 0.6 across.

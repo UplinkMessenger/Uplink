@@ -1,4 +1,4 @@
-/// What the screens say of a relay hosted from the app (lib/ui/relay_host_section.dart, and the relay picker's "Use this
+/// What the screens say of a relay hosted from the app (lib/ui/network/relay_host_section.dart, and the relay picker's "Use this
 /// relay?" for one hosted by someone else): kept here, apart, so the tests read the same words the person does.
 library;
 

@@ -164,7 +164,7 @@ class VoiceChannel {
       });
   static final Map<String, String> _groupSeeds = {};
 
-  /// How many groups' seeds were hashed, for a test to count (test/perf_audit6_circles2_test.dart).
+  /// How many groups' seeds were hashed, for a test to count (test/circles/perf_audit6_circles2_test.dart).
   @visibleForTesting
   static int groupSeedsMade = 0;
 
@@ -795,7 +795,7 @@ class VoiceSession extends ChangeNotifier {
   }
 
   /// Answers whether this device's voice may be in the recording [id]; its picture too where the recording takes
-  /// pictures, since that is what was then asked ("voice and video", lib/ui/recording_ui.dart).
+  /// pictures, since that is what was then asked ("voice and video", lib/ui/calls/recording_ui.dart).
   void answerRecording(String id, bool yes) {
     (yes ? agreed : declined).add(id);
     (yes ? declined : agreed).remove(id);

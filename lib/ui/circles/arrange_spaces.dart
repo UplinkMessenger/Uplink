@@ -10,7 +10,7 @@ import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
 import '../../kit/settings_type.dart';
-import '../common.dart';
+import '../common/common.dart';
 import '../dialup/bevel.dart';
 import 'blend_ui.dart' show BlendBadge;
 import 'circle_face.dart';

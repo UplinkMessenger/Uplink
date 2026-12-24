@@ -123,7 +123,7 @@ void TitleStripSuspend(bool on) {
 
 bool TitleStripCall(const std::string& method, const flutter::EncodableValue* args, flutter::EncodableValue* reply) {
   if (method == "chrome") {
-    // The strip is up (lib/ui/window_chrome.dart, sayStrip): its height and look are the app's to draw.
+    // The strip is up (lib/ui/shell/window_chrome.dart, sayStrip): its height and look are the app's to draw.
     TitleStripWanted(true);
   } else if (method == "frame") {
     *reply = State(Active());
@@ -143,7 +143,7 @@ bool TitleStripCall(const std::string& method, const flutter::EncodableValue* ar
   } else if (method == "menu") {
     Menu();
   } else if (method == "title") {
-    // The name of what is open (lib/ui/window_title.dart): what the taskbar and Alt+Tab call the window.
+    // The name of what is open (lib/ui/shell/window_title.dart): what the taskbar and Alt+Tab call the window.
     const auto* title = args != nullptr ? std::get_if<std::string>(args) : nullptr;
     if (g_window != nullptr) SetWindowTextW(g_window, Wide(title != nullptr ? *title : "Uplink").c_str());
   } else {

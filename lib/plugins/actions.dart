@@ -12,7 +12,7 @@ import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
-import '../ui/common.dart';
+import '../ui/common/common.dart';
 import 'codes.dart';
 
 /// One thing to do with a message.

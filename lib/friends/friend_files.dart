@@ -54,7 +54,7 @@ Buddy? _friendAt(String address) {
     (sender: Buddies.instance.me?.id, recipient: _friendAt(address)?.id);
 
 /// Sends the files at [picks] to the friend by username [address] ("@name"), as a conversation with them sends them
-/// (lib/ui/thread.dart; lib/friends/file_card.dart): put up sealed in the account's space of files sent to friends, and
+/// (lib/ui/chat/thread.dart; lib/friends/file_card.dart): put up sealed in the account's space of files sent to friends, and
 /// a card sent that says where they are. One person's chats put together send the same way (lib/inbox/merged_chats.dart).
 /// Throws [FriendFilesRefused] with the reason where nothing could go.
 Future<void> sendFilesToFriend(String address, List<String> picks) async {

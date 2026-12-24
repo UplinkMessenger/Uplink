@@ -1,5 +1,5 @@
 // Topics a person follows across chats, each a list of references to messages. The words themselves are never saved.
-// Kept per account on this device. The pages are in lib/ui/followed_topics.dart.
+// Kept per account on this device. The pages are in lib/ui/chat/followed_topics.dart.
 import 'dart:convert';
 import 'dart:io' show File;
 

@@ -32,8 +32,8 @@ import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/standalone/store.dart';
-import 'package:ghost_messaging/ui/conversations.dart';
-import 'package:ghost_messaging/ui/relay_pill.dart';
+import 'package:ghost_messaging/ui/chat/conversations.dart';
+import 'package:ghost_messaging/ui/network/relay_pill.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 

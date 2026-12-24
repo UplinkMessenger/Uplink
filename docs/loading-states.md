@@ -13,7 +13,7 @@ Show known content immediately. During a refresh, keep the last successful resul
 | A picture | Prefer a cached thumbnail. Use `SkeletonPicture.frame` in a bounded slot, `sized` for an explicit footprint, or `localFrame` for a local thumbnail in a bounded slot. Supply an error fallback. |
 | Custom drawing | Use `BoneWhole` for a single shape. For a drawing with internal structure, use a lightweight layout such as the Notes paragraphs or the world map outline. |
 
-[Boned](../lib/ui/boned.dart) still builds its child to obtain its layout. Use data-free stand-ins and check `Boned.within(context)` before requesting content for placeholder values. Keep editable documents and other side effects outside the placeholder. A [Skeleton](../lib/ui/skeleton.dart) groups related shapes under one animation and one accessible loading label. It honors reduced motion.
+[Boned](../lib/ui/common/boned.dart) still builds its child to obtain its layout. Use data-free stand-ins and check `Boned.within(context)` before requesting content for placeholder values. Keep editable documents and other side effects outside the placeholder. A [Skeleton](../lib/ui/chat/skeleton.dart) groups related shapes under one animation and one accessible loading label. It honors reduced motion.
 
 ## Watching a circle sync
 
@@ -43,7 +43,7 @@ The floating monitor shows elapsed seconds, rooms that answered the initial requ
 
 The relay acknowledges a join before sending history and has no final history packet. An uncached chat waits up to 800 ms for a first response, then looks for a 250 ms pause between batches. The initial skeleton gives way after at most four seconds of replay so the chat can be used while more history arrives. A new invitation still needs its first signed list of spaces. **Incomplete** means at least one room could not refresh or was still busy.
 
-The checks in [circle_sync_loading_test.dart](../test/circle_sync_loading_test.dart) cover the loading transitions, placement and monitor. [circle_join_gaps_test.dart](../test/circle_join_gaps_test.dart) exercises replay against an in-memory relay.
+The checks in [circle_sync_loading_test.dart](../test/voice/circle_sync_loading_test.dart) cover the loading transitions, placement and monitor. [circle_join_gaps_test.dart](../test/circles/circle_join_gaps_test.dart) exercises replay against an in-memory relay.
 
 ## Findings and checks
 
@@ -71,7 +71,7 @@ The probe measures widget work. Device frame times, GPU cost and peak memory dur
 Run the focused loader tests from the Flutter app root.
 
 ```sh
-flutter test --no-pub test/boned_test.dart test/boned_screens_test.dart test/loading_states_test.dart test/skeleton_coverage_test.dart test/notes_screen_test.dart test/file_previews_test.dart test/market_discover_test.dart
+flutter test --no-pub test/ui/common/boned_test.dart test/ui/common/boned_screens_test.dart test/ui/common/loading_states_test.dart test/ui/chat/skeleton_coverage_test.dart test/ui/chat/notes_screen_test.dart test/files/file_previews_test.dart test/market/market_discover_test.dart
 ```
 
 ### Visual comparisons
@@ -79,10 +79,10 @@ flutter test --no-pub test/boned_test.dart test/boned_screens_test.dart test/loa
 These commands write the loading and reference screenshots under `build/bones/`. Keep the name filter on the second command so unrelated reference images in the repository stay unchanged.
 
 ```sh
-flutter test --no-pub --update-goldens test/boned_screens_test.dart test/boned_test.dart test/skeleton_coverage_test.dart
-flutter test --no-pub --update-goldens --name 'the fixes form keeps|only an empty note|a pending network lookup' test/claude_circle_screens_test.dart test/notes_screen_test.dart test/contacts_search_test.dart
+flutter test --no-pub --update-goldens test/ui/common/boned_screens_test.dart test/ui/common/boned_test.dart test/ui/chat/skeleton_coverage_test.dart
+flutter test --no-pub --update-goldens --name 'the fixes form keeps|only an empty note|a pending network lookup' test/circles/claude_circle_screens_test.dart test/ui/chat/notes_screen_test.dart test/inbox/contacts_search_test.dart
 ```
 
 Compare matching `-bones` or `-waiting` and `-real` frames at the same scale. The conversation and settings row sheets stack the two versions. Compare the leading edges of the first two rows, the composer, controls and section dividers. Text lengths and item counts can change with the data. The contact search example also captures an empty response after a multi-line hint.
 
-The widget tests measure bounds in addition to rendering examples. The contact grid runs on phone and desktop in both reading directions. [Stream tests](../test/stream_view_key_test.dart) hold a video renderer during startup and check that the skeleton never takes ownership of a live picture. [Sync tests](../test/circle_sync_loading_test.dart) simulate a late packet after a minute and check that the chat stays usable.
+The widget tests measure bounds in addition to rendering examples. The contact grid runs on phone and desktop in both reading directions. [Stream tests](../test/ui/chat/stream_view_key_test.dart) hold a video renderer during startup and check that the skeleton never takes ownership of a live picture. [Sync tests](../test/voice/circle_sync_loading_test.dart) simulate a late packet after a minute and check that the chat stays usable.

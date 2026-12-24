@@ -18,8 +18,8 @@ import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../net/net.dart' show Net;
 import '../../relay_host/hosting.dart';
-import '../common.dart' show Choice, showChoices, toast;
-import '../drawer_head.dart';
+import '../common/common.dart' show Choice, showChoices, toast;
+import '../shell/drawer_head.dart';
 import 'local_relay_switch.dart';
 import 'new_circle.dart' show circlePeople;
 

@@ -169,7 +169,7 @@ object Updater {
      * The look as a page of the app opens (Matt, 2026-11-13: "the app should auto check for updates on load of any
      * page so it pops the banner"): asked for by every page, answered no oftener than every five minutes, so walking
      * through the app is one question to the site and not one a page. What it finds is on the banner over every
-     * page (lib/ui/update_banner.dart); it installs by itself only where automatic updates are on and Android lets
+     * page (lib/ui/shell/update_banner.dart); it installs by itself only where automatic updates are on and Android lets
      * the app update with no prompt, as the look at opening does.
      */
     fun pageCheck(context: Context) {

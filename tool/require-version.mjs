@@ -11,7 +11,7 @@
  * /opt/ghost-sms-releases. Each release after carries it on (tool/release*.mjs).
  *
  * What the app does with it (lib/net/required_version.dart): a copy that reads a feed asking for a newer version than
- * it is covers itself (lib/ui/required_version_gate.dart) and fetches the update; a computer restarts into it as soon
+ * it is covers itself (lib/ui/shell/required_version_gate.dart) and fetches the update; a computer restarts into it as soon
  * as it is in place. A feed whose own release is older than the minimum is not taken by the app, so a platform whose
  * release has not gone out yet is never asked for what it can't have; it is said here, and is taken once that release
  * is out. Copies from before 0.13.37 never read the field: they only update as they always have.

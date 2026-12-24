@@ -1,5 +1,5 @@
 // A sticker's background cleared in Rust (lib/mcp_images/sticker.dart), the same as Dart down to each edge pixel.
-// test/mcp_sticker_test.dart has what is cleared and what is kept.
+// test/mcp_images/mcp_sticker_test.dart has what is cleared and what is kept.
 
 import 'dart:typed_data';
 

@@ -4,24 +4,24 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import '../../kit/context_menu.dart';
 
-import '../interaction_motion.dart';
-import '../boned.dart';
+import '../look/interaction_motion.dart';
+import '../common/boned.dart';
 import '../../analytics/analytics.dart' show UsageName;
 import '../../app_state.dart';
 import '../motion/motion.dart';
-import '../split_handle.dart';
-import '../window_chrome.dart';
+import '../shell/split_handle.dart';
+import '../shell/window_chrome.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
-import '../call_layouts.dart';
-import '../common.dart' show ButtonFeedback, GhostPage, push;
-import '../connecting_banner.dart';
-import '../headset_line.dart';
-import '../hangout_screen.dart' show callNameInk;
-import '../ripple_avatar.dart';
-import '../tile_grid.dart';
-import '../voice_screen.dart' show showDeviceChoices, TileTool, TileTools, ownVideoTools;
+import '../calls/call_layouts.dart';
+import '../common/common.dart' show ButtonFeedback, GhostPage, push;
+import '../network/connecting_banner.dart';
+import '../calls/headset_line.dart';
+import '../calls/hangout_screen.dart' show callNameInk;
+import '../look/ripple_avatar.dart';
+import '../calls/tile_grid.dart';
+import '../calls/voice_screen.dart' show showDeviceChoices, TileTool, TileTools, ownVideoTools;
 import 'space_design.dart';
 
 /// A space's call, laid out as Telegram's group voice chat (the one way a space's call is drawn: space_design.dart):
@@ -36,7 +36,7 @@ import 'space_design.dart';
 /// the window wide, open from the start.
 ///
 /// Its ground is black in every look, and what stands on it is drawn in the look's dark half
-/// (lib/ui/call_layouts.dart's CallGround); the chat
+/// (lib/ui/calls/call_layouts.dart's CallGround); the chat
 /// beside or over it stays in the app's own theme. How its people are laid out is chosen by one value (CallLayout):
 /// one of the layouts that fit a great many people by themselves (the one that picks for itself, where nobody chose),
 /// or the list below as it was.
@@ -44,7 +44,7 @@ class TelegramCall extends StatefulWidget {
   const TelegramCall({super.key, required SpaceCall call, this.stage}) : spaceCall = call;
   final SpaceCall spaceCall;
 
-  /// What is shown large in the call now (a shared screen, or whoever was pinned: lib/ui/screen_share.dart's
+  /// What is shown large in the call now (a shared screen, or whoever was pinned: lib/ui/calls/screen_share.dart's
   /// ScreenStage), for this page to place: over the whole of it, as it always was, or among the people where the
   /// layout has it there (CallLayout.stagesInline).
   final Widget? stage;
@@ -53,7 +53,7 @@ class TelegramCall extends StatefulWidget {
   State<TelegramCall> createState() => _TelegramCallState();
 }
 
-/// The app's talking green and its red (as lib/ui/voice_screen.dart and lib/ui/ripple_avatar.dart use them).
+/// The app's talking green and its red (as lib/ui/calls/voice_screen.dart and lib/ui/look/ripple_avatar.dart use them).
 Color _green(Tokens t) => t.colorOf('#2fb35a');
 Color _red(Tokens t) => t.colorOf('#dd3a30');
 
@@ -130,7 +130,7 @@ class _TelegramCallState extends State<TelegramCall> {
   /// The voice chat and, open, the chat docked to its right: the chat a third of the window, the voice chat the rest.
   Widget _computer(BuildContext context, SpaceCall call, BoxConstraints box, EdgeInsets pad, bool chat, VoidCallback toggleChat, CallLayout layout, Widget? stage) {
     final t = context.tokens;
-    // A third of the window, or as dragged (lib/ui/split_handle.dart): from 280 to what leaves the voice chat 380.
+    // A third of the window, or as dragged (lib/ui/shell/split_handle.dart): from 280 to what leaves the voice chat 380.
     _chatWidth ??= PaneWidth.of(AppState.of(context), 'call_chat');
     double fit(double w) => w.clamp(280.0, (box.maxWidth - 380).clamp(280.0, double.infinity));
     final side = chat ? fit(_chatWidth ?? box.maxWidth / 3) : 0.0;
@@ -196,7 +196,7 @@ class _VoicePanel extends StatefulWidget {
   const _VoicePanel({required SpaceCall call, required this.chatOpen, required this.onChat, required this.bottom, this.compact = false, this.maxWidth, required this.layout, this.stage}) : spaceCall = call;
   final SpaceCall spaceCall;
 
-  /// How the people are laid out: the list ([_People]), or one of lib/ui/call_layouts.dart's.
+  /// How the people are laid out: the list ([_People]), or one of lib/ui/calls/call_layouts.dart's.
   final CallLayout layout;
 
   /// What is shown large, to place among the people (TelegramCall.stage); null where it is over the page or nothing is.
@@ -299,7 +299,7 @@ class _Header extends StatelessWidget {
     final edge = (MacChrome.enabled && !call.chatBelow ? MacChrome.lightsRoom - t.space(3) : 0) + t.space(3);
     final before = edge + 38, after = 38 + t.space(2) + 38 + t.space(3);
     // On the Mac this page covers the window, so its header is the top bar: dragged to move the window, and clear of
-    // the three buttons at its left (lib/ui/window_chrome.dart).
+    // the three buttons at its left (lib/ui/shell/window_chrome.dart).
     return WindowDragArea(
       child: SizedBox(
         height: 58,
@@ -325,7 +325,7 @@ class _Header extends StatelessWidget {
               // puts the call away to its banner. In a pane the call is the space's own page, with nothing to put it away to.
               if (call.onMinimize != null || !call.chatBelow) _IconButton(icon: Lucide.arrowLeft, label: 'Back', onPressed: call.onMinimize),
               const Spacer(),
-              // How the people are laid out: the views to choose between (lib/ui/call_layouts.dart's CallViewMenu).
+              // How the people are laid out: the views to choose between (lib/ui/calls/call_layouts.dart's CallViewMenu).
               UsageName('Call layout', child: _IconButton(key: const ValueKey('call-view'), icon: CallViewMenu.icon, label: 'Call layout'.t, onPressed: () => onMenu(_HeaderMenu.view), on: open == _HeaderMenu.view)),
               SizedBox(width: t.space(2)),
               _IconButton(icon: Lucide.ellipsisVertical, label: _menuLabel, onPressed: () => onMenu(_HeaderMenu.more), on: open == _HeaderMenu.more),
@@ -552,12 +552,12 @@ class _People extends StatelessWidget {
         children: [
           // What the call is still waiting for, above its people: "Connecting… Starting the microphone" with an arc
           // turning, from the press on Join until someone can be heard, then "Connected" for a moment
-          // (lib/ui/connecting_banner.dart). Nothing, and no room kept, once it is through.
+          // (lib/ui/network/connecting_banner.dart). Nothing, and no room kept, once it is through.
           Padding(
             padding: EdgeInsets.symmetric(horizontal: roomy ? math.max(0.0, (box.maxWidth - maxWidth!) / 2) : 0),
             child: ConnectingBanner(wide: true, padding: EdgeInsets.only(bottom: t.space(2))),
           ),
-          // A Bluetooth headset in call mode, with a press to talk through this computer's microphone (lib/ui/headset_line.dart).
+          // A Bluetooth headset in call mode, with a press to talk through this computer's microphone (lib/ui/calls/headset_line.dart).
           Padding(
             padding: EdgeInsets.symmetric(horizontal: roomy ? math.max(0.0, (box.maxWidth - maxWidth!) / 2) : 0),
             child: HeadsetLine(padding: EdgeInsets.only(bottom: t.space(2))),
@@ -612,7 +612,7 @@ class _People extends StatelessWidget {
 
 
 /// Everyone in the call as the list, on a page of its own: what a press on a layout's count of those who don't fit
-/// opens (lib/ui/call_layouts.dart). It follows the call as people come and go.
+/// opens (lib/ui/calls/call_layouts.dart). It follows the call as people come and go.
 class _Everyone extends StatelessWidget {
   const _Everyone({required SpaceCall call}) : spaceCall = call;
 

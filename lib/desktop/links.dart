@@ -15,11 +15,11 @@ import '../analytics/analytics.dart';
 import '../circles/pending_link.dart';
 import '../friends/add_link.dart' show addLinkUsername;
 import '../friends/pending_add_link.dart';
-import '../ui/add_me.dart' show askToAdd;
+import '../ui/people/add_me.dart' show askToAdd;
 import '../ui/circles/circle_invite_card.dart' show openCircleLink;
-import '../ui/common.dart' show toast;
-import '../ui/relay_host_section.dart' show askToUseRelay;
-import '../ui/shell.dart';
+import '../ui/common/common.dart' show toast;
+import '../ui/network/relay_host_section.dart' show askToUseRelay;
+import '../ui/shell/shell.dart';
 import '../site.dart';
 
 /// Hears the links the system hands the app, and opens the circle each names.
@@ -44,7 +44,7 @@ class DeskLinks {
   static bool isAddLink(String url) => !url.trim().toLowerCase().startsWith('ghostmsg://join') && addLinkUsername(url) != null;
 
   /// The add-me link held from before the frame was up, and forgotten; null where none is. The frame asks once it is
-  /// on the screen (lib/ui/shell.dart), and asks to add them then.
+  /// on the screen (lib/ui/shell/shell.dart), and asks to add them then.
   static String? takeHeldAdd() => PendingAddLink.take();
 
   /// Listens for links, and takes any the app was started with.

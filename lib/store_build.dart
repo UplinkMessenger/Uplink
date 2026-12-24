@@ -25,7 +25,7 @@ abstract final class StoreBuild {
   @visibleForTesting
   static void testAs(bool? on) => _on = on;
 
-  /// Whether the App Store build leaves out the Settings section [id] (lib/ui/settings_panes.dart).
+  /// Whether the App Store build leaves out the Settings section [id] (lib/ui/settings/settings_panes.dart).
   static bool leavesOutSection(String id) => on && sectionsLeftOut.containsKey(id);
 
   /// Whether the App Store build leaves out the built-in plugin [id] (lib/plugins/registry.dart, `shippedPlugins`).
@@ -57,7 +57,7 @@ abstract final class StoreBuild {
     'developer': 'Developer mode is a hidden feature (2.3.1); never on in this build (AppState.flag).',
     'api': 'The app\'s API, served from the phone and through the relay, for scripts to drive the app: developer mode\'s (2.3.1, 2.5.2).',
     'agents': 'The local API server for delegated agents is disabled in this build.',
-    'connections': 'The other networks\' sign-ins (lib/ui/inbox_ui.dart): this build has none of them.',
+    'connections': 'The other networks\' sign-ins (lib/ui/inbox/inbox_ui.dart): this build has none of them.',
     'encryption': 'Encrypted texts, which are Android\'s: everything this build sends is sealed already.',
   };
 

@@ -1,5 +1,5 @@
 // Slash commands for roles in a circle's composer, such as /promote, with the list that completes them as you type.
-// Used by lib/ui/hangout_screen.dart. Every change still opens the review in lib/ui/circles/access_menu.dart.
+// Used by lib/ui/calls/hangout_screen.dart. Every change still opens the review in lib/ui/circles/access_menu.dart.
 import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -7,7 +7,7 @@ import 'package:glacier/glacier.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
 import '../../kit/settings_type.dart';
-import '../common.dart';
+import '../common/common.dart';
 import 'new_circle.dart';
 import '../motion/motion.dart';
 

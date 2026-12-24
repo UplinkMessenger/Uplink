@@ -6,7 +6,7 @@ import 'package:glacier/glacier.dart';
 import '../../kit/gradient_fill.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/plugin.dart';
-import '../interaction_motion.dart';
+import '../look/interaction_motion.dart';
 import 'plugin_art.dart';
 
 /// The featured plugin's artwork. Keep the decorative sample messages out
@@ -67,7 +67,7 @@ class SpotlightBackdrop extends CustomPainter {
   final bool compact;
   final TextDirection direction;
 
-  /// How many times it has been drawn, counted in a test (test/perf_audit6_workspace_test.dart).
+  /// How many times it has been drawn, counted in a test (test/ui/workspace/perf_audit6_workspace_test.dart).
   @visibleForTesting
   static int debugPaints = 0;
 

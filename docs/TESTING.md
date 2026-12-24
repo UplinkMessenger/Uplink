@@ -10,9 +10,9 @@ Run **make website** at the repository root for the website and plugin fixtures.
 | [Render inventory](../tool/ci/quality/ui_coverage.dart) | At least one measured line executed in each reported method marked as hit | Other branches, visual quality, interactions, platform-only code |
 | [Screen tests](../test/release_ui_test.dart) | Mounted controls and sections on a compact light RTL phone and a dark LTR desktop | Every combination of language, theme, account state, text scale and device |
 | [Component interactions](../test/component_interactions_test.dart) | Mixer input and disposal, sync overlay updates, Marketplace retry and length limits, shortcode selection, swatches, subtitles and release notes | Full screens, hardware and network behavior |
-| [Media and spaces](../test/media_surfaces_test.dart) | Startup errors, space type changes, removing attachments in RTL and copying a saved transcript | Real media capture, speech recognition and OS permission dialogs |
-| [Inbox connections](../test/inbox_connection_ui_test.dart) | Teams and Google Chat cancellation, Mastodon fields, Signal code replacement and per-chat filter selection with local adapters | Real third-party authentication and account synchronization |
-| [Friend journeys](../test/relay_journey_test.dart) | A sender finds a remote username and requests friendship. The receiver accepts or declines. Both stores and the UI agree | Friends on real servers need the live tests below |
+| [Media and spaces](../test/voice/media_surfaces_test.dart) | Startup errors, space type changes, removing attachments in RTL and copying a saved transcript | Real media capture, speech recognition and OS permission dialogs |
+| [Inbox connections](../test/inbox/inbox_connection_ui_test.dart) | Teams and Google Chat cancellation, Mastodon fields, Signal code replacement and per-chat filter selection with local adapters | Real third-party authentication and account synchronization |
+| [Friend journeys](../test/friends/relay_journey_test.dart) | A sender finds a remote username and requests friendship. The receiver accepts or declines. Both stores and the UI agree | Friends on real servers need the live tests below |
 | [Release timings](../tool/perf/compare.dart) | Repeated Flutter test mounts on a comparable host stay inside measured tolerances | Hardware frame deadlines, startup, battery, memory and real user latency |
 | [Live tests](../test/live/README.md) | Disposable clients complete the named operations over real routes | Physical phones, carrier SMS, third-party accounts, push delivery and paid actions |
 
@@ -26,9 +26,9 @@ mkdir -p build/qa
 (cd tool/ci/quality && dart pub get --enforce-lockfile)
 dart tool/ci/quality/ui_coverage_test.dart
 dart tool/ci/quality/ui_coverage.dart --inventory build/qa/inventory.json
-flutter test --no-pub -j 1 test/component_interactions_test.dart test/media_surfaces_test.dart \
-  test/inbox_connection_ui_test.dart test/relay_journey_test.dart test/release_ui_test.dart \
-  test/release_perf_compare_test.dart test/live_e2e_ci_test.dart
+flutter test --no-pub -j 1 test/component_interactions_test.dart test/voice/media_surfaces_test.dart \
+  test/inbox/inbox_connection_ui_test.dart test/friends/relay_journey_test.dart test/release_ui_test.dart \
+  test/tool/release_perf_compare_test.dart test/tool/live_e2e_ci_test.dart
 dart tool/ci/browser_tests.dart build/qa/browser.jsonl
 ```
 
@@ -70,7 +70,7 @@ The optional seek test needs FFmpeg and FFprobe on the path. A generated clip le
 ```sh
 ffmpeg -loglevel error -f lavfi -i testsrc2=duration=20:size=640x360:rate=24 \
   -c:v libx264 -threads 2 -preset veryfast -g 24 -b:v 1200k -pix_fmt yuv420p build/qa/stream-check.mkv
-STREAM_FFMPEG="$PWD/build/qa/stream-check.mkv" flutter test --no-pub test/files_stream_ffmpeg_test.dart
+STREAM_FFMPEG="$PWD/build/qa/stream-check.mkv" flutter test --no-pub test/files/files_stream_ffmpeg_test.dart
 ```
 
 ## Reproduce the Mac CI coverage

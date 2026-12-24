@@ -1,7 +1,7 @@
 /**
  * Release notes, required (Matt, 2026-11-19: "Implement a changelog that pops up ever time a new update is released
  * with release notes"): lib/changelog.dart must have an entry for the version being released, or the release stops
- * before building. The app shows the entry once after updating (lib/ui/whats_new.dart). `--no-notes` releases
+ * before building. The app shows the entry once after updating (lib/ui/shell/whats_new.dart). `--no-notes` releases
  * without one, where that is asked for.
  */
 import { readFileSync } from 'node:fs';

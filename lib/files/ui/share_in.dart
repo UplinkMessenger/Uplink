@@ -23,7 +23,7 @@ import '../../sms.dart';
 import '../../voice/channels.dart';
 import '../../voice/voice.dart';
 import '../../ui/circles/circle_face.dart';
-import '../../ui/common.dart';
+import '../../ui/common/common.dart';
 import '../../ui/dialup/bevel.dart';
 import '../../ui/market/dev_plugins.dart' show loadSharedPlugin;
 import 'file_badge.dart';

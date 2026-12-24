@@ -7,7 +7,7 @@ import 'dart:typed_data';
 import 'package:ghost_relay/hub.dart';
 import 'package:ghost_relay/p256.dart';
 
-/// Another device on the local network, in a process of its own (test/relay_host_lan_test.dart): an install that
+/// Another device on the local network, in a process of its own (test/relay_host/relay_host_lan_test.dart): an install that
 /// signs in to a hub over a plain WebSocket as the app does, bound to the host it dialled where the hub takes that,
 /// with a pass phrase's proof where it is given one. It says on stdout what happens, a line each:
 ///

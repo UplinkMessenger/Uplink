@@ -1,5 +1,5 @@
 // The README's badges and what feeds them: node --test tool/ci/badges.test.mjs (messaging-badges.yml runs it before it
-// draws, and test/ci_badges_test.dart with the app's own tests).
+// draws, and test/tool/ci_badges_test.dart with the app's own tests).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

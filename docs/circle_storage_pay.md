@@ -176,10 +176,10 @@ per writer per host, 3 people, 30 days held, three missed days before the chunks
   `grants` frames, and `Federation.onKeeper` on the official side (only for a link that stands as a circle relay's);
   `GET /rewards/storage?relay=<name>`; `GHOST_STORAGE_PAY=1` and `GHOST_STARDUST_STORAGE_POOL` in `bin/relay.dart` and
   the sample env. Only with `GHOST_FED_CIRCLES=on`. Tests: `services/relay/test/storage_pay_test.dart` and one in
-  `test/circle_relays_test.dart`.
+  `test/circles/circle_relays_test.dart`.
 - **App:** `HostLimits.storagePay`; `RelayOffers.keeperCard` and the card passed with the grants
   (`ManagedRelay.setGrants(…, keeper:)`, the relay folder's `grants.json`, the `set-grants` request); the dashboard
-  switch, in all 28 languages. Tests in `test/circle_relays_test.dart` and `test/relay_host_limits_test.dart`.
+  switch, in all 28 languages. Tests in `test/circles/circle_relays_test.dart` and `test/relay_host/relay_host_limits_test.dart`.
 - **Not done:** moving chunks off a relay that keeps failing (only new files avoid it), and the dashboard's day-so-far
   line.
 

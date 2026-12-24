@@ -1186,7 +1186,7 @@ class Net extends ChangeNotifier implements PeerBook {
     notifyListeners();
   }
 
-  /// "Mask my IP address" (Settings › Security, the Mac's title strip: lib/ui/ip_mask.dart): no call or direct link to
+  /// "Mask my IP address" (Settings › Security, the Mac's title strip: lib/ui/network/ip_mask.dart): no call or direct link to
   /// anyone, friends too, goes straight to their device, so none of them learns this device's network address. The same
   /// choice as [helpersOnly], which is what it does to Direct; calls follow it ([callDirectWith]).
   bool get masked => helpersOnly;

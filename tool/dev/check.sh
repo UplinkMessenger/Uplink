@@ -19,8 +19,12 @@ if [[ ! -f .dart_tool/package_config.json ]]; then
   exit 1
 fi
 tests=()
-for suite in "${suites[@]}"; do tests+=("test/${suite}_test.dart"); done
+for suite in "${suites[@]}"; do
+  found=$(find test -name "${suite}_test.dart")
+  [[ -n "$found" ]] || { echo "No test named ${suite}_test.dart" >&2; exit 1; }
+  tests+=("$found")
+done
 flutter test --no-pub "${tests[@]}"
 if [[ "$AREA" == memory ]]; then
-  flutter test --no-pub --dart-define=UPLINK_LOW_MEMORY=true test/perf_audit6_memory2_test.dart
+  flutter test --no-pub --dart-define=UPLINK_LOW_MEMORY=true test/perf/perf_audit6_memory2_test.dart
 fi

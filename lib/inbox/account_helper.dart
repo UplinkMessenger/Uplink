@@ -246,7 +246,7 @@ const slackService = HelperService(
   sharesPresence: true,
 );
 
-/// A sign-in with a code, as it stands ([AccountHelper.codeSignIn]): what its screen shows (lib/ui/inbox_signin_code.dart).
+/// A sign-in with a code, as it stands ([AccountHelper.codeSignIn]): what its screen shows (lib/ui/inbox/inbox_signin_code.dart).
 class CodeSignIn {
   const CodeSignIn({this.qr, this.who, this.approved = false, this.check, this.error, this.again = true});
 
@@ -633,7 +633,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   static void Function(String serviceId, Map<String, String> cookies)? onShare;
 
   /// Signs in with the cookies in [pasted] (a copied request, a Cookie header, or the pairs; and [passcode], where the
-  /// service asks for one): only after the person has agreed to the warning (lib/ui/inbox_signin_helper.dart). False,
+  /// service asks for one): only after the person has agreed to the warning (lib/ui/inbox/inbox_signin_helper.dart). False,
   /// with [error] saying why, where it did not. [share] false: a sign-in that came synced from another device, not
   /// told on to [onShare] again.
   Future<bool> signIn(String pasted, {String? passcode, bool share = true}) => _signInWith(cookiesOf(pasted), passcode: passcode, share: share);
@@ -2198,12 +2198,12 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   InboxChat _rowOf(String chatId, Map<String, Object?> c) =>
       keptRow(chatId, () => _chatRow(chatId, c), holds: (row) => row.muted == _mutedThere(chatId, c));
 
-  /// How many chat rows have been made ([_chatRow]), counted in a test (test/perf_audit6_networks_test.dart).
+  /// How many chat rows have been made ([_chatRow]), counted in a test (test/plugins/perf_audit6_networks_test.dart).
   @visibleForTesting
   static int debugChatRows = 0;
 
   /// How many kept messages have been made into the screens' own ([_inboxOf]), and how many were looked at to find one
-  /// by its id, counted in a test (test/perf_audit6_inboxcore_test.dart).
+  /// by its id, counted in a test (test/inbox/perf_audit6_inboxcore_test.dart).
   @visibleForTesting
   static int debugMade = 0, debugLooked = 0;
 
@@ -2666,7 +2666,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   /// How many listed channels have been gone through to find a channel by its id ([channelOf]), counted in a test
-  /// (test/perf_audit6_workspace_test.dart).
+  /// (test/ui/workspace/perf_audit6_workspace_test.dart).
   @visibleForTesting
   static int debugListedRead = 0;
 
@@ -3283,7 +3283,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   Future<String?>? bring(int fileId) => fileOf(fileId);
 
   /// Files being brought down now, by id: asked for again while one is coming (a picture asks each time it is drawn,
-  /// lib/ui/inbox_ui.dart), the one download is waited for. Without it two downloads of one file ran at once into one
+  /// lib/ui/inbox/inbox_ui.dart), the one download is waited for. Without it two downloads of one file ran at once into one
   /// path, the helper's `.part` file shared between them: the first renamed it into place and the second's rename found
   /// nothing ("rename …/discord/files/330240540.png.part …: no such file or directory"), as Signal's did before
   /// (lib/inbox/signal.dart).
@@ -3641,7 +3641,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   static Duration saveWithin = const Duration(seconds: 10);
 
   /// The most of the file that a timed save has made into JSON in one go, in bytes (characters, where all of it was),
-  /// for a test (test/perf_audit6_inbox4_test.dart).
+  /// for a test (test/inbox/perf_audit6_inbox4_test.dart).
   @visibleForTesting
   static int debugMadeAtOnce = 0;
   static bool _madeAtOnce(int made) {

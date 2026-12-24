@@ -15,10 +15,10 @@ import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/standalone/store.dart';
-import 'package:ghost_messaging/ui/inbox_ui.dart';
-import 'package:ghost_messaging/ui/thread.dart' show ThreadScreen;
+import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
+import 'package:ghost_messaging/ui/chat/thread.dart' show ThreadScreen;
 
-import '../inbox_screens_test.dart' show FakeNetwork;
+import '../inbox/inbox_screens_test.dart' show FakeNetwork;
 import '../support/list_harness.dart';
 
 void main() {

@@ -1,5 +1,5 @@
 // Asks an image plugin's service for a picture, sticker or reaction over MCP, and checks what comes back.
-// The panel is lib/ui/mcp_image_panel.dart. No chat is sent with a request, and none is repeated by itself.
+// The panel is lib/ui/assistant/mcp_image_panel.dart. No chat is sent with a request, and none is repeated by itself.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';

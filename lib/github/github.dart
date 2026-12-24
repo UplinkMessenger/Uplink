@@ -1,5 +1,5 @@
 // Signs in to GitHub, on one or more accounts, and reads what a link's preview shows. Private links need a sign-in.
-// The card is lib/ui/github_card.dart and the accounts page is lib/ui/github_settings.dart.
+// The card is lib/ui/inbox/github_card.dart and the accounts page is lib/ui/inbox/github_settings.dart.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -105,7 +105,7 @@ class GitHub extends ChangeNotifier {
   final _repos = <(String, int?), ({DateTime until, Future<GitHubResponse> answer})>{};
   static const _keep = Duration(minutes: 3);
 
-  /// What time it is, moved on by a test (test/perf_audit6_cards_test.dart).
+  /// What time it is, moved on by a test (test/ui/chat/perf_audit6_cards_test.dart).
   @visibleForTesting
   DateTime Function() now = DateTime.now;
 

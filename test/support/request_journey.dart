@@ -3,8 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/ui/add_friend_drawer.dart';
-import 'package:ghost_messaging/ui/username_friends.dart';
+import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
+import 'package:ghost_messaging/ui/people/username_friends.dart';
 
 import '../../tool/ci/journey_step.dart';
 import 'list_harness.dart';

@@ -1,4 +1,4 @@
-/// The tests' last results, for Settings › E2E & Unit Tests in developer mode (lib/ui/test_status_pane.dart). A phone
+/// The tests' last results, for Settings › E2E & Unit Tests in developer mode (lib/ui/settings/test_status_pane.dart). A phone
 /// or a Mac can't run the tests, so what is shown is the last run of each suite: the unit tests (test/) and the live
 /// end-to-end suite (test/live, on
 /// Uplink's own relays and Monad's testnet), as tool/test_status.dart wrote them.

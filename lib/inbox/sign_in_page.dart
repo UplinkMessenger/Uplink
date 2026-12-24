@@ -1,4 +1,4 @@
-/// A service's own sign-in page, shown in the app's sign-in window (lib/ui/sign_in_page.dart): where it is, how to tell
+/// A service's own sign-in page, shown in the app's sign-in window (lib/ui/inbox/sign_in_page.dart): where it is, how to tell
 /// that the person is signed in, and what makes up the sign-in. The view itself knows none of this (on a Mac
 /// macos/Runner/SignInPage.swift): it is told.
 class SignInPage {

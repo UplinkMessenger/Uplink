@@ -59,7 +59,7 @@ class RemoteRelays extends ChangeNotifier {
 
   static const key = 'relay_remote';
 
-  /// Its problems, in English: the screens say them in the person's language (lib/ui/remote_relay_ui.dart).
+  /// Its problems, in English: the screens say them in the person's language (lib/ui/network/remote_relay_ui.dart).
   static const noCode = 'Type the code your relay printed.', noLink = 'This build can\'t pair with a relay on another device yet.';
 
   final String Function(String key) _read;
