@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -14,10 +17,12 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -215,6 +220,11 @@ func TestPasscodeAndSecret(t *testing.T) {
 	k, err = splitSecret([]byte(`{"secret_key":"` + a + `","signing_key":"` + b + `"}`))
 	if err != nil || k.SecretKey != a || k.SigningKey != b {
 		t.Fatalf("json secret: %+v %v", k, err)
+	}
+	// A raw key that happens to begin as JSON does is a key all the same.
+	brace := append([]byte{'{'}, ra[1:]...)
+	if k, err := splitSecret(append(append([]byte{}, brace...), rb...)); err != nil || k.SecretKey != base64.StdEncoding.EncodeToString(brace) || k.SigningKey != b || checkKeys(k) != nil {
+		t.Fatalf("raw secret beginning with a brace: %+v %v", k, err)
 	}
 	if k, _ := splitSecret(ra); k.SigningKey != "" || checkKeys(k) == nil {
 		t.Fatal("half a secret was taken for both keys")
@@ -686,13 +696,25 @@ func (l *lockedBuffer) lines() []map[string]any {
 	return out
 }
 
-// fakeX answers the library's requests as X would: each GraphQL operation by its name.
+// fakeX answers the library's requests as X would: each GraphQL operation by its name, a page by the last part of its
+// address ("messages").
 type fakeX struct {
 	sync.Mutex
 	answers map[string]string
 	asked   []string
 	bodies  map[string]string
+	heads   []http.Header // what each request carried, beside [asked]
+	// How many more times an operation is refused, as X refuses a session it no longer takes; below 0 is always.
+	refuse map[string]int
+	// The Set-Cookie lines an operation is answered, or refused, with.
+	cookies map[string][]string
 }
+
+// refusal is what X answers a session it does not take.
+const refusal = `{"errors":[{"code":32,"message":"Could not authenticate you"}]}`
+
+// messagesPage is x.com's messages page, as much of it as the library reads.
+const messagesPage = `<html><head><meta name="twitter-site-verification" content="dGVzdA=="></head><body><script>window.__INITIAL_STATE__={"country":"US"}</script></body></html>`
 
 func (f *fakeX) RoundTrip(r *http.Request) (*http.Response, error) {
 	op := r.URL.Host + r.URL.Path
@@ -705,6 +727,7 @@ func (f *fakeX) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	f.Lock()
 	f.asked = append(f.asked, op)
+	f.heads = append(f.heads, r.Header.Clone())
 	if f.bodies == nil {
 		f.bodies = map[string]string{}
 	}
@@ -713,24 +736,33 @@ func (f *fakeX) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Host == "pbs.twimg.com" {
 		answer, ok = pngBytes(), true
 	}
-	f.Unlock()
 	status := http.StatusOK
 	if !ok {
 		status, answer = http.StatusNotFound, `{"errors":[{"code":34,"message":"not here"}]}`
 	}
-	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(answer)), Request: r}, nil
+	if n := f.refuse[op]; n != 0 {
+		status, answer = http.StatusUnauthorized, refusal
+		f.refuse[op] = n - 1
+	}
+	head := http.Header{"Set-Cookie": f.cookies[op]}
+	f.Unlock()
+	return &http.Response{StatusCode: status, Header: head, Body: io.NopCloser(strings.NewReader(answer)), Request: r}, nil
 }
 
-func (f *fakeX) wasAsked(op string) bool {
+// times is how often [op] was asked for.
+func (f *fakeX) times(op string) int {
 	f.Lock()
 	defer f.Unlock()
+	n := 0
 	for _, a := range f.asked {
 		if a == op {
-			return true
+			n++
 		}
 	}
-	return false
+	return n
 }
+
+func (f *fakeX) wasAsked(op string) bool { return f.times(op) > 0 }
 
 func pngBytes() string {
 	var b bytes.Buffer
@@ -762,8 +794,18 @@ func stage(t *testing.T, f *fakeX) (*account, *lockedBuffer) {
 		}
 		mu.Unlock()
 		a.stop()
+		settle(a)
 	})
 	return a, buf
+}
+
+// settle waits for what a stopped account may still be in the middle of, a look into a refusal or a save, so that none
+// of it reaches into the next test.
+func settle(a *account) {
+	a.checkLock.Lock()
+	a.checkLock.Unlock()
+	a.saveLock.Lock()
+	a.saveLock.Unlock()
 }
 
 func users(ids ...string) string {
@@ -821,7 +863,7 @@ func TestChatsAgainstStandIn(t *testing.T) {
 		Detail: &payload.MessageEventDetail{MarkConversationReadEvent: &payload.MarkConversationReadEvent{SeenUntilSequenceId: ptr.Ptr("1799")}}}
 	item.LatestReadEventsPerParticipant = []response.XChatParticipantReadEvent{{ParticipantID: response.XChatParticipantID{RestID: meID}, LatestMarkConversationReadEvent: encodeEvent(t, readEvt)}}
 	pageJSON, _ := json.Marshal(map[string]any{"data": map[string]any{"get_initial_chat_page": response.XChatInboxPage{
-		Items: []response.XChatInboxItem{*item}, MaxUserSequenceID: ptr.Ptr("1801"), InboxCursor: response.XChatInboxCursor{PullFinished: true},
+		Typename: "XChatGetInboxPageResponse", Items: []response.XChatInboxItem{*item}, MaxUserSequenceID: ptr.Ptr("1801"), InboxCursor: response.XChatInboxCursor{PullFinished: true},
 	}}})
 	f := &fakeX{answers: map[string]string{"GetInitialXChatPageQuery": string(pageJSON), "GetUsersByIdsForXChat": users(annID, meID)}}
 	a, buf := stage(t, f)
@@ -905,7 +947,7 @@ func TestSendAgainstStandIn(t *testing.T) {
 	answerEvt := encodeEvent(t, &payload.MessageEvent{SequenceId: ptr.Ptr("1900"), ConversationId: ptr.Ptr(dmChat), CreatedAtMsec: ptr.Ptr("1700000009000"),
 		Detail: &payload.MessageEventDetail{MessageCreateEvent: &payload.MessageCreateEvent{}}})
 	sendJSON := `{"data":{"xchat_send_create_message_event":{"encoded_message_event":"` + answerEvt + `"}}}`
-	f := &fakeX{answers: map[string]string{"SendMessageMutation": sendJSON}}
+	f := &fakeX{answers: map[string]string{"SendMessageCreateMutation": sendJSON}}
 	a, _ := stage(t, f)
 	seen.noteChat(dmChat, chatNote{})
 	seen.noteMsg("1850", msgNote{chat: dmChat, from: annID, text: "send it?", clientID: "uuid-1"})
@@ -918,7 +960,7 @@ func TestSendAgainstStandIn(t *testing.T) {
 		t.Fatalf("send: %s", encode(t, got))
 	}
 	f.Lock()
-	body := f.bodies["SendMessageMutation"]
+	body := f.bodies["SendMessageCreateMutation"]
 	f.Unlock()
 	if !strings.Contains(body, `"conversation_token":"tok"`) || !strings.Contains(body, `"conversation_id":"1001:2002"`) || strings.Contains(body, "here") {
 		t.Fatalf("the message was not sent sealed with the chat's token: %s", body)
@@ -940,7 +982,8 @@ func TestSendAgainstStandIn(t *testing.T) {
 	if err := payload.Decode(raw, &mce); err != nil {
 		t.Fatal(err)
 	}
-	entry, version, err := decodeEntry(context.Background(), dmChat, &mce, a.keys.GetConversationKey)
+	carried := &payload.MessageEvent{SenderId: ptr.Ptr(meID), Detail: &payload.MessageEventDetail{MessageCreateEvent: &mce}}
+	entry, version, err := decodeEntry(context.Background(), dmChat, carried, a.keys.GetConversationKey)
 	if err != nil || version != "50" || ptr.Val(entry.Message.MessageText) != "here" || ptr.Val(entry.Message.ReplyingToPreview.ReplyingToMessageSequenceId) != "1850" {
 		t.Fatalf("sealed message: %v %q %+v", err, version, entry)
 	}
@@ -956,7 +999,7 @@ func TestSendAgainstStandIn(t *testing.T) {
 	if _, err := do(request{Op: "send_media", To: dmChat, Path: doc}); err == nil || !strings.Contains(err.Error(), "only pictures") {
 		t.Fatalf("a PDF: %v", err)
 	}
-	if f.wasAsked("InitializeXChatMediaUpload") {
+	if f.wasAsked("InitializeXChatMediaUploadMutation") {
 		t.Fatal("a refused file reached X")
 	}
 }
@@ -1011,5 +1054,582 @@ func TestLiveEvents(t *testing.T) {
 	}
 	if a.getMaxSeq() != "1900" {
 		t.Fatalf("max seq %q", a.getMaxSeq())
+	}
+}
+
+// --- messages sealed with a key of their own ------------------------------------------------------------------------
+
+// own is evt sealed as X seals a message since December 2026: with a key made for that message alone.
+func own(t *testing.T, conv, seq, sender string, at int64, entry *payload.MessageEntryContents) string {
+	t.Helper()
+	return resealed(t, evt(t, conv, seq, sender, at, nil, false), entry, 1)
+}
+
+// resealed puts [entry] into an event sealed under version [version] of X's way of sealing. Any above 1 stands for one
+// this helper does not know.
+func resealed(t *testing.T, encoded string, entry *payload.MessageEntryContents, version int16) string {
+	t.Helper()
+	e, err := twittermeow.DecodeMessageEvent(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mce := &payload.MessageCreateEvent{ConversationKeyVersion: ptr.Ptr("50"), ContentsEncryptionVersion: ptr.Ptr(version)}
+	// Made here by hand, so that the library's own reading of it is what is tested.
+	key, err := hkdf.Key(sha256.New, convKeyBytes, []byte("xchat-message-key"), ptr.Val(e.SenderId)+":"+ptr.Val(e.MessageId), 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mce.Contents, err = crypto.EncryptMessageEntryContentsRaw(entry, key); err != nil {
+		t.Fatal(err)
+	}
+	e.Detail = &payload.MessageEventDetail{MessageCreateEvent: mce}
+	return encodeEvent(t, e)
+}
+
+func TestOwnKeyHistory(t *testing.T) {
+	photo := &payload.MessageEntryContents{Message: &payload.MessageContents{Attachments: []*payload.MessageAttachment{
+		{Media: &payload.MediaAttachment{MediaHashKey: ptr.Ptr("hk1"), Type: ptr.Ptr(int32(payload.MediaTypeImage)), Filename: ptr.Ptr("cat.png")}},
+		{Media: &payload.MediaAttachment{MediaHashKey: ptr.Ptr("hk2"), Type: ptr.Ptr(int32(payload.MediaTypeFile)), Filename: ptr.Ptr("notes.pdf")}},
+	}}}
+	react := &payload.MessageEntryContents{ReactionAdd: &payload.MessageReactionAdd{MessageSequenceId: ptr.Ptr("1802"), Emoji: ptr.Ptr("👍")}}
+	events := []string{
+		evt(t, dmChat, "1801", annID, 1700000001000, text("sealed the old way"), true),
+		own(t, dmChat, "1802", annID, 1700000002000, text("sealed on its own")),
+		own(t, dmChat, "1803", meID, 1700000003000, react),
+		own(t, dmChat, "1804", annID, 1700000004000, photo),
+		resealed(t, evt(t, dmChat, "1805", annID, 1700000005000, nil, false), text("sealed some newer way"), 2),
+	}
+	// The key is made from who sent the message as well: with another name on it, it opens for no one.
+	forged, _ := twittermeow.DecodeMessageEvent(own(t, dmChat, "1806", annID, 1700000006000, text("forged")))
+	forged.SenderId = ptr.Ptr(benID)
+	events = append(events, encodeEvent(t, forged))
+
+	pageJSON, _ := json.Marshal(map[string]any{"data": map[string]any{"get_conversation_page": response.XChatConversationPage{EncodedMessageEvents: events}}})
+	f := &fakeX{answers: map[string]string{"GetConversationPageQuery": string(pageJSON), "GetUsersByIdsForXChat": users(annID, meID)}}
+	stage(t, f)
+	got, err := do(request{Op: "history", Chat: dmChat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs := got.(map[string]any)["messages"].([]messageOut)
+	if len(msgs) != 3 || msgs[0].Text != "sealed the old way" || msgs[1].Text != "sealed on its own" || encode(t, msgs[1].Reactions) != `[{"from":"1001","emoji":"👍"}]` {
+		t.Fatalf("history: %s", encode(t, msgs))
+	}
+	// A file of such a message has a key of its own too, made from what the pointer carries.
+	want := `[{"pointer":{"conv":"1001:2002","hash":"hk1","key_version":"50","sender":"2002","message":"client-1804","file":"client-1804","kind":"image"},"mime":"image/png","name":"cat.png","size":0,"width":0,"height":0},` +
+		`{"pointer":{"conv":"1001:2002","hash":"hk2","key_version":"50","sender":"2002","message":"client-1804","file":"client-1804#1","kind":"file"},"mime":"application/pdf","name":"notes.pdf","size":0,"width":0,"height":0}]`
+	if encode(t, msgs[2].Media) != want {
+		t.Fatalf("files:\n got %s\nwant %s", encode(t, msgs[2].Media), want)
+	}
+
+	// `download` opens it with that key, and still opens an older file with the chat's.
+	fileKey := func(p pointer) []byte {
+		key, err := p.keyInfo().Key(convKeyBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	old := pointer{Conv: dmChat, Hash: "hk0", Version: "50", Kind: "image"}
+	if bytes.Equal(fileKey(msgs[2].Media[0].Pointer), fileKey(old)) || !bytes.Equal(fileKey(old), convKeyBytes) {
+		t.Fatal("which key a file is opened with")
+	}
+	for i, p := range []pointer{msgs[2].Media[0].Pointer, msgs[2].Media[1].Pointer, old} {
+		words := fmt.Sprintf("the file itself, %d", i)
+		sealed, err := crypto.SecretstreamEncrypt([]byte(words), fileKey(p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Lock()
+		f.answers[p.Hash] = string(sealed)
+		f.Unlock()
+		path := filepath.Join(t.TempDir(), "file")
+		if _, err := do(request{Op: "download", Pointer: json.RawMessage(encode(t, p)), Path: path}); err != nil {
+			t.Fatalf("download %d: %v", i, err)
+		}
+		if b, _ := os.ReadFile(path); string(b) != words {
+			t.Fatalf("download %d: %q", i, b)
+		}
+	}
+}
+
+// evs is what was said of [kinds], in order, each as "<event> <id or target>".
+func evs(lines []map[string]any, kinds ...string) string {
+	var got []string
+	for _, l := range lines {
+		if ev, _ := l["ev"].(string); slices.Contains(kinds, ev) {
+			id, _ := cmp.Or(l["id"], l["target"]).(string)
+			got = append(got, ev+" "+id)
+		}
+	}
+	return strings.Join(got, ", ")
+}
+
+func TestOwnKeyLive(t *testing.T) {
+	// A chat the app has not been told of yet: X describes it when asked.
+	const newChat = "1001:3003"
+	chatJSON, _ := json.Marshal(map[string]any{"data": map[string]any{"get_inbox_page_conversation_data": map[string]any{"items": []response.XChatInboxItem{
+		{ConversationDetail: response.XChatConversationDetail{ConversationID: newChat, ParticipantsResults: []response.XChatUserResult{{RestID: meID}, {RestID: benID}}}},
+	}}}})
+	f := &fakeX{answers: map[string]string{"GetUsersByIdsForXChat": users(annID, benID), "GetInboxPageConversationDataQuery": string(chatJSON)}}
+	a, buf := stage(t, f)
+	seen.noteChat(dmChat, chatNote{})
+	live := func(encoded string) error {
+		e, err := twittermeow.DecodeMessageEvent(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.cli.GetXChatProcessor().ProcessMessage(context.Background(), &payload.Message{MessageEvent: e})
+	}
+	for _, e := range []string{
+		own(t, dmChat, "1901", annID, 1700000001000, text("live, on its own")),
+		// Neither ends the live connection, nor says a message without words; the new chat is told of all the same.
+		resealed(t, evt(t, dmChat, "1902", annID, 1700000002000, nil, false), text("newer"), 2),
+		resealed(t, evt(t, newChat, "1903", benID, 1700000003000, nil, false), text("newer"), 2),
+		evt(t, dmChat, "1904", annID, 1700000004000, text("the old way"), true),
+	} {
+		if err := live(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := evs(buf.lines(), "message", "chat"); got != "message 1901, chat 1001:3003, message 1904" {
+		t.Fatalf("said: %s", got)
+	}
+	// A call is no message.
+	if err := live(own(t, dmChat, "1905", annID, 1700000005000, &payload.MessageEntryContents{AvCallMissed: &payload.AVCallMissed{}})); err != nil {
+		t.Fatal(err)
+	}
+	if got := evs(buf.lines(), "message"); got != "message 1901, message 1904" {
+		t.Fatalf("after a call: %s", got)
+	}
+}
+
+// inboxPage is X's answer to a listing of the inbox.
+func inboxPage(page response.XChatInboxPage) string {
+	b, _ := json.Marshal(map[string]any{"data": map[string]any{"get_initial_chat_page": page}})
+	return string(b)
+}
+
+// What came while the live connection was down is passed on when it is made again, whichever way X lists it.
+func TestCatchUp(t *testing.T) {
+	first := evt(t, dmChat, "1801", annID, 1700000001000, text("first"), true)
+	second := own(t, dmChat, "1803", annID, 1700000003000, text("second"))
+	third := own(t, dmChat, "1804", annID, 1700000004000, text("third"))
+	item := inboxItem(t)
+	item.LatestMessageEvents = []string{first, second}
+	chats := inboxPage(response.XChatInboxPage{Typename: "XChatGetInboxPageResponse", Items: []response.XChatInboxItem{*item}, InboxCursor: response.XChatInboxCursor{PullFinished: true}})
+
+	f := &fakeX{answers: map[string]string{"GetInitialXChatPageQuery": chats, "GetUsersByIdsForXChat": users(annID, meID)}}
+	a, buf := stage(t, f)
+	a.noteSeq("1800")
+	if err := a.onConnect(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := evs(buf.lines(), "message", "chat"); got != "message 1801, message 1803, chat 1001:2002" {
+		t.Fatalf("chat by chat: %s", got)
+	}
+
+	// Event by event: one that cannot be opened does not stop those after it, and the chats are listed as well.
+	odd := evt(t, dmChat, "1802", annID, 1700000002000, text("sealed with a key not here"), true)
+	e, _ := twittermeow.DecodeMessageEvent(odd)
+	e.Detail.MessageCreateEvent.Contents[30] ^= 1
+	b, _ := json.Marshal(map[string]any{"data": map[string]any{"get_initial_chat_page": map[string]any{
+		"__typename": "XChatGetMessageEventsPageResponse", "encoded_message_events": []string{first, encodeEvent(t, e), second},
+		"cursor": map[string]any{"max_local_sequence_id": "1803"},
+	}}})
+	more, _ := json.Marshal(map[string]any{"data": map[string]any{"get_message_events_page": map[string]any{
+		"__typename": "XChatGetMessageEventsPageResponse", "encoded_message_events": []string{third}, "cursor": map[string]any{"pull_finished": true},
+	}}})
+	f = &fakeX{answers: map[string]string{"GetInitialXChatPageQuery": string(b), "GetMessageEventsPageQuery": string(more), "GetUsersByIdsForXChat": users(annID, meID)}}
+	a, buf = stage(t, f)
+	seen.noteChat(dmChat, chatNote{})
+	a.noteSeq("1800")
+	if err := a.onConnect(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := evs(buf.lines(), "message"); got != "message 1801, message 1803, message 1804" {
+		t.Fatalf("event by event: %s", got)
+	}
+	if f.times("GetInitialXChatPageQuery") != 2 {
+		t.Fatal("the chats were not listed after the events")
+	}
+	f.Lock()
+	q := f.bodies["GetMessageEventsPageQuery"]
+	f.Unlock()
+	if !strings.Contains(q, url.QueryEscape(`"max_local_sequence_id":"1803"`)) {
+		t.Fatalf("where the events went on from: %s", q)
+	}
+}
+
+// --- the browser a session was made in ------------------------------------------------------------------------------
+
+const safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+
+func TestCleanAgent(t *testing.T) {
+	for given, want := range map[string]string{
+		"":     "",
+		safari: safari,
+		" " + safari[:20] + "\r\n\x00" + safari[20:] + "\t": safari,
+		"curl/8.7.1":                         "",
+		"Safari Mozilla/5.0":                 "",
+		safari + strings.Repeat("x", 1000):   safari + strings.Repeat("x", maxAgent-len(safari)),
+		"Mozilla/5.0 X\u0085Set-Cookie: a=b": "Mozilla/5.0 XSet-Cookie: a=b",
+	} {
+		if got := cleanAgent(given); got != want {
+			t.Fatalf("%q: %q", given, got)
+		}
+	}
+}
+
+// signsIn puts a stand-in for X and one for its passcode service in place for a test that signs in. No session is kept
+// when it begins, nor once it is over.
+func signsIn(t *testing.T, f *fakeX) *lockedBuffer {
+	t.Helper()
+	_, buf := stage(t, f)
+	forgetSealed(sessionPath())
+	oldKeys := openKeys
+	transport = f
+	keys := testSession(t).Keys
+	openKeys = func(context.Context, *twittermeow.Client, string, string, zerolog.Logger) (ownKeys, error) {
+		return keys, nil
+	}
+	t.Cleanup(func() {
+		leave(current())
+		forgetSealed(sessionPath())
+		transport, openKeys = nil, oldKeys
+	})
+	return buf
+}
+
+// leave stops [a] and keeps its session, as closing the app does.
+func leave(a *account) {
+	if a != nil {
+		drop(a)
+		settle(a)
+	}
+}
+
+func TestAgent(t *testing.T) {
+	cookies := map[string]string{"auth_token": "abc", "ct0": "def", "twid": "u%3D1001", "guest_id": "v1"}
+	answers := func() map[string]string {
+		return map[string]string{"messages": messagesPage, "GetUsersByIdsForXChat": users(annID, meID), "GetInitialXChatPageQuery": inboxPage(response.XChatInboxPage{
+			Typename: "XChatGetInboxPageResponse", Items: []response.XChatInboxItem{*inboxItem(t)}, InboxCursor: response.XChatInboxCursor{PullFinished: true}})}
+	}
+	listed := func(lines []map[string]any) bool { return evs(lines, "chat") != "" }
+	hints := []string{"Sec-Ch-Ua", "Sec-Ch-Ua-Platform", "Sec-Ch-Ua-Mobile"}
+
+	for _, c := range []struct {
+		given, agent string
+		hints        bool
+	}{
+		{safari + "\n", safari, false},
+		{"", twittermeow.UserAgent, true},
+		{"not a browser", twittermeow.UserAgent, true},
+	} {
+		// check is that every request, the first one included, was sent as that browser sends it.
+		check := func(when string, f *fakeX) {
+			t.Helper()
+			f.Lock()
+			defer f.Unlock()
+			if len(f.heads) < 3 || f.asked[0] != "messages" {
+				t.Fatalf("%s: asked for %v", when, f.asked)
+			}
+			for i, h := range f.heads {
+				if f.asked[i] == "p_200x200.jpg" || f.asked[i] == "a_200x200.jpg" {
+					continue // a public picture: fetched with the user agent alone, checked below
+				}
+				if h.Get("User-Agent") != c.agent {
+					t.Fatalf("%s, %s: user agent %q", when, f.asked[i], h.Get("User-Agent"))
+				}
+				for _, name := range hints {
+					if (h.Get(name) != "") != c.hints {
+						t.Fatalf("%s, %s: %s is %q", when, f.asked[i], name, h.Get(name))
+					}
+				}
+			}
+			for i, h := range f.heads {
+				if h.Get("User-Agent") != c.agent {
+					t.Fatalf("%s, %s: user agent %q", when, f.asked[i], h.Get("User-Agent"))
+				}
+			}
+		}
+		t.Run(c.agent[:20]+c.given, func(t *testing.T) {
+			f := &fakeX{answers: answers()}
+			buf := signsIn(t, f)
+			if _, err := do(request{Op: "sign_in", Cookies: cookies, Passcode: "1234", Agent: c.given}); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, buf, "the chats", listed)
+			check("signing in", f)
+
+			// The app is started again: the session comes from its file, and is spoken for by the same browser.
+			leave(current())
+			kept := loadSession(sessionPath())
+			if kept == nil || kept.Agent != cleanAgent(c.given) {
+				t.Fatalf("kept: %+v", kept)
+			}
+			f = &fakeX{answers: answers()}
+			transport = f
+			buf = &lockedBuffer{}
+			outLock.Lock()
+			out = json.NewEncoder(buf)
+			outLock.Unlock()
+			a := newAccount(*kept, nil)
+			mu.Lock()
+			acct = a
+			mu.Unlock()
+			start(a)
+			waitFor(t, buf, "the chats again", listed)
+			check("after a restart", f)
+			// Saved again, by whatever changed since, it is still there.
+			a.persist()
+			if again := loadSession(sessionPath()); again == nil || again.Agent != kept.Agent {
+				t.Fatalf("kept again: %+v", again)
+			}
+		})
+	}
+}
+
+// The library speaks through a transport that acts as Chrome does. It must add nothing of Chrome's to the headers.
+func TestAgentOnTheWire(t *testing.T) {
+	got := make(chan http.Header, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got <- r.Header.Clone() }))
+	defer srv.Close()
+	cli := newClient(nil, safari, nil)
+	req, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
+	req.Header = cli.GetBaseHeaders()
+	resp, err := cli.HTTP.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	h := <-got
+	if h.Get("User-Agent") != safari {
+		t.Fatalf("user agent %q", h.Get("User-Agent"))
+	}
+	for name := range h {
+		if strings.HasPrefix(strings.ToLower(name), "sec-ch-") {
+			t.Fatalf("%s was sent: %v", name, h[name])
+		}
+	}
+}
+
+// --- cookies X changes, and a session X refuses ----------------------------------------------------------------------
+
+// quick makes the helper's waits short for a test.
+func quick(t *testing.T, recheck, save time.Duration) {
+	oldRecheck, oldSave := recheckAfter, saveAfter
+	recheckAfter, saveAfter = recheck, save
+	t.Cleanup(func() { recheckAfter, saveAfter = oldRecheck, oldSave })
+}
+
+func TestCookiesKept(t *testing.T) {
+	quick(t, time.Millisecond, time.Second)
+	f := &fakeX{answers: map[string]string{"permissions.json": `{"permissions":{"id_keys":{}}}`}, cookies: map[string][]string{}}
+	signsIn(t, f)
+	a := current()
+	a.persist()
+	turn := func(ct0 string) {
+		f.Lock()
+		f.cookies["permissions.json"] = []string{"ct0=" + ct0 + "; Path=/; Secure"}
+		f.Unlock()
+		_, _ = a.openDirect(context.Background(), annID)
+	}
+	kept := func() string {
+		a.saveLock.Lock() // reading the file clears what an unfinished write left, so not during one
+		defer a.saveLock.Unlock()
+		s := loadSession(sessionPath())
+		if s == nil {
+			return "no session"
+		}
+		return s.Cookies["ct0"]
+	}
+	// Two changes close together are one write, a while after the first; what is asked meanwhile has the new cookie.
+	turn("one")
+	turn("two")
+	if got := kept(); got != "def" {
+		t.Fatalf("written at once: %s", got)
+	}
+	if s := cookieMap(a.cli.GetCookieString()); s["ct0"] != "two" {
+		t.Fatalf("in use: %v", s)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for kept() != "two" {
+		if got := kept(); got != "def" {
+			t.Fatalf("written in between: %s", got)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the new cookie was never written")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// A cookie said again as it was is no change.
+	turn("two")
+	if a.saving.Load() {
+		t.Fatal("a save for nothing")
+	}
+	// Signed out with a save on its way: the session stays gone.
+	turn("three")
+	if !a.saving.Load() {
+		t.Fatal("no save on its way")
+	}
+	unlink()
+	for a.saving.Load() {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if _, err := os.Stat(sessionPath()); !os.IsNotExist(err) {
+		t.Fatal("the session was written after signing out")
+	}
+}
+
+func TestOneRefusal(t *testing.T) {
+	quick(t, 10*time.Millisecond, time.Millisecond)
+	chats := inboxPage(response.XChatInboxPage{Typename: "XChatGetInboxPageResponse", Items: []response.XChatInboxItem{*inboxItem(t)}, InboxCursor: response.XChatInboxCursor{PullFinished: true}})
+	setUp := func(t *testing.T, refuse map[string]int) (*account, *fakeX, *lockedBuffer) {
+		f := &fakeX{answers: map[string]string{"messages": messagesPage, "GetInitialXChatPageQuery": chats, "GetUsersByIdsForXChat": users(annID, meID)}, refuse: refuse,
+			cookies: map[string][]string{"messages": {"guest_id=v1; Path=/"}}}
+		buf := signsIn(t, f)
+		a := current()
+		a.persist()
+		return a, f, buf
+	}
+	stays := func(t *testing.T, a *account, buf *lockedBuffer) {
+		t.Helper()
+		if current() != a || evs(buf.lines(), "unlinked") != "" || loadSession(sessionPath()) == nil {
+			t.Fatalf("one refusal ended the session: %v", buf.lines())
+		}
+	}
+	ends := func(t *testing.T, buf *lockedBuffer) {
+		t.Helper()
+		waitFor(t, buf, "the end of the session", func(lines []map[string]any) bool { return evs(lines, "unlinked") != "" })
+		if current() != nil {
+			t.Fatal("the session is still in use")
+		}
+		if _, err := os.Stat(sessionPath()); !os.IsNotExist(err) {
+			t.Fatal("the session is still kept")
+		}
+		for _, l := range buf.lines() {
+			if l["ev"] == "unlinked" && l["error"] != wordsSignedOut {
+				t.Fatalf("why it ended: %v", l["error"])
+			}
+		}
+	}
+
+	t.Run("a request, once", func(t *testing.T) {
+		a, f, buf := setUp(t, map[string]int{"GetInitialXChatPageQuery": 1})
+		if _, err := do(request{Op: "chats"}); err == nil || err.Error() != wordsTurnedAway {
+			t.Fatalf("refused: %v", err)
+		}
+		stays(t, a, buf)
+		if f.times("messages") != 1 {
+			t.Fatalf("X was asked again %d times", f.times("messages"))
+		}
+		if _, err := do(request{Op: "chats"}); err != nil {
+			t.Fatalf("afterwards: %v", err)
+		}
+	})
+	t.Run("several requests at once", func(t *testing.T) {
+		a, f, buf := setUp(t, map[string]int{"GetConversationPageQuery": 3})
+		quick(t, 200*time.Millisecond, time.Millisecond)
+		var wg sync.WaitGroup
+		for range 3 {
+			wg.Add(1)
+			go func() { defer wg.Done(); _, _ = do(request{Op: "history", Chat: dmChat}) }()
+		}
+		wg.Wait()
+		stays(t, a, buf)
+		if f.times("messages") != 1 {
+			t.Fatalf("X was asked again %d times for refusals that came together", f.times("messages"))
+		}
+	})
+	t.Run("a request, and then the page", func(t *testing.T) {
+		_, _, buf := setUp(t, map[string]int{"GetInitialXChatPageQuery": 1, "messages": 1})
+		if _, err := do(request{Op: "chats"}); err == nil || err.Error() != wordsSignedOut {
+			t.Fatalf("refused twice: %v", err)
+		}
+		ends(t, buf)
+	})
+	t.Run("X cannot be asked", func(t *testing.T) {
+		a, f, buf := setUp(t, map[string]int{"GetInitialXChatPageQuery": 1})
+		delete(f.answers, "messages")
+		if _, err := do(request{Op: "chats"}); err == nil || err.Error() != wordsTurnedAway {
+			t.Fatalf("refused: %v", err)
+		}
+		stays(t, a, buf)
+	})
+	t.Run("the start, once, the sign-in cookie cleared", func(t *testing.T) {
+		a, f, buf := setUp(t, map[string]int{"messages": 1})
+		f.cookies["messages"] = append(f.cookies["messages"], "auth_token=; Max-Age=0; Path=/")
+		start(a)
+		waitFor(t, buf, "X asked again", func([]map[string]any) bool { return f.times("messages") >= 2 })
+		stays(t, a, buf)
+		f.Lock()
+		defer f.Unlock()
+		for i, op := range f.asked {
+			if op == "messages" && !strings.Contains(f.heads[i].Get("Cookie"), "auth_token=abc") {
+				t.Fatalf("asked without the sign-in: %d of %v", i, f.asked)
+			}
+			if i > 0 && op == "messages" {
+				break
+			}
+		}
+	})
+	t.Run("the start, once", func(t *testing.T) {
+		a, _, buf := setUp(t, map[string]int{"messages": 1})
+		start(a)
+		waitFor(t, buf, "the chats", func(lines []map[string]any) bool { return evs(lines, "chat") != "" })
+		stays(t, a, buf)
+	})
+	t.Run("the first listing, once", func(t *testing.T) {
+		a, _, buf := setUp(t, map[string]int{"GetInitialXChatPageQuery": 1})
+		start(a)
+		waitFor(t, buf, "the chats", func(lines []map[string]any) bool { return evs(lines, "chat") != "" })
+		stays(t, a, buf)
+	})
+	t.Run("the start, for good", func(t *testing.T) {
+		a, f, buf := setUp(t, map[string]int{"messages": -1})
+		start(a)
+		ends(t, buf)
+		if f.times("messages") != 2 {
+			t.Fatalf("X was asked %d times", f.times("messages"))
+		}
+	})
+	t.Run("the live connection, for good", func(t *testing.T) {
+		a, f, buf := setUp(t, map[string]int{"GenerateXChatTokenMutation": -1})
+		start(a)
+		waitFor(t, buf, "X asked again", func([]map[string]any) bool { return f.times("messages") >= 2 })
+		stays(t, a, buf)
+		f.Lock()
+		f.refuse["messages"] = -1
+		f.Unlock()
+		a.onLive(0, twittermeow.XChatSocketBadCredentials, twittermeow.ErrCouldNotAuthenticate)
+		ends(t, buf)
+	})
+}
+
+// Every op the account answers is let through to it: finding a person and opening a chat with them were once written
+// and never reached.
+func TestEveryOpIsKnown(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, ok := strings.Cut(string(src), "func (a *account) do(ctx context.Context, r request) (any, error) {")
+	if !ok {
+		t.Fatal("the account's do is not where it was")
+	}
+	body, _, _ = strings.Cut(body, "\n}\n")
+	n := 0
+	for _, line := range strings.Split(body, "\n") {
+		if op, ok := strings.CutPrefix(line, "\tcase \""); ok {
+			op, _, _ = strings.Cut(op, "\"")
+			if n++; !knownOp(op) {
+				t.Errorf("%q is answered and not known", op)
+			}
+		}
+	}
+	if n < 11 {
+		t.Errorf("only %d ops were found", n)
 	}
 }

@@ -6,6 +6,9 @@ import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
 import '../ui/common.dart';
 import '../inbox/curl_sync.dart';
+import '../inbox/sign_in_page.dart';
+import '../ui/sign_in_page.dart';
+import '../ui/sign_in_window.dart';
 import 'google_signin.dart';
 import '../kit/semantic_colors.dart';
 
@@ -70,6 +73,33 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
     } catch (_) {
       // The manual steps remain available when the optional sync store is offline.
     }
+  }
+
+  /// Google's own page in the app's sign-in window, where the app can show one: it does steps 1 to 3. Nothing is copied, and
+  /// no browser ties the sign-in to itself, as Chrome does.
+  Future<void> _here() async {
+    PageSignIn? got;
+    await SignInWindow.open(
+      context,
+      Builder(
+        builder: (context) => SignInWindow(
+          mark: const AppIcon(Lucide.messageSquare, size: 22),
+          title: 'Sign in to Google',
+          page: SignInPageView(
+            name: 'Google',
+            page: googlePage,
+            needed: googleCookiesNeeded,
+            taken: googleCookieNames.toSet(),
+            onSignedIn: (page) {
+              got = page;
+              SignInWindow.leave(context);
+            },
+            onOtherWay: () => SignInWindow.leave(context),
+          ),
+        ),
+      ),
+    );
+    if (got case final page? when mounted) await _submit(page.cookies);
   }
 
   Future<void> _pairSynced() async {
@@ -212,6 +242,23 @@ class _GoogleSignInFlowState extends State<GoogleSignInFlow> {
     final pasting = _opened || _pasted.text.isNotEmpty;
     final synced = _synced;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (SignInPage.here && !widget.onPhone)
+        Container(
+          key: const ValueKey('gm-page'),
+          margin: EdgeInsets.only(bottom: t.space(3)),
+          padding: EdgeInsets.all(t.space(4)),
+          decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg')), border: Border.all(color: t.color('app-ink'), width: 1.5)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Sign in to Google here', style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))),
+            SizedBox(height: t.space(1)),
+            text('Google\'s own page opens in Uplink. Sign in with the Google account Google Messages on your phone uses, then tap the emoji on your phone.'),
+            button(_asking ? 'Asking Google…' : 'Sign in to Google', _asking ? null : _here, filled: true),
+            if (_error ?? widget.problem case final why?)
+              Padding(padding: EdgeInsets.only(top: t.space(3)), child: Text(why, style: pageText(t, t.fontSize('sm'), color: t.danger, height: 1.4))),
+            SizedBox(height: t.space(2)),
+            text('Or sign in with a browser, as below.', small: true),
+          ]),
+        ),
       // The browser extension's sign-in, where it has synced one (GMFB-10); else where to get it.
       Container(
         key: const ValueKey('gm-synced'),

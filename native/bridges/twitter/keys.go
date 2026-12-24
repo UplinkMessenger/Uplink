@@ -77,7 +77,8 @@ func juiceboxClient(m response.KeyStoreTokenMap, log zerolog.Logger) (*juiceboxg
 
 // splitSecret reads what Juicebox gives back: the two keys as JSON, or as raw bytes (decrypt key then signing key).
 func splitSecret(secret []byte) (ownKeys, error) {
-	if len(secret) > 0 && secret[0] == '{' {
+	// A raw key may begin with the byte "{" is written with, as one in 256 does: only whole JSON is taken for JSON.
+	if len(secret) > 0 && secret[0] == '{' && json.Valid(secret) {
 		var data struct {
 			SigningKey string `json:"signing_key"`
 			SecretKey  string `json:"secret_key"`
@@ -115,6 +116,9 @@ func checkKeys(k ownKeys) error {
 	}
 	return nil
 }
+
+// openKeys is recoverKeys, except in the tests: they have no Juicebox to ask.
+var openKeys = recoverKeys
 
 // recoverKeys opens the person's X Chat keys with [passcode]. Every call that reaches Juicebox with a wrong passcode
 // spends one of the few tries X allows, so it is called once per sign-in and never retried.

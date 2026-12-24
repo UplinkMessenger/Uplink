@@ -8,6 +8,7 @@ import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../sms.dart';
 import 'common.dart';
+import 'sign_in_window.dart';
 import '../l10n/words.dart';
 
 /// Signing in to Matrix: the
@@ -121,73 +122,67 @@ class _MatrixSignInScreenState extends State<MatrixSignInScreen> {
       builder: (context, _) {
         final ready = n.state == InboxState.ready;
         final busy = n.state == InboxState.signingIn;
-        return GhostPage(
+        return SignInWindow(
+          network: n,
           title: ready ? 'Matrix' : 'Sign in to Matrix',
-          body: SettingsPaneScope(
-            finder: SettingsFinder(),
-            child: ListView(
-              padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              children: [
-                if (!ready) ...[
-                  PaneSection(
-                    title: 'Your server',
-                    description: const Tr('The server your account is on, or your whole user id (@you:matrix.org). Left empty, it\'s matrix.org.'),
-                    footer: n.error == null || _browser ? null : Text(n.error!, style: TextStyle(color: t.danger)),
-                    children: [
-                      SettingRowBox(
-                        child: GlacierInput(controller: _server, placeholder: 'matrix.org'.t, ariaLabel: 'Your server or user id', autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md),
-                      ),
-                      SettingRow(
-                        icon: _icon(Lucide.globe),
-                        label: _browser ? 'Waiting for your browser…' : 'Sign in with your browser',
-                        hint: Text(_browser
-                            ? 'Sign in on the page that opened. It comes back here by itself once you\'re in.'
-                            : 'Your server\'s own sign-in page opens. Uplink never sees your password.'),
-                        disabled: busy && !_browser,
-                        onPress: _browser ? null : _withBrowser,
-                      ),
-                      if (_browser) SettingRow(icon: _icon(Lucide.x), label: 'Stop waiting', onPress: n.cancelBrowser),
-                    ],
+          children: [
+            if (!ready) ...[
+              PaneSection(
+                title: 'Your server',
+                description: const Tr('The server your account is on, or your whole user id (@you:matrix.org). Left empty, it\'s matrix.org.'),
+                footer: n.error == null || _browser ? null : Text(n.error!, style: TextStyle(color: t.danger)),
+                children: [
+                  SettingRowBox(
+                    child: GlacierInput(controller: _server, placeholder: 'matrix.org'.t, ariaLabel: 'Your server or user id', autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md),
                   ),
-                  SizedBox(height: t.space(4)),
-                  PaneSection(
-                    title: 'Or with a password',
-                    description: const Tr('For servers that still take one. matrix.org and others on Matrix Authentication Service sign in with the browser only.'),
-                    children: [
-                      SettingRowBox(
-                        child: GlacierInput(controller: _user, placeholder: '@you:matrix.org'.t, ariaLabel: 'User name', autoCorrect: false, size: GlacierFieldSize.md),
-                      ),
-                      SettingRowBox(
-                        child: GlacierInput(controller: _password, type: GlacierInputType.password, placeholder: 'Password'.t, ariaLabel: 'Password', autoCorrect: false, size: GlacierFieldSize.md, onSubmitted: (_) => _withPassword()),
-                      ),
-                      SettingRow(icon: _icon(Lucide.arrowRight), label: busy && !_browser ? 'Signing in…' : 'Sign in', disabled: busy, onPress: _withPassword),
-                    ],
+                  SettingRow(
+                    icon: _icon(Lucide.globe),
+                    label: _browser ? 'Waiting for your browser…' : 'Sign in with your browser',
+                    hint: Text(_browser
+                        ? 'Sign in on the page that opened. It comes back here by itself once you\'re in.'
+                        : 'Your server\'s own sign-in page opens. Uplink never sees your password.'),
+                    disabled: busy && !_browser,
+                    onPress: _browser ? null : _withBrowser,
                   ),
-                ] else ...[
-                  PaneSection(
-                    title: 'Unlock older messages',
-                    description: const Tr(
-                        'Most Matrix chats are end-to-end encrypted. New messages reach this device once your other devices share their keys with it. Your recovery key (Element calls it the Security Key) unlocks the rest: this device is verified as yours, and the keys to messages from before it was signed in come down from your server\'s key backup. It is used once and not kept.'),
-                    footer: _keyError == null ? null : Text(_keyError!, style: TextStyle(color: t.danger)),
-                    children: [
-                      if (n.verified || _unlocked)
-                        SettingRow(icon: _icon(Lucide.shieldCheck), label: 'This device is verified', hint: Text('Signed in as ${n.userId ?? n.account ?? ''}'))
-                      else ...[
-                        SettingRowBox(
-                          child: GlacierInput(controller: _key, type: GlacierInputType.password, placeholder: 'EsTx xxxx xxxx …'.t, ariaLabel: 'Recovery key', autoCorrect: false, size: GlacierFieldSize.md, onSubmitted: (_) => _unlock()),
-                        ),
-                        SettingRow(icon: _icon(Lucide.keyRound), label: _unlocking ? 'Unlocking…' : 'Unlock', disabled: _unlocking, onPress: _unlock),
-                      ],
-                      SettingRow(icon: _icon(Lucide.check), label: n.verified || _unlocked ? 'Done' : 'Not now', onPress: () => Navigator.of(context).maybePop()),
-                    ],
-                  ),
+                  if (_browser) SettingRow(icon: _icon(Lucide.x), label: 'Stop waiting', onPress: n.cancelBrowser),
                 ],
-                SizedBox(height: t.space(4)),
-                const SettingsFootnote(child: Tr('Your messages go between this device and your Matrix server only. Uplink\'s servers never see them, and your password isn\'t kept: only the session your server gives back, and this device\'s encryption keys.')),
-              ],
-            ),
-          ),
+              ),
+              SizedBox(height: t.space(4)),
+              PaneSection(
+                title: 'Or with a password',
+                description: const Tr('For servers that still take one. matrix.org and others on Matrix Authentication Service sign in with the browser only.'),
+                children: [
+                  SettingRowBox(
+                    child: GlacierInput(controller: _user, placeholder: '@you:matrix.org'.t, ariaLabel: 'User name', autoCorrect: false, size: GlacierFieldSize.md),
+                  ),
+                  SettingRowBox(
+                    child: GlacierInput(controller: _password, type: GlacierInputType.password, placeholder: 'Password'.t, ariaLabel: 'Password', autoCorrect: false, size: GlacierFieldSize.md, onSubmitted: (_) => _withPassword()),
+                  ),
+                  SettingRow(icon: _icon(Lucide.arrowRight), label: busy && !_browser ? 'Signing in…' : 'Sign in', disabled: busy, onPress: _withPassword),
+                ],
+              ),
+            ] else ...[
+              PaneSection(
+                title: 'Unlock older messages',
+                description: const Tr(
+                    'Most Matrix chats are end-to-end encrypted. New messages reach this device once your other devices share their keys with it. Your recovery key (Element calls it the Security Key) unlocks the rest: this device is verified as yours, and the keys to messages from before it was signed in come down from your server\'s key backup. It is used once and not kept.'),
+                footer: _keyError == null ? null : Text(_keyError!, style: TextStyle(color: t.danger)),
+                children: [
+                  if (n.verified || _unlocked)
+                    SettingRow(icon: _icon(Lucide.shieldCheck), label: 'This device is verified', hint: Text('Signed in as ${n.userId ?? n.account ?? ''}'))
+                  else ...[
+                    SettingRowBox(
+                      child: GlacierInput(controller: _key, type: GlacierInputType.password, placeholder: 'EsTx xxxx xxxx …'.t, ariaLabel: 'Recovery key', autoCorrect: false, size: GlacierFieldSize.md, onSubmitted: (_) => _unlock()),
+                    ),
+                    SettingRow(icon: _icon(Lucide.keyRound), label: _unlocking ? 'Unlocking…' : 'Unlock', disabled: _unlocking, onPress: _unlock),
+                  ],
+                  SettingRow(icon: _icon(Lucide.check), label: n.verified || _unlocked ? 'Done' : 'Not now', onPress: () => SignInWindow.leave(context)),
+                ],
+              ),
+            ],
+            SizedBox(height: t.space(4)),
+            const SettingsFootnote(child: Tr('Your messages go between this device and your Matrix server only. Uplink\'s servers never see them, and your password isn\'t kept: only the session your server gives back, and this device\'s encryption keys.')),
+          ],
         );
       },
     );

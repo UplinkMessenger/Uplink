@@ -19,6 +19,7 @@ import 'helper_store.dart';
 import 'helper_watch.dart';
 import 'inbox_network.dart';
 import 'kept_writer.dart';
+import 'sign_in_page.dart';
 import 'signal.dart' show signalReactions;
 import 'workspaces.dart';
 import '../plugins/workspace_access.dart';
@@ -55,7 +56,18 @@ class HelperService {
     this.workspaces = false,
     this.workspaceFeatures = WorkspaceFeature.values,
     this.sharesPresence = false,
+    this.byCode = false,
+    this.page,
   });
+
+  /// Signs in with a code its phone app scans, as its own login page does (native/bridges/discord/PROTOCOL.md): Discord's.
+  /// The helper makes the session for itself, so it stays on this device ([AccountHelper.heldSignIn]). A browser's sign-in
+  /// is still taken, as another way.
+  final bool byCode;
+
+  /// Its own sign-in page, shown in the app where the app can ([SignInPage.here]): Messenger's, Instagram's, X's and
+  /// Slack's. A browser's sign-in is still taken, as another way.
+  final SignInPage? page;
 
   /// What its workspaces offer beyond their channels (lib/inbox/workspaces.dart): Slack's everything; Discord's servers
   /// their channels alone for now (native/bridges/discord/PROTOCOL.md, Servers).
@@ -116,9 +128,14 @@ class HelperService {
   /// Something more this service's sign-in does that the person should know first, added to the warning.
   final String also;
 
-  /// What the person is told before signing in, and in its Settings. None of these services allows other apps.
-  String get warning =>
-      '$name doesn\'t support or allow other apps. Uplink signs in as you, with the session of a browser signed in to your account, through the open-source $library library, and behaves as the website does. $name may ask you to confirm it\'s you, sign that session out, or restrict accounts it finds using unofficial apps.${also.isEmpty ? '' : ' $also'}';
+  /// What the person is told before signing in, and in its Settings. None of these services allows other apps. [codeWarning]
+  /// is the same for a sign-in with a code ([byCode]), whose session is no browser's, and [pageWarning] for one on the
+  /// service's own page in the app ([page]).
+  String get warning => _warns('the session of a browser signed in to your account');
+  String get codeWarning => _warns('a session of its own that you approve on your phone');
+  String get pageWarning => _warns('the sign-in you make on $name\'s own page');
+  String _warns(String session) =>
+      '$name doesn\'t support or allow other apps. Uplink signs in as you, with $session, through the open-source $library library, and behaves as the website does. $name may ask you to confirm it\'s you, sign that session out, or restrict accounts it finds using unofficial apps.${also.isEmpty ? '' : ' $also'}';
 }
 
 /// Facebook Messenger, Instagram and LinkedIn.
@@ -131,6 +148,7 @@ const messengerService = HelperService(
   cookieSite: 'messenger.com or facebook.com',
   needed: ['xs', 'c_user', 'datr'],
   optional: ['sb', 'fr', 'wd', 'presence', 'oo', 'dpr'],
+  page: messengerPage,
   copyFrom: 'any request to www.messenger.com (or www.facebook.com)',
   // native/bridges/messenger: encrypted chats need a device of their own on the account (README, "End-to-end encrypted chats").
   also: 'To read end-to-end encrypted chats Uplink is added to your account as another device, which Messenger lists among your devices; encrypted messages from before you sign in stay in Messenger.',
@@ -144,6 +162,7 @@ const instagramService = HelperService(
   cookieSite: 'instagram.com',
   needed: ['sessionid', 'csrftoken', 'ds_user_id'],
   optional: ['mid', 'ig_did', 'rur', 'shbid', 'shbts', 'datr', 'dpr'],
+  page: instagramPage,
   copyFrom: 'any request to www.instagram.com',
 );
 const linkedInService = HelperService(
@@ -175,6 +194,7 @@ const discordService = HelperService(
   onlyNeeded: true,
   copyFrom: 'any request to discord.com/api (the one with an authorization header)',
   also: 'Discord\'s terms forbid automating a user account, and Discord can disable an account it finds doing so.',
+  byCode: true,
   // Each server the account is in is a workspace on the rail, its text channels under their categories. Its direct
   // messages are the account's, so they stay among the conversations. The rest of what a Slack
   // workspace offers is there (native/bridges/discord/PROTOCOL.md, Servers), but browsing channels to join (Discord has none)
@@ -195,6 +215,7 @@ const xService = HelperService(
   // What the helper names (native/bridges/twitter/session.go): twid names the account, wanted but not needed. Not tried
   // against x.com with the rest of the site's cookies left out (the extension's audit, 2026-12-11, L5).
   optional: ['twid'],
+  page: xPage,
   copyFrom: 'any request to x.com/i/api',
   passcode: true,
   also: 'X\'s messages are end-to-end encrypted (X Chat): Uplink asks for your 4-digit X Chat passcode once, to open their keys. X locks X Chat after a few wrong passcodes.',
@@ -210,6 +231,7 @@ const slackService = HelperService(
   // What the helper names beside them (native/bridges/slack/session.go). Not tried against slack.com with the rest of the
   // site's cookies left out (the extension's audit, 2026-12-11, L5).
   optional: ['d-s', 'b'],
+  page: slackPage,
   copyFrom: 'any request to your workspace\'s slack.com/api (one with a token in it)',
   also: 'Each workspace is signed in with its own token, and its admins may sign the session out.',
   people: true,
@@ -222,6 +244,27 @@ const slackService = HelperService(
   ],
   sharesPresence: true,
 );
+
+/// A sign-in with a code, as it stands ([AccountHelper.codeSignIn]): what its screen shows (lib/ui/inbox_signin_code.dart).
+class CodeSignIn {
+  const CodeSignIn({this.qr, this.who, this.approved = false, this.check, this.error, this.again = true});
+
+  /// What to draw as the code, until it is scanned; null while the service is asked for one.
+  final String? qr;
+
+  /// Scanned, by a phone signed in to this account: its username ('' where the service did not say).
+  final String? who;
+
+  /// Approved on the phone.
+  final bool approved;
+
+  /// The page of the service's check that a person is there, to be opened in the person's browser.
+  final String? check;
+
+  /// Why it came to nothing; [again] is whether another code should be offered at once.
+  final String? error;
+  final bool again;
+}
 
 /// A network reached by an account helper: Messenger, Instagram or LinkedIn. The helper (native/bridges/messenger,
 /// native/bridges/instagram, native/bridges/linkedin) runs as a child process and speaks native/bridges/ACCOUNT_HELPERS.md; this class is
@@ -364,6 +407,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// The cookies are with the service, being checked.
   bool get signingIn => _busy;
 
+  /// The sign-in with a code under way, or what became of it; null where none was begun ([beginCode]).
+  CodeSignIn? get codeSignIn => _code;
+  CodeSignIn? _code;
+
+  /// Which one it is: the helper gives it back with what it says, so the end of one is not taken for the next one's.
+  int _codeTry = 0;
+
   /// A service's own folder on this device: under the app's files on the phone, the desktop store's on a computer.
   static String _dirOf(HelperService s) => PlatformInfo.isAndroid ? '${Directory.systemTemp.parent.path}/files/${s.id}' : '${DeskProfile.current.dataDir.path}/${s.id}';
 
@@ -391,7 +441,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   Future<void> _start(AppState app) async {
     _app = app;
-    if (soon) return;
+    // Switched on again while it runs: a second helper would be a second connection with the same sign-in.
+    if (soon || _link != null) return;
     helperAsked();
     // Read elsewhere while the helper is found, and waited for before it is started: from there to [_listen] nothing may
     // be, or what it says first is heard by no one.
@@ -405,6 +456,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       return;
     }
     _read(ahead);
+    // Started meanwhile by its own watch ([_startAgain]).
+    if (_link != null) return unawaited(link.close());
     _listen(link);
     _state = InboxState.signedOut;
     notifyListeners();
@@ -463,6 +516,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     for (final w in waiting) {
       if (!w.isCompleted) w.completeError(StateError('${service.name} isn\'t running'));
     }
+    if (_code != null && _code!.error == null) _codeFailed(_codeStopped);
     _stopped();
   }
 
@@ -539,6 +593,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       final first = read is List ? read.whereType<Map>().firstOrNull : read;
       if (first is! Map) return null;
       final m = first.cast<String, Object?>();
+      // Made here with a code, for this device alone: another one signs in with a code of its own.
+      if (m['own'] == true) return null;
       // Only the cookies the service takes, as a pasted sign-in shares ([cookiesOf]): a helper may keep more of the site's.
       final named = service.taken;
       final out = <String, String>{
@@ -576,9 +632,28 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// service asks for one): only after the person has agreed to the warning (lib/ui/inbox_signin_helper.dart). False,
   /// with [error] saying why, where it did not. [share] false: a sign-in that came synced from another device, not
   /// told on to [onShare] again.
-  Future<bool> signIn(String pasted, {String? passcode, bool share = true}) async {
+  Future<bool> signIn(String pasted, {String? passcode, bool share = true}) => _signInWith(cookiesOf(pasted), passcode: passcode, share: share);
+
+  /// Signs in with what the service's own page ended with ([HelperService.page]). The helper then goes by the name of the
+  /// browser the page was in. More than one workspace may have been signed in to on it, each with a token of its own: each
+  /// is signed in here, and one that isn't taken doesn't stop the others.
+  Future<bool> signInFromPage(PageSignIn got, {String? passcode}) async {
+    final more = <String, Object?>{if (got.agent.isNotEmpty) 'agent': got.agent, 'site': ?service.page?.from};
+    if (!service.needed.contains('token')) return _signInWith(got.cookies, passcode: passcode, more: more);
+    var any = false;
+    String? why;
+    for (final token in got.values.values) {
+      (await _signInWith({...got.cookies, 'token': token}, more: more)) ? any = true : why = _error;
+    }
+    if (any && why != null) {
+      _error = why;
+      notifyListeners();
+    }
+    return any;
+  }
+
+  Future<bool> _signInWith(Map<String, String> cookies, {String? passcode, bool share = true, Map<String, Object?> more = const {}}) async {
     if (_link == null) return false;
-    final cookies = cookiesOf(pasted);
     final missing = cookiesMissing(cookies, service.needed);
     final code = passcode?.trim() ?? '';
     if (service.passcode && !RegExp(r'^[0-9]{4}$').hasMatch(code)) {
@@ -608,7 +683,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       return false;
     }
     try {
-      final s = (await _ask('sign_in', {'cookies': cookies, if (service.passcode) 'passcode': code}) as Map?) ?? const {};
+      final s = (await _ask('sign_in', {'cookies': cookies, if (service.passcode) 'passcode': code, ...more}) as Map?) ?? const {};
       if (adding) {
         _busy = false;
         if (s['team'] is String) _takeWorkspace({'id': s['team'], 'name': s['team_name'] ?? '', 'domain': s['team_domain'] ?? '', 'me': s['me'] ?? '', 'my_name': s['name'] ?? ''});
@@ -631,8 +706,73 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     }
   }
 
+  /// Asks the helper for a code to sign in with ([codeSignIn]), in place of one under way: only after the person has agreed
+  /// to the warning. What comes of it is told as it goes, and ends in [state] `ready` or [CodeSignIn.error].
+  Future<void> beginCode() async {
+    if (_disposed || _state == InboxState.ready) return;
+    final mine = ++_codeTry;
+    if (_link == null) {
+      // Being started again, or not here at all, which has its own words.
+      _code = CodeSignIn(error: _state == InboxState.unavailable && _error != null ? _error! : _codeStopped);
+      return notifyListeners();
+    }
+    _error = null;
+    _code = const CodeSignIn();
+    _state = InboxState.signingIn;
+    notifyListeners();
+    try {
+      if (!await _signOutAgain()) throw StateError(stillSignedIn);
+      // Left, or begun anew, while the helper was told of the sign-out before it.
+      if (_code == null || mine != _codeTry) return;
+      await _ask('link', {'try': mine});
+    } catch (e) {
+      if (_code != null && mine == _codeTry) _codeFailed(_words(e));
+    }
+  }
+
+  /// The person left the code's screen. One whose session has just come still signs in: they approved it.
+  void endCode() {
+    if (_disposed || _code == null) return;
+    _code = null;
+    if (_state == InboxState.signingIn) {
+      _state = _link == null ? InboxState.unavailable : InboxState.signedOut;
+      unawaited(_ask('link_cancel').then((_) {}, onError: (Object _) {}));
+    }
+    notifyListeners();
+  }
+
+  String get _codeStopped => 'The part of Uplink that signs in to {name} stopped. Try again.'.tf({'name': service.name});
+
+  void _codeFailed(String why, {bool again = true}) {
+    _code = CodeSignIn(error: why, again: again);
+    _state = InboxState.signedOut;
+    notifyListeners();
+  }
+
+  /// What the helper says of a sign-in with a code; nothing where the person has left it.
+  void _codeNews(Map<String, Object?> m) {
+    final now = _code;
+    if (now == null || now.error != null || m['try'] != _codeTry) return;
+    if (m['ev'] == 'link_failed') {
+      final why = '${m['error'] ?? ''}'.trim();
+      return _codeFailed(why.isEmpty ? 'The sign-in did not finish. Try again.'.t : why, again: m['again'] != false);
+    }
+    _code = switch (m['ev']) {
+      'qr' => CodeSignIn(qr: m['url'] as String?),
+      'link_scanned' => CodeSignIn(who: '${m['name'] ?? ''}'.trim()),
+      'link_agreed' => CodeSignIn(who: now.who, approved: true),
+      'link_check' => CodeSignIn(who: now.who, approved: true, check: m['url'] as String?),
+      _ => now,
+    };
+    notifyListeners();
+  }
+
   /// An error as the person is shown it: the helper's own words where it gave them.
   static String _words(Object e) => e is StateError ? e.message : '$e';
+
+  /// Whether the session here is one of this device's own, made with a code: no browser's, and shared with no device.
+  bool get ownSession => _ownSession && _state == InboxState.ready;
+  bool _ownSession = false;
 
   /// The helper is signed in (its `status` answer, a `sign_in` answer or a `linked` event): takes whose account it is
   /// and asks for the chats.
@@ -647,8 +787,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _conversationV2 = s['conversation_v2'] == true;
     _threadActions = s['thread_actions'] == true;
     _me = (s['me'] as String?)?.trim();
+    _ownSession = s['own'] == true;
     _state = InboxState.ready;
     _error = null;
+    _code = null;
     if (service.workspaces) {
       for (final w in s['workspaces'] as List? ?? const []) {
         if (w is Map) _takeWorkspace(w);
@@ -686,7 +828,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   @override
   Future<void> signOut({bool shared = true}) async {
-    if (shared) onUnshare?.call(service.id);
+    // The sign-in the account keeps is another one, where this device has its own or was only making one.
+    if (shared && !ownSession && _code == null) onUnshare?.call(service.id);
     // Where the helper doesn't hear it (it ended, or is stuck), the next one is told ([_signOutAgain]).
     signOutWaits = true;
     if (!await _signOutAgain()) await _letGo();
@@ -788,6 +931,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     switch (m['ev']) {
       case 'clone_wait':
         _cloneHeard.add(m);
+      case 'qr' || 'link_scanned' || 'link_agreed' || 'link_check' || 'link_failed':
+        _codeNews(m);
       case 'linked':
         _signedIn(m);
       case 'unlinked':
@@ -802,11 +947,14 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         _accessEpoch++;
         sources.purge();
         // The service ended the session: what is kept stays to be read, and signing in again carries on.
+        final was = _state;
         _account = null;
         _state = InboxState.signedOut;
         final why = (m['error'] as String?)?.trim() ?? '';
         _error = why.isNotEmpty ? why : '${service.name} signed this session out. Sign in again to carry on.';
         notifyListeners();
+        // Not where the person signs out here, which the helper may answer with the same words.
+        if (was == InboxState.ready && !signOutWaits) _endings.add(this);
       case 'connected':
         if (_state == InboxState.ready) unawaited(_tellOff());
         if (_state == InboxState.ready) unawaited(_listChats());
@@ -1000,6 +1148,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   // A new thread lives under a server channel. Its ID, even for a thread
   // started on a message, is never a DM address or a Slack thread timestamp.
+  /// Each network whose service ended its session by itself, as it happens: said by the app's shell.
+  static Stream<AccountHelper> get endings => _endings.stream;
+  static final _endings = StreamController<AccountHelper>.broadcast();
+
   static final _discordParent = RegExp(r'^guild:(\d+):(\d+)$');
   static final _discordId = RegExp(r'^\d{1,20}$');
   final _changingThreads = <(int, String, String?)>{};

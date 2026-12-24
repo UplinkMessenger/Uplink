@@ -7,7 +7,7 @@
 // carries back:
 //
 //	{"id":1,"op":"status"}                                                        → {"linked","connected","me","name","handle"}
-//	{"id":2,"op":"sign_in","cookies":{"auth_token":"…","ct0":"…"},"passcode":"1234"} → {"me","name","handle"}, and the event "linked"
+//	{"id":2,"op":"sign_in","cookies":{"auth_token":"…","ct0":"…"},"passcode":"1234","agent":"Mozilla/5.0 …"} → {"me","name","handle"}, and the event "linked"
 //	{"id":3,"op":"unlink"}                                                        → null; everything kept is forgotten
 //	{"id":4,"op":"chats"}                                                         → [<chat>…], the newest chats
 //	{"id":5,"op":"history","chat":"…","before":"<message id>"}                    → {"messages":[…],"more":bool}, oldest first
@@ -39,12 +39,14 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -90,8 +92,10 @@ type request struct {
 	// `sign_in`: the person's 4-digit X Chat passcode, which opens the keys of their encrypted chats. X's own; not
 	// in the shared protocol (PROTOCOL.md).
 	Passcode string `json:"passcode"`
-	Chat     string `json:"chat"`
-	Before   string `json:"before"`
+	// `sign_in`: the user agent of the browser the cookies were made in. X's own too, and optional.
+	Agent  string `json:"agent"`
+	Chat   string `json:"chat"`
+	Before string `json:"before"`
 	// Taken and not needed: X pages history by message id.
 	BeforeTS int64           `json:"before_ts"`
 	To       string          `json:"to"`
@@ -115,6 +119,7 @@ type account struct {
 	me     string // the person's X user id
 	name   string
 	handle string
+	agent  string // the user agent the session was made under, "" for the library's own
 	// The client has loaded x.com's messages page this run (sign-in does it); start then need not again.
 	loaded bool
 
@@ -133,6 +138,14 @@ type account struct {
 	saveLock   sync.Mutex
 	savedCooks map[string]string
 	savedSeq   string
+	// Whether a save for changed cookies is on its way (saveSoon).
+	saving atomic.Bool
+
+	// One look at a time into whether X still takes the session, and when it last said so (stillOn).
+	checkLock sync.Mutex
+	goodAt    time.Time
+	// Told when the library has given its live connection up because X refused it.
+	liveRefused chan struct{}
 }
 
 var (
@@ -150,6 +163,13 @@ var (
 	signLock sync.Mutex
 	// The requests still being answered, which main waits for (briefly) when Uplink closes its end.
 	inflight sync.WaitGroup
+
+	// How long after a refusal X is asked once more whether it takes the session.
+	recheckAfter = 5 * time.Second
+	// How long after X changes a cookie the session file is written: X changes several at a time, and often.
+	saveAfter = 5 * time.Second
+	// What the library's requests go through: nil for its own, set by the tests to their stand-in for X.
+	transport http.RoundTripper
 )
 
 // say writes [v] to standard output as one JSON line. Nothing else writes there, and outLock keeps each line whole.
@@ -274,20 +294,29 @@ func current() *account {
 	return acct
 }
 
+// newClient makes the library's client with [cookies] and, where the browser they were made in is known, its user
+// agent. X ties a session to the browser it began in, so every request must carry the same one. The library's
+// own user agent is Chrome's, and it sends Chrome's client hints (sec-ch-ua…) with it; given another it sends none,
+// which is right for Safari and Firefox.
+func newClient(cookies map[string]string, agent string, ks crypto.KeyStore) *twittermeow.Client {
+	cli := twittermeow.NewClient(xcookies.NewCookies(maps.Clone(cookies)), ks, libLog())
+	if agent != "" {
+		cli.SetBrowserHeaders(twittermeow.BrowserHeaders{UserAgent: agent})
+	}
+	if transport != nil {
+		cli.HTTP.Transport = transport
+	}
+	return cli
+}
+
 // newAccount makes the library's client for a session (or takes [cli], already signed in). Nothing is asked of X yet.
 func newAccount(s session, cli *twittermeow.Client) *account {
 	ks := newKeyStore(s)
-	a := &account{keys: ks, me: s.Me, name: s.Name, handle: s.Handle, maxSeq: s.MaxSeq, savedSeq: s.MaxSeq}
-	a.savedCooks = map[string]string{}
-	for k, v := range s.Cookies {
-		a.savedCooks[k] = v
-	}
+	a := &account{keys: ks, me: s.Me, name: s.Name, handle: s.Handle, agent: s.Agent, maxSeq: s.MaxSeq, savedSeq: s.MaxSeq}
+	a.savedCooks = maps.Clone(s.Cookies)
+	a.liveRefused = make(chan struct{}, 1)
 	if cli == nil {
-		jar := map[string]string{}
-		for k, v := range s.Cookies {
-			jar[k] = v
-		}
-		cli = twittermeow.NewClient(xcookies.NewCookies(jar), ks, libLog())
+		cli = newClient(s.Cookies, s.Agent, ks)
 	} else {
 		cli.SetKeyStore(ks)
 		a.loaded = true
@@ -299,6 +328,11 @@ func newAccount(s session, cli *twittermeow.Client) *account {
 	ks.changed = a.persist
 	cli.SetXChatEventHandler(a.onEvent)
 	cli.SetXChatConnectHandler(a.onConnect)
+	cli.SetXChatStateHandler(a.onLive)
+	cli.SetCookiesUpdatedCallback(func(context.Context) { a.saveSoon() })
+	// One event that cannot be opened must not stop those after it: the library goes on past it only where something
+	// keeps note of what failed. Nothing need be kept here: the chat's next `history` reads it again.
+	_ = cli.GetXChatProcessor().SetFailedEventPersistence(nil, func(context.Context, map[string]string) error { return nil })
 	return a
 }
 
@@ -309,7 +343,8 @@ func start(a *account) {
 		defer guard("background")
 		ctx := a.live
 		if !a.loaded {
-			for wait := 10 * time.Second; ; wait = min(wait*2, 10*time.Minute) {
+			const first = 10 * time.Second
+			for wait := first; ; wait = min(wait*2, 10*time.Minute) {
 				_, err := a.cli.LoadMessagesPage(ctx)
 				if err == nil {
 					break
@@ -319,8 +354,12 @@ func start(a *account) {
 				}
 				log.Warn().Err(err).Msg("load the messages page")
 				if rejected(err) {
-					ended(a, err)
-					return
+					if a.stillOn(ctx) && wait == first {
+						continue // at once, but only the first time: X is not to be asked over and over
+					}
+					if current() != a {
+						return
+					}
 				}
 				select {
 				case <-ctx.Done():
@@ -333,21 +372,82 @@ func start(a *account) {
 		if current() != a || ctx.Err() != nil {
 			return
 		}
-		if err := a.cli.StartXChatWebsocket(ctx); err != nil && ctx.Err() == nil {
-			log.Err(err).Msg("open the live connection")
-		}
+		a.openLive(ctx)
 		// The cookies X turns over, and how far the live stream has got, are kept now and then.
 		tick := time.NewTicker(time.Minute)
 		defer tick.Stop()
-		for {
+		var again <-chan time.Time
+		for wait := 10 * time.Second; ; {
 			select {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
 				a.keepState(false)
+			case <-a.liveRefused:
+				// Where X still takes the session, the live connection is tried again, later each time.
+				a.stillOn(ctx)
+				again = time.After(wait)
+				wait = min(wait*2, 10*time.Minute)
+			case <-again:
+				a.openLive(ctx)
 			}
 		}
 	}()
+}
+
+// openLive opens X Chat's live connection, which the library then keeps open.
+func (a *account) openLive(ctx context.Context) {
+	if err := a.cli.StartXChatWebsocket(ctx); err != nil && ctx.Err() == nil {
+		log.Err(err).Msg("open the live connection")
+	}
+}
+
+// onLive is the library saying how its live connection fares. Refused by X, it gives up: start then looks into it.
+func (a *account) onLive(_ uint64, state twittermeow.XChatSocketState, err error) {
+	if state == twittermeow.XChatSocketBadCredentials && errors.Is(err, twittermeow.ErrCouldNotAuthenticate) {
+		select {
+		case a.liveRefused <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// stillOn is asked when X turns away a session it took before. One refusal is not believed: X gives them in passing,
+// while it changes a cookie or has a fault of its own. After a short wait x.com's messages page is loaded once more,
+// and only if that is refused too has the session ended. It answers whether X takes the session: false as well where
+// that could not be learnt (no connection, say), and then the session stays.
+func (a *account) stillOn(ctx context.Context) bool {
+	refused := time.Now()
+	a.checkLock.Lock()
+	defer a.checkLock.Unlock()
+	if current() != a {
+		return false
+	}
+	if a.goodAt.After(refused) {
+		return true // another request's refusal was looked into while this one waited
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(recheckAfter):
+	}
+	// Through a client of its own: loading the page changes what the requests under way are reading from theirs.
+	a.saveLock.Lock()
+	cli := newClient(a.cookies(), a.agent, a.keys)
+	a.saveLock.Unlock()
+	cli.HTTP.Transport = a.cli.HTTP.Transport
+	cli.SetCurrentUserID(a.me)
+	if _, err := cli.LoadMessagesPage(ctx); err != nil {
+		log.Warn().Err(err).Msg("ask again after a refusal")
+		if rejected(err) {
+			ended(a, err)
+		}
+		return false
+	}
+	a.cli.SetCookies(cli.GetCookies())
+	a.saveSoon()
+	a.goodAt = time.Now()
+	return true
 }
 
 // setConnected notes whether [a]'s live connection is up, and says `connected` or `disconnected` when that changes.
@@ -388,7 +488,8 @@ func drop(a *account) bool {
 	return true
 }
 
-// ended is X turning the session away: everything is forgotten and the app told, to ask for a new sign-in.
+// ended is X having turned the session away for good (stillOn): everything is forgotten and the app told, to ask for a
+// new sign-in.
 func ended(a *account, err error) {
 	if !drop(a) {
 		return
@@ -435,6 +536,19 @@ func (a *account) noteSeq(seq string) {
 	}
 }
 
+// cookies is the account's cookies as they stand, for the session file. X may clear the sign-in cookies in the very
+// answer that refuses them: one of those that is gone is given as it was last saved, since a refusal is not believed
+// the first time. Called with saveLock held.
+func (a *account) cookies() map[string]string {
+	now := cookieMap(a.cli.GetCookieString())
+	for _, needed := range neededCookies {
+		if now[needed] == "" && a.savedCooks[needed] != "" {
+			now[needed] = a.savedCooks[needed]
+		}
+	}
+	return now
+}
+
 // persist writes the session file from what the account holds now. It is called when a key or token arrives.
 func (a *account) persist() {
 	a.saveLock.Lock()
@@ -442,7 +556,7 @@ func (a *account) persist() {
 	if current() != a {
 		return
 	}
-	s := session{Me: a.me, Name: a.name, Handle: a.handle, Cookies: cookieMap(a.cli.GetCookieString()), MaxSeq: a.getMaxSeq()}
+	s := session{Me: a.me, Name: a.name, Handle: a.handle, Cookies: a.cookies(), Agent: a.agent, MaxSeq: a.getMaxSeq()}
 	a.keys.fill(&s)
 	if err := saveSession(sessionPath(), s); err != nil {
 		log.Err(err).Msg("keep the session")
@@ -456,11 +570,24 @@ func (a *account) persist() {
 func (a *account) keepState(always bool) {
 	a.noteSeq(a.cli.GetXChatProcessor().MaxHandledSequenceID())
 	a.saveLock.Lock()
-	changed := !sameCookies(cookieMap(a.cli.GetCookieString()), a.savedCooks) || a.getMaxSeq() != a.savedSeq
+	changed := !sameCookies(a.cookies(), a.savedCooks) || a.getMaxSeq() != a.savedSeq
 	a.saveLock.Unlock()
 	if changed || always {
 		a.persist()
 	}
+}
+
+// saveSoon writes the session a few seconds from now, once for all the cookies X changes until then. persist writes
+// nothing for an account that has signed out in the meantime.
+func (a *account) saveSoon() {
+	if a.saving.Swap(true) {
+		return
+	}
+	time.AfterFunc(saveAfter, func() {
+		defer guard("background")
+		a.saving.Store(false)
+		a.keepState(false)
+	})
 }
 
 // identity is who is signed in: what `sign_in` answers and the `linked` event carries.
@@ -479,8 +606,9 @@ func status() map[string]any {
 }
 
 // signIn takes the browser's cookies, loads x.com's messages page with them (which is also the check that X takes
-// them), opens the X Chat keys with the passcode, keeps the session and connects.
-func signIn(ctx context.Context, cookies map[string]string, passcode string) (any, error) {
+// them), opens the X Chat keys with the passcode, keeps the session and connects. [agent] is the user agent of the
+// browser, where the app gave it.
+func signIn(ctx context.Context, cookies map[string]string, passcode, agent string) (any, error) {
 	signLock.Lock()
 	defer signLock.Unlock()
 	clean, err := cleanCookies(cookies)
@@ -494,8 +622,9 @@ func signIn(ctx context.Context, cookies map[string]string, passcode string) (an
 	if !passcodeOK(passcode) {
 		return nil, errors.New("The X Chat passcode is four digits.")
 	}
-	log.Info().Strs("cookies", cookieNames(clean)).Msg("sign in")
-	cli := twittermeow.NewClient(xcookies.NewCookies(clean), nil, libLog())
+	agent = cleanAgent(agent)
+	log.Info().Strs("cookies", cookieNames(clean)).Bool("agent", agent != "").Msg("sign in")
+	cli := newClient(clean, agent, nil)
 	profile, err := cli.LoadMessagesPage(ctx)
 	if err != nil {
 		log.Warn().Err(err).Msg("sign in")
@@ -506,14 +635,17 @@ func signIn(ctx context.Context, cookies map[string]string, passcode string) (an
 		return nil, errors.New("X did not say which account these cookies are for: copy the twid cookie too, and try again.")
 	}
 	cli.SetCurrentUserID(me)
-	keys, err := recoverKeys(ctx, cli, me, passcode, libLog())
+	keys, err := openKeys(ctx, cli, me, passcode, libLog())
 	if err != nil {
 		log.Warn().Err(err).Msg("open the X Chat keys")
 		return nil, err
 	}
-	s := session{Me: me, Name: profile.Name, Handle: profile.ScreenName, Cookies: cookieMap(cli.GetCookieString()), Keys: keys}
+	s := session{Me: me, Name: profile.Name, Handle: profile.ScreenName, Cookies: cookieMap(cli.GetCookieString()), Agent: agent, Keys: keys}
 	if old := current(); old != nil {
 		drop(old)
+		// A save of the old session may be under way: it must be over before the new one is written.
+		old.saveLock.Lock()
+		old.saveLock.Unlock()
 	}
 	if err := saveSession(sessionPath(), s); err != nil {
 		log.Err(err).Msg("save session")
@@ -544,7 +676,7 @@ func unlink() {
 // --- requests -------------------------------------------------------------------------------------------------------
 
 // do answers one request within a time limit: a minute, or nearly three for a sign-in or a file. An op that needs a
-// session fails without one, and a failure that means X turned the session away ends it (see ended).
+// session fails without one, and a failure that means X turned the session away is looked into (see stillOn).
 func do(r request) (any, error) {
 	limit := 60 * time.Second
 	if r.Op == "download" || r.Op == "send_media" || r.Op == "sign_in" {
@@ -561,7 +693,7 @@ func do(r request) (any, error) {
 	case "status":
 		return status(), nil
 	case "sign_in":
-		return signIn(ctx, r.Cookies, r.Passcode)
+		return signIn(ctx, r.Cookies, r.Passcode, r.Agent)
 	case "unlink":
 		unlink()
 		return nil, nil
@@ -577,7 +709,10 @@ func do(r request) (any, error) {
 	if err != nil {
 		log.Warn().Err(err).Str("op", r.Op).Int64("req", r.ID).Msg("failed")
 		if rejected(err) {
-			ended(a, err)
+			a.stillOn(ctx)
+			if current() == a {
+				return nil, errors.New(wordsTurnedAway)
+			}
 		}
 		return nil, plain(err)
 	}
@@ -587,7 +722,7 @@ func do(r request) (any, error) {
 // knownOp is whether [op] is one of the ops that need a session: those the account's do answers.
 func knownOp(op string) bool {
 	switch op {
-	case "chats", "history", "send", "send_media", "read", "react", "delete", "download", "who":
+	case "chats", "history", "send", "send_media", "read", "react", "delete", "download", "who", "lookup", "open":
 		return true
 	}
 	return false
@@ -651,6 +786,9 @@ type msgNote struct {
 	ts   int64
 	// The sender's own id for the message (a UUID), which a reply names beside the sequence id.
 	clientID string
+	// Seen only as the newest message of a chat in a listing: the app has its words with the `chat`, and has not been
+	// given the message itself.
+	listed bool
 }
 
 // msgNotes is how many messages are remembered before the oldest are let go.
@@ -706,14 +844,17 @@ func (m *memory) msg(id string) (msgNote, bool) {
 	return n, ok
 }
 
-// noteMsg remembers a message, and says whether it was new to this run.
+// noteMsg remembers a message, and says whether it was new to this run (one only listed with its chat still is).
 func (m *memory) noteMsg(id string, n msgNote) bool {
 	if id == "" {
 		return false
 	}
 	m.Lock()
 	defer m.Unlock()
-	_, had := m.msgs[id]
+	old, had := m.msgs[id]
+	if had && n.listed {
+		return false
+	}
 	m.msgs[id] = n
 	if !had {
 		m.order = append(m.order, id)
@@ -726,7 +867,7 @@ func (m *memory) noteMsg(id string, n msgNote) bool {
 		c.newest = id
 		m.chats[n.chat] = c
 	}
-	return !had
+	return !had || old.listed
 }
 
 // meet remembers a person, keeping what is already known where this sighting has nothing.
@@ -918,6 +1059,9 @@ func (c *collector) add(evt types.TwitterEvent) {
 	defer c.Unlock()
 	switch e := evt.(type) {
 	case *types.Message:
+		if e.MessageData.Notice != nil {
+			return // a call, or a message that cannot be opened here
+		}
 		seq := cmp.Or(e.SequenceID, e.ID)
 		if compareSeq(seq, c.newest) > 0 {
 			c.newest = seq
@@ -953,6 +1097,10 @@ func (c *collector) summary() inboxSummary {
 	return s
 }
 
+// allMessages is the time from which the library is asked to pass a listed chat's messages on: earlier than any, even
+// one without a time. (With no time at all it passes none on.)
+var allMessages = time.Time{}.Add(-1)
+
 // chatFromItem reads one inbox item: the keys it carries are stored, its events opened for the newest message and
 // what is unread, its people noted, and the chat put into the protocol's shape.
 func (a *account) chatFromItem(ctx context.Context, item *response.XChatInboxItem) chatOut {
@@ -963,7 +1111,7 @@ func (a *account) chatFromItem(ctx context.Context, item *response.XChatInboxIte
 		log.Warn().Err(err).Str("chat", conv).Msg("store the chat's keys")
 	}
 	col := &collector{me: a.me}
-	if err := processor.ProcessMessageAndReadEvents(context.WithValue(ctx, collectKey{}, col), item); err != nil {
+	if err := processor.ProcessMessageAndReadEvents(context.WithValue(ctx, collectKey{}, col), item, allMessages, ""); err != nil {
 		log.Warn().Err(err).Str("chat", conv).Msg("open the chat's newest events")
 	}
 	sum := col.summary()
@@ -982,7 +1130,7 @@ func (a *account) chatFromItem(ctx context.Context, item *response.XChatInboxIte
 	seen.noteChat(conv, chatNote{group: group, pending: trusted != nil && !*trusted, newest: sum.newest})
 	if m := sum.latest; m != nil {
 		seq := cmp.Or(m.SequenceID, m.ID)
-		seen.noteMsg(seq, msgNote{chat: conv, from: m.MessageData.SenderID, text: m.MessageData.Text, ts: ms(m.Time), clientID: m.RequestID})
+		seen.noteMsg(seq, msgNote{chat: conv, from: m.MessageData.SenderID, text: m.MessageData.Text, ts: ms(m.Time), clientID: m.RequestID, listed: true})
 	}
 	return chatOf(a.me, item, seen.known, name, sum, func(p person) string { return a.avatar(ctx, p) })
 }
@@ -1017,7 +1165,7 @@ func (a *account) takeInbox(ctx context.Context, page response.XChatInboxPage, l
 			defer func() { <-gate }()
 			list[i] = a.chatFromItem(ctx, &page.Items[i])
 			if live {
-				if err := a.cli.GetXChatProcessor().ProcessMessageAndReadEvents(ctx, &page.Items[i]); err != nil {
+				if err := a.cli.GetXChatProcessor().ProcessMessageAndReadEvents(ctx, &page.Items[i], allMessages, ""); err != nil {
 					log.Warn().Err(err).Msg("pass on what came while away")
 				}
 			}
@@ -1051,15 +1199,20 @@ func (a *account) chats(ctx context.Context) (any, error) {
 	return list, nil
 }
 
-// syncChats lists the newest chats as `chat` events. It is also how a saved session is checked when it starts.
+// syncChats lists the newest chats as `chat` events, asking once more where X turned the first time away but still
+// takes the session.
 func (a *account) syncChats(ctx context.Context) {
-	if current() != a {
-		return
-	}
-	if _, err := a.chats(ctx); err != nil {
+	for range 2 {
+		if current() != a {
+			return
+		}
+		_, err := a.chats(ctx)
+		if err == nil {
+			return
+		}
 		log.Warn().Err(err).Msg("list the chats")
-		if rejected(err) {
-			ended(a, err)
+		if !rejected(err) || !a.stillOn(ctx) {
+			return
 		}
 	}
 }
@@ -1072,10 +1225,12 @@ func (a *account) refreshChat(ctx context.Context, conv string) {
 		log.Warn().Err(err).Str("chat", conv).Msg("look the chat up")
 		return
 	}
-	item := resp.Data.GetInboxPageConversationData.Data
-	if item.ConversationDetail.ConversationID == "" {
-		item.ConversationDetail.ConversationID = conv
+	item, err := resp.Item(conv)
+	if err != nil {
+		log.Warn().Err(err).Str("chat", conv).Msg("look the chat up")
+		return
 	}
+	item.ConversationDetail.ConversationID = conv
 	var ids []string
 	for _, p := range peopleOfItem(&item) {
 		seen.meet(p)
@@ -1090,8 +1245,9 @@ func (a *account) refreshChat(ctx context.Context, conv string) {
 }
 
 // onConnect runs each time the live connection is made, before it is read: what came while it was down is passed
-// on. A fresh session has nothing to catch up on: `chats` gave the newest.
-func (a *account) onConnect(ctx context.Context) error {
+// on. A fresh session has nothing to catch up on: `chats` gave the newest. What arrives on the connection meanwhile
+// waits until this is done, so the library's drain (which passes it on sooner) is not needed.
+func (a *account) onConnect(ctx context.Context, _ twittermeow.XChatLiveDrain) error {
 	setConnected(a, true)
 	seq := a.getMaxSeq()
 	if seq == "" {
@@ -1104,20 +1260,51 @@ func (a *account) onConnect(ctx context.Context) error {
 		return nil
 	}
 	page := resp.Data.GetInboxPage
+	events := false
 	for range 5 {
-		a.takeInbox(ctx, page, true)
-		next := page.InboxCursor
-		if next.PullFinished || next.CursorID == "" || next.GraphSnapshotID == "" {
+		if page.MessageEventsCursor != nil {
+			// What happened since, event by event, rather than the chats it happened in.
+			events = events || len(page.EncodedMessageEvents) > 0
+			if err := a.cli.GetXChatProcessor().ProcessEncodedMessageEvents(ctx, page.EncodedMessageEvents); err != nil {
+				log.Warn().Err(err).Msg("pass on what came while away")
+			}
+		} else {
+			a.takeInbox(ctx, page, true)
+		}
+		next := nextPage(page)
+		if next == nil {
 			break
 		}
-		more, err := a.cli.GetInboxPageRequest(ctx, payload.NewInboxPageRequestQueryVariables(&payload.XChatCursor{CursorId: next.CursorID, GraphSnapshotId: next.GraphSnapshotID}))
+		more, err := a.cli.GetInboxPageRequest(ctx, payload.NewInboxPageRequestQueryVariables(next))
 		if err != nil {
 			log.Warn().Err(err).Msg("catch up after connecting")
 			break
 		}
 		page = more.Data.GetInboxPage
 	}
+	if events {
+		// Events alone say nothing of a chat whose new message could not be opened: the chats are listed as well.
+		if _, err := a.chats(ctx); err != nil {
+			log.Warn().Err(err).Msg("list the chats after connecting")
+		}
+	}
 	return nil
+}
+
+// nextPage is where the inbox goes on after [page], nil at its end. X lists either the chats, or (asked for what came
+// since) the events; each has a mark of its own to go on from.
+func nextPage(page response.XChatInboxPage) *payload.XChatCursor {
+	if c := page.MessageEventsCursor; c != nil {
+		if c.PullFinished || c.MaxLocalSequenceID == "" {
+			return nil
+		}
+		return &payload.XChatCursor{MaxLocalSequenceID: c.MaxLocalSequenceID}
+	}
+	c := page.InboxCursor
+	if c.PullFinished || c.CursorID == "" || c.GraphSnapshotID == "" {
+		return nil
+	}
+	return &payload.XChatCursor{CursorId: c.CursorID, GraphSnapshotId: c.GraphSnapshotID}
 }
 
 // --- history --------------------------------------------------------------------------------------------------------
@@ -1147,6 +1334,9 @@ func (a *account) storeKeyChange(ctx context.Context, evt *payload.MessageEvent)
 		return nil
 	}
 	key, err := crypto.UnwrapConversationKey(sealed, own.DecryptKeyB64)
+	if errors.Is(err, crypto.ErrKeyNotForUs) {
+		return a.keys.PutConversationKeyNotForUs(ctx, conv, version)
+	}
 	if err != nil {
 		return err
 	}
@@ -1280,8 +1470,8 @@ func replyTo(q quote) *payload.ReplyingToPreview {
 }
 
 // sendFailure says why X turned a message away.
-func sendFailure(f *payload.MessageFailureEvent) error {
-	switch payload.FailureType(ptr.Val(f.FailureType)) {
+func sendFailure(why payload.FailureType) error {
+	switch why {
 	case payload.FailureTypeContentsTooLarge:
 		return errors.New("X turned the message away: it is too large.")
 	case payload.FailureTypeRecipientHasNotTrustedConversation:
@@ -1289,7 +1479,7 @@ func sendFailure(f *payload.MessageFailureEvent) error {
 	case payload.FailureTypeInvalidSenderSignature, payload.FailureTypeSignatureVerificationFailed, payload.FailureTypeInvalidSignatureVersion:
 		return errors.New("X turned the message away: it did not accept its signature. Sign in again to refresh the X Chat keys.")
 	}
-	return fmt.Errorf("X turned the message away (failure %d).", ptr.Val(f.FailureType))
+	return fmt.Errorf("X turned the message away (failure %d).", int32(why))
 }
 
 // send answers `send`, and `send_media` once the file is uploaded ([att]): sealed where the chat has a key, signed
@@ -1333,9 +1523,6 @@ func (a *account) send(ctx context.Context, r request, messageID string, att *pa
 	evt, err := twittermeow.DecodeSendMessageMutationMessageEvent(resp.Data.XChatSendCreateMessageEvent.EncodedMessageEvent)
 	if err != nil {
 		return nil, errors.New("X took the message but its answer could not be read")
-	}
-	if evt.Detail != nil && evt.Detail.MessageFailureEvent != nil {
-		return nil, sendFailure(evt.Detail.MessageFailureEvent)
 	}
 	id := ptr.Val(evt.SequenceId)
 	if id == "" {
@@ -1401,7 +1588,7 @@ func (a *account) upload(ctx context.Context, r request, messageID string) (*pay
 		Filename:      ptr.Ptr(name),
 	}
 	if a.sealed(ctx, to) {
-		up, err := a.cli.UploadXChatMedia(ctx, to, messageID, data)
+		up, err := a.cli.UploadXChatMedia(ctx, to, messageID, data, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -1436,7 +1623,7 @@ func (a *account) read(ctx context.Context, to, upto string) error {
 		return errors.New("no message to mark read up to: give `upto`, or list the chat's history first")
 	}
 	err := a.cli.SendXChatReadReceipt(ctx, to, upto, time.Now())
-	if err != nil && (errors.Is(err, crypto.ErrKeyNotFound) || errors.Is(err, twittermeow.ErrXChatWebsocketNotConnected)) {
+	if err != nil && (errors.Is(err, crypto.ErrKeyNotFound) || errors.Is(err, response.ErrConversationDataMissing)) {
 		// As mautrix-twitter does when X Chat cannot carry the mark: the older API's mark.
 		return a.cli.MarkConversationRead(ctx, &payload.MarkConversationReadQuery{ConversationID: restChat(to), LastReadEventID: upto})
 	}
@@ -1460,7 +1647,7 @@ func (a *account) react(ctx context.Context, to, target, emoji string, remove bo
 	}
 	emoji = variationselector.FullyQualify(emoji)
 	if a.sealed(ctx, to) {
-		_, err := a.cli.SendEncryptedReaction(ctx, to, target, emoji, remove)
+		_, err := a.cli.SendXChatReaction(ctx, to, target, emoji, remove, true)
 		return err
 	}
 	resp, err := a.cli.React(ctx, &payload.ReactionActionPayload{ConversationID: restChat(to), MessageID: target, ReactionTypes: []string{"Emoji"}, EmojiReactions: []string{emoji}}, remove)
@@ -1539,7 +1726,7 @@ func parsePointer(raw json.RawMessage) (pointer, error) {
 	return p, bad
 }
 
-// download writes a message's file to [path], whole or not at all: opened with the chat's key where it is sealed.
+// download writes a message's file to [path], whole or not at all: opened with its key where it is sealed.
 func (a *account) download(ctx context.Context, raw json.RawMessage, path string) error {
 	p, err := parsePointer(raw)
 	if err != nil {
@@ -1554,12 +1741,12 @@ func (a *account) download(ctx context.Context, raw json.RawMessage, path string
 		return errors.New("the file could not be written: " + err.Error())
 	}
 	if p.Hash != "" {
-		_, err = a.cli.DownloadXChatMedia(ctx, p.Conv, p.Hash, p.Version, &capped{f, mostFile})
+		_, err = a.cli.DownloadXChatMedia(ctx, p.Conv, p.Hash, p.Version, p.keyInfo(), &capped{f, mostFile})
 		if errors.Is(err, crypto.ErrKeyNotFound) {
 			if rerr := a.cli.RefreshConversationKeys(ctx, p.Conv); rerr == nil {
 				_ = f.Truncate(0)
 				_, _ = f.Seek(0, io.SeekStart)
-				_, err = a.cli.DownloadXChatMedia(ctx, p.Conv, p.Hash, p.Version, &capped{f, mostFile})
+				_, err = a.cli.DownloadXChatMedia(ctx, p.Conv, p.Hash, p.Version, p.keyInfo(), &capped{f, mostFile})
 			}
 		}
 	} else {
@@ -1622,7 +1809,13 @@ func (a *account) onEvent(ctx context.Context, evt types.TwitterEvent) (dealt bo
 	}
 	switch e := evt.(type) {
 	case *types.Message:
-		a.onMessage(ctx, e)
+		if n := e.MessageData.Notice; n == nil {
+			a.onMessage(ctx, e)
+		} else if n.Type == types.MessageNoticeUndecryptable {
+			a.unopened(ctx, e.ConversationID)
+		}
+	case *types.XChatUnsupportedMessage:
+		a.unopened(ctx, e.ConversationID)
 	case *types.MessageEdit:
 		chat, target := normalizeChat(e.ConversationID), e.MessageData.ID
 		if chat != "" && target != "" {
@@ -1669,6 +1862,17 @@ func (a *account) onEvent(ctx context.Context, evt types.TwitterEvent) (dealt bo
 		log.Warn().Int32("failure", int32(e.FailureType)).Msg("X turned a message away")
 	}
 	return true
+}
+
+// unopened is a message that came and cannot be opened here: sealed for other X Chat keys than the person's, or in a
+// way newer than this helper knows. As in history, nothing is said of the message, but a chat the app has not been told
+// of is told of.
+func (a *account) unopened(ctx context.Context, conv string) {
+	chat := normalizeChat(conv)
+	log.Warn().Str("chat", chat).Msg("a message that could not be opened")
+	if _, known := seen.chat(chat); !known && chat != "" {
+		a.refreshChat(ctx, chat)
+	}
 }
 
 // onMessage says a message as a `message` event, once: one this run has already passed on is dropped.

@@ -247,7 +247,9 @@ class ChatMapWarmup {
         // Keep slow history requests off the path for locally held chats.
         // Linked chats share their members' history. Loading the composite
         // would issue duplicate requests for all of its members.
-        if (_phone || n is ClaudeNetwork || n is MergedChats) {
+        // Discord watches for programs that use an account, and a chat read
+        // that nobody opened is one: its history comes when it is opened.
+        if (_phone || n is ClaudeNetwork || n is MergedChats || n.id == 'discord') {
           // Too few for a map, and nothing brings more of them but a change of the chat.
           _readInbox[key] = (n, account, n.stampFor(c.id));
           return;

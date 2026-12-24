@@ -351,6 +351,12 @@ func (a *account) openDM(ctx context.Context, r request) (any, error) {
 	if !snowflake(r.Who.id) {
 		return nil, errors.New("no one was asked for")
 	}
+	if !a.told() {
+		return nil, errors.New("Discord is not connected yet.")
+	}
+	if !a.knows(r.Who.id) {
+		return nil, errors.New(wordsStranger)
+	}
 	ch, err := a.cli.OpenDM(ctx, r.Who.id)
 	if err != nil {
 		return nil, err
@@ -532,7 +538,7 @@ func (a *account) emoji(r request) (any, error) {
 // nameChannels lets markup.go find what a mentioned channel or role is called.
 func (a *account) nameChannels() {
 	names.channel = func(id string) string {
-		if ch := a.cli.Channel(id); ch != nil {
+		if ch := a.cli.Channel(id); ch != nil && ch.Name != hiddenName {
 			return ch.Name
 		}
 		return ""

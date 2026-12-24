@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -50,6 +51,14 @@ type session struct {
 	Handle    string                      `json:"handle"`
 	Token     string                      `json:"token"`
 	Heartbeat *discordgo.HeartbeatSession `json:"heartbeat,omitempty"`
+	// Made here with a code (link.go), so nobody else's: signing out ends it at Discord too. One taken from a browser
+	// is that browser's as well, and is only forgotten.
+	Own bool `json:"own,omitempty"`
+	// When it was made here, in Unix seconds; 0 for a browser's.
+	Made int64 `json:"made,omitempty"`
+	// The build of Discord's app this session last said it was. The next start says the same until it has read Discord's
+	// page: else its first requests would name one build and its connection another.
+	Build int `json:"build,omitempty"`
 }
 
 // sessionPath is where the session is kept: session.json in the helper's folder.
@@ -131,6 +140,7 @@ const (
 	codeNotYours         = 50005
 	codeNoPermission     = 50013
 	codeNeedsVerifying   = 40002
+	codeTurnedAway       = 40333 // the connection itself, before Discord looked at who is asking
 	codeTooManyReactions = 30010
 )
 
@@ -139,15 +149,26 @@ func rejected(err error) bool {
 	return errors.Is(err, errBadToken) || errors.Is(err, discordgo.ErrUnauthorized) || statusOf(err) == http.StatusUnauthorized
 }
 
-// What the app shows for the three things only the person can mend.
+// What the app shows where the connection is refused, and for the things only the person can mend.
 const (
-	wordsSignedOut = "Discord signed this session out: the token no longer works. Copy a new one from discord.com in the browser and sign in again."
-	wordsVerify    = "Discord wants this account verified before it does that. Open Discord in a browser or its app, finish what it asks, and try again."
-	wordsCaptcha   = "Discord asked for a captcha. Do the same thing once in Discord's own app, then try again here."
+	wordsTurnedAway = "Discord is refusing Uplink's connection. Nothing is wrong with your account: Uplink needs an update before it can connect again."
+	wordsEnded      = "Discord ended this sign-in. If Discord asks you for a new password, or to confirm it's you, do that first. Then sign in again with a new code."
+	wordsSignedOut  = "Discord signed this session out: the token no longer works. Copy a new one from discord.com in the browser and sign in again."
+	wordsVerify     = "Discord wants this account verified before it does that. Open Discord in a browser or its app, finish what it asks, and try again."
+	wordsCaptcha    = "Discord asked for a captcha. Do the same thing once in Discord's own app, then try again here."
 )
 
 // endedWords is what the app shows when Discord ends the session.
-func endedWords(error) string { return wordsSignedOut }
+func (a *account) endedWords() string {
+	if a.own {
+		// A new one ended at once is Discord being wary: another try straight away makes it more so.
+		if time.Since(a.made) < time.Hour {
+			return errCodeEnded.Error()
+		}
+		return wordsEnded
+	}
+	return wordsSignedOut
+}
 
 // signInWords says why Discord did not take the token, for a person to read.
 func signInWords(err error) error {
@@ -160,6 +181,43 @@ func signInWords(err error) error {
 	return plain(err)
 }
 
+// saidBy is what Discord's refusal said to the person, in its own words; "" where it said nothing for a person. A form
+// Discord refuses says why beside each field, and only "Invalid Form Body" of the whole.
+func saidBy(err error) string {
+	var body struct {
+		Message string `json:"message"`
+		Errors  any    `json:"errors"`
+	}
+	if json.Unmarshal([]byte(bodyOf(err)), &body) != nil {
+		return ""
+	}
+	said := ""
+	var look func(v any)
+	look = func(v any) {
+		switch v := v.(type) {
+		case []any:
+			for _, e := range v {
+				look(e)
+			}
+		case map[string]any:
+			if m, ok := v["message"].(string); ok && said == "" {
+				said = m
+			}
+			for _, e := range v {
+				look(e)
+			}
+		}
+	}
+	look(body.Errors)
+	if said == "" && body.Errors == nil {
+		said = body.Message
+	}
+	if said = strings.TrimSpace(said); len(said) > 200 {
+		return ""
+	}
+	return said
+}
+
 // plain puts an error from Discord into words for a person; other errors are already in words.
 func plain(err error) error {
 	if err == nil {
@@ -169,6 +227,8 @@ func plain(err error) error {
 	switch {
 	case rejected(err):
 		return errors.New(wordsSignedOut)
+	case code == codeTurnedAway:
+		return errors.New(wordsTurnedAway)
 	case strings.Contains(bodyOf(err), "captcha_key"):
 		return errors.New(wordsCaptcha)
 	case code == codeNeedsVerifying:

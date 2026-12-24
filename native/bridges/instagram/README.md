@@ -9,8 +9,9 @@ helper signs in as the person, with the cookies of a browser signed in to instag
 does. Instagram may ask the person to confirm it is them, sign the session out (the browser's too), or restrict the
 account. Uplink says so, and asks the person to agree, before signing in.
 
-It is built on `pkg/instameow` of [mautrix-meta](https://github.com/mautrix/meta) (v0.2611.0) by Tulir Asokan and
-contributors, the library that project's own Instagram bridge uses since 2026, under the GNU Affero General Public
+It is built on `pkg/instameow` of [mautrix-meta](https://github.com/mautrix/meta)
+(v0.2612.1-0.20261223023547-fcd011b4fe66: its main branch of 22 December 2026, a little after v0.2612.0) by Tulir
+Asokan and contributors, the library that project's own Instagram bridge uses since 2026, under the GNU Affero General Public
 License 3.0. This helper's own source is under the same licence (LICENSE); where it is published is in SOURCE_URL.
 The bridge itself (`pkg/igconnector`, Matrix, its database) is not used; instameow brings a few of mautrix-go's
 packages along as its own dependencies. The helper is pure Go: no C, no SQLite.
@@ -24,7 +25,11 @@ says is logged.
 Only the cookie sign-in is here. Signing in with a password, and Instagram's phone-app sign-in, are in the library
 and deliberately not used.
 
-Build (Go 1.26.12 or later, which go.mod names; no cgo needed):
+Build with Go 1.26.12, which go.mod names (1.26 is the last Go whose programs run on macOS 12), and with Go's `jsonv2`
+experiment, which mautrix-meta needs. go.mod cannot ask for an experiment: without it the build stops at
+`encoding/json/v2`. No cgo is needed. So for every command below:
+
+    export GOTOOLCHAIN=go1.26.12 GOEXPERIMENT=jsonv2
 
     CGO_ENABLED=0 go build -trimpath -ldflags=-s -o instagram-sidecar .
 

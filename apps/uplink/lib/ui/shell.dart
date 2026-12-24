@@ -865,6 +865,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     FriendCalls.instance.ended.addListener(_callEnded);
     _ringActions = Sms.instance.ringAction.stream.listen(_ringAction);
     Circles.instance.removedFrom.addListener(_removed);
+    _endings = AccountHelper.endings.listen(_networkEnded);
     _joins = Circles.instance.joined.listen(_someoneJoined);
     Circles.instance.addListener(_landIfReady);
     // A circle came into a blend this device may manage: said, since nothing else told the host's admins it had
@@ -937,6 +938,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   Listenable? _badgeListenable;
 
   StreamSubscription<NameChange>? _names;
+  StreamSubscription<AccountHelper>? _endings;
 
   void _nameNotice(NameChange c) {
     if (!mounted) return;
@@ -1129,6 +1131,18 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     toast(context, n.words);
   }
 
+  /// A network ended its session here by itself: said, since its chats and servers just go. It stays until it is pressed,
+  /// and leads to the network's page, which says why.
+  void _networkEnded(AccountHelper n) {
+    if (!mounted) return;
+    GlacierToast.of(context).toast(
+      tone: GlacierToastTone.danger,
+      message: Text('{name} signed Uplink out'.tf({'name': n.name})),
+      duration: Duration.zero,
+      action: GlacierToastAction(label: 'See why'.t, onPress: () => settings('inbox-${n.id}')),
+    );
+  }
+
   /// Put out of a circle by its owner or an admin (Circles.removeMember): said, since the circle just goes.
   void _removed() {
     final name = Circles.instance.removedFrom.value;
@@ -1219,6 +1233,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     });
     Voice.instance.shape.removeListener(_voiceChanged);
     Circles.instance.removedFrom.removeListener(_removed);
+    unawaited(_endings?.cancel());
     Circles.instance.removeListener(_landIfReady);
     unawaited(_joins?.cancel());
     for (final sub in _notices) {

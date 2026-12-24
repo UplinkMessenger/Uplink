@@ -378,6 +378,9 @@ func signIn(ctx context.Context, given map[string]string) (any, error) {
 		if errors.Is(err, httpclient.ErrTokenInvalidated) {
 			return nil, errors.New("Instagram did not take these cookies: they are signed out or out of date. Sign in to instagram.com in the browser and copy them again")
 		}
+		if errors.Is(err, instameow.ErrInboxMissingViewer) {
+			return nil, errors.New(wordsNoIdentity)
+		}
 		return nil, fail("Instagram could not be reached", err)
 	}
 	me := c.GetOwnFBID()

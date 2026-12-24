@@ -17,10 +17,11 @@ only a few wrong passcodes before it locks X Chat, so the helper never tries one
 tries are left.
 
 It is built on `pkg/twittermeow` (and `pkg/juiceboxgo`, for the passcode) of
-[mautrix-twitter](https://github.com/mautrix/twitter) (v0.2609.0) by Tulir Asokan and contributors, under the GNU
-Affero General Public License 3.0, and this helper's own source is under the same licence (LICENSE). keys.go follows
-that project's connector for opening the keys. The licence asks that whoever is given the program can have its
-source: SOURCE_URL is where it is published. No cgo: the session is a JSON file, not a database.
+[mautrix-twitter](https://github.com/mautrix/twitter) (commit 2a30923 of 22 December 2026, after v0.2612.0) by Tulir
+Asokan and contributors, under the GNU Affero General Public License 3.0, and this helper's own source is under the
+same licence (LICENSE). keys.go follows that project's connector for opening the keys. The licence asks that whoever
+is given the program can have its source: SOURCE_URL is where it is published. No cgo: the session is a JSON file,
+not a database.
 
 Uplink itself is a separate program: it starts this one (`twitter-sidecar --dir <folder>`) and talks to it
 over its standard input and output, one JSON object a line (../ACCOUNT_HELPERS.md, and PROTOCOL.md for what is X's
@@ -42,8 +43,9 @@ Everything here was written from the library's source and is covered by tests on
 cookies, the session file and key store, opening sealed messages and group names with a known key, turning X's chats
 and events into the protocol's shapes), and of `chats`, `history`, `send` and the live events driven against a
 stand-in for X's servers that answers as the library expects. No part of it has yet been run against an X account.
-The least sure parts: the passcode (Juicebox) itself, the live connection and catching up after it drops, sending
-files (`send_media`), unencrypted X Chat chats, message requests, and read marks.
+The least sure parts: the passcode (Juicebox) itself, messages sealed with a key of their own (the tests seal them the
+way the library opens them), a session under another browser's user agent, the live connection and catching up after
+it drops, sending files (`send_media`), unencrypted X Chat chats, message requests, and read marks.
 
 ## Not yet
 
@@ -51,12 +53,12 @@ files (`send_media`), unencrypted X Chat chats, message requests, and read marks
   x.com first. Signing in with a username and password: cookies only.
 - Chats from before X Chat that X has not moved over, and older history X keeps only in its previous API: only what
   X Chat gives is listed.
-- `disconnected`: the library says when its live connection is made but not when it drops, so `connected` is said
-  each time it connects and `disconnected` only when the session ends here.
+- `disconnected` when the live connection drops: `connected` is said each time it connects and `disconnected` only
+  when the session ends here. (The library does now say when it drops; nothing here listens for it yet.)
 - `delete` in X Chat's unencrypted chats: there X's website can only hide a message from the person, so it is an
   error rather than taking it back for everyone.
-- `send_media` for anything but pictures, GIFs, videos and voice messages (X sends no other files); voice messages
-  need ffmpeg on the device, as X wants them as MP4 files with a picture track. Files over 100 MB.
+- `send_media` for anything but pictures, GIFs, videos and voice messages; voice messages need ffmpeg on the device,
+  as X wants them as MP4 files with a picture track. Files over 100 MB.
 - `unread` counts only the others' messages X lists with the chat (its newest few) after the person's own read mark,
   so a long unread run shows as a small number.
 - `chat` events for a chat removed on the website (logged; the protocol has no event for it), group pictures, and

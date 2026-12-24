@@ -96,7 +96,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _opening = false);
-        toast(context, 'Couldn\'t start that chat: $e', tone: GlacierToastTone.danger);
+        toast(context, 'Couldn\'t start that chat: ${plainError(e)}', tone: GlacierToastTone.danger);
       }
     }
   }

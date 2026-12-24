@@ -149,6 +149,8 @@ jobs:
           foreach ($name in @('messenger', 'instagram', 'discord', 'twitter', 'slack')) {
             if (-not (Test-Path "native\bridges\$name\SOURCE_URL")) { continue }
             Push-Location "native\bridges\$name"
+            # Meta's library reads JSON the new way (as tool/build/build-accountsidecar.sh sets it).
+            $env:GOEXPERIMENT = if ($name -in 'messenger', 'instagram') { 'jsonv2' } else { '' }
             go build -trimpath -ldflags=-s -o "$out\$name-sidecar.exe" .
             if ($LASTEXITCODE -ne 0) { throw "the $name helper did not build" }
             Pop-Location

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/desktop/ui/qr.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/bluesky.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
@@ -49,8 +50,17 @@ class _Telegram extends Telegram {
   InboxState state = InboxState.signingIn;
   final fields = <String>[];
   int links = 0;
+  int startedOver = 0;
+  @override
+  String? loginLink;
   @override
   Future<void> begin() async {}
+  @override
+  Future<void> startOver() async {
+    startedOver++;
+    advance(InboxStep.phone);
+  }
+
   void advance(InboxStep to) {
     step = to;
     notifyListeners();
@@ -264,6 +274,7 @@ void main() {
     expect(find.byType(TelegramSignInScreen), findsOneWidget);
     n.advance(InboxStep.phone);
     await settle(t);
+    await press(t, 'Use my phone number instead');
     final field = find.byType(EditableText);
     await t.enterText(field, '   ');
     await press(t, 'Send the code');
@@ -288,6 +299,8 @@ void main() {
     (t) async {
       final paired = _Phone();
       final n = _Telegram()..step = InboxStep.phone;
+      NativeClient.overrideForTest = NativeClient.other;
+      addTearDown(() => NativeClient.overrideForTest = null);
       await launch(t, n, paired: paired);
       expect(find.textContaining('signed in to Telegram as Demo'), findsOneWidget);
       await press(t, 'Approve on my phone');
@@ -306,7 +319,42 @@ void main() {
   testWidgets('Telegram keeps manual sign-in available when the paired phone cannot answer', (t) async {
     await launch(t, _Telegram()..step = InboxStep.elsewhere, paired: _Phone()..unavailable = true);
     expect(find.text('Approve on my phone'), findsNothing);
+    await press(t, 'Use my phone number instead');
     expect(find.text('Send the code'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('Telegram\'s code first on a computer: asked for once, renewed as it is, asked again where it failed, or the number', (t) async {
+    final n = _Telegram();
+    await launch(t, n);
+    expect(n.links, 0);
+    expect(find.textContaining('Link Desktop Device'), findsOneWidget);
+    n.advance(InboxStep.phone);
+    await settle(t);
+    expect(n.links, 1);
+    expect(find.text('Code expired'), findsOneWidget);
+    await press(t, 'A new code');
+    expect(n.links, 2);
+    expect(find.byType(QrView), findsNothing);
+    expect(find.text('Asking Telegram for a code…'), findsOneWidget);
+    for (final link in ['tg://login?token=one', 'tg://login?token=two']) {
+      n.loginLink = link;
+      n.advance(InboxStep.elsewhere);
+      await settle(t);
+      expect(t.widget<QrView>(find.byType(QrView)).data, link);
+    }
+    expect(n.links, 2);
+    await press(t, 'Use my phone number instead');
+    expect(n.startedOver, 1);
+    expect(find.byType(EditableText), findsOneWidget);
+    await press(t, 'Scan a code instead');
+    expect(n.links, 3);
+    expect(find.byType(EditableText), findsNothing);
+    // Scanned, and the account has a password.
+    n.advance(InboxStep.password);
+    await settle(t);
+    expect(find.textContaining('two-step password'), findsOneWidget);
+    expect(find.byKey(const ValueKey('telegram-by-number')), findsNothing);
     await close(t);
   });
 

@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+
+	"ghostmessaging/discordsidecar/chrome"
 )
 
 // Ids are made from times, as Discord's are, so their order and their times agree.
@@ -59,6 +61,12 @@ var (
 
 // fake stands in for Discord: what the gateway described, and a note of every request.
 type fake struct {
+	renewed string                 // the token READY hands over in place of the one used, where it does
+	early   bool                   // READY has not come yet
+	outNow  func()                 // called as Discord is told of a sign-out
+	ready   func(*discordgo.Ready) // what else READY says
+	build   int
+	behind  any // an event that comes right behind READY
 	threadClient
 	mu       sync.Mutex
 	token    string
@@ -92,6 +100,18 @@ func (f *fake) note(format string, a ...any) {
 	f.calls = append(f.calls, fmt.Sprintf(format, a...))
 }
 
+func (f *fake) count(call string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		if c == call {
+			n++
+		}
+	}
+	return n
+}
+
 func (f *fake) called(prefix string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -104,17 +124,41 @@ func (f *fake) called(prefix string) bool {
 }
 
 func (f *fake) Open() error {
+	f.note("open")
 	if f.openErr != nil {
 		return f.openErr
 	}
-	f.handler(&discordgo.Ready{User: me, PrivateChannels: f.chans, ReadState: f.reads, UserGuildSettings: &discordgo.UserGuildSettingsList{Entries: f.settings}})
+	ready := &discordgo.Ready{AuthToken: f.renewed, User: me, PrivateChannels: f.chans, ReadState: f.reads, UserGuildSettings: &discordgo.UserGuildSettingsList{Entries: f.settings}}
+	if f.ready != nil {
+		f.ready(ready)
+	}
+	f.handler(ready)
+	if f.behind != nil {
+		f.handler(f.behind)
+	}
 	f.handler(&discordgo.Connect{})
 	return nil
 }
-func (f *fake) Close()                                { f.mu.Lock(); f.closed = true; f.mu.Unlock() }
-func (f *fake) Me() *discordgo.User                   { return me }
+func (f *fake) Close() { f.mu.Lock(); f.closed = true; f.mu.Unlock() }
+func (f *fake) Me() *discordgo.User {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.early {
+		return nil
+	}
+	return me
+}
+func (f *fake) SignOut(context.Context) error {
+	f.note("sign out")
+	if f.outNow != nil {
+		f.outNow()
+	}
+	return nil
+}
 func (f *fake) PrivateChannels() []*discordgo.Channel { return f.chans }
 func (f *fake) ReadState() *discordgo.ReadStateList   { return f.reads }
+func (f *fake) Build() int                            { return f.build }
+func (f *fake) TakeBuild(build int)                   { f.build = build }
 func (f *fake) Heartbeat() *discordgo.HeartbeatSession {
 	hb := discordgo.NewHeartbeatSession()
 	return &hb
@@ -1466,5 +1510,39 @@ func TestThreadDirectory(t *testing.T) {
 	private := &discordgo.Channel{GuildID: serverID, ParentID: chanID, Type: discordgo.ChannelTypeGuildPrivateThread}
 	if a.visibleThread(private) {
 		t.Fatal("private without membership")
+	}
+}
+
+// Discord may hand over a new token as it says READY; the one used to connect then ends. The new one has to be what is
+// kept: the first time, before the account is in use, and any time after.
+func TestARenewedTokenIsKept(t *testing.T) {
+	h := setup(t)
+	h.f.renewed = "renewed-token-abcdefghijklmnop"
+	h.signIn()
+	if s := loadSession(sessionPath()); s == nil || s.Token != "renewed-token-abcdefghijklmnop" {
+		t.Fatalf("kept after the sign-in: %+v", s)
+	}
+	h.f.renewed = "renewed-again-abcdefghijklmnop"
+	_ = h.f.Open()
+	h.f.renewed = "" // an ordinary READY renews nothing, and must not empty what is kept
+	_ = h.f.Open()
+	for i := 0; ; i++ {
+		s := loadSession(sessionPath())
+		if s != nil && s.Token == "renewed-again-abcdefghijklmnop" {
+			return
+		}
+		if i == 100 {
+			t.Fatalf("kept after a later READY: %+v", s)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// What the helper says it is and how it shakes hands are one browser (package chrome): the library reads the version as
+// the program starts, so it has to have been set by then.
+func TestOneBrowser(t *testing.T) {
+	want := "Chrome/" + chrome.Version + ".0.0.0"
+	if !strings.Contains(discordgo.DroidBrowserUserAgent, want) || !strings.Contains(discordgo.DroidWSHeaders["User-Agent"], want) || !strings.Contains(discordgo.DroidBaseHeaders["Sec-Ch-Ua"], `"Google Chrome";v="`+chrome.Version+`"`) {
+		t.Fatalf("says it is %s, %s", discordgo.DroidWSHeaders["User-Agent"], discordgo.DroidBaseHeaders["Sec-Ch-Ua"])
 	}
 }

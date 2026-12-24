@@ -1,17 +1,16 @@
-import 'boned.dart';
-
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
-import '../desktop/ui/qr.dart';
 import '../inbox/inbox.dart';
 import '../inbox/whatsapp.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../net/pair_room.dart';
 import 'common.dart';
+import 'network_warning.dart';
+import 'sign_in_window.dart';
 import 'inbox_link_code.dart';
 import '../l10n/words.dart';
 
@@ -70,15 +69,13 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
 
   /// The network changed: a new code goes to the pair room too, and once linked the room is told and the screen leaves.
   void _changed() {
-    if (widget.network.state == InboxState.ready) {
-      _code.close(linked: true);
-    } else {
-      _code.refresh();
-    }
-    if (widget.network.state == InboxState.ready && mounted) {
-      toast(context, 'WhatsApp linked${widget.network.account == null ? '' : ' as ${widget.network.account}'}');
-      Navigator.of(context).maybePop();
-    }
+    if (widget.network.state != InboxState.ready) return _code.refresh();
+    _code.close(linked: true);
+    if (!mounted) return;
+    // Once: the chats that come with it are changes too.
+    widget.network.removeListener(_changed);
+    toast(context, 'WhatsApp linked${widget.network.account == null ? '' : ' as ${widget.network.account}'}');
+    SignInWindow.leave(context);
   }
 
   @override
@@ -87,23 +84,6 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
     _code.close();
     _phone.dispose();
     super.dispose();
-  }
-
-  Widget _warning(BuildContext context) {
-    final t = context.tokens;
-    return SettingRowBox(
-      child: Padding(
-        padding: EdgeInsets.all(t.space(3)),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AppIcon(Lucide.triangleAlert, size: 20, color: t.danger),
-            SizedBox(width: t.space(3)),
-            const Expanded(child: Text(whatsAppWarning)),
-          ],
-        ),
-      ),
-    );
   }
 
   @override
@@ -115,14 +95,13 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
       builder: (context, _) {
         final error = n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger));
         final sections = <Widget>[
+          if (!_agreed) const NetworkWarning(more: whatsAppWarning),
+          if (!_agreed) SizedBox(height: t.space(3)),
           if (!_agreed)
             PaneSection(
-              title: 'WhatsApp doesn\'t support this',
-              description: const Tr('Read this before linking.'),
               children: [
-                _warning(context),
                 SettingRow(icon: _icon(Lucide.shieldCheck), label: 'I understand, link WhatsApp', onPress: _agree),
-                SettingRow(icon: _icon(Lucide.arrowLeft), label: 'Not now', onPress: () => Navigator.of(context).maybePop()),
+                SettingRow(icon: _icon(Lucide.arrowLeft), label: 'Not now', onPress: () => SignInWindow.leave(context)),
               ],
             )
           else if (!_byNumber)
@@ -131,16 +110,7 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
               description: const Tr('In WhatsApp on your phone: Settings › Linked devices › Link a device, then point it at this code. Uplink becomes another of your devices, as WhatsApp Web is, and your recent chats come across.'),
               footer: error,
               children: [
-                SettingRowBox(
-                  child: Padding(
-                    padding: EdgeInsets.all(t.space(3)),
-                    child: Center(
-                      child: n.qr == null
-                          ? Boned(label: 'Asking WhatsApp for a code…', child: Container(color: const Color(0xFFFFFFFF), padding: EdgeInsets.all(t.space(2)), child: const QrView(data: 'https://uplinkmessenger.com', size: 220)))
-                          : Container(color: const Color(0xFFFFFFFF), padding: EdgeInsets.all(t.space(2)), child: QrView(data: n.qr!, size: 220)),
-                    ),
-                  ),
-                ),
+                SignInCode(data: n.qr, waiting: 'Asking WhatsApp for a code…'.t),
                 if (n.qr != null && _code.available)
                   SettingRow(
                     icon: _icon(Lucide.share2),
@@ -184,20 +154,14 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
               ],
             ),
         ];
-        return GhostPage(
+        return SignInWindow(
+          network: n,
           title: 'Link WhatsApp',
-          body: SettingsPaneScope(
-            finder: SettingsFinder(),
-            child: ListView(
-              padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              children: [
-                ...sections,
-                SizedBox(height: t.space(4)),
-                if (_agreed) const SettingsFootnote(child: Text('$whatsAppWarning Your messages go between this device and WhatsApp only, never through Uplink\'s servers.')),
-              ],
-            ),
-          ),
+          children: [
+            ...sections,
+            SizedBox(height: t.space(4)),
+            if (_agreed) const SettingsFootnote(child: Text('Your messages go between this device and WhatsApp only, never through Uplink\'s servers.')),
+          ],
         );
       },
     );

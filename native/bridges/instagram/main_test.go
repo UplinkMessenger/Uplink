@@ -56,6 +56,10 @@ func TestParseRequest(t *testing.T) {
 	if err != nil || r.ID != 2 || r.Op != "sign_in" || r.Cookies["csrftoken"] != "c" || len(r.Cookies) != 3 {
 		t.Fatalf("sign_in: %+v %v", r, err)
 	}
+	r, err = parseRequest([]byte(`{"id":2,"op":"sign_in","cookies":{"sessionid":"s"},"agent":"Mozilla/5.0"}`))
+	if err != nil || r.Agent != "Mozilla/5.0" || r.Cookies["sessionid"] != "s" {
+		t.Fatalf("sign_in from a page: %+v %v", r, err)
+	}
 	r, err = parseRequest([]byte(`{"id":6,"op":"send","to":"340282366841710300949128137443944319108","text":"hi","quote":{"id":"mid.1"}}`))
 	if err != nil || r.To == "" || r.Text != "hi" || r.Quote == nil || r.Quote.ID != "mid.1" {
 		t.Fatalf("send: %+v %v", r, err)
@@ -139,6 +143,11 @@ func TestMissingCookieWords(t *testing.T) {
 	_, err := signIn(t.Context(), map[string]string{"sessionid": "s"})
 	if err == nil || !strings.Contains(err.Error(), "csrftoken, ds_user_id") {
 		t.Fatalf("sign_in with cookies missing: %v", err)
+	}
+	// The browser's name beside them changes nothing.
+	_, err = do(request{Op: "sign_in", Cookies: map[string]string{"sessionid": "s"}, Agent: "Mozilla/5.0"})
+	if err == nil || !strings.Contains(err.Error(), "csrftoken, ds_user_id") {
+		t.Fatalf("sign_in with a browser's name: %v", err)
 	}
 }
 
@@ -369,6 +378,12 @@ func TestSharedThingsAreNeverEmpty(t *testing.T) {
 	}
 	if r = xma(&slidetypes.XMAContent{TargetID: "3", TargetURL: "https://l.instagram.com/?u=https%3A%2F%2Fwww.instagram.com%2Fstories%2Falice%2F123%2F&e=x"}, ""); r.text != "Shared a story: https://www.instagram.com/stories/alice/123/" {
 		t.Fatalf("story through the link wrapper: %q", r.text)
+	}
+	if r = xma(&slidetypes.XMAContent{TargetID: "3", TargetURL: "https://web.facebook.com/l.php?u=https%3A%2F%2Fwww.instagram.com%2Freel%2FCxyz%2F&h=x"}, ""); r.text != "Shared a reel: https://www.instagram.com/reel/Cxyz/" {
+		t.Fatalf("reel through Facebook's wrapper: %q", r.text)
+	}
+	if got := unshim("https://web.facebook.com/watch?u=https%3A%2F%2Fexample.com"); got != "https://web.facebook.com/watch?u=https%3A%2F%2Fexample.com" {
+		t.Fatalf("a page of Facebook's taken for its link wrapper: %q", got)
 	}
 	if r = xma(&slidetypes.XMAContent{TargetID: "4", TargetURL: "https://www.instagram.com/alice/"}, ""); r.text != "Shared a profile: https://www.instagram.com/alice/" {
 		t.Fatalf("profile: %q", r.text)

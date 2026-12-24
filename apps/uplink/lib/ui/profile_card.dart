@@ -331,7 +331,7 @@ Future<void> _openConversation(BuildContext context, String address, String name
     if (shell != null) return shell.openThread(thread, [person]);
     push<void>(context, (_) => conversationPage(thread: thread, people: [person]));
   } catch (e) {
-    if (context.mounted) toast(context, 'Couldn\'t start that chat: $e', tone: GlacierToastTone.danger);
+    if (context.mounted) toast(context, 'Couldn\'t start that chat: ${plainError(e)}', tone: GlacierToastTone.danger);
   }
 }
 
@@ -353,7 +353,7 @@ Future<void> _openNetworkChat(BuildContext context, ProfileSubject who) async {
     if (chat == null) throw StateError('${network.name} didn\'t open a chat');
     openInboxChat(context, network, network.chats.where((x) => x.id == chat).firstOrNull ?? InboxChat(network: network.id, id: chat, title: name, date: DateTime.now()));
   } catch (e) {
-    if (context.mounted) toast(context, 'Couldn\'t start that chat: $e', tone: GlacierToastTone.danger);
+    if (context.mounted) toast(context, 'Couldn\'t start that chat: ${plainError(e)}', tone: GlacierToastTone.danger);
   }
 }
 

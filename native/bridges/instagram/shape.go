@@ -352,8 +352,9 @@ func attachments(list []*slidetypes.Attachment, fallback string) rendered {
 	return r
 }
 
-// unshim undoes Instagram's and Facebook's link wrapper (l.instagram.com/?u=…) and completes a link given without
-// its host, so the link shown is the one the sender shared.
+// unshim undoes Instagram's and Facebook's link wrapper (l.instagram.com/?u=…, and web.facebook.com/l.php?u=… where
+// Facebook goes by that name) and completes a link given without its host, so the link shown is the one the sender
+// shared.
 func unshim(target string) string {
 	target = strings.TrimSpace(target)
 	if target == "" {
@@ -366,7 +367,7 @@ func unshim(target string) string {
 	if err != nil {
 		return target
 	}
-	if u.Host == "l.facebook.com" || u.Host == "l.instagram.com" {
+	if u.Host == "l.facebook.com" || u.Host == "l.instagram.com" || (u.Host == "web.facebook.com" && u.Path == "/l.php") {
 		if real := u.Query().Get("u"); real != "" {
 			return real
 		}

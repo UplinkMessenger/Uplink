@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"go.mau.fi/mautrix-twitter/pkg/juiceboxgo"
 	"go.mau.fi/mautrix-twitter/pkg/twittermeow"
@@ -95,6 +96,28 @@ func sameCookies(a, b map[string]string) bool {
 	return true
 }
 
+// maxAgent is the longest user agent taken: real ones are under 200 characters.
+const maxAgent = 400
+
+// cleanAgent is the user agent `sign_in` gave, fit to go in a header: no control characters, [maxAgent] characters at
+// most. "" for none, and for one that no browser would send.
+func cleanAgent(agent string) string {
+	agent = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, agent)
+	if r := []rune(agent); len(r) > maxAgent {
+		agent = string(r[:maxAgent])
+	}
+	agent = strings.TrimSpace(agent)
+	if !strings.HasPrefix(agent, "Mozilla/5.0") {
+		return ""
+	}
+	return agent
+}
+
 // cookieNames is the names of [cookies], sorted: what may be logged of them.
 func cookieNames(cookies map[string]string) []string {
 	names := make([]string, 0, len(cookies))
@@ -128,7 +151,10 @@ type session struct {
 	Name    string            `json:"name"`
 	Handle  string            `json:"handle"`
 	Cookies map[string]string `json:"cookies"`
-	Keys    ownKeys           `json:"keys"`
+	// The user agent of the browser the cookies were made in, where the app gave it: X is spoken to under it for as
+	// long as the session lasts. "" is the library's own.
+	Agent string  `json:"agent,omitempty"`
+	Keys  ownKeys `json:"keys"`
 	// The newest X Chat event this helper has passed on: what is asked for after a reconnect.
 	MaxSeq   string                        `json:"max_sequence_id,omitempty"`
 	ConvKeys map[string]map[string]convKey `json:"conversation_keys,omitempty"`
@@ -176,13 +202,16 @@ type keyStore struct {
 	convs   map[string]map[string]convKey
 	tokens  map[string]string
 	changed func()
+	// The key versions of each chat that X gave sealed for other X Chat keys than these (the person has reset their
+	// passcode since, say). Kept for this run only: asking X again after a restart costs one request.
+	notOurs map[string]map[string]bool
 }
 
 var _ crypto.KeyStore = (*keyStore)(nil)
 
 // newKeyStore makes a store holding copies of a session's keys and tokens.
 func newKeyStore(s session) *keyStore {
-	ks := &keyStore{me: s.Me, own: s.Keys, convs: map[string]map[string]convKey{}, tokens: map[string]string{}}
+	ks := &keyStore{me: s.Me, own: s.Keys, convs: map[string]map[string]convKey{}, tokens: map[string]string{}, notOurs: map[string]map[string]bool{}}
 	for conv, keys := range s.ConvKeys {
 		ks.convs[conv] = map[string]convKey{}
 		for v, k := range keys {
@@ -235,12 +264,16 @@ func (ks *keyStore) hasToken(conv string) bool {
 	return ks.tokens[conv] != ""
 }
 
-// GetConversationKey is a chat's key at one version; crypto.ErrKeyNotFound where it is not held.
+// GetConversationKey is a chat's key at one version; crypto.ErrKeyNotFound where it is not held, and
+// crypto.ErrKeyNotForUs where X has said that it is not for these keys, so that it is not asked for again.
 func (ks *keyStore) GetConversationKey(_ context.Context, conv, version string) (*crypto.ConversationKey, error) {
 	ks.mu.RLock()
 	defer ks.mu.RUnlock()
 	k, ok := ks.convs[conv][version]
 	if !ok || len(k.Key) == 0 {
+		if ks.notOurs[conv][version] {
+			return nil, crypto.ErrKeyNotForUs
+		}
 		return nil, crypto.ErrKeyNotFound
 	}
 	return &crypto.ConversationKey{ConversationID: conv, KeyVersion: version, Key: k.Key, CreatedAt: k.CreatedAt}, nil
@@ -258,6 +291,17 @@ func (ks *keyStore) PutConversationKey(_ context.Context, key *crypto.Conversati
 	ks.convs[key.ConversationID][key.KeyVersion] = convKey{Key: append([]byte(nil), key.Key...), CreatedAt: key.CreatedAt}
 	ks.mu.Unlock()
 	ks.notify()
+	return nil
+}
+
+// PutConversationKeyNotForUs notes a version of a chat's key that these X Chat keys cannot open.
+func (ks *keyStore) PutConversationKeyNotForUs(_ context.Context, conv, version string) error {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	if ks.notOurs[conv] == nil {
+		ks.notOurs[conv] = map[string]bool{}
+	}
+	ks.notOurs[conv][version] = true
 	return nil
 }
 
@@ -303,6 +347,7 @@ func (ks *keyStore) PutOwnSigningKey(_ context.Context, key *crypto.SigningKeyPa
 	}
 	ks.mu.Lock()
 	ks.own = ownKeys{SecretKey: key.DecryptKeyB64, SigningKey: key.SigningKeyB64, Version: key.KeyVersion}
+	ks.notOurs = map[string]map[string]bool{} // said of the keys before
 	ks.mu.Unlock()
 	ks.notify()
 	return nil
@@ -369,14 +414,26 @@ const (
 	wordsSignedOut = "X signed this session out. Sign in to x.com in the browser and copy the cookies again."
 	wordsLocked    = "X has locked this account for now. Open x.com in the browser, finish the checks it shows, then sign in again."
 	wordsSuspended = "X says this account is suspended or no longer active."
+	// One refusal, and the session still stands (stillOn).
+	wordsTurnedAway = "X turned that away just now. Try again in a moment."
 )
+
+// locked is whether X wants something of the person on its website before it lets the account go on.
+func locked(err error) bool {
+	return errors.Is(err, twittermeow.ErrAccountTemporarilyLocked) || errors.Is(err, twittermeow.ErrAccountAccessRequired)
+}
+
+// suspended is whether X has closed the account, for a time or for good.
+func suspended(err error) bool {
+	return errors.Is(err, twittermeow.ErrUserSuspended) || errors.Is(err, twittermeow.ErrNotActive)
+}
 
 // endedWords is what the app shows when X ends the session.
 func endedWords(err error) string {
 	switch {
-	case errors.Is(err, twittermeow.ErrAccountTemporarilyLocked):
+	case locked(err):
 		return wordsLocked
-	case errors.Is(err, twittermeow.ErrUserSuspended), errors.Is(err, twittermeow.ErrNotActive):
+	case suspended(err):
 		return wordsSuspended
 	}
 	return wordsSignedOut
@@ -385,9 +442,9 @@ func endedWords(err error) string {
 // signInWords says why X did not take the cookies, for a person to read.
 func signInWords(err error) error {
 	switch {
-	case errors.Is(err, twittermeow.ErrAccountTemporarilyLocked):
+	case locked(err):
 		return errors.New(wordsLocked)
-	case errors.Is(err, twittermeow.ErrUserSuspended), errors.Is(err, twittermeow.ErrNotActive):
+	case suspended(err):
 		return errors.New(wordsSuspended)
 	case rejected(err):
 		return errors.New("X did not take those cookies. Sign in to x.com in the browser and copy them again.")
@@ -400,12 +457,15 @@ func signInWords(err error) error {
 // plain puts an error from X into words for a person; other errors are already in words.
 func plain(err error) error {
 	status := statusOf(err)
+	var turned twittermeow.XChatSendFailure
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, twittermeow.ErrAccountTemporarilyLocked):
+	case errors.As(err, &turned):
+		return sendFailure(turned.Type)
+	case locked(err):
 		return errors.New(wordsLocked)
-	case errors.Is(err, twittermeow.ErrUserSuspended), errors.Is(err, twittermeow.ErrNotActive):
+	case suspended(err):
 		return errors.New(wordsSuspended)
 	case rejected(err):
 		return errors.New(wordsSignedOut)
@@ -421,6 +481,8 @@ func plain(err error) error {
 		return fmt.Errorf("X refused the request (it answered %d).", status)
 	case errors.Is(err, crypto.ErrKeyNotFound):
 		return errors.New("This chat's X Chat key is not on this device yet. Try again in a little while.")
+	case errors.Is(err, crypto.ErrKeyNotForUs):
+		return errors.New("This was sealed for other X Chat keys than the ones this device has. Sign in again to refresh them.")
 	case errors.Is(err, twittermeow.ErrXChatWebsocketNotConnected):
 		return errors.New("Not connected to X Chat just now. Try again in a moment.")
 	case errors.Is(err, context.DeadlineExceeded):

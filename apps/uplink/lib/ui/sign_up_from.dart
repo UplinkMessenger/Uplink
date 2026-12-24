@@ -28,7 +28,7 @@ import '../me/me.dart';
 import '../sms.dart';
 import '../me/picture_make.dart';
 import 'common.dart';
-import 'inbox_ui.dart' show SignalLinkScreen, TelegramSignInScreen, inboxMark;
+import 'inbox_ui.dart' show inboxMark, openInboxSignIn;
 import 'me.dart' show NetworkMark;
 import 'profile_card.dart' show ProfileFace;
 import '../l10n/words.dart';
@@ -159,7 +159,7 @@ Future<SignUpProfile?> signUpFrom(BuildContext context, String source) async {
       final n = Inbox.instance.named(source);
       if (n == null) return null;
       if (n.state != InboxState.ready) {
-        await push<void>(context, (_) => n is Telegram ? TelegramSignInScreen(network: n) : SignalLinkScreen(network: n as Signal));
+        await openInboxSignIn(context, n);
       }
       if (n.state != InboxState.ready) return null;
       // Signal's profile comes a moment after the link: asked a few times.

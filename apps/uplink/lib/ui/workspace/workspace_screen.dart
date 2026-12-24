@@ -915,7 +915,7 @@ void showWorkspaceMenu(BuildContext context, InboxNetwork n, InboxWorkspace ws, 
         shell?.closeWorkspace(ws.key);
       }),
     if (w.offers(WorkspaceFeature.signInEach)) ...[
-      Choice('Add another workspace', LucideMore.circlePlus, () => openInboxSignIn(context, n)),
+      Choice('Add another workspace', LucideMore.circlePlus, () => unawaited(openInboxSignIn(context, n))),
       Choice('Sign out of ${ws.name}', Lucide.logOut, () async {
         try {
           await w.removeWorkspace(ws.id);

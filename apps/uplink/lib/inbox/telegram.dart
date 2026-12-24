@@ -135,10 +135,12 @@ class Telegram extends InboxNetwork {
   String? _loginLink;
   Completer<String>? _linkWanted;
 
-  /// Asks Telegram for a login link for this device, to be approved by another device signed in to the account; the
-  /// link, or a [StateError] with Telegram's reason. Telegram renews the link every half minute while it waits.
+  /// Asks Telegram for a login link for this device, to be approved by another device signed in to the account: scanned
+  /// as a code (lib/ui/inbox_ui.dart), or sent to the paired phone. The link, or a [StateError] with Telegram's reason.
+  /// Telegram renews it every half minute while it waits ([loginLink]), and refuses to be asked for another meanwhile.
   Future<String> askLoginLink() async {
     if (_td == null) await begin();
+    if (_step == InboxStep.elsewhere && _loginLink != null) return _loginLink!;
     final wanted = _linkWanted = Completer<String>();
     final r = await _ask({'@type': 'requestQrCodeAuthentication', 'other_user_ids': const <int>[]});
     if (r['@type'] == 'error') {
@@ -237,9 +239,26 @@ class Telegram extends InboxNetwork {
 
   // What the sign-in page gives for each step ([step]): the number, the code Telegram sent, the two-step password.
   // A refusal shows as [error]; the next step comes as TDLib's authorization state changes.
-  Future<void> sendPhone(String phone) => _auth({'@type': 'setAuthenticationPhoneNumber', 'phone_number': phone.trim()});
+  Future<void> sendPhone(String phone) async {
+    if (_step == InboxStep.elsewhere) await startOver();
+    await _auth({'@type': 'setAuthenticationPhoneNumber', 'phone_number': phone.trim()});
+  }
+
   Future<void> sendCode(String code) => _auth({'@type': 'checkAuthenticationCode', 'code': code.trim()});
   Future<void> sendPassword(String password) => _auth({'@type': 'checkAuthenticationPassword', 'password': password});
+
+  /// Begins the sign-in again, for a person who would rather give their number: TDLib takes none once it has given a
+  /// login link ("Call to setAuthenticationPhoneNumber unexpected", tried 2026-12-24). It lets go of the sign-in under
+  /// way, of which nothing is worth keeping, and a new client asks for the number.
+  Future<void> startOver() async {
+    if (_td == null || _state == InboxState.ready) return;
+    final again = _again ??= Completer<void>();
+    _td!.send({'@type': 'destroy'});
+    await again.future.timeout(const Duration(seconds: 20), onTimeout: () => _again = null);
+  }
+
+  /// Waited for by [startOver]: the new client's first question to the person.
+  Completer<void>? _again;
 
   /// Sends one sign-in step to TDLib, and shows its reason where it refuses.
   Future<void> _auth(Map<String, Object?> request) async {
@@ -305,6 +324,9 @@ class Telegram extends InboxNetwork {
       case 'authorizationStateWaitPhoneNumber':
         _state = InboxState.signingIn;
         _step = InboxStep.phone;
+        _loginLink = null;
+        _again?.complete();
+        _again = null;
       case 'authorizationStateWaitCode':
         _state = InboxState.signingIn;
         _step = InboxStep.code;
@@ -347,6 +369,7 @@ class Telegram extends InboxNetwork {
         _td = null;
         _forget();
         _state = configured ? InboxState.signedOut : InboxState.unavailable;
+        if (_again != null) unawaited(_open());
     }
     notifyListeners();
   }

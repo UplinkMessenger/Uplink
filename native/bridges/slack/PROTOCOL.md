@@ -27,6 +27,9 @@ signed in to.
 - `sign_in` signs in to the token's workspace. A workspace not signed in to yet is added, and the others keep running;
   one signed in to already is signed in again in its place. The answer and the `linked` event carry, beside `me`,
   `name` and `handle`: `team` (the workspace's id), `team_name` and `team_domain`.
+- `sign_in` takes an optional `agent`: the user agent of the browser the session was made in. Every request of that
+  workspace, its stream's too, then goes out under it, and it is kept beside the session. Without it (a session copied
+  from some browser) the library's own is used, a Firefox's.
 - `status`: `linked` is true where any workspace is signed in to, `connected` where any stream is up; `me`, `name`
   and `handle` are the first workspace's; `workspaces` lists every one as the `workspaces` op does (its `icon` as far
   as it is fetched already: null until it is).

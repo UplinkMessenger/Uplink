@@ -557,6 +557,9 @@ void main() {
     });
 
     testWidgets('Discord and Slack preload distinct channel and reply summaries without reading chats', (tester) async {
+      // Discord's is held already, as after it was opened: nothing of it is asked for here.
+      await networks.last.load('c');
+      networks.last.loads.clear();
       warmup.start(app);
       expect(prompts, isEmpty);
       for (var i = 0; i < 8; i++) {
@@ -565,7 +568,7 @@ void main() {
       expect(prompts, isNotEmpty);
       expect(prompts.join(), isNot(contains('Private blocked content')));
       for (final n in networks) {
-        expect(n.loads, ['c']);
+        expect(n.loads, n.id == 'discord' ? isEmpty : ['c']);
         expect(n.reads, 0);
         expect(n.opens, 0);
         final key = ChatMapData.inboxKey(n.id, 'c');
@@ -587,6 +590,15 @@ void main() {
       expect(find.text('Discord channel recap'), findsWidgets);
       expect(prompts.length, count, reason: 'opening the channel reuses precomputed answers');
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a Discord chat nobody opened is not read', (tester) async {
+      warmup.start(app);
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      expect(networks.first.loads, ['c']);
+      expect(networks.last.loads, isEmpty);
     });
 
     testWidgets('scrolling an older channel into view prepares it without opening it', (tester) async {
@@ -666,11 +678,11 @@ void main() {
       warmup.start(app);
       await tester.pump(const Duration(seconds: 2));
       expect(networks.expand((n) => n.loads), isEmpty);
-      networks.first.muted = true;
+      networks.last.muted = true;
       app.setFlag('chat_map_summaries', true);
       await tester.pump(ChatTopics.settle);
-      expect(networks.first.loads, isEmpty);
-      expect(networks.last.loads, ['c']);
+      expect(networks.first.loads, ['c']);
+      expect(networks.last.loads, isEmpty);
       app.setFlag('summaries', false);
       await tester.pump(const Duration(seconds: 3));
       expect(prompts, isEmpty);

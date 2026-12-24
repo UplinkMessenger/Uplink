@@ -39,8 +39,9 @@ List<SetupApp> connectApps() {
   ];
 }
 
-/// Installs [n]'s plugin where it isn't on yet, waiting for what it needs to be fetched, and opens its sign-in. One
-/// that kept its session is signed in by that alone. What went wrong is said, and nothing is opened.
+/// Installs [n]'s plugin where it isn't on yet, waiting for what it needs to be fetched, and opens its sign-in, in a window
+/// over the one it is asked from; done once that is closed. One that kept its session is signed in by that alone. What went
+/// wrong is said, and nothing is opened. Setting up a new computer signs in by it too ([DeskSetup.signIn], lib/desktop/main.dart).
 Future<void> connectNetwork(BuildContext context, InboxNetwork n) async {
   if (!n.enabled || n.state == InboxState.unavailable) {
     // As its switch in Settings does it. The account's other devices keep their own download decision.
@@ -50,7 +51,7 @@ Future<void> connectNetwork(BuildContext context, InboxNetwork n) async {
   // Closed meanwhile, or another app's sign-in is up.
   if (!context.mounted || n.state == InboxState.ready || ModalRoute.of(context)?.isCurrent == false) return;
   if (n.state == InboxState.unavailable) return toast(context, n.error ?? 'Not in this build'.t, tone: GlacierToastTone.danger);
-  openInboxSignIn(context, n);
+  await openInboxSignIn(context, n);
 }
 
 /// Opens the window over the page [context] is on, where nothing is over that already: once, however often it is asked
@@ -60,7 +61,7 @@ Future<void> showConnect(BuildContext context) async {
   await Navigator.of(context, rootNavigator: true).push(setupRoute<void>(context, 'connect', (_) => const ConnectWindow(), dismissible: true));
 }
 
-/// The window. A sign-in that is a page opens in its place here, with the way back to the apps.
+/// The window. A sign-in opens in a window of its own over it (lib/ui/sign_in_window.dart), and leaves back to the apps.
 class ConnectWindow extends StatefulWidget {
   const ConnectWindow({super.key});
 

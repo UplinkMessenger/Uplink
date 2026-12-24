@@ -7,7 +7,7 @@
 // an "id" its answer carries back:
 //
 //	{"id":1,"op":"status"}                                   → {"linked","connected","me","name","handle"}
-//	{"id":2,"op":"sign_in","cookies":{"c_user":"…","xs":"…","datr":"…"}} → {"me","name","handle"}, and a "linked" event
+//	{"id":2,"op":"sign_in","cookies":{"c_user":"…","xs":"…","datr":"…"},"site":"facebook"} → {"me","name","handle"}, and a "linked" event
 //	{"id":3,"op":"unlink"}                                   → null; everything forgotten
 //	{"id":4,"op":"chats"}                                    → [<chat>…]
 //	{"id":5,"op":"history","chat":"…","before":"mid.$…"}     → {"messages":[…],"more":bool}
@@ -62,9 +62,12 @@ type request struct {
 	ID      int64             `json:"id"`
 	Op      string            `json:"op"`
 	Cookies map[string]string `json:"cookies"`
-	// Site says which site the cookies are from, "messenger" or "facebook", where the app knows. Without it
-	// messenger.com is tried first and facebook.com after it.
-	Site    string          `json:"site"`
+	// Site says which site the cookies are from, "messenger" or "facebook", where the app knows: it is tried first
+	// and the other one after it. Without it messenger.com is the first.
+	Site string `json:"site"`
+	// Agent is the name of the browser the cookies are from. It is taken and not used: the library goes by a browser's
+	// name of its own, and Meta does not mind the difference.
+	Agent   string          `json:"agent"`
 	Chat    string          `json:"chat"`
 	Before  string          `json:"before"`
 	To      string          `json:"to"`
@@ -93,12 +96,16 @@ type conn struct {
 	e2        *whatsmeow.Client
 	e2Started bool
 	e2Tries   int
+
+	// fetching is the chats whose missing messages are being asked for (moved.go), under fetchMu.
+	fetchMu  sync.Mutex
+	fetching map[int64]bool
 }
 
 // dir is where the session, the keys, the log and the pictures are kept (--dir); out is standard output, written a
 // JSON line at a time under outLock. mu guards the session, the connection in use (cur), whether it is up, the book
-// and when the session was last written. waiters, under waitMu, are the `history` requests waiting for a stretch,
-// by thread.
+// and when the session was last written. waiters, under waitMu, are the requests waiting for a stretch of history, by
+// thread.
 var (
 	dir     string
 	log     zerolog.Logger
@@ -113,6 +120,8 @@ var (
 	// loaded is closed once the chats Messenger lists first have been taken in.
 	loaded    = make(chan struct{})
 	lastSaved time.Time
+	// refusedAt is when a refusal of the live connection was last checked by loading the page again.
+	refusedAt time.Time
 	reloading atomic.Bool
 	inflight  sync.WaitGroup
 
@@ -123,6 +132,9 @@ var (
 // How long a loading of the page is used before it is loaded again, as the website is by anyone who leaves it open:
 // its tokens grow old.
 const refreshEvery = 20 * time.Hour
+
+// How often a refusal of the live connection is checked by loading the page again before it is believed.
+const checkEvery = time.Hour
 
 // say writes [v] to standard output as one JSON line. Nothing else writes there.
 func say(v any) {
@@ -282,25 +294,46 @@ func missingCookies(values map[string]string) error {
 	return errors.New(word + strings.Join(names, ", ") + ". Copy them from messenger.com (or facebook.com) in a browser signed in to your account.")
 }
 
+// asked is what Meta wants of the person before it lets them on, and what they are to do about it on its site; both ""
+// where it wants nothing. The session itself is not over: the same cookies work again once that is done.
+func asked(err error) (what, todo string) {
+	switch {
+	case errors.Is(err, httpclient.ErrCheckpointRequired), errors.Is(err, httpclient.ErrChallengeRequired):
+		return "Messenger is asking to confirm it is you.", "finish the check there"
+	case errors.Is(err, httpclient.ErrConsentRequired):
+		return "Messenger is asking you to agree to something first.", "answer it there"
+	case errors.Is(err, httpclient.ErrAccountSuspended):
+		return "Meta has suspended this account.", "see what it says there"
+	}
+	return "", ""
+}
+
 // refusal is why Messenger would not load, in words a person can act on, and whether the cookies are no use any
 // more (fatal) or it is worth trying again. address is where Messenger sent the browser, where it said.
 func refusal(err error, site string) (words string, fatal bool, address string) {
 	address = httpclient.GetErrorRedirectURL(err)
 	again := " Open " + site + " in the browser, "
+	if what, todo := asked(err); what != "" {
+		return what + again + todo + ", then copy the cookies again.", true, address
+	}
 	var ls *types.ErrorResponse
 	switch {
-	case errors.Is(err, httpclient.ErrCheckpointRequired), errors.Is(err, httpclient.ErrChallengeRequired):
-		return "Messenger is asking to confirm it is you." + again + "finish the check there, then copy the cookies again.", true, address
-	case errors.Is(err, httpclient.ErrConsentRequired):
-		return "Messenger is asking you to agree to something first." + again + "answer it there, then copy the cookies again.", true, address
-	case errors.Is(err, httpclient.ErrAccountSuspended):
-		return "Meta has suspended this account." + again + "and see what it says there.", true, address
 	case errors.Is(err, httpclient.ErrTokenInvalidated):
 		return "Messenger did not take these cookies: that browser session has ended or was signed out." + again + "sign in, then copy the cookies again.", true, address
 	case errors.As(err, &ls) && ls.ErrorCode == 1357053:
 		return "Messenger says this session is no longer signed in." + again + "sign in, then copy the cookies again.", true, address
 	}
 	return "Messenger could not be reached: " + err.Error(), false, address
+}
+
+// heldWords is what the app is told where Meta wants something of the person and the sign-in is kept meanwhile; "" for
+// any other error.
+func heldWords(err error, site string) string {
+	what, todo := asked(err)
+	if what == "" {
+		return ""
+	}
+	return what + " Open " + site + " in the browser and " + todo + ". The sign-in is kept here, and is tried again when Uplink next starts."
 }
 
 // newClient makes the library's client for a site with a browser's cookies. Nothing is asked of Messenger yet.
@@ -324,8 +357,12 @@ func open(ctx context.Context, platform types.Platform, values map[string]string
 	return &conn{cli: cli, ctx: cctx, cancel: cancel}, user, tbl, nil
 }
 
+// loadPage is open, but for a test, which puts a page of its own making in its place.
+var loadPage = open
+
 // signIn answers `sign_in`: the cookies are checked by loading Messenger's page with them, whatever was signed in
-// before is forgotten, and the new session is kept, said (`linked`) and connected.
+// before is forgotten (but for the encrypted chats' keys, where it is the same account), and the new session is kept,
+// said (`linked`) and connected.
 func signIn(ctx context.Context, r request) (any, error) {
 	if len(r.Cookies) == 0 {
 		return nil, errors.New("No cookies were given. Copy them from messenger.com in a browser signed in to your account.")
@@ -341,17 +378,13 @@ func signIn(ctx context.Context, r request) (any, error) {
 	if first == types.Facebook {
 		second = types.Messenger
 	}
-	order := []types.Platform{first, second}
-	if r.Site != "" {
-		order = order[:1]
-	}
 	var c *conn
 	var user types.UserInfo
 	var tbl *table.LSTable
 	var err error
 	var platform types.Platform
-	for _, platform = range order {
-		c, user, tbl, err = open(ctx, platform, r.Cookies)
+	for _, platform = range []types.Platform{first, second} {
+		c, user, tbl, err = loadPage(ctx, platform, r.Cookies)
 		if err == nil || !errors.Is(err, httpclient.ErrTokenInvalidated) {
 			break
 		}
@@ -359,7 +392,13 @@ func signIn(ctx context.Context, r request) (any, error) {
 	}
 	if err != nil {
 		log.Err(err).Msg("sign in")
-		words, _, _ := refusal(err, siteOf(first))
+		// Where neither site knows the cookies, the person is sent to the one they are most likely from; a check or the
+		// like is on the site that asked for it.
+		where := platform
+		if errors.Is(err, httpclient.ErrTokenInvalidated) {
+			where = first
+		}
+		words, _, _ := refusal(err, siteOf(where))
 		return nil, errors.New(words)
 	}
 
@@ -371,12 +410,15 @@ func signIn(ctx context.Context, r request) (any, error) {
 	if old != nil {
 		old.stop()
 	}
-	if err := wipe(); err != nil {
-		log.Err(err).Msg("forget the session before")
-	}
-
 	me := idString(user.GetFBID())
 	s := &session{Platform: platform.String(), Cookies: r.Cookies, Me: me, Name: user.GetName(), Handle: user.GetUsername()}
+	if was := lastSession(dir); was != nil && was.Me == me {
+		// The same account again: its device for encrypted chats is still good, and is not registered a second time.
+		s.WADevice, s.Kinds = was.WADevice, was.Kinds
+		letGo()
+	} else if err := wipe(); err != nil {
+		log.Err(err).Msg("forget the session before")
+	}
 	if err := saveSession(dir, s); err != nil {
 		c.stop()
 		return nil, fmt.Errorf("The session could not be kept: %w", err)
@@ -390,8 +432,9 @@ func signIn(ctx context.Context, r request) (any, error) {
 	return who, nil
 }
 
-// resume connects with the session kept, trying again while Messenger cannot be reached and giving the session up
-// where Messenger will not have it.
+// resume connects with the session kept, trying again while Messenger cannot be reached and giving up where Messenger
+// will not have it: the session is over where the page says so, and is kept for the next start where Meta only wants
+// something of the person first.
 func resume() {
 	defer guard("resume")
 	wait := 2 * time.Second
@@ -404,7 +447,8 @@ func resume() {
 			return
 		}
 		ctx, cancel := context.WithTimeout(bg(), 90*time.Second)
-		c, user, tbl, err := open(ctx, platformOf(s.Platform), s.Cookies)
+		site := siteOf(platformOf(s.Platform))
+		c, user, tbl, err := loadPage(ctx, platformOf(s.Platform), s.Cookies)
 		cancel()
 		if err == nil {
 			mu.Lock()
@@ -417,10 +461,14 @@ func resume() {
 			adopt(c, user, tbl)
 			return
 		}
-		words, fatal, address := refusal(err, siteOf(platformOf(s.Platform)))
+		words, fatal, address := refusal(err, site)
 		log.Err(err).Bool("fatal", fatal).Msg("load Messenger")
+		if held := heldWords(err, site); held != "" {
+			unlinked(nil, held, address, false)
+			return
+		}
 		if fatal {
-			unlinked(nil, words, address)
+			unlinked(nil, words, address, true)
 			return
 		}
 		time.Sleep(wait)
@@ -451,6 +499,9 @@ func adopt(c *conn, user types.UserInfo, tbl *table.LSTable) {
 		c.take(tbl, true)
 	}
 	mu.Lock()
+	if bk != nil {
+		bk.pageRead(time.Now().UnixMilli())
+	}
 	select {
 	case <-loaded:
 	default:
@@ -524,8 +575,21 @@ func reload(c *conn, why string) {
 	resume()
 }
 
-// unlinked is Messenger ending the session: everything is forgotten and the app told why.
-func unlinked(c *conn, words, address string) {
+// checkRefusal is whether a refusal of the live connection is to be checked by loading the page again, which says for
+// certain whether the session is over, and why. Once an hour at most: refused again within that, it is believed.
+func checkRefusal(now time.Time) bool {
+	mu.Lock()
+	defer mu.Unlock()
+	if !refusedAt.IsZero() && now.Sub(refusedAt) < checkEvery {
+		return false
+	}
+	refusedAt = now
+	return true
+}
+
+// unlinked is Messenger not letting the session go on: the app is told why. Where it is [over] the sign-in is
+// forgotten; else (a check to finish first) it is kept, for the next start.
+func unlinked(c *conn, words, address string, over bool) {
 	defer guard("unlinked")
 	mu.Lock()
 	if c != nil && cur != c {
@@ -540,7 +604,9 @@ func unlinked(c *conn, words, address string) {
 	if old != nil {
 		old.stop()
 	}
-	if err := wipe(); err != nil {
+	if !over {
+		letGo()
+	} else if err := endSession(); err != nil {
 		log.Err(err).Msg("forget after Messenger ended the session")
 	}
 	if was {
@@ -553,16 +619,44 @@ func unlinked(c *conn, words, address string) {
 	event("unlinked", fields)
 }
 
-// wipe forgets everything kept: the session, the encrypted chats' keys, the pictures, and what is remembered of
-// chats. Called with no connection in use.
-func wipe() error {
+// letGo puts down the session in use and what is remembered of its chats. What is kept on disk stays. Called with no
+// connection in use.
+func letGo() {
 	mu.Lock()
 	sess = nil
 	bk = nil
 	connected = false
 	loaded = make(chan struct{})
+	refusedAt = time.Time{}
 	mu.Unlock()
 	closeKeys()
+}
+
+// endSession forgets a sign-in Meta ended: the cookies and the connection's state. The encrypted chats' keys stay, with
+// whose they are and the device's number, because the next sign-in is most likely the same account's: a device
+// registered anew is one more on the account, and cannot read what was sealed for the one before. Another account's
+// sign-in removes them, as does signing out here (wipe). The pictures stay too, for the chats the app still shows.
+func endSession() error {
+	mu.Lock()
+	s := sess
+	mu.Unlock()
+	letGo()
+	halves(sessionPath(dir))
+	if s == nil {
+		return dropSession(dir)
+	}
+	err := saveSession(dir, &session{Platform: s.Platform, Me: s.Me, WADevice: s.WADevice, Kinds: s.Kinds})
+	if err != nil {
+		// The cookies are not left behind, whatever becomes of the rest.
+		_ = dropSession(dir)
+	}
+	return err
+}
+
+// wipe forgets everything kept: the session, the encrypted chats' keys, the pictures, and what is remembered of
+// chats. Called with no connection in use.
+func wipe() error {
+	letGo()
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		_ = os.Remove(keysPath() + suffix)
 	}
@@ -583,9 +677,11 @@ func keep(c *conn, now bool) {
 		return
 	}
 	lastSaved = time.Now()
-	if all := c.cli.GetCookies().GetAll(); len(all) > 0 {
-		fresh := make(map[string]string, len(all))
-		for k, v := range all {
+	// A set Messenger has just taken the sign-in out of is not kept over one that still has it: the page is loaded with
+	// the older one, and says for certain whether the session is over.
+	if held := c.cli.GetCookies(); held.IsLoggedIn() && held.GetUserID() != 0 {
+		fresh := map[string]string{}
+		for k, v := range held.GetAll() {
 			fresh[string(k)] = v
 		}
 		sess.Cookies = fresh
@@ -621,18 +717,29 @@ func (c *conn) onEvent(ctx context.Context, raw any) {
 	case *messagix.ConnectedEvent, *messagix.ReconnectedEvent:
 		setConnected(c, true)
 		go c.startKeys()
+	case *messagix.CookiesUpdatedEvent:
+		keep(c, true)
 	case *messagix.TransientDisconnectEvent:
 		log.Info().AnErr("why", evt.Err).Msg("Messenger's connection dropped")
 		setConnected(c, false)
-		if errors.Is(evt.Err, messagix.ErrFatalSocketSyncError) {
+		switch {
+		case errors.Is(evt.Err, messagix.ErrFatalSocketSyncError):
 			// Trying the same connection again fails the same way until the page is loaded again.
 			go reload(c, "Messenger would not sync")
+		case dgw.IsUnauthorized(evt.Err) && checkRefusal(time.Now()):
+			// Refused before it was open: the library goes on trying with this page's tokens. A page loaded anew has new
+			// ones, or says that the session is over.
+			go reload(c, "the live connection was refused")
 		}
 	case *messagix.PermanentErrorEvent:
 		log.Err(evt.Err).Msg("Messenger closed the connection for good")
 		if dgw.IsUnauthorized(evt.Err) {
+			if checkRefusal(time.Now()) {
+				go reload(c, "the live connection was refused")
+				return
+			}
 			site := siteOf(c.cli.GetPlatform())
-			go unlinked(c, "Messenger signed this session out. Open "+site+" in the browser, sign in, then copy the cookies again.", "")
+			go unlinked(c, "Messenger signed this session out. Open "+site+" in the browser, sign in, then copy the cookies again.", "", true)
 			return
 		}
 		setConnected(c, false)
@@ -667,6 +774,9 @@ func (c *conn) take(tbl *table.LSTable, first bool) {
 		endStretch(b.keyOf(r.ThreadKey), r.TimestampMS)
 	}
 	if !first {
+		for _, k := range b.behind(tbl) {
+			go c.catchUp(b, k)
+		}
 		c.cli.PostHandlePublishResponse(tbl)
 		keep(c, false)
 	}
@@ -679,8 +789,8 @@ func (b *book) keyOf(k int64) int64 {
 	return b.key(k)
 }
 
-// stretchWait is a `history` request waiting for Messenger to send a stretch of a thread: the one before [before]
-// (ms), or the newest where it is 0.
+// stretchWait is a request (ask) waiting for Messenger to send a stretch of a thread: the one before [before] (ms), or
+// the newest where it is 0.
 type stretchWait struct {
 	before int64
 	ch     chan *table.UpsertMessages

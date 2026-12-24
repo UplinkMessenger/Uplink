@@ -329,14 +329,27 @@ func chatOf(me string, item *response.XChatInboxItem, who func(person) person, g
 
 // --- messages -------------------------------------------------------------------------------------------------------
 
-// pointer is what `download` is handed back. A picture, video or voice message of an encrypted chat is named by the
-// chat, X's hash of the file and the key version it was sealed with; anything older by its address.
+// pointer is what `download` is handed back. A file of an encrypted chat is named by the chat, X's hash of the file and
+// the key version it was sealed with; anything older by its address.
 type pointer struct {
 	Conv    string `json:"conv,omitempty"`
 	Hash    string `json:"hash,omitempty"`
 	Version string `json:"key_version,omitempty"`
+	// Who sent the message, the message's own id and the file's: what a file's own key is made from, along with the
+	// chat's. Only for a file of a message sealed with a key of its own; the others are sealed with the chat's key.
+	Sender  string `json:"sender,omitempty"`
+	Message string `json:"message,omitempty"`
+	File    string `json:"file,omitempty"`
 	URL     string `json:"url,omitempty"`
 	Kind    string `json:"kind"`
+}
+
+// keyInfo is what the library makes the file's own key from; nil for a file sealed with the chat's key.
+func (p pointer) keyInfo() *crypto.AttachmentKeyInfo {
+	if p.File == "" {
+		return nil
+	}
+	return &crypto.AttachmentKeyInfo{SenderID: p.Sender, MessageID: p.Message, AttachmentID: p.File}
 }
 
 // mediaOut is one file of a message, as the protocol lists it: what `download` needs to fetch it, and what is known
@@ -405,8 +418,8 @@ func messageText(msg types.MessageData) string {
 	return text
 }
 
-// mimeOf is the kind of file a picture, video or voice message is: from its name where that says, else the kind X's
-// website makes (X sends voice messages as MP4 files).
+// mimeOf is what sort of file a picture, video, voice message or other file is: from its name where that says, else
+// what X's website makes (X sends voice messages as MP4 files).
 func mimeOf(kind, name string) string {
 	if ext := strings.ToLower(filepath.Ext(name)); ext != "" {
 		if m := mime.TypeByExtension(ext); m != "" {
@@ -421,11 +434,13 @@ func mimeOf(kind, name string) string {
 		return "image/gif"
 	case "audio":
 		return "audio/mp4"
+	case "file":
+		return "application/octet-stream"
 	}
 	return "image/jpeg"
 }
 
-// mediaOf lists the pictures, videos, GIFs and voice messages a message carries, in its order.
+// mediaOf lists the pictures, videos, GIFs, voice messages and other files a message carries, in its order.
 func mediaOf(conv string, msg types.MessageData) []mediaOut {
 	out := []mediaOut{}
 	for _, a := range attachmentsOf(msg) {
@@ -443,6 +458,8 @@ func mediaOf(conv string, msg types.MessageData) []mediaOut {
 			info, kind = a.Video, "audio"
 		case a.Video != nil:
 			info, kind = a.Video, "video"
+		case a.File != nil:
+			info, kind = a.File, "file"
 		case a.Media != nil:
 			info, kind = a.Media, "image"
 		default:
@@ -457,6 +474,9 @@ func mediaOf(conv string, msg types.MessageData) []mediaOut {
 		switch {
 		case info.MediaHashKey != "":
 			m.Pointer = pointer{Conv: conv, Hash: info.MediaHashKey, Version: msg.ConversationKeyVersion, Kind: kind}
+			if k := a.XChatKeyInfo; k != nil {
+				m.Pointer.Sender, m.Pointer.Message, m.Pointer.File = k.SenderID, k.MessageID, k.AttachmentID
+			}
 		case info.MediaURLHTTPS != "" || info.MediaURL != "":
 			m.Pointer = pointer{URL: cmp.Or(info.MediaURLHTTPS, info.MediaURL), Kind: kind}
 			if v, err := info.VideoInfo.GetHighestBitrateVariant(); err == nil && v.URL != "" && kind != "image" {
@@ -466,7 +486,7 @@ func mediaOf(conv string, msg types.MessageData) []mediaOut {
 			continue
 		}
 		if m.Name == "" {
-			m.Name = map[string]string{"image": "image", "gif": "gif", "video": "video", "audio": "voice_message"}[kind]
+			m.Name = map[string]string{"image": "image", "gif": "gif", "video": "video", "audio": "voice_message", "file": "file"}[kind]
 		}
 		m.Mime = mimeOf(kind, m.Name)
 		out = append(out, m)
@@ -502,13 +522,18 @@ func messageOf(me, chat string, group bool, msg *types.Message, name func(string
 
 // --- a page of history ----------------------------------------------------------------------------------------------
 
-// decodeEntry opens what a MessageCreateEvent carries: sealed with the chat's key where it names a key version,
-// plain otherwise.
-func decodeEntry(ctx context.Context, conv string, mce *payload.MessageCreateEvent, keys keyFunc) (*payload.MessageEntryContents, string, error) {
-	if mce == nil || len(mce.Contents) == 0 {
+// decodeEntry opens what a message event carries: sealed where it names a version of the chat's key, plain otherwise.
+// Since December 2026 X seals each message with a key of its own, made from the chat's key, who sent it and its id;
+// older messages are sealed with the chat's key itself. The event says which it is.
+func decodeEntry(ctx context.Context, conv string, evt *payload.MessageEvent, keys keyFunc) (*payload.MessageEntryContents, string, error) {
+	mce := evt.Detail.MessageCreateEvent
+	if len(mce.Contents) == 0 {
 		return nil, "", errors.New("empty")
 	}
 	version := ptr.Val(mce.ConversationKeyVersion)
+	if !crypto.SupportsContentsEncryption(mce) {
+		return nil, version, errors.New("sealed in a way this helper does not know yet")
+	}
 	if version == "" {
 		e, err := crypto.ParseMessageEntryContentsBytes(mce.Contents)
 		return e, "", err
@@ -520,7 +545,11 @@ func decodeEntry(ctx context.Context, conv string, mce *payload.MessageCreateEve
 	if k == nil || len(k.Key) == 0 {
 		return nil, version, crypto.ErrKeyNotFound
 	}
-	e, err := crypto.DecryptMessageEntryContentsBytes(mce.Contents, k.Key)
+	key, err := crypto.MessageContentsKey(k.Key, evt, mce)
+	if err != nil {
+		return nil, version, err
+	}
+	e, err := crypto.DecryptMessageEntryContentsBytes(mce.Contents, key)
 	return e, version, err
 }
 
@@ -575,17 +604,18 @@ func parsePage(ctx context.Context, me, conv string, group bool, encoded []strin
 				deleted[id] = true
 			}
 			continue
-		case evt.Detail.MessageCreateEvent == nil:
+		case evt.Detail.MessageCreateEvent == nil, evt.Detail.MessageCreateEvent.IsUserMetadata():
+			// The second is the person's own pins and nicknames, which X keeps as events of this kind: not a message.
 			continue
 		}
-		entry, version, err := decodeEntry(ctx, conv, evt.Detail.MessageCreateEvent, keys)
+		entry, version, err := decodeEntry(ctx, conv, evt, keys)
 		if err != nil || entry == nil {
 			res.unread++
 			continue
 		}
 		sender := ptr.Val(evt.SenderId)
 		switch {
-		case entry.Message != nil && (entry.Message.MessageText != nil || len(entry.Message.Attachments) > 0):
+		case entry.Message != nil && (entry.Message.MessageText != nil || len(entry.Message.Attachments) > 0 || twittermeow.HasForwardedText(entry.Message.ForwardedMessage)):
 			msg := twittermeow.ConvertXChatMessageContentsToMessage(evt, entry.Message, version)
 			if msg == nil {
 				continue

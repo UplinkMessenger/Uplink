@@ -8,6 +8,7 @@ import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../sms.dart';
 import 'common.dart';
+import 'sign_in_window.dart';
 import '../l10n/words.dart';
 
 /// Signing in to Google Chat (lib/inbox/google_chat.dart): Google's own page opens in the browser, and Uplink waits for
@@ -43,7 +44,7 @@ class _GoogleChatSignInScreenState extends State<GoogleChatSignInScreen> {
     if (!mounted || _page == null || widget.network.state != InboxState.ready) return;
     _page = null;
     toast(context, 'Signed in to Google Chat as ${widget.network.account}');
-    Navigator.of(context).maybePop();
+    SignInWindow.leave(context);
   }
 
   Future<void> _begin() async {
@@ -66,35 +67,30 @@ class _GoogleChatSignInScreenState extends State<GoogleChatSignInScreen> {
       listenable: n,
       builder: (context, _) {
         final waiting = n.state == InboxState.signingIn && _page != null;
-        return GhostPage(
+        return SignInWindow(
+          network: n,
           title: 'Sign in to Google Chat',
-          body: SettingsPaneScope(
-            finder: SettingsFinder(),
-            child: ListView(
-              padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
+          children: [
+            PaneSection(
+              title: waiting ? 'Waiting for Google' : 'Your Google account',
+              description: Text(waiting
+                  ? 'Allow Uplink on Google\'s page in your browser. Uplink carries on here by itself once you have.'
+                  : 'Google Chat works here with Google Workspace accounts (work or school), not personal Gmail accounts. Google\'s own page opens in your browser to let Uplink read and send your chats. Your organisation\'s admin may need to allow Uplink first.'),
+              footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
               children: [
-                PaneSection(
-                  title: waiting ? 'Waiting for Google' : 'Your Google account',
-                  description: Text(waiting
-                      ? 'Allow Uplink on Google\'s page in your browser. Uplink carries on here by itself once you have.'
-                      : 'Google Chat works here with Google Workspace accounts (work or school), not personal Gmail accounts. Google\'s own page opens in your browser to let Uplink read and send your chats. Your organisation\'s admin may need to allow Uplink first.'),
-                  footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
-                  children: [
-                    if (n.state == InboxState.unavailable)
-                      const SettingRow(label: 'Not available in this build', disabled: true)
-                    else if (!waiting)
-                      SettingRow(icon: AppIcon(Lucide.arrowRight, size: 18), label: 'Sign in with Google', onPress: _begin)
-                    else ...[
-                      SettingRow(icon: AppIcon(Lucide.externalLink, size: 18), label: 'Open Google\'s page again', onPress: () => Sms.instance.openLink(_page!)),
-                      SettingRow(icon: AppIcon(Lucide.x, size: 18), label: 'Cancel', onPress: _cancel),
-                    ],
-                  ],
-                ),
-                SizedBox(height: t.space(4)),
-                const SettingsFootnote(child: Tr('Your messages go between this device and Google only. Uplink\'s servers never see them; only the sign-in Google gives back is kept on this device.')),
+                if (n.state == InboxState.unavailable)
+                  const SettingRow(label: 'Not available in this build', disabled: true)
+                else if (!waiting)
+                  SettingRow(icon: AppIcon(Lucide.arrowRight, size: 18), label: 'Sign in with Google', onPress: _begin)
+                else ...[
+                  SettingRow(icon: AppIcon(Lucide.externalLink, size: 18), label: 'Open Google\'s page again', onPress: () => Sms.instance.openLink(_page!)),
+                  SettingRow(icon: AppIcon(Lucide.x, size: 18), label: 'Cancel', onPress: _cancel),
+                ],
               ],
             ),
-          ),
+            SizedBox(height: t.space(4)),
+            const SettingsFootnote(child: Tr('Your messages go between this device and Google only. Uplink\'s servers never see them; only the sign-in Google gives back is kept on this device.')),
+          ],
         );
       },
     );

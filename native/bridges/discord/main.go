@@ -1,12 +1,14 @@
 // Uplink's Discord helper (README.md, PROTOCOL.md). AGPL-3.0, as mautrix-discord, whose way of signing in
 // as a person (beeper's discordgo fork, speaking as Discord's website does) it is built on.
 //
-// It signs in to Discord as the person, with the token of a browser signed in to their account, behaves as the
-// website does, and speaks JSON lines over standard input and output: the protocol all of Uplink's account helpers
+// It signs in to Discord as the person, with a code they scan with Discord's phone app or the token of a browser signed in
+// to their account, behaves as the website does, and speaks JSON lines over standard input and output: the protocol all of Uplink's account helpers
 // share (../ACCOUNT_HELPERS.md). Requests, each with an "id" its answer carries back:
 //
 //	{"id":1,"op":"status"}                                     → {"linked","connected","me","name","handle"}
 //	{"id":2,"op":"sign_in","cookies":{"token":"…"}}            → {"me","name","handle"}, and the event "linked"
+//	{"id":2,"op":"link","try":1}                               → null at once; then the events qr, link_scanned,
+//	                                                             link_agreed, link_check, and linked or link_failed
 //	{"id":3,"op":"unlink"}                                     → null; everything kept is forgotten
 //	{"id":4,"op":"chats"}                                      → [<chat>…], the newest direct messages and groups
 //	{"id":5,"op":"history","chat":"…","before":"<message id>"} → {"messages":[…],"more":bool}, oldest first
@@ -40,6 +42,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -47,6 +50,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -79,6 +83,7 @@ type request struct {
 	Around   string            `json:"around"`
 	ID       int64             `json:"id"`
 	Op       string            `json:"op"`
+	Try      int               `json:"try"`
 	Cookies  map[string]string `json:"cookies"`
 	Chat     string            `json:"chat"`
 	Before   string            `json:"before"`
@@ -137,11 +142,20 @@ func (w *whoArg) UnmarshalJSON(b []byte) error {
 
 // account is one signed-in session: the library's client and who it is.
 type account struct {
-	cli    client
-	token  string
-	me     string
-	name   string
-	handle string
+	cli     client
+	token   string
+	me      string
+	name    string
+	handle  string
+	own     bool      // made here with a code (link.go), so nobody else's
+	made    time.Time // when, where it was
+	refused bool      // Discord has turned it away, perhaps before it was in use (guarded by mu)
+
+	// What READY said beside the chats (ready.go).
+	readyLock sync.Mutex
+	met       []person        // the people it named, until they are remembered
+	friends   map[string]bool // by user id
+	wants     string          // what Discord wants of the person first
 
 	// How far each channel has been read, as Discord last said (READY, then read marks).
 	voicePictures sync.Map // in-flight member pictures, by icon key
@@ -215,6 +229,9 @@ func event(name string, fields map[string]any) {
 }
 
 func main() {
+	// The app quits by closing its end of everything, the log's too: a line written then must not end this before a
+	// sign-in under way is kept or signed out.
+	signal.Ignore(syscall.SIGPIPE)
 	flag.StringVar(&dir, "dir", "", "where the Discord session is kept")
 	flag.Parse()
 	if dir == "" {
@@ -223,7 +240,7 @@ func main() {
 	}
 	_ = os.MkdirAll(dir, 0o700)
 	// The log goes to standard error (Uplink's developer log) and discord.log beside the session; never stdout.
-	logFile := openLog("discord.log")
+	logFile = openLog("discord.log")
 	defer logFile.Close()
 	log = zerolog.New(quietLog{zerolog.MultiLevelWriter(os.Stderr, logFile)}).With().Timestamp().Logger().Level(zerolog.InfoLevel)
 	out.SetEscapeHTML(false)
@@ -271,7 +288,11 @@ func serve(in io.Reader) {
 	waited := make(chan struct{})
 	go func() {
 		defer guard("background")
+		// A sign-in by code stops here, or finishes where Discord has just handed its session over.
+		replaceLink(nil)
 		inflight.Wait()
+		replaceLink(nil) // one of the requests just answered may have been another
+		links.Wait()
 		if a := current(); a != nil {
 			a.keep()
 			a.cli.Close()
@@ -281,6 +302,8 @@ func serve(in io.Reader) {
 	select {
 	case <-waited:
 	case <-time.After(3 * time.Second):
+		// A session Discord is just making is waited for: one nobody holds would stay in the person's list of devices.
+		links.Wait()
 	}
 }
 
@@ -314,7 +337,7 @@ func bg() context.Context { return context.Background() }
 
 // --- the session ----------------------------------------------------------------------------------------------------
 
-// errNotLinked answers every op but status, sign_in and unlink while no one is signed in.
+// errNotLinked answers every op but status, unlink and those that sign in while no one is signed in.
 var errNotLinked = errors.New("not signed in to Discord")
 
 // current is the signed-in account, or nil.
@@ -324,14 +347,26 @@ func current() *account {
 	return acct
 }
 
+// accountOf is the account a session is of, without a client yet.
+func accountOf(s session) *account {
+	made := time.Time{}
+	if s.Made != 0 {
+		made = time.Unix(s.Made, 0)
+	}
+	return &account{token: s.Token, me: s.Me, name: s.Name, handle: s.Handle, own: s.Own, made: made, reads: map[string]readMark{}, stop: make(chan struct{}), subscribed: map[string]bool{}, chunks: map[string]chan struct{}{}}
+}
+
 // newAccount makes the library's client for a session. Nothing is asked of Discord yet.
 func newAccount(s session) (*account, error) {
-	a := &account{token: s.Token, me: s.Me, name: s.Name, handle: s.Handle, reads: map[string]readMark{}, stop: make(chan struct{}), subscribed: map[string]bool{}, chunks: map[string]chan struct{}{}}
+	a := accountOf(s)
 	cli, err := newClient(s.Token, s.Heartbeat, a.onEvent)
 	if err != nil {
 		return nil, err
 	}
 	a.cli = cli
+	if s.Build > 0 {
+		cli.TakeBuild(s.Build)
+	}
 	a.nameChannels()
 	return a, nil
 }
@@ -371,10 +406,22 @@ func setConnected(a *account, now bool) {
 	}
 	connected = now
 	mu.Unlock()
+	// The log's only word on how long a session lasts.
+	log.Info().Bool("connected", now).Msg("connection to Discord")
 	if now {
 		event("connected", nil)
 	} else {
 		event("disconnected", nil)
+	}
+}
+
+// letGo is whether the session is no longer in use (drop).
+func (a *account) letGo() bool {
+	select {
+	case <-a.stop:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -401,24 +448,49 @@ func ended(a *account, err error) {
 	if !drop(a) {
 		return
 	}
-	log.Warn().Err(err).Msg("Discord ended the session")
-	forgetFiles()
-	event("unlinked", map[string]any{"error": endedWords(err)})
+	forgetSession()
+	// With how long the session lasted. The log is kept: it is all there is to say what went before.
+	note := log.Warn().Err(err).Bool("own", a.own)
+	if !a.made.IsZero() {
+		note = note.Str("lasted", time.Since(a.made).Round(time.Second).String())
+	}
+	note.Msg("Discord ended the session")
+	event("unlinked", map[string]any{"error": a.endedWords()})
 }
 
-// forgetFiles removes what a session keeps on disk: the saved sign-in, one half written, and the cached pictures.
+// logFile is this run's own log, kept beside the session.
+var logFile = &keptLog{}
+
+// forgetFiles removes all of a session from the disk, as the person signs out: what forgetSession removes, and the log,
+// which names chats and people by id. It is emptied, since the helper keeps writing to the same file.
 func forgetFiles() {
+	if forgetSession() {
+		_ = os.Truncate(filepath.Join(dir, "discord.log"), 0)
+		logFile.empty()
+	}
+}
+
+// empty begins the log afresh: by the file it is written to, so the next line is its first.
+func (k *keptLog) empty() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.f != nil && k.f.Truncate(0) == nil {
+		k.size = 0
+	}
+}
+
+// forgetSession removes what a session keeps on disk: the saved sign-in, one half written, and the cached pictures.
+// False where someone has signed in again meanwhile: what is kept is the new sign-in's.
+func forgetSession() bool {
 	saveLock.Lock()
 	defer saveLock.Unlock()
-	// Signed in again meanwhile: what is kept is the new sign-in's.
 	if current() != nil {
-		return
+		return false
 	}
 	forgetSealed(sessionPath())
 	_ = os.Remove(offPath())
 	_ = os.RemoveAll(avatarDir())
-	// The log names chats and people by id: it is emptied too (the helper keeps writing to the same file).
-	_ = os.Truncate(filepath.Join(dir, "discord.log"), 0)
+	return true
 }
 
 // keep writes the session again, with the app's heartbeat session as it now is.
@@ -435,12 +507,20 @@ func (a *account) keep() {
 
 // session is the account as session.json holds it.
 func (a *account) session() session {
-	return session{Me: a.me, Name: a.name, Handle: a.handle, Token: a.token, Heartbeat: a.cli.Heartbeat()}
+	s := session{Me: a.me, Name: a.name, Handle: a.handle, Token: a.token, Heartbeat: a.cli.Heartbeat(), Own: a.own, Build: a.cli.Build()}
+	if !a.made.IsZero() {
+		s.Made = a.made.Unix()
+	}
+	return s
 }
 
 // identity is who the account is, as sign_in's answer and the `linked` event give it.
 func (a *account) identity() map[string]any {
-	return map[string]any{"conversation_v2": true, "thread_actions": true, "me": a.me, "name": a.name, "handle": a.handle}
+	is := map[string]any{"conversation_v2": true, "thread_actions": true, "me": a.me, "name": a.name, "handle": a.handle}
+	if a.own {
+		is["own"] = true // made with a code, for this device alone
+	}
+	return is
 }
 
 // status answers `status`: whether a session is held, whether its connection is up, and whose it is.
@@ -451,13 +531,23 @@ func status() map[string]any {
 	if a == nil {
 		return map[string]any{"linked": false, "connected": false, "me": "", "name": "", "handle": ""}
 	}
+	is := a.identity()
+	is["linked"], is["connected"] = true, up
 	// The servers, as Slack's helper gives its workspaces here (servers.go).
-	return map[string]any{"conversation_v2": true, "thread_actions": true, "linked": true, "connected": up, "me": a.me, "name": a.name, "handle": a.handle, "workspaces": a.workspaces()}
+	if a.told() {
+		is["workspaces"] = a.workspaces()
+	}
+	return is
 }
+
+// told is whether Discord has said yet what the account has (READY, in this run). Until then "no servers" would be a
+// guess, and the app would let go of all it keeps of them.
+func (a *account) told() bool { return a.cli.Me() != nil }
 
 // signIn takes the browser's token and connects with it: Discord's READY says whose it is, which is also the check
 // that it takes it. Then the session is kept and the chats said.
 func signIn(cookies map[string]string) (any, error) {
+	replaceLink(nil)
 	signLock.Lock()
 	defer signLock.Unlock()
 	token, err := tokenOf(cookies)
@@ -473,53 +563,77 @@ func signIn(cookies map[string]string) (any, error) {
 		log.Warn().Err(err).Msg("sign in")
 		return nil, signInWords(err)
 	}
+	if err := a.settle(); err != nil {
+		a.cli.Close()
+		return nil, signInWords(err)
+	}
+	return a.identity(), nil
+}
+
+// settle puts [a], connected for the first time, in the place of the session before it: whose it is, it kept on this
+// device, the app told, and its chats said. signLock is held.
+func (a *account) settle() error {
 	me := personOf(a.cli.Me(), nil)
 	if me.ID == "" {
-		a.cli.Close()
-		return nil, errors.New("Discord answered without saying whose the token is. Try again.")
+		return errors.New("Discord answered without saying whose the sign-in is. Try again.")
 	}
 	a.me, a.name, a.handle = me.ID, me.Name, me.Handle
 	if old := current(); old != nil {
 		drop(old)
+		spawn(old.leave)
 	}
 	a.keptOut()
 	saveLock.Lock()
 	if err := saveSession(sessionPath(), a.session()); err != nil {
 		saveLock.Unlock()
-		a.cli.Close()
 		log.Err(err).Msg("save session")
-		return nil, errors.New("the sign-in could not be kept on this device: " + err.Error())
+		return errCodeUnkept
 	}
 	seen.meet(me)
 	mu.Lock()
-	acct, connected = a, true
+	refused := a.refused
+	if !refused {
+		acct, connected = a, true
+	}
 	mu.Unlock()
 	saveLock.Unlock()
+	// Turned away in the moment before it was in use, when [onEvent] passes nothing on.
+	if refused {
+		forgetSession()
+		return errBadToken
+	}
+	log.Info().Bool("own", a.own).Msg("signed in, connected to Discord")
 	event("linked", a.identity())
 	event("connected", nil)
 	// READY reached the event handler before the session was kept, and was let pass: what it said, now.
 	a.takeReads(a.cli.ReadState())
 	a.takeSettings()
+	a.meetReady()
 	spawn(func() { a.sayChats(bg(), chatsSaid) })
-	gen := a.subGen.Add(1)
-	spawn(func() { a.subscribeAll(gen) })
-	return a.identity(), nil
+	a.follow()
+	return nil
 }
 
-// unlink forgets the session here. Discord is not told: its sign-out would end the browser's session too, since
-// the token is the browser's own.
+// unlink forgets the session here. One made here is signed out at Discord first; of one taken from a browser Discord is
+// not told, since that would end the browser's session too.
 func unlink() {
+	// A session Discord is just making is waited for: the app ends this helper once it has its answer.
+	if was := replaceLink(nil); was != nil {
+		<-was.done
+	}
 	signLock.Lock()
 	defer signLock.Unlock()
 	if a := current(); a != nil {
+		// Let go of before Discord is told, so that its closing the connection is not taken for the session having ended.
 		drop(a)
+		a.leave()
 	}
 	forgetFiles()
 }
 
 // --- requests -------------------------------------------------------------------------------------------------------
 
-// do answers one request: status, sign_in and unlink here, the rest by the account. A request has a minute, and one
+// do answers one request: status, unlink and those that sign in here, the rest by the account. A request has a minute, and one
 // that moves a file nearly three. A failure that means Discord turned the session away also ends it.
 func do(r request) (any, error) {
 	limit := 60 * time.Second
@@ -538,6 +652,12 @@ func do(r request) (any, error) {
 		return status(), nil
 	case "sign_in":
 		return signIn(r.Cookies)
+	case "link":
+		link(r.Try)
+		return nil, nil
+	case "link_cancel":
+		replaceLink(nil)
+		return nil, nil
 	case "unlink":
 		if r.Team != "" {
 			// One token is every server: a server is left in Discord itself, not signed out of here.
@@ -550,12 +670,16 @@ func do(r request) (any, error) {
 	if a == nil {
 		return nil, errNotLinked
 	}
+	if r.Op == "who" || r.Op == "history" || r.Op == "open" {
+		a.untilReady(ctx)
+	}
 	result, err := a.do(ctx, r)
 	if err != nil {
 		log.Warn().Err(err).Str("op", r.Op).Int64("req", r.ID).Msg("failed")
 		// A file's address answers on its own account; anything else answering 401 is the session.
 		if r.Op != "download" && rejected(err) {
 			ended(a, err)
+			return nil, errors.New(a.endedWords())
 		}
 		return nil, plain(err)
 	}
@@ -631,6 +755,9 @@ func (a *account) do(ctx context.Context, r request) (any, error) {
 	case "who":
 		return a.who(ctx, r.Who.id)
 	case "workspaces":
+		if !a.told() {
+			return nil, errors.New("Discord is not connected yet.")
+		}
 		return a.workspaces(), nil
 	case "mention_roles":
 		return a.mentionRoles(r.Team), nil
@@ -1301,13 +1428,34 @@ func (a *account) fetchTo(ctx context.Context, from, path string) error {
 // onEvent is the library's event handler. It is called on the gateway's own goroutine, in order: anything slow is
 // done beside it.
 func (a *account) onEvent(raw any) {
+	// Discord can hand over a new token as it says READY, for the one used to connect. Taken before anything else, as its
+	// website does: a sign-in's first READY is heard before the account is in use, and what is kept then has to be the new
+	// one.
+	if ready, ok := raw.(*discordgo.Ready); ok && ready.AuthToken != "" {
+		saveLock.Lock()
+		a.token = ready.AuthToken
+		saveLock.Unlock()
+	}
+	switch ev := raw.(type) {
+	case *discordgo.InvalidAuth:
+		mu.Lock()
+		a.refused = true
+		mu.Unlock()
+	case *discordgo.Ready:
+		a.takeReady(ev)
+	}
 	if current() != a {
+		// Let go of while the library was connecting again, which it does not stop for: nobody is signed in any more.
+		if _, up := raw.(*discordgo.Connect); up && a.letGo() {
+			spawn(a.cli.Close)
+		}
 		return
 	}
 	defer guard("onEvent")
 	switch ev := raw.(type) {
 	case *discordgo.Ready:
 		a.takeReads(ev.ReadState)
+		a.meetReady()
 		if ev.UserGuildSettings != nil {
 			for _, s := range ev.UserGuildSettings.Entries {
 				a.mutes.take(s)
@@ -1317,9 +1465,18 @@ func (a *account) onEvent(raw any) {
 		setConnected(a, true)
 		spawn(a.keep)
 		spawn(func() { a.sayChats(bg(), chatsSaid) })
-		gen := a.subGen.Add(1)
-		spawn(func() { a.subscribeAll(gen) })
+		a.follow()
 		event("workspaces", nil)
+	case *discordgo.UserRequiredActionUpdate:
+		if a.takeWants(string(ev.RequiredAction)) {
+			a.follow()
+		}
+	case *discordgo.RelationshipAdd:
+		a.takeFriend(ev.Relationship, false)
+	case *discordgo.RelationshipUpdate:
+		a.takeFriend(ev.Relationship, false)
+	case *discordgo.RelationshipRemove:
+		a.takeFriend(ev.Relationship, true)
 	case *discordgo.GuildCreate, *discordgo.GuildUpdate, *discordgo.GuildDelete:
 		// A server joined, changed (its name or icon) or left.
 		event("workspaces", nil)
@@ -1375,7 +1532,7 @@ func (a *account) onEvent(raw any) {
 		}
 	case *discordgo.ChannelUpdate:
 		// A server channel the app knows is said again: its name, topic or who may write in it may have changed.
-		if private(ev.Channel) || (ev.Channel != nil && !a.leftOut(ev.Channel.GuildID) && seen.knowsChat(chatID(ev.Channel.GuildID, ev.Channel.ID))) {
+		if private(ev.Channel) || (ev.Channel != nil && ev.Channel.Name != hiddenName && !a.leftOut(ev.Channel.GuildID) && seen.knowsChat(chatID(ev.Channel.GuildID, ev.Channel.ID))) {
 			a.sayChat(ev.Channel)
 		}
 	case *discordgo.ChannelRecipientAdd:

@@ -49,6 +49,7 @@
 		5D0E1C7A2F0B11AA000000B2 /* Sounds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0E1C7A2F0B11AA000000B1 /* Sounds.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		5A1EAC000000000000000002 /* VpnChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1EAC000000000000000001 /* VpnChannel.swift */; };
+		5A1E51612E0A000000000002 /* SignInPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E51612E0A000000000001 /* SignInPage.swift */; };
 		5A1EAC000000000000000004 /* PacketTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1EAC000000000000000003 /* PacketTunnelProvider.swift */; };
 		5A1EAC000000000000000014 /* WireGuardKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5A1EAC000000000000000015 /* WireGuardKit */; };
 		5A1EAC000000000000000006 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1EAC000000000000000005 /* main.swift */; };
@@ -144,6 +145,7 @@
 		AA8BC862173F38DE23BB79D4 /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
 		E6150787EC84A3B252D46CAE /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
 		5A1EAC000000000000000001 /* VpnChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VpnChannel.swift; sourceTree = "<group>"; };
+		5A1E51612E0A000000000001 /* SignInPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInPage.swift; sourceTree = "<group>"; };
 		5A1EAC000000000000000003 /* PacketTunnelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketTunnelProvider.swift; sourceTree = "<group>"; };
 		5A1EAC000000000000000007 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5A1EAC000000000000000008 /* UplinkVpn.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = UplinkVpn.entitlements; sourceTree = "<group>"; };
@@ -274,6 +276,7 @@
 				33CC11242044D66E0003C045 /* Resources */,
 				33BA886A226E78AF003329D5 /* Configs */,
 				5A1EAC000000000000000001 /* VpnChannel.swift */,
+				5A1E51612E0A000000000001 /* SignInPage.swift */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -639,6 +642,7 @@
 				33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */,
 				335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */,
 				5A1EAC000000000000000002 /* VpnChannel.swift in Sources */,
+				5A1E51612E0A000000000002 /* SignInPage.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

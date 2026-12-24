@@ -82,6 +82,7 @@ type request struct {
 	ID        int64             `json:"id"`
 	Op        string            `json:"op"`
 	Cookies   map[string]string `json:"cookies"`
+	Agent     string            `json:"agent"`
 	Chat      string            `json:"chat"`
 	Before    string            `json:"before"`
 	// Optional, beside `before`: that message's time (ms). Taken and not needed: a Slack message's id is its time.
@@ -393,7 +394,7 @@ func live(a *account) bool {
 func newAccount(s session, cli *slack.Client) *account {
 	versioned := cli != nil
 	if cli == nil {
-		cli = slack.New(s.Token, clientOptions(s.Cookies)...)
+		cli = slack.New(s.Token, clientOptions(s.Cookies, s.Agent)...)
 	}
 	return &account{s: s, cli: cli, versioned: versioned, subs: map[string]bool{}}
 }
@@ -422,9 +423,8 @@ func start(a *account) {
 func (a *account) connect() {
 	ctx, cancel := context.WithCancel(bg())
 	var opts []slack.RTMOption
-	if wsDialer != nil {
-		d := *wsDialer
-		opts = append(opts, slack.RTMOptionDialer(&d))
+	if d := streamDialer(a.s.Agent); d != nil {
+		opts = append(opts, slack.RTMOptionDialer(d))
 	}
 	rtm := a.cli.NewRTM(opts...)
 	mu.Lock()
@@ -643,14 +643,15 @@ func status() map[string]any {
 // signIn takes the browser's token and cookies, asks Slack whose they are (which is also the check that it takes
 // them), keeps the session and connects. The workspace is the one the token is for: a new one is added beside those
 // signed in to already, and one signed in to already is replaced.
-func signIn(ctx context.Context, given map[string]string) (any, error) {
+func signIn(ctx context.Context, given map[string]string, agent string) (any, error) {
 	signLock.Lock()
 	defer signLock.Unlock()
 	token, cookies, err := credentials(given)
 	if err != nil {
 		return nil, err
 	}
-	cli := slack.New(token, clientOptions(cookies)...)
+	agent = cleanAgent(agent)
+	cli := slack.New(token, clientOptions(cookies, agent)...)
 	if fetchVersion {
 		if err := cli.FetchVersionData(ctx); err != nil {
 			log.Warn().Err(err).Msg("Slack's website version")
@@ -681,6 +682,7 @@ func signIn(ctx context.Context, given map[string]string) (any, error) {
 		Handle:     me.Handle,
 		Token:      token,
 		Cookies:    cookies,
+		Agent:      agent,
 	}
 	a := newAccount(s, cli)
 	// Kept first, then put among the workspaces: what is kept is never less than what runs.
@@ -763,7 +765,7 @@ func do(r request) (any, error) {
 	case "status":
 		return status(), nil
 	case "sign_in":
-		return signIn(ctx, r.Cookies)
+		return signIn(ctx, r.Cookies, r.Agent)
 	case "unlink":
 		return nil, unlink(strings.TrimSpace(r.Team))
 	}

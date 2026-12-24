@@ -13,6 +13,7 @@ import 'package:ghost_messaging/ui/connect_apps.dart';
 import 'package:ghost_messaging/ui/desk_setup.dart';
 import 'package:ghost_messaging/ui/desk_setup_steps.dart';
 import 'package:ghost_messaging/ui/inbox_signin_helper.dart' show HelperSignInScreen;
+import 'package:ghost_messaging/ui/inbox_ui.dart' show addInboxSettings;
 import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/ui/shell.dart' show AppShell, AppShellState;
 import 'package:glacier/glacier.dart';
@@ -70,13 +71,18 @@ class _Net extends InboxNetwork {
   Future<void> signOut() async => state = InboxState.signedOut;
 }
 
-/// Discord's helper, not signed in to.
+/// Discord's helper, not signed in to unless [linked].
 class _Helper implements HelperLink {
+  _Helper({this.linked = false});
+  final bool linked;
+
+  /// What it says by itself.
+  void event(Map<String, Object?> line) => _out.add(line);
   final _out = StreamController<Map<String, Object?>>.broadcast();
   @override
   Stream<Map<String, Object?>> get heard => _out.stream;
   @override
-  void say(Map<String, Object?> line) => scheduleMicrotask(() => _out.add({'id': line['id'], 'ok': true, 'result': line['op'] == 'status' ? {'linked': false, 'connected': false} : null}));
+  void say(Map<String, Object?> line) => scheduleMicrotask(() => _out.add({'id': line['id'], 'ok': true, 'result': line['op'] == 'status' ? {'linked': linked, 'connected': linked, if (linked) 'self': 'u1'} : null}));
   @override
   Future<void> close() async {}
 }
@@ -177,7 +183,7 @@ void main() {
     expect(_key('rail-connect'), findsNothing);
   });
 
-  testWidgets('a press on an app switches its plugin on, then opens its sign-in in the window, with the way back', (tester) async {
+  testWidgets('a press on an app switches its plugin on, then opens its sign-in over the window, with the way back', (tester) async {
     final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('connect-discord')))!;
     addTearDown(() => folder.deleteSync(recursive: true));
     final discord = AccountHelper(discordService, link: () async => _Helper(), folder: folder.path);
@@ -188,7 +194,8 @@ void main() {
     await tester.tap(_key('setup-app-discord'));
     await real(tester, find.byType(HelperSignInScreen));
     expect(app.choice('inbox_on_discord', ''), 'on');
-    expect(find.descendant(of: _key('connect-window'), matching: find.byType(HelperSignInScreen)), findsOneWidget);
+    expect(_key('connect-window'), findsOneWidget);
+    expect(_in('setup-app-discord', find.text('Connecting…')), findsOneWidget, reason: 'until its window is closed');
     // Escape is back to the apps, and only then closes the window.
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
@@ -262,6 +269,65 @@ void main() {
     under.complete();
     await settle(tester);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('setting up signs in by the same window, over its own, and is there again once that is closed', (tester) async {
+    final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('connect-setup')))!;
+    addTearDown(() => folder.deleteSync(recursive: true));
+    DeskSetup.signIn = connectNetwork; // as the computer's app sets it (lib/desktop/main.dart)
+    await shell(tester, [AccountHelper(discordService, link: () async => _Helper(), folder: folder.path)]);
+    unawaited(showDeskSetup(tester.element(find.byType(AppShell)), start: SetupStep.chats));
+    await settle(tester);
+    await tester.tap(_key('setup-app-discord'));
+    await real(tester, find.byType(HelperSignInScreen));
+    await settle(tester);
+    expect(_key('sign-in-window'), findsOneWidget);
+    expect(_key('desk-setup'), findsOneWidget, reason: 'as it is, under it');
+    await tester.tap(_key('sign-in-close'));
+    await settle(tester);
+    expect(_key('sign-in-window'), findsNothing);
+    expect(_key('desk-setup'), findsOneWidget);
+    // To be tried again.
+    await tester.tap(_key('setup-app-discord'));
+    await settle(tester);
+    expect(_key('sign-in-window'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a network that ends the session by itself is said over the app, with the way to why', (tester) async {
+    final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('connect-ended')))!;
+    addTearDown(() => folder.deleteSync(recursive: true));
+    addInboxSettings();
+    final link = _Helper(linked: true);
+    final discord = AccountHelper(discordService, link: () async => link, folder: folder.path);
+    await shell(tester, [discord]);
+    await tester.runAsync(() async {
+      await Inbox.instance.enable(discord);
+      for (var i = 0; discord.state != InboxState.ready && i < 100; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+    expect(discord.state, InboxState.ready);
+    Future<void> ends() async {
+      await tester.runAsync(() async {
+        link.event({'ev': 'unlinked', 'error': 'Discord ended the new sign-in soon after it was made.'});
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await settle(tester);
+    }
+
+    await ends();
+    expect(find.text('Discord signed Uplink out'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.text('Discord signed Uplink out'), findsOneWidget, reason: 'until it is seen');
+    await tester.tap(find.text('See why'));
+    await settle(tester);
+    expect(AppShellState.live!.settingsSection.value, 'inbox-discord');
+    expect(find.text('Discord ended the new sign-in soon after it was made.'), findsOneWidget);
+    expect(find.text('Discord signed Uplink out'), findsNothing);
+    // One that was signed out already is no news.
+    await ends();
+    expect(find.text('Discord signed Uplink out'), findsNothing);
   });
 
   testWidgets('Android texts are linked in Settings, at the phone\'s own page', (tester) async {

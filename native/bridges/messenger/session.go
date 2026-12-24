@@ -10,7 +10,8 @@ import (
 )
 
 // session is what session.json holds: the browser's cookies (which are the sign-in), whose they are, and what a
-// later start needs beside them.
+// later start needs beside them. Once Meta has ended a session its file stays without the cookies, for as long as the
+// encrypted chats' keys are kept for the account (endSession).
 type session struct {
 	// Platform is the site the cookies are from: "messenger" (messenger.com) or "facebook" (facebook.com).
 	Platform string            `json:"platform"`
@@ -43,12 +44,22 @@ func saveSession(dir string, s *session) error {
 
 // loadSession is the session kept, or nil where there is none (or it cannot be read: then the person signs in again).
 func loadSession(dir string) *session {
+	s := lastSession(dir)
+	if s == nil || len(s.Cookies) == 0 {
+		return nil
+	}
+	return s
+}
+
+// lastSession is what the session file holds, of a session Meta ended too (it has no cookies then); nil where there is
+// none.
+func lastSession(dir string) *session {
 	data, err := readSealed(sessionPath(dir))
 	if err != nil {
 		return nil
 	}
 	var s session
-	if json.Unmarshal(data, &s) != nil || len(s.Cookies) == 0 {
+	if json.Unmarshal(data, &s) != nil {
 		return nil
 	}
 	return &s

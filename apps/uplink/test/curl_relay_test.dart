@@ -685,6 +685,37 @@ void main() {
     expect(helper.signIns, [{'token': 'phone-token'}], reason: 'off only because the app settled it: signed in');
   });
 
+  test('a sign-in that comes while a code is up to be scanned is left alone, and used once the person has left the code', () async {
+    final keys = NetKeys.generate();
+    final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
+    await hub.start();
+    await _until(() => hub.state.value == CarrierState.up, reason: hub.problem);
+    final me = Me.forTest();
+    await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
+    await me.curlKeep({
+      'v': 1,
+      'entries': {
+        'discord': {'cookies': {'token': 'phone-token'}, 'at': DateTime.now().millisecondsSinceEpoch, 'from': 'Phone'},
+      },
+    });
+    final helper = _Helper();
+    final n = AccountHelper(discordService, link: () async => helper, folder: (Directory('${dir.path}/code')..createSync()).path);
+    final app = AppState();
+    n.listStore = app..set('inbox_on_discord', 'on');
+    await n.start(app);
+    await _until(() => n.state == InboxState.signedOut);
+    final sync = CurlSync.forTest(networks: () => [n], me: () => me)..app = app;
+    addTearDown(() => sync.app = null);
+
+    unawaited(n.beginCode());
+    expect(n.state, InboxState.signingIn);
+    await sync.pull();
+    expect(helper.signIns, isEmpty);
+    n.endCode();
+    await sync.pull();
+    expect(helper.signIns, [{'token': 'phone-token'}]);
+  });
+
   // One try was all a synced sign-in ever got on a device:
   // a failure that had nothing to do with the cookies (no connection that moment) left it at Sign in for good.
   test('a synced sign-in that fails is tried again later, a few times; one a build before this left marked as tried without signing in is tried too', () async {

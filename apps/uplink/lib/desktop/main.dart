@@ -8,6 +8,7 @@ import '../ai/qwen.dart';
 import '../ai/summary_pacer.dart';
 import 'summary_cpu.dart';
 import 'mac_quit.dart';
+import '../inbox/sign_in_page.dart';
 import '../inbox/td_json.dart' show TdJson;
 import '../platform_info.dart';
 
@@ -59,6 +60,8 @@ import '../voice/channels.dart';
 import '../voice/recorder.dart' show CallRecorder;
 import 'store.dart';
 import 'ui/shell.dart';
+import '../ui/connect_apps.dart' show connectNetwork;
+import '../ui/desk_setup.dart' show DeskSetup;
 import '../ui/update_banner.dart';
 import '../ui/required_version_gate.dart';
 import 'ui/wizard.dart';
@@ -308,6 +311,10 @@ Future<void> _startDesktop({
   final expand = !welcome && inset > 0 && await DeskWindow.expandSplash();
   if (!expand) await leaveSplashWindow(compact: welcome);
   usernamePromptLive = true;
+  // Setting up a new computer signs in to the other apps as Connect does, each in the one sign-in window.
+  DeskSetup.signIn = connectNetwork;
+  // The service's own page in that window, where there is a view to show it in (macos/Runner/SignInPage.swift).
+  SignInPage.here = PlatformInfo.isMacOS;
   // The title strip bare from the first frame where the app opens on signing up, or on linking a phone again (DeskHome
   // says so for itself after each frame).
   DeskTitleBar.setup.value = alone ? welcome : link.phone == null;

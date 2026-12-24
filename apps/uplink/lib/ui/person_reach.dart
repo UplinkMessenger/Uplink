@@ -96,6 +96,6 @@ Future<void> openReach(BuildContext context, String name, Reach r) async {
     }
     openInboxChat(context, network, network.chats.where((x) => x.id == chat).firstOrNull ?? InboxChat(network: network.id, id: chat, title: c.name, date: DateTime.now(), avatar: c.avatar));
   } catch (e) {
-    if (context.mounted) toast(context, 'Couldn\'t start that chat: $e');
+    if (context.mounted) toast(context, 'Couldn\'t start that chat: ${plainError(e)}');
   }
 }

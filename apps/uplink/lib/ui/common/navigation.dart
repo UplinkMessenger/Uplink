@@ -51,6 +51,9 @@ class _PageSlideState extends State<_PageSlide> {
   Widget build(BuildContext context) => SlideTransition(position: _slide, child: widget.child);
 }
 
+/// An error as words a person reads: without Dart's "Bad state: " and the like at its start.
+String plainError(Object e) => '$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '');
+
 /// Says [message] in a toast, on the toasts nearest above [context].
 void toast(BuildContext context, String message, {GlacierToastTone tone = GlacierToastTone.neutral, GlacierToastAction? action}) {
   GlacierToast.of(context).toast(message: Text(message), tone: tone, action: action);

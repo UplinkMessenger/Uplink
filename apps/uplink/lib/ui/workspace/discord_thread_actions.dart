@@ -91,7 +91,7 @@ class _DiscordThreadActionState extends State<_DiscordThreadAction> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = _plain(e);
+          _error = plainError(e);
           _busy = false;
         });
       }
@@ -231,7 +231,7 @@ class _DiscordArchivePageState extends State<DiscordArchivePage> {
         _entries[entry['id'] as String] = entry;
       }
     } catch (e) {
-      if (mounted && request == _request) _error = _plain(e);
+      if (mounted && request == _request) _error = plainError(e);
     } finally {
       if (mounted && request == _request) setState(() => _loading = false);
     }

@@ -13,7 +13,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/slack-go/slack"
 )
 
@@ -73,9 +75,10 @@ func credentials(given map[string]string) (string, map[string]string, error) {
 	return token, cookies, nil
 }
 
-// clientOptions are the library's options for a session: its cookies, sent as the browser sends them.
-func clientOptions(cookies map[string]string) []slack.Option {
-	opts := []slack.Option{slack.OptionHTTPClient(httpClient), slack.OptionLog(slackLog{})}
+// clientOptions are the library's options for a session: its cookies, sent as the browser sends them, under the name of
+// the browser the session was made in where that is known.
+func clientOptions(cookies map[string]string, agent string) []slack.Option {
+	opts := []slack.Option{slack.OptionHTTPClient(clientAs(agent)), slack.OptionLog(slackLog{})}
 	names := make([]string, 0, len(cookies))
 	for name := range cookies {
 		names = append(names, name)
@@ -92,6 +95,63 @@ func clientOptions(cookies map[string]string) []slack.Option {
 	return append(opts, slack.OptionRetry(3))
 }
 
+// cleanAgent is the user agent sign_in was given, or "" where it isn't one a browser sends: the library's own (a
+// Firefox) is used then, as for a session whose browser isn't known.
+func cleanAgent(agent string) string {
+	agent = strings.TrimSpace(agent)
+	if !strings.HasPrefix(agent, "Mozilla/5.0 ") || len(agent) > 400 || strings.ContainsFunc(agent, func(r rune) bool { return r < ' ' || r > '~' }) {
+		return ""
+	}
+	return agent
+}
+
+// clientAs is httpClient, with every request to Slack under [agent]: Slack looks for a session that turns up under
+// another browser's name than the one it was made in.
+func clientAs(agent string) *http.Client {
+	if agent == "" {
+		return httpClient
+	}
+	c := *httpClient
+	c.Transport = asBrowser{agent: agent, next: httpClient.Transport}
+	return &c
+}
+
+// streamDialer opens the live stream under the same name; nil is the library's own way. The library gives no place for a
+// header of the stream's, but shows the request to Proxy just before it is sent.
+func streamDialer(agent string) *websocket.Dialer {
+	if wsDialer == nil && agent == "" {
+		return nil
+	}
+	d := websocket.Dialer{Proxy: http.ProxyFromEnvironment, HandshakeTimeout: 45 * time.Second}
+	if wsDialer != nil {
+		d = *wsDialer
+	}
+	if proxy := d.Proxy; agent != "" {
+		d.Proxy = func(req *http.Request) (*url.URL, error) {
+			req.Header.Set("User-Agent", agent)
+			if proxy == nil {
+				return nil, nil
+			}
+			return proxy(req)
+		}
+	}
+	return &d
+}
+
+type asBrowser struct {
+	agent string
+	next  http.RoundTripper
+}
+
+func (b asBrowser) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set("User-Agent", b.agent)
+	if b.next == nil {
+		return http.DefaultTransport.RoundTrip(req)
+	}
+	return b.next.RoundTrip(req)
+}
+
 // session is one workspace signed in to: the workspace, who is signed in to it, and the browser session. sessions.json
 // holds a list of them; nothing else is kept between runs.
 type session struct {
@@ -103,6 +163,8 @@ type session struct {
 	Handle     string            `json:"handle"`
 	Token      string            `json:"token"`
 	Cookies    map[string]string `json:"cookies"`
+	// The user agent of the browser the session was made in, where the app said it.
+	Agent string `json:"agent,omitempty"`
 }
 
 // usable is whether [s] holds what signing in needs.

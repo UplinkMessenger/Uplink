@@ -11,6 +11,7 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/ui/inbox_signin_helper.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/me.dart' show NetworkMark;
+import 'package:ghost_messaging/ui/network_warning.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 
 import 'support/space_call_harness.dart';
@@ -62,6 +63,10 @@ void main() {
         return true;
       }), 'helper-warning', dark: dark);
       // Nothing but the warning until it is agreed to.
+      expect(find.text(NetworkWarning.words), findsOneWidget);
+      expect(find.textContaining('Instagram doesn\'t support or allow other apps'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('network-warning-more')));
+      await h.again(tester, 'helper-warning-more', dark: dark);
       expect(find.textContaining('Instagram doesn\'t support or allow other apps'), findsOneWidget);
       expect(find.byKey(const ValueKey('helper-pasted')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('helper-agree')));
@@ -128,7 +133,7 @@ void main() {
       await tester.tap(find.descendant(of: find.byKey(const ValueKey('plugin-switch')), matching: find.byType(GlacierSwitch)));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Messenger doesn\'t support or allow other apps'), findsOneWidget);
+      expect(find.text(NetworkWarning.words), findsOneWidget);
       expect(find.text('Sign in'), findsOneWidget);
       await h.shoot(tester, const SettingsSectionScreen('inbox-linkedin'), 'helper-not-in-build', dark: dark);
       expect(find.text('Not in this build'), findsOneWidget);
@@ -136,7 +141,7 @@ void main() {
     }
   });
 
-  testWidgets('a sign-in the extension synced is offered first: one press signs Discord in with its token', (tester) async {
+  testWidgets('a sign-in the extension synced is offered first among the browser\'s ways: one press signs Discord in with its token', (tester) async {
     final h = await SpaceHarness.load(tester);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
     final helper = _Helper();
@@ -144,8 +149,15 @@ void main() {
     await tester.runAsync(() => n.start(AppState()));
     await h.shoot(tester, HelperSignInScreen(network: n, synced: () async => (cookies: {'token': 'synced-token'}, at: 1)), 'helper-synced');
     await tester.tap(find.byKey(const ValueKey('helper-agree')));
+    await tester.pump();
+    // On a computer a code comes first (inbox_code_signin_test.dart); the browser's sign-in is one press further.
+    expect(find.text('Use the sign-in from your browser'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 300)); // the window grows to the step
+    await tester.ensureVisible(find.byKey(const ValueKey('code-other-way')));
+    await tester.tap(find.byKey(const ValueKey('code-other-way')));
     await tester.pumpAndSettle();
     expect(find.text('Use the sign-in from your browser'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('helper-synced-sign-in')));
     await tester.tap(find.byKey(const ValueKey('helper-synced-sign-in')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
     await tester.pump();

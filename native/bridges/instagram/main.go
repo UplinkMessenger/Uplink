@@ -50,20 +50,23 @@ type request struct {
 	ID      int64             `json:"id"`
 	Op      string            `json:"op"`
 	Cookies map[string]string `json:"cookies"`
-	Chat    string            `json:"chat"`
-	Before  string            `json:"before"`
-	To      string            `json:"to"`
-	Text    string            `json:"text"`
-	Quote   *quote            `json:"quote"`
-	Path    string            `json:"path"`
-	Mime    string            `json:"mime"`
-	Name    string            `json:"name"`
-	Target  string            `json:"target"`
-	Upto    string            `json:"upto"`
-	Emoji   string            `json:"emoji"`
-	Remove  bool              `json:"remove"`
-	Pointer json.RawMessage   `json:"pointer"`
-	Who     string            `json:"who"`
+	// Agent is the name of the browser the cookies are from. It is taken and not used: the library goes by a browser's
+	// name of its own, and Meta does not mind the difference.
+	Agent   string          `json:"agent"`
+	Chat    string          `json:"chat"`
+	Before  string          `json:"before"`
+	To      string          `json:"to"`
+	Text    string          `json:"text"`
+	Quote   *quote          `json:"quote"`
+	Path    string          `json:"path"`
+	Mime    string          `json:"mime"`
+	Name    string          `json:"name"`
+	Target  string          `json:"target"`
+	Upto    string          `json:"upto"`
+	Emoji   string          `json:"emoji"`
+	Remove  bool            `json:"remove"`
+	Pointer json.RawMessage `json:"pointer"`
+	Who     string          `json:"who"`
 }
 
 // dir is where the session, the log and people's pictures are kept (--dir). out is standard output, written one

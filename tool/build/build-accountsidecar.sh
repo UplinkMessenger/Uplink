@@ -21,6 +21,8 @@ src="$root/native/bridges/$name"
 out="$root/build/$name-sidecar"
 flags="-trimpath -ldflags=-s"
 [ -d "$src" ] || { echo "x no $src"; exit 1; }
+# mautrix-meta reads JSON with Go's newer package, which Go 1.26 has only where it is asked for.
+case "$name" in messenger|instagram) export GOEXPERIMENT=jsonv2 ;; esac
 case "$want" in
   mac|mac-x64)
     arch=arm64

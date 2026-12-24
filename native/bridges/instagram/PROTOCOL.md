@@ -11,6 +11,9 @@ field names). This file says only what is particular to Instagram. Run: `instagr
   Instagram.
 - Taken where present, and worth sending (they make the session look like the browser it came from): `mid`, `ig_did`,
   `rur`, `shbid`, `shbts`. Any other cookie sent is kept and sent back to Instagram too.
+- The optional field `agent` (a string: the name the browser gives itself, its user agent) is taken and not used. The
+  library goes by a browser's name of its own, and Meta does not mind that it is not the one the cookies are from
+  (mautrix-meta's pull request 660).
 
 The cookies are checked by loading Instagram's inbox page with them. Where Instagram asks for a check, the error says
 to finish it in the browser and copy the cookies again. `unlink` forgets the session here and leaves the browser's

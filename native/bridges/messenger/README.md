@@ -9,8 +9,9 @@ already signed in to the account and then behaves as messenger.com does.
 them. Meta may ask the person to confirm it is them (a "checkpoint"), sign the session out, or restrict or disable the
 account. Uplink says so, and asks the person to agree, before signing in.
 
-It is built on [mautrix-meta](https://github.com/mautrix/meta)'s `messagix` library by Tulir Asokan and contributors
-(GNU Affero General Public License 3.0), and on [whatsmeow](https://github.com/tulir/whatsmeow) (MPL-2.0) for
+It is built on [mautrix-meta](https://github.com/mautrix/meta)'s `messagix` library
+(v0.2612.1-0.20261223023547-fcd011b4fe66: its main branch of 22 December 2026, a little after v0.2612.0) by Tulir
+Asokan and contributors (GNU Affero General Public License 3.0), and on [whatsmeow](https://github.com/tulir/whatsmeow) (MPL-2.0) for
 end-to-end encrypted chats, which Meta runs over WhatsApp's protocol. This helper's own source is under the AGPL
 too (LICENSE), and is public at the address in SOURCE_URL. The encrypted chats' keys are kept in SQLite: through
 [mattn/go-sqlite3](https://github.com/mattn/go-sqlite3) (MIT) where built with cgo (the phone), through
@@ -20,12 +21,19 @@ Uplink itself is a separate program: it starts this one (`messenger-sidecar --di
 over its standard input and output, one JSON object a line (PROTOCOL.md, ../ACCOUNT_HELPERS.md). The folder holds
 `session.json` (the cookies, messagix's connection state, the kinds of chats met; readable by the person alone),
 `e2ee.db` (this device's keys for encrypted chats, the same), `messenger.log` and `avatars/`. Nothing a message says is
-logged at info level; nothing but the protocol is written to standard output.
+logged at info level; nothing but the protocol is written to standard output. Once Meta has ended a session,
+`session.json` stays without the cookies, beside `e2ee.db`, so that the same account's next sign-in keeps its device for
+encrypted chats; signing out here, or signing in to another account, removes both.
 
 Each start loads Messenger's page afresh with the cookies, as opening the site does, then holds one live connection
-(and a second one for encrypted chats). The page is loaded again every 20 hours.
+(and a second one for encrypted chats). The page is loaded again every 20 hours, and once (an hour at most) when the
+live connection is refused.
 
-Build (Go 1.26.12 or later, which go.mod names):
+Build with Go 1.26.12, which go.mod names (1.26 is the last Go whose programs run on macOS 12), and with Go's `jsonv2`
+experiment, which mautrix-meta needs. go.mod cannot ask for an experiment: without it the build stops at
+`encoding/json/v2`. So for every command below:
+
+    export GOTOOLCHAIN=go1.26.12 GOEXPERIMENT=jsonv2
 
     go build -trimpath -ldflags=-s -o messenger-sidecar .                 # with cgo: mattn/go-sqlite3
     CGO_ENABLED=0 go build -trimpath -ldflags=-s -o messenger-sidecar .   # without: modernc.org/sqlite

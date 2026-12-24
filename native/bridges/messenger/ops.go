@@ -106,29 +106,44 @@ func history(ctx context.Context, c *conn, b *book, chat, before string) (any, e
 		return map[string]any{"messages": list, "more": more}, nil
 	}
 	var at int64
-	var task socket.Task = &socket.CreateThreadTask{ThreadFBID: k, SyncGroup: int(syncGroup(t))}
 	if before != "" {
 		if at = b.when(before); at == 0 {
 			return nil, errors.New("That message's time is not known, so what came before it cannot be asked for")
 		}
+	}
+	up, err := askStretch(ctx, c, t, before, at)
+	if err != nil {
+		return nil, err
+	}
+	if up == nil {
+		return map[string]any{"messages": []any{}, "more": false}, nil
+	}
+	list, more := b.stretch(up, before)
+	return map[string]any{"messages": list, "more": more}, nil
+}
+
+// askStretch is ask, but for a test, which puts answers of its own in its place.
+var askStretch = ask
+
+// ask asks Messenger for a stretch of the thread [t], its newest or (where [before] is named) the one before that
+// message, sent at [at], and waits for it. nil is Messenger saying there is nothing before it.
+func ask(ctx context.Context, c *conn, t thread, before string, at int64) (*table.UpsertMessages, error) {
+	var task socket.Task = &socket.CreateThreadTask{ThreadFBID: t.Key, SyncGroup: int(syncGroup(t))}
+	if before != "" {
 		task = &socket.FetchMessagesTask{
-			ThreadKey: k, Direction: 0, ReferenceTimestampMs: at, ReferenceMessageId: before,
+			ThreadKey: t.Key, Direction: 0, ReferenceTimestampMs: at, ReferenceMessageId: before,
 			SyncGroup: syncGroup(t), Cursor: c.cli.GetCursor(syncGroup(t)),
 		}
 	}
 	// The stretch comes on its own a moment after the task is taken, not in the task's answer.
-	w := awaitStretch(k, at)
-	defer dropWait(k, w)
+	w := awaitStretch(t.Key, at)
+	defer dropWait(t.Key, w)
 	if _, err := tasks(ctx, c, task); err != nil {
 		return nil, err
 	}
 	select {
 	case up := <-w.ch:
-		if up == nil {
-			return map[string]any{"messages": []any{}, "more": false}, nil
-		}
-		list, more := b.stretch(up, before)
-		return map[string]any{"messages": list, "more": more}, nil
+		return up, nil
 	case <-time.After(25 * time.Second):
 		return nil, errors.New("Messenger did not send this chat's history; try again")
 	case <-ctx.Done():
@@ -187,9 +202,7 @@ func send(ctx context.Context, c *conn, b *book, to, text string, q *quote, atta
 	if now := time.Now().UnixMilli(); perr != nil || ts < now-3600_000 || ts > now+3600_000 {
 		ts = now
 	}
-	b.mu.Lock()
-	b.remember(k, id, ts, b.me)
-	b.mu.Unlock()
+	b.sentHere(k, id, ts)
 	return map[string]any{"id": id, "ts": ts}, nil
 }
 

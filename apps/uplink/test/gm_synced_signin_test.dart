@@ -5,7 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/gm/google_signin.dart';
 import 'package:ghost_messaging/gm/google_signin_flow.dart';
+import 'package:ghost_messaging/inbox/sign_in_page.dart';
+import 'package:ghost_messaging/ui/sign_in_page.dart';
 
 import 'support/list_harness.dart';
 
@@ -34,6 +37,49 @@ void main() {
     );
     await settle(t);
   }
+
+  testWidgets('where the app can show Google\'s own page, it comes first and pairs with what the page ends with', (t) async {
+    SignInPage.here = true;
+    addTearDown(() {
+      SignInPage.here = false;
+      SignInPageView.viewForTest = null;
+    });
+    Map<String, Object?>? asked;
+    SignInPageView.viewForTest = (a, created) => Builder(
+      builder: (context) {
+        if (asked == null) created(7);
+        asked = a;
+        return const SizedBox.expand();
+      },
+    );
+    final paired = <Map<String, String>>[];
+    await showFlow(
+      t,
+      GoogleSignInFlow(
+        synced: () async => null,
+        onPair: (c) async {
+          paired.add(c);
+          return 'Google said no';
+        },
+      ),
+    );
+    await t.tap(find.text('Sign in to Google'));
+    await settle(t);
+    await settle(t);
+    expect(asked?['url'], googleSignInUrl);
+    expect(asked?['needed'], googleCookiesNeeded);
+    final sent = const StandardMethodCodec().encodeMethodCall(const MethodCall('signedIn', {'cookies': _google, 'values': <String, String>{}, 'agent': 'x'}));
+    await t.binding.defaultBinaryMessenger.handlePlatformMessage('${SignInPageView.viewType}/7', sent, (_) {});
+    await settle(t);
+    await settle(t);
+    expect(paired, [_google]);
+    expect(find.byKey(const ValueKey('sign-in-page-host')), findsNothing, reason: 'the window is closed');
+    expect(find.text('Google said no'), findsWidgets);
+
+    // On the phone there is no such page.
+    await showFlow(t, GoogleSignInFlow(onPhone: true, synced: () async => null, onPair: (_) async => null));
+    expect(find.byKey(const ValueKey('gm-page')), findsNothing);
+  });
 
   testWidgets('a failed helper call lets the user try again and keeps exception details out of the form', (t) async {
     var calls = 0;

@@ -163,6 +163,9 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     VoiceFx.fullBand()
     RegisterGeneratedPlugins(registry: flutterViewController)
     desk = DeskChannels(messenger: flutterViewController.engine.binaryMessenger)
+    // A service's own sign-in page, inside the app's sign-in window (SignInPage.swift).
+    let pages = flutterViewController.registrar(forPlugin: "SignInPage")
+    pages.register(SignInPageFactory(messenger: pages.messenger), withId: SignInPageFactory.viewType)
     // The microphone's processing in calls (VoiceFx.swift).
     VoiceFx.shared.register(messenger: flutterViewController.engine.binaryMessenger)
     // Spotify played to a circle's call (Spotify.swift).

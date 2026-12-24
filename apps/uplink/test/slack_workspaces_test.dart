@@ -57,7 +57,7 @@ void main() {
   }
 
   for (final (service, chat, team, who) in [(slackService, 'T2-C9', 'T2', 'U4'), (discordService, 'guild:100:300', '100', '42')]) {
-    test('${service.id} prepares a joined workspace channel before it has a chat row', () async {
+    test('${service.id} prepares a joined workspace channel before it has a chat row, unless the service watches for that', () async {
       final helper = FakeHelper()..linked = true;
       helper.answer = (r) => switch (r['op']) {
         'workspaces' => [{'id': team, 'name': 'Team', 'me': '9', 'connected': true}],
@@ -99,6 +99,13 @@ void main() {
       };
       warmup.start(app);
       warmup.workspace(n, team, await n.channels(team, all: true));
+      if (service.id == 'discord') {
+        // Discord's channels are read as they are opened, never before.
+        await Future<void>.delayed(const Duration(seconds: 3));
+        expect(helper.ops, isNot(contains('history')));
+        expect(asked.isCompleted, isFalse);
+        return;
+      }
       expect(await asked.future.timeout(const Duration(seconds: 8)), contains('Notes for the team meeting'));
       expect(helper.asked.where((r) => r['op'] == 'history').map((r) => r['chat']), [chat]);
       expect(helper.ops, isNot(contains('read')));

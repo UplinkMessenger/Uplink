@@ -347,8 +347,10 @@ func TestPointer(t *testing.T) {
 // wss-primary.slack.com. Every address the helper asks for is dialled to it. It has two workspaces: T1 (Acme, where
 // the person is UME, with testToken) and T2 (Zed Co, where they are UZED, with testToken2).
 type standIn struct {
-	t   *testing.T
-	srv *httptest.Server
+	// Every request with a session: its workspace, where it went, and the browser it named.
+	names [][3]string
+	t     *testing.T
+	srv   *httptest.Server
 
 	mu       sync.Mutex
 	calls    []call
@@ -502,6 +504,7 @@ func (s *standIn) authed(r *http.Request, token string) string {
 	team := map[string]string{testToken: "T1", testToken2: "T2"}[token]
 	s.mu.Lock()
 	out := s.out[team]
+	s.names = append(s.names, [3]string{team, r.Host, r.UserAgent()})
 	s.mu.Unlock()
 	c, err := r.Cookie("d")
 	if err != nil || out || team == "" {
@@ -1607,4 +1610,62 @@ func TestSelectedMentions(t *testing.T) {
 	if err != nil || raw != "😀 <@U1> <@U2> <@U1> &lt;!here&gt; &lt;@U3&gt;" {
 		t.Fatalf("%s %v", raw, err)
 	}
+}
+
+// A session is used under the name of the browser it was made in, by every request and the stream, and after a restart;
+// one whose browser isn't known goes under the library's.
+func TestSignInUnderTheBrowsersName(t *testing.T) {
+	const safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15"
+	s := newStandIn(t)
+	folder := t.TempDir()
+	check := func(when string) {
+		t.Helper()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		streams := 0
+		for _, n := range s.names {
+			want := safari
+			if n[0] == "T2" {
+				want = slack.BrowserUserAgent
+			}
+			if n[1] == "wss-primary.slack.com" {
+				if n[0] == "T2" {
+					continue // the library names nobody there
+				}
+				streams++
+			}
+			if n[0] != "" && n[2] != want {
+				t.Errorf("%s: %s was asked in %s's name by %q", when, n[1], n[0], n[2])
+			}
+		}
+		if len(s.names) < 4 || streams == 0 {
+			t.Fatalf("%s: too little was asked: %v", when, s.names)
+		}
+		s.names = nil
+	}
+	h := start1(t, folder)
+	h.ev("ready", nil)
+	h.ask("sign_in", map[string]any{"cookies": map[string]string{"token": testToken, "d": testD}, "agent": " " + safari + "\n"})
+	h.ev("connected", nil)
+	h.ask("sign_in", map[string]any{"cookies": map[string]string{"token": testToken2, "d": testD}, "agent": "curl/8 (not a browser)"})
+	h.ask("chats", nil)
+	h.ask("history", map[string]any{"chat": "T1-C1"})
+	check("signed in")
+	if saved := loadSessions(filepath.Join(folder, "sessions.json")); len(saved) != 2 || saved[0].Agent != safari || saved[1].Agent != "" {
+		t.Fatalf("sessions.json: %+v", saved)
+	}
+	_ = h.in.Close()
+	<-h.done
+
+	s.mu.Lock()
+	s.names = nil
+	for k := range s.wsReady {
+		s.wsReady[k] = make(chan struct{})
+	}
+	s.mu.Unlock()
+	h = start1(t, folder)
+	h.ev("connected", nil)
+	h.ask("chats", nil)
+	h.ask("history", map[string]any{"chat": "T1-C1"})
+	check("started again")
 }

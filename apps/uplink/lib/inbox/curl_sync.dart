@@ -347,7 +347,8 @@ class CurlSync {
 
     // Already signed in on this device: note we've seen this entry and leave the live session alone. Signed out of it
     // later, these same cookies are not signed in again.
-    if (n.state == InboxState.ready || n.state == InboxState.signingIn) {
+    if (n.state == InboxState.signingIn) return; // under way by another way: looked at again at the next fetch
+    if (n.state == InboxState.ready) {
       if (at > already) app.set(appliedKey, '$at');
       app.set(triedKey, hash);
       app.set(doneKey, hash);

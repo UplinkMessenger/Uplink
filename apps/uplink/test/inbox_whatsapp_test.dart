@@ -8,6 +8,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/whatsapp.dart';
 import 'package:ghost_messaging/ui/inbox_signin_whatsapp.dart';
+import 'package:ghost_messaging/ui/network_warning.dart';
 
 import 'support/list_harness.dart' show loadSheet, pumpScreen, settle;
 
@@ -237,6 +238,10 @@ void main() {
       await drain();
     });
     await pumpScreen(tester, sheet, WhatsAppLinkScreen(network: w), AppState());
+    expect(find.text(NetworkWarning.words), findsOneWidget);
+    expect(find.textContaining('may suspend or ban accounts'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('network-warning-more')));
+    await settle(tester);
     expect(find.textContaining('may suspend or ban accounts'), findsOneWidget);
     expect(find.text('I understand, link WhatsApp'), findsOneWidget);
     expect(helper.asked.where((r) => r['op'] == 'link'), isEmpty);
@@ -247,8 +252,8 @@ void main() {
     expect(helper.asked.where((r) => r['op'] == 'link'), hasLength(1));
     expect(find.textContaining('then point it at this code'), findsOneWidget);
     expect(find.text('Link with phone number instead'), findsOneWidget);
-    // The warning stays in sight beneath.
-    expect(find.textContaining('may suspend or ban accounts'), findsOneWidget);
+    // Agreed to, the warning is gone; Settings has it.
+    expect(find.text(NetworkWarning.words), findsNothing);
 
     await tester.tap(find.text('Link with phone number instead'));
     await settle(tester);

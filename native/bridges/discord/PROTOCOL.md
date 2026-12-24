@@ -4,15 +4,42 @@ The protocol is the one all of Uplink's account helpers share: [../ACCOUNT_HELPE
 This file says only what is Discord's own.
 
 Run: `discord-sidecar --dir <folder>`. The folder holds `session.json` and `servers_off.json` (mode 0600),
-`discord.log` and `avatars/`.
+`discord.log` and `avatars/`. The log names operations, ids and numbers, never what was written. It is emptied as the person signs
+out, and kept where Discord ends the session: it is then all there is to say what went before.
 
-## Signing in
+## Signing in with a code
+
+The code Discord's phone app scans, as Discord's own login page shows one. The session is made by the helper for itself,
+by one client from the first request to the last, and used by that client from then on: Discord ends a session made under
+one browser's name and used under another.
+
+- `link` `{"try"}` → `null` at once; a new one takes the place of any under way. `link_cancel` → `null`: stops it, and nothing more is
+  said of it. Where Discord is making the session at that moment, it is signed out again as it arrives. Once it has arrived the
+  sign-in finishes.
+- Events, in this order, each at most once, with the `try` (a number of the app's own) of the `link` they come of, so that the
+  end of one is not taken for the next one's:
+  - `qr` `{"url", "timeout"}`: the text to draw as a QR code, and the seconds it lasts (about five minutes).
+  - `link_scanned` `{"name"}`: the username of the account the phone is signed in to, to show before it is approved.
+  - `link_agreed`: approved on the phone; Discord is asked for the session.
+  - `link_check` `{"url"}`: Discord wants a check that a person is there (hCaptcha), as it often does. `url` is a page the helper
+    serves to this computer alone, to be opened in the person's own browser; its answer comes back by itself. It waits five
+    minutes. The helper never answers a check, and takes part in one only: a second ends the sign-in.
+  - `linked` and `connected`, as for any sign-in, or `link_failed` `{"error", "again"}`: `again` false where another try soon
+    would only make Discord warier. After `link_agreed` that is every answer of Discord's: only a check left undone, or Discord
+    out of reach, may be tried again at once.
+- `session.json` says `"own": true` of such a session, and when it was `made`. One Discord ends within the hour is said to be left
+  alone for a few hours, not to be signed in to again. It stays on this device: the app copies it to no other. `unlink` signs it
+  out at Discord (POST /auth/logout, eight seconds at most) before it is forgotten.
+
+## Signing in with a browser's token
 
 `sign_in`'s `cookies` must carry `token`: the account's token, from discord.com in a browser signed in to the
 account, with or without the quotes the browser's storage shows round it. Real cookies beside it are taken and not
 used. The helper connects to Discord's gateway with it; Discord's answer (READY) says whose it is. A missing token,
 a bot's token (`Bot …`) or one Discord refuses is an error saying so. `session.json` keeps the token, who it is, and
-the "heartbeat session" Discord's website keeps between runs.
+the "heartbeat session" Discord's website keeps between runs. It keeps the `build` of Discord's app the session last said it
+was, too, so that the first requests of the next run name the same client as its connection. `who` and `history` wait for that
+connection's READY, twenty seconds at most.
 
 ## Servers
 
@@ -25,8 +52,10 @@ both out alike. One token is every server: there is no signing in to one.
   is always empty; `url` is `https://discord.com/channels/<id>`; `icon` the server's picture as a file under
   `avatars/`, null until fetched (fetched beside the answer, then a `workspaces` event); `my_name` the person's nickname
   there, else their name. `muted` is the server muted as a whole in Discord, `muted_until` when that mute ends
-  (milliseconds since 1970; 0 for as long as it is left so).
-- `status` carries `workspaces` too, as the op gives it.
+  (milliseconds since 1970; 0 for as long as it is left so). An error until Discord has said which servers there are, in this
+  run: an empty list means that there are none.
+- `status` carries `workspaces` too, as the op gives it; left out until then. `own` is true in it, in sign-in's answer and in
+  the `linked` event where the session was made with a code, for this device alone; else it is left out.
 - `channels` with `team` (a server's id; the first server without one) → `[{"id", "name", "topic", "purpose",
   "private", "archived", "member", "members", "unread", "mentions", "last", "category", "category_id",
   "category_position", "position", "can_send", "slowmode", "nsfw", "announce", "muted", "muted_until"}]`: its text and
@@ -77,7 +106,8 @@ both out alike. One token is every server: there is no signing in to one.
 - `presence` with `who` (a list of ids) → `{id: presence}`; `presence` (event) `{"id", "presence"}` when Discord says
   someone's changed.
 - `open` with `who` → the direct message with them, as a `chat` (made where there is none; nothing is sent). It is the
-  account's, of no server.
+  account's, of no server. An error for someone who is neither a friend nor in a chat with the person already: accounts that
+  begin chats with strangers from another app than Discord's are the ones it limits.
 - `typing` with `to`: the person is typing. `typing` (event) `{"chat", "from"}`: someone else is, in a chat the helper
   passes on.
 - `pins` with `to` → `{"messages": [message]}`; `pin` with `to`, `target` and `remove`.

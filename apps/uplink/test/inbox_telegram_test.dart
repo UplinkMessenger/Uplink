@@ -644,6 +644,24 @@ void main() {
     expect(computer.step, InboxStep.elsewhere);
     expect(computer.error, isNull, reason: 'waiting for another device is no longer an error');
 
+    // Asked again while it waits, the link in hand is given: Telegram refuses to make another.
+    td.auth('authorizationStateWaitOtherDeviceConfirmation', {'link': 'tg://login?token=renewed'});
+    await settle();
+    expect(await computer.askLoginLink(), 'tg://login?token=renewed');
+    expect(td.types.where((t) => t == 'requestQrCodeAuthentication'), hasLength(1));
+
+    // The number after all: Telegram takes none while it waits for the link, so the sign-in is begun again first.
+    final phoned = computer.sendPhone('+15550100199');
+    await settle();
+    expect(td.types.last, 'destroy');
+    td.auth('authorizationStateClosed');
+    await settle();
+    await settle();
+    expect(td.types.last, 'getAuthorizationState');
+    td.auth('authorizationStateWaitPhoneNumber');
+    await phoned;
+    expect((td.types.last, computer.loginLink), ('setAuthenticationPhoneNumber', null));
+
     // The phone: signed in, it approves that link with its own session.
     final ptd = FakeTd();
     ptd.answer = (r) => switch (r['@type']) {

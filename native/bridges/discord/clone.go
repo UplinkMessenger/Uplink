@@ -185,7 +185,8 @@ func (a *account) cloneLayout(team string) (any, error) {
 		return cmp.Or(cmp.Compare(y.Position, x.Position), cmp.Compare(len(x.ID), len(y.ID)), cmp.Compare(x.ID, y.ID))
 	})
 	for _, ch := range g.Channels {
-		if ch != nil {
+		// One the person may not see has no name to copy it by; what is under a category like that has none.
+		if ch != nil && ch.Name != hiddenName {
 			out.Channels = append(out.Channels, a.layoutChannelOf(g.ID, ch))
 		}
 	}

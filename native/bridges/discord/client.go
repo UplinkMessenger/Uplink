@@ -21,6 +21,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/imroc/req/v3"
 	utls "github.com/refraction-networking/utls"
+
+	"ghostmessaging/discordsidecar/chrome"
 )
 
 // client is what the helper asks of Discord.
@@ -29,7 +31,10 @@ type client interface {
 	// Open connects the live gateway and returns once Discord has said READY (which also reaches the event
 	// handler). errBadToken where Discord refuses the token.
 	Open() error
+	// Close is for good: the client is not opened again.
 	Close()
+	// SignOut ends the session at Discord, as its website does when the person signs out there.
+	SignOut(ctx context.Context) error
 	// What the gateway's READY and the events since have said: the person, their direct messages and groups,
 	// a channel or a server by id (nil where unknown).
 	Me() *discordgo.User
@@ -77,8 +82,11 @@ type client interface {
 	User(ctx context.Context, id string) (*discordgo.User, error)
 	// Get fetches a file from Discord's servers into [w], no more than [limit] bytes.
 	Get(ctx context.Context, url string, w io.Writer, limit int64) error
-	// Heartbeat is the app's "heartbeat session", to keep between runs.
+	// Heartbeat is the app's "heartbeat session", to keep between runs, and Build the build of Discord's app this client
+	// says it is; TakeBuild has it say the last run's until Discord's page has named the current one.
 	Heartbeat() *discordgo.HeartbeatSession
+	Build() int
+	TakeBuild(build int)
 
 	// Voice (voice.go): op 4 on the gateway (channel "" leaves), who is in a server's voice channels as the gateway
 	// has said, and a voice gateway opened as the website opens one.
@@ -117,6 +125,8 @@ func newDiscordClient(token string, hb *discordgo.HeartbeatSession, handler func
 		s.HeartbeatSession = *hb
 	}
 	s.HeartbeatSession.BumpLastUsed()
+	// Said in every request too, which until now names the one the library made up.
+	s.UpdateUserHeaders()
 	// Speak to Discord as Chrome does: its TLS handshake and HTTP/2 for the API, HTTP/1.1 for the gateway.
 	s.Client.Transport = compileTransport(false)
 	// A client of its own: setting the default one's transport would change it for everything in the process.
@@ -172,7 +182,23 @@ func (c *discordClient) Open() error {
 	}
 }
 
-func (c *discordClient) Close() { _ = c.s.Close() }
+func (c *discordClient) Build() int { return discordgo.DroidClientBuildNumber() }
+
+func (c *discordClient) TakeBuild(build int) {
+	c.s.UpdateVersion(build, c.s.Identify.Capabilities)
+}
+
+func (c *discordClient) Close() {
+	// Else the library, hearing the connection end, opens another.
+	c.s.ShouldReconnectOnError = false
+	_ = c.s.Close()
+}
+
+func (c *discordClient) SignOut(ctx context.Context) error {
+	_, err := c.s.RequestWithBucketID(http.MethodPost, discordgo.EndpointLogout, map[string]any{"provider": nil, "voip_provider": nil}, discordgo.EndpointLogout,
+		discordgo.WithContext(ctx), discordgo.WithRetryOnRatelimit(false), discordgo.WithRestRetries(0))
+	return err
+}
 
 func (c *discordClient) SendVoiceState(guild, channel string, mute, deaf, video bool) error {
 	return gatewaySend(c.s, 4, voiceStateOp(guild, channel, mute, deaf, video))
@@ -495,7 +521,7 @@ func (c *discordClient) Get(ctx context.Context, url string, w io.Writer, limit 
 // compileTransport is mautrix-discord's (http.go, AGPL-3.0, Tulir Asokan): Chrome's TLS fingerprint through beeper's
 // req fork, and for the gateway the same handshake offering only HTTP/1.1, as Chrome's websocket does.
 func compileTransport(onlyHTTP1 bool) http.RoundTripper {
-	c := req.C().ImpersonateChrome()
+	c := req.C().ImpersonateChrome().SetTLSFingerprintSpec(chrome.Hello)
 	c.SetProxy(http.ProxyFromEnvironment)
 	if onlyHTTP1 {
 		forceHTTP1ChromeFingerprint(c)
@@ -504,7 +530,7 @@ func compileTransport(onlyHTTP1 bool) http.RoundTripper {
 	return c.Transport
 }
 
-// forceHTTP1ChromeFingerprint makes [c] shake hands as Chrome 120 does but for two things: it offers HTTP/1.1 alone,
+// forceHTTP1ChromeFingerprint makes [c] shake hands as Chrome does but for two things: it offers HTTP/1.1 alone,
 // and leaves out the application settings extension, which belongs to HTTP/2.
 func forceHTTP1ChromeFingerprint(c *req.Client) {
 	c.SetTLSHandshake(func(ctx context.Context, addr string, plainConn net.Conn) (net.Conn, *tls.ConnectionState, error) {
@@ -512,15 +538,11 @@ func forceHTTP1ChromeFingerprint(c *req.Client) {
 		if i := strings.LastIndex(addr, ":"); i != -1 {
 			hostname = addr[:i]
 		}
-		// It must be the hello req's ImpersonateChrome uses.
-		spec, err := utls.UTLSIdToSpec(utls.HelloChrome_120)
-		if err != nil {
-			return nil, nil, fmt.Errorf("failed to build Chrome uTLS spec: %w", err)
-		}
+		spec := chrome.Hello()
 		exts := spec.Extensions[:0]
 		for _, ext := range spec.Extensions {
 			switch e := ext.(type) {
-			case *utls.ApplicationSettingsExtension:
+			case *utls.ApplicationSettingsExtensionNew:
 				continue
 			case *utls.ALPNExtension:
 				e.AlpnProtocols = []string{"http/1.1"}

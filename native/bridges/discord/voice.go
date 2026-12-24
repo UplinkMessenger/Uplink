@@ -201,7 +201,7 @@ func (a *account) voiceChannels(team string) (any, error) {
 		}
 		c := voiceChannelOut{ID: ch.ID, Name: ch.Name, CategoryPosition: -1, Position: ch.Position, Stage: ch.Type == discordgo.ChannelTypeGuildStageVoice,
 			CanConnect: a.may(ch, discordgo.PermissionVoiceConnect), CanSpeak: a.may(ch, discordgo.PermissionVoiceSpeak), Limit: ch.UserLimit, Bitrate: ch.Bitrate, People: []voicerOut{}}
-		if cat := cats[ch.ParentID]; cat != nil {
+		if cat := cats[ch.ParentID]; cat != nil && cat.Name != hiddenName {
 			c.Category, c.CategoryID, c.CategoryPosition = cat.Name, cat.ID, cat.Position
 		}
 		for _, vs := range states {

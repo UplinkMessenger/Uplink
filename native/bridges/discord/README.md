@@ -1,7 +1,7 @@
 # Uplink's Discord helper
 
 A small program Uplink runs beside itself to reach the person's Discord direct messages and groups: signed
-in with the token of a browser signed in to their account, then their chats, the history of each, messages as they
+in with a code they scan with Discord's phone app, or with the token of a browser signed in to their account, then their chats, the history of each, messages as they
 arrive, sending (words, replies, pictures and files), reactions, deleting your own message, read marks, and the
 names and pictures of the people met.
 
@@ -31,11 +31,25 @@ Test: `go test ./...`
 
 ## Signing in
 
+`link` signs in as Discord's login page does with its QR code (login_code.go, link.go; PROTOCOL.md): the person scans it with
+Discord's phone app and approves, and Discord gives the helper a session of its own. Nothing is typed and no browser's session is
+used. Discord often asks for a check that a person is there: the helper shows it on a page of its own at 127.0.0.1
+(login_check.go), opened in the person's browser, and never answers it. One client makes the session and goes on using it, since
+Discord ends one that is used under another browser's name than it was made under (seen by several projects since November 2026).
+`unlink` signs such a session out at Discord.
+
 `sign_in` is given `cookies`, as for the other helpers, with one entry named `token`: the account's token, from
 discord.com in a browser signed in to the account (the website keeps it in its own storage, not in a cookie). Any
 real cookies given beside it are taken and not used. A token missing, a bot's token, or one Discord refuses is an
-error saying so. `unlink` forgets the token here and does not sign out at Discord, which would sign the browser out
+error saying so. `unlink` forgets such a token here and does not sign out at Discord, which would sign the browser out
 too; changing the account's password ends every token.
+
+### The connection
+
+Discord looks at how a connection introduces itself (its TLS handshake) and turns single imitations away. From 23 December 2026 it
+answered the library's Chrome 133 over HTTP/2 with 403, code 40333. The handshake is now Chrome 155's, written out in `chrome/`, for the
+API and the gateway alike, and the version the helper states is taken from there. When it is refused again: compare it with the current
+Chrome's, and see what mautrix-discord does. The helper says `Discord is refusing Uplink's connection` where that happens.
 
 ## Servers
 

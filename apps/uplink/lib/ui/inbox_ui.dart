@@ -1,4 +1,5 @@
 import '../topics/chat_map_data.dart';
+import 'network_warning.dart';
 import 'sidebar_typing.dart';
 import '../vault/host.dart' show vaultPlugin;
 import '../vault/vault_screen.dart' show openVault;
@@ -37,7 +38,6 @@ import '../inbox/helper_store.dart';
 import '../inbox/inbox.dart';
 import '../inbox/workspaces.dart' show InboxWorkspace, WorkspaceFeature, WorkspaceMember, workspacesOf;
 import '../inbox/mastodon.dart';
-import '../desktop/ui/qr.dart';
 import '../inbox/signal.dart';
 import '../inbox/office_flutter.dart' show TeamsConnection;
 import '../inbox/office_flutter.dart' show GoogleChatConnection;
@@ -68,6 +68,8 @@ import 'chat_text_file.dart';
 import 'common.dart';
 import 'inbox_link_code.dart';
 import 'followed_topics.dart';
+import '../native_client.dart';
+import 'sign_in_window.dart';
 import 'skeleton.dart';
 import 'window_title.dart';
 import 'picture_overlay.dart';
@@ -1629,7 +1631,7 @@ class _BlueskySignInScreenState extends State<BlueskySignInScreen> {
     if (widget.network.state == InboxState.ready) {
       _password.clear();
       toast(context, 'Signed in to Bluesky as @${widget.network.account}');
-      Navigator.of(context).maybePop();
+      SignInWindow.leave(context);
     }
   }
 
@@ -1641,34 +1643,28 @@ class _BlueskySignInScreenState extends State<BlueskySignInScreen> {
       listenable: n,
       builder: (context, _) {
         final busy = n.state == InboxState.signingIn;
-        return GhostPage(
+        return SignInWindow(
+          network: n,
           title: 'Sign in to Bluesky',
-          body: SettingsPaneScope(
-            finder: SettingsFinder(),
-            child: ListView(
-              padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          children: [
+            PaneSection(
+              title: 'Your account',
+              description: const Tr(
+                  'Use an app password, not your account\'s password. Make one in Bluesky: Settings › Privacy and security › App passwords › Add, with "Allow access to your direct messages" ticked. It can be taken back there at any time.'),
+              footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
               children: [
-                PaneSection(
-                  title: 'Your account',
-                  description: const Tr(
-                      'Use an app password, not your account\'s password. Make one in Bluesky: Settings › Privacy and security › App passwords › Add, with "Allow access to your direct messages" ticked. It can be taken back there at any time.'),
-                  footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
-                  children: [
-                    SettingRowBox(
-                      child: GlacierInput(controller: _handle, placeholder: 'you.bsky.social'.t, ariaLabel: 'Your handle', autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md),
-                    ),
-                    SettingRowBox(
-                      child: GlacierInput(controller: _password, type: GlacierInputType.password, placeholder: 'xxxx-xxxx-xxxx-xxxx'.t, ariaLabel: 'App password', autoCorrect: false, size: GlacierFieldSize.md, onSubmitted: (_) => _go()),
-                    ),
-                    SettingRow(icon: _icon(Lucide.arrowRight), label: busy ? 'Signing in…' : 'Sign in', disabled: busy, onPress: _go),
-                  ],
+                SettingRowBox(
+                  child: GlacierInput(controller: _handle, placeholder: 'you.bsky.social'.t, ariaLabel: 'Your handle', autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md),
                 ),
-                SizedBox(height: t.space(4)),
-                const SettingsFootnote(child: Tr('Your messages go between this device and Bluesky. Uplink\'s own server never sees them, and the app password itself isn\'t kept: only the session Bluesky gives back.')),
+                SettingRowBox(
+                  child: GlacierInput(controller: _password, type: GlacierInputType.password, placeholder: 'xxxx-xxxx-xxxx-xxxx'.t, ariaLabel: 'App password', autoCorrect: false, size: GlacierFieldSize.md, onSubmitted: (_) => _go()),
+                ),
+                SettingRow(icon: _icon(Lucide.arrowRight), label: busy ? 'Signing in…' : 'Sign in', disabled: busy, onPress: _go),
               ],
             ),
-          ),
+            SizedBox(height: t.space(4)),
+            const SettingsFootnote(child: Tr('Your messages go between this device and Bluesky. Uplink\'s own server never sees them, and the app password itself isn\'t kept: only the session Bluesky gives back.')),
+          ],
         );
       },
     );
@@ -1708,15 +1704,13 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
   }
 
   void _changed() {
-    if (widget.network.state == InboxState.ready) {
-      _code.close(linked: true);
-    } else {
-      _code.refresh();
-    }
-    if (widget.network.state == InboxState.ready && mounted) {
-      toast(context, 'Signal linked${widget.network.account == null ? '' : ' as ${widget.network.account}'}');
-      Navigator.of(context).maybePop();
-    }
+    if (widget.network.state != InboxState.ready) return _code.refresh();
+    _code.close(linked: true);
+    if (!mounted) return;
+    // Once: the chats that come with it are changes too.
+    widget.network.removeListener(_changed);
+    toast(context, 'Signal linked${widget.network.account == null ? '' : ' as ${widget.network.account}'}');
+    SignInWindow.leave(context);
   }
 
   @override
@@ -1734,45 +1728,31 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
       listenable: n,
       builder: (context, _) {
         final qr = n.qr;
-        return GhostPage(
+        return SignInWindow(
+          network: n,
           title: 'Link Signal',
-          body: SettingsPaneScope(
-            finder: SettingsFinder(),
-            child: ListView(
-              padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
+          children: [
+            PaneSection(
+              title: 'Scan this with Signal',
+              description: const Tr('In Signal on your phone: Settings › Linked devices › Link new device, then point it at this code. Uplink becomes another of your devices, as Signal Desktop is. Messages from now on come here; Signal keeps no older ones for a new device.'),
+              footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
               children: [
-                PaneSection(
-                  title: 'Scan this with Signal',
-                  description: const Tr('In Signal on your phone: Settings › Linked devices › Link new device, then point it at this code. Uplink becomes another of your devices, as Signal Desktop is. Messages from now on come here; Signal keeps no older ones for a new device.'),
-                  footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
-                  children: [
-                    SettingRowBox(
-                      child: Padding(
-                        padding: EdgeInsets.all(t.space(3)),
-                        child: Center(
-                          child: qr == null
-                              ? Boned(label: 'Asking Signal for a code…', child: Container(color: const Color(0xFFFFFFFF), padding: EdgeInsets.all(t.space(2)), child: const QrView(data: 'https://uplinkmessenger.com', size: 220)))
-                              : Container(color: const Color(0xFFFFFFFF), padding: EdgeInsets.all(t.space(2)), child: QrView(data: qr, size: 220)),
-                        ),
-                      ),
-                    ),
-                    if (qr != null && _code.available)
-                      SettingRow(
-                        icon: _icon(Lucide.share2),
-                        label: 'Show it on another screen',
-                        hint: Text(_code.link != null
-                            ? 'Open ${_code.link} on a computer or tablet: the code is drawn there, and changes there as it does here. Scan it with Signal on this phone.'
-                            : 'This phone can\'t scan its own screen: a link opens the code on any other screen, sealed so only that page can read it.'),
-                        onPress: _elsewhere,
-                      ),
-                    SettingRow(icon: _icon(Lucide.rotateCcw), label: 'A new code', onPress: n.begin),
-                  ],
-                ),
-                SizedBox(height: t.space(4)),
-                const SettingsFootnote(child: Tr('Signal has no API for other apps: Uplink links the way Signal Desktop does, through the open-source mautrix-signal (GNU AGPL). Your messages go between this device and Signal only, never through Uplink\'s servers.')),
+                SignInCode(data: qr, waiting: 'Asking Signal for a code…'.t),
+                if (qr != null && _code.available)
+                  SettingRow(
+                    icon: _icon(Lucide.share2),
+                    label: 'Show it on another screen',
+                    hint: Text(_code.link != null
+                        ? 'Open ${_code.link} on a computer or tablet: the code is drawn there, and changes there as it does here. Scan it with Signal on this phone.'
+                        : 'This phone can\'t scan its own screen: a link opens the code on any other screen, sealed so only that page can read it.'),
+                    onPress: _elsewhere,
+                  ),
+                SettingRow(icon: _icon(Lucide.rotateCcw), label: 'A new code', onPress: n.begin),
               ],
             ),
-          ),
+            SizedBox(height: t.space(4)),
+            const SettingsFootnote(child: Tr('Signal has no API for other apps: Uplink links the way Signal Desktop does, through the open-source mautrix-signal (GNU AGPL). Your messages go between this device and Signal only, never through Uplink\'s servers.')),
+          ],
         );
       },
     );
@@ -1813,7 +1793,7 @@ class _MastodonSignInScreenState extends State<MastodonSignInScreen> {
     await widget.network.sendCode(_code.text);
     if (!mounted || widget.network.state != InboxState.ready) return;
     toast(context, 'Signed in to Mastodon as ${widget.network.account}');
-    Navigator.of(context).maybePop();
+    SignInWindow.leave(context);
   }
 
   @override
@@ -1822,36 +1802,30 @@ class _MastodonSignInScreenState extends State<MastodonSignInScreen> {
     final n = widget.network;
     return ListenableBuilder(
       listenable: n,
-      builder: (context, _) => GhostPage(
+      builder: (context, _) => SignInWindow(
+        network: n,
         title: 'Sign in to Mastodon',
-        body: SettingsPaneScope(
-          finder: SettingsFinder(),
-          child: ListView(
-            padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        children: [
+          PaneSection(
+            title: _page == null ? 'Your server' : 'The code',
+            description: Text(_page == null
+                ? 'The server your account is on, or your whole address (@you@mastodon.social). Its own page opens to let Uplink read and send your direct messages.'
+                : 'Approve Uplink on the page that opened, then paste the code it shows here.'),
+            footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
             children: [
-              PaneSection(
-                title: _page == null ? 'Your server' : 'The code',
-                description: Text(_page == null
-                    ? 'The server your account is on, or your whole address (@you@mastodon.social). Its own page opens to let Uplink read and send your direct messages.'
-                    : 'Approve Uplink on the page that opened, then paste the code it shows here.'),
-                footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
-                children: [
-                  if (_page == null) ...[
-                    SettingRowBox(child: GlacierInput(controller: _server, placeholder: 'mastodon.social'.t, ariaLabel: 'Your server', autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md, onSubmitted: (_) => _begin())),
-                    SettingRow(icon: _icon(Lucide.arrowRight), label: n.state == InboxState.signingIn ? 'Opening…' : 'Continue', onPress: _begin),
-                  ] else ...[
-                    SettingRowBox(child: GlacierInput(controller: _code, placeholder: 'The code from the page'.t, ariaLabel: 'The code', autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md, onSubmitted: (_) => _finish())),
-                    SettingRow(icon: _icon(Lucide.arrowRight), label: 'Sign in', onPress: _finish),
-                    SettingRow(icon: _icon(Lucide.externalLink), label: 'Open the page again', onPress: () => Sms.instance.openLink(_page!)),
-                  ],
-                ],
-              ),
-              SizedBox(height: t.space(4)),
-              const SettingsFootnote(child: Tr('Your messages go between this device and your Mastodon server. Uplink\'s own server never sees them; only the token your server gives back is kept.')),
+              if (_page == null) ...[
+                SettingRowBox(child: GlacierInput(controller: _server, placeholder: 'mastodon.social'.t, ariaLabel: 'Your server', autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md, onSubmitted: (_) => _begin())),
+                SettingRow(icon: _icon(Lucide.arrowRight), label: n.state == InboxState.signingIn ? 'Opening…' : 'Continue', onPress: _begin),
+              ] else ...[
+                SettingRowBox(child: GlacierInput(controller: _code, placeholder: 'The code from the page'.t, ariaLabel: 'The code', autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md, onSubmitted: (_) => _finish())),
+                SettingRow(icon: _icon(Lucide.arrowRight), label: 'Sign in', onPress: _finish),
+                SettingRow(icon: _icon(Lucide.externalLink), label: 'Open the page again', onPress: () => Sms.instance.openLink(_page!)),
+              ],
             ],
           ),
-        ),
+          SizedBox(height: t.space(4)),
+          const SettingsFootnote(child: Tr('Your messages go between this device and your Mastodon server. Uplink\'s own server never sees them; only the token your server gives back is kept.')),
+        ],
       ),
     );
   }
@@ -1882,12 +1856,43 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
   String? _phoneError;
   bool _askingPhone = false;
 
+  /// On a computer Telegram's code comes first, scanned with the phone as Telegram's own desktop app has it. A phone
+  /// can't scan its own screen, so it asks for the number.
+  static bool get _canScan => NativeClient.current == NativeClient.desktop;
+  bool _byCode = _canScan;
+
+  /// The code asked for, once for each time it is chosen, and why it didn't come.
+  bool _codeAsked = false;
+  String? _codeError;
+
   @override
   void initState() {
     super.initState();
     widget.network.begin();
     widget.network.addListener(_changed);
     if (Sms.remote) _phoneStatus();
+    _askCode();
+  }
+
+  /// Asks Telegram for a code as soon as it is ready to be asked.
+  void _askCode() {
+    if (!_byCode || _codeAsked || widget.network.step != InboxStep.phone) return;
+    _codeAsked = true;
+    widget.network.askLoginLink().then((_) {}, onError: (Object e) {
+      if (mounted) setState(() => _codeError = _words(e));
+    });
+  }
+
+  /// From the code to the number, or back; or for another code after one that didn't come.
+  void _way({required bool byCode}) {
+    setState(() {
+      _byCode = byCode;
+      _codeAsked = false;
+      _codeError = null;
+    });
+    if (byCode) return _askCode();
+    // Telegram takes no number while it waits for the code to be scanned.
+    if (widget.network.step == InboxStep.elsewhere) unawaited(widget.network.startOver());
   }
 
   /// Asks the paired phone whether it is signed in to Telegram, and as whom.
@@ -1932,13 +1937,16 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
   /// Telegram moved on: each step starts with an empty field, and once signed in the screen says so and leaves.
   void _changed() {
     final n = widget.network;
-    if (n.step != _shown) {
+    if (n.step != _shown && n.state != InboxState.ready) {
       _shown = n.step;
       _field.clear();
+      _askCode();
     }
     if (n.state == InboxState.ready && mounted) {
+      // Once: the chats that come with it are changes too.
+      n.removeListener(_changed);
       toast(context, 'Signed in to Telegram${n.account == null ? '' : ' as ${n.account}'}');
-      Navigator.of(context).maybePop();
+      SignInWindow.leave(context);
     }
   }
 
@@ -1975,64 +1983,86 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
     return ListenableBuilder(
       listenable: n,
       builder: (context, _) {
-        final (title, about, placeholder, type, action) = switch (n.step) {
+        // As it was last, while the window goes once signed in.
+        final step = n.state == InboxState.ready ? _shown : n.step;
+        final (title, about, placeholder, type, action) = switch (step) {
           InboxStep.phone || InboxStep.elsewhere => ('Your phone number', 'The number of your Telegram account, with its country code. Telegram sends a code to your Telegram app, or texts it.', '+1 555 010 0199', GlacierInputType.tel, 'Send the code'),
           InboxStep.code => ('The code', 'Telegram sent a code to ${n.codeWhere ?? 'you'}.', '12345', GlacierInputType.number, 'Sign in'),
           InboxStep.password => ('Your password', 'This account has a two-step password${n.passwordHint == null ? '' : ' (hint: ${n.passwordHint})'}.', 'Password', GlacierInputType.password, 'Sign in'),
           _ => ('', '', '', GlacierInputType.text, ''),
         };
-        return GhostPage(
+        // Nothing of the person's asked for yet.
+        final first = step == InboxStep.phone || step == InboxStep.elsewhere || (step == InboxStep.none && _byCode);
+        return SignInWindow(
+          network: n,
           title: 'Sign in to Telegram',
-          body: SettingsPaneScope(
-            finder: SettingsFinder(),
-            child: ListView(
-              padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              children: [
-                if (n.state == InboxState.unavailable)
-                  SettingsCallout(child: Text(n.error ?? 'Telegram isn\'t in this build of the app.'))
-                else if (n.step == InboxStep.none)
-                  Boned(
-                    label: 'Starting Telegram…',
-                    child: PaneSection(title: boneWords(17), description: const Text('The number of your Telegram account, with its country code. Telegram sends a code to your Telegram app, or by SMS.'), children: [
-                      SettingRowBox(child: GlacierInput(placeholder: '+1 555 010 0199', ariaLabel: '', size: GlacierFieldSize.md)),
-                      SettingRow(icon: _icon(Lucide.messageSquare), label: boneWords(13), onPress: () {}),
-                    ]),
-                  )
-                else ...[
-                  // Signed in by the phone, where this computer is paired with one signed in to Telegram.
-                  if (Sms.remote && _phoneReady == true && (n.step == InboxStep.phone || n.step == InboxStep.elsewhere)) ...[
-                    PaneSection(
-                      title: 'Sign in with your phone',
-                      description: Text('Your phone is signed in to Telegram${_phoneAccount == null ? '' : ' as $_phoneAccount'}. It approves this computer, and this computer gets a session of its own: no number, no code.'),
-                      footer: _phoneError == null ? null : Text(_phoneError!, style: TextStyle(color: t.danger)),
-                      children: [
-                        SettingRow(
-                          icon: _icon(Lucide.smartphone),
-                          label: _askingPhone ? 'Waiting for your phone…' : 'Approve on my phone',
-                          disabled: _askingPhone,
-                          onPress: _byPhone,
-                        ),
-                      ],
+          children: [
+            if (n.state == InboxState.unavailable)
+              SettingsCallout(child: Text(n.error ?? 'Telegram isn\'t in this build of the app.'))
+            else if (step == InboxStep.none && !_byCode)
+              Boned(
+                label: 'Starting Telegram…',
+                child: PaneSection(title: boneWords(17), description: const Text('The number of your Telegram account, with its country code. Telegram sends a code to your Telegram app, or by SMS.'), children: [
+                  SettingRowBox(child: GlacierInput(placeholder: '+1 555 010 0199', ariaLabel: '', size: GlacierFieldSize.md)),
+                  SettingRow(icon: _icon(Lucide.messageSquare), label: boneWords(13), onPress: () {}),
+                ]),
+              )
+            else ...[
+              // Signed in by the phone, where this computer is paired with one signed in to Telegram.
+              if (Sms.remote && _phoneReady == true && first) ...[
+                PaneSection(
+                  title: 'Sign in with your phone',
+                  description: Text('Your phone is signed in to Telegram${_phoneAccount == null ? '' : ' as $_phoneAccount'}. It approves this computer, and this computer gets a session of its own: no number, no code.'),
+                  footer: _phoneError == null ? null : Text(_phoneError!, style: TextStyle(color: t.danger)),
+                  children: [
+                    SettingRow(
+                      icon: _icon(Lucide.smartphone),
+                      label: _askingPhone ? 'Waiting for your phone…' : 'Approve on my phone',
+                      disabled: _askingPhone,
+                      onPress: _byPhone,
                     ),
-                    SizedBox(height: t.space(6)),
                   ],
-                  PaneSection(
-                    key: ValueKey(n.step == InboxStep.elsewhere ? InboxStep.phone : n.step),
-                    title: Sms.remote && _phoneReady == true && (n.step == InboxStep.phone || n.step == InboxStep.elsewhere) ? 'Or with your number' : title,
-                    description: Text(about),
-                    footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
-                    children: [
-                      SettingRowBox(child: GlacierInput(controller: _field, type: type, placeholder: placeholder, ariaLabel: title, autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md, onSubmitted: (_) => _go())),
-                      SettingRow(icon: _icon(n.step == InboxStep.phone || n.step == InboxStep.elsewhere ? Lucide.messageSquare : Lucide.arrowRight), label: _busy ? 'One moment…' : action, disabled: _busy, onPress: _go),
-                    ],
-                  ),
-                ],
-                SizedBox(height: t.space(4)),
-                const SettingsFootnote(child: Tr('Uplink signs in as a Telegram app of its own, on this device. Your chats go between it and Telegram; Uplink\'s own server never sees them. Sign out here, or end the session in Telegram › Settings › Devices.')),
+                ),
+                SizedBox(height: t.space(6)),
               ],
-            ),
-          ),
+              if (_byCode && first)
+                PaneSection(
+                  title: 'Scan this with Telegram',
+                  description: const Tr('On your phone, open Telegram, then Settings, then Devices, then Link Desktop Device, and point it at this code.'),
+                  footer: _codeError == null ? null : Text(_codeError!, style: TextStyle(color: t.danger)),
+                  children: [
+                    if (_codeError == null)
+                      SignInCode(data: step == InboxStep.elsewhere ? n.loginLink : null, waiting: 'Asking Telegram for a code…', label: 'The code to scan with Telegram')
+                    else
+                      SettingRow(key: const ValueKey('telegram-code-again'), icon: _icon(Lucide.rotateCcw), label: 'A new code', onPress: () => _way(byCode: true)),
+                  ],
+                )
+              else
+                PaneSection(
+                  key: ValueKey(step == InboxStep.elsewhere ? InboxStep.phone : step),
+                  title: Sms.remote && _phoneReady == true && first ? 'Or with your number' : title,
+                  description: Text(about),
+                  footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
+                  children: [
+                    SettingRowBox(child: GlacierInput(controller: _field, type: type, placeholder: placeholder, ariaLabel: title, autoCorrect: false, autoFocus: true, size: GlacierFieldSize.md, onSubmitted: (_) => _go())),
+                    SettingRow(icon: _icon(first ? Lucide.messageSquare : Lucide.arrowRight), label: _busy ? 'One moment…' : action, disabled: _busy, onPress: _go),
+                  ],
+                ),
+              if (_canScan && first) ...[
+                SizedBox(height: t.space(4)),
+                PaneSection(
+                  title: 'Another way',
+                  children: [
+                    _byCode
+                        ? SettingRow(key: const ValueKey('telegram-by-number'), icon: _icon(Lucide.messageSquare), label: 'Use my phone number instead', onPress: () => _way(byCode: false))
+                        : SettingRow(key: const ValueKey('telegram-by-code'), icon: _icon(Lucide.smartphone), label: 'Scan a code instead', onPress: () => _way(byCode: true)),
+                  ],
+                ),
+              ],
+            ],
+            SizedBox(height: t.space(4)),
+            const SettingsFootnote(child: Tr('Uplink signs in as a Telegram app of its own, on this device. Your chats go between it and Telegram; Uplink\'s own server never sees them. Sign out here, or end the session in Telegram › Settings › Devices.')),
+          ],
         );
       },
     );
@@ -2144,10 +2174,11 @@ Future<void> turnOffNetwork(BuildContext context, InboxNetwork n) async {
   ]);
 }
 
-/// Opens [n]'s own sign-in page: for a network with workspaces signed in already (Slack's), adding another.
-void openInboxSignIn(BuildContext context, InboxNetwork n) {
-  final page = switch (n) { Telegram tg => TelegramSignInScreen(network: tg), Bluesky b => BlueskySignInScreen(network: b), Mastodon m => MastodonSignInScreen(network: m), Signal sg => SignalLinkScreen(network: sg), TeamsConnection tm => TeamsSignInScreen(network: tm), GoogleChatConnection gc => GoogleChatSignInScreen(network: gc), WhatsApp wa => WhatsAppLinkScreen(network: wa), Matrix mx => MatrixSignInScreen(network: mx), AccountHelper h => HelperSignInScreen(network: h), _ => null };
-  if (page != null) push<void>(context, (_) => page);
+/// Opens [n]'s own sign-in, in a window over the app ([SignInWindow]): for a network with workspaces signed in already
+/// (Slack's), adding another. Done when the window is closed.
+Future<void> openInboxSignIn(BuildContext context, InboxNetwork n) async {
+  final screen = switch (n) { Telegram tg => TelegramSignInScreen(network: tg), Bluesky b => BlueskySignInScreen(network: b), Mastodon m => MastodonSignInScreen(network: m), Signal sg => SignalLinkScreen(network: sg), TeamsConnection tm => TeamsSignInScreen(network: tm), GoogleChatConnection gc => GoogleChatSignInScreen(network: gc), WhatsApp wa => WhatsAppLinkScreen(network: wa), Matrix mx => MatrixSignInScreen(network: mx), AccountHelper h => HelperSignInScreen(network: h), _ => null };
+  if (screen != null) await SignInWindow.open(context, screen);
 }
 
 List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
@@ -2194,9 +2225,9 @@ Widget _accountCard(BuildContext context, InboxNetwork n, {required String title
       footer: n.error == null || (n.state == InboxState.ready && !n.troubled) ? null : Text(n.error!),
       children: [
         // WhatsApp allows no other apps.
-        if (n is WhatsApp) SettingsCallout(child: Text(whatsAppWarning)),
+        if (n is WhatsApp) const NetworkWarning(more: whatsAppWarning),
         // Nor do Messenger, Instagram or LinkedIn (lib/inbox/account_helper.dart): the same is said of each.
-        if (n is AccountHelper) SettingsCallout(child: Text(n.service.warning)),
+        if (n is AccountHelper) NetworkWarning(more: helperWarning(n)),
         if (n.soon)
           SettingRow(icon: _icon(Lucide.info), label: 'Coming soon', hint: Text('${n.name} chats aren\'t offered yet.'), disabled: true)
         else if (n.state == InboxState.ready) ...[
@@ -2222,7 +2253,7 @@ Widget _accountCard(BuildContext context, InboxNetwork n, {required String title
         else if (n.state == InboxState.unavailable)
           SettingRow(icon: _icon(Lucide.info), label: 'Not in this build', hint: Text(n.error ?? '${n.name} isn\'t set up in this build of the app.'), disabled: true)
         else
-          SettingRow(icon: _icon(Lucide.arrowRight), label: n.state == InboxState.signingIn ? 'Carry on signing in' : 'Sign in', onPress: () => openInboxSignIn(context, n)),
+          SettingRow(icon: _icon(Lucide.arrowRight), label: n.state == InboxState.signingIn ? 'Carry on signing in' : 'Sign in', onPress: () => unawaited(openInboxSignIn(context, n))),
       ],
     );
 }

@@ -62,11 +62,14 @@ type stamp struct {
 	From int64
 }
 
-// msgRef is what is remembered of a message by its id: its thread, when it was sent (ms) and by whom.
+// msgRef is what is remembered of a message by its id: its thread, when it was sent (ms) and by whom, and whether the
+// app has it: Said as a `message` event, or Sent by it through here.
 type msgRef struct {
 	Thread int64
 	TS     int64
 	From   int64
+	Said   bool
+	Sent   bool
 }
 
 // page is the newest stretch of a thread's history Messenger has sent: what `history` answers with before asking for
@@ -84,7 +87,8 @@ type ev struct {
 
 // book is the little of Messenger's database the helper keeps, for one account (me). mu guards every field. hybrid
 // gives, for a thread's number on Facebook's side, its number on the encrypted side; stamps holds each thread's
-// newest message times and msgs the same messages by id; pages holds each thread's newest stretch of history.
+// newest message times and msgs the same messages by id; pages holds each thread's newest stretch of history; marks
+// holds how far the app has been told of each thread, and begun when the page was last loaded (moved.go).
 type book struct {
 	mu       sync.Mutex
 	me       int64
@@ -94,6 +98,8 @@ type book struct {
 	stamps   map[int64][]stamp
 	msgs     map[string]msgRef
 	pages    map[int64]*page
+	marks    map[int64]*mark
+	begun    int64
 	// kinds outlives a restart (session.json): the kind of every thread met, so a chat Messenger has not listed
 	// this time is still sent to the right way (encrypted or not).
 	kinds map[int64]table.ThreadType
@@ -111,6 +117,7 @@ func newBook(me int64) *book {
 		stamps:   map[int64][]stamp{},
 		msgs:     map[string]msgRef{},
 		pages:    map[int64]*page{},
+		marks:    map[int64]*mark{},
 		kinds:    map[int64]table.ThreadType{},
 		avatar:   func(string, string) string { return "" },
 	}
@@ -686,6 +693,11 @@ func (b *book) apply(tbl *table.LSTable) applied {
 	for _, m := range inserts {
 		k := b.key(m.ThreadKey)
 		b.remember(k, m.MessageId, m.TimestampMs, m.SenderId)
+		if b.msgs[m.MessageId].Said {
+			// It was asked for and said before it came by itself (moved.go).
+			continue
+		}
+		b.said(k, m.MessageId, m.TimestampMs)
 		j := b.messageJSON(m)
 		if j == nil {
 			continue

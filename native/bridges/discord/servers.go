@@ -239,7 +239,7 @@ func (a *account) mutesChanged(guild string, all bool) {
 			continue
 		}
 		ch := a.cli.Channel(c.Channel)
-		if ch == nil {
+		if ch == nil || ch.Name == hiddenName {
 			continue
 		}
 		if c.Guild != "" && ch.GuildID == "" {
@@ -477,9 +477,12 @@ func (a *account) channelInfo(g *discordgo.Guild, ch *discordgo.Channel, cats ma
 			c.NSFW = c.NSFW || parent.NSFW
 		}
 	}
-	if cat := cats[placed.ParentID]; cat != nil {
-		c.Category, c.CategoryID, c.CategoryPosition = cat.Name, cat.ID, cat.Position
-	} else if cat := a.cli.Channel(placed.ParentID); cat != nil && cat.Type == discordgo.ChannelTypeGuildCategory {
+	cat := cats[placed.ParentID]
+	if cat == nil {
+		cat = a.cli.Channel(placed.ParentID)
+	}
+	// A category the person may not see comes under a name that only says so: its channels are listed as in none.
+	if cat != nil && cat.Type == discordgo.ChannelTypeGuildCategory && cat.Name != hiddenName {
 		c.Category, c.CategoryID, c.CategoryPosition = cat.Name, cat.ID, cat.Position
 	}
 	if r := a.readOf(ch.ID); r != nil {
@@ -490,6 +493,10 @@ func (a *account) channelInfo(g *discordgo.Guild, ch *discordgo.Channel, cats ma
 	}
 	return c
 }
+
+// hiddenName is what Discord calls a channel the person may not see (since the client says it knows of it: the
+// library's capabilities).
+const hiddenName = "___hidden___"
 
 // channelOrder is Discord's own order of a server's list: channels in no category first, then each category in its
 // place, its channels in theirs (ids settle a tie, as Discord's do).
@@ -626,6 +633,13 @@ func (a *account) leftOut(guild string) bool {
 
 // subscribe asks for a server's live events, once a connection; never one the person left out.
 func (a *account) subscribe(guild string) {
+	// Nothing is followed while Discord wants something of the person first (ready.go): all of it is, once that is done.
+	a.readyLock.Lock()
+	wants := a.wants
+	a.readyLock.Unlock()
+	if wants != "" {
+		return
+	}
 	a.subLock.Lock()
 	if a.subscribed[guild] || a.off[guild] {
 		a.subLock.Unlock()

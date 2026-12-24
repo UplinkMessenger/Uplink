@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import '../native_client.dart';
 
@@ -11,10 +12,15 @@ import '../desktop/private_browser.dart';
 import '../inbox/account_helper.dart';
 import '../inbox/curl_sync.dart';
 import '../inbox/inbox.dart';
+import '../inbox/sign_in_page.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../sms.dart';
 import 'common.dart';
+import 'inbox_signin_code.dart';
+import 'network_warning.dart';
+import 'sign_in_page.dart';
+import 'sign_in_window.dart';
 import '../l10n/words.dart';
 import '../site.dart';
 
@@ -27,12 +33,46 @@ const _extensionServices = {'messenger', 'instagram', 'discord', 'twitter', 'sla
 
 Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
 
+bool get _onComputer => switch (NativeClient.current) {
+  NativeClient.iphone || NativeClient.android => false,
+  NativeClient.desktop || NativeClient.browser || NativeClient.other => true,
+};
+
+/// Whether [s] is signed in to with a code here. A phone can't scan its own screen, so it is offered none.
+bool _codeHere(HelperService s) => s.byCode && _onComputer;
+
+/// Whether [s]'s own sign-in page can be shown in this app.
+bool _pageHere(HelperService s) => s.page != null && SignInPage.here;
+
+/// How a network is signed in to, the first of them that this app can do: a code to scan, the service's own page in the
+/// app, or a browser's sign-in, copied.
+enum _Way {
+  code,
+  page,
+  browser;
+
+  static _Way of(HelperService s) => _codeHere(s) ? code : (_pageHere(s) ? page : browser);
+
+  String warning(HelperService s) => switch (this) {
+    code => s.codeWarning,
+    page => s.pageWarning,
+    browser => s.warning,
+  };
+}
+
+/// The warning in Settings: of the session [n] has, or of the one it would be given here.
+String helperWarning(AccountHelper n) =>
+    (n.state != InboxState.ready ? _Way.of(n.service) : (n.ownSession ? _Way.code : _Way.browser)).warning(n.service);
+
 /// Signing in to a network that has an account helper: Messenger, Instagram, Discord, X or Slack (Discord, X and
 /// Slack came on 2026-11-21, and LinkedIn,
 /// one of the first three, is in no build now). First the warning ([HelperService.warning]), which has to be agreed to before anything is asked of the
 /// service, as WhatsApp's is (lib/ui/inbox_signin_whatsapp.dart). Then the three steps Google Messages' setup has
 /// (lib/gm/google_signin_flow.dart): sign in to the service in a private window of a browser, copy a request from its
 /// developer tools as cURL, paste it here. The helper signs in with those cookies (native/bridges/ACCOUNT_HELPERS.md).
+/// Discord's comes with a code to scan instead ([HelperService.byCode], lib/ui/inbox_signin_code.dart), and the others
+/// with the service's own page in this window where the app can show one ([HelperService.page], lib/ui/sign_in_page.dart):
+/// those steps are then the other way.
 class HelperSignInScreen extends StatefulWidget {
   const HelperSignInScreen({super.key, required this.network, this.onOpenPrivate, this.synced});
   final AccountHelper network;
@@ -59,6 +99,7 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
   @override
   void initState() {
     super.initState();
+    if (_s.byCode) _n.addListener(_codeDone);
     if (_extensionServices.contains(_s.id)) {
       (widget.synced ?? () => CurlSync.instance.entryOf(_s.id))().then((e) {
         if (mounted && e != null) setState(() => _synced = e.cookies);
@@ -70,15 +111,79 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
   bool _agreed = false;
   bool _opened = false;
 
+  /// The way in hand: the first one there is here, until the person takes another.
+  late _Way _by = _Way.of(_s);
+
+  /// What the service's own page ended with, until it is signed in with.
+  PageSignIn? _got;
+
+  /// It was tried, and why not is worth saying: an older error of the network's isn't this sign-in's.
+  bool _tried = false;
+
+  /// As it was opened: the window closes with the title it had, not with that of the next sign-in.
+  late final String _title = _s.workspaces && _n.state == InboxState.ready ? 'Add a ${_s.name} workspace' : 'Sign in to ${_s.name}';
+
+  void _agree() {
+    if (_n.state == InboxState.ready && _s.byCode) return _leave(); // meanwhile, by a sign-in that came synced
+    setState(() => _agreed = true);
+    if (_by == _Way.code) unawaited(_n.beginCode());
+  }
+
+  /// From the code or the page to the browser's steps, or back. The page is a new one each time.
+  void _way(_Way by) {
+    if (_n.state == InboxState.ready && _s.byCode) return _leave(); // as above
+    if (_by == _Way.code && by != _Way.code) _n.endCode();
+    setState(() {
+      _by = by;
+      _got = null;
+      _tried = false;
+    });
+    if (by == _Way.code) unawaited(_n.beginCode());
+  }
+
+  /// The page has the sign-in: signed in with at once, or once the passcode it asks for beside is typed (X's).
+  void _fromPage(PageSignIn got) {
+    setState(() => _got = got);
+    if (!_s.passcode) unawaited(_signInFromPage());
+  }
+
+  bool get _canFinish => _got != null && !_n.signingIn && (!_s.passcode || _passcodeWhole);
+
+  Future<void> _signInFromPage() async {
+    final got = _got;
+    if (got == null || !_canFinish) return;
+    _tried = true;
+    final ok = await _n.signInFromPage(got, passcode: _s.passcode ? _passcode.text.trim() : null);
+    if (!mounted) return;
+    if (ok) {
+      _passcode.clear();
+      return _leave();
+    }
+    setState(() {});
+  }
+
+  /// Signed in with the code: said, and the screen leaves.
+  void _codeDone() {
+    if (!mounted || !_agreed || _by != _Way.code || _n.state != InboxState.ready) return;
+    _n.removeListener(_codeDone);
+    _leave();
+  }
+
+  void _leave() {
+    toast(context, 'Signed in to ${_s.name}${_n.account == null ? '' : ' as ${_n.account}'}');
+    SignInWindow.leave(context);
+  }
+
   AccountHelper get _n => widget.network;
   HelperService get _s => _n.service;
-  bool get _computer => switch (NativeClient.current) {
-    NativeClient.iphone || NativeClient.android => false,
-    NativeClient.desktop || NativeClient.browser || NativeClient.other => true,
-  };
 
   @override
   void dispose() {
+    if (_s.byCode) {
+      _n.removeListener(_codeDone);
+      // Not while the tree is being taken down: others listen to the network too.
+      if (_by == _Way.code) scheduleMicrotask(_n.endCode);
+    }
     _pasted.dispose();
     _passcode.dispose();
     super.dispose();
@@ -86,7 +191,7 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
 
   /// Opens the service's sign-in page in a private window; where none could be opened, the link is copied instead.
   Future<void> _open() async {
-    final open = widget.onOpenPrivate ?? (_computer ? openPrivately : null);
+    final open = widget.onOpenPrivate ?? (_onComputer ? openPrivately : null);
     final ok = open != null && await open(_s.signInUrl);
     if (!mounted) return;
     setState(() => _opened = true);
@@ -96,11 +201,11 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
     }
   }
 
+  bool get _passcodeWhole => RegExp(r'^[0-9]{4}$').hasMatch(_passcode.text.trim());
+
   // Keyboard submission and the two buttons must check the same fields.
   bool _canSignIn({bool synced = false}) =>
-      !_n.signingIn &&
-      (synced ? _synced != null : _pasted.text.trim().isNotEmpty) &&
-      (!_s.passcode || RegExp(r'^[0-9]{4}$').hasMatch(_passcode.text.trim()));
+      !_n.signingIn && (synced ? _synced != null : _pasted.text.trim().isNotEmpty) && (!_s.passcode || _passcodeWhole);
 
   /// Signs in with what was pasted, or ([synced]) with the cookies the extension synced. Only a pasted sign-in is
   /// shared on to the account's other devices: a synced one came from there.
@@ -111,8 +216,7 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
     if (!mounted || !ok) return;
     _pasted.clear();
     _passcode.clear();
-    toast(context, 'Signed in to ${_s.name}${_n.account == null ? '' : ' as ${_n.account}'}');
-    Navigator.of(context).maybePop();
+    _leave();
   }
 
   @override
@@ -121,17 +225,19 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
     return ListenableBuilder(
       listenable: _n,
       builder: (context, _) {
-        final pad = EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom);
-        return GhostPage(
-          title: _s.workspaces && _n.state == InboxState.ready ? 'Add a ${_s.name} workspace' : 'Sign in to ${_s.name}',
-          body: SettingsPaneScope(
-            finder: SettingsFinder(),
-            child: ListView(
-              padding: pad,
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              children: _agreed ? _steps(t) : _warning(t),
-            ),
-          ),
+        return SignInWindow(
+          network: _n,
+          title: _title,
+          page: _agreed && _by == _Way.page && _got == null
+              ? SignInPageView(name: _s.name, page: _s.page!, needed: _s.needed, taken: _s.taken, onSignedIn: _fromPage, onOtherWay: () => _way(_Way.browser))
+              : null,
+          children: !_agreed
+              ? _warning(t)
+              : switch (_by) {
+                  _Way.code => [CodeSignInSteps(network: _n, onOtherWay: () => _way(_Way.browser))],
+                  _Way.page => _finish(t),
+                  _Way.browser => _steps(t),
+                },
         );
       },
     );
@@ -139,9 +245,34 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
 
   /// The service's warning, with the row that agrees to it and one that goes back.
   List<Widget> _warning(Tokens t) => [
+        NetworkWarning(more: _by.warning(_s)),
+        SizedBox(height: t.space(3)),
         PaneSection(
-          title: '${_s.name} doesn\'t support this',
-          description: const Tr('Read this before signing in.'),
+          children: [
+            SettingRow(key: const ValueKey('helper-agree'), icon: _icon(Lucide.shieldCheck), label: 'I understand, sign in to ${_s.name}', onPress: _agree),
+            SettingRow(icon: _icon(Lucide.arrowLeft), label: 'Not now', onPress: () => SignInWindow.leave(context)),
+          ],
+        ),
+      ];
+
+  /// After the page: the passcode where the service asks for one beside it (X's), the wait while the helper signs in with
+  /// what the page ended with, and why it didn't work where it didn't. The page itself is gone by now.
+  List<Widget> _finish(Tokens t) {
+    final who = {'name': _s.name};
+    final error = _tried ? _n.error : null;
+    if (_got == null) return const []; // the page is in the window
+    if (_n.signingIn) {
+      return [
+        PaneSection(
+          title: 'Signing in…',
+          children: [SettingRow(icon: _icon(Lucide.shieldCheck), label: 'Asking {name} for your chats…'.tf(who), disabled: true)],
+        ),
+      ];
+    }
+    return [
+      if (error != null) ...[
+        PaneSection(
+          title: 'Not signed in',
           children: [
             SettingRowBox(
               child: Padding(
@@ -149,15 +280,41 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   AppIcon(Lucide.triangleAlert, size: 20, color: t.danger),
                   SizedBox(width: t.space(3)),
-                  Expanded(child: Text(_s.warning, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'), height: 1.45))),
+                  Expanded(child: Text(error, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'), height: 1.45))),
                 ]),
               ),
             ),
-            SettingRow(key: const ValueKey('helper-agree'), icon: _icon(Lucide.shieldCheck), label: 'I understand, sign in to ${_s.name}', onPress: () => setState(() => _agreed = true)),
-            SettingRow(icon: _icon(Lucide.arrowLeft), label: 'Not now', onPress: () => Navigator.of(context).maybePop()),
+            SettingRow(key: const ValueKey('page-again'), icon: _icon(Lucide.rotateCcw), label: 'Sign in on the page again', onPress: () => _way(_Way.page)),
+            SettingRow(key: const ValueKey('page-other-way'), icon: _icon(Lucide.globe), label: 'Use my browser instead', onPress: () => _way(_Way.browser)),
           ],
         ),
-      ];
+        SizedBox(height: t.space(4)),
+      ],
+      if (_s.passcode)
+        PaneSection(
+          title: 'Your {name} Chat passcode'.tf(who),
+          description: Text('You\'re signed in to {name}. Its messages are locked with a 4-digit passcode, the one {name} asks for on its messages page. Uplink uses it once to open them and doesn\'t keep it. {name} locks them for good after a few wrong ones, so check it on {name} if you\'re not sure.'.tf(who)),
+          children: [
+            SettingRowBox(
+              child: GlacierInput(
+                key: const ValueKey('page-passcode'),
+                controller: _passcode,
+                placeholder: '4 digits'.t,
+                ariaLabel: 'Your {name} Chat passcode'.tf(who),
+                type: GlacierInputType.password,
+                inputMode: TextInputType.number,
+                autoCorrect: false,
+                autoFocus: true,
+                size: GlacierFieldSize.md,
+                onChange: (_) => setState(() {}),
+                onSubmitted: (_) => unawaited(_signInFromPage()),
+              ),
+            ),
+            SettingRow(key: const ValueKey('page-finish'), icon: _icon(Lucide.arrowRight), label: 'Sign in', disabled: !_canFinish, onPress: () => unawaited(_signInFromPage())),
+          ],
+        ),
+    ];
+  }
 
   /// After the warning: the extension's synced sign-in where there is one (else a suggestion to get the extension),
   /// then the three numbered steps. The step to do next has the darker edge.
@@ -260,6 +417,16 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
           ]),
         );
     return [
+      if (_s.byCode && _onComputer)
+        Padding(
+          padding: EdgeInsets.only(bottom: t.space(4)),
+          child: Align(alignment: AlignmentDirectional.centerStart, child: button('Scan a code instead', () => _way(_Way.code), key: const ValueKey('helper-by-code'))),
+        ),
+      if (_pageHere(_s))
+        Padding(
+          padding: EdgeInsets.only(bottom: t.space(4)),
+          child: Align(alignment: AlignmentDirectional.centerStart, child: button('Sign in on {name}\'s page here instead'.tf({'name': _s.name}), () => _way(_Way.page), key: const ValueKey('helper-by-page'))),
+        ),
       // The extension's synced sign-in: one press (X: and its passcode).
       if (_synced != null)
         card(0, 'Use the sign-in from your browser', [
@@ -271,18 +438,18 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
           if (error != null) errorRow(),
         ], current: true),
       if (_extensionServices.contains(_s.id) && _synced == null) extensionSuggestion(),
-      if (!_computer)
+      if (!_onComputer)
         text('This needs a computer\'s browser (its developer tools). Do steps 1 and 2 on a computer, then get the copied text to this phone (a note or an email to yourself) and paste it in step 3. Or sign in to ${_s.name} from Uplink on the computer itself.'),
       card(1, 'Sign in to ${_s.name} in a private window', [
         text('Open ${_s.name} in a private (incognito) window and sign in to your account there. A private window keeps the browser from changing the sign-in afterwards.'),
         Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [
-          if (_computer) button('Open in a private window', _open, filled: !pasting),
+          if (_onComputer) button('Open in a private window', _open, filled: !pasting),
           button('Copy the link', () async {
             await Clipboard.setData(ClipboardData(text: _s.signInUrl));
             if (!mounted) return;
             toast(context, 'Copied. Paste it in a private window.');
             setState(() => _opened = true);
-          }, filled: !_computer && !pasting),
+          }, filled: !_onComputer && !pasting),
         ]),
         SizedBox(height: t.space(2)),
         text('Firefox: Ctrl+Shift+P (Shift+Cmd+P on a Mac). Chrome and Edge: Ctrl+Shift+N (Shift+Cmd+N). Safari: File › New Private Window.', small: true),
@@ -313,7 +480,7 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
         if (error != null && _synced == null) errorRow(),
       ], current: _pasted.text.isNotEmpty),
       SizedBox(height: t.space(2)),
-      SettingsFootnote(child: Text('${_s.warning} What you paste is your sign-in: Uplink gives it to the ${_s.name} helper on this device and nowhere else. Your messages go between this device and ${_s.name} only, never through Uplink\'s servers.')),
+      SettingsFootnote(child: Text('What you paste is your sign-in: Uplink gives it to the ${_s.name} helper on this device and nowhere else. Your messages go between this device and ${_s.name} only, never through Uplink\'s servers.')),
     ];
   }
 }

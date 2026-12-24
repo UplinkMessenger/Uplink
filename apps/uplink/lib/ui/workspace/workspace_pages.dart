@@ -41,8 +41,6 @@ part 'discord_thread_actions.dart';
 /// Copies [text] and says [said].
 Future<void> copyText(BuildContext context, String text, String said) => copyWithFeedback(context, text, said);
 
-String _plain(Object e) => '$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '');
-
 /// Opens one of a workspace's pages in the pane beside the list, or over it on a phone.
 void openWorkspacePage(BuildContext context, Widget page, String key) {
   final shell = AppShell.maybeOf(context);
@@ -64,7 +62,7 @@ void askNewChannel(BuildContext context, InboxNetwork n, String workspace, {bool
       final id = await w.createChannel(workspace, name, private: private);
       if (context.mounted) openWorkspaceChat(context, n, id, title: '#$name');
     } catch (e) {
-      if (context.mounted) toast(context, 'Couldn\'t make #$name: ${_plain(e)}', tone: GlacierToastTone.danger);
+      if (context.mounted) toast(context, 'Couldn\'t make #$name: ${plainError(e)}', tone: GlacierToastTone.danger);
     }
   });
 }
@@ -97,10 +95,10 @@ void showWorkspaceChannelMenu(BuildContext context, InboxNetwork n, String chatI
     if (w.offers(WorkspaceFeature.people)) Choice('Members', Lucide.users, () => openWorkspacePage(context, WorkspaceMembersPage(network: n, workspace: ws?.id ?? '', channel: chatId), 'members:$chatId')),
     if (w.offers(WorkspaceFeature.pins)) Choice('Pinned messages', Lucide.pin, () => openWorkspacePage(context, WorkspacePinsPage(network: n, chatId: chatId), 'pins:$chatId')),
     if (w.offers(WorkspaceFeature.topic) && !ch.thread) Choice('Change the topic', Lucide.pencil, () => askCircleWords(context, title: 'Topic of #${ch.name}', initial: ch.topic, hint: 'No topic', then: (topic) => w.setTopic(chatId, topic).catchError((Object e) {
-          if (context.mounted) toast(context, _plain(e), tone: GlacierToastTone.danger);
+          if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
         }))),
     if (w.offers(WorkspaceFeature.purpose)) Choice('Change what it\'s for', Lucide.info, () => askCircleWords(context, title: 'What #${ch.name} is for', initial: ch.purpose, hint: 'Nothing said', then: (purpose) => w.setPurpose(chatId, purpose).catchError((Object e) {
-          if (context.mounted) toast(context, _plain(e), tone: GlacierToastTone.danger);
+          if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
         }))),
     // Discord's channels have no joining: a channel is the server's, there to read where it may be seen.
     ...more,
@@ -110,7 +108,7 @@ void showWorkspaceChannelMenu(BuildContext context, InboxNetwork n, String chatI
         try {
           await w.leave(chatId);
         } catch (e) {
-          if (context.mounted) toast(context, _plain(e), tone: GlacierToastTone.danger);
+          if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
         }
       }, danger: true)
     else if (w.offers(WorkspaceFeature.browse))
@@ -122,7 +120,7 @@ Future<void> _join(BuildContext context, InboxNetwork n, String chatId) async {
   try {
     await workspacesOf(n)!.join(chatId);
   } catch (e) {
-    if (context.mounted) toast(context, 'Couldn\'t join: ${_plain(e)}', tone: GlacierToastTone.danger);
+    if (context.mounted) toast(context, 'Couldn\'t join: ${plainError(e)}', tone: GlacierToastTone.danger);
   }
 }
 
@@ -230,7 +228,7 @@ class _WorkspaceChannelsPageState extends State<WorkspaceChannelsPage> {
       final all = await _w.channels(widget.workspace, all: true);
       if (mounted) setState(() => _all = all);
     } catch (e) {
-      if (mounted) setState(() => _error = _plain(e));
+      if (mounted) setState(() => _error = plainError(e));
     }
   }
 
@@ -420,7 +418,7 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
         }, onError: (_) {}));
       }
     } catch (e) {
-      if (mounted && ask == _asked) setState(() => _error = _plain(e));
+      if (mounted && ask == _asked) setState(() => _error = plainError(e));
     } finally {
       if (mounted && more && ask == _asked) setState(() => _loadingMore = false);
     }
@@ -505,7 +503,7 @@ Future<void> writeTo(BuildContext context, InboxNetwork n, String workspace, Wor
     }
     openWorkspaceChat(context, n, chat, title: p.name);
   } catch (e) {
-    if (context.mounted) toast(context, _plain(e), tone: GlacierToastTone.danger);
+    if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
   }
 }
 
@@ -1051,7 +1049,7 @@ class _WorkspaceSearchPageState extends State<WorkspaceSearchPage> {
         });
       }
     } catch (e) {
-      if (mounted && ask == _asked) setState(() => _error = _plain(e));
+      if (mounted && ask == _asked) setState(() => _error = plainError(e));
     } finally {
       if (mounted && ask == _asked) setState(() => _busy = false);
     }
@@ -1109,7 +1107,7 @@ class _WorkspacePinsPageState extends State<WorkspacePinsPage> {
       final pins = await workspacesOf(widget.network)!.pins(widget.chatId);
       if (mounted) setState(() => _pins = pins);
     } catch (e) {
-      if (mounted) setState(() => _error = _plain(e));
+      if (mounted) setState(() => _error = plainError(e));
     }
   }
 
@@ -1120,7 +1118,7 @@ class _WorkspacePinsPageState extends State<WorkspacePinsPage> {
             await workspacesOf(widget.network)!.pinMessage(widget.chatId, m.id, remove: true);
             await _list();
           } catch (e) {
-            if (mounted) toast(context, _plain(e), tone: GlacierToastTone.danger);
+            if (mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
           }
         }, danger: true),
       ]);
@@ -1173,7 +1171,7 @@ class _WorkspaceEmojiPageState extends State<WorkspaceEmojiPage> {
     workspacesOf(widget.network)!.emoji(widget.workspace).then((all) {
       if (mounted) setState(() => _all = all);
     }, onError: (Object e) {
-      if (mounted) setState(() => _error = _plain(e));
+      if (mounted) setState(() => _error = plainError(e));
     });
   }
 
@@ -1436,7 +1434,7 @@ List<Choice> workspaceMessageChoices(BuildContext context, InboxNetwork n, Strin
         await w.pinMessage(chatId, m.id);
         if (context.mounted) toast(context, 'Pinned');
       } catch (e) {
-        if (context.mounted) toast(context, _plain(e), tone: GlacierToastTone.danger);
+        if (context.mounted) toast(context, plainError(e), tone: GlacierToastTone.danger);
       }
     }),
     for (final b in reg.actionsIn(Slots.workspaceMessage, place, AppStore(AppState.of(context))))
