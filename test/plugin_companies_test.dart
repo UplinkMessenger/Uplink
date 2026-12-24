@@ -114,7 +114,7 @@ void main() {
   });
 
   test('every mark is a known company\'s, and draws inside its square', () {
-    // lib/plugins/company_marks.g.dart, made by tool/generators/company_marks.py from an open pack of brand icons.
+    // lib/plugins/company_marks.g.dart, made by tool/icons/company_marks.py from an open pack of brand icons.
     final domains = {for (final c in companies) c.domain};
     expect(companyMarks, isNotEmpty);
     for (final e in companyMarks.entries) {

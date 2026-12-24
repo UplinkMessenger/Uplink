@@ -325,8 +325,8 @@ The Mac app's icon (Matt: "the icon on the mac app is also not full width and he
 it small on a grey plate of its own. Not for its outline, which was redrawn three times to no end: the picture is
 black and white and nothing else, Xcode's asset catalog stores a picture with no colour in it as greyscale, and
 macOS puts a greyscale icon on a plate whatever its outline (one pixel that is not grey, and the same picture is
-drawn whole). `tool/generators/app_icon.py` gives the Mac icon's black two parts in 255 of blue and refuses to write one that
-is all grey; `python3 tool/generators/app_icon.py --check "build/macos/Build/Products/Release/Uplink.app"` says how
+drawn whole). `generators/app_icon.py` in [UplinkMessenger/design](https://github.com/UplinkMessenger/design) gives the Mac icon's black two parts in 255 of blue and refuses to write one that
+is all grey; `python3 generators/app_icon.py --check "build/macos/Build/Products/Release/Uplink.app"` says how
 the built app's catalog stored it. macOS keeps the picture it made for an app at a path: `touch` the app after a
 rebuild (or move it) and the Dock draws it again. Seen whole on the app as built, by `NSWorkspace`'s icon for it.
 

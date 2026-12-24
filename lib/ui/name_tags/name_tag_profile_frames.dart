@@ -1,7 +1,7 @@
 part of 'name_tags.dart';
 
 // Profile frames in the Galaxy plate's style: candidates for a frame round a whole profile card,
-// drawn on the picker page (tool/profile_frames). Every part is the Galaxy plate's own, the avatar frames' kit
+// drawn on the picker page (cosmetics/profile_frames in UplinkMessenger/design). Every part is the Galaxy plate's own, the avatar frames' kit
 // (AvatarFrameKit) drawing it: the galaxy panel, Prismatic's light wings and chrome hub, Moonfae's fairy wings and orb,
 // the silver rails, the Uplink frame's nebula, the Filigree frame's scrollwork and gems, the stars of its fifth level;
 // laid along a card's edges and round its corners in place of round a face.
@@ -1045,7 +1045,7 @@ class _CardFramePainter extends CustomPainter {
 
 // The Orbit set: nameplates to go with the Orbit avatar frames, each the Galaxy plate with no wings, a fine
 // silver orbit circling it and its core riding the orbit, and both pieces as five levels, for the tool page
-// tool/orbit_set. A plate here is drawn with [CardKit] round the plate's own rect in place of a card's.
+// cosmetics/orbit_set in UplinkMessenger/design. A plate here is drawn with [CardKit] round the plate's own rect in place of a card's.
 
 /// Nameplates to match each Orbit avatar frame: the frame's id it goes with, and the plate.
 final List<(String, ProfileFrame)> orbitPlates = _orbitPlates();

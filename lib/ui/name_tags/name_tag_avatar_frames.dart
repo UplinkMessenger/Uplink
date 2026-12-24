@@ -1,7 +1,7 @@
 part of 'name_tags.dart';
 
 // Avatar frames in the Galaxy nameplate's style. Candidates to choose from, drawn on the picker page
-// (tool/avatar_frames): every part here is the Galaxy plate's own, the same code drawing it, only placed round a face
+// (cosmetics/avatar_frames in UplinkMessenger/design): every part here is the Galaxy plate's own, the same code drawing it, only placed round a face
 // in place of along a plate. The galaxy panel (shaders/plates/plate.frag), Prismatic's hex-netted light wings and their
 // chrome hub, Moonfae's fairy wings and their orb, the silver chrome of its rails, the Uplink frame's nebula
 // highlights, the Filigree frame's scrollwork and gems, and the stars of its fifth level.

@@ -5,8 +5,8 @@
 /// - the plate's body ([PlateBody]): a metal frame, a coloured panel inside it with a gloss and a bevel, and a pattern on
 ///   the panel ([PanelPattern]); its ends keep their look and its middle is as long as the name;
 /// - the medallion ([PlateCap]) over its left end: a metal rim and a face, and on the face the plate's emblem, layers
-///   of vector art on a 64 grid (name_tag_emblems.g.dart, made by tool/name_tags/generate.py from
-///   tool/name_tags/emblems.py);
+///   of vector art on a 64 grid (name_tag_emblems.g.dart, made by cosmetics/name_tags/generate.py in UplinkMessenger/design
+///   from emblems.py beside it);
 /// - the effect ([PlateFx]): wings behind the medallion, speed streaks, a trail of pixels off its end, lightning along
 ///   its edges, flames, and the rest;
 /// - the name, heavy and leaning, in capitals, in the plate's own ink with a dark edge so it reads on the panel.
@@ -407,7 +407,7 @@ const nameplateStyles = <NameplateStyle>[
   NameplateStyle(id: 'blood-moon', body: PlateBody.chevron, cap: PlateCap.none, panel: [Color(0xFF1A0306), Color(0xFF5A0A12), Color(0xFFA81E2E)], frame: _dark, ink: Color(0xFFFFD6D6), accent: Color(0xFFFF2E4D), fx: [PlateFx.glow, PlateFx.stars]),
   NameplateStyle(id: 'hanami', body: PlateBody.banner, cap: PlateCap.none, panel: [Color(0xFFFFD6E5), Color(0xFFFFEEF4), Color(0xFFFFD6E5)], frame: [Color(0xFFFFFFFF), Color(0xFFFFB3CC), Color(0xFFB8486E)], ink: Color(0xFF9C2457), inkEdge: Color(0x99FFFFFF), accent: Color(0xFFFF8CB3), accent2: Color(0xFFFFFFFF), fx: [PlateFx.petals]),
   NameplateStyle(id: 'overclock', body: PlateBody.notch, cap: PlateCap.none, panel: [Color(0xFF031A1E), Color(0xFF07333A), Color(0xFF0E4A55)], frame: _dark, ink: Color(0xFF7DF7FF), inkEdge: Color(0xFF000000), accent: Color(0xFF2FE3FF), accent2: Color(0xFFFF3DCB), fx: [PlateFx.glitch], pattern: PanelPattern.circuit),
-  // Plates on the name's own line, picked from the candidates (tool/nameplates): square brackets round the name in
+  // Plates on the name's own line, picked from the candidates (cosmetics/nameplates in UplinkMessenger/design): square brackets round the name in
   // the app's ink, and a squiggle drawn under it.
   NameplateStyle.inline(id: 'brackets', look: PlateLook.brackets, neutral: true, borderWidth: 1.5),
   NameplateStyle.inline(id: 'squiggle', look: PlateLook.wave, accent: Color(0xFFFF4D9A), accent2: Color(0xFFFFB13D)),
@@ -462,7 +462,7 @@ class NameTag extends StatelessWidget {
   final String name;
   final String id;
 
-  /// The plate itself, where it isn't one of [nameplateStyles] by [id] (a candidate's, tool/nameplates).
+  /// The plate itself, where it isn't one of [nameplateStyles] by [id] (a candidate's, cosmetics/nameplates in UplinkMessenger/design).
   final NameplateStyle? plate;
 
   /// The name's own style; its size sets the plate's (its colour is the plate's ink).
@@ -471,7 +471,7 @@ class NameTag extends StatelessWidget {
   /// Override just the lettering when colour identifies a role in a member list.
   final Color? textColor;
 
-  /// The time every moving plate is drawn at, where a picture of it is being made (tool/nameplates); null in the app.
+  /// The time every moving plate is drawn at, where a picture of it is being made (cosmetics/nameplates in UplinkMessenger/design); null in the app.
   @visibleForTesting
   static double? get debugTime => _debugTime;
   @visibleForTesting
