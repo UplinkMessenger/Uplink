@@ -1,3 +1,5 @@
+// Records a call on the Mac and the iPhone. macos/Runner and ios/Runner each hold this file, and the two must stay the
+// same: tool/ci/mac_media.test.mjs compares them. Only the Mac records the call's picture too (`#if os(macOS)`).
 import AVFoundation
 import Foundation
 import WebRTC

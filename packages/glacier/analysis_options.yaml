@@ -1,3 +1,5 @@
+# Turns no lint rules on for the kit, so that it stays close to its upstream copy (packages/glacier/VENDORED.md).
+# Without this file the app's own analysis_options.yaml would apply here.
 analyzer:
   exclude:
     - build/**

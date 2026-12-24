@@ -1,3 +1,5 @@
+# The format of Marketplace plugins, without Flutter: the app, plugin authors and the command line share its checks.
+# The app's own pubspec.yaml replaces the crypto address below with packages/uplink_crypto.
 name: uplink_plugin_kit
 description: Portable plugin builders, validation, interpreter and Marketplace review tools for Uplink.
 version: 0.14.9

@@ -1,3 +1,5 @@
+// Friends of friends: ask a friend to introduce you to someone they know, and answer when a friend is asked.
+// Part of lib/ui/username_friends.dart.
 part of 'username_friends.dart';
 
 class _IntroductionsRow extends StatelessWidget {

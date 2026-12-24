@@ -1,3 +1,5 @@
+// The lake in the wide sign-in scene: the painting, the banks in front of the form and the light on the water.
+// Part of lib/ui/orbit/orbit_scene.dart. Its outlines are traced on assets/art/orbit/shore.webp.
 part of 'orbit_scene.dart';
 
 const _shore = AssetImage('assets/art/orbit/shore.webp');

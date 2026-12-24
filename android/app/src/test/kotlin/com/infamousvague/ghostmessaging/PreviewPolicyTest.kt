@@ -1,3 +1,5 @@
+// When notifications and home screen widgets may show a message's words (previewsAllowed in AppLock.kt).
+// In the delay before the app lock closes, a notification still may and a widget may not.
 package com.infamousvague.ghostmessaging
 
 import org.junit.Assert.*

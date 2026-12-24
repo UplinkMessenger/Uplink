@@ -1,3 +1,5 @@
+// Carries drafts, reminders, filters and plugin choices between the devices of one account, for those who turn it on.
+// lib/plugins/plugin_sync.dart is the simpler list beside it: which plugins are on. Sign-ins are never carried.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';

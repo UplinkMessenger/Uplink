@@ -1,3 +1,5 @@
+# The Linux program itself: its own source files and the libraries it links. linux/CMakeLists.txt puts it beside the
+# Flutter engine and the plugins.
 cmake_minimum_required(VERSION 3.13)
 project(runner LANGUAGES CXX)
 

@@ -1,3 +1,5 @@
+// Texts and picture messages over the phone's own number: Sender sends them, and the receivers below are woken by
+// Android for what comes in and for how a send went. Bus tells the screen and paired computers that a chat changed.
 package com.infamousvague.ghostmessaging
 
 import android.app.Activity

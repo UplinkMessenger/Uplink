@@ -1,3 +1,5 @@
+// The panel that makes a picture, sticker or reaction with an image plugin, and the entries to it in the pickers.
+// The request is lib/mcp_images/mcp.dart. A picture joins the draft only when the person adds it.
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';

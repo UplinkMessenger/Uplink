@@ -1,3 +1,5 @@
+// What a home screen widget shows, before anything is drawn: its layout at a size, its rows, and when its data is too
+// old to show. Nothing here needs Android, so WidgetContentTest.kt runs on a computer.
 package com.infamousvague.ghostmessaging
 
 import org.json.JSONObject

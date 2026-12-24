@@ -1,3 +1,5 @@
+// The three ways to see a drive (Column, Grid and Activity), the switch between them and the folder trail above.
+// Part of lib/files/ui/files_screen.dart, which keeps the state.
 part of 'files_screen.dart';
 
 enum _FilesView {

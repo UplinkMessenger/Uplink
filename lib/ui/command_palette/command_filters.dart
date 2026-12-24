@@ -1,3 +1,5 @@
+// The command palette's filters, saved searches, tags and automations, each a panel inside the palette itself.
+// Part of lib/ui/command_palette/command_palette.dart.
 part of 'command_palette.dart';
 
 enum _Panel { filters, picker, save, saved, rule, trigger, effect, preview, enable, delete, tags }

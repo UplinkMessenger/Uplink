@@ -1,3 +1,5 @@
+# The app's version, packages, shaders, pictures and fonts. The build and release scripts read the version from here,
+# and it must be the one in lib/app_version.dart (test/whats_new_test.dart checks).
 name: ghost_messaging
 description: Uplink messenger for Android, iOS, desktop and the web.
 publish_to: 'none'

@@ -1,3 +1,5 @@
+// The computer's half of lib/desktop/update_native.dart, which calls the library in native/uplink-update.
+// Null where the library is missing: the callers, such as lib/desktop/update_chunks.dart, then do it in Dart.
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';

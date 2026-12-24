@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The Buried mentions widget (MentionsWidget in WidgetCatalog.kt): messages that named the person, further up a
+     chat than what shows when it is opened. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_mentions_about"
     android:initialLayout="@layout/widget_loading"

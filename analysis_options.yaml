@@ -1,3 +1,4 @@
+# The Dart analyzer's rules for the app, and the folders it skips: each platform's own, and the two submodules.
 include: package:flutter_lints/flutter.yaml
 
 analyzer:

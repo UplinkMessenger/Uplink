@@ -1,3 +1,6 @@
+# What git leaves out across the repository: build output, helper programs built here, and local notes and artwork.
+# The .gitignore files under android/, ios/, linux/, macos/, windows/ and native/ add what their own tools write.
+
 # Miscellaneous
 *.class
 *.log

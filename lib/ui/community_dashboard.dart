@@ -1,3 +1,5 @@
+// Adds a TL;DR dashboard to a circle or a workspace, for this person alone: the menu choice, and its row in the list.
+// The dashboard itself is lib/ui/tldr/tldr_dashboard.dart.
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';

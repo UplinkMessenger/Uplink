@@ -1,3 +1,5 @@
+// Seals, opens and checksums files in Rust, for lib/files/transfer_crypto.dart and lib/files/file_digest.dart.
+// Part of lib/compute/native_compute_io.dart. The memory a key was in is wiped before it is given back.
 part of 'native_compute_io.dart';
 
 @Native<Int32 Function(Pointer<Uint8>, Size, Size, Uint32)>(symbol: 'uplink_file_chunk_v1')

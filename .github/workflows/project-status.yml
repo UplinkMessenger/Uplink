@@ -1,3 +1,5 @@
+# Twice an hour, reads how the tests of Uplink's repositories went and puts pictures and data of it on the branch
+# project-status (tool/ci/publish_projects.sh). It never touches main.
 name: Project README graphics
 on:
   schedule:

@@ -1,3 +1,5 @@
+// The map in Share Location, and the one reading of where this device is. Only lib/drop/screen.dart shows it.
+// Its tiles come from OpenStreetMap and are kept for seven days. No marker or account is ever in what it asks for.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

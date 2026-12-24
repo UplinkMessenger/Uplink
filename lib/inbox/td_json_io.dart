@@ -1,3 +1,5 @@
+// Talks to TDLib, Telegram's own C library. This is the device's half of lib/inbox/td_json.dart.
+// lib/inbox/telegram.dart is the client built on it.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';

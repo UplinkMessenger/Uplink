@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- What each home screen widget is called and says of itself in the launcher's list. The name is also drawn in the
+     widget (WidgetCatalog.kt). They are in English alone. -->
 <resources>
     <string name="widget_brief_name">TL;DR</string>
     <string name="widget_brief_about">Catch up on unread conversations.</string>

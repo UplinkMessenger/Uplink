@@ -1,3 +1,5 @@
+// The digest of a week: each chat in turn, narrowed by kind or by app, opened from the dashboard.
+// Part of lib/ui/tldr/tldr_dashboard.dart. The reading is done by lib/tldr/tldr_week.dart.
 part of 'tldr_dashboard.dart';
 
 enum _WeekFilter { all, direct, groups }

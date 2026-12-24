@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The Network shortcuts widget (NetworksWidget in WidgetCatalog.kt): a way into each connected network's chats.
+     WidgetChoice.kt lets the person pick which come first. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_networks_about"
     android:initialLayout="@layout/widget_loading"

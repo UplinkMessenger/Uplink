@@ -1,3 +1,5 @@
+// When a chat may float as a bubble (Bubbles.kt): on from Android 11 unless switched off, and a chat that has been read
+// keeps only a bubble that is already showing.
 package com.infamousvague.ghostmessaging
 
 import android.app.Notification

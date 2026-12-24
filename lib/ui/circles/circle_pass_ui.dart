@@ -1,3 +1,5 @@
+// What a member sees of a paid circle: the price on an invite, their pass, the My access page and the composer.
+// Part of lib/ui/circles/circle_paid.dart, where the owner sets the price.
 part of 'circle_paid.dart';
 
 String _passPrice(CirclePay p) => !p.sellsAccess

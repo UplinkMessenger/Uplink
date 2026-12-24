@@ -1,3 +1,5 @@
+// The invite card with two stars, yours and your friend's, on the referral, Add me and welcome pages.
+// The small star flies to whatever gives the link away, and another takes its place.
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show PathMetric;

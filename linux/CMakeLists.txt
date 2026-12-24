@@ -1,3 +1,6 @@
+# Builds the Linux app and lays out the folder it runs from. Beyond Flutter's template it adds libghost_mpv.so, so that
+# videos play with whichever libmpv the computer has (linux/mpv_shim/ghost_mpv.cc).
+
 # Project-level configuration.
 cmake_minimum_required(VERSION 3.13)
 project(runner LANGUAGES CXX)

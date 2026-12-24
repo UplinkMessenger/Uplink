@@ -1,3 +1,5 @@
+// The Mac app's Xcode tests, as Flutter's template made them: one empty test. The app's tests are in test/ and
+// integration_test/. The iPhone's is ios/RunnerTests/RunnerTests.swift, which imports UIKit in place of Cocoa.
 import Cocoa
 import FlutterMacOS
 import XCTest

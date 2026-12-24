@@ -1,3 +1,5 @@
+// The app's interface sounds and ring. There is no copy in ios/Runner: the iPhone's Xcode project builds this same
+// file. Only the Mac can play through a speaker the person chose (`#if os(macOS)`).
 import AVFoundation
 #if os(macOS)
 import FlutterMacOS

@@ -1,3 +1,5 @@
+# Builds one of the app's Rust libraries for release, for .github/workflows/linux.yml and windows.yml.
+# Only a build started by hand on main reuses an earlier library, and only where its SHA-256 still matches.
 name: Uplink native release library
 description: Build a locked Rust crate, reusing its unsigned library on a matching main build
 inputs:

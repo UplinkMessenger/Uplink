@@ -1,3 +1,5 @@
+// The one queue for everything the on-device models write: summaries, the TL;DR dashboard and the chat map.
+// It rests between runs, and on a computer waits while the processor is busy (lib/desktop/summary_cpu.dart).
 import 'dart:async';
 import 'dart:collection';
 

@@ -1,3 +1,5 @@
+// What the command palette can find, gathered into one index, and searches that start inside a chat, space or folder.
+// Part of lib/ui/command_palette/command_palette.dart. It reads only what is already on this device.
 part of 'command_palette.dart';
 
 enum _Kind {

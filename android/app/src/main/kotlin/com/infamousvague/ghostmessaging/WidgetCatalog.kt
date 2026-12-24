@@ -1,3 +1,5 @@
+// Every home screen widget Uplink offers: its key, its provider class and its name. A new one also needs a receiver in
+// AndroidManifest.xml, a res/xml/widget_<key>.xml, and its rows from lib/ui/tldr/home_widgets.dart under the same key.
 package com.infamousvague.ghostmessaging
 
 internal data class WidgetKind(val key: String, val provider: Class<out HomeProvider>, val label: Int)

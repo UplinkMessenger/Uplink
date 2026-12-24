@@ -1,3 +1,5 @@
+// The builders authors use, in packages/uplink_plugin_kit/lib/sdk.dart, and what is refused: permissions a plugin did
+// not declare, bad programs, and reading another plugin's data.
 import 'dart:convert';
 import 'dart:io';
 

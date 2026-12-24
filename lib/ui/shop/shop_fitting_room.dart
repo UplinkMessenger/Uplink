@@ -1,3 +1,5 @@
+// The shop's fitting room: wear several things at once in a chat or profile, then see the total and buy them.
+// Part of lib/ui/shop/shop_page.dart.
 part of 'shop_page.dart';
 
 Color _onAccent(Color color) => color.computeLuminance() > .18 ? const Color(0xff101117) : const Color(0xffffffff);

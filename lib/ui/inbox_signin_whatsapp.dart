@@ -1,3 +1,4 @@
+// The screen that links a WhatsApp account, by QR code or phone number. lib/ui/inbox_ui.dart opens it.
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';

@@ -1,3 +1,5 @@
+# What git leaves out of macos/: settings Flutter writes at each build, CocoaPods' pods and Xcode's personal files.
+
 # Flutter-related
 **/Flutter/ephemeral/
 **/Pods/

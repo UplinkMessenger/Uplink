@@ -1,3 +1,5 @@
+// The command line for plugin authors: start a plugin, check it, build it and move an old one to the new format.
+// It uses the same checks as the app and the Marketplace.
 import 'dart:convert';
 import 'dart:io';
 

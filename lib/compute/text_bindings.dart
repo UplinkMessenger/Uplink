@@ -1,3 +1,5 @@
+// Text work done in Rust: cutting messages to fit a summary's budget, and the sections of the chat map.
+// Part of lib/compute/native_compute_io.dart. Used by lib/tldr/ and lib/topics/chat_topics.dart.
 part of 'native_compute_io.dart';
 
 @Native<Size Function(Pointer<Uint32>, Size, Pointer<Uint16>, Size, Pointer<Uint32>, Size)>(symbol: 'uplink_recap_v1')

@@ -1,3 +1,5 @@
+# Runs the live tests (tool/ci/live_once.dart) on the 20 official relays each night, at each release and by hand.
+# A second job then puts the results on the branch readme-status, for the README and the test page.
 name: Live relays
 run-name: ${{ (github.event_name == 'schedule' || github.event_name == 'release' || inputs.include_files) && 'Full 152-case live qualification' || '131 live cases, Files deferred' }}
 

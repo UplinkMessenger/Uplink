@@ -1,3 +1,5 @@
+// Whispering in a call: hold a person's tile and only they hear you, while the room's microphone stays closed.
+// Part of lib/voice/voice.dart. The tile is lib/ui/whispers.dart and the sound lib/voice/whisper_audio.dart.
 part of 'voice.dart';
 
 class _Turn {

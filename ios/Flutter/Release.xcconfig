@@ -1,2 +1,4 @@
+// Xcode's settings for the iPhone app's Release and Profile builds: CocoaPods', then Flutter's, with the app's version
+// and build number. Flutter writes Generated.xcconfig at each build, so git leaves it out.
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
 #include "Generated.xcconfig"

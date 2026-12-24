@@ -1,3 +1,5 @@
+# The Flutter side of plugins: the places in the app a plugin can add to, and how it registers.
+# The plugin format and its checks are in packages/uplink_plugin_kit, which does not need Flutter.
 name: uplink_plugin_sdk
 description: Flutter extension points and typed plugin registration for Uplink.
 version: 1.0.0

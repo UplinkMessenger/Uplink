@@ -1,3 +1,5 @@
+// Groups of workspace channels (Slack, Discord) a person makes for themselves, with notes, tasks and a quiet switch.
+// Kept on this device only. Drawn by lib/ui/workspace/workspace_collections.dart.
 import 'dart:convert';
 
 import '../app_state.dart';

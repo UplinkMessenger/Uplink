@@ -1,3 +1,5 @@
+// What a page of saved messages is, and how to unpack the one Rust sends back (lib/compute/history_bindings.dart).
+// Kept apart from the bindings so that the browser's build can name the same types.
 import 'dart:convert';
 import 'dart:typed_data';
 

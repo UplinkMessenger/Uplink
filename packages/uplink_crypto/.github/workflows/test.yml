@@ -1,3 +1,5 @@
+# The checks of this package where it is a repository of its own, github.com/UplinkMessenger/crypto.
+# GitHub does not run it from this folder: here .github/workflows/pr-ci.yml tests the package.
 name: test
 
 on:

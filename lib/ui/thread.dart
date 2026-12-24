@@ -1,3 +1,5 @@
+// One conversation by text message, with a friend by username, or in a group: its messages, header and composer.
+// A space's chat is lib/ui/hangout_screen.dart and another network's is in lib/ui/inbox_ui.dart.
 import 'dart:async';
 import 'mcp_image_panel.dart';
 import 'dart:convert' show utf8;

@@ -1,3 +1,4 @@
+// Runs bin/uplink_plugin.dart as an author would: a plugin that fails its checks never overwrites the last good build.
 import 'dart:convert';
 import 'dart:io';
 

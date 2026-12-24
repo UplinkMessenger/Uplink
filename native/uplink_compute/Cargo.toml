@@ -1,3 +1,5 @@
+# The crate for the app's heavy work off the Dart side: message search, history, pictures and file pieces.
+# hook/build.dart builds it whenever Flutter builds the app or runs its tests, and lib/compute/ calls it.
 [package]
 name = "uplink-compute"
 version = "0.1.0"

@@ -1,3 +1,5 @@
+// Who is active in a circle's space right now, whom to invite over, and its gatherings ("meet when enough say yes").
+// Works only from what this device already has. Drawn by lib/ui/circles/live_chat_card.dart.
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../friends/buddies.dart';

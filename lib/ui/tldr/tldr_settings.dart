@@ -1,3 +1,5 @@
+// Adding a widget to the dashboard, and one widget's own settings: title, tone, time range, people and sources.
+// Part of lib/ui/tldr/tldr_dashboard.dart.
 part of 'tldr_dashboard.dart';
 
 extension _SlotName on TldrSlot {

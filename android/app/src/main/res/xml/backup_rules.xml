@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- What stays out of Google's backup on Android 11 and older: the first words of edited messages, and drafts.
+     Newer phones read data_extraction_rules.xml, which must say the same (LocalTextsTest.kt checks both). -->
 <full-backup-content>
     <exclude domain="sharedpref" path="edits.xml" />
     <exclude domain="sharedpref" path="drafts.xml" />

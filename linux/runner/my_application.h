@@ -1,3 +1,4 @@
+// The Linux app as GTK knows it, for linux/runner/main.cc to start. my_application.cc is what it does.
 #ifndef FLUTTER_MY_APPLICATION_H_
 #define FLUTTER_MY_APPLICATION_H_
 

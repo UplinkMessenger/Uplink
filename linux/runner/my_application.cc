@@ -1,3 +1,5 @@
+// The Linux app's one window: its title bar, Flutter's view, and links opened into it. Starting the app a second time
+// brings this window to the front.
 #include "my_application.h"
 
 #include <flutter_linux/flutter_linux.h>

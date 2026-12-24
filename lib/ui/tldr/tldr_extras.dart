@@ -1,3 +1,5 @@
+// The dashboard widgets made of messages and rooms: live rooms, follow-ups, drafts, media, favorites and topics.
+// Part of lib/ui/tldr/tldr_dashboard.dart.
 part of 'tldr_dashboard.dart';
 
 String _chatOf(DashboardMessage m) => m.event.space == null ? m.card.sourceId : Snoozed.space(m.event.space!.room);

@@ -1,3 +1,5 @@
+// Tells lib/ai/summary_pacer.dart to wait while the computer is busy with anything, other programs included.
+// Set up by lib/desktop/main.dart. Phones pace themselves without it.
 import '../perf/cpu_source.dart';
 
 typedef CpuTicks = ({int busy, int total});

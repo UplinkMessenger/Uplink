@@ -1,3 +1,4 @@
+// Plugins that make images may name one service and nothing else: no script, secret, extra permission or odd address.
 import 'package:test/test.dart';
 import 'package:uplink_plugin_kit/sdk.dart';
 

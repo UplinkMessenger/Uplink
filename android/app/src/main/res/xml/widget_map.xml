@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The Chat map widget (ChatMapWidget in WidgetCatalog.kt): one chat's recent activity as bars. WidgetChoice.kt
+     lets the person pick the chat. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_map_about"
     android:initialLayout="@layout/widget_loading"

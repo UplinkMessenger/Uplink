@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The Up next widget (UpcomingWidget in WidgetCatalog.kt): plans found in chats and messages set to be sent
+     later, until their time has come. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_next_about"
     android:initialLayout="@layout/widget_loading"

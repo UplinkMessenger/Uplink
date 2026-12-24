@@ -1,3 +1,4 @@
+// Message forms in plugins: answers go in as plain text, so an answer can neither mention everyone nor add a field.
 import 'package:test/test.dart';
 import 'package:uplink_plugin_kit/manifest.dart';
 

@@ -1,3 +1,4 @@
+// Prints the map of a package's pieces (.ucm), which a release publishes beside it. tool/lib/update_chunks.mjs runs it.
 use std::io::{self, Write};
 use std::path::Path;
 

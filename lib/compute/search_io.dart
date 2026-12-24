@@ -1,3 +1,5 @@
+// Runs a message search off the screen's thread, or at once where the list is small. Only the latest query is answered.
+// Part of lib/compute/native_search_io.dart.
 part of 'native_search_io.dart';
 
 WorkerFactory? get platformSearch => _open;

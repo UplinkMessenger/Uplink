@@ -1,3 +1,5 @@
+// Connects the Vault plugin to the account, friends and network. It stops when the app is locked or signed out.
+// Also says which friends are verified by safety number, which Drop and the chats ask too.
 import 'dart:async';
 
 import '../app_state.dart';

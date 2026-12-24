@@ -1,3 +1,5 @@
+// Switches the built-in VPN on and off on the Mac and the iPhone. macos/Runner and ios/Runner each hold this file, the
+// same in both: change the two together. The Mac first asks for a system extension, which the iPhone has no need of.
 import Foundation
 import NetworkExtension
 #if os(macOS)

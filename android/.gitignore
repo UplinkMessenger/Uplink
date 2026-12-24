@@ -1,3 +1,5 @@
+# What git leaves out of android/: what Gradle and Flutter write, and any signing key.
+# gradlew and its jar are left out too, and Flutter puts them back where they are missing.
 gradle-wrapper.jar
 /.gradle
 /.kotlin/

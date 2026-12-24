@@ -1,3 +1,5 @@
+// Builds the Android app: its signing, its Android libraries and the native code it carries, for arm64 phones alone.
+// The Rust libraries are taken from build/, where tool/build/build-p2p.sh and tool/build/build-update.sh leave them.
 import java.util.Properties
 
 plugins {

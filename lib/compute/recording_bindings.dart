@@ -1,3 +1,5 @@
+// Measures a recording's waveform in Rust, a block at a time, and can write it out as mono 48 kHz on the way.
+// Part of lib/compute/native_compute_io.dart. Used by lib/voice/ for playback and waveforms.
 part of 'native_compute_io.dart';
 
 @Native<Int32 Function(Pointer<Int16>, Size, Size, Pointer<Uint16>, Size)>(symbol: 'uplink_recording_v1_peaks')
