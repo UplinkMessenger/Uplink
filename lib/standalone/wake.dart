@@ -5,7 +5,7 @@ import '../net/net.dart';
 
 /// Waking an iPhone of its own while the app is closed. iOS stops an app's
 /// connections soon after it leaves the screen, so a friend's message waits on the relay server until the app is
-/// opened again. With Apple's push token, said to the relay server over the hub route (relay/lib/pushes.dart), the
+/// opened again. With Apple's push token, said to the relay server over the hub route (services/relay/lib/pushes.dart), the
 /// server asks Apple to show "New message" when something is held for this iPhone; opening it brings what was held.
 /// The notification says only that something came: the server cannot read what.
 class IosWake {

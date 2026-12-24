@@ -10,5 +10,5 @@ The icons Uplink (github.com/Satellite-im/Uplink) draws, for Flutter:
 - `app_icon.dart`: `AppIcon` draws the Phosphor foreground path alone in Glacier's colours. The generator retains
   the duotone source paths for compatibility. Custom 24-unit artwork can still opt into a tint.
 
-Uplink regenerates the sets with its `tool/phosphor.mjs` and `tool/pixel_icons.py`. Uplink's own code is licensed
+Uplink regenerates the sets with its `tool/phosphor.mjs` and `tool/generators/pixel_icons.py`. Uplink's own code is licensed
 under the MIT License (`LICENSE`); the icon sets keep their own licenses.

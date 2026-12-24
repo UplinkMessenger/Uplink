@@ -11,8 +11,8 @@ plugins {
 /*
  * THE RELEASE KEY. Android installs an update only over an app signed with the same certificate, so every release is
  * signed with one key kept outside the repository: ~/.config/ghostmessaging/signing.properties (or the file
- * $GHOSTMESSAGING_SIGNING names) with storeFile, storePassword, keyAlias and keyPassword. tool/release.mjs makes it
- * the first time. Without it a release build is signed with this machine's debug key, and tool/release.mjs refuses to
+ * $GHOSTMESSAGING_SIGNING names) with storeFile, storePassword, keyAlias and keyPassword. tool/release/release.mjs makes it
+ * the first time. Without it a release build is signed with this machine's debug key, and tool/release/release.mjs refuses to
  * publish that.
  */
 val signingFile = file(System.getenv("GHOSTMESSAGING_SIGNING") ?: "${System.getProperty("user.home")}/.config/ghostmessaging/signing.properties")
@@ -56,7 +56,7 @@ android {
         excludes += listOf("lib/**/libtdjson.so", "lib/**/libsignalsidecar.so", "lib/**/libwhatsappsidecar.so", "lib/**/libmatrixsidecar.so", "lib/**/libmessengersidecar.so", "lib/**/libinstagramsidecar.so", "lib/**/libdiscordsidecar.so", "lib/**/libtwittersidecar.so", "lib/**/libslacksidecar.so", "lib/**/libteamssidecar.so", "lib/**/libgooglechatsidecar.so")
     } }
 
-    // The direct network's core (native/p2p; lib/net/p2p/node_ffi.dart, P2pCore.kt), built by tool/build-p2p.sh android
+    // The direct network's core (native/p2p; lib/net/p2p/node_ffi.dart, P2pCore.kt), built by tool/build/build-p2p.sh android
     // into the app's build folder in the same way: taken in where it is there; without it the app has no direct route
     // and is otherwise the same.
     sourceSets { getByName("main") { jniLibs.srcDir("../../build/p2p/android") } }

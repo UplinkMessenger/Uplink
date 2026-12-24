@@ -431,7 +431,7 @@ class PasswordKey {
   }
 
   /// The proof that whoever has this key knows the password: what the relay is shown before it hands the password's
-  /// copy over (relay/lib/accounts.dart's `acct-get`). HKDF of the key under its own label, so it opens nothing.
+  /// copy over (services/relay/lib/accounts.dart's `acct-get`). HKDF of the key under its own label, so it opens nothing.
   Uint8List get auth => AccountCrypto.hkdf(key, 'ghost-account v1', 'password auth v1');
 
   /// The SHA-256 of [auth], as the relay keeps it (`pwv`), in hex.

@@ -28,7 +28,7 @@ import 'support/space_call_harness.dart';
 import 'support/wallet_harness.dart';
 
 /// Stardust between Uplink and the built-in wallet (lib/stardust/stardust_bridge_api.dart, lib/ui/wallet/
-/// stardust_move.dart): the relay asked as relay/lib/stardust_bridge.dart answers, the voucher checked before it is
+/// stardust_move.dart): the relay asked as services/relay/lib/stardust_bridge.dart answers, the voucher checked before it is
 /// claimed, the claim and the deposit as contract calls the wallet works out, and the page.
 const _words = 'test test test test test test test test test test test junk';
 const _address = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';

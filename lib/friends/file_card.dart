@@ -9,7 +9,7 @@
 /// Where the files are kept: one space of files an account, "sent to friends", its seed made from the key the
 /// account's devices share (as its drive's is, lib/files/drive.dart), so each of them finds the same one. The card
 /// carries that seed, since the relay gives a file only to whoever has its space's token and the file's own id. The
-/// relay lists a space's files to no one (a chat's files are in no list: relay/lib/files.dart), so a friend sent one
+/// relay lists a space's files to no one (a chat's files are in no list: services/relay/lib/files.dart), so a friend sent one
 /// file learns nothing of the others; with the seed they could put files of their own into the space, against its
 /// room. Each file is sealed under its own key, which only its own card carries.
 library;

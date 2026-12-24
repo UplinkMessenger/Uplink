@@ -22,7 +22,7 @@ design below, and §6 what a deploy needs.
 - **Strangers.** On Uplink a stranger reaches you only by a friend request (lib/friends/buddies.dart, the `hello`
   envelope with `buddy: ask`), shown under Contacts › Requests. A request carries a profile and no message. The Spam
   tab (lib/plugins/spam.dart) is for texts and other networks' chats, judged on the phone.
-- **Reactions.** In a chat by username they are texts ("Loved “…”", lib/reactions.dart) folded onto their message; in
+- **Reactions.** In a chat by username they are texts ("Loved “…”", lib/chat/reactions.dart) folded onto their message; in
   a circle space they are `{"t":"react"}` packets, sealed and signed (lib/voice/hangout.dart). The menu is
   lib/ui/message_popover.dart (long press) and lib/ui/message_hover_bar.dart (a computer's mouse).
 

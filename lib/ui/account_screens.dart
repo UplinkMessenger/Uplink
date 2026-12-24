@@ -812,7 +812,7 @@ String _relayHost(String hubUrl) {
 /// On the sign-in screen while the app uses a relay other than Uplink's own (GMFB-25: "Sign-in works only on
 /// the relay the account was made on", and nothing said which relay was asked): which relay is asked, and where an
 /// account made elsewhere is signed in to. Null on any of Uplink's relays, which keep accounts as one (the box holds
-/// them, relay/lib/hub.dart's room home), where there is nothing to say.
+/// them, services/relay/lib/hub.dart's room home), where there is nothing to say.
 String? signInRelayWords(String hubUrl) => sharedHubFor(hubUrl) == Net.defaultHub
     ? null
     : 'You are signing in on ${relayInUseWords(hubUrl).replaceFirst('Your own relay: ', 'your own relay, ')}. An account is kept on the relay it was made on: to sign in to one made on Uplink\'s relay, go back to it first in Settings › Routes.';
@@ -1659,7 +1659,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
         SettingsCallout(child: Text('${Account.instance.store.choice('history_note', '')}. Your conversations with friends go to each device signed in on your account, once. If you don\'t know that device, remove it and change your password.')),
       ],
       _gap(context),
-      // Every device signed in is connected at once since the hub keeps each of a name's devices (relay/lib/hub.dart).
+      // Every device signed in is connected at once since the hub keeps each of a name's devices (services/relay/lib/hub.dart).
       const SettingsCallout(child: Tr('Every device signed in is connected as your account at once, and each gets what is sent to you. Each browser you sign in on, and each private window, is a device of its own here until it signs out or you remove it; an account has room for 20.')),
     ]);
   }

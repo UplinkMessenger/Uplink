@@ -1,5 +1,5 @@
 /// Splitting a CSS value or a selector list at its top level: in a file that imports nothing, so the token sheet's
-/// parser (sheet.dart) is plain Dart and a tool can run it without the engine (tool/token_sheet.dart).
+/// parser (sheet.dart) is plain Dart and a tool can run it without the engine (packages/glacier/lib/token_sheet.dart).
 library;
 
 /// Splits [s] on [sep] where it stands outside every bracket. With a space as the separator, runs of white space are

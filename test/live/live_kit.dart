@@ -13,7 +13,7 @@
 /// - nothing put where real people see it: no Alpha Testers, no Break Uplink, no Notion tickets, no texts sent;
 /// - every circle, room and Files space it makes is cleared before it ends;
 /// - on the chain, reads only, except where a test says what it writes and checks the payer can afford it;
-/// - never tool/stardust_check.dart, never a deploy.
+/// - never services/relay/tool/stardust_check.dart, never a deploy.
 library;
 
 import 'dart:async';

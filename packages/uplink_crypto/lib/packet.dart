@@ -25,14 +25,14 @@ class Envelope {
   /// Whether the sender wants to be told it arrived. Not for chatter (typing), nor for the telling itself.
   final bool ack;
 
-  /// The sending device's forward-secrecy key, as it offers it (lib/net/forward_secrecy.dart, GMFB-26): `f` in the
+  /// The sending device's forward-secrecy key, as it offers it (packages/uplink_crypto/lib/forward_secrecy.dart, GMFB-26): `f` in the
   /// bytes, which a build from before passes over. Null where it offers none.
   final Map<String, dynamic>? fs;
 
   /// Nothing anyone wrote: a friend's profile, what they're playing, a vouch, "typing", a receipt. A route that holds
   /// packets for a closed app says so of it, so the app's check for something new while closed doesn't count it
   /// (GMFB-132, tintin: "on android if there is a new version I get a notification that i have a new message from a
-  /// friend"; relay/lib/hub.dart toPeerQuiet). Anything not known to be so counts, as everything did.
+  /// friend"; services/relay/lib/hub.dart toPeerQuiet). Anything not known to be so counts, as everything did.
   bool get nobodyWrote => switch (kind) {
         'buddy' => const {'me', 'bn', 'vo', 'ga'}.contains(body['s']),
         'vouch' || 'home' || 'typing' || 'ack' || 'ping' => true,
@@ -78,7 +78,7 @@ class Envelope {
 ///     [version and flags][from, 16 bytes][the envelope, sealed with the pair's key or as it is]
 ///     [version and flags | part][from, 16 bytes][which packet, 4 bytes][part number][how many][a piece of the above's last field]
 ///
-/// The flags: 1 sealed, 2 a part, 4 sealed for forward secrecy (lib/net/forward_secrecy.dart, GMFB-26), whose last
+/// The flags: 1 sealed, 2 a part, 4 sealed for forward secrecy (packages/uplink_crypto/lib/forward_secrecy.dart, GMFB-26), whose last
 /// field is laid out as that file says, 8 passed on by a device of the account it was for to the account's own name,
 /// unopened (never passed on again); 8 on a sealed packet that is not forward secret, sealed with the key of its own
 /// direction ([Packet.directed]). A build from before takes a forward-secret packet for an ordinary sealed one,

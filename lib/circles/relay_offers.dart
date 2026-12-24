@@ -309,7 +309,7 @@ class RelayOffers {
   /// A card is made again when this old; the official relay takes one up to 90 days old.
   static const keeperRenewDays = 30;
 
-  /// This device's word that [relay] is its keeper's, to be paid for the storage it gives (relay/lib/storage_pay.dart's
+  /// This device's word that [relay] is its keeper's, to be paid for the storage it gives (services/relay/lib/storage_pay.dart's
   /// KeeperCard): `{"t":"relay-keeper","v":1,"relay":…,"at":…,"by","key","sig"}`, signed by the hub key as an offer is.
   /// Null signed out.
   Future<Map<String, Object?>?> keeperCard(String relay) async {

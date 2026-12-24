@@ -1,6 +1,6 @@
 /// Referring a friend.
 ///
-/// The relay keeps it all (relay/lib/referrals.dart): each person with a verified number has a code; a friend enters
+/// The relay keeps it all (services/relay/lib/referrals.dart): each person with a verified number has a code; a friend enters
 /// it in their first week; the one who referred gets 50, then 200 at 15 active days, then 500 when the friend verifies
 /// a number of their own, the first two locked until then. Here: the code to share, a place to enter a friend's, and
 /// each friend with what they brought. Everything a friend brings spends in the app and is never withdrawn.
@@ -30,7 +30,7 @@ import 'stardust_pass.dart';
 
 export '../friends/add_link.dart' show referralLink;
 
-/// The words a refusal of a code is said in (relay/lib/referrals.dart's claim).
+/// The words a refusal of a code is said in (services/relay/lib/referrals.dart's claim).
 String referralErrorWords(String? code) => switch (code) {
   'code' => 'No one has that code. Check it and try again.'.t,
   'self' => 'That\'s your own code.'.t,

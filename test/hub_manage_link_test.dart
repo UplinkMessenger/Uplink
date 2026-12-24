@@ -12,7 +12,7 @@ import 'package:ghost_messaging/relay_host/remote_relay.dart';
 /// by this install's key, handed to the official relay the relay dialled, and its answer taken only where the relay's
 /// own key signed it for this request. The relay at the other end is the real [ManageServer] the headless relay runs
 /// (its own tests are UplinkMessenger/relay-app's headless/test); the official relay between them is [_Official], which passes frames
-/// as relay/lib/manage_link.dart does. Nothing leaves this machine: the app's own connection is to the official relay
+/// as services/relay/lib/manage_link.dart does. Nothing leaves this machine: the app's own connection is to the official relay
 /// pairing links name, so no other is dialled.
 void main() {
   late Directory dir;
@@ -133,7 +133,7 @@ class _Relay extends ManagedRelay {
 }
 
 /// The app's connection to the official relay the pairing link names: what is said to its keeper of handles is passed
-/// to [server] as relay/lib/manage_link.dart passes it, and its answer comes back on [handles].
+/// to [server] as services/relay/lib/manage_link.dart passes it, and its answer comes back on [handles].
 class _Official extends HubCarrier {
   _Official(this.server, NetSigner signer) : super(url: relayDefaultVia, signer: signer);
   final ManageServer server;

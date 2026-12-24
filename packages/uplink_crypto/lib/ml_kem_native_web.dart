@@ -1,4 +1,4 @@
-/// A browser has no `dart:ffi` and no Rust core: [MlKemNative.available] is false, and lib/net/ml_kem.dart does
+/// A browser has no `dart:ffi` and no Rust core: [MlKemNative.available] is false, and packages/uplink_crypto/lib/ml_kem.dart does
 /// ML-KEM-768 in its own Dart.
 library;
 

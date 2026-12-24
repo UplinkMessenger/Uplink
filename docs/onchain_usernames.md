@@ -190,8 +190,8 @@ name. Otherwise the relay would hand out a name the chain still gives to someone
   reason). Claims and releases are held to the new `test/vectors/name_chain_v1.json`, made with Python's cryptography
   library. Monad testnet's P256VERIFY was checked against that vector. The contract takes either `s` of a signature,
   since the app's signatures aren't made low-s. `script/DeployNames.s.sol` deploys it and names the registrar.
-- **Relay:** `lib/names_chain.dart`, wired in `bin/relay.dart` behind `GHOST_NAMES_CHAIN_CONTRACT` (it needs Stardust
-  v2's payer). `test/names_chain_test.dart` has 11 tests against a fake UplinkNames written from the contract, which
+- **Relay:** `services/relay/lib/names_chain.dart`, wired in `bin/relay.dart` behind `GHOST_NAMES_CHAIN_CONTRACT` (it needs Stardust
+  v2's payer). `services/relay/test/names_chain_test.dart` has 11 tests against a fake UplinkNames written from the contract, which
   checks every signature over its own bytes and counts any reverted transaction sent (none are: each write is tried as
   a call first). The full relay suite passes.
 - **App:** `lib/me/name_chain.dart` (bytes, reading a record, comparing it with the relay, reading Monad directly on a

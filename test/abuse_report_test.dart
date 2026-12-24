@@ -111,7 +111,7 @@ void main() {
       at: 1,
     );
     final sealed = await sealReport(full, signer: KeysSigner(reporter), reviewKeys: marketReviewKeys);
-    // relay/lib/market.dart Market.abuseSealedMost.
+    // services/relay/lib/market.dart Market.abuseSealedMost.
     expect(sealed.length, lessThan(48000));
     // Fitted, it keeps the reported message whatever else goes.
     final fitted = fitReport(full);

@@ -832,7 +832,7 @@ class Buddies extends ChangeNotifier {
 
   /// Whether [b] is off this app's network ([sameNetwork]): on a relay of someone's own, or this app is. What Uplink's
   /// relays keep on the box for all of them (pictures and files, Stardust, who is here, rooms and calls: lib/net/
-  /// official_relays.dart sharedHubFor, relay/lib/hub.dart) reaches a friend on another of them as it does one here
+  /// official_relays.dart sharedHubFor, services/relay/lib/hub.dart) reaches a friend on another of them as it does one here
   /// (Matt, 2026-12-06, of a friend's picture to him in a DM: "it said that i'm on a different relay"); only a friend
   /// beyond is out of reach of those.
   bool beyond(Buddy b) => !sameNetwork(b);
@@ -1134,7 +1134,7 @@ class Buddies extends ChangeNotifier {
   }
 
   /// When each request, by install and username, last had an answer. The relay answers an account so many lookups an
-  /// hour, counted for all its devices together (relay/lib/handles.dart, lookupsAnHour: 120), and strangers' requests
+  /// hour, counted for all its devices together (services/relay/lib/handles.dart, lookupsAnHour: 120), and strangers' requests
   /// could use them all, so that no request could be accepted and nobody added for an hour (found in review,
   /// 2026-11-23): requests are looked up of the app's own accord within the account's budget, which the name watch
   /// shares and the account's devices share out ([_lookups]: LookupBudget.forRequests an hour on this device), each

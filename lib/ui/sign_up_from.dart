@@ -1,6 +1,6 @@
 /// Signing up from an account someone already has.
 ///
-/// - **Discord**: signed in in the browser through the relay server (relay/lib/handles.dart, OAuth), which links the
+/// - **Discord**: signed in in the browser through the relay server (services/relay/lib/handles.dart, OAuth), which links the
 ///   account as Settings › Me does and hands back what Discord said of it: its username, name and picture.
 /// - **Telegram** and **Signal**: connected here as Settings › Networks connects them (Telegram's sign-in, Signal's
 ///   linked-device code), and their own profile read from them: name, username, picture, and the bio or About line as

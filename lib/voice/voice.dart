@@ -109,7 +109,7 @@ class VoiceChannel {
 
   /// A circle's admins-only space (CircleSpace.adminsOnly): the circle owner's public key (33 bytes in hex), whose
   /// signed admin list the relay lets into its call; null for any other. Its call's [room] is then bound to that key
-  /// (relay/lib/hub.dart Hub.adminsOnlyName), so the relay keeps everyone else out. Not kept in the space's JSON: the
+  /// (services/relay/lib/hub.dart Hub.adminsOnlyName), so the relay keeps everyone else out. Not kept in the space's JSON: the
   /// circle's list says it.
   final String? adminsOnlyBy;
 
@@ -249,27 +249,27 @@ abstract class SessionRoute {
   void detach();
 }
 
-/// A route that knows read-only rooms (relay/lib/hub.dart): joined with what binds the room to its circle owner's key and
+/// A route that knows read-only rooms (services/relay/lib/hub.dart): joined with what binds the room to its circle owner's key and
 /// the circle's admin list (`ro`), and told when that list changes. The hub's route is one; a test's may be.
 abstract class ReadOnlyRoute {
   Future<List<String>> joinReadOnly(String room, String token, Map<String, Object?> ro);
   void anchor(String room, Map<String, Object?> grants);
 }
 
-/// A route whose relay hands a room's packet to one in it alone (relay/lib/hub.dart `toRoomOne`), as `takesOne` says:
+/// A route whose relay hands a room's packet to one in it alone (services/relay/lib/hub.dart `toRoomOne`), as `takesOne` says:
 /// what a newcomer is told of who is here goes to them alone, not to the whole room from everyone in it.
 abstract class OneRoute {
   bool get takesOne;
   void sendTo(String room, String to, Uint8List bytes);
 }
 
-/// A route whose relay keeps admins-only rooms (relay/lib/hub.dart: a circle's admins-only call, which only the owner
+/// A route whose relay keeps admins-only rooms (services/relay/lib/hub.dart: a circle's admins-only call, which only the owner
 /// and the admins they signed come into). Where it doesn't (a relay from before), such a call is joined as any other.
 abstract class AdminsOnlyRoute {
   bool get takesAdminsOnly;
 }
 
-/// A route with reactions as packets of their own (relay/lib/hub.dart toRoomReaction): anyone in a room may send one,
+/// A route with reactions as packets of their own (services/relay/lib/hub.dart toRoomReaction): anyone in a room may send one,
 /// even where only some may post (a read-only space), and nothing but a reaction is taken from one.
 abstract class ReactionRoute {
   /// Whether the relay takes them now; where not, a reaction goes as an ordinary kept packet.

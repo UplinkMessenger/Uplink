@@ -17,7 +17,7 @@ import 'package:ghost_relay/relay.dart';
 
 const chunk = FileSeal.chunk;
 
-/// The relay's blobs as relay/lib/files.dart serves them: a sealed file, whole or the Range asked for. It says each
+/// The relay's blobs as services/relay/lib/files.dart serves them: a sealed file, whole or the Range asked for. It says each
 /// range it was asked for, and refuses a request without the space's token.
 class FakeRelay {
   FakeRelay(this.sealed);

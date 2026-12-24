@@ -5,19 +5,19 @@ import 'keccak.dart';
 import 'ml_kem_native.dart';
 
 /// ML-KEM-768, the key encapsulation of NIST FIPS 203 (August 2024; the final standard, not round-3 Kyber), in
-/// pure Dart. It is the half of forward secrecy's one-off keys (lib/net/forward_secrecy.dart) that a quantum computer
+/// pure Dart. It is the half of forward secrecy's one-off keys (packages/uplink_crypto/lib/forward_secrecy.dart) that a quantum computer
 /// can't undo: the two ends make one secret from P-256 and one from this, and the key they use is made from both, so
 /// it holds while either does.
 ///
 /// Written from the standard's own algorithms, with its names: K-PKE.KeyGen, Encrypt and Decrypt (algorithms 13 to
 /// 15) under ML-KEM's KeyGen_internal, Encaps_internal and Decaps_internal (16 to 18), the input checks of section 7,
 /// and implicit rejection: a ciphertext that was changed decapsulates to J(z || c), a secret no one else knows,
-/// never to an error an attacker could learn from. SHA3-256, SHA3-512, SHAKE-128 and SHAKE-256 are lib/net/keccak.dart's
+/// never to an error an attacker could learn from. SHA3-256, SHA3-512, SHAKE-128 and SHAKE-256 are lib/keccak.dart's
 /// (pointycastle's until 2026-12-05, and most of the time then); everything above them is here.
 ///
 /// It must run in a browser too (the web build), where Dart's integers are JavaScript's numbers: exact only to 2^53,
 /// and `<<`, `>>` and `&` keep 32 bits of them. So no value here goes past 2^44 and no shift or mask is used on one
-/// past 2^31, except where [_web] picks a division by 2^32 instead; and the 64-bit Keccak is lib/net/keccak.dart's,
+/// past 2^31, except where [_web] picks a division by 2^32 instead; and the 64-bit Keccak is lib/keccak.dart's,
 /// written for both.
 ///
 /// test/ml_kem_test.dart holds it to two implementations made apart from it: Go 1.26's crypto/mlkem, whose keys,
@@ -32,7 +32,7 @@ import 'ml_kem_native.dart';
 /// shifts instead, and so does every reduction mod q ([_mod]).
 ///
 /// So where the app's Rust core is there (a computer, Android), the work is done there instead ([usesNative];
-/// lib/net/ml_kem_native.dart): Cryspen's libcrux-ml-kem (native/p2p, src/mlkem.rs), formally verified, constant time,
+/// packages/uplink_crypto/lib/ml_kem_native.dart): Cryspen's libcrux-ml-kem (native/p2p, src/mlkem.rs), formally verified, constant time,
 /// and quicker. The four functions below are the same either way, inputs, answers and errors; the Dart is the fallback
 /// (a browser, an iPhone, a core from before) and the reference the core is held to, byte for byte
 /// (test/ml_kem_native_test.dart). Seeds and messages come from [NetCrypto.randomBytes] either way.
@@ -180,7 +180,7 @@ class MlKem768 {
   /// Whether this was compiled to JavaScript, where an integer is a double: there `1` and `1.0` are the same object.
   static const bool _web = identical(1, 1.0);
 
-  // The hashes of section 4.1, lib/net/keccak.dart's. G = SHA3-512 (split in two by its callers), H = SHA3-256,
+  // The hashes of section 4.1, lib/keccak.dart's. G = SHA3-512 (split in two by its callers), H = SHA3-256,
   // J(s) = SHAKE256(s, 32 bytes), PRF_η(s, b) = SHAKE256(s || b, 64η bytes).
   static Uint8List _g(Uint8List a, Uint8List b) => (Keccak.sha3_512()
         ..absorb(a)
@@ -206,7 +206,7 @@ class MlKem768 {
   /// SampleNTT (algorithm 7): a polynomial in the NTT domain from SHAKE128(ρ || j || i), taking 12 bits at a time
   /// and keeping those below q. The XOF is read a block (168 bytes, 56 three-byte groups) at a time for as long as
   /// it takes. Three blocks are nearly always enough, but one entry in 120 needs a fourth (one key in 14, with nine
-  /// entries), so there is no cap. lib/net/keccak.dart's SHAKE carries on from where the last read stopped
+  /// entries), so there is no cap. lib/keccak.dart's SHAKE carries on from where the last read stopped
   /// (test/ml_kem_test.dart reads one in pieces against Go's, and holds a key that needs a fourth block to Go's).
   static Uint16List _sampleNtt(Uint8List rho, int j, int i) {
     final xof = Keccak.shake128()

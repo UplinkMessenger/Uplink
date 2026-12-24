@@ -30,7 +30,7 @@ import 'account.dart' show AccountDevice;
 /// nothing is said for those.
 ///
 /// **What it can't see.** A copied device that never sends a copy to its own account offers it no prekey, and is never
-/// heard from here. Only the relay's hub knows every device signed in under an identity (relay/lib/hub.dart, `_here`).
+/// heard from here. Only the relay's hub knows every device signed in under an identity (services/relay/lib/hub.dart, `_here`).
 class StrangerDevices extends ChangeNotifier {
   StrangerDevices(this.store, {DateTime Function()? now}) : _now = now ?? DateTime.now {
     _read();
@@ -51,7 +51,7 @@ class StrangerDevices extends ChangeNotifier {
   /// A name not heard from for this long is let go: its warning too, and that it was marked as the person's own.
   static const dropAfter = Duration(days: 30);
 
-  /// The most names kept: an account has room for 20 devices (relay/lib/accounts.dart), forward secrecy for 8 of each.
+  /// The most names kept: an account has room for 20 devices (services/relay/lib/accounts.dart), forward secrecy for 8 of each.
   static const mostKept = 32;
 
   static final _hex32 = RegExp(r'^[0-9a-f]{32}$');
@@ -222,7 +222,7 @@ class Stranger {
 
 /// Looks for [StrangerDevices] as the app runs: [checkEvery], and [firstAfter] the routes start. The account's list is
 /// asked for only where a device heard from isn't on the one last asked for, and at most every [listEvery]
-/// (relay/lib/accounts.dart allows 60 signed asks an hour).
+/// (services/relay/lib/accounts.dart allows 60 signed asks an hour).
 class StrangerWatch {
   StrangerWatch({
     required this.devices,

@@ -14,7 +14,7 @@ import 'support/vpn_harness.dart';
 import 'support/wallet_harness.dart';
 
 /// Uplink's VPN as the app runs it (lib/vpn/vpn.dart), against a stand-in authority and node that
-/// keep to relay/lib/vpn_authority.dart's and vpn_node.dart's routes and check the hub key's signatures, a stand-in
+/// keep to services/relay/lib/vpn_authority.dart's and vpn_node.dart's routes and check the hub key's signatures, a stand-in
 /// wallet over WalletConnect (test/support/wallet_harness.dart), and a tunnel that only says what it was told.
 void main() {
   late FakeWcRelay relay;

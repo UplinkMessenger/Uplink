@@ -14,7 +14,7 @@ import 'package:ghost_relay/p256.dart';
 import 'package:ghost_relay/relay.dart';
 
 /// The app's routes (lib/net): the cryptography, a packet in pieces, the switchboard's choosing, and two installs
-/// talking through the real hub (relay/lib/hub.dart) on this machine.
+/// talking through the real hub (services/relay/lib/hub.dart) on this machine.
 
 /// A route made of nothing: what one end sends, the other end's twin is handed. It can be told to lose things, to
 /// keep them, to be down, and it counts what it carried.

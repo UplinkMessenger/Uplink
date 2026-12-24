@@ -3,7 +3,7 @@
 /// person's choice:
 ///
 /// - **Through another relay** ([TunnelWay.hop]): the app's connections to its relay go through a second relay, the
-///   hop (relay/lib/hop.dart, hop_bridge.dart here), TLS to the relay inside. The hop sees this device's address and
+///   hop (services/relay/lib/hop.dart, hop_bridge.dart here), TLS to the relay inside. The hop sees this device's address and
 ///   that it reached the relay, never what it says; the relay sees the hop's address. Worth something only where the
 ///   hop is kept by someone other than the relay's keeper. Only connections to relays go through it (the relay in use,
 ///   and the others the hop says it goes to); anything else goes as it would.
@@ -375,7 +375,7 @@ class Tunnel extends ChangeNotifier {
     return givingUpCloses(() async => ConnectionTask.fromSocket(socksConnect(proxy, onion ?? host, port, secure: secure, tlsHost: host, isolation: isolation, context: context), () {}));
   }
 
-  /// The onion address a relay's hello gave for [host] (relay/lib/hub.dart, `GHOST_ONION`): kept, and gone to through
+  /// The onion address a relay's hello gave for [host] (services/relay/lib/hub.dart, `GHOST_ONION`): kept, and gone to through
   /// Tor from then on. Only an onion address as Tor names them (56 letters and digits) is taken; TLS is still spoken to
   /// the relay's own name over it, so a wrong one would reach nobody.
   void learnOnion(String host, Object? onion) {

@@ -414,7 +414,7 @@ class _PageStore implements BrowserStore {
     // Held up by a connection in another page (one that has not let go yet): that page is told (versionchange) and
     // closes its own, and the deletion goes on. Waited for, so the page doesn't start again with the database there.
     await done.future.timeout(const Duration(seconds: 15), onTimeout: () {});
-    // And the browser told, by the page's own address, to clear everything it keeps for it (relay/lib/web_app.dart,
+    // And the browser told, by the page's own address, to clear everything it keeps for it (services/relay/lib/web_app.dart,
     // app.satellite.im's block: `Clear-Site-Data: "storage"`, answered only where the browser says the asking came from
     // this very page, `Sec-Fetch-Site: same-origin`, which its fetch says by itself): Chromium leaves a deleted
     // database's bytes, its key among them, in the profile's files until it next tidies them, and this takes them away.

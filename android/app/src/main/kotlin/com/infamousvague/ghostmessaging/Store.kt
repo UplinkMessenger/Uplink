@@ -1227,7 +1227,7 @@ class Store(private val context: Context) {
             }
             out += mapOf(
                 "id" to m.id, "kind" to "rcs", "address" to (m.address ?: m.sender ?: ""),
-                // Its reactions apart from its words, drawn once with the rest (lib/reactions.dart): in the words they were
+                // Its reactions apart from its words, drawn once with the rest (lib/chat/reactions.dart): in the words they were
                 // shown twice, there and under it.
                 "body" to text, "reactions" to (m.reactions?.split(Regex("\\s+"))?.filter { it.isNotBlank() } ?: emptyList<String>()), "encrypted" to false,
                 "notice" to null, "date" to m.time, "outgoing" to m.out, "state" to state,

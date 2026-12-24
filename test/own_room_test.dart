@@ -1,5 +1,5 @@
 //
-// What an account sends its own name stays on the relay it was sent from (relay/lib/hub.dart: `to != from.id`), and
+// What an account sends its own name stays on the relay it was sent from (services/relay/lib/hub.dart: `to != from.id`), and
 // each device is on the relay nearest to it. A room is on one relay for all of Uplink's (the rooms' relay), kept for a
 // month, and handed to whoever joins it. So the account's devices meet in a room of their own, made from the key they
 // share (lib/net/own_room.dart): here, what the switchboard does with a route that carries only what is sent by its

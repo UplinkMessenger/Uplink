@@ -93,7 +93,7 @@ class Arrived {
   final String? address;
 
   /// Which of this account's own devices sent it, as the relay's hub vouches (a packet the account sent its own name,
-  /// handed with the device that sent it: relay/lib/hub.dart toPeerFromDevice); null where the route can't say.
+  /// handed with the device that sent it: services/relay/lib/hub.dart toPeerFromDevice); null where the route can't say.
   final String? device;
 }
 

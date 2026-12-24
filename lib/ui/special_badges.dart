@@ -1,4 +1,4 @@
-/// Special badges: given and kept by the relay (relay/lib/handles.dart `specialBadges`), drawn beside a person's name
+/// Special badges: given and kept by the relay (services/relay/lib/handles.dart `specialBadges`), drawn beside a person's name
 /// where the verified-number badge is, and named on their profile card. Who has which comes with the verified-number
 /// answer
 /// (Me.badges), so drawing them asks the relay nothing more.

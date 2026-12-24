@@ -66,7 +66,7 @@ class Analytics {
   ///
   /// **Through the relay, never to PostHog straight**: sent by the device
   /// itself, each batch told PostHog this device's network address. The relay passes a batch on
-  /// as it came, with nothing of the device's (relay/lib/usage_pass.dart), so PostHog sees the relay's address. A relay
+  /// as it came, with nothing of the device's (services/relay/lib/usage_pass.dart), so PostHog sees the relay's address. A relay
   /// that passes none on (one from before, one whose keeper switched it off, one hosted in an app) gets the events
   /// kept here and tried again later, never sent anywhere else.
   static String Function() relayHub = () => Net.instance.hubUrl;

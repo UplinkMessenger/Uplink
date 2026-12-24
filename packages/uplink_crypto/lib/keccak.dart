@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-/// SHA-3 and SHAKE (FIPS 202), for ML-KEM (lib/net/ml_kem.dart): Keccak-f[1600] written for speed in both of the
+/// SHA-3 and SHAKE (FIPS 202), for ML-KEM (packages/uplink_crypto/lib/ml_kem.dart): Keccak-f[1600] written for speed in both of the
 /// places the app's Dart runs.
 ///
 /// pointycastle's Keccak keeps each 64-bit lane as an object of two halves and makes new ones as it goes, about 22 µs a

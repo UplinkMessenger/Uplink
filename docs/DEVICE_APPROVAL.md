@@ -153,7 +153,7 @@ their password is known.
 ## Where the code is
 
 - Relay: branch `device-approval` of uplink-relay (on b8b5bb6; relay main has moved since and it needs rebasing):
-  `lib/accounts.dart`, `lib/hub.dart`, `test/approval_test.dart`, `test/one_network_test.dart`.
+  `services/relay/lib/accounts.dart`, `services/relay/lib/hub.dart`, `services/relay/test/approval_test.dart`, `services/relay/test/one_network_test.dart`.
 - App: branch `device-approval`: `lib/account/account.dart` (signInWithPassword, asks, answerAsk, answered),
   `lib/ui/account_screens.dart` (the wait on the sign-in screen), `lib/ui/sign_in_asks.dart` (the sheet),
   `test/account_approval_test.dart`, `test/sign_in_asks_test.dart`. Its tests run against the relay's branch: the

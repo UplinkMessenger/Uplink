@@ -8,7 +8,7 @@ import 'package:ghost_messaging/market/market_api.dart' show marketUrlFor;
 
 /// The app's build for a browser (lib/web/main.dart, web/): what the page in web/ says,
 /// what is copied into the build beside it, and what the app's address tells the browser at app.satellite.im
-/// (tool/release/deploy-site.mjs) and at a relay's /app/ (relay/lib/web_app.dart, its own test). `node tool/build/build-web.mjs`
+/// (tool/release/deploy-site.mjs) and at a relay's /app/ (services/relay/lib/web_app.dart, its own test). `node tool/build/build-web.mjs`
 /// runs this before it builds, and stops where it fails; a phone's or a computer's release does not (its guards are
 /// test/source_guards_test.dart). The app in a page, as far as it can be held without a browser, is
 /// test/web_start_test.dart; in real engines, tool/web/e2e.mjs.
@@ -114,7 +114,7 @@ void main() {
   });
   // app.satellite.im (tool/release/deploy-site.mjs, tool/lib/web_site.mjs): the app at an address of its own, every answer with the
   // headers both of its addresses are held to (tool/web/headers.json; the relay's are held to it in
-  // relay/test/web_app_test.dart), and the page's own policy with satellite.im's hub as the header.
+  // services/relay/test/web_app_test.dart), and the page's own policy with satellite.im's hub as the header.
   test('app.satellite.im\'s block sends every header on the list, and the page\'s policy with satellite.im\'s hub', () {
     final script = File('tool/release/deploy-site.mjs').readAsStringSync();
     final list = jsonDecode(File('tool/web/headers.json').readAsStringSync()) as Map;
@@ -143,7 +143,7 @@ void main() {
     expect(feedbackUrlFor('wss://satellite.im/hub').toString(), 'https://satellite.im/feedback');
     expect(FilesApi.baseFor('wss://satellite.im/hub').toString(), 'https://satellite.im/files');
     // What the page asks for as it signs out or is removed (lib/web/browser_web.dart, the relay's own in
-    // relay/lib/web_app.dart): the browser told to clear everything it keeps for the address. Answered before any file
+    // services/relay/lib/web_app.dart): the browser told to clear everything it keeps for the address. Answered before any file
     // is looked for, and checked on the box as a visitor gets it.
     // Only to the page itself (Sec-Fetch-Site: same-origin): from anywhere else it is a file that isn't there, or a link
     // to it from another site would sign the person out (third review, A2).

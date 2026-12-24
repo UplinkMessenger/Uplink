@@ -10,7 +10,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// A Files space on the relay that is really there (relay/lib/files.dart, behind satellite.im/files):
+/// A Files space on the relay that is really there (services/relay/lib/files.dart, behind satellite.im/files):
 ///
 ///     flutter test tool/net/live_files_test.dart --dart-define=FILES=https://satellite.im/files
 ///

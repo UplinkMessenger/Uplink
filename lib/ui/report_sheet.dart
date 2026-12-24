@@ -85,7 +85,7 @@ Future<String> sendReportLive(AbuseReport report, {MarketApi? market}) async {
 /// Whether a report can go from here: from anywhere but a page made for a relay other than Uplink's own.
 /// Reports go to Uplink's own review ([sendReportLive], MarketApi.live). A page reaches it only where its
 /// build names satellite.im's hub, as app.satellite.im's does: its policy names the review's address (tool/lib/web_site.mjs),
-/// and the relay lets that page read the answer (relay/lib/relay.dart, GHOST_APP_ORIGIN). A page from another relay
+/// and the relay lets that page read the answer (services/relay/lib/relay.dart, GHOST_APP_ORIGIN). A page from another relay
 /// may speak to that relay alone, and its sheet says where to report from instead ([ReportForm]).
 bool reportsGoFromHere({bool? browser, String? hub}) => !(browser ?? Sms.browser) || marketIsOwn(hub ?? Net.instance.hubUrl);
 

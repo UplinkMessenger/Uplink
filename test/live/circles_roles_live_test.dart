@@ -336,7 +336,7 @@ void main() {
     expect(sam.holds(c), isNotNull);
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 5)));
 
-  // What the circle's room keeps is handed oldest first (relay/lib/hub.dart keptFor), so someone let back after a ban
+  // What the circle's room keeps is handed oldest first (services/relay/lib/hub.dart keptFor), so someone let back after a ban
   // who opens the link reads the manifest that banned him before the one that let him back. Whoever is online answers
   // his asking with the newest (CircleRoom 'sync?'); with nobody online the room's history is all there is.
   test('let back after a ban, he opens the link while nobody is online: the room\'s history alone keeps him in', () async {

@@ -5,7 +5,7 @@
 /// is the one bound to the owner's key, posts billed where the circle says). Everything a person made is cleared, and
 /// every room left, when the test ends.
 ///
-/// A circle's rooms are on the box (relay/lib/hub.dart, "rooms kept on one relay"): a person on any other relay reaches
+/// A circle's rooms are on the box (services/relay/lib/hub.dart, "rooms kept on one relay"): a person on any other relay reaches
 /// them over that relay's link to it, which is what these tests put to work.
 library;
 

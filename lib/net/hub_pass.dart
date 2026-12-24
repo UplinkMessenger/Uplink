@@ -6,7 +6,7 @@ import 'package:pointycastle/export.dart' show HMac, PBKDF2KeyDerivator, Pbkdf2P
 import 'package:uplink_crypto/aside.dart';
 import 'package:uplink_crypto/crypto.dart';
 
-/// A relay's pass phrase as the app shows it knows it (relay/lib/hub.dart: passKeyOf, passProof): a relay hosted from
+/// A relay's pass phrase as the app shows it knows it (services/relay/lib/hub.dart: passKeyOf, passProof): a relay hosted from
 /// someone's app may ask everyone who uses it for one (lib/relay_host). The phrase never leaves the device: what is
 /// said is a proof for the one connection and the one install signing in, which is no use anywhere else. Seen on a
 /// local network, a phrase can be tried against it as fast as [rounds] allows: so a long phrase is what stands in the

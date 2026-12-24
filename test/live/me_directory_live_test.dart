@@ -6,14 +6,14 @@
 ///     UPLINK_LIVE=1 flutter test test/live/me_directory_live_test.dart
 ///
 /// Uplink's twenty relays are one directory (lib/net/official_relays.dart, sharedHubFor): every `{"dir": …}` an app
-/// says on one of the nineteen is answered by the box over the link that relay keeps with it (relay/lib/hub.dart,
+/// says on one of the nineteen is answered by the box over the link that relay keeps with it (services/relay/lib/hub.dart,
 /// _sharedWithRooms), and a plain username asked from one of them goes to the box as a lookup on another relay
 /// (Buddies._whoisPlain, Homes.whois with Homes.directoryHost).
 ///
 /// What it leaves behind: nothing it can take back. Every username it claims is a random `e2e_` one, given up again
 /// at the end whether the test passed or not; every kept blob is emptied; the invite word is dropped. It never sends a
 /// text, never files a feedback ticket, never moves Stardust, and never says a real person's name. Each claim leaves
-/// the box a locked welcome entry for that throwaway identity (relay/lib/handles.dart _welcome: locked until a number
+/// the box a locked welcome entry for that throwaway identity (services/relay/lib/handles.dart _welcome: locked until a number
 /// is a month old, which a test identity never has).
 library;
 
@@ -59,7 +59,7 @@ String _testName() => 'e2e_${List.generate(8, (_) => 'abcdefghijklmnopqrstuvwxyz
 const _fictional = '+15550100199';
 
 /// A connection that says which device it is as it signs in, as an app with a device name does: the hub replaces a
-/// connection of the same identity and device with a newer one (relay/lib/hub.dart, 4409), so two devices of one
+/// connection of the same identity and device with a newer one (services/relay/lib/hub.dart, 4409), so two devices of one
 /// identity in this one process each need their own name (HubCarrier.device is one for the whole process).
 class _DeviceLink implements HubLink, HubLinkEnd {
   _DeviceLink(this._link, this._device);

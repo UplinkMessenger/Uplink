@@ -60,7 +60,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   static const defaultIce = <Map<String, Object>>[];
 
   /// The STUN server beside the relay's TURN server [turn] (an RTCIceServer entry as the hub hands it out,
-  /// relay/lib/turn.dart): coturn answers a STUN request on the port it takes TURN on (relay/deploy's
+  /// services/relay/lib/turn.dart): coturn answers a STUN request on the port it takes TURN on (services/relay/deploy's
   /// turnserver.conf.example sets no `no-stun`), so each `turn:host:port` names `stun:host:port`, once. A `turns:`
   /// address (TLS) names none: WebRTC asks STUN over UDP alone. Empty where there is no relay for calls, and then a
   /// connection finds only the addresses its own device knows (enough on one network; the relay carries the rest).
@@ -77,7 +77,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     return stun.isEmpty ? const [] : [{'urls': stun}];
   }
 
-  /// The relay's TURN server for calls as the hub last handed it out with a room joined (relay/lib/turn.dart,
+  /// The relay's TURN server for calls as the hub last handed it out with a room joined (services/relay/lib/turn.dart,
   /// HubCarrier.callRelay), asked for as each connection is made; null or none: direct only.
   final Map<String, Object>? Function()? relay;
 
@@ -202,7 +202,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     }
   }
 
-  /// Where the app plays what arrives itself (a browser: lib/voice/call_sound.dart), what plays it.
+  /// Where the app plays what arrives itself (a browser: packages/uplink_voice/lib/call_sound.dart), what plays it.
   final CallSound _out = CallSound();
 
   /// How much of each person is heard from where this device stands in an open space (open_space.dart): 1 is all.
@@ -761,7 +761,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
 
   /// Whether a Mac's call goes through Apple's voice processing, which there is echo cancelling, noise suppression and
   /// the turning down of every other app in one: only where "Lower other sounds in calls" asks for it
-  /// (lib/voice/ducking.dart), and not with echo cancelling off, which it cannot be had without.
+  /// (packages/uplink_voice/lib/ducking.dart), and not with echo cancelling off, which it cannot be had without.
   bool get _applesProcessing => _os == 'macos' && settings.duckOthers && settings.useEcho;
 
   /// Whether a call here can only talk and play through the system's own microphone and speaker: a Mac's without
@@ -1009,7 +1009,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     _keepMic();
     // WebRTC's sound made first on a computer (SoundDevices.ready), so that what VoiceFx.apply tells the Mac's reaches
     // it: until it is made there is nothing to tell (macos/Runner/VoiceFx.swift answers 0), and in the first call after
-    // the app opened, Apple's voice processing, which turns other apps down (lib/voice/ducking.dart), was still allowed
+    // the app opened, Apple's voice processing, which turns other apps down (packages/uplink_voice/lib/ducking.dart), was still allowed
     // as the microphone opened.
     await sound.ready();
     // The native processing first: what it can run decides whether WebRTC's own noise suppression is asked for.

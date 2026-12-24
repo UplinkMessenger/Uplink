@@ -298,7 +298,7 @@ Future<({int status, String body, DateTime? date, int ms})> _ask(Uri url, {Objec
 }
 
 /// What is wrong with Monad's testnet server asked at [url], or null: its newest block, which a relay's /chain passes on
-/// too (its chain's number it doesn't: relay/lib/chain_pass.dart's methods).
+/// too (its chain's number it doesn't: services/relay/lib/chain_pass.dart's methods).
 Future<String?> _monad(Uri url) async {
   try {
     final r = await _ask(url, post: {'jsonrpc': '2.0', 'id': 1, 'method': 'eth_blockNumber', 'params': <Object>[]});

@@ -164,7 +164,7 @@ abstract class GroupsPort {
 /// With no route that costs nothing up, nothing is sent ([sendText] says so): a group has no text to fall back to.
 ///
 /// **What a member was not handed.** A route that is up need not reach everyone: with no relay and the local network
-/// route linked to two of five members (lib/net/lan), what is written goes to those two and no route takes it for the
+/// route linked to two of five members (packages/uplink_routes/lib/lan), what is written goes to those two and no route takes it for the
 /// other three, and with nothing more done they never had it, though the conversation said "sent" (found in the
 /// review of the local network route, 2026-11-26). So what a member was not handed is owed to them: kept with the
 /// app's choices, and sent, in the order it was written and under the name it first had (so one that did arrive after

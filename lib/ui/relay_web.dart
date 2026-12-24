@@ -5,7 +5,7 @@
 /// with the old coasts standing in until they come.
 ///
 /// Relays added by hand (Settings › Routes › Relay server › Your relays) are on it too where they say where they are
-/// (relay/lib/place.dart): each a diamond, not a dot, in the colour of how it answers, ringed while in use, pressed
+/// (services/relay/lib/place.dart): each a diamond, not a dot, in the colour of how it answers, ringed while in use, pressed
 /// to move to it. So are the relays the person's circles have taken in (lib/net/circle_relay_places.dart), named by
 /// their circle and not
 /// pressed: the app goes onto those only by falling back (lib/net/circle_fallback.dart).

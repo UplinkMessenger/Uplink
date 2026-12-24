@@ -3,7 +3,7 @@
 /// on every platform, a browser too.
 ///
 /// - **Its own address**, `ghost-relay://<relay name>?n=<node id>&via=<the public relay it stays linked to>`: the
-///   relay's name is made from its key as an install's is (relay/lib/federation.dart); `n` is the device it runs on
+///   relay's name is made from its key as an install's is (services/relay/lib/federation.dart); `n` is the device it runs on
 ///   on the direct network, where it can be reached over Direct (a hub connection on channel 1:
 ///   lib/net/p2p/node.dart); `via` is the public relay it stays linked to. What a home record names for its people
 ///   (lib/net/home_record.dart, hostedAddress), and what the relay picker takes: the app it runs in dials it in memory,

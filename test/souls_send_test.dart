@@ -27,7 +27,7 @@ import 'support/space_call_harness.dart';
 /// the card as words an older build can read, the sending against a stand-in relay (it goes, there aren't enough, the
 /// relay is one from before this), and when a card may say souls were sent.
 ///
-/// The relay's own rules are tested in relay/test/souls_send_test.dart; this stand-in keeps counts and receipts the
+/// The relay's own rules are tested in services/relay/test/souls_send_test.dart; this stand-in keeps counts and receipts the
 /// same way, and answers as it does.
 class _Relay {
   _Relay(this.souls);

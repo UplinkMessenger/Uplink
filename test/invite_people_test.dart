@@ -82,7 +82,7 @@ final _channel = VoiceChannel(seed: 'a' * 64, name: 'Friday hang');
 /// The inviting install's key, which signs each copy left.
 final _inviter = NetKeys.generate();
 
-/// The relay's keeper of invites, in memory, as relay/lib/invites.dart answers: the install that verified [verified]
+/// The relay's keeper of invites, in memory, as services/relay/lib/invites.dart answers: the install that verified [verified]
 /// is the one handed its invites.
 class _Relay {
   _Relay({this.verified});

@@ -1404,7 +1404,7 @@ class InstalledPlugins extends ChangeNotifier {
   // --- withdrawals ------------------------------------------------------------------------------------------------
 
   /// The most of the withdrawals list taken, its withdrawals and its retirements: the Marketplace reads no more
-  /// (lib/market/market_api.dart MarketReads), and the relay never keeps more (relay/lib/market.dart revocationsMost
+  /// (lib/market/market_api.dart MarketReads), and the relay never keeps more (services/relay/lib/market.dart revocationsMost
   /// and retirementsMost, which a relay test holds to these). 5,000 was fewer than a list of 1 MiB held, so a longer
   /// list was refused whole on every device and no withdrawal reached one (review, 2026-11-20).
   static const int revocationsTaken = 25000, retirementsTaken = 100;

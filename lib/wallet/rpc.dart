@@ -6,7 +6,7 @@
 ///
 /// **Through the relay**: asked by the device itself, each server saw this
 /// device's network address beside the wallet address or transfer it was asked about. Every question goes through the
-/// relay in use instead ([viaRelay]; relay/lib/chain_pass.dart), which passes it on with nothing of the device's, so
+/// relay in use instead ([viaRelay]; services/relay/lib/chain_pass.dart), which passes it on with nothing of the device's, so
 /// the server sees the relay's address. A relay that passes none on (one from before, or hosted in an app) gives no
 /// answer, and nothing is asked straight.
 ///

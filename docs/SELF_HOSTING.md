@@ -369,5 +369,5 @@ journalctl -u ghost-relay -f                    # or: docker compose logs -f rel
 ```
 
 The program says on start what it has: pairings and handles kept, Files spaces, whether a TURN server is set, and
-which sign-ins are on. `dart test` in `relay/` includes `test/self_host_test.dart`, which starts the program with an
+which sign-ins are on. `dart test` in `services/relay/` includes `test/self_host_test.dart`, which starts the program with an
 empty environment and checks the sample env file lists every variable the relay reads.

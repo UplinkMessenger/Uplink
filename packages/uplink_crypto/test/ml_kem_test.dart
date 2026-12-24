@@ -7,7 +7,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/ml_kem.dart';
 import 'package:pointycastle/export.dart';
 
-/// ML-KEM-768 (lib/net/ml_kem.dart) held to two implementations made apart from it. Go 1.26's crypto/mlkem, through
+/// ML-KEM-768 (packages/uplink_crypto/lib/ml_kem.dart) held to two implementations made apart from it. Go 1.26's crypto/mlkem, through
 /// test/vectors/ml_kem_768.json (tool/ml_kem_vectors.go writes it): its keys from seeds, its derandomized
 /// encapsulations, its implicit rejection values, the keys it refuses, and its own 100-round accumulated test.
 /// OpenSSL 3.5 or later, asked live where it is installed (skipped where it isn't, so CI passes without it): a key

@@ -1,7 +1,7 @@
 /// Invites that waited on the relay for this phone's number, taken once the number is verified and offered here.
 ///
 /// Someone texted an invite to a space or circle (lib/invites/text_invites.dart) left a sealed copy on the relay, kept
-/// by a hash of this number. When the number is verified in Settings › Me (a code texted to it, relay/lib/handles.dart),
+/// by a hash of this number. When the number is verified in Settings › Me (a code texted to it, services/relay/lib/handles.dart),
 /// and whenever the app meets the relay again with one verified, those copies are fetched (the relay gives them only
 /// to the install that verified that number), opened with a key made from the number, and offered: a circle among the
 /// Circles tab's invites with its banner, a space on the "invited you" ring. Neither is joined until Join is pressed:

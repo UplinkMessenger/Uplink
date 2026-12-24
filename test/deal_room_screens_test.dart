@@ -22,7 +22,7 @@ import 'support/space_call_harness.dart';
 /// downloads are offered, its title), copies it and shows it; Shared links lists the space's links with how each
 /// stands and how often it was opened; one link shows who opened what, and is turned off, on again, and removed after
 /// asking. What the requests are and how they are signed is test/deal_rooms_test.dart's; the relay is stood in for by
-/// [_Relay], answering as relay/lib/shares.dart does.
+/// [_Relay], answering as services/relay/lib/shares.dart does.
 void main() {
   const space = VoiceChannel(seed: '9393939393939393939393939393939393939393939393939393939393939393', name: 'Series A', kind: SpaceKind.files);
   final signer = KeysSigner(NetKeys.generate());
@@ -336,7 +336,7 @@ class _Vault implements DealKeyVault {
 
 typedef _Request = ({String method, Uri url, Map<String, String> headers, List<int> body});
 
-/// The relay's share routes (relay/lib/shares.dart), kept in memory.
+/// The relay's share routes (services/relay/lib/shares.dart), kept in memory.
 class _Relay implements FilesHttp {
   final requests = <_Request>[];
   final shares = <Map<String, Object?>>[];

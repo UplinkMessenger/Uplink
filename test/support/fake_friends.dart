@@ -103,7 +103,7 @@ class FakePort implements FriendsPort {
   final hubOnly = <String>{};
 
   /// The account's other device is away (its app closed): the relay keeps what is sent to the account's own name
-  /// ([mineHeld]) and says so, as relay/lib/hub.dart does while no other connection of the name is there, until
+  /// ([mineHeld]) and says so, as services/relay/lib/hub.dart does while no other connection of the name is there, until
   /// [twinBack] hands it over, oldest first.
   bool twinAway = false;
   final mineHeld = <Envelope>[];
@@ -156,7 +156,7 @@ class FakePort implements FriendsPort {
     return Delivery(envelope.id, via: 'hub', handed: Handed.passed, acked: envelope.ack);
   }
 
-  // As the hub hands it: with the device that sent it (relay/lib/hub.dart toPeerFromDevice).
+  // As the hub hands it: with the device that sent it (services/relay/lib/hub.dart toPeerFromDevice).
   void _handToTwin(FakePort t, Envelope envelope, {String via = 'hub'}) =>
       t._in.add(Received(Peer(id: 'mine', key: Uint8List(32)), envelope, via, arrived: Arrived(via, Uint8List(0), device: hubDevice)));
 

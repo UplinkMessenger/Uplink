@@ -7,7 +7,7 @@ import '../chat/reactions.dart' show isEmojiRun;
 /// Each person's each emoji on a message is on or off, with when that was said, and the newest word wins (so a
 /// reaction taken off and put back on, said in any order or said again by the hub's kept packets, ends as it was last
 /// left). Said in the room as `react` (`id` the message, `e` the emoji, `on`, `at`), sent apart from other packets where
-/// the relay takes reactions (relay/lib/hub.dart toRoomReaction) so that someone who may not post in a read-only space
+/// the relay takes reactions (services/relay/lib/hub.dart toRoomReaction) so that someone who may not post in a read-only space
 /// may still react; a device coming in is handed them with the history (`reacts`).
 ///
 /// Since 2026-12-11 each is signed by whoever said it (lib/voice/space_seals.dart), its seal kept with it, so that

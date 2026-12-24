@@ -128,7 +128,7 @@ class Net extends ChangeNotifier implements PeerBook {
   /// [isFriend] says whether that install is a friend's.
   bool callDirectWith(String id, {required bool Function(String id) isFriend}) => directChosen && !helpersOnly && isFriend(id);
 
-  /// The relay server the app is given: ours. Anyone can run their own (relay/README.md) and put its address here.
+  /// The relay server the app is given: ours. Anyone can run their own (services/relay/README.md) and put its address here.
   static const defaultHub = 'wss://$backendHost/hub';
 
   /// The relay server an install uses where the person has chosen none: ours ([defaultHub]) on every phone and
@@ -345,7 +345,7 @@ class Net extends ChangeNotifier implements PeerBook {
   /// Heard from the direct network, the ledger and its check: [direct] goes up.
   void _directChanged() => direct.value++;
 
-  // --- the local network route (lib/net/lan; GMFB-24) -----------------------------------------------------------------
+  // --- the local network route (packages/uplink_routes/lib/lan; GMFB-24) -----------------------------------------------------------------
 
   /// What the local network route stands on (lan_wire.dart): sockets on a phone or a computer, nothing in a browser or
   /// on an iPhone, and nothing under a test unless it hands in a network of its own (it would open ports on the
@@ -923,7 +923,7 @@ class Net extends ChangeNotifier implements PeerBook {
       final madeDirect = wantDirect && directOn;
       final p2p = _p2p = madeDirect ? _makeDirect(signer, device, app) : null;
       if (p2p != null) routes.add(p2p.carrier);
-      // The local network route (lib/net/lan), where this build has the ground for one: made with the others and left
+      // The local network route (packages/uplink_routes/lib/lan), where this build has the ground for one: made with the others and left
       // off, opening nothing, until the person switches it on ([lanOn]). A computer's runs whenever it is on, a phone's
       // while the app is in use.
       final ground = _lanGround;

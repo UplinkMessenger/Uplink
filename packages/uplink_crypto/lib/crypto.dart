@@ -118,7 +118,7 @@ class NetCrypto {
 
   /// Plain ECDH on P-256: the 32-byte x of [mine]'s private half times [theirs] (33 bytes, compressed). Null when
   /// [theirs] is no point on the curve. What [conversationKey] stands on, and forward secrecy's one-off keys
-  /// (lib/net/forward_secrecy.dart); never a key on its own, always through [hkdf] first.
+  /// (packages/uplink_crypto/lib/forward_secrecy.dart); never a key on its own, always through [hkdf] first.
   static Uint8List? agree(NetKeys mine, List<int> theirs) {
     if (theirs.length != 33 || (theirs[0] != 2 && theirs[0] != 3)) return null;
     try {
@@ -144,7 +144,7 @@ class NetCrypto {
   /// [clear] sealed with [key]: twelve random bytes, then AES-256-GCM's output and its tag.
   static Uint8List seal(List<int> key, List<int> clear) {
     final nonce = randomBytes(12);
-    // FastGcm: pointycastle's GCM bytes, many times faster (lib/net/fast_gcm.dart).
+    // FastGcm: pointycastle's GCM bytes, many times faster (packages/uplink_crypto/lib/fast_gcm.dart).
     return _after(nonce, FastGcm(key).seal(nonce, _aad, Uint8List.fromList(clear)));
   }
 

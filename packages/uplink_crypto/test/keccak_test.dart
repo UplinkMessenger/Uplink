@@ -6,7 +6,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/keccak.dart';
 import 'package:pointycastle/export.dart';
 
-/// lib/net/keccak.dart held to pointycastle's SHA-3 and SHAKE, which it replaces for ML-KEM, at every length around a
+/// lib/keccak.dart held to pointycastle's SHA-3 and SHAKE, which it replaces for ML-KEM, at every length around a
 /// block's edge and in pieces, and to FIPS 202's examples.
 void main() {
   Uint8List pcShake(int bits, Uint8List data, int length) {

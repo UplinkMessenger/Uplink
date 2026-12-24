@@ -120,7 +120,7 @@ class ChannelProgress {
   String? error;
 }
 
-/// The relay keeps at most 10,000 files a store (relay/lib/files.dart maxBlobs): files stop coming before that, so
+/// The relay keeps at most 10,000 files a store (services/relay/lib/files.dart maxBlobs): files stop coming before that, so
 /// the chunks and the index still have room.
 const archiveFilesMost = 9000;
 

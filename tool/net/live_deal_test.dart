@@ -11,7 +11,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:uplink_crypto/file_seal.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 
-/// A deal room's link on a relay that is really there (relay/lib/shares.dart, lib/files/deal_link.dart), for the
+/// A deal room's link on a relay that is really there (services/relay/lib/shares.dart, lib/files/deal_link.dart), for the
 /// viewer (website/public/d/) to open:
 ///
 ///     flutter test tool/net/live_deal_test.dart --dart-define=FILES=http://127.0.0.1:8799/files --dart-define=OUT=/tmp/deal.txt

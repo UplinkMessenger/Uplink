@@ -1,10 +1,10 @@
 /// The relay's own address for plain HTTP beside its hub: what the app asks of the relay itself (a link preview's page,
-/// relay/lib/peek.dart) and what it has the relay pass on to others so they see the relay's address and not this
-/// device's (usage events to PostHog, relay/lib/usage_pass.dart; a wallet's questions to a chain,
-/// relay/lib/chain_pass.dart).
+/// services/relay/lib/peek.dart) and what it has the relay pass on to others so they see the relay's address and not this
+/// device's (usage events to PostHog, services/relay/lib/usage_pass.dart; a wallet's questions to a chain,
+/// services/relay/lib/chain_pass.dart).
 library;
 
-/// The header a relay's passed-on answer carries, naming what passed it on (relay/lib/pass_on.dart, passHeader): a
+/// The header a relay's passed-on answer carries, naming what passed it on (services/relay/lib/pass_on.dart, passHeader): a
 /// relay from before answers a plain request it has no route for with 200 and its own name, which this tells apart.
 const relayPassHeader = 'x-relay-pass';
 

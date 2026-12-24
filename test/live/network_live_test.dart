@@ -210,7 +210,7 @@ void main() {
     final gave = _homeAnswer(x.hub, bKeys.id);
     xHomes.give(bRec.toJson());
     expect((await gave)['ok'], isTrue);
-    // London keeps nothing for a name that has never signed in there, record or not (relay/lib/federation.dart, the
+    // London keeps nothing for a name that has never signed in there, record or not (services/relay/lib/federation.dart, the
     // `!_knows(to)` refusal): Sydney says B's record to it and tries once more (`to`), and is refused again. Either way
     // the app's own sending again (lib/friends/friends.dart) is what brings it.
     final packet = NetCrypto.randomBytes(40);

@@ -36,7 +36,7 @@ class _FakeLink implements HubLink {
 /// A relay's card for its hello: a real key, so its name is made from it.
 Map<String, Object?> _card(NetKeys k) => {'id': k.id, 'key': base64Encode(k.public), 'fed': true};
 
-/// A hello from the relay [k], with the hub's number [nonce], signed for as reached at [at] (relay/lib/federation.dart,
+/// A hello from the relay [k], with the hub's number [nonce], signed for as reached at [at] (services/relay/lib/federation.dart,
 /// signReached) where [at] is given.
 Map<String, Object?> _hello(NetKeys k, {String nonce = '', String? at, bool hosted = true}) {
   final n = nonce.isEmpty ? 'd' * 64 : nonce;

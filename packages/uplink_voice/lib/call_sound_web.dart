@@ -4,7 +4,7 @@ import 'dart:js_interop_unsafe';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStreamTrack;
 import 'package:web/web.dart' as web;
 
-/// A browser's (lib/voice/call_sound.dart): each person's sound in an audio element of the page's own, kept out of
+/// A browser's (packages/uplink_voice/lib/call_sound.dart): each person's sound in an audio element of the page's own, kept out of
 /// sight in one box, at their volume, silenced as RtcMedia says, through the speaker chosen where the browser lets a
 /// page choose one.
 class CallSound {

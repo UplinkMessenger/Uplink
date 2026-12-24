@@ -8,7 +8,7 @@ import 'package:meta/meta.dart';
 /// What Settings › Host Relay's dashboard draws of a circle relay (docs/CIRCLE_RELAYS.md, section 1): its traffic over
 /// the last minute, hour and day, the month against its cap, what kind it was, its storage by kind and by room, its
 /// hops and its drive. Counts only, by the hash of each room: never a member's name or address. Made by
-/// lib/relay_host/relay_host_io.dart from the relay's own counts (relay/lib/traffic.dart) every few seconds while it
+/// lib/relay_host/relay_host_io.dart from the relay's own counts (services/relay/lib/traffic.dart) every few seconds while it
 /// runs; pure, so any build can draw it.
 @immutable
 class RelayStats {

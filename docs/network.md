@@ -160,7 +160,7 @@ and showed the moment they went Invisible; limits that were shared, so a strange
 could keep friends from finding or linking; everything kept by a run's name alone, so one friend could close
 another's link or hold any number; floods of beacons or of a friend's frames stopping the app's isolate; a route
 that had been stopped still answering a knock; errors of a connection nobody took. Each is a test now:
-`test/lan_review_test.dart` (a network in memory) and `test/lan_sockets_test.dart` (real sockets on loopback, with
+`packages/uplink_routes/test/lan_review_test.dart` (a network in memory) and `packages/uplink_routes/test/lan_sockets_test.dart` (real sockets on loopback, with
 the floods said from another isolate).
 
 `test/lan_test.dart` (the words; two friends finding each other, linking and carrying; what the network sees; who
@@ -441,7 +441,7 @@ Arti (free)". The relay sees the device's network address, as any server it talk
 | --- | --- | --- |
 | One way out | `tunnel.dart` (`Tunnel`, `TunnelHttpOverrides`) | Every `HttpClient` the app makes gets its connections from `Tunnel.connect` (set as `HttpOverrides.global` on `main`'s first line): through the tunnel where it carries the host, as dart:io would otherwise. The hub's WebSocket among them: dart:io makes its own client once, at the first dial, so after the overrides are set, and the factory asks the tunnel afresh for each connection |
 | SOCKS5 | `socks.dart` | Both ends, on loopback: the app's connections out through a proxy (the name handed on, never an address looked up here, so the device's DNS isn't told either), TLS spoken to the host itself inside, since `connectionFactory` must hand back a TLS socket for https |
-| Through another relay | `hop_bridge.dart`; the relay's `lib/hop.dart` | A SOCKS5 proxy whose every connection is a WebSocket to the hop's `/hop?to=<relay>`. Carries connections to the relay in use and to the relays the hop says it goes to, TLS only; anything else goes as before |
+| Through another relay | `hop_bridge.dart`; the relay's `services/relay/lib/hop.dart` | A SOCKS5 proxy whose every connection is a WebSocket to the hop's `/hop?to=<relay>`. Carries connections to the relay in use and to the relays the hop says it goes to, TLS only; anything else goes as before |
 | Through Tor | `tor_core.dart` (`tor_core_io.dart`, `_web.dart`); the core's `src/tor.rs` | Arti in the Rust core (`native/p2p`), behind five C functions (`ghost_tor_start`, `_state`, `_progress`, `_problem`, `_stop`). Started only when chosen; its SOCKS5 proxy carries everything the app connects to, each host on circuits of its own (the host as SOCKS username, which Arti keeps apart), and a relay whose hub said an onion address (`GHOST_ONION`) is reached there |
 
 Rules it keeps:
@@ -460,7 +460,7 @@ Rules it keeps:
 - Through a hop, everyone the hop carries is one place at the relay, so a place's limits there are theirs together.
 
 Tested in `test/tunnel_test.dart` (a stand-in proxy, a stand-in hop, an `HttpClient` and a WebSocket over TLS through
-the tunnel, fail-closed), `test/hide_from_relay_test.dart`, and the relay's `test/hop_test.dart`.
+the tunnel, fail-closed), `test/hide_from_relay_test.dart`, and the relay's `services/relay/test/hop_test.dart`.
 
 ## SMS
 

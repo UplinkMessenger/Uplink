@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'crypto.dart';
 import 'fast_gcm.dart';
 
-/// A Files space's files sealed end to end. The relay keeps them (relay/lib/files.dart) and never has a key to them.
+/// A Files space's files sealed end to end. The relay keeps them (services/relay/lib/files.dart) and never has a key to them.
 ///
 /// - Each file has a key of its own (32 random bytes) and is sealed in chunks of [chunk] bytes, each with AES-256-GCM.
 ///   Chunks let a file go up and come down a piece at a time, without being read into memory whole, pick up where a
@@ -61,7 +61,7 @@ class FileSeal {
 
   /// Chunk [index] of a file, sealed: its bytes then GCM's tag.
   static Uint8List sealChunk(List<int> key, List<int> prefix, String fileId, int index, bool last, List<int> plain) {
-    // FastGcm: the same bytes as pointycastle's GCM at about ten times the speed (lib/net/fast_gcm.dart).
+    // FastGcm: the same bytes as pointycastle's GCM at about ten times the speed (packages/uplink_crypto/lib/fast_gcm.dart).
     return FastGcm(key).seal(_nonce(prefix, index), _aad(fileId, index, last), plain is Uint8List ? plain : Uint8List.fromList(plain));
   }
 
@@ -76,7 +76,7 @@ class FileSeal {
   }
 
   /// The chunks of a run: each one's number, whether it is the file's last, and where its bytes are in the run (its
-  /// plain bytes for [sealRun], its sealed bytes for [openRun], [sealed] saying which). What lib/net/file_seal_async.dart
+  /// plain bytes for [sealRun], its sealed bytes for [openRun], [sealed] saying which). What packages/uplink_crypto/lib/file_seal_async.dart
   /// walks too, so a browser seals and opens exactly these chunks. Throws (sealing) or stops short with a null end
   /// (opening) where the run's bytes don't hold its last chunk whole.
   static Iterable<({int index, bool last, int start, int end})> runChunks({required int size, required int first, required int length, required int chunkSize, required bool sealed}) sync* {

@@ -1,6 +1,6 @@
 //
 // Since 0.13.26 each device moves itself to the relay nearest to it (lib/net/auto_relay.dart), and a relay never
-// passes what an account sends its own name to another relay (relay/lib/hub.dart: `to != from.id`). So a phone on one
+// passes what an account sends its own name to another relay (services/relay/lib/hub.dart: `to != from.id`). So a phone on one
 // of Uplink's relays and a computer on another shared nothing: the copies of every message, the read marks and the
 // catching up each sat in a mailbox on a relay the other device never signs in on. Seen on the live relays on
 // 2026-12-07 (two connections of one identity: the packet crossed on one relay, and never between New Jersey, Toronto

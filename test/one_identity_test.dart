@@ -31,7 +31,7 @@ import 'account_flow_test.dart' show Device, FakeTexts;
 /// devices at once: a call moves to the device that came last, a space's chat does not count one's other device as
 /// someone here, and what was made or seen under an old key is carried over to the identity.
 
-/// The relay's rooms as they are kept since a person can be there from several devices (relay/lib/hub.dart): one place
+/// The relay's rooms as they are kept since a person can be there from several devices (services/relay/lib/hub.dart): one place
 /// for an id with every device of it; who is here is said leaving out one's own id; 'came' is said only for an id's
 /// first device and 'went' only for its last; a packet goes to every other connection there, the sender's own other
 /// devices included.

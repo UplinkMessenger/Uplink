@@ -15,7 +15,7 @@ import 'hub_carrier.dart' show NetSigner;
 ///
 /// What is signed ([signedBytes]): the words `ghost-home v1` and a newline, then the name (16 bytes), the count (4
 /// bytes, big end first), the time (8 bytes), how many addresses (1 byte), and each address as its length (1 byte)
-/// and its bytes. The relay checks the same bytes (relay/lib/home_record.dart), and both are held to
+/// and its bytes. The relay checks the same bytes (services/relay/lib/home_record.dart), and both are held to
 /// test/home_record_vectors.json.
 class HomeRecord {
   HomeRecord._(this.a, this.k, this.h, this.n, this.t, this.s);
@@ -48,7 +48,7 @@ class HomeRecord {
   static const ahead = Duration(minutes: 5);
 
   /// How long a record is good for, from its time: after it, it says nothing, so a relay someone left can't speak for
-  /// them by an old record they signed (relay/lib/home_record.dart, the same). An account makes a new one well before
+  /// them by an old record they signed (services/relay/lib/home_record.dart, the same). An account makes a new one well before
   /// (lib/net/homes.dart).
   static const goodFor = Duration(days: 30);
 
@@ -57,7 +57,7 @@ class HomeRecord {
 
   /// Which of two records for one account is believed: above nothing where it is [x]. The higher count; of two with
   /// one count, the later made; of two made at the same moment too, the greater signature, byte by byte. The relay
-  /// orders them the same (relay/lib/home_record.dart), and both are held to test/home_record_vectors.json.
+  /// orders them the same (services/relay/lib/home_record.dart), and both are held to test/home_record_vectors.json.
   static int order(HomeRecord x, HomeRecord y) {
     if (x.n != y.n) return x.n.compareTo(y.n);
     if (x.t != y.t) return x.t.compareTo(y.t);
@@ -145,7 +145,7 @@ class HomeRecord {
 
 /// A hub's address as two relays compare them: `wss` or `ws`, the host in lower case, the port only where it is not
 /// the scheme's own, the path without a slash at its end, and nothing else. Null where [address] is not a hub's
-/// address. The relay writes the same (relay/lib/home_record.dart).
+/// address. The relay writes the same (services/relay/lib/home_record.dart).
 String? canonicalHub(String address) {
   if (address.length > HomeRecord.maxAddress) return null;
   final Uri u;
@@ -204,7 +204,7 @@ bool goodRelayHost(String host) => host.length <= 120 && _relayHost.hasMatch(hos
 String? hubOfHost(String host) => goodRelayHost(host) ? canonicalHub('wss://$host/hub') : null;
 
 /// Whether [host] (as written after a username's `@`) is one this app will dial to ask a name of: held to the relay's
-/// own rules for what it dials (relay/lib/fed_dial.dart; found in the review, 2026-11-23): the usual port (443) and no
+/// own rules for what it dials (services/relay/lib/fed_dial.dart; found in the review, 2026-11-23): the usual port (443) and no
 /// other, a name on the internet (not one of the names kept for a machine's own network, like `.local` or
 /// `.internal`), and never an address on this machine or its network written as numbers. Typed or pasted text is
 /// someone else's choice: `x@192.168.1.1:22` is not dialled.
@@ -228,7 +228,7 @@ bool dialableRelayHost(String host) {
 }
 
 /// Whether the four bytes [b] are an IPv4 address on the public internet: none of the ranges for this machine, a
-/// private network, link-local, carrier NAT, documentation, multicast or reserved (relay/lib/fed_dial.dart's own).
+/// private network, link-local, carrier NAT, documentation, multicast or reserved (services/relay/lib/fed_dial.dart's own).
 bool publicIPv4(List<int> b) {
   if (b.length != 4) return false;
   final a = b[0], c = b[1];

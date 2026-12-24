@@ -1,7 +1,7 @@
 /// Sharing a hosted relay with everyone on Uplink (docs/CIRCLE_RELAYS.md, section 8).
 ///
 /// A switch in Settings › Host Relay, off by default, kept as `"public": bool` in the relay's `limits.json`. Shared,
-/// the relay asks the official relays it links to for public standing (relay/lib/public_relays.dart); they watch its
+/// the relay asks the official relays it links to for public standing (services/relay/lib/public_relays.dart); they watch its
 /// link for a day before they give it any work, and every bit of work comes through them, sealed: nobody's app ever
 /// connects to it, and it never sees anyone's address, name or what they say. The dashboard shows the share as one
 /// more line, like a circle's.

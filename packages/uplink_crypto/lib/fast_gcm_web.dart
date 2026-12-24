@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart';
 
-/// AES-GCM in a browser (lib/net/fast_gcm.dart): pointycastle's GCMBlockCipher, which works a byte at a time and so
+/// AES-GCM in a browser (packages/uplink_crypto/lib/fast_gcm.dart): pointycastle's GCMBlockCipher, which works a byte at a time and so
 /// gives the same bytes whatever an integer is. Everything about it that a caller can see is fast_gcm_64.dart's: a
 /// 96-bit nonce and a 128-bit tag, the tag after the sealed bytes; what comes back is a list of its own, exactly as
 /// long as what is in it; and the same things are refused in the same way.

@@ -381,7 +381,7 @@ void main() {
     // The grant, exactly as Ana signed it, where the relay reads it and shows it to the official relay (stage 4).
     expect(host.grants.single, hal.circles.relaysOf(c).single.grant);
     expect(host.grants.single, allOf(containsPair('t', 'relay-grant'), containsPair('relay', relay), containsPair('room', roomHashOf(c))));
-    // And the official relay believes it, by its signature and Ana's standing (relay/lib/circle_grants.dart).
+    // And the official relay believes it, by its signature and Ana's standing (services/relay/lib/circle_grants.dart).
     expect(rg.CircleGrantChecks().grant(host.grants.single, relay: relay, now: DateTime.now()), roomHashOf(c));
 
     host.chosen = {};

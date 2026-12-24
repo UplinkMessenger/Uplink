@@ -1,7 +1,7 @@
 /// Reaching a circle relay without anyone seeing an address (docs/CIRCLE_RELAYS.md, section 4). A member's app never
 /// connects straight to a circle relay kept by someone else: it goes through a hop, which carries its bytes on to the
 /// circle relay over the link that
-/// relay keeps (relay/lib/hop.dart, `/hop?relay=<name>`; relay/lib/hop_link.dart). The hop sees this device's address
+/// relay keeps (services/relay/lib/hop.dart, `/hop?relay=<name>`; services/relay/lib/hop_link.dart). The hop sees this device's address
 /// and which relay it went to, never what it says or which circle; the circle relay sees the hop.
 ///
 /// - **Which hop** ([CircleHop.pick]): one of the circle's other relays at random, where it can be dialled; an official
@@ -19,7 +19,7 @@ import 'dart:math';
 import 'tunnel.dart';
 
 /// One of a circle's relays, as its live grant names it (`Circles.relaysOf(circle)`, stage 2): the relay's name
-/// (relay/lib/federation.dart) and where it can be dialled as a hop, where it can (a host, with its port where not 443).
+/// (services/relay/lib/federation.dart) and where it can be dialled as a hop, where it can (a host, with its port where not 443).
 class CircleRelayWay {
   const CircleRelayWay({required this.name, this.address});
 

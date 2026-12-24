@@ -170,12 +170,12 @@ per writer per host, 3 people, 30 days held, three missed days before the chunks
 
 ## 7. As built (2026-12-12)
 
-- **Relay** (`relay/` submodule, branch `storage-pay`, not pushed): `lib/storage_pay.dart` (`StoragePay`, `KeeperCard`,
+- **Relay** (`relay/` submodule, branch `storage-pay`, not pushed): `services/relay/lib/storage_pay.dart` (`StoragePay`, `KeeperCard`,
   `PlacedChunk`); `Files.eachPlacedChunk` and `Files.avoidPlacing` (a relay that missed a check three days running is
   given no new file; what it holds stays); the keeper card in `CircleGrantsFile`, in the circle relay's hello and its
   `grants` frames, and `Federation.onKeeper` on the official side (only for a link that stands as a circle relay's);
   `GET /rewards/storage?relay=<name>`; `GHOST_STORAGE_PAY=1` and `GHOST_STARDUST_STORAGE_POOL` in `bin/relay.dart` and
-  the sample env. Only with `GHOST_FED_CIRCLES=on`. Tests: `test/storage_pay_test.dart` and one in
+  the sample env. Only with `GHOST_FED_CIRCLES=on`. Tests: `services/relay/test/storage_pay_test.dart` and one in
   `test/circle_relays_test.dart`.
 - **App:** `HostLimits.storagePay`; `RelayOffers.keeperCard` and the card passed with the grants
   (`ManagedRelay.setGrants(…, keeper:)`, the relay folder's `grants.json`, the `set-grants` request); the dashboard

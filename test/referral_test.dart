@@ -11,7 +11,7 @@ import 'package:ghost_messaging/ui/souls.dart';
 import 'support/space_call_harness.dart';
 
 /// Locked Stardust and referring a friend.
-/// The relay's side is relay/test/stardust_locks_test.dart.
+/// The relay's side is services/relay/test/stardust_locks_test.dart.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));

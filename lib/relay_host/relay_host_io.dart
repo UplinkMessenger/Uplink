@@ -64,7 +64,7 @@ void writeRelayLimits(Directory dir, HostLimits limits) {
   tmp.renameSync(f.path);
 }
 
-/// The relay's own reading of [limits], the same JSON (relay/lib/host_limits.dart).
+/// The relay's own reading of [limits], the same JSON (services/relay/lib/host_limits.dart).
 relay.HostLimits _forRelay(HostLimits limits) => relay.HostLimits.fromJson(limits.toJson())!;
 
 /// All three file stores reserve space synchronously. Each admission check must
@@ -119,7 +119,7 @@ RelayHosting? makeRelayHost() {
 }
 
 /// A relay hosted from the app (docs/OPEN_NETWORK.md, section 5): the same hub satellite.im runs
-/// (relay/lib/hub.dart), in the app.
+/// (services/relay/lib/hub.dart), in the app.
 ///
 /// - **Its own key and folder**, under the folder this copy of the app keeps everything in (`relay/`: on a computer
 ///   beside the app's store, on Android in the app's files): `relay-key.json` (its name to everyone), `homes.json`
@@ -127,13 +127,13 @@ RelayHosting? makeRelayHost() {
 /// - **Small limits**, through the hub's own: 200 connections, 32 MB kept for people who are away (24 MB held for
 ///   them, 8 MB of what rooms keep), a budget of 16 MB for what connections hold on their way in and out, and the
 ///   federation's queue for its public relay 8 MB.
-/// - **A pass phrase**, where the person sets one: the hub's own option (relay/lib/hub.dart, `pass`), asked of everyone
+/// - **A pass phrase**, where the person sets one: the hub's own option (services/relay/lib/hub.dart, `pass`), asked of everyone
 ///   who uses it, this app included (in memory it gives the proof as anyone does).
 /// - **Reached three ways:** by this app in memory ([dialHere]: a HubLink straight to a HubSocket, no socket); by
 ///   devices on the same network at `ws://address:port/hub` ([lanUrls]); and over Direct by anyone given its address
 ///   ([directUrl]), a hub connection on channel 1 to this device's node, with Direct on at both ends.
 /// - **Linked to a public relay** (`via`, satellite.im's): it dials out as a relay with no address does and asks to stay
-///   (relay/lib/federation.dart), so nothing needs to reach in; its people's home records name it
+///   (services/relay/lib/federation.dart), so nothing needs to reach in; its people's home records name it
 ///   (`ghost-relay://<its name>?via=…`) and others reach them through that link. satellite.im doesn't take such links yet
 ///   ([viaLink] says so, as the public relay answered).
 /// - **Up while the app runs:** on a computer as long as it is open; on Android while the app is in use (stopped a
@@ -807,7 +807,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     notifyListeners();
   }
 
-  /// The link helpers its people's direct links use (relay/lib/hub.dart `helpers`): those this device's own relay last
+  /// The link helpers its people's direct links use (services/relay/lib/hub.dart `helpers`): those this device's own relay last
   /// named, kept so the relay names them still once this app is on it.
   List<String> _helpers() {
     final now = _p2p()?.helpers ?? const <String>[];
@@ -927,7 +927,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     final hub = _hub;
     final upgrade = WebSocketTransformer.isUpgradeRequest(r);
     if (hub != null && upgrade && r.uri.path.endsWith('/hub')) return hub.accept(r);
-    // A circle relay's Files spaces (relay/lib/files.dart): plain HTTP under /files/.
+    // A circle relay's Files spaces (services/relay/lib/files.dart): plain HTTP under /files/.
     final files = _files;
     if (files != null && !upgrade && r.uri.pathSegments.firstOrNull == 'files') return files.handle(r);
     r.response
@@ -1753,7 +1753,7 @@ class _MeteredVia implements ChunkSocket {
 }
 
 /// A hub connection over the direct network, as the hub holds it ([HubSocket]): each message one frame of the stream
-/// ([DirectFrames]), what waits to go out counted against the hub's budget as a WebSocket's is (relay/lib/ws_door.dart),
+/// ([DirectFrames]), what waits to go out counted against the hub's budget as a WebSocket's is (services/relay/lib/ws_door.dart),
 /// so a device that reads nothing can't make the app hold more than its share.
 class _DirectSocket implements HubSocket {
   _DirectSocket(this._stream, WireBudget budget, {required this.onGone}) {

@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 
-/// The authority (`/vpn`) and its nodes (`/node-<code>`) as relay/lib/vpn_authority.dart and vpn_node.dart answer.
+/// The authority (`/vpn`) and its nodes (`/node-<code>`) as services/relay/lib/vpn_authority.dart and vpn_node.dart answer.
 class FakeAuthority {
   static const gb = 1000 * 1000 * 1000;
   static final serverKey = base64Encode(List.filled(32, 7));

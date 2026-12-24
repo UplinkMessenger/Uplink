@@ -8,7 +8,7 @@ import 'dart:math' as math;
 /// stroke. An open path is never washed, since a fill closes it with a straight line from its end to its start. An
 /// icon with no closed shape has no body and stays an outline.
 ///
-/// Pure Dart, with nothing of Flutter's in it: tool/lucide.dart runs it to make lib/art/lucide.g.dart, where the
+/// Pure Dart, with nothing of Flutter's in it: tool/lucide.dart runs it to make packages/uplink_icons/lib/lucide.g.dart, where the
 /// page makes iconWash.css from the same rule.
 class IconShape {
   const IconShape(this.tag, this.attrs);

@@ -78,7 +78,7 @@ void main() {
   tearDown(() => HubCarrier.device = device);
 
   test('a window whose place on the relay a second window took leaves the call and stays out of it', () async {
-    // A real hub (relay/lib/hub.dart) in memory, and every window's own carrier dialling it again 40 ms after it is
+    // A real hub (services/relay/lib/hub.dart) in memory, and every window's own carrier dialling it again 40 ms after it is
     // put off, as the app's does after 3 s.
     final memory = MemoryHub();
     final matt = NetKeys.generate(), maya = NetKeys.generate();

@@ -24,7 +24,7 @@
 ///   copies the track into the MP4.
 /// - Windows: windows/runner/call_video.cpp (a renderer on each track through
 ///   flutter_webrtc's `MediaTrackForId`, frames scaled over the plate there, Media Foundation's H.264 writer fed NV12),
-///   and lib/voice/mp4_merge.dart puts the track in after the voices. Where that Windows has no H.264 encoder the
+///   and packages/uplink_voice/lib/mp4_merge.dart puts the track in after the voices. Where that Windows has no H.264 encoder the
 ///   picture's file can't be begun, and the recording is the voices, as it is said to be when it starts.
 library;
 

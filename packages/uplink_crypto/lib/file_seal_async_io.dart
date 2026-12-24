@@ -7,7 +7,7 @@ import 'crypto.dart';
 import 'fast_gcm.dart';
 import 'file_seal.dart';
 
-/// FileSeal on another isolate (lib/net/file_seal_async.dart): the app's own way.
+/// FileSeal on another isolate (packages/uplink_crypto/lib/file_seal_async.dart): the app's own way.
 class SealAsync {
   SealAsync._();
 

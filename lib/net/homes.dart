@@ -53,7 +53,7 @@ class HomeError implements Exception {
 ///   (asked back with `home?`, and held to this account's key) before it moves anything.
 /// - **The account's other devices** ([others]): each is on the relay nearest it (lib/net/auto_relay.dart), and a relay
 ///   takes what another relay passes it from someone only where their record names that relay
-///   (relay/lib/federation.dart, `_speaksFor`). A record naming one relay, the newest device's, left every other device
+///   (services/relay/lib/federation.dart, `_speaksFor`). A record naming one relay, the newest device's, left every other device
 ///   of the account unable to write to a friend on another relay (found on Uplink's own relays, 2026-12-11). So the
 ///   record names this device's relay first, where friends' relays pass what is for the account, then the relays the
 ///   account's other devices are on, as their own records name them first ([fromOwnDevice]), the latest heard, up to
@@ -429,7 +429,7 @@ class Homes extends ChangeNotifier {
 
   /// Signs in at the relay at [url], where the account is moving, and gives it [rec] there, as the account's own,
   /// before any other relay or friend is given it ([moveTo]). A relay takes what another relay passes it for someone
-  /// only where they have signed in there or given it their own record there (relay/lib/federation.dart, `_knows`): a
+  /// only where they have signed in there or given it their own record there (services/relay/lib/federation.dart, `_knows`): a
   /// record given by another relay doesn't count. Given out first, the record sent friends' packets to the new relay
   /// in the moments before the app signed in there, which refused them twice, and the friend's app said "their relay
   /// would not take it" until it sent them again (found with the live suite on Uplink's relays, 2026-12-11). Signed

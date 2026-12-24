@@ -15,9 +15,9 @@ import 'switchboard.dart';
 ///
 /// What an account sends its own name (the copy of each message, the read marks, the catching up) is handed to its
 /// devices connected to that relay, or kept there for the first of them to sign in; a relay never passes it to another
-/// relay (relay/lib/hub.dart). Since 0.13.26 each device moves to the relay nearest to it, so a phone and its computer
+/// relay (services/relay/lib/hub.dart). Since 0.13.26 each device moves to the relay nearest to it, so a phone and its computer
 /// are seldom on the same one, and each device's copies sat in a mailbox the other never opens. A room is not a
-/// relay's own: Uplink's relays all keep theirs in one place (the rooms' relay, relay/lib/federation.dart), a room
+/// relay's own: Uplink's relays all keep theirs in one place (the rooms' relay, services/relay/lib/federation.dart), a room
 /// keeps what is marked to be kept for a month, and whoever joins is handed what it kept since a time they name. So
 /// the account's devices meet in a room made from the key they share, and nobody who lacks that key can find it.
 ///
@@ -67,7 +67,7 @@ class OwnRoom {
   static const keptId = 'own', liveId = 'own-live';
 
   /// How many devices are remembered, the latest heard; as many as a relay holds of one account at a time
-  /// (relay/lib/hub.dart maxDevices). And for how long after each was last heard.
+  /// (services/relay/lib/hub.dart maxDevices). And for how long after each was last heard.
   static const mostHeard = 8;
   static const heardFor = Duration(days: 60);
 
@@ -90,7 +90,7 @@ class OwnRoom {
   /// public key ([owner], what it signs in with, the same on each of its devices): every device of the account finds
   /// the same room, on any relay, and nobody else can name it.
   ///
-  /// The room is the account's own on the relay, as a circle's admins-only call is its admins' (relay/lib/hub.dart
+  /// The room is the account's own on the relay, as a circle's admins-only call is its admins' (services/relay/lib/hub.dart
   /// adminsOnlyName): its name is made from [base] and [owner] together, and the relay lets into it, and keeps what is
   /// sent there from, only who signs in as [owner]. A relay the account signs in through is told the room and its token
   /// as it joins, and anyone who had them could otherwise have come into the room on the rooms' relay: taken it while

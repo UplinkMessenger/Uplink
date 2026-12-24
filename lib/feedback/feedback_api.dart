@@ -90,7 +90,7 @@ class FeedbackError implements Exception {
   String toString() => message;
 }
 
-/// Whether a relay's answer says it takes no feedback at all: none set up there (503, relay/lib/feedback.dart), or a
+/// Whether a relay's answer says it takes no feedback at all: none set up there (503, services/relay/lib/feedback.dart), or a
 /// relay from before it took any (404).
 bool feedbackNotTaken(FeedbackError e) => e.status == 503 || e.status == 404;
 

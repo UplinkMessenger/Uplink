@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Google Messages' web connection on the phone itself (Matt, 2026-11-15: "Can you build the on phone google messages
- * connection too?"): the sidecar (sidecar/gmessages, AGPL-3.0, built for Android as libgmsidecar.so) run beside the
+ * connection too?"): the sidecar (native/bridges/gmessages, AGPL-3.0, built for Android as libgmsidecar.so) run beside the
  * app, as the computers run it, so Uplink has Google Messages' conversations whole without its notifications: RCS
  * and texts, pictures, reactions, and their delivered and read marks.
  *

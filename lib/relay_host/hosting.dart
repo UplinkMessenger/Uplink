@@ -12,7 +12,7 @@ import 'relay_stats.dart';
 bool hostAwayIn(AppLifecycleState state) => state == AppLifecycleState.paused || state == AppLifecycleState.hidden || state == AppLifecycleState.detached;
 
 /// A relay hosted from this device, as the screens and the routes see it (docs/OPEN_NETWORK.md, section 5). What runs
-/// it is lib/relay_host/relay_host_io.dart, the same hub satellite.im runs (relay/lib/hub.dart), on the Mac, Windows,
+/// it is lib/relay_host/relay_host_io.dart, the same hub satellite.im runs (services/relay/lib/hub.dart), on the Mac, Windows,
 /// Linux and
 /// Android; an iPhone and a browser have none (lib/relay_host/relay_host.dart makes nothing there). Off unless the
 /// person switches it on.

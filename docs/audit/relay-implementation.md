@@ -70,18 +70,18 @@ expiry or host shutdown. Normal routing resumes when an official relay responds.
 
 | Area | Behavior and limits |
 | --- | --- |
-| [Routing](../../relay/lib/hub.dart) | An isolated satellite rejects shared room and directory work with a retry signal. Independent relays remain usable. Restoring the home link triggers a jittered reconnect. Existing divergent stores are preserved. |
-| [Peer forwarding](../../relay/lib/federation.dart) | With a data directory, waiting receipts follow a batched journal flush. Pending packets survive a restart until expiry. The journal binds to the relay identity. Failed reads block forwarding and readiness. A crash after delivery but before cleanup can produce a duplicate. |
-| [Retention](../../relay/lib/held_store.dart) | Memory-only admissions on a persistent hub, unreadable segments and failed flushes invalidate continuity. Confirmed writes to a disk-backed room wait for a shared checkpoint with a 20 ms batching timer. At most 2,048 receipts wait per hub. An explicitly memory-only host can acknowledge admission to memory. |
+| [Routing](../../services/relay/lib/hub.dart) | An isolated satellite rejects shared room and directory work with a retry signal. Independent relays remain usable. Restoring the home link triggers a jittered reconnect. Existing divergent stores are preserved. |
+| [Peer forwarding](../../services/relay/lib/federation.dart) | With a data directory, waiting receipts follow a batched journal flush. Pending packets survive a restart until expiry. The journal binds to the relay identity. Failed reads block forwarding and readiness. A crash after delivery but before cleanup can produce a duplicate. |
+| [Retention](../../services/relay/lib/held_store.dart) | Memory-only admissions on a persistent hub, unreadable segments and failed flushes invalidate continuity. Confirmed writes to a disk-backed room wait for a shared checkpoint with a 20 ms batching timer. At most 2,048 receipts wait per hub. An explicitly memory-only host can acknowledge admission to memory. |
 | [Replay](../../lib/net/hub_carrier.dart) | A tagged join declares its backlog count and ends with an ordered binary marker. Space history waits for processing and its local checkpoint before advancing. A missing marker, wrong count or failed checkpoint leaves the previous cursor. Older ordinary joins never advance on time alone. Older own-room joins can use their existing mark. |
 | [Space outbox](../../lib/voice/hangout_outbox.dart) | On capable hubs, ordinary retained space messages persist through a missing receipt and retry with backoff, keeping their signed message IDs. Bounded local queues, server quotas and expiry still apply. Live traffic, reactions and older senders keep their existing delivery contracts. |
-| [Account storage](../../relay/lib/handles.dart) | The journal in `sync.log` overlays `handles.json`. Writes check the base revision and optional store epoch, return after journal flush, and accept an identical retry. Corruption blocks sync. The store refuses quota growth instead of evicting another account. Older readers keep their wire shape and a connection-scoped base where available. |
+| [Account storage](../../services/relay/lib/handles.dart) | The journal in `sync.log` overlays `handles.json`. Writes check the base revision and optional store epoch, return after journal flush, and accept an identical retry. Corruption blocks sync. The store refuses quota growth instead of evicting another account. Older readers keep their wire shape and a connection-scoped base where available. |
 | [Device coordination](../../lib/me/me.dart) | Request IDs, stale-connection checks, conditional reads, coalesced sibling notifications and less frequent repair polling. The app and extension preserve revision information. Profile, provider and plugin choices retain the legacy document. The [six optional groups](../../lib/plugins/portable_sync.dart) use separate sealed snapshots, item revisions, deterministic conflict resolution, deletion markers and per-account local pending state. |
 | [Inbox lists](../../lib/kept_lists.dart) | Explicit set keys and linked chats, three-way merges and removals, fresh reads before writes and retries. Unrelated scalar flags and structured state stay outside the set merger. |
-| [Push](../../relay/lib/pushes.dart) | Indexed registration lookup, a 1,024-entry queue, eight sends in flight, per-attempt results and protection against delayed removal of a replacement token. |
+| [Push](../../services/relay/lib/pushes.dart) | Indexed registration lookup, a 1,024-entry queue, eight sends in flight, per-attempt results and protection against delayed removal of a replacement token. |
 | [Route timing](../../lib/net/official_relays_io.dart) | Successful HTTP samples only. Sample each relay once and refine the current route and two finalists, up to 29 requests for 20 hosts. Selection estimates both legs and bypasses the normal margin when the current route is unusable. |
-| [Circle history](../../relay/lib/circle_relays.dart) | Granted rooms can receive new sealed history through the CLI, embedded and headless paths. Capacity checks, bounded retries, deduplication, grant metadata on disk and revocation checks apply. Counters report admissions, failures and retries. An admission alone cannot prove recoverability. |
-| [Operations](../../relay/lib/relay.dart) | Startup and drain gates, store failure reporting, dirty retries, file metadata failure responses, aggregate health counters, a 512 MiB provisioned service limit and a container with curl for APNs. |
+| [Circle history](../../services/relay/lib/circle_relays.dart) | Granted rooms can receive new sealed history through the CLI, embedded and headless paths. Capacity checks, bounded retries, deduplication, grant metadata on disk and revocation checks apply. Counters report admissions, failures and retries. An admission alone cannot prove recoverability. |
+| [Operations](../../services/relay/lib/relay.dart) | Startup and drain gates, store failure reporting, dirty retries, file metadata failure responses, aggregate health counters, a 512 MiB provisioned service limit and a container with curl for APNs. |
 
 ## Deployment and recovery
 
@@ -121,13 +121,13 @@ expiry or host shutdown. Normal routing resumes when an official relay responds.
   The 397-test app run and follow-ups of 91 and 109 tests passed, with overlapping coverage.
   The hosted window passed 6 tests, the headless service 22 and the mocked
   rollout and release pipeline 10. The extension typecheck passed.
-- The [local probe](relay_probe.dart) found zero split writes, rejected a stale second write,
+- The [local probe](../../tool/perf/relay_probe.dart) found zero split writes, rejected a stale second write,
   recovered the committed value before a directory snapshot, refused excess room retention and
   changed the continuity marker after a low-disk restart. A subsequent
-  [two-relay regression](../../relay/test/room_home_test.dart) passed with the other 11 room-home
+  [two-relay regression](../../services/relay/test/room_home_test.dart) passed with the other 11 room-home
   tests. It checked that a receipt and the ordered replay end crossed the edge, only home stored the
   frame, and a sibling on home could read the same account revision.
-- The [AOT benchmark](relay_push_bench.dart) used a fake sender and 50,000 registrations.
+- The [AOT benchmark](../../tool/perf/relay_push_bench.dart) used a fake sender and 50,000 registrations.
   Median time per 100 synthetic holds was 1.46 ms for a registered recipient and 1.31 ms for a
   miss. The [original ranges](relay.md#1-stop-scanning-the-phone-registry-on-every-offline-packet)
   were 216–382 ms and 261–520 ms respectively. This measures local CPU and queue work only.

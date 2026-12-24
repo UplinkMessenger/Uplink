@@ -8,7 +8,7 @@ package com.infamousvague.ghostmessaging
  *
  * `ghost:bg1:` and one of:
  * - `none`: the plain page.
- * - `preset:dusk`: one of the app's washes, by its name (lib/backgrounds.dart).
+ * - `preset:dusk`: one of the app's washes, by its name (lib/appearance/backgrounds.dart).
  * - `color:#RRGGBB`: one colour.
  * - `wash:#RRGGBB,#RRGGBB,#RRGGBB,#RRGGBB`: a wash's top and bottom in the light theme, then in the dark: what
  *   "Match my wallpaper" is on the phone that sent it, since the other phone's wallpaper is its own.

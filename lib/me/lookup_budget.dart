@@ -1,7 +1,7 @@
 /// The relay's directory lookups (Me.whois) this account makes of its own accord, the name watch's
 /// (lib/net/name_watch.dart) and the friend requests' checks (lib/friends/buddies.dart), held to one budget (the second
 /// review, 2026-11-23). The relay answers an account 120 lookups an hour, counted for all its devices together: they
-/// sign in as one identity (relay/lib/handles.dart). What the app looks up of its own accord takes no more than
+/// sign in as one identity (services/relay/lib/handles.dart). What the app looks up of its own accord takes no more than
 /// [mostAnHour] of them for the whole account, shared out among the account's devices it knows of ([share]), and the rest
 /// are left to the person: their adds and Accepts, which always ask, and the add-friend drawer's lookups as a name is
 /// typed. The requests' checks leave a third of a device's share to the name watch, so strangers' requests can't stop
@@ -104,7 +104,7 @@ class LookupBudget {
     return first == null || first + _hour > until ? until : first + _hour;
   }
 
-  /// Whether [e] is the relay saying too many lookups (relay/lib/handles.dart: "Too many lookups. Try again in a
+  /// Whether [e] is the relay saying too many lookups (services/relay/lib/handles.dart: "Too many lookups. Try again in a
   /// while.").
   static bool isRefusal(Object e) => '$e'.contains('Too many lookups');
 

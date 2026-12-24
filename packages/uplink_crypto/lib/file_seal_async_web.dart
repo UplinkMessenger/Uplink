@@ -7,7 +7,7 @@ import 'package:web/web.dart' as web;
 import 'crypto.dart';
 import 'file_seal.dart';
 
-/// FileSeal's chunks sealed and opened by the browser's own AES-GCM (lib/net/file_seal_async.dart): each chunk under
+/// FileSeal's chunks sealed and opened by the browser's own AES-GCM (packages/uplink_crypto/lib/file_seal_async.dart): each chunk under
 /// [FileSeal.nonceOf] and bound to [FileSeal.aadOf], with a 128-bit tag after its bytes, as FastGcm writes it.
 class SealAsync {
   SealAsync._();

@@ -243,7 +243,7 @@ String _ago(DateTime at) {
   return '${s ~/ 3600} h ago';
 }
 
-// --- The local network route (GMFB-24; lib/net/lan) -----------------------------------------------------------------
+// --- The local network route (GMFB-24; packages/uplink_routes/lib/lan) -----------------------------------------------------------------
 
 /// Under the list of routes: what this build has no route for, and why; null where there is nothing to say.
 String? routesFooter({required bool directOffered, required bool lanOffered, String? lanMissing}) {

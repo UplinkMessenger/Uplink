@@ -144,7 +144,7 @@ String showNumber(String number) =>
 /// The code in a text, where the text is the one asked for with [Me.textCode]: a sign-in code in a text that names
 /// the app. Another company's code that arrives meanwhile is not read as ours, so it never leaves the phone.
 ///
-/// The text is the texting service's, which names the app as its own settings there say (relay/lib/texts.dart): Uplink
+/// The text is the texting service's, which names the app as its own settings there say (services/relay/lib/texts.dart): Uplink
 /// once that is changed, Ghost Messaging until then and from a relay someone else runs. Either is ours.
 String? ownCodeIn(String text) {
   final words = text.toLowerCase();
@@ -152,7 +152,7 @@ String? ownCodeIn(String text) {
 }
 
 /// What a handle is kept and watched by on the server: a hash, so its lists name nobody (the server's
-/// `Handles.keyOf`; relay/test/handles_test.dart holds the two to the same answer).
+/// `Handles.keyOf`; services/relay/test/handles_test.dart holds the two to the same answer).
 String handleKey(String network, String handle) => NetCrypto.hex(NetCrypto.sha256(utf8.encode('ghost-handle v1|$network|${tidyHandle(handle)}')));
 
 /// Someone being watched for.
@@ -241,7 +241,7 @@ class MeError implements Exception {
 /// You, to the people who know you somewhere else: the accounts you proved are yours, whether friends are told you
 /// are here, the handles you asked to be told about, and who of them has joined.
 ///
-/// Everything is kept on the phone. What the relay server keeps of it is hashes (relay/lib/handles.dart), and only
+/// Everything is kept on the phone. What the relay server keeps of it is hashes (services/relay/lib/handles.dart), and only
 /// once an account is linked or a handle watched for: until then nothing about this is said to it at all.
 class Me extends ChangeNotifier {
   Me._();
@@ -397,7 +397,7 @@ class Me extends ChangeNotifier {
     changed();
   }
 
-  /// Says hello, with this install's own username, so the relay can name it (relay/lib/handles.dart `_shown`: taken
+  /// Says hello, with this install's own username, so the relay can name it (services/relay/lib/handles.dart `_shown`: taken
   /// only where it is the one this install holds).
   void _hello() => _hub?.sayHandles({'dir': 'hello', 'sync': 2, if (username != null) 'name': username});
 
@@ -528,7 +528,7 @@ class Me extends ChangeNotifier {
         if (badge is String && badge.isNotEmpty) _gave([SoulsGift(0, '', badge: badge, id: id)]);
         _waiting.remove('souls:')?.complete(m);
       case 'souls-gifts':
-        // Given while this app was away (or shown nowhere yet): said at every hello until shown (relay/lib/handles.dart).
+        // Given while this app was away (or shown nowhere yet): said at every hello until shown (services/relay/lib/handles.dart).
         _takeSouls(m);
         _gave([
           for (final g in (m['list'] as List? ?? const []))
@@ -1626,7 +1626,7 @@ class Me extends ChangeNotifier {
   Future<({String id, String key})?> _lookUp(String want) async {
     final got = await _ask({'dir': 'whois', 'name': want}, 'whois', key: _lookingFor(want));
     if (got['name'] != want || got.containsKey('at')) throw MeError('The relay server can\'t be asked about @$want right now.');
-    // A name that came with a move to new keys, and one frozen while two new keys claim it (relay/lib/handles.dart,
+    // A name that came with a move to new keys, and one frozen while two new keys claim it (services/relay/lib/handles.dart,
     // stage 2 of docs/COMPROMISE_RECOVERY.md): the moves are taken where they check (lib/net/moves.dart); a frozen name
     // finds nobody until one claimant gives it up.
     if (got['move'] != null) Moves.instance.take(got['move']);
@@ -1847,7 +1847,7 @@ class Me extends ChangeNotifier {
   }
 
   /// Whether usernames on the relays at [a] and [b] are one directory: the same relay, or two of Uplink's own, whose
-  /// usernames are all kept by the box (relay/lib/federation.dart `passDir`). A relay of someone's own is its own.
+  /// usernames are all kept by the box (services/relay/lib/federation.dart `passDir`). A relay of someone's own is its own.
   static bool oneDirectory(String a, String b) => a == b || (officialRelayAt(a) != null && officialRelayAt(b) != null);
 
   /// Whether this person gave their username up on the relay at [url], or on one sharing its directory: a note kept
@@ -2291,7 +2291,7 @@ class Me extends ChangeNotifier {
   /// Spends and sends by signature as the relay says they ended (`{"dir":"stardust-spent", "ask", "state", …}`).
   final stardustSpent = StreamController<Map<String, dynamic>>.broadcast();
 
-  /// Referring a friend (relay/lib/referrals.dart): this person's code, the friends it brought and what they brought.
+  /// Referring a friend (services/relay/lib/referrals.dart): this person's code, the friends it brought and what they brought.
   // A drawer can open over Friends. Both need the same reply and the
   // directory has just one 'referral:' slot for it.
   Future<Map<String, dynamic>>? _readingReferral;
@@ -2368,7 +2368,7 @@ class Me extends ChangeNotifier {
   void seedSouls(int n, [List<String> special = const []]) => _takeSouls({'n': n, 'special': special});
 
   /// The admin sign-in (lib/ui/market/admin_sign_in.dart): [what] said to the relay, its answer. Only Matt's account
-  /// with the admin password is answered (relay/lib/handles.dart); the Marketplace's review then takes it.
+  /// with the admin password is answered (services/relay/lib/handles.dart); the Marketplace's review then takes it.
   Future<Map<String, dynamic>> admin(Map<String, Object?> what) => _ask(what, 'admin', wait: const Duration(seconds: 20));
 
   /// For a test: [m] heard from the relay server.

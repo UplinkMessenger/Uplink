@@ -7,7 +7,7 @@ import 'package:meta/meta.dart' show visibleForTesting;
 
 import 'session.dart';
 
-/// The Mac's connection to the relay for one channel (relay/README.md says what is said to it). It is dialed out,
+/// The Mac's connection to the relay for one channel (services/relay/README.md says what is said to it). It is dialed out,
 /// names its token and that it is the computer, and is then told when the phone is there. Frames for a session ride
 /// on it: [transport] gives the session a view of it that ends when the phone leaves, while this stays connected for
 /// the phone's return.

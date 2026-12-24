@@ -1,4 +1,4 @@
-/// The app's side of the Marketplace on the relay (relay/lib/market.dart): the catalog and the withdrawals anyone may
+/// The app's side of the Marketplace on the relay (services/relay/lib/market.dart): the catalog and the withdrawals anyone may
 /// read, the packages and screenshots they name, a report, and a developer's own submissions, each signed with this
 /// install's hub key.
 ///
@@ -66,7 +66,7 @@ typedef MarketTransport = Future<({int status, Map<String, String> headers, Uint
 const String _unreachable = 'Couldn\'t reach the Marketplace. Try again in a moment.';
 
 /// The most of each answer that is read: a catalog of 8 MiB, a revoked list of 8 MiB, a package, a screenshot, and
-/// 2 MiB of anything else. The revoked list's limits are the relay's own (relay/lib/market.dart withdrawalsMost), so it
+/// 2 MiB of anything else. The revoked list's limits are the relay's own (services/relay/lib/market.dart withdrawalsMost), so it
 /// never serves a list every app refuses whole: at 1 MiB, some 3,200 withdrawals in, it did, and none reached a device
 /// after (review, 2026-11-20).
 abstract final class MarketReads {

@@ -171,7 +171,7 @@ class SpaceFile {
   }
 
   /// The largest file a space's list believes, and the largest small picture. Above the relay's own limit (50 GB a
-  /// file by default since 2026-11-17, 2 GB on Uplink's relays since 2026-12-06, relay/lib/files.dart `FilesConfig.maxFile`) with room to grow: at 4 GiB, left from when
+  /// file by default since 2026-11-17, 2 GB on Uplink's relays since 2026-12-06, services/relay/lib/files.dart `FilesConfig.maxFile`) with room to grow: at 4 GiB, left from when
   /// the relay kept about 2 GB, a 26 GB film went up whole and was listed, and every device then passed over its entry.
   /// 2^40 (a tebibyte), written out: `1 << 40` is 0 in a browser, where a shift keeps 32 bits, and every file would be
   /// over it (test/source_guards_test.dart).
@@ -275,7 +275,7 @@ class LoggedOp {
   final OpTrust trust;
   final int? rv;
 
-  /// The newest roster revision the relay had believed for the space when the entry came (relay/lib/files.dart): the
+  /// The newest roster revision the relay had believed for the space when the entry came (services/relay/lib/files.dart): the
   /// entry is judged by one no older.
   final int? relayRv;
 

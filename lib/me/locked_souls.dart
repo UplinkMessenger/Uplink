@@ -1,4 +1,4 @@
-/// Stardust shown but not usable yet (relay/lib/stardust_locks.dart).
+/// Stardust shown but not usable yet (services/relay/lib/stardust_locks.dart).
 ///
 /// The relay says it with the count (`{"dir":"souls", "locked": {...}}`): how much, each part with why and what it
 /// waits for, and the days the account and its number were first held, for the days left.
