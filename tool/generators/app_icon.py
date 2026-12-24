@@ -20,7 +20,7 @@ notification's small icon is the same shape, white on nothing, cut to its own ed
 square, and so are the icons of the app in a browser (web/), but for the two a home screen may cut to a shape of its
 own (web_icons). The Mac's is the picture in macOS's own outline (mac_icon), and Linux's is that one again; Windows'
 and the iPhone's are the full square at the sizes each asks for, and the browser extension's is the square with its
-corners rounded (apps/extension/icons).
+corners rounded, written where UPLINK_KEYS_CHECKOUT names a checkout of UplinkMessenger/keys-extension.
 """
 
 import os
@@ -247,10 +247,13 @@ def ios_icons(picture):
 
 
 def extension_icons(picture):
-    """The browser extension's icon (apps/extension/icons, and the copy its store page shows): the square with its
+    """The browser extension's icon (icons/ in its own repository, and the copy its store page shows): the square with its
     corners rounded, as a browser's toolbar and its extensions page draw nothing round an icon themselves."""
     from PIL import ImageDraw
-    folder = os.path.join(ROOT, 'apps/extension', 'icons')
+    checkout = os.environ.get('UPLINK_KEYS_CHECKOUT')
+    if not checkout:
+        return print('the extension\'s icons are left as they are: UPLINK_KEYS_CHECKOUT names no checkout')
+    folder = os.path.join(checkout, 'icons')
     big = 4
     for size in (16, 48, 128):
         mask = Image.new('L', (size * big, size * big), 0)
@@ -258,7 +261,7 @@ def extension_icons(picture):
         icon = picture.resize((size, size), LANCZOS).convert('RGBA')
         icon.putalpha(mask.resize((size, size), LANCZOS))
         icon.save(os.path.join(folder, f'{size}.png'), optimize=True)
-    shutil.copyfile(os.path.join(folder, '128.png'), os.path.join(ROOT, 'apps/extension', 'store', 'promo', 'icon-128.png'))
+    shutil.copyfile(os.path.join(folder, '128.png'), os.path.join(checkout, 'store', 'promo', 'icon-128.png'))
 
 
 def main():

@@ -62,7 +62,7 @@ jobs:
           - { repo: p2p, at: native/p2p, beside: packages/uplink_crypto }
           - { repo: voicefx, at: native/voicefx, os: macos-26 }
           - { repo: bridges, at: native/bridges }
-          - { repo: keys-extension, at: apps/extension }
+          - { repo: keys-extension }
           - { repo: icons, at: packages/uplink_icons, flutter: 3.47.6 }
           - { repo: notes, flutter: 3.47.6, os: macos-26 }
           - { repo: docs, at: apps/website/docs, dart: stable, sdk: true }

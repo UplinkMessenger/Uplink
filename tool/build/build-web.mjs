@@ -27,10 +27,10 @@
  *
  * WHAT IT DOES
  *   1. Holds the page in web/ to what it must say (`flutter test test/web_build_test.dart`: its policy, its files,
- *      app.satellite.im's headers, the extension's pin of the Argon2id it carries). Not one of the release guards: a
+ *      app.satellite.im's headers, the pin of the Argon2id it carries). Not one of the release guards: a
  *      phone's or a computer's release doesn't wait on the web page (tool/lib/guards.mjs).
  *   2. Holds web/argon2id.js, as committed, to test/vectors/argon2id.json, every time (tool/web/check-argon2.mjs); and
- *      checks it is what tool/web/build-argon2.mjs builds, where the extension's packages are installed.
+ *      checks it is what tool/web/build-argon2.mjs builds, where tool/web's packages are installed.
  *   3. `flutter build web -t lib/web/main.dart`, with:
  *        --no-web-resources-cdn   Flutter's engine (CanvasKit) from the build's own folder, not from www.gstatic.com
  *        --csp                    no code made from text at run time, so the page's own policy can forbid it
@@ -117,11 +117,11 @@ try {
 } catch (e) {
   fail(`${e.message} Nothing was built.`);
 }
-if (existsSync(join(ROOT, 'apps/extension', 'node_modules', '@noble', 'hashes'))) {
+if (existsSync(join(ROOT, 'tool/web', 'node_modules', '@noble', 'hashes'))) {
   const checked = spawnSync('node', [join(ROOT, 'tool', 'web', 'build-argon2.mjs'), '--check'], { cwd: ROOT, stdio: 'inherit' });
   if (checked.status !== 0) fail('web/argon2id.js is not what its script builds. Run node tool/web/build-argon2.mjs and commit the file.');
 } else {
-  console.log('web/argon2id.js not checked against its script: the extension\'s packages are not installed (npm ci in apps/extension/). Its answers are checked above all the same.');
+  console.log('web/argon2id.js not checked against its script: its packages are not installed (npm ci in tool/web/). Its answers are checked above all the same.');
 }
 
 // 3. The bootstrap in web/ and apps/admin/web/ opts out of service

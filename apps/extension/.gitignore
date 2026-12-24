@@ -1,4 +1,0 @@
-node_modules/
-# The build's own output, at the top only: `dist/` anywhere would also drop vendor/@glacier/react/dist, the kit itself.
-/dist/
-.verify/

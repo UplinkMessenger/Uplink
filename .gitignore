@@ -81,3 +81,6 @@ app.*.map.json
 
 # Flutter golden comparison output
 **/test/**/failures/
+
+# The web worker's build packages
+/tool/web/node_modules/

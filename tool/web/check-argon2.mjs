@@ -2,7 +2,7 @@
 /**
  * Holds web/argon2id.js, the file as it is committed, to test/vectors/argon2id.json: the vectors the app's Dart half
  * is held to too (test/argon2_test.dart). tool/build/build-web.mjs runs this before every build, whether or not the
- * extension's packages are installed (tool/web/build-argon2.mjs --check, which needs them, says whether the file is what
+ * packages in tool/web are installed (tool/web/build-argon2.mjs --check, which needs them, says whether the file is what
  * its script writes; this says whether the file that ships gives the right answers).
  *
  *   node tool/web/check-argon2.mjs

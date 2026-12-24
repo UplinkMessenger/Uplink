@@ -1,0 +1,12 @@
+{
+  "name": "uplink-web-worker",
+  "private": true,
+  "description": "What tool/web/build-argon2.mjs builds the browser's sign-in worker from. Keep @noble/hashes at the version UplinkMessenger/keys-extension pins: both stretch the same accounts' passwords.",
+  "type": "module",
+  "dependencies": {
+    "@noble/hashes": "1.8.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.7"
+  }
+}

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Builds web/argon2id.js: the web sign-in worker, from the extension’s pinned dependency.
+ * Builds web/argon2id.js: the web sign-in worker, from the dependency pinned beside this script.
  * Signing in stretches the password with Argon2id (64 MiB, 3 passes). In Dart compiled to JavaScript that
  * took 37 seconds, on the page's own thread, with the page frozen; @noble/hashes' takes about a second. It is the one
- * the browser extension already uses for the same accounts (apps/extension/src/ghost/crypto.ts), built from the extension's
- * own pinned copy, so nothing new is trusted.
+ * the browser extension uses for the same accounts (src/ghost/crypto.ts in UplinkMessenger/keys-extension), at the same
+ * version: tool/web/package.json pins it, and changes together with the extension's.
  *
- *   (cd apps/extension && npm ci)        once: the extension's packages, each checked against package-lock.json
+ *   (cd tool/web && npm ci)              once: the two packages, each checked against package-lock.json
  *   node tool/web/build-argon2.mjs       writes web/argon2id.js; commit what it writes
  *   node tool/web/build-argon2.mjs --check   fails if web/argon2id.js is not what this would write
  *
@@ -19,12 +19,12 @@
  *   lanes, length)` and does nothing.
  *
  * WHAT IS CHECKED, every time
- *   - The package found is the version apps/extension/package.json pins, with the integrity package-lock.json has for it
+ *   - The package found is the version tool/web/package.json pins, with the integrity package-lock.json has for it
  *     (`npm ci` held the download to that when it was installed).
  *   - What was built gives every vector in test/vectors/argon2id.json, the same file the Dart half is held to
  *     (test/argon2_test.dart). A file that fails one is not written.
  *
- * Nothing is fetched: not here (the packages are already in apps/extension/node_modules), and not by the page, which
+ * Nothing is fetched: not here (the packages are already in tool/web/node_modules), and not by the page, which
  * loads the file from where it came from itself.
  */
 import { createHash } from 'node:crypto';
@@ -33,8 +33,8 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const extension = join(root, 'apps/extension');
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, '..', '..');
 const target = join(root, 'apps/uplink/web', 'argon2id.js');
 const check = process.argv.includes('--check');
 const stop = (words) => {
@@ -42,17 +42,17 @@ const stop = (words) => {
   process.exit(1);
 };
 
-const modules = join(extension, 'node_modules');
+const modules = join(here, 'node_modules');
 if (!existsSync(join(modules, '@noble', 'hashes', 'package.json')) || !existsSync(join(modules, 'esbuild', 'package.json'))) {
-  stop('the extension\'s packages are not installed: run `npm ci` in apps/extension/ first.');
+  stop('its packages are not installed: run `npm ci` in tool/web/ first.');
 }
-const pinned = JSON.parse(readFileSync(join(extension, 'package.json'), 'utf8')).dependencies['@noble/hashes'];
-const locked = JSON.parse(readFileSync(join(extension, 'package-lock.json'), 'utf8')).packages['node_modules/@noble/hashes'];
+const pinned = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')).dependencies['@noble/hashes'];
+const locked = JSON.parse(readFileSync(join(here, 'package-lock.json'), 'utf8')).packages['node_modules/@noble/hashes'];
 const found = JSON.parse(readFileSync(join(modules, '@noble', 'hashes', 'package.json'), 'utf8'));
-if (!/^\d+\.\d+\.\d+$/.test(pinned)) stop(`apps/extension/package.json does not pin @noble/hashes to one version (${pinned}).`);
+if (!/^\d+\.\d+\.\d+$/.test(pinned)) stop(`tool/web/package.json does not pin @noble/hashes to one version (${pinned}).`);
 if (found.version !== pinned || locked.version !== pinned) stop(`@noble/hashes is ${found.version} in node_modules and ${locked.version} in the lock, and ${pinned} is pinned.`);
 
-const { build, version: esbuildVersion } = createRequire(join(extension, 'package.json'))('esbuild');
+const { build, version: esbuildVersion } = createRequire(join(here, 'package.json'))('esbuild');
 const source = `
 import { argon2id } from '@noble/hashes/argon2';
 const stretch = (password, salt, memoryKiB, passes, lanes, length) =>
@@ -77,7 +77,7 @@ const banner = `/* Argon2id for Uplink in a browser, run as a worker: posted {pa
  * From @noble/hashes ${found.version} (${locked.integrity}), bundled with esbuild ${esbuildVersion}.
  * @noble/hashes is MIT licensed: Copyright (c) 2022 Paul Miller (https://paulmillr.com). */`;
 const built = await build({
-  stdin: { contents: source, resolveDir: extension, sourcefile: 'ghost-argon2id.js' },
+  stdin: { contents: source, resolveDir: here, sourcefile: 'ghost-argon2id.js' },
   bundle: true,
   format: 'iife',
   platform: 'browser',

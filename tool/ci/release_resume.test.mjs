@@ -25,7 +25,7 @@ test('a partial release resumes only the missing platform and publishes one veri
     case "$1" in
       status) ;;
       ls-tree) if [ -f flat ]; then
-        printf '100644 blob ${source}\\tservices/relay/pubspec.yaml\\000100644 blob ${relay}\\tapps/extension/package.json\\000'
+        printf '100644 blob ${source}\\tservices/relay/pubspec.yaml\\000100644 blob ${relay}\\tpackages/uplink_crypto/pubspec.yaml\\000'
         exit 0
       fi
       printf '160000 commit ${relay}\\trelay\\000' ;;

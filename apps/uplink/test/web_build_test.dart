@@ -90,14 +90,14 @@ void main() {
   });
 
   // Signing in stretches the password with Argon2id. In a browser that is web/argon2id.js, run as a worker
-  // (packages/uplink_crypto/lib/argon2_browser_web.dart): built by tool/web/build-argon2.mjs from the browser extension's own pinned
-  // copy of @noble/hashes, held to test/vectors/argon2id.json as it is built, and committed. That it is what the
+  // (packages/uplink_crypto/lib/argon2_browser_web.dart): built by tool/web/build-argon2.mjs from the copy of @noble/hashes
+  // pinned beside it (the browser extension's version), held to test/vectors/argon2id.json as it is built, and committed. That it is what the
   // script builds is `node tool/web/build-argon2.mjs --check` (tool/build/build-web.mjs runs it); what is held here is that
-  // the file says where it came from, and that it is still the extension's pin.
-  test('the Argon2id the page carries is the extension\'s pinned one, and says so', () {
+  // the file says where it came from, and that it is still the pinned one.
+  test('the Argon2id the page carries is the pinned one, and says so', () {
     final worker = File('web/argon2id.js').readAsStringSync();
-    final pin = ((jsonDecode(File('../../apps/extension/package.json').readAsStringSync()) as Map)['dependencies'] as Map)['@noble/hashes'] as String;
-    final lock = ((jsonDecode(File('../../apps/extension/package-lock.json').readAsStringSync()) as Map)['packages'] as Map)['node_modules/@noble/hashes'] as Map;
+    final pin = ((jsonDecode(File('../../tool/web/package.json').readAsStringSync()) as Map)['dependencies'] as Map)['@noble/hashes'] as String;
+    final lock = ((jsonDecode(File('../../tool/web/package-lock.json').readAsStringSync()) as Map)['packages'] as Map)['node_modules/@noble/hashes'] as Map;
     expect(pin, matches(RegExp(r'^\d+\.\d+\.\d+$')), reason: 'one version, not a range');
     expect(lock['version'], pin);
     expect(worker, startsWith('/* Argon2id for Uplink in a browser'));
