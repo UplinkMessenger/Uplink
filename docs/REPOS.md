@@ -79,7 +79,7 @@ Use **make website** to initialize or refresh both pinned checkouts before worki
 Make website changes in a branch of that repository. After merging, check out the reviewed revision in **website**, run the site checks, and commit the updated submodule pointer in Uplink. Deployments use the pinned revision. Do not use a moving branch for release builds.
 
 
-Edit documentation in [docs](../website/docs/) and site sources in [src](../website/src/).
+Edit documentation in [docs](../website/docs/) and site sources in [src](../website/src/). The 3D pictures, books and artwork are built by the scripts in [tool](../website/tool/), which read the app's sources from this checkout.
 The [public](../website/public/) directory contains the files used by the deployment tools,
 including link verification files, invitation pages, and images referenced by previously sent email.
 

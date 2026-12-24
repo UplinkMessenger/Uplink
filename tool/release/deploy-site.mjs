@@ -71,7 +71,7 @@ const SITE_DIR = join(ROOT, 'website/public');
 // What the site serves but this repository does not hold, because the repository is public and these are not ours to
 // pass on: a folder outside the checkout, laid over website/public/ as it ships (its paths are in website/public/'s .gitignore, so a
 // checkout it was laid over is no dirtier for it). Today it is the hero's phone, model/duo.bin, which
-// tool/hero3d-model.py packs; without it the hero draws a plain phone of its own. UPLINK_SITE_PRIVATE says another folder.
+// website/tool/hero3d-model.py packs; without it the hero draws a plain phone of its own. UPLINK_SITE_PRIVATE says another folder.
 const SITE_PRIVATE = process.env.UPLINK_SITE_PRIVATE || join(homedir(), '.config', 'mattssoftware', 'uplink-site-private');
 const SITE = '/opt/ghost-sms-site';
 const RELEASE = '/opt/ghost-sms-release';

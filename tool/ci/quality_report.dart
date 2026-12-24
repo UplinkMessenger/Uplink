@@ -72,7 +72,7 @@ final _notOurs = RegExp(
   r'(^|/)(third_party|vendor|node_modules|build|\.dart_tool)/'
   r'|^native/voicefx/(rnnoise|signalsmith)/'
   r'|^native/wireguardkit/'
-  // The site's built bundles, and the libraries it serves as they come (tool/build-hero3d.mjs, tool/map-tiles.mjs, …).
+  // The site's built bundles, and the libraries it serves as they come (website/tool/build-hero3d.mjs, tool/map-tiles.mjs, …).
   r'|^website/public/(calls3d|hero3d)\.js$|^website/public/map/(maplibre|pmtiles)|^website/public/(pair|sdk|docs)/'
   r'|(^|/)web/(argon2id|flutter_bootstrap)\.js$'
   r'|\.(g|freezed)\.dart$|\.d\.ts$'

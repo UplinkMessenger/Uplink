@@ -102,7 +102,7 @@ if (!existsSync(join(SRC, 'pages.mjs')) || !existsSync(EXAMPLES)) {
 const OUT = join(ROOT, 'website/public/docs');
 const SITE = join(ROOT, 'website/public');
 const BOOK_DIR = 'the_book';
-// The books (tool/build-book.mjs writes each): this tool leaves their folders be.
+// The books (website/tool/build-book.mjs writes each): this tool leaves their folders be.
 const BOOK_DIRS = [BOOK_DIR, 'under_the_hood'];
 const check = process.argv.includes('--check');
 
@@ -485,7 +485,7 @@ function expand(html) {
   return out;
 }
 
-// The book (tool/build-book.mjs) draws its figures with these same tags: `--expand <in.json> <out.json>` reads a list of
+// The book (website/tool/build-book.mjs) draws its figures with these same tags: `--expand <in.json> <out.json>` reads a list of
 // HTML pieces, writes them expanded with the sprite of every icon they use, and stops before any page is built.
 const expandAt = process.argv.indexOf('--expand');
 if (expandAt >= 0) {
@@ -624,7 +624,7 @@ const whole = (md) => md.replace(/\]\(\//g, `](${ORIGIN}/`);
 // A fact's Markdown (links alone) as HTML.
 const factHtml = (md) => esc(md).replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, h) => `<a href="${h}">${t}</a>`);
 const idOf = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-const BOOK_MD = '/docs/the_book/uplink-the-complete-guide.md'; // tool/build-book.mjs writes it
+const BOOK_MD = '/docs/the_book/uplink-the-complete-guide.md'; // website/tool/build-book.mjs writes it
 const TECH_MD = '/docs/under_the_hood/uplink-under-the-hood.md'; // and this, with --book tech
 const MORE = `Start with [the docs](/docs/), or read them as a book: [Uplink: The Complete Guide](/docs/the_book/), or how it is built in [Uplink: Under the Hood](/docs/under_the_hood/). For AI agents and other readers that don't browse, every page is also Markdown, listed in [llms.txt](/llms.txt).`;
 
@@ -830,7 +830,7 @@ if (check) {
   for (const [name, text] of rootWritten) if (!existsSync(join(SITE, name)) || readFileSync(join(SITE, name), 'utf8') !== text) stale.push(`../${name}`);
   // website/public/docs is written whole each time, so a file in it that website/docs no longer makes (an example taken away) is stale too.
   const walk = (dir, at = '') => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name), `${at}${e.name}/`) : [`${at}${e.name}`]));
-  // website/public/docs/the_book is the book's (tool/build-book.mjs), not this tool's.
+  // website/public/docs/the_book is the book's (website/tool/build-book.mjs), not this tool's.
   const extra = existsSync(OUT) ? walk(OUT).filter((name) => !written.has(name) && !BOOK_DIRS.some((d) => name.startsWith(`${d}/`))) : [];
   if (stale.length || extra.length) {
     const named = [...stale, ...extra.map((n) => `${n} (not made any more)`)];
@@ -840,7 +840,7 @@ if (check) {
   console.log(`ok website/public/docs matches website/docs (${pages.length} pages)`);
   process.exit(0);
 }
-// Written whole, except the book beside it (tool/build-book.mjs).
+// Written whole, except the book beside it (website/tool/build-book.mjs).
 if (existsSync(OUT)) for (const e of readdirSync(OUT)) if (!BOOK_DIRS.includes(e)) rmSync(join(OUT, e), { recursive: true, force: true });
 for (const [name, text] of written) {
   const path = join(OUT, name);
