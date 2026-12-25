@@ -69,6 +69,12 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['is now the same on your others'], Lucide.laptop),
+  (['your look comes along too'], Lucide.palette),
+  (['stay that way on every device'], Lucide.users),
+  (['you change with no connection'], Lucide.wifi),
+  (['someone else who signs in on a device'], Lucide.shield),
+  (['the connect ring shows the apps'], Lucide.link),
   (['your android phone is signed in too'], Lucide.smartphone),
   (['telegram signs in on your phone'], Lucide.link),
   (['every slack workspace you use'], Lucide.messageSquare),

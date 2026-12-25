@@ -24,6 +24,14 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.16.5', '2026-12-25', [
+    'What you set up on one device is now the same on your others: the order and groups on your rail, hidden servers, pinned and muted chats, and more. Update every device you use.',
+    'Your look comes along too. Change your theme, sounds or shortcuts on one device, and the others change with it.',
+    'Friends you remove or block, circles you leave and spaces you remove stay that way on every device.',
+    'A note, picture or banner you change with no connection reaches your other devices once you are back online.',
+    'Someone else who signs in on a device you used no longer finds your picture, note or status there.',
+    'The Connect ring shows the apps you can connect, one after the other.',
+  ]),
   ReleaseNotes('0.16.4', '2026-12-24', [
     'Sign in to Slack, Messenger or Instagram on your computer, and your Android phone is signed in too.',
     'Telegram signs in on your phone by itself while Uplink is open on your computer. X asks only for its chat passcode.',
