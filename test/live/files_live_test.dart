@@ -39,6 +39,7 @@ import 'package:ghost_messaging/site.dart' show backendHost, siteUrl, webAppHost
 import 'package:ghost_messaging/files/chat_uploads.dart' show OutgoingFile;
 import 'package:ghost_messaging/voice/voice.dart';
 
+import '../support/website.dart';
 import 'live_kit.dart';
 
 /// Random bytes, the same for the same [seed].
@@ -191,7 +192,7 @@ void main() {
 
   // Keep rollout parity independent so a pending site deploy cannot suppress
   // the functional assertions for reading, revoking and deleting a share.
-  test('the public share viewer matches this checkout byte for byte', () async {
+  test('the public share viewer matches this checkout byte for byte', skip: withoutWebsite, () async {
     final js = await plain('GET', Uri.parse('$siteUrl/d/deal.js'));
     expect(js.status, HttpStatus.ok);
     expect(crypto.sha256.convert(js.bytes), crypto.sha256.convert(await File('website/public/d/deal.js').readAsBytes()),

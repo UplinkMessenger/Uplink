@@ -59,7 +59,7 @@ jobs:
           fetch-depth: 2
 
       - name: Verify workflow permissions, action pins and relay publishing
-        run: node --test tool/ci/readme_header.test.mjs tool/ci/project_status.test.mjs tool/ci/workflow_inventory.test.mjs tool/ci/release_controls.test.mjs tool/ci/relay_policy.test.mjs tool/ci/relay_rollout_checks.test.mjs tool/ci/release_resume.test.mjs tool/ci/release_source.test.mjs
+        run: node --test tool/ci/workflow_inventory.test.mjs tool/ci/release_controls.test.mjs tool/ci/relay_policy.test.mjs tool/ci/relay_rollout_checks.test.mjs tool/ci/release_resume.test.mjs tool/ci/release_source.test.mjs
 
       - name: Verify website CI badge selection and rendering
         run: python3 -B -m unittest tool.ci.test_badges
@@ -119,7 +119,7 @@ jobs:
               "test/", "test_driver/", "web/", "windows/", "pubspec.yaml", "pubspec.lock", "analysis_options.yaml",
           )
           root_app_paths = (
-              *app_paths, "website", ".gitmodules", "docs/", "tool/", "services/relay/", "packages/", "native/",
+              *app_paths, ".gitmodules", "docs/", "tool/", "services/relay/", "packages/", "native/",
               ".github/workflows/pr-ci.yml",
           )
 

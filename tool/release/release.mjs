@@ -348,7 +348,7 @@ if (!process.argv.includes('--no-github')) {
   if (onGithub.status !== 0) say('x The release on GitHub was not made or filled; run node tool/release/release-github.mjs');
 }
 
-// The web client at satellite.im/app, built from this checkout and shipped with the site (tool/release/release-web.mjs; GMFB-30:
+// The web client at satellite.im/app, built from this checkout (tool/release/release-web.mjs; GMFB-30:
 // it followed no release while it was deployed by hand). The release is live either way: a failure here is said, not
 // fatal. --no-web leaves it out.
 if (!args.includes('--no-web')) {

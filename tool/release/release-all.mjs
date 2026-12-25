@@ -116,7 +116,7 @@ async function release(name) {
     }
     if (name === 'android') await script(name, 'release', [...common, ...tests, '--no-web'], guarded);
     else if (name === 'mac') await script(name, 'release-mac', [...common, ...tests, '--notarize', '--publish'], guarded);
-    else if (name === 'web') await script(name, 'release-web', ['--keep-connection', '--app-only', ...tests]);
+    else if (name === 'web') await script(name, 'release-web', ['--keep-connection', ...tests]);
     else {
       const id = record.runs[name];
       await script(name, 'release-' + name, [...common, '--on', 'uplink', '--sha', record.public,

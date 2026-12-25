@@ -1,5 +1,5 @@
 /**
- * What the site's blocks on the box say of the SDK's drop-in chat (website/public/sdk/, put there by tool/sdk-chat.mjs). A page on
+ * What the site's blocks on the box say of the SDK's drop-in chat (website/public/sdk/, put there by website/tool/sdk-chat.mjs). A page on
  * another site that names the script's hash (`integrity`, `crossorigin`) runs it only where this header lets that page
  * read it; without it the browser blocks the script. Anyone may read it: it is public, and nothing is sent with the ask.
  * A pinned file never changes, so a browser keeps it; one that isn't there is not kept as missing (`file`).

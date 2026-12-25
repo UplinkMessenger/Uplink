@@ -6,17 +6,17 @@
  *
  *   node tool/release/release-web.mjs [--keep-connection]
  *                                        build (tool/build/build-web.mjs --app --base /app/ --hub wss://satellite.im/hub, into
- *                                        build/web-app) and ship it with the site (tool/release/deploy-site.mjs --app
- *                                        build/web-app), as satellite.im/app was first deployed on 2026-11-23
- *   node tool/release/release-web.mjs --app-only    ship the app alone, preserving the live site and admin
+ *                                        build/web-app) and ship it alone (tool/release/deploy-site.mjs --app
+ *                                        build/web-app --app-only). The site and Uplink Admin stay as they are: the site
+ *                                        is another repository's, and deploy-site.mjs ships it
  *   node tool/release/release-web.mjs --no-deploy   the build alone, nothing sent
  *   node tool/release/release-web.mjs --no-build    ship build/web-app as it is (built before, by this or by hand)
  *   node tool/release/release-web.mjs --print       the build, then what the box would run (deploy-site.mjs --print); nothing sent
  *   node tool/release/release-web.mjs --no-calls / --no-files   a build without calls or without Files spaces (tool/build/build-web.mjs)
  *
  * The build has calls and Files spaces, as every web build does since 2026-11-25. deploy-site.mjs checks the folder
- * before anything is sent (served from /app/, satellite.im's hub, the page's policy the block's), ships the site's files
- * with it in one ssh session (one login, none where --keep-connection left one open), and asks the page as a visitor
+ * before anything is sent (served from /app/, satellite.im's hub, the page's policy the block's), ships it
+ * in one ssh session (one login, none where --keep-connection left one open), and asks the page as a visitor
  * would afterwards. Caddy's blocks are not touched here: the one for /app/ is there already (--caddy, run once).
  */
 import { spawnSync } from 'node:child_process';
@@ -55,5 +55,5 @@ if (has('no-deploy')) {
   console.log(`ok the web client is built in ${OUT}; nothing was sent (--no-deploy).`);
   process.exit(0);
 }
-run('tool/release/deploy-site.mjs', ['--app', OUT, ...(has('app-only') ? ['--app-only'] : []), ...(has('keep-connection') ? ['--keep-connection'] : []), ...(has('print') ? ['--print'] : [])]);
+run('tool/release/deploy-site.mjs', ['--app', OUT, '--app-only', ...(has('keep-connection') ? ['--keep-connection'] : []), ...(has('print') ? ['--print'] : [])]);
 if (!has('print')) console.log(`ok the web client is live: https://satellite.im${BASE}`);

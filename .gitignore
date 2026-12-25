@@ -21,6 +21,9 @@ migrate_working_dir/
 *.iws
 .idea/
 
+# The website's own repository, which make website puts here.
+/website/
+
 # Flutter/Dart/Pub related
 **/doc/api/
 **/ios/Flutter/.last_build_id

@@ -7,11 +7,13 @@ import 'package:ghost_messaging/api/api.dart';
 import 'package:ghost_messaging/api/methods.dart';
 import 'package:ghost_messaging/app_state.dart';
 
+import '../support/website.dart';
+
 /// The docs' API reference and the Postman collection are made from website/docs/api/app-methods.json
-/// (tool/build-docs.mjs), which is what the app's own registry says of itself (`api.describe`). This holds the file to
+/// (website/tool/build-docs.mjs), which is what the app's own registry says of itself (`api.describe`). This holds the file to
 /// the registry, so a method added or changed in lib/api/methods.dart can't be left out of the docs.
 ///
-///     UPDATE_API_DOCS=1 flutter test test/api/api_reference_test.dart   # writes the file; then node tool/build-docs.mjs
+///     UPDATE_API_DOCS=1 flutter test test/site/api_reference_test.dart   # writes the file; then node website/tool/build-docs.mjs
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -31,6 +33,6 @@ void main() {
       file.writeAsStringSync(made);
       return;
     }
-    expect(file.existsSync() ? file.readAsStringSync() : '', made, reason: 'Run: UPDATE_API_DOCS=1 flutter test test/api/api_reference_test.dart && node tool/build-docs.mjs');
-  });
+    expect(file.existsSync() ? file.readAsStringSync() : '', made, reason: 'Run: UPDATE_API_DOCS=1 flutter test test/site/api_reference_test.dart && node website/tool/build-docs.mjs');
+  }, skip: withoutWebsite);
 }

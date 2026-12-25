@@ -1,5 +1,6 @@
 // The README's banner of live tests (tool/ci/readme_header.mjs): a mark for every named test, skipped and missing ones
-// never counted as passes, and a report that does not add up refused. Run with node --test.
+// never counted as passes, and a report that does not add up refused. Reads website/ (make website).
+// Run with node --test.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

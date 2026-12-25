@@ -12,7 +12,7 @@ void main() {
 
   test('the embedded guide uses repository paths for the app, relay and website sources', () {
     final guide = UplinkProject.guide(push: false, prs: false);
-    for (final path in ['lib/main.dart', 'services/relay/', 'website/docs/']) {
+    for (final path in ['lib/main.dart', 'services/relay/', 'website/public/docs/']) {
       expect(guide, contains(path));
     }
     expect(guide, isNot(contains('apps/')));

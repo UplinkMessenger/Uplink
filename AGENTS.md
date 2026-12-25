@@ -8,7 +8,7 @@ Run `make doctor` and `make bootstrap` in each worktree using the Flutter versio
 
 Some folders are submodules, listed in [docs/REPOS.md](docs/REPOS.md) as pinned parts. Bootstrap fetches them. Change one in its own repository first, then move the pin here. `make parts` puts each folder back to its pinned commit.
 
-From the repository root, run `make check AREA=<area>` for the relevant tests. Run `make analyze` before integration. The full `make test` also initializes the website and plugin examples submodules.
+From the repository root, run `make check AREA=<area>` for the relevant tests. Run `make analyze` before integration. The full `make test` also initializes the plugin examples submodule. The tests in `test/site` need the website's own repository, which `make website` clones to `website/`. Git ignores that folder here: commit changes to it in that repository.
 
 | Area | Start in lib |
 | --- | --- |
@@ -22,6 +22,6 @@ From the repository root, run `make check AREA=<area>` for the relevant tests. R
 
 Screens are in lib/ui, in a folder for each part of the app ([guide](lib/ui/README.md)). A test goes in the folder of `test/` that matches the file it tests.
 
-Use `make dev` on Linux with test accounts. It starts a separate profile and local relay for each launch. Stop only processes started by your run. Run `node --test tool/dev/desktop.test.mjs` after changing the launcher. Relay code lives in services/relay and website documentation sources in website/docs.
+Use `make dev` on Linux with test accounts. It starts a separate profile and local relay for each launch. Stop only processes started by your run. Run `node --test tool/dev/desktop.test.mjs` after changing the launcher. Relay code lives in services/relay. The website and its docs are the repository UplinkMessenger/website.
 
 Coordinate edits to shared files such as pubspec.yaml, the changelog and localization catalogs. Regenerate English strings with `dart run tool/l10n.dart` after integrating UI changes. Review translations, generated files and golden differences before including them. Keep unrelated lockfile or version changes out of the diff.

@@ -1,5 +1,5 @@
 /// The world under the relay maps as real map tiles: OpenStreetMap cut to zoom 5 (Protomaps' build, made by
-/// tool/map-tiles.mjs), one file at satellite.im/map/world.pmtiles, read a piece at a time and drawn flat by flutter_map.
+/// website/tool/map-tiles.mjs), one file at satellite.im/map/world.pmtiles, read a piece at a time and drawn flat by flutter_map.
 /// Nobody else is asked for the map: the file is ours, and its pieces come through the app's own HTTP (so through Tor or
 /// the relay hop where those are on, as every request is).
 ///

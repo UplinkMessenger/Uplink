@@ -94,6 +94,7 @@ These use Uplink's code or are used by it, and are released on their own.
 | [relay-app](https://github.com/UplinkMessenger/relay-app) | Uplink Relay, in the menu bar or with no window on a server. It holds this repository as a submodule too |
 | [keys-extension](https://github.com/UplinkMessenger/keys-extension) | The browser extension |
 | [design](https://github.com/UplinkMessenger/design) | The artwork, and the scripts that make the app's icons, stickers, effects, sounds and cosmetics from it. It holds this repository as a submodule and writes into it |
+| [website](https://github.com/UplinkMessenger/website) | The website and the docs, and the tools that build them. [More below](#website) |
 | [contracts](https://github.com/UplinkMessenger/contracts) | The Monad contracts, their tests and deployment scripts |
 
 Admin and Relay pin one commit of Uplink. A change here reaches them when their pin moves. Each also runs nightly against the newest main here, so a change that breaks them shows the next day.
@@ -104,27 +105,17 @@ Admin and Relay pin one commit of Uplink. A change here reaches them when their 
 
 To update examples, merge the changes in the plugins repository first. Check out the reviewed commit in `docs/plugins` and stage that directory in Uplink. For each changed example, review its permissions and use the canonical SHA-256 reported by `dart run bin/uplink_plugin.dart check <path>` from `packages/uplink_plugin_kit` to update `tool/ci/plugin-examples.json`. The standalone verifier and Flutter tests both check that list.
 
-Rebuild the docs with both submodules present. If the published downloads change, review and merge the generated site changes in the website repository, then stage its updated pin alongside the examples. Verify both pins with `node tool/build-docs.mjs --check`. To roll back, revert the pin update in Uplink and run `make website`.
+The docs offer the examples as downloads. After moving the pin, run `make website`, rebuild the docs with `node website/tool/build-docs.mjs`, and commit what changed in the website's repository.
 
 ## Website
 
-[UplinkMessenger/website](https://github.com/UplinkMessenger/website) is pinned at **website**.
-Use **make website** to initialize or refresh both pinned checkouts before working on documentation, site tooling or integration tests. The app and standalone Flutter web builds work without them.
+[UplinkMessenger/website](https://github.com/UplinkMessenger/website) is a repository of its own, with the pages, the docs and the tools that build them. Uplink neither holds nor pins it, and the app builds without it.
 
-Make website changes in a branch of that repository. After merging, check out the reviewed revision in **website**, run the site checks, and commit the updated submodule pointer in Uplink. Deployments use the pinned revision. Do not use a moving branch for release builds.
+The site's tools read the app's icons, styles and pictures, so work on it in a checkout inside this one. **make website** clones it to `website/`, which git leaves out here. Commit and push from that folder to the website's own `main`.
 
+`test/site` holds the app and the site to each other: the docs have every page the app opens, the API reference is the app's, and the join page and the file viewer read the app's links. Those tests are skipped without `website/`. The [Website workflow](../.github/workflows/website.yml) runs them against the website's newest `main` on each pull request.
 
-Edit documentation in [docs](../website/docs/) and site sources in [src](../website/src/). The 3D pictures, books and artwork are built by the scripts in [tool](../website/tool/), which read the app's sources from this checkout.
-The [public](../website/public/) directory contains the files used by the deployment tools,
-including link verification files, invitation pages, and images referenced by previously sent email.
-
-Run these commands at the repository root after changing documentation or plugin examples.
-
-```sh
-node tool/build-docs.mjs
-node tool/build-docs.mjs --check
-node --test website/test/site_*test.mjs website/src/redesigns/*.test.mjs
-```
+`tool/release/deploy-site.mjs` ships the site from `website/`. It stops if that checkout is behind the website's `main`.
 
 The [team plugins](https://github.com/UplinkMessenger/team-plugins) and
 [external SDK](https://github.com/UplinkMessenger/sdk) are developed separately, also under the [Uplink organization](https://github.com/UplinkMessenger).

@@ -189,14 +189,14 @@ void main() {
   test('controls require identical tracked app, dependencies, fixtures and assets', () {
     String blob(String path, {String id = 'abc'}) => '100644 blob $id\t$path\n';
     const sources = ['lib/main.dart', 'test/themes_test.dart', 'pubspec.lock'];
-    // The website now appears as one pinned submodule entry in git ls-tree.
-    final tree = '${sources.map(blob).join()}160000 commit abc\twebsite\n';
+    // A part pinned from its own repository is one entry in git ls-tree.
+    final tree = '${sources.map(blob).join()}160000 commit abc\tpackages/glacier\n';
     expect(benchmarkInputs(tree + blob('README.md') + blob('.github/readme/screen.webp')), benchmarkInputs(tree));
     expect(benchmarkInputs(tree.replaceFirst('commit abc', 'commit def')), isNot(benchmarkInputs(tree)));
     for (final path in sources) {
       expect(benchmarkInputs(tree.replaceFirst(blob(path), blob(path, id: 'def'))), isNot(benchmarkInputs(tree)));
     }
-    for (final path in ['assets/button.png', 'packages/ui/lib/button.dart', 'test/support/ci_benchmark.dart', 'website/public/map/world.pmtiles', 'new-input']) {
+    for (final path in ['assets/button.png', 'packages/ui/lib/button.dart', 'test/support/ci_benchmark.dart', 'new-input']) {
       expect(benchmarkInputs(tree + blob(path)), isNot(benchmarkInputs(tree)));
     }
     expect(benchmarkInputs(tree.replaceFirst('100644', '100755')), isNot(benchmarkInputs(tree)));

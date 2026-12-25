@@ -1,11 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/deal_link.dart';
-import 'package:ghost_messaging/files/file_kinds.dart';
 
-/// A deal room's link (lib/files/deal_link.dart), as the viewer (website/public/d/deal.js) reads it. tool/net/live_deal_test.dart
+/// A deal room's link (lib/files/deal_link.dart), as the website's viewer reads it (test/site/deal_page_test.dart). tool/net/live_deal_test.dart
 /// makes one on a running relay for the viewer to open.
 void main() {
   final key = List.generate(32, (i) => i * 7 & 0xff);
@@ -34,35 +32,6 @@ void main() {
     expect(dealHost(Uri.parse('https://satellite.im/share')), '');
     expect(dealHost(Uri.parse('https://ghost-sms.com/share')), '');
     expect(dealHost(Uri.parse('http://127.0.0.1:8799/share')), '127.0.0.1:8799');
-    // The viewer reads exactly that shape.
-    final viewer = File('website/public/d/deal.js').readAsStringSync();
-    expect(viewer, contains(r"/^#([0-9a-f]{32})\.([A-Za-z0-9_-]{43})(?:@([a-z0-9.-]+(?::\d{1,5})?))?$/"));
-    expect(viewer, contains("'uplink-share v1'"));
-    expect(viewer, contains("'uplink-share view v1'"));
-    expect(viewer, contains("'ghost-file v1'"), reason: 'a file\'s chunks are bound as packages/uplink_crypto/lib/file_seal.dart binds them');
-  });
-
-  test('the page marks a file as the app does: the same kind for every ending, and a mark for every kind', () {
-    final viewer = File('website/public/d/deal.js').readAsStringSync();
-    final page = File('website/public/d/index.html').readAsStringSync();
-    final block = viewer.substring(viewer.indexOf('const ENDINGS = {'), viewer.indexOf('const ICONS = {'));
-    final said = {
-      for (final m in RegExp(r"(\w+): '([^']+)'").allMatches(block))
-        for (final e in m.group(2)!.split(' ')) e: m.group(1)!,
-    };
-    for (final e in said.entries) {
-      expect(FileKind.of('a.${e.key}').name, e.value, reason: '.${e.key}');
-    }
-    // And every ending the app knows, read from its own list.
-    final app = File('lib/files/file_kinds.dart').readAsStringSync();
-    final list = app.substring(app.indexOf('_byEnding = <String, FileKind>{'), app.indexOf('/// The type (MIME)'));
-    final known = {for (final m in RegExp(r"'([a-z0-9]+)': \w+").allMatches(list)) m.group(1)!};
-    expect(said.keys.toSet(), known);
-    for (final k in FileKind.values) {
-      expect(viewer, contains("    ${k.name}: '<path"), reason: 'an icon for ${k.name}');
-      expect(viewer, contains("${k.name}: '${k.label}'"));
-      expect(page, contains('[data-kind="${k.name}"]'), reason: 'a colour for ${k.name}');
-    }
   });
 
   test('what a link says is read back for the list: names and sizes, no keys needed', () {

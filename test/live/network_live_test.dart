@@ -32,6 +32,7 @@ import 'package:ghost_messaging/site.dart';
 import 'package:ghost_messaging/vpn/vpn.dart';
 import 'package:uplink_voice/rtc.dart' show RtcMedia;
 
+import '../support/website.dart';
 import 'live_kit.dart';
 
 void main() {
@@ -758,7 +759,7 @@ void main() {
       if (got.status != 200) problems.add('https://$host/join/: ${got.status}');
     }
     expect(problems, isEmpty);
-  }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 2)));
+  }, skip: live ? withoutWebsite : unlessLive, timeout: const Timeout(Duration(minutes: 2)));
 
   test('the box\'s HTTP the app and site read: /files, /usage, /mesh, /stardust, /word', () async {
     final problems = <String>[];

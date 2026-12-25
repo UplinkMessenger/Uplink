@@ -39,16 +39,6 @@ void main() {
     ].join('\n');
     if (const bool.fromEnvironment('UPDATE_PLUGIN_CATALOG')) doc.writeAsStringSync(content);
     expect(doc.readAsStringSync(), content);
-    final guide = File('website/docs/pages/plugins.html');
-    if (guide.existsSync()) {
-      final rows = guide.readAsLinesSync().where((s) => s.contains('data-feature='));
-      expect(rows, hasLength(features.length));
-      for (final p in features) {
-        final row = rows.singleWhere((s) => s.contains('data-feature="${p.id}"'));
-        final cells = RegExp('<td>(.*?)</td>').allMatches(row).map((m) => m[1]!.replaceAll(RegExp('<[^>]+>'), '').replaceAll('&amp;', '&'));
-        expect(cells, [p.name, p.home.label, p.onByDefault ? 'On' : 'Off', p.scopes.map((s) => s.name).join(', ')]);
-      }
-    }
   });
 
   test('settings keep existing switches except for the device-local profiler', () {

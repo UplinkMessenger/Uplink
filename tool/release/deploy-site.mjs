@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /**
- * Ships satellite.im (gogho.st from 2026-11-15 to 2026-12-04, and ghost-sms.com before), Uplink's site (website/public/), to the
+ * Ships satellite.im (gogho.st from 2026-11-15 to 2026-12-04, and ghost-sms.com before), Uplink's site (website/public/,
+ * from the website's own repository, which make website puts at website/), to the
  * box in one ssh session, as Ghost Keyboard's
  * tool/release/deploy-site.mjs ships ghostkbd.com (Matt, 2026-11-13: "serve it over ghost-sms.com I'll point the domain to
  * the same server ghost kbd uses").
  *
  *   node tool/release/deploy-site.mjs            the site's files into /opt/ghost-sms-site
  *   node tool/release/deploy-site.mjs --pages-only   update Orbit pages and /design, retaining the rest of the live site
+ *   It stops where website/ lacks commits of the website's main, which would put older pages live. --older ships it all the same.
  *   Add --full to disable reuse of live files, or --app-only with --app to leave the site and admin alone.
  *   node tool/release/deploy-site.mjs --caddy    that, and the site's block written to /etc/caddy/Caddyfile: added, or put in
  *                                        place of the one there. Needed once, and again when the block below changes.
@@ -191,7 +193,7 @@ if (ADMIN_BUILD) {
   if (!readdirSync(ADMIN_BUILD).some((n) => /^main\.dart\.[0-9a-f]{8,}\.js$/.test(n))) fail(`${ADMIN_BUILD} has no main.dart.<hash>.js: it is not what tool/build/build-web.mjs builds.`);
 }
 
-if (!appOnly && !existsSync(join(SITE_DIR, 'index.html'))) fail('No website/public/index.html to ship.');
+if (!appOnly && !existsSync(join(SITE_DIR, 'index.html'))) fail('No website/public/index.html to ship: make website.');
 // The App Links file goes with the rest (rsync takes dot folders too): without it, installed copies stop
 // opening satellite.im/join (and gogho.st/join) links straight away the next time Android checks.
 if (!appOnly && !existsSync(join(SITE_DIR, '.well-known', 'assetlinks.json'))) fail('No website/public/.well-known/assetlinks.json to ship.');
@@ -791,14 +793,18 @@ if (printOnly) {
 }
 
 const { BOX_ENV_KEYS, boxSshOptions, openBox, loadEnv } = await import('../lib/box.mjs');
-const { readFeeds, shipCopy } = await import('../lib/site_ship.mjs');
+const { commitsBehind, readFeeds, shipCopy } = await import('../lib/site_ship.mjs');
+if (!appOnly && !args.includes('--older')) {
+  const behind = commitsBehind(join(ROOT, 'website'));
+  if (behind) fail(`website/ lacks ${behind} commit${behind === 1 ? '' : 's'} of the website's main, so this would put older pages live. Update it (git -C website pull), or add --older to ship it as it is.`);
+}
 const box = openBox(loadEnv(BOX_ENV_KEYS), boxSshOptions({ connectTimeout: 20, knownHosts: join(homedir(), '.ssh', 'known_hosts') }));
 box.logIn();
 const trees = [];
 let shipped;
 try {
   if (!appOnly) {
-    shipped = shipCopy(SITE_DIR, await readFeeds(), undefined, { pagesOnly });
+    shipped = await shipCopy(SITE_DIR, await readFeeds(), undefined, { pagesOnly });
     if (pagesOnly) console.log('+ Orbit pages and design assets only, keeping other live files');
     else if (existsSync(SITE_PRIVATE)) cpSync(SITE_PRIVATE, shipped.dir, { recursive: true });
     else console.log('! no private overlay, the site will draw its own phone');

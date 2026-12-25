@@ -1,0 +1,55 @@
+# Holds the app and the website to each other on each pull request. The website is a repository of its own, so this
+# clones its newest main: the docs have the pages the app opens, its pages read the app's links, and its docs still
+# build from the app's icons, styles and plugin examples. Where only this fails, look for the change in either one.
+name: Website
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  agree:
+    name: The app and the website agree
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Clone the website
+        run: bash tool/dev/website.sh
+        env:
+          DEPTH: '1'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: 3.47.6
+          channel: stable
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: flutter pub get --enforce-lockfile
+      - name: Check the docs, links and pages against the app
+        run: flutter test --no-pub test/site
+      - name: Build the docs from this version of the app
+        run: node website/tool/build-docs.mjs --check
+      - name: Run the website's own tests against this version of the app
+        run: node --test test/*_test.mjs src/redesigns/*.test.mjs
+        working-directory: website
+      - name: Check the pictures of test results that both draw, and how the site ships
+        run: node --test tool/ci/readme_header.test.mjs tool/ci/project_status.test.mjs tool/ci/site_ship.test.mjs
+      - name: Type-check the first SDK program exactly as served to agents
+        run: |
+          mkdir "$RUNNER_TEMP/example"
+          awk '/^```ts$/ {copy=1; next} copy && /^```$/ {exit} copy' website/public/docs/sdk.md > "$RUNNER_TEMP/example/hello.mts"
+          cd "$RUNNER_TEMP/example"
+          test -s hello.mts
+          npm install --ignore-scripts --no-fund --no-audit typescript@5.9.3 @uplinkmessenger/uplink-sdk@0.1.0
+          node_modules/.bin/tsc --noEmit --strict --target es2022 --module nodenext hello.mts

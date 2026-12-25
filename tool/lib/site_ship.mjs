@@ -16,11 +16,11 @@
  *
  *   node tool/lib/site_ship.mjs <site folder> <folder to write the shipped copy to>
  */
+import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildOrbit } from '../../website/src/redesigns/production.mjs';
 
 /** Where the feeds are read: the site's first address (tool/release/deploy-site.mjs's DOMAIN). */
 export const FEEDS_FROM = 'https://satellite.im';
@@ -92,13 +92,13 @@ const pages = (dir) => readdirSync(dir, { recursive: true }).map(String).filter(
  * versions in [feeds] (readFeeds()'s). Returns the copy, the temp folder made for it (for the caller to remove), and
  * what was done, in words.
  */
-export function shipCopy(siteDir, feeds, into, { pagesOnly = false } = {}) {
+export async function shipCopy(siteDir, feeds, into, { pagesOnly = false } = {}) {
   const uplink = resolve(siteDir) === fileURLToPath(new URL('../../website/public', import.meta.url));
   if (pagesOnly && !uplink) throw new Error('Pages-only builds require the Uplink site templates.');
   const temp = into ? null : mkdtempSync(join(tmpdir(), 'uplink-ship-'));
   const dir = into ?? join(temp, 'site');
   if (!pagesOnly) cpSync(siteDir, dir, { recursive: true, preserveTimestamps: true });
-  if (uplink) buildOrbit(siteDir, dir);
+  if (uplink) (await import('../../website/src/redesigns/production.mjs')).buildOrbit(siteDir, dir);
   let stripped = 0;
   for (const page of pages(dir)) {
     const html = readFileSync(page, 'utf8');
@@ -113,12 +113,22 @@ export function shipCopy(siteDir, feeds, into, { pagesOnly = false } = {}) {
   return { dir, temp, words: `${stripped} pages without their comments; the home page's versions ${got.length ? `from ${got.join(', ')}` : 'left for its script (no feed answered)'}` };
 }
 
+/**
+ * How many commits of the website's own main the checkout [dir] lacks. Uplink pins no commit of the website, so this is
+ * what keeps an old checkout from putting old pages live (tool/release/deploy-site.mjs).
+ */
+export function commitsBehind(dir) {
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+  git('fetch', '--quiet', 'origin', 'main');
+  return Number(git('rev-list', '--count', 'HEAD..FETCH_HEAD'));
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [from, to] = process.argv.slice(2);
   if (!from || !to) {
     console.error('usage: node tool/lib/site_ship.mjs <site folder> <folder to write the shipped copy to>');
     process.exit(2);
   }
-  const { words } = shipCopy(from, await readFeeds(), to);
+  const { words } = await shipCopy(from, await readFeeds(), to);
   console.log(`${to}: ${words}`);
 }

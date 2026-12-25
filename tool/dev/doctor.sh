@@ -12,8 +12,11 @@ echo "CI uses Flutter $expected for the app and Dart $(pin DART_VERSION) for sta
 for tool in flutter dart node cargo clang cmake ninja pkg-config; do
   printf '%-12s %s\n' "$tool" "$(command -v "$tool" || echo missing)"
 done
-if [[ ! -f website/public/stats.js || ! -d docs/plugins/examples ]]; then
-  echo 'Website or plugin fixtures absent. Use make website for the full suite.'
+if [[ ! -d docs/plugins/examples ]]; then
+  echo 'Plugin examples absent. make examples fetches them, and make test does so itself.'
+fi
+if [[ ! -f website/public/index.html ]]; then
+  echo 'No website/ here, so the tests in test/site are skipped. make website clones it.'
 fi
 if [[ ! -f packages/uplink_crypto/pubspec.yaml ]]; then
   echo 'The parts pinned from their own repositories are absent. make bootstrap fetches them.'

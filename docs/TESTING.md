@@ -1,7 +1,7 @@
 # Testing Uplink
 
 Use the Flutter SDK pinned by the [PR workflow](../.github/workflows/pr-ci.yml) and its bundled Dart SDK.
-Run **make website** at the repository root for the website and plugin fixtures. For the plugin examples alone use **make examples**. Run the commands below there too. Keep local reports under `build/qa/` so a partial run cannot replace the results bundled with the app.
+Run the commands below at the repository root. **make examples** fetches the plugin examples some tests read. **make website** clones the website's own repository, which the tests in `test/site` read. They are skipped without it. Keep local reports under `build/qa/` so a partial run cannot replace the results bundled with the app.
 
 ## What counts as evidence
 

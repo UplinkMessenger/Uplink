@@ -1,5 +1,6 @@
 # Short names for everyday work: make bootstrap, run, test, analyze, doctor, and check AREA=chat for one area's tests.
-# make test first fetches the docs/plugins and website submodules, because some tests read them.
+# make test first fetches the plugin examples, because some tests read them. make website clones the website's own
+# repository beside the app, which its docs builder and the tests in test/site need.
 .PHONY: bootstrap parts website examples run analyze test web
 
 bootstrap: parts
@@ -13,7 +14,7 @@ examples:
 	git submodule update --init -- docs/plugins
 
 website: examples
-	git submodule update --init -- website
+	@bash tool/dev/website.sh
 
 run:
 	flutter run $(ARGS)
@@ -23,7 +24,6 @@ analyze:
 
 test:
 	@test -d docs/plugins/examples || $(MAKE) examples
-	@test -f website/public/stats.js || git submodule update --init -- website
 	flutter test --no-pub $(ARGS)
 
 web:

@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # at: its folder in messaging/. The version of Flutter is the one the app is built with (messaging-linux.yml);
+        # at: its folder in messaging/, or none for a repository that is no part of the app. The version of Flutter is the one the app is built with (messaging-linux.yml);
         # of Dart, the one the repository's own workflow names.
         include:
           - { repo: glacier-flutter, at: packages/glacier, flutter: 3.47.6 }
@@ -65,7 +65,7 @@ jobs:
           - { repo: keys-extension }
           - { repo: icons, at: packages/uplink_icons, flutter: 3.47.6 }
           - { repo: notes, flutter: 3.47.6, os: macos-26 }
-          - { repo: docs, at: website/docs, dart: stable, sdk: true }
+          - { repo: docs, dart: stable, sdk: true }
           - { repo: crypto, at: packages/uplink_crypto, dart: stable }
           - { repo: routes, at: packages/uplink_routes, flutter: 3.47.6 }
           - { repo: plugin-kit, at: packages/uplink_plugin_kit, dart: stable }
@@ -128,9 +128,14 @@ jobs:
             commit=$(git -C "$RUNNER_TEMP/history" log --all --format='%H %T' | awk -v t="$tree" '$2 == t && !c { c = $1 } END { print c }')
             [ -n "$commit" ] || echo "::warning::These files are no commit of UplinkMessenger/$REPO that is public."
             part="$alone/$AT"
-          else
+          elif [ "$REPO" = sdk ]; then
             commit=$(git -C sdk rev-parse HEAD)
             part="$GITHUB_WORKSPACE/sdk"
+          else
+            # No part of the app: its own newest main.
+            part="$RUNNER_TEMP/$REPO"
+            git clone -q --depth 1 "https://github.com/UplinkMessenger/$REPO.git" "$part"
+            commit=$(git -C "$part" rev-parse HEAD)
           fi
           { echo "PART=$part"; echo "COMMIT=$commit"; } >> "$GITHUB_ENV"
           echo "$REPO at ${commit:-no public commit}"

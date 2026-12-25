@@ -1,13 +1,16 @@
 // The pictures of each companion repository's latest CI run (tool/ci/project_status.mjs): which run counts as the
-// latest, which reports are refused, and that the website draws the same picture. Run with node --test.
+// latest, which reports are refused, and that the website draws the same picture. And every public repository has a badge
+// for its own workflow (tool/ci/website_badges.mjs). Reads website/ (make website). Run with node --test.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { projects, drawProject, status, projectAsset, projectName } from '../../website/public/tests/projects.mjs';
+import { badges } from './website_badges.mjs';
 import { latest, summarize, render, previousReport } from './project_status.mjs';
 
+const read = file => readFileSync(new URL('../../' + file, import.meta.url), 'utf8');
 const repo = 'sdk';
 const run = {
   id: 123, status: 'completed', head_branch: 'main', event: 'push', conclusion: 'success',
@@ -95,4 +98,46 @@ test('old project links resolve only for renamed repositories', () => {
   for (const key of ['uplink-team-plugins', 'uplink-glacier-flutter', '../sdk', 'constructor', null]) {
     assert.equal(projectName(key), null);
   }
+});
+
+test('every public project has a main-branch badge linked to its own workflow', () => {
+  const workflows = {
+    'Uplink': 'pr-ci.yml',
+    'docs': 'ci.yml',
+    'sdk': 'test.yml',
+    'unity': 'ci.yml',
+    'unreal': 'ci.yml',
+    'crypto': 'test.yml',
+    'bridges': 'check.yml',
+    'keys-extension': 'check.yml',
+    'relay': 'tests.yml',
+    'glacier-flutter': 'test.yml',
+    'team-plugins': 'check.yml',
+    'plugins': 'ci.yml',
+    'plugin-kit': 'test.yml',
+    'notes': 'test.yml',
+    'icons': 'test.yml',
+    'routes': 'test.yml',
+    'voice': 'test.yml',
+    'p2p': 'test.yml',
+    'voicefx': 'test.yml'
+  };
+  const readme = read('README.md');
+  const companions = Object.fromEntries(Object.entries(projects).map(([key, item]) => [key, item.workflow]));
+  assert.deepEqual({ Uplink: workflows.Uplink, ...companions }, workflows);
+  const section = readme.split('## CI status\n')[1].split('\n## ')[0];
+  const seen = [];
+  for (const [, image, target] of section.matchAll(/\[!\[[^\]]+\]\(([^)]+)\)\]\(([^)]+)\)/g)) {
+    const { pathname, origin, search } = new URL(image);
+    assert.equal(origin, 'https://uplinkmessenger.com');
+    assert.equal(search, '');
+    const [, key] = pathname.match(/^\/ci-badges\/([\w-]+)\.svg$/);
+    const { repo, workflow: file, label } = badges[key];
+    assert.ok(section.includes('![' + label + '](' + image + ')'));
+    assert.equal(target, 'https://github.com/UplinkMessenger/' + repo + '/actions/workflows/' + file + '?query=branch%3Amain');
+    if (repo === 'Uplink') assert.ok(read('.github/workflows/' + file));
+    seen.push(repo + '/' + file);
+  }
+  const expected = Object.entries(workflows).map(([repo, file]) => repo + '/' + file);
+  assert.deepEqual(seen.sort(), [...expected, 'Uplink/live-relays.yml'].sort());
 });

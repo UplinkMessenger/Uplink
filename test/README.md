@@ -19,6 +19,7 @@ Besides those:
 | [expected](expected/) | The pictures every run compares screens with, taken on a Mac. Update one only after looking at it |
 | [browser](browser/) | Tests that need Chrome |
 | [live](live/) | Tests against real relays, off unless `UPLINK_LIVE=1` |
+| [site](site/) | What the app and the website must agree on. Skipped unless `make website` has cloned it |
 | [perf_live](perf_live/), [perf_audit](perf_audit/) | Measurements of the running app |
 | [native_compute](native_compute/) | The Rust library beside its Dart twin |
 | [tool](tool/) | Tests of the scripts in [tool](../tool/) |

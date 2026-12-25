@@ -72,8 +72,6 @@ final _notOurs = RegExp(
   r'(^|/)(third_party|vendor|node_modules|build|\.dart_tool)/'
   r'|^native/voicefx/(rnnoise|signalsmith)/'
   r'|^native/wireguardkit/'
-  // The site's built bundles, and the libraries it serves as they come (website/tool/build-hero3d.mjs, tool/map-tiles.mjs, …).
-  r'|^website/public/(calls3d|hero3d)\.js$|^website/public/map/(maplibre|pmtiles)|^website/public/(pair|sdk|docs)/'
   r'|(^|/)web/(argon2id|flutter_bootstrap)\.js$'
   r'|\.(g|freezed)\.dart$|\.d\.ts$'
   r'|(^|/)generated_plugin_registrant\.|GeneratedPluginRegistrant\.',
@@ -85,14 +83,11 @@ final _flutterRunner = RegExp(r'(^|/)(windows|linux|macos|ios)/(runner|Runner|fl
 
 final _test = RegExp(r'(^|/)(test|tests|integration_test|test_driver)/|_test\.(dart|go)$|\.test\.tsx?$|(^|/)tests\.rs$');
 
-/// Samples and reference material for the documentation.
-final _aside = RegExp(r'^website/docs/(sdk|api|book-tech)/');
-
 bool isOurs(String path) => !_notOurs.hasMatch(path);
 bool isTest(String path) => _test.hasMatch(path);
 
 /// Whether [path] is code that how long, how tangled and how copied are said of.
-bool isMeasured(String path) => isOurs(path) && !isTest(path) && !_aside.hasMatch(path) && !_flutterRunner.hasMatch(path);
+bool isMeasured(String path) => isOurs(path) && !isTest(path) && !_flutterRunner.hasMatch(path);
 
 /// Files that are meant to be the same, and what holds them so: not counted as copied.
 final keptTheSame = {
@@ -115,12 +110,12 @@ String extensionOf(String path) {
 /// The files of ours each tool is given, so that what is ours is said once, here.
 List<String> filesFor(String kind, List<String> all) => switch (kind) {
       'js' => [for (final f in all) if (_jsExtensions.contains(extensionOf(f)) && isOurs(f)) f],
-      'sh' => [for (final f in all) if (extensionOf(f) == 'sh' && isOurs(f) && !_aside.hasMatch(f)) f],
+      'sh' => [for (final f in all) if (extensionOf(f) == 'sh' && isOurs(f)) f],
       // The checks under tool/ are of one file with stand-ins for what it is built with.
       'c' => [for (final f in all) if (_cExtensions.contains(extensionOf(f)) && isOurs(f) && !f.startsWith('tool/') && !_flutterRunner.hasMatch(f)) f],
       'code' => [for (final f in all) if (_codeExtensions.contains(extensionOf(f)) && isMeasured(f)) f],
       // dart_code_linter is given folders. The parts of one are told apart by the packages in it.
-      'dart' => {for (final f in all) if (extensionOf(f) == 'dart' && isOurs(f) && !_aside.hasMatch(f)) f.split('/').first}.toList(),
+      'dart' => {for (final f in all) if (extensionOf(f) == 'dart' && isOurs(f)) f.split('/').first}.toList(),
       'dart-code' => {for (final f in all) if (extensionOf(f) == 'dart' && isMeasured(f)) ?RegExp(r'^(?:.*?/)??(?:lib|bin|tool)(?=/)').stringMatch(f)}.toList(),
       _ => throw ArgumentError('No such files: $kind (js, sh, c, code, dart or dart-code)'),
     };
@@ -235,7 +230,7 @@ List<Finding> readDartAnalyze(String text, Repos repos, String root, {Map<String
   for (final d in (said['diagnostics'] as List).cast<Map<String, dynamic>>()) {
     final at = d['location'] as Map<String, dynamic>;
     final file = relative(at['file'] as String, root);
-    if (!isOurs(file) || _aside.hasMatch(file)) continue;
+    if (!isOurs(file)) continue;
     if (unresolved.keys.any((p) => file.startsWith('$p/'))) continue;
     found.add(Finding('warnings', repos.of(file), file,
         line: ((at['range'] as Map)['start'] as Map)['line'] as int, rule: d['code'] as String, level: (d['severity'] as String).toLowerCase(), tool: 'dart', says: d['problemMessage'] as String));
@@ -266,7 +261,7 @@ List<Finding> readClippy(String text, String folder, Repos repos) {
 /// `cargo fmt -- --check -l` and `gofmt -l`: a file a line.
 List<Finding> readUnformatted(String text, String tool, Repos repos, String root) => [
       for (final line in {...const LineSplitter().convert(text).map((l) => l.trim())})
-        if (line.isNotEmpty && isOurs(relative(line, root)) && !_aside.hasMatch(relative(line, root)))
+        if (line.isNotEmpty && isOurs(relative(line, root)))
           Finding('format', repos.of(relative(line, root)), relative(line, root), rule: tool, tool: tool),
     ];
 

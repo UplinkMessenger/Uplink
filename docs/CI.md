@@ -22,8 +22,9 @@ since the last good check, then shows stale. An initial outage shows unknown.
 Inspect `journalctl -u uplink-badges.service` and `/var/lib/uplink-badges/state.json`
 for the source run IDs. GitHub's image proxy may cache previews.
 
+The list of repositories is the website's, so the tools here that draw badges and graphics need `make website` first.
 Test with `python3 -B -m unittest tool.ci.test_badges` and
-`node --test tool/ci/workflow_inventory.test.mjs`.
+`node --test tool/ci/project_status.test.mjs`.
 
 ## Security model
 
@@ -91,12 +92,12 @@ with `--enforce-lockfile` where supported.
 - The performance job compares both versions on one runner in three fixed blocks. Within each block each version goes first once and second once. A process measures 15 mounts per layout, so each block compares 30 mounts per version. This balances changes in runner speed over time. Theme fixtures use the same order within a block, with the usual order for the first block and two fixed shuffle seeds for the others. Each pass times one mount per theme screen. All 12 processes are scheduled in advance. Any failed command stops the job. The report shows the median and nearest-rank p90 of all 90 mounts per version and the alerts for each block. A missing layout or incomplete block fails. A slowdown fails if at least two blocks exceed both 20% and 1 ms for the median, or at least two exceed both 40% and 2 ms for p90. All 90 mounts together must agree, with a median more than 15% slower or a p90 more than 40% slower. Before judging, the job takes out one-off machine slowness: how much slower the middle screen of one measurement ran than in most of the six. A slowdown that most measurements share is the app's own and stays in, so a change that slows every screen still fails. The report lists what was taken out, and its times are as measured. All raw measurements are in `screen-performance`. Manual runs compare against current main.
 - When both checkouts have identical benchmark inputs, CI labels the comparison an A/A control. All 12 measurements still run. Repeated differences produce a warning and appear in the report. Incomplete samples, mismatched layouts or versions, and incompatible runners still fail.
 - Each process records its loaded Dart test sources after timing. The `screen-performance` artifact includes the 12 lists of relative paths. All 12 must agree before CI can classify a control. Missing or inconsistent inventories keep the normal regression gate active. The job copies `test/support/ci_benchmark.dart` into the base checkout to give each pair the same fixture order. CI compares the actual bytes of that one shared file in both working directories. Each side keeps its own screens and fixtures.
-- CI compares Git paths, modes and content IDs, excluding README text and images, this guide, the workflow definition and the comparison tool. For existing `_test.dart` files anywhere under `test/`, and `test/support/*.dart` files, in the app, CI disregards content changes only when the files are absent from all six source lists. Changes to app code, loaded fixtures, dependencies, assets, the pinned website or the set of test paths use the normal gate. Standalone `--blocks` comparisons always enforce the timing limits.
+- CI compares Git paths, modes and content IDs, excluding README text and images, this guide, the workflow definition and the comparison tool. For existing `_test.dart` files anywhere under `test/`, and `test/support/*.dart` files, in the app, CI disregards content changes only when the files are absent from all six source lists. Changes to app code, loaded fixtures, dependencies, assets or the set of test paths use the normal gate. Standalone `--blocks` comparisons always enforce the timing limits.
 - [Live relays](../.github/workflows/live-relays.yml) runs daily at 02:27 UTC, on manual dispatch from main, and on publication of a `v` app release at its tagged commit. It never runs on PRs. Release, scheduled and default manual runs cover all 152 cases on 20 relays with synthetic accounts and media. The 21 Files checks use three temporary spaces, including the drive. To conserve the daily creation quota, a manual run can clear `include_files` and run the other 131 cases. No test is retried. The report keeps `clean` false for a partial run even when every selected case passes. Only the result summary is uploaded.
 
 ### README test results
 
-The [test page](https://uplinkmessenger.com/tests/) and the README use [one renderer](../website/public/tests/banner.mjs).
+The [test page](https://uplinkmessenger.com/tests/) and the README use [one renderer](https://github.com/UplinkMessenger/website/blob/main/public/tests/banner.mjs).
 The read-only fleet job uploads `result.json`. The publisher matches each test by file and name against
 `tool/ci/live_cases.json` at the tested commit. It publishes two self-contained SVGs and a filtered
 `latest.json` together on the [readme-status branch](https://github.com/UplinkMessenger/Uplink/tree/readme-status).
@@ -106,14 +107,14 @@ leaves the last dated image in place. The page checks once a minute while visibl
 
 To preview a run locally, set `GITHUB_RUN_ID` and `GITHUB_SHA` to its numeric run ID and full commit,
 then run `node tool/ci/readme_header.mjs result.json build/readme-status path/to/live_cases.json`.
-Use the inventory from that commit. Run `node tool/serve-site.mjs` and open `/tests/` to see the page
+Use the inventory from that commit. Run `node website/tool/serve-site.mjs` and open `/tests/` to see the page
 against the published data. Include `website/public/tests/` in site deployments when changing the renderer.
 
 ### Project matrix
 
 | Target | Runner / SDK | Triggered by | Checks run |
 | --- | --- | --- | --- |
-| **Flutter client** (`app-analyze`, `app-test`) | `ubuntu-24.04`, Flutter `3.47.6` | The app's folders (`lib/`, `test/`, `assets/`, each platform's), `tool/`, `services/relay/`, `packages/`, `native/`, the website pin and docs | `flutter pub get --enforce-lockfile`, `flutter analyze --no-pub --no-fatal-infos lib test`, and 4 parallel shards running every non-live `test/**/*_test.dart` (`TZ=UTC`; root `test/flutter_test_config.dart` enables `OffTheMac` on Linux). |
+| **Flutter client** (`app-analyze`, `app-test`) | `ubuntu-24.04`, Flutter `3.47.6` | The app's folders (`lib/`, `test/`, `assets/`, each platform's), `tool/`, `services/relay/`, `packages/`, `native/` and docs | `flutter pub get --enforce-lockfile`, `flutter analyze --no-pub --no-fatal-infos lib test`, and 4 parallel shards running every non-live `test/**/*_test.dart` (`TZ=UTC`; root `test/flutter_test_config.dart` enables `OffTheMac` on Linux). |
 | **Native compute** (`windows-compute`, `mac-native`) | `windows-latest`, `macos-26`, Flutter `3.47.6` and Rust `1.94.1` | Compute library, Flutter hook, history, files, topics, native tests, package manifest or PR workflow | Load the actual Flutter native asset and test each operation. Linux runs all Rust unit tests through `app-analyze` and exercises the Dart paths in the Flutter shards. See [device checks](rust-port/native-compute.md). |
 | **Relay server** (`relay`) | `ubuntu-24.04`, Dart `3.11.6` | `services/relay/`, `.github/workflows/relay.yml` | `dart pub get --enforce-lockfile`, `dart analyze lib bin test`, full `TZ=UTC dart test -j 2 --timeout 4x`, `TZ=Europe/Rome dart test test/stardust_locks_test.dart services/relay/test/handles_utc_date_test.dart`, and `dart compile exe bin/relay.dart` + `timeout 10 ... --help` smoke check in a temp dir. |
 | **Packages** (local packages and pinned Notes) | `ubuntu-24.04` or `macos-26` for `uplink_notes` and `uplink_voice` | Own folder or local upstream package, plus the app manifest and lockfile for Notes | Analyze all packages. Check out the locked Notes revision with the app’s Glacier and Icons overrides. Run `dart test` on Dart 3.11.6 for `uplink_crypto` and `uplink_plugin_kit`. Run `flutter test` for `glacier`, `uplink_icons`, `uplink_routes`, `uplink_notes`, and `uplink_voice`. Voice also requires Homebrew `ffmpeg` and `ffprobe` for its MP4 tests. |
@@ -121,6 +122,10 @@ against the published data. Include `website/public/tests/` in site deployments 
 | **Summary gate** (`PR CI Gate`) | `ubuntu-24.04` | Always (`if: always()`) | Fails if `changes` failed or any executed job ended in `failure` or `cancelled`. Use `PR CI Gate` as the single required branch-protection check. |
 
 Uplink Admin and Uplink Relay have [their own repositories](REPOS.md#repositories-of-their-own) and checks.
+
+## Website agreement (`.github/workflows/website.yml`)
+
+The website is [a repository of its own](REPOS.md#website) that nothing here pins. This workflow clones its newest `main` on each pull request and runs `test/site`, the website's own tests and a build of its docs against the pull request's app. It is apart from the summary gate, since a change in the website can fail it too.
 
 ## Relay release workflow (`.github/workflows/relay.yml`)
 
@@ -195,14 +200,14 @@ git ls-remote --tags https://github.com/<owner>/<repo>.git "refs/tags/<tag>" "re
 
 ## Companion project graphics
 
-[Project README graphics](../.github/workflows/project-status.yml) runs twice an hour and on manual dispatch from main. The catalog in [projects.mjs](../website/public/tests/projects.mjs) lists the public projects, workflows, docs and Orbit artwork. The publisher reads each workflow’s latest completed push on main and the corresponding jobs through the GitHub API. It never fetches project code, logs or artifacts.
+[Project README graphics](../.github/workflows/project-status.yml) runs twice an hour and on manual dispatch from main. The catalog in [projects.mjs](https://github.com/UplinkMessenger/website/blob/main/public/tests/projects.mjs) lists the public projects, workflows, docs and Orbit artwork. The publisher reads each workflow’s latest completed push on main and the corresponding jobs through the GitHub API. It never fetches project code, logs or artifacts.
 
 A step count excludes runner setup, post steps and successful unnamed actions. The badge color follows the full workflow conclusion. Each SVG identifies the run date and commit. If a fetch fails the publisher keeps the previous dated result, updates other projects and reports the error. Unchanged results produce no commit.
 
 The [results page](https://uplinkmessenger.com/tests/?repo=sdk) reads the generated JSON and draws the SVG with the same renderer. GitHub displays that SVG from the separate `project-status` branch. Scheduling and image caches can delay updates.
 
 - Preview locally with `node tool/ci/project_status.mjs build/project-status`. Use `GH_TOKEN` for higher API limits.
-- To change artwork, follow the [link artwork setup](../website/src/share/README.md), install `cwebp`, then run `node website/src/share/projects.mjs sdk`. Omit the repository name to redraw every background.
+- To change artwork, follow the [link artwork setup](https://github.com/UplinkMessenger/website/blob/main/src/share/README.md), install `cwebp`, then run `node website/src/share/projects.mjs sdk`. Omit the repository name to redraw every background.
 - Deploy changed website files under `website/public/tests/` and run the workflow on main to republish the repository graphics.
 
 ## Reviewing new Dart processing

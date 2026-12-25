@@ -70,7 +70,7 @@ flutter test test/inbox/inbox_teams_test.dart test/inbox/inbox_google_chat_test.
 (cd packages/uplink_plugin_kit && dart test)
 (cd services/relay && dart test test/market*_test.dart)
 cmp packages/uplink_plugin_kit/lib/forms.dart services/relay/lib/market_form.dart
-node tool/build-docs.mjs --check
+node website/tool/build-docs.mjs --check
 ```
 
 Before shipping, test signed artifacts on each target. Start clean, browse without fetching, connect only one network, interrupt and retry the fetch, restart offline, then disconnect. Repeat with an existing session and a synced choice on a second device. On Android also test connecting, updating the app and disconnecting on hardware. Check real workspace access loss between preview and insertion. A debug APK inspection and a local helper fixture cannot establish those release results.

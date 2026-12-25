@@ -1,8 +1,10 @@
-// Reads the website's own files (the website submodule) and tool/release/deploy-site.mjs as text.
+// Reads the website's own files and tool/release/deploy-site.mjs as text.
 // It fails if a page stops counting visits, or the counting script could send more than the visit.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/website.dart';
 
 void main() {
   // The site's visits (website/public/stats.js):
@@ -33,6 +35,6 @@ void main() {
       expect(html, contains('<script src="/stats.js" defer></script>'), reason: page.path);
       expect(html, isNot(contains('posthog.com')), reason: '${page.path} loads PostHog from elsewhere');
     }
-    expect(File('tool/build-docs.mjs').readAsStringSync(), contains('<script src="/stats.js" defer></script>'));
-  });
+    expect(File('website/tool/build-docs.mjs').readAsStringSync(), contains('<script src="/stats.js" defer></script>'));
+  }, skip: withoutWebsite);
 }

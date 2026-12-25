@@ -30,7 +30,7 @@ const fail = (message) => {
 // The file the docs' line names: what a page elsewhere is told to ask for.
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const pinned = /\/sdk\/(uplink-chat-[0-9A-Za-z.-]+-[0-9a-f]{12}\.js)"/.exec(readFileSync(join(ROOT, 'website/public', 'docs', 'sdk', 'web.md'), 'utf8'))?.[1];
-if (!pinned || !existsSync(join(ROOT, 'website/public', 'sdk', pinned))) fail('The docs name no pinned file that is in website/public/sdk/: node tool/sdk-chat.mjs <sdk>/web/dist, then node tool/build-docs.mjs');
+if (!pinned || !existsSync(join(ROOT, 'website/public', 'sdk', pinned))) fail('The docs name no pinned file that is in website/public/sdk/: node website/tool/sdk-chat.mjs <sdk>/web/dist, then node website/tool/build-docs.mjs');
 
 const REMOTE = String.raw`set -e
 SUDO=; [ "$(id -u)" -eq 0 ] || SUDO=sudo

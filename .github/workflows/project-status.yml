@@ -25,6 +25,10 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
+      - name: Clone the website, which draws the pictures
+        run: bash tool/dev/website.sh
+        env:
+          DEPTH: '1'
       - name: Read public workflow results and publish SVG and JSON on project-status
         env:
           GH_TOKEN: ${{ github.token }}
