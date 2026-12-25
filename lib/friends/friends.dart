@@ -967,6 +967,8 @@ class Friends extends ChangeNotifier {
     if (_seen.contains(id)) return;
     _see(id);
     final out = b['o'] == true;
+    // Blocked here, and not heard of yet on the device that had it from them.
+    if (!out && Buddies.instance.isBlockedAddress(address)) return;
     final score = out ? null : CallSign.readScore(b['cs']);
     try {
       if (out) {

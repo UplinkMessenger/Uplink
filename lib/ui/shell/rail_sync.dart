@@ -119,7 +119,7 @@ class RailSync {
     final now = _port.now();
     _at = now > _at ? now : _at + 1;
     _write();
-    SharedChoices.instance?.touched();
+    SharedChoices.changed();
     _failed = 0;
     _again(sendAfter);
   }
@@ -175,7 +175,7 @@ class RailSync {
       _later?.cancel();
       _at = _told = at;
       _write();
-      SharedChoices.instance?.touched();
+      SharedChoices.changed();
       if (order != _order.shared) _order.replaceWith(order);
     } else if (which < 0 && body['ask'] == 1) {
       unawaited(_port.send(_body(), keep: false));

@@ -313,6 +313,11 @@ class Buddies extends ChangeNotifier {
   /// Whether the list has been read in ([start]).
   bool get started => _started;
 
+  /// Whether the list is this device's own and has been read: not on a computer that asks its phone, nor while the
+  /// reading waits.
+  bool get keptHere => _read && !_remote;
+  bool _read = false;
+
   /// Those who said yes, or were said yes to.
   List<Buddy> get friends => [for (final b in all) if (b.state == 'yes') b];
 
@@ -397,9 +402,11 @@ class Buddies extends ChangeNotifier {
     if (had?.state == 'yes' || had?.state == 'asked') await _port.send(id, Envelope(kind: 'buddy', body: {'s': 'end'}));
     if (had?.state == 'invited') await _port.send(id, Envelope(kind: 'buddy', body: {'s': 'no'}));
     GameActivities.instance.heard(id, null);
+    // After whatever else was said of them, on whichever device's clock: the newer word stands on all of them.
+    final at = math.max(_after(id), (had?.at ?? 0) + 1);
     final b = had == null
-        ? Buddy(username: tidyHandle(username), id: id, key: key, state: 'blocked', at: DateTime.now().millisecondsSinceEpoch)
-        : Buddy(username: had.username, id: id, key: had.key, name: had.name, state: 'blocked', at: DateTime.now().millisecondsSinceEpoch, picture: had.picture);
+        ? Buddy(username: tidyHandle(username), id: id, key: key, state: 'blocked', at: at)
+        : Buddy(username: had.username, id: id, key: had.key, name: had.name, state: 'blocked', at: at, picture: had.picture);
     all = [for (final o in all) if (o.id != id) o, b];
     _homes?.forget(id);
     _dropVouches(id);
@@ -413,8 +420,98 @@ class Buddies extends ChangeNotifier {
       await _ask({'op': 'unblock', 'id': b.id});
       return;
     }
+    _markGone(b.id);
     all = [for (final o in all) if (o.id != b.id) o];
     await _save();
+  }
+
+  // --- who was taken off the list, on every device of the account
+  //
+  // Each device of the account keeps a list of its own, and they are put together in three places: the account's kept
+  // copy ([takeFromAccount], lib/account/account.dart), a phone's and its computer's (DeskOwnCalls.mergeBuddies), and the
+  // account's record (lib/account/shared_parts.dart). A friend removed on one was still a friend on the others, and came
+  // back from them within the half hour; one blocked was made a friend again. So when each was taken off is kept too, and
+  // the newer of the two words on someone stands: [Buddy.at], when they asked or were asked or were blocked, against
+  // when they went.
+
+  static const goneKey = 'buddies_gone';
+  static const _goneMost = 400;
+  String _goneHere = '{}';
+
+  /// When each person taken off the list went (ms since 1970), by id.
+  Map<String, int> get gone => readGone(_across?.recall(goneKey) ?? _goneHere);
+
+  static Map<String, int> readGone(Object? json) {
+    try {
+      final j = json is String ? jsonDecode(json) : json;
+      return {for (final e in (j as Map).entries) if (e.key is String && e.value is int) e.key as String: e.value as int};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Now, for what begins with [id]: later than when they last went from the list, whichever device's clock said that.
+  int _after(String id) => math.max(DateTime.now().millisecondsSinceEpoch, (gone[id] ?? 0) + 1);
+
+  /// Notes that [id] went from the list, now or [at], and never before what is held of them began.
+  void _markGone(String id, {int? at}) {
+    final when = at ?? math.max(DateTime.now().millisecondsSinceEpoch, (byId(id)?.at ?? 0) + 1);
+    final now = gone;
+    if ((now.remove(id) ?? 0) > when) return;
+    now[id] = when;
+    if (now.length > _goneMost) {
+      final old = now.keys.toList()..sort((a, b) => now[a]!.compareTo(now[b]!));
+      old.take(now.length - _goneMost).forEach(now.remove);
+    }
+    final said = jsonEncode(now);
+    _goneHere = said;
+    _across?.remember(goneKey, said);
+  }
+
+  /// Whether [b], as another copy of the list has them, is someone taken off it since; or a key someone here moved on
+  /// from ([foldMoves]), which whoever copied it holds too.
+  bool outdated(Buddy b) => (gone[b.id] ?? -1) >= b.at || _moves.retired(b.id) || all.any((o) => o.was.contains(b.id));
+
+  /// Takes in what another device of the account did: [taken] off the list and when, and those it has ([held]: friends
+  /// and the blocked, no more than their id, key and username known of someone new here). Nothing is said to any of them:
+  /// the device it was done on said it. How many changed here.
+  Future<int> takeStandings({Map<String, int> taken = const {}, List<Buddy> held = const []}) async {
+    if (_remote) return 0;
+    var changed = 0, friends = 0;
+    void drop(String id) {
+      GameActivities.instance.heard(id, null);
+      _homes?.forget(id);
+      _dropVouches(id);
+      _unreached.remove(id);
+    }
+
+    for (final e in taken.entries) {
+      final had = byId(e.key);
+      if (had != null && had.at > e.value) continue;
+      if ((gone[e.key] ?? -1) < e.value) _markGone(e.key, at: e.value);
+      if (had == null) continue;
+      all = [for (final o in all) if (o.id != e.key) o];
+      drop(e.key);
+      changed++;
+    }
+    for (final b in held) {
+      if (outdated(b)) continue;
+      final had = byId(b.id);
+      if (b.state == 'blocked') {
+        if (had != null && (had.state == 'blocked' || had.at > b.at)) continue;
+        all = [for (final o in all) if (o.id != b.id) o, Buddy(username: had?.username ?? b.username, id: b.id, key: had?.key ?? b.key, name: had?.name ?? '', state: 'blocked', at: b.at, picture: had?.picture ?? '')];
+        drop(b.id);
+        changed++;
+      } else if (b.state == 'yes') {
+        if (had != null && (had.state == 'yes' || had.state == contestedState || (had.state == 'blocked' && had.at >= b.at))) continue;
+        _put(had == null || had.state == 'blocked' ? b : had.copyWith(state: 'yes', home: _newerOf(b.home, had.home)));
+        if (b.home != null) _homes?.give(b.home!);
+        changed++;
+        friends++;
+      }
+    }
+    if (changed > 0) await _save();
+    return friends;
   }
 
   // --- starting over with new keys (docs/security/compromise-recovery.md, section 5; stage 1, the read side) ----------------
@@ -720,6 +817,7 @@ class Buddies extends ChangeNotifier {
       if (_disposed) return;
       all = [];
     }
+    _read = true;
     // This account's vouches (lib/friends/vouches.dart), kept under its own name.
     try {
       final me = await _port.me();
@@ -1279,12 +1377,12 @@ class Buddies extends ChangeNotifier {
   /// account's kept copy (lib/account/account.dart takeIn). A device learned the account's friends once, as it
   /// signed in: a friend made on another device afterwards was never one here, so what they wrote was dropped here and
   /// their conversation never came with the others. Nobody here is taken out or changed otherwise: a friend ended on
-  /// this device stays ended. How many were taken in.
+  /// this device, or on another ([takeStandings]), stays ended ([outdated]). How many were taken in.
   Future<int> takeFromAccount(List<Object?> friends) async {
     var taken = 0;
     for (final j in friends) {
       final b = Buddy.fromJson(j);
-      if (b == null || b.state != 'yes') continue;
+      if (b == null || b.state != 'yes' || outdated(b)) continue;
       final had = all.where((o) => o.id == b.id).firstOrNull;
       if (had == null) {
         _put(b);
@@ -1943,7 +2041,7 @@ class Buddies extends ChangeNotifier {
     if (had != null && had.state == 'yes') return had;
     // They asked first: this is a yes, under the username the directory just gave for them.
     if (had != null && had.state == 'invited') return accept(had.copyWith(username: name, check: 'ok', home: _newerOf(home, had.home)));
-    final b = Buddy(username: name, id: id, key: key, state: 'asked', at: DateTime.now().millisecondsSinceEpoch, home: _newerOf(home, had?.home), check: 'ok', pay: pay ?? had?.pay ?? '');
+    final b = Buddy(username: name, id: id, key: key, state: 'asked', at: _after(id), home: _newerOf(home, had?.home), check: 'ok', pay: pay ?? had?.pay ?? '');
     _put(b);
     await _save();
     // The relay is told where they live before the request goes, so it can pass it on.
@@ -2047,6 +2145,7 @@ class Buddies extends ChangeNotifier {
     await _port.send(b.id, Envelope(kind: 'buddy', body: {'s': 'no'}));
     // Declined, not blocked: a payment to reach this account goes back at once (GMFB-161).
     if (b.state == 'invited' && b.pay.isNotEmpty) onPaidAnswer?.call(b, false);
+    _markGone(b.id);
     all = [for (final o in all) if (o.id != b.id) o];
     _homes?.forget(b.id);
     _dropVouches(b.id);
@@ -2060,6 +2159,7 @@ class Buddies extends ChangeNotifier {
       return;
     }
     await _port.send(b.id, Envelope(kind: 'buddy', body: {'s': 'end'}));
+    _markGone(b.id);
     all = [for (final o in all) if (o.id != b.id) o];
     _homes?.forget(b.id);
     _dropVouches(b.id);
@@ -2164,7 +2264,7 @@ class Buddies extends ChangeNotifier {
     if (byId(from)?.state != 'invited') Sounds.instance.play(UiSound.notification);
     // Paid to reach this account (GMFB-161): its payment's id, checked with the relay before it is shown as paid.
     final pay = Buddy.payId(e.body['pay']) ?? had?.pay ?? '';
-    final asks = Buddy(username: claimed, id: from, key: key, name: name, bio: bio, state: 'invited', at: DateTime.now().millisecondsSinceEpoch, picture: said.picture ?? '', status: said.status ?? '', links: said.links ?? const {}, cosmetics: said.cosmetics ?? Cosmetics.none, home: home ?? had?.home, check: check, pay: pay);
+    final asks = Buddy(username: claimed, id: from, key: key, name: name, bio: bio, state: 'invited', at: _after(from), picture: said.picture ?? '', status: said.status ?? '', links: said.links ?? const {}, cosmetics: said.cosmetics ?? Cosmetics.none, home: home ?? had?.home, check: check, pay: pay);
     final held = byId(from);
     if (held != null && _same(held, asks)) {
       // The request held here, asked again in the same words ([askAgain], theirs): newer, and nothing else. The whole
@@ -2244,6 +2344,7 @@ class Buddies extends ChangeNotifier {
       case 'no':
       case 'end':
         GameActivities.instance.heard(from, null);
+        _markGone(from);
         all = [for (final o in all) if (o.id != from) o];
         _homes?.forget(from);
         _dropVouches(from);

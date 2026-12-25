@@ -7,42 +7,9 @@ import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/shared_choices.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/me/me.dart' show MeError;
-import 'package:ghost_messaging/plugins/portable_sync.dart' show Fields, PortableDocument;
+import 'package:ghost_messaging/plugins/portable_sync.dart' show PortableDocument;
 
-/// The account's record on the relay, which takes a write only over the copy the writer read.
-class _Relay {
-  Fields value = {};
-  int revision = 0, writes = 0;
-  bool up = true;
-
-  /// Told between a device's read and its write, once: another device getting in first.
-  void Function()? between;
-}
-
-class _Port implements SharedChoicesPort {
-  _Port(this.relay);
-  final _Relay relay;
-  @override
-  Future<bool> ready() async => relay.up;
-  @override
-  Future<({String revision, String epoch, Fields value})> read() async {
-    final said = (revision: '${relay.revision}', epoch: 'e', value: (jsonDecode(jsonEncode(relay.value)) as Map).cast<String, Object?>());
-    final first = relay.between;
-    relay.between = null;
-    first?.call();
-    return said;
-  }
-
-  @override
-  Future<void> write(String revision, Fields value) async {
-    if (!relay.up) throw MeError('away');
-    if (revision != '${relay.revision}') throw MeError('changed', code: 'conflict');
-    relay.value = (jsonDecode(jsonEncode(value)) as Map).cast<String, Object?>();
-    relay.revision++;
-    relay.writes++;
-  }
-}
+import '../support/shared_record.dart';
 
 class _Device {
   _Device(this.relay, this.name, {String account = 'me', Map<String, String> had = const {}, Set<String> listed = const {}}) {
@@ -51,7 +18,7 @@ class _Device {
     list.addAll(listed);
     open();
   }
-  final _Relay relay;
+  final FakeRecord relay;
   final String name;
   final app = AppState();
   final list = <String>{};
@@ -62,7 +29,7 @@ class _Device {
         SharedNames('followed', names: () => list, put: (n, on) => on ? list.add(n) : list.remove(n)),
       ];
 
-  void open() => shared = SharedChoices(app, parts, port: _Port(relay), device: name)..start();
+  void open() => shared = SharedChoices(app, parts, port: FakeRecordPort(relay), device: name)..start();
 
   /// Closed and opened again: what the app kept is all there is.
   void reopen() {
@@ -76,22 +43,13 @@ class _Device {
   }
 }
 
-/// Long enough for a change to go, and for every device to look once after it.
-void _pass(FakeAsync async, List<_Device> devices) {
-  async.elapse(const Duration(seconds: 5));
-  for (var i = 0; i < 2; i++) {
-    for (final d in devices) {
-      d.shared.soon();
-      async.elapse(const Duration(seconds: 1));
-    }
-  }
-}
+void _pass(FakeAsync async, List<_Device> devices) => passRecord(async, [for (final d in devices) d.shared]);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));
 
-  void run(void Function(FakeAsync async, _Relay relay) body) => fakeAsync((async) => body(async, _Relay()));
+  void run(void Function(FakeAsync async, FakeRecord relay) body) => fakeAsync((async) => body(async, FakeRecord()));
 
   test('two devices that never met join their lists, and neither loses anything', () => run((async, relay) {
         final phone = _Device(relay, 'p', listed: {'a', 'b'}), laptop = _Device(relay, 'l', listed: {'b', 'c'});
@@ -196,19 +154,44 @@ void main() {
         expect(laptop.list, {'a'});
       }));
 
-  test('another account signed in to here neither gets the first one\'s changes nor counts as taking them away', () => run((async, relay) {
-        final other = _Relay();
-        final phone = _Device(relay, 'p', listed: {'a'}), laptop = _Device(relay, 'l');
+  test('another account signed in to here neither gets the first one\'s lists nor counts as taking them away', () => run((async, relay) {
+        final other = FakeRecord();
+        final phone = _Device(relay, 'p', listed: {'a', 'b'}, had: {'theme': 'dark'}), laptop = _Device(relay, 'l');
         _pass(async, [phone, laptop]);
+        // Signed out, one thing let go of with it and one left behind, and another account signed in.
+        phone.app.set('acct_address', '');
+        async.elapse(const Duration(seconds: 1));
+        phone.list.remove('a');
         phone.shared.dispose();
-        // Signed out, the list let go of, and another account signed in.
-        phone.list.clear();
-        phone.app.keep('acct_address', 'someone');
-        final second = SharedChoices(phone.app, phone.parts, port: _Port(other), device: 'p')..start();
+        phone.app.set('acct_address', 'someone');
+        final second = SharedChoices(phone.app, phone.parts, port: FakeRecordPort(other), device: 'p')..start();
         _pass(async, [laptop]);
-        expect(laptop.list, {'a'});
-        expect((other.value['items'] as Map?)?.keys ?? const [], isEmpty);
+        expect(laptop.list, {'a', 'b'});
+        expect((other.value['items'] as Map?)?.keys ?? const [], ['own:look:theme'], reason: 'how the app looks is this device\'s to give; whom they talk to is not');
         second.dispose();
+      }));
+
+  test('signed out and in again, with its lists emptied between, a device takes nothing away from the others', () => run((async, relay) {
+        final phone = _Device(relay, 'p', listed: {'a', 'b'}), laptop = _Device(relay, 'l');
+        _pass(async, [phone, laptop]);
+        phone.app.set('acct_address', '');
+        phone.list.clear();
+        async.elapse(const Duration(seconds: 1));
+        phone.app.set('acct_address', 'me');
+        _pass(async, [phone, laptop]);
+        expect(laptop.list, {'a', 'b'});
+        expect(phone.list, {'a', 'b'});
+        // And where the app was closed as it was signed out.
+        phone.shared.dispose();
+        phone.app.set('acct_address', '');
+        phone.list.clear();
+        phone.open();
+        async.elapse(const Duration(seconds: 1));
+        phone.shared.dispose();
+        phone.app.set('acct_address', 'me');
+        phone.open();
+        _pass(async, [phone, laptop]);
+        expect(laptop.list, {'a', 'b'});
       }));
 
   test('a value nobody could have chosen is not taken', () => run((async, relay) {

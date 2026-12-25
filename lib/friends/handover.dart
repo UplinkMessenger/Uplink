@@ -33,7 +33,7 @@ Future<Object?> answerHandover(Map<String, Object?> what) async {
   if (theirs is String && theirs.isNotEmpty) {
     // Kept only where theirs brought something: the same list was written again, the routes read again and everyone
     // here told, each time a computer asked.
-    final had = list(), merged = DeskOwnCalls.mergeBuddies(had, theirs);
+    final had = list(), merged = DeskOwnCalls.mergeBuddies(had, theirs, gone: b.gone);
     if (merged != had) await b.takeAll(merged);
   }
   // The Uplink account this phone is signed in to, by its address and username only (never its words or password):
@@ -56,7 +56,7 @@ Future<Object?> answerHandover(Map<String, Object?> what) async {
     final mark = deskStamp([for (final x in [...b.all]..sort((m, n) => m.id.compareTo(n.id))) x.toJsonUndated()]);
     // With the very list it is the mark of: one friend more in the mark than in the list, and the computer, told `same`
     // from then on, would never hear of them.
-    return {if (what['have'] == mark) 'same': 1 else 'buddies': list(), 'stamp': mark, 'account': account, 'me': who};
+    return {if (what['have'] == mark) 'same': 1 else ...{'buddies': list(), 'gone': b.gone}, 'stamp': mark, 'account': account, 'me': who};
   }
   final scalar = await Sms.instance.identityExport();
   final calls = Sms.calls;

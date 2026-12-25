@@ -536,7 +536,7 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
         // A friend made here while the lists crossed is not on the phone yet.
         final took = own.buddyJson == sent;
         final theirs = '${r['buddies'] ?? ''}';
-        if (theirs.isNotEmpty && own.takeBuddies(theirs)) {
+        if (theirs.isNotEmpty && own.takeBuddies(theirs, gone: Buddies.readGone(r['gone']))) {
           final merged = own.buddyJson;
           await Buddies.instance.takeAll(merged);
           if (took) settled = merged;

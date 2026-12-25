@@ -722,9 +722,9 @@ class Account extends ChangeNotifier {
     final blob = got['blob'];
     final kept = blob is String ? AccountCrypto.openWithSeed(blob, keys.seed, keys.address) : null;
     if (blob is String && kept == null) return false;
-    // A circle left here stays left: not brought back from the copy kept before it was.
+    // A circle left here stays left, and a friend removed: not brought back from the copy kept before it was.
     if (kept != null) {
-      backup = mine.copyWith(circles: _union(mine.circles, [for (final c in kept.circles) if (!(c is Map && c['s'] is String && Circles.instance.removed(c['s'] as String))) c], 's'), friends: _union(mine.friends, kept.friends, 'i'));
+      backup = mine.copyWith(circles: _union(mine.circles, [for (final c in kept.circles) if (!(c is Map && c['s'] is String && Circles.instance.removed(c['s'] as String))) c], 's'), friends: _union(mine.friends, [for (final f in kept.friends) if (Buddy.fromJson(f) case final Buddy b when !Buddies.instance.outdated(b)) f], 'i'));
     }
     String sealed;
     try {
@@ -1660,6 +1660,8 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
     Circles.instance.writeLate();
     store.set('circles', jsonEncode(b.circles));
     store.set('circles_gone', '[]');
+    store.set('circles_left_at', '{}');
+    store.set(Buddies.goneKey, '{}');
     await Sms.instance.buddiesKeep(jsonEncode(b.friends));
   }
 
@@ -1703,6 +1705,8 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
       store.set(k, '');
     }
     store.set('circles', '[]');
+    store.set('circles_left_at', '{}');
+    store.set(Buddies.goneKey, '{}');
     // The history handover's asking and answers are this account's (GMFB-53): the next account signed in here asks
     // for its own, with an asking of its own.
     for (final k in [Account.desktopSyncKey, 'history_n', 'history_done', 'history_tries', 'history_last', 'history_answered', 'history_note', 'history_empty', 'history_partial']) {

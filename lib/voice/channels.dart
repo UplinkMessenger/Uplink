@@ -1,5 +1,6 @@
 import '../automod/automod.dart' show AutomodRules;
 import '../automod/automod_ai.dart' show AutomodAssistant;
+import '../account/standings.dart';
 import 'space_history.dart';
 import '../circles/circles.dart' show Circles, CirclePerm;
 import 'dart:async';
@@ -181,6 +182,49 @@ class Voice extends ChangeNotifier {
   final List<String> _gone = [];
   static const _goneKept = 300;
 
+  /// When each was removed, for the account's other devices (lib/account/standings.dart); and when each of [own] was
+  /// made or taken here (`voice_came`), 0 for one from before that was kept.
+  final Standings standings = Standings('voice_left_at');
+  final Map<String, int> _cameAt = {};
+  int cameAt(String seed) => _cameAt[seed] ?? 0;
+
+  /// Whether what was kept has been read ([start]).
+  bool get started => _app != null;
+
+  void _came(String seed, {int? at}) {
+    _cameAt[seed] = at ?? standings.after(seed);
+    _cameAt.removeWhere((s, _) => s != seed && !own.any((c) => c.seed == s));
+    _app?.keep('voice_came', jsonEncode(_cameAt));
+  }
+
+  /// What another device of the account did (lib/account/shared_parts.dart): the spaces of its own it removed and when
+  /// ([left]), and those it has with when they came ([held]).
+  Future<void> takeStandings({Map<String, int> left = const {}, List<({VoiceChannel space, int at})> held = const []}) async {
+    var changed = false;
+    for (final e in left.entries) {
+      final had = own.any((c) => c.seed == e.key);
+      if (had && cameAt(e.key) > e.value) continue;
+      if (!standings.leftSince(e.key, e.value)) _markGone(e.key, at: e.value);
+      if (!had) continue;
+      if (session?.channel.seed == e.key) await leave();
+      final c = own.where((c) => c.seed == e.key).firstOrNull;
+      if (c != null) _route?.unlook(c.room);
+      own = [for (final o in own) if (o.seed != e.key) o];
+      changed = true;
+    }
+    for (final (:space, :at) in held) {
+      if (standings.leftSince(space.seed, at)) continue;
+      _unmarkGone(space.seed);
+      final had = own.any((c) => c.seed == space.seed);
+      if (!had) own = [...own, space];
+      if (at > cameAt(space.seed)) _came(space.seed, at: at);
+      changed = changed || !had;
+    }
+    if (!changed) return;
+    await _keep();
+    notifyListeners();
+  }
+
   /// Whether the space with [seed] was removed here (or on this device's phone or computer).
   bool removed(String seed) => _gone.contains(seed);
 
@@ -229,6 +273,7 @@ class Voice extends ChangeNotifier {
     _unmarkGone(c.seed);
     if (!own.any((o) => o.seed == c.seed)) {
       own = [...own, c];
+      _came(c.seed);
       await _keep();
     }
     notifyListeners();
@@ -238,7 +283,8 @@ class Voice extends ChangeNotifier {
   }
 
   /// Notes [seed] as removed, newest last, and saves the list.
-  void _markGone(String seed) {
+  void _markGone(String seed, {int? at, bool mine = true}) {
+    standings.left(seed, at: at, came: cameAt(seed), mine: mine);
     _gone.remove(seed);
     _gone.add(seed);
     if (_gone.length > _goneKept) _gone.removeRange(0, _gone.length - _goneKept);
@@ -249,14 +295,18 @@ class Voice extends ChangeNotifier {
     if (_gone.remove(seed)) _app?.set('voice_gone', jsonEncode(_gone));
   }
 
-  /// The seeds of spaces archived here: out of Messages, in Archive with the archived conversations.
+  /// The seeds of spaces archived: out of Messages, in Archive with the archived conversations, on every device of the
+  /// account (lib/account/shared_parts.dart).
   final Set<String> _archived = {};
 
   bool archived(VoiceChannel c) => _archived.contains(c.seed);
+  Set<String> get archivedSeeds => Set.unmodifiable(_archived);
+  Set<String> get silencedIds => Set.unmodifiable(_silenced);
 
-  /// Archives [c] here, or brings it back to Messages.
-  void archive(VoiceChannel c, bool on) {
-    if (on ? !_archived.add(c.seed) : !_archived.remove(c.seed)) return;
+  /// Archives [c], or brings it back to Messages.
+  void archive(VoiceChannel c, bool on) => archiveSeed(c.seed, on);
+  void archiveSeed(String seed, bool on) {
+    if (on ? !_archived.add(seed) : !_archived.remove(seed)) return;
     _app?.set('voice_archived', jsonEncode([..._archived]));
     notifyListeners();
   }
@@ -279,9 +329,10 @@ class Voice extends ChangeNotifier {
     _roomSaid();
   }
 
-  /// Silences [id] for this device alone, or hears them again.
+  /// Silences [id] for this person alone, on every device of the account (lib/account/shared_parts.dart), or hears them
+  /// again. How loud they are is each device's own.
   void setSilenced(String id, bool on) {
-    on ? _silenced.add(id) : _silenced.remove(id);
+    if (on ? !_silenced.add(id) : !_silenced.remove(id)) return;
     media?.setPeerMuted(id, on);
     // And what the hangout's roster says on top (someone muted for everyone stays silent).
     _enforce();
@@ -330,6 +381,8 @@ class Voice extends ChangeNotifier {
       _seen.addAll((jsonDecode(app.choice('voice_seen', '{}')) as Map).cast<String, int>());
       _readAt.addAll((jsonDecode(app.choice('voice_read', '{}')) as Map).map((k, v) => MapEntry('$k', (v as num).toInt())));
       _gone.addAll((jsonDecode(app.choice('voice_gone', '[]')) as List).whereType<String>());
+      standings.load(app, _gone);
+      _cameAt.addAll((jsonDecode(app.choice('voice_came', '{}')) as Map).map((k, v) => MapEntry('$k', v is int ? v : 0)));
       _archived.addAll((jsonDecode(app.choice('voice_archived', '[]')) as List).whereType<String>());
       final cutoff = DateTime.now().subtract(offerLife);
       offers = [for (final j in jsonDecode(app.choice('voice_offers', '[]')) as List) ?VoiceRing.offerFromJson(j)].where((o) => o.at.isAfter(cutoff) && !own.any((c) => c.seed == o.channel.seed)).toList();
@@ -379,6 +432,7 @@ class Voice extends ChangeNotifier {
         if (c != null && removed(c.seed)) return {'ok': false, 'gone': true};
         if (c != null && !own.any((o) => o.seed == c.seed)) {
           own = [...own, c.copyWith(mine: true)];
+          _came(c.seed);
           await _keep();
         }
         return {'ok': true};
@@ -494,7 +548,7 @@ class Voice extends ChangeNotifier {
       final phoneGone = (got['gone'] as List? ?? const []).whereType<String>().toSet();
       var dropped = false;
       for (final s in phoneGone) {
-        if (!removed(s)) _markGone(s);
+        if (!removed(s)) _markGone(s, mine: false);
         if (own.any((o) => o.seed == s)) {
           own = [for (final o in own) if (o.seed != s) o];
           dropped = true;
@@ -959,6 +1013,7 @@ class Voice extends ChangeNotifier {
     // This install owns it: its key is in the hangout, so everyone with the link knows whose roles to believe.
     final c = VoiceChannel.make(name.trim().isEmpty ? (kind == SpaceKind.voice ? 'Voice' : kind.label) : name.trim(), owner: ownerKey ?? '', kind: kind);
     own = [...own, c];
+    _came(c.seed);
     await _keep();
     // Made on a computer: the phone keeps it too.
     if (Sms.paired) unawaited(Sms.instance.voiceSync(_deskAdd(c)).catchError((_) => <String, dynamic>{}));
@@ -1054,6 +1109,7 @@ class Voice extends ChangeNotifier {
         // Shared again by a friend, after it was removed: wanted again.
         _unmarkGone(c.seed);
         own = [...own, c];
+        _came(c.seed);
         unawaited(_keep());
       case 'rcs' || 'rcc' || 'rcq':
         // A call on another of this account's devices, worked from here, or this one's worked from there (GMFB-67;

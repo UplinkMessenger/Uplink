@@ -14,6 +14,7 @@
 /// one's own, for previews and unread counts; they are listed in their circle, not in Messages.
 library;
 
+import '../account/standings.dart';
 import '../automod/automod.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -225,6 +226,12 @@ class Circles extends ChangeNotifier {
 
   /// The seeds of circles left here or on the phone or computer, the newest [_goneKept].
   final List<String> _gone = [];
+
+  /// When each was left, for the account's other devices (lib/account/standings.dart).
+  final Standings standings = Standings('circles_left_at');
+
+  /// Whether what was kept has been read ([start]).
+  bool get started => _app != null;
   static const _goneKept = 300;
 
   final Map<String, CircleRoom> _rooms = {};
@@ -390,6 +397,7 @@ class Circles extends ChangeNotifier {
     try {
       all = [for (final j in jsonDecode(app.choice('circles', '[]')) as List) ?Circle.fromJson(j)];
       _gone.addAll((jsonDecode(app.choice('circles_gone', '[]')) as List).whereType<String>());
+      standings.load(app, _gone);
       // The totals this identity signed for posts in paid circles, so the next is higher (lib/circles/paid_circle.dart).
       PaidPosts.instance.load((jsonDecode(app.choice('circles_paid_spent', '{}')) as Map).map((k, v) => MapEntry('$k', '$v')));
       PaidPosts.instance.onSpent = (spent) => app.keep('circles_paid_spent', jsonEncode(spent));
@@ -1911,21 +1919,60 @@ class Circles extends ChangeNotifier {
     return i;
   }
 
-  /// Leaves [c]: off this device and its phone or computer. Its link brings it back.
+  /// Leaves [c]: off this device, its phone or computer and the account's other devices. Its link brings it back.
   Future<void> leave(Circle c) async {
     Analytics.instance.capture(UsageEvent.circleLeft);
+    _markGone(c.seed);
+    if (Sms.paired) unawaited(Sms.instance.voiceSync({'op': 'circle-forget', 's': c.seed}).catchError((_) => <String, dynamic>{}));
+    await _drop(c);
+  }
+
+  /// Put out of [c], [at] or now: it goes as [leave] has it go, but is no word of the person's to the account's other
+  /// devices. Each hears the same of the circle itself; and one it was come back to on since would be told to leave.
+  Future<void> _putOut(Circle c, {int? at}) async {
+    _markGone(c.seed, at: at, mine: false);
+    if (Sms.paired) unawaited(Sms.instance.voiceSync({'op': 'circle-forget', 's': c.seed}).catchError((_) => <String, dynamic>{}));
+    await _drop(c);
+  }
+
+  /// Takes [c] off this device, its keys and invite with it.
+  Future<void> _drop(Circle c) async {
     _outLater.remove(c.seed)?.cancel();
     _byLink.remove(c.seed);
-    _markGone(c.seed);
     _knownRosters.remove(c.seed);
     all = [for (final x in all) if (x.seed != c.seed) x];
     final room = _rooms.remove(c.seed);
     if (room != null) await room.close();
     // Its keys go with it (GMFB-26).
     unawaited(keys?.forget(c.seed));
-    if (Sms.paired) unawaited(Sms.instance.voiceSync({'op': 'circle-forget', 's': c.seed}).catchError((_) => <String, dynamic>{}));
     if (invites.any((i) => i.seed == c.seed)) _setInvites([for (final i in invites) if (i.seed != c.seed) i], tell: false);
     _changed();
+  }
+
+  /// What another device of the account did (lib/account/shared_parts.dart): [left] by the person there and when, and
+  /// [held], those it is in, with when it came. A circle new here is held as its link would have it, its name and owner's
+  /// key, until its room says the rest; nothing is said in it of anyone joining. When it was come to is taken with it: a
+  /// kick from before that is no kick any more ([_put]).
+  void takeStandings({Map<String, int> left = const {}, List<({Circle circle, int at})> held = const []}) {
+    for (final e in left.entries) {
+      final c = bySeed(e.key);
+      if (c != null && joinedAt(e.key) > e.value) continue;
+      if (!standings.leftSince(e.key, e.value)) _markGone(e.key, at: e.value);
+      _answered(e.key);
+      if (c != null) unawaited(_drop(c));
+    }
+    var changed = false;
+    for (final (:circle, :at) in held) {
+      if (standings.leftSince(circle.seed, at)) continue;
+      _unmarkGone(circle.seed);
+      if (at > joinedAt(circle.seed)) _setJoined(circle.seed, at: at);
+      if (bySeed(circle.seed) != null) continue;
+      _answered(circle.seed);
+      all = [...all, circle];
+      if (!circle.manifest.isSigned) _byLink.add(circle.seed);
+      changed = true;
+    }
+    if (changed) _changed();
   }
 
   /// Takes an invite up ([seed]'s, or the banner's): the circle joined, even one left before, and given back to open.
@@ -1977,8 +2024,9 @@ class Circles extends ChangeNotifier {
   }
 
   /// Notes [seed] as left, newest last, so the paired phone or computer doesn't hand the circle back.
-  void _markGone(String seed) {
+  void _markGone(String seed, {int? at, bool mine = true}) {
     relays._forget(seed);
+    standings.left(seed, at: at, came: joinedAt(seed), mine: mine);
     _gone.remove(seed);
     _gone.add(seed);
     if (_gone.length > _goneKept) _gone.removeRange(0, _gone.length - _goneKept);
@@ -2015,11 +2063,11 @@ class Circles extends ChangeNotifier {
         final now = bySeed(c.seed);
         if (now == null || !now.manifest.isSigned || !now.manifest.removed.contains(me)) return;
         removedFrom.value = now.manifest.name;
-        unawaited(leave(now));
+        unawaited(_putOut(now));
       });
     } else if (banned || (me != null && c.manifest.isSigned && kickedAt != null && kickedAt > joinedAt(c.seed))) {
       removedFrom.value = c.manifest.name;
-      unawaited(leave(c));
+      unawaited(_putOut(c, at: banned ? null : kickedAt));
     }
   }
 
@@ -2039,7 +2087,7 @@ class Circles extends ChangeNotifier {
     final c = bySeed(seed);
     if (c == null) return;
     removedFrom.value = c.manifest.name;
-    unawaited(leave(c));
+    unawaited(_putOut(c));
   }
 
   /// For a test: [c] in place of the one held, as a newer manifest heard in its room puts it.
@@ -2237,8 +2285,8 @@ class Circles extends ChangeNotifier {
   final Map<String, int> _joinTimes = {};
 
   /// Notes now as when this device came into [seed] (`circles_joined`): a kick counts only if it is later ([_put]).
-  void _setJoined(String seed) {
-    _joinTimes[seed] = DateTime.now().millisecondsSinceEpoch;
+  void _setJoined(String seed, {int? at}) {
+    _joinTimes[seed] = at ?? standings.after(seed);
     final app = _app;
     if (app == null) return;
     Map<String, Object?> j;
@@ -2384,7 +2432,7 @@ class Circles extends ChangeNotifier {
     var changed = false;
     for (final s in (got['circles_gone'] as List? ?? const []).whereType<String>()) {
       if (!removed(s)) {
-        _markGone(s);
+        _markGone(s, mine: false);
         changed = true;
       }
       _answered(s);
@@ -2762,6 +2810,7 @@ class Circles extends ChangeNotifier {
     }
     _firstManifests.clear();
     _gone.clear();
+    standings.clear();
     invites = [];
     _joinedAt.clear();
     _joins.clear();

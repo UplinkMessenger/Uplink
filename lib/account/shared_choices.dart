@@ -2,13 +2,13 @@
 /// the groups of spaces, and the other lists that say how their things are kept (each a [SharedPart];
 /// lib/account/shared_parts.dart has the app's).
 ///
-/// **Where it is kept.** On the relay, sealed with a key only the account's devices can make, in one of the account's
-/// sync records ([slot]; Me.portableRead). A device that was away for months, or signed in today, finds it there. The
+/// **Where it is kept.** On the relay, sealed with a key only the account's devices can make, in the account's sync
+/// records (Me.portableRead): how the app is arranged in one, who and what the person is with in another. A device that was away for months, or signed in today, finds it there. The
 /// account's own room (lib/net/own_room.dart) reaches only devices that are in it within a month. The relay tells the
 /// account's other devices when the record changes, so a change shows on them within a few seconds.
 ///
-/// **Beside what else is in that record.** It is also where lib/plugins/portable_sync.dart keeps the plugin
-/// preferences of those who switched that on. Its lines have names of their own, these all begin with [prefix], and
+/// **Beside what else is in that record.** It is also where lib/plugins/portable_sync.dart keeps plugin preferences and
+/// the list of networks, of those who switched that on. Its lines have names of their own, these all begin with [prefix], and
 /// each of the two writes back the other's lines as it found them, as an Uplink from before this does.
 ///
 /// **Which of two changes is kept.** Each line has a count that goes up with each change ([PortableDocument]), so a
@@ -51,13 +51,56 @@ abstract class SharedPart {
   /// The names it can have, where they are a set list that a later version may add to; null where any name can come.
   Iterable<String>? get covers => null;
 
+  /// Whether its lines say who or what is in the person's life, rather than how they like the app. Where another
+  /// account was signed in to here before, such lines found here are that one's: they stay here and are not given to
+  /// this one.
+  bool get personal => true;
+
   /// Whether a line that is no longer here was taken away by the person. False for a choice whose absence says only
   /// that nothing was chosen here.
   bool get removes => true;
 
   /// Which of two values of [name] is kept, for a part whose values say it themselves: above 0 the first, below 0 the
-  /// second. Null to go by the lines' counts.
+  /// second. Null, or 0, to go by the lines' counts.
   int? newer(String name, Object? a, Object? b) => null;
+
+  /// Whether [a] and [b] say the same of [name], so that what else is in them (a name as it is now) is no change made
+  /// by the person.
+  bool same(String name, Object? a, Object? b) => PortableDocument.same(a, b);
+}
+
+/// A part whose lines are what the person is in or has, each with when they came to it, and each they left with when:
+/// a friend and one removed, a circle and one left. A line is never simply missing. That would say nothing of whether
+/// it was taken away here or not heard of yet, and a list not read, or let go of at sign-out, must take nothing away
+/// anywhere else. The newer of two words on one thing is kept, by those times, on every device and in every order.
+///
+/// `{"at": ms, …}` for one had, `{"gone": ms}` for one left.
+abstract class SharedStanding extends SharedPart {
+  const SharedStanding();
+
+  @override
+  bool get removes => false;
+
+  /// When [value] was said, and whether it says the thing is gone; null for a value that is neither.
+  static ({int at, bool gone})? standing(Object? value) => switch (value) {
+        {'gone': final int at} => (at: at, gone: true),
+        {'at': final int at} => (at: at, gone: false),
+        _ => null,
+      };
+
+  /// How much a line weighs against another of the same moment.
+  int weight(Object? value) => standing(value)?.gone == true ? 1 : 0;
+
+  @override
+  int? newer(String name, Object? a, Object? b) {
+    final one = standing(a), two = standing(b);
+    if (one == null || two == null) return (one == null ? 0 : 1) - (two == null ? 0 : 1);
+    final by = one.at.compareTo(two.at);
+    return by != 0 ? by : weight(a).compareTo(weight(b));
+  }
+
+  @override
+  bool same(String name, Object? a, Object? b) => newer(name, a, b) == 0;
 }
 
 /// How [SharedChoices] reaches the record. The app's is [_MePort]; a test's is its own.
@@ -72,31 +115,65 @@ abstract class SharedChoicesPort {
 }
 
 class _MePort implements SharedChoicesPort {
-  const _MePort();
+  const _MePort(this.slot);
+  final int slot;
   @override
   Future<bool> ready() async => Me.instance.syncV2 && await Me.instance.curlReady();
   @override
-  Future<({String revision, String epoch, Fields value})> read() => Me.instance.portableRead(SharedChoices.slot);
+  Future<({String revision, String epoch, Fields value})> read() => Me.instance.portableRead(slot);
   @override
-  Future<void> write(String revision, Fields value) => Me.instance.portableWrite(SharedChoices.slot, revision, value);
+  Future<void> write(String revision, Fields value) => Me.instance.portableWrite(slot, revision, value);
 }
 
 class SharedChoices {
-  SharedChoices(this._app, this.parts, {SharedChoicesPort port = const _MePort(), String? device}) : _port = port, _given = device;
+  SharedChoices(this._app, this.parts, {PortableTopic record = PortableTopic.preferences, SharedChoicesPort? port, String? device})
+      : _port = port ?? _MePort(record.index),
+        _stateKey = 'shared_${record.name}',
+        _given = device;
 
   /// The app's own, once started ([startApp]).
-  static SharedChoices? instance;
+  static final List<SharedChoices> _running = [];
 
-  static void startApp(AppState app, List<SharedPart> parts) {
-    if (instance != null) return;
-    final shared = instance = SharedChoices(app, parts);
-    Me.instance.onSharedChoices = shared.soon;
-    shared.start();
+  /// Starts the app's: [parts] by the record they are kept in, and [told] what says that something in them changed.
+  static void startApp(AppState app, Map<PortableTopic, List<SharedPart>> parts, {List<Listenable> told = const []}) {
+    if (_running.isNotEmpty) return;
+    for (final e in parts.entries) {
+      _running.add(SharedChoices(app, e.value, record: e.key));
+    }
+    Me.instance.onSharedChoices = () {
+      for (final shared in _running) {
+        shared.soon();
+      }
+    };
+    for (final t in told) {
+      t.addListener(changed);
+    }
+    for (final shared in _running) {
+      shared.start();
+    }
   }
 
-  /// The sync record it is in, and what its lines' names begin with there.
-  static final slot = PortableTopic.preferences.index;
+  /// Something the devices share may have changed here ([touched]).
+  static void changed() {
+    for (final shared in _running) {
+      shared.touched();
+    }
+  }
+
+  @visibleForTesting
+  static void stopApp() {
+    Me.instance.onSharedChoices = null;
+    for (final shared in _running) {
+      shared.dispose();
+    }
+    _running.clear();
+  }
+
+  /// What its lines' names begin with in the record.
   static const prefix = 'own:';
+
+  /// Where this device keeps the lines as it last had them, with whose they are.
+  final String _stateKey;
 
   /// The most the record may hold, as JSON: under what the relay takes (128 KiB once sealed and written as text).
   static const mostKept = 88000;
@@ -111,9 +188,14 @@ class SharedChoices {
   final String? _given;
 
   PortableDocument _doc = PortableDocument();
-  String _account = '', _device = '';
+  /// The account the lines are of, '' for none; null until looked at.
+  String? _account;
+  String _device = '';
+
+  /// Whether another account was signed in to here before this one ([SharedPart.personal]).
+  bool _another = false;
   Timer? _look, _later, _every;
-  Future<void>? _running;
+  Future<void>? _syncing;
   bool _again = false, _applying = false, _disposed = false;
   int _failures = 0;
 
@@ -135,28 +217,37 @@ class SharedChoices {
     _every?.cancel();
   }
 
-  String get _stateKey => 'shared_choices_$_account';
-
-  /// Whose lines these are. Another account signed in to here than before: that one's own state is read, and what is
-  /// on this device joins it as anything already here does.
+  /// Whose lines these are. What is kept of them is one account's, and let go of with it: a device signed out and in
+  /// again joins as one that never met the record, as its lists were emptied meanwhile, which is no doing of the
+  /// person's to pass on.
   bool _whose() {
     final now = _app.choice('acct_address', '');
     if (now != _account) {
       _account = now;
       _doc = PortableDocument();
-      if (now.isNotEmpty) {
+      _another = false;
+      Map<String, Object?> kept = const {};
+      try {
+        kept = (jsonDecode(_app.choice(_stateKey, '{}')) as Map).cast<String, Object?>();
+      } catch (_) {}
+      if (now.isEmpty) {
+        if (kept['doc'] != null) _app.keep(_stateKey, jsonEncode({'who': kept['who']}));
+      } else if (kept['who'] == now) {
+        _another = kept['another'] == true;
         try {
-          _doc = PortableDocument.restore(_app.choice(_stateKey, ''));
+          if (kept['doc'] case final String doc) _doc = PortableDocument.restore(doc);
         } catch (_) {
           _doc = PortableDocument();
         }
+      } else {
+        _another = kept['who'] is String;
       }
     }
-    if (_account.isNotEmpty && _device.isEmpty) {
+    if (now.isNotEmpty && _device.isEmpty) {
       _device = _given ?? _app.choice('shared_device', '');
       if (_device.isEmpty) _app.keep('shared_device', _device = NetCrypto.hex(NetCrypto.randomBytes(4)));
     }
-    return _account.isNotEmpty;
+    return now.isNotEmpty;
   }
 
   /// Something may have changed here: looked at a moment later. Called by the choices themselves, and by a store that
@@ -181,7 +272,7 @@ class SharedChoices {
   static String _name(SharedPart part, String line) => '$prefix${part.id}:$line';
   static String _start(SharedPart part) => '$prefix${part.id}:';
 
-  void _save() => _app.keep(_stateKey, _doc.local());
+  void _save() => _app.keep(_stateKey, jsonEncode({'who': _account, if (_another) 'another': true, 'doc': _doc.local()}));
 
   /// Finds what the person changed since the last look and counts it. Whether there was anything.
   bool _collect() {
@@ -201,9 +292,11 @@ class SharedChoices {
       final met = _doc.observed[start];
       bool before(String name) => met == null || (part.covers != null && !(met as List).contains(name.substring(start.length)));
       for (final e in here.entries) {
-        if (_doc.observed.containsKey(e.key) && PortableDocument.same(_doc.observed[e.key], e.value)) continue;
-        _doc.edit(e.key, e.value, _device, seed: before(e.key));
+        if (_doc.observed.containsKey(e.key) && part.same(e.key.substring(start.length), _doc.observed[e.key], e.value)) continue;
+        final seed = before(e.key);
         _doc.observed[e.key] = e.value;
+        if (seed && _another && part.personal) continue;
+        _doc.edit(e.key, e.value, _device, seed: seed);
         changed = true;
       }
       final covers = [...?part.covers];
@@ -236,9 +329,8 @@ class SharedChoices {
       if (name is! String || !name.startsWith(prefix) || row is! Map || row['n'] is! int || (row['n'] as int) < 0 || row['d'] is! String || !row.containsKey('value')) continue;
       final next = row.cast<String, Object?>();
       final mine = _doc.items[name];
-      final which = mine == null || mine['value'] == null || next['value'] == null
-          ? null
-          : _partOf(name)?.newer(name.substring(_start(_partOf(name)!).length), mine['value'], next['value']);
+      final part = _partOf(name);
+      final which = part == null || mine == null || mine['value'] == null || next['value'] == null ? null : part.newer(name.substring(_start(part).length), mine['value'], next['value']);
       if (which != null && which > 0) {
         // This device's is the newer by its own word: kept, and counted past theirs so that everyone takes it.
         final n = next['n'] as int;
@@ -280,13 +372,21 @@ class SharedChoices {
     }
   }
 
+  /// When a line was taken away or left; null for one that is there.
+  static int? _goneAt(Fields? row) {
+    final value = row?['value'];
+    if (value == null) return row?['at'] is int ? row!['at'] as int : 0;
+    final standing = SharedStanding.standing(value);
+    return standing?.gone == true ? standing!.at : null;
+  }
+
   /// Lets go of the oldest taken-away lines where the record grows too big: a line is remembered as taken away only so
   /// that a device that was away doesn't put it back.
   void _makeRoom(int over) {
     final gone = [
       for (final e in _doc.items.entries)
-        if (e.value['value'] == null) e.key,
-    ]..sort((a, b) => ((_doc.items[a]!['at'] as int?) ?? 0).compareTo((_doc.items[b]!['at'] as int?) ?? 0));
+        if (_goneAt(e.value) != null) e.key,
+    ]..sort((a, b) => _goneAt(_doc.items[a])!.compareTo(_goneAt(_doc.items[b])!));
     for (final name in gone) {
       if (over <= 0) return;
       over -= utf8.encode(jsonEncode({name: _doc.items.remove(name)})).length;
@@ -297,12 +397,12 @@ class SharedChoices {
   /// time; asked again while one runs, it runs once more after.
   Future<void> sync() {
     if (_disposed) return Future.value();
-    if (_running case final running?) {
+    if (_syncing case final syncing?) {
       _again = true;
-      return running;
+      return syncing;
     }
-    return _running = _sync().whenComplete(() {
-      _running = null;
+    return _syncing = _sync().whenComplete(() {
+      _syncing = null;
       if (_again) {
         _again = false;
         soon();
@@ -372,6 +472,8 @@ class SharedValues extends SharedPart {
 
   @override
   Iterable<String> get covers => keys.keys;
+  @override
+  bool get personal => false;
 
   /// Nothing chosen here says nothing to the others.
   @override

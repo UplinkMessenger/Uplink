@@ -5,11 +5,14 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../claude/claude_network.dart';
 import '../account/account.dart';
+import '../account/shared_choices.dart';
+import '../account/shared_parts.dart';
 import '../account/strangers.dart';
 import '../ai/summary_sync.dart';
 import '../net/moves.dart';
 import '../app_state.dart';
 import '../platform_info.dart';
+import '../plugins/portable_sync.dart' show PortableTopic;
 import '../chat/snooze.dart';
 import '../sms.dart' show Sms;
 import '../circles/circles.dart';
@@ -62,6 +65,7 @@ Future<void> startOwnFriends(AppState app) {
   // Onto a circle's relays where none of Uplink's answers for 30 s, and back as one does (lib/net/circle_fallback.dart).
   CircleFallback.instance.start(app, busy: () => Voice.instance.session != null);
   Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes));
+  _shareChoices(app);
   // An Uplink account of this computer's own, under the identity it took on.
   Account.instance.start(AppMeStore(app));
   // A start over with new keys made here and not finished (lib/account/recovery.dart): gone on with.
@@ -72,6 +76,14 @@ Future<void> startOwnFriends(AppState app) {
   startSnoozed(app);
   return Future.wait<void>([rooms, _hearBuddies()]);
 }
+
+/// What the account's devices keep the same (lib/account/shared_choices.dart): how the app is arranged, and who and what
+/// this person is with, each in a record of its own.
+void _shareChoices(AppState app) => SharedChoices.startApp(
+      app,
+      {PortableTopic.preferences: sharedParts(app), PortableTopic.connections: sharedPeople()},
+      told: [Buddies.instance, Circles.instance, Voice.instance],
+    );
 
 /// Looks for a device using the account that isn't on its list (lib/account/strangers.dart), once the routes have
 /// started: where words are kept to ask the list with (not a browser). A notification says so on a phone, and
@@ -157,6 +169,7 @@ Future<void> startPeople(AppState app) {
   // The accounts linked and the handles watched for (Settings › Me): spoken of to the relay server only once one has
   // been.
   Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes));
+  _shareChoices(app);
   // An Uplink account (lib/account): where this
   // device is signed in to one, the relay is asked whether it still is.
   Account.instance.start(AppMeStore(app));
