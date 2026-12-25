@@ -49,7 +49,7 @@ a dependency on unrelated screens. The [icon exports](../../lib/art/app_icon.dar
 The [chat module](../../lib/chat/chat.dart) groups conversation state, replies, mentions, scheduling and reactions. The [appearance module](../../lib/appearance/appearance.dart) groups themes, colors, custom CSS and backgrounds. Import the barrel from screens that use several components. Inside either module, import the files you need directly. The [source guards](../../test/source_guards_test.dart) check that these modules stay independent of screens.
 
 Other features have entry points for [emoji](../../lib/emoji/emoji.dart),
-[chat topics](../../lib/topics/topics.dart) and [summaries](../../lib/tldr.dart).
+[chat topics](../../lib/topics/topics.dart) and [summaries](../../lib/tldr/dashboard.dart).
 
 ## Parts pinned from their own repositories
 

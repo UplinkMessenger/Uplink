@@ -446,7 +446,7 @@ Every build reads moves and nothing makes one; the relay doesn't say them until 
 - **The statement**: `lib/net/move_statement.dart` (`MoveStatement.make`, `check`), held to `test/vectors/move_v1.json`
   (`test/net/move_statement_test.dart` writes it; the relay's tests are to read it in stage 2).
 - **The rules**: `lib/net/moves.dart` (`Moves`): first seen wins, repeats, contested, final, chains of up to 8; kept in
-  the app's choices (`net_moves`) and put back before any route starts (`lib/people.dart`).
+  the app's choices (`net_moves`) and put back before any route starts (`lib/friends/people.dart`).
 - **Friends**: `Buddies.foldMoves` (`lib/friends/buddies.dart`) moves a friend's record to the new id and key, the old
   ids in `Buddy.was` (`w`), username, name and conversation kept, vouches and A2's devices for the old id dropped; a
   contested friend is `contested`, sent nothing, until `chooseMove` after comparing (the claimant not picked is
@@ -510,7 +510,7 @@ Matt, 2026-12-07, relayed by Crypto Plugin: "start it now". Nothing is offered u
   with the old words, identity and number in the secure store (`recovery`). Then, through the old identity's connection,
   the new account is put on the relay (`acct-put`) and this device listed under it with a new number; forward secrecy's
   prekeys and the circle inbox are wiped (`RecoveryWorld.wipeIdentityKeys`); the new words, password key and identity
-  are made this install's; the app starts again. `run` (from `Recovery.start` in `lib/people.dart`, then every two
+  are made this install's; the app starts again. `run` (from `Recovery.start` in `lib/friends/people.dart`, then every two
   minutes) hands the move to the relay from the new identity (`dir: move`) before anything else, then `acct-move` signed
   by both account keys, takes its own move into `Moves`, and tells friends, circles, computers and the drive, each part
   kept as it is done. Once all are done the old words and identity are deleted. A start cut short before the identity

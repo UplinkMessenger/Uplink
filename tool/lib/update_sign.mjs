@@ -2,7 +2,7 @@
  * The release key that Windows and Linux updates are signed with (lib/desktop/updates.dart, UpdateSignature; the
  * Stage 1 security baseline, 2026-12-01: "the client trusts a co-hosted artifact and hash").
  *
- * The private half is this Mac's alone, at ~/.config/uplink/update-signing-key.pem (made by `node tool/update-key.mjs`,
+ * The private half is this Mac's alone, at ~/.config/uplink/update-signing-key.pem (made by `node tool/release/update-key.mjs`,
  * readable by this account only), and never goes to a runner or the box: tool/release/release-windows.mjs and
  * tool/release/release-linux.mjs sign windows.json and linux.json here, after the build is downloaded and before anything is
  * uploaded. The public half is listed in lib/desktop/update_keys.dart, which is what the app believes.
@@ -58,12 +58,12 @@ export function verifyWith(publicKey, what, info, sigHex) {
  * signs a file of the release; stops the release through [fail] otherwise.
  */
 export function updateSigner(root, fail) {
-  if (!existsSync(KEY_PATH)) fail(`No release key at ${KEY_PATH}: Windows and Linux updates are signed with it. Make it once with node tool/update-key.mjs.`);
+  if (!existsSync(KEY_PATH)) fail(`No release key at ${KEY_PATH}: Windows and Linux updates are signed with it. Make it once with node tool/release/update-key.mjs.`);
   if ((statSync(KEY_PATH).mode & 0o077) !== 0) fail(`${KEY_PATH} can be read by other accounts on this Mac: chmod 600 it.`);
   const privateKey = createPrivateKey(readFileSync(KEY_PATH));
   const publicKey = createPublicKey(privateKey);
   const mine = compressedHex(publicKey);
-  if (!listedKeys(root).includes(mine)) fail(`The release key (${mine}) is not in ${KEYS_DART}, so the app would not believe what it signs. Run node tool/update-key.mjs to list it: the release must carry it.`);
+  if (!listedKeys(root).includes(mine)) fail(`The release key (${mine}) is not in ${KEYS_DART}, so the app would not believe what it signs. Run node tool/release/update-key.mjs to list it: the release must carry it.`);
   return {
     publicHex: mine,
     sign(what, info) {

@@ -9,7 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:uplink_crypto/account_crypto.dart' show AccountBackup;
-import 'package:ghost_messaging/app_seen.dart';
+import 'package:ghost_messaging/app/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/mentions.dart' show Mention;
 import 'package:ghost_messaging/circles/circles.dart';

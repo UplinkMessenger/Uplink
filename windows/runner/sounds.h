@@ -4,7 +4,7 @@
 
 #include <flutter/binary_messenger.h>
 
-// Answers lib/sounds.dart on "ghost/sound".
+// Answers lib/app/sounds.dart on "ghost/sound".
 void RegisterSounds(flutter::BinaryMessenger* messenger);
 
 #endif

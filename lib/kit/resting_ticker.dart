@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-import '../app_seen.dart';
+import '../app/app_seen.dart';
 
 /// As [SingleTickerProviderStateMixin], for something small that moves for a long time: the ticker rests after each step,
 /// so it takes about thirty steps a second whatever the screen's rate, and asks for no frame in between. A plain ticker

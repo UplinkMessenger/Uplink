@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
-import 'package:ghost_messaging/app_seen.dart';
+import 'package:ghost_messaging/app/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/me/me.dart' show AppMeStore;

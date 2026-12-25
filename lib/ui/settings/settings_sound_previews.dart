@@ -7,7 +7,7 @@ import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../sms.dart';
-import '../../sounds.dart';
+import '../../app/sounds.dart';
 
 /// Keep frequent alerts one tap away. Only the selected group's WAV files
 /// are fetched, which matters on the web.

@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/keys.dart';
+import 'package:ghost_messaging/app/keys.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/ui/assistant/claude_settings.dart';
 import 'package:ghost_messaging/ui/assistant/claude_ui.dart';

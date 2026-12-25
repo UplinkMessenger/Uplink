@@ -13,7 +13,7 @@ import 'package:uplink_crypto/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/file_card.dart' show FileCard;
-import 'package:ghost_messaging/keys.dart';
+import 'package:ghost_messaging/app/keys.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';

@@ -22,7 +22,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../agents/agents.dart' show AgentAttribution, AgentsManager, SpaceAgentMode;
-import '../app_seen.dart';
+import '../app/app_seen.dart';
 import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../me/me.dart';

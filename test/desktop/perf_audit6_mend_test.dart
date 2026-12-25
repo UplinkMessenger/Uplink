@@ -28,7 +28,7 @@ import 'package:ghost_messaging/plugins/ui.dart' show SectionTabs;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chats.dart' show UsernameChats;
 import 'package:ghost_messaging/standalone/standalone.dart' show StandaloneCalls;
-import 'package:ghost_messaging/summaries.dart';
+import 'package:ghost_messaging/ai/summaries.dart';
 import 'package:ghost_messaging/ui/chat/chat_rail.dart' show ChatRail, RailMark;
 import 'package:ghost_messaging/ui/common/common.dart' show Avatar, GhostPage, PresenceDot;
 import 'package:ghost_messaging/ui/chat/conversations.dart';

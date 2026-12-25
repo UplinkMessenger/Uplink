@@ -8,7 +8,7 @@ import 'package:flutter/foundation.dart';
 
 import '../ai/qwen.dart';
 import '../ai/summary_pacer.dart';
-import '../app_seen.dart';
+import '../app/app_seen.dart';
 import '../app_state.dart';
 import '../claude/claude_network.dart' show ClaudeNetwork;
 import '../chat/edits.dart';
@@ -24,7 +24,7 @@ import '../chat/reactions.dart';
 import '../sms.dart';
 import '../chat/snooze.dart';
 import '../stardust/tips.dart' show foldTips;
-import '../summaries.dart';
+import '../ai/summaries.dart';
 import '../ui/chat/chat_rail.dart' show ChatRail, RailMark;
 import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart' show HangoutMessage;

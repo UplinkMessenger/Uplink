@@ -568,7 +568,7 @@ void main() {
   });
 
   // A paired computer asks for
-  // this every eight seconds, and was sent every space and circle whole each time (lib/desk_stamp.dart).
+  // this every eight seconds, and was sent every space and circle whole each time (lib/desktop/desk_stamp.dart).
   test('a computer that asks again is answered in a word while nothing has changed, and in full once something has', () async {
     final v = Voice.instance;
     final mine = VoiceChannel.make('Friday hang');

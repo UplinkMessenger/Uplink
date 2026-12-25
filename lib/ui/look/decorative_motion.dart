@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../../app_seen.dart';
+import '../../app/app_seen.dart';
 
 /// Keep the current frame while another window has focus. Flutter's Image
 /// still resolves its first frame in a muted TickerMode, so a newly mounted

@@ -9,7 +9,7 @@ import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/chat/mentions.dart';
 import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:ghost_messaging/island_notice.dart';
+import 'package:ghost_messaging/app/island_notice.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/common/boned.dart';
 import 'package:ghost_messaging/ui/common/common.dart';

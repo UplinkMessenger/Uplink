@@ -1,4 +1,4 @@
-// Draws single frames of every screen effect (lib/effects.dart) and looks at the pixels: each can be seen, fades out,
+// Draws single frames of every screen effect (lib/chat/effects.dart) and looks at the pixels: each can be seen, fades out,
 // and leaves the newest message clear. test/chat/effects_test.dart has what sets an effect off.
 
 import 'dart:typed_data';
@@ -6,7 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/effects.dart';
+import 'package:ghost_messaging/chat/effects.dart';
 
 const size = Size(216, 384);
 

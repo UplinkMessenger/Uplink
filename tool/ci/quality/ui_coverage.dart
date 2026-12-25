@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 
-import '../../coverage.dart' show readLcov;
+import '../coverage.dart' show readLcov;
 
 /// Inventory the actual render methods, including private State classes,
 /// painters and render objects. Constructors and imports don't count as hits.

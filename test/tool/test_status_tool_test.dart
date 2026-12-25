@@ -4,9 +4,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/dev/test_status.dart';
 
-import '../../tool/test_status.dart' as tool;
+import '../../tool/ci/test_status.dart' as tool;
 
-/// tool/test_status.dart, which writes the tests' last results for Settings › E2E & Unit Tests: a small saved
+/// tool/ci/test_status.dart, which writes the tests' last results for Settings › E2E & Unit Tests: a small saved
 /// `flutter test --machine` log
 /// (test/support/test_status_machine.jsonl, its paths under a made-up /work/uplink) read as the tool reads a run, and
 /// the file it writes read back as the app reads it.

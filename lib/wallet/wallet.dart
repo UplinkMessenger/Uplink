@@ -150,7 +150,7 @@ class Wallet extends ChangeNotifier {
   static Wallet instance = Wallet();
 
   /// The app's project at Reown (dashboard.reown.com), given to a build as it is made
-  /// (`--dart-define=WALLETCONNECT_PROJECT_ID=…`, tool/telegram-defines.mjs). A build without one connects no wallet,
+  /// (`--dart-define=WALLETCONNECT_PROJECT_ID=…`, tool/build/telegram-defines.mjs). A build without one connects no wallet,
   /// and says so.
   static const projectId = String.fromEnvironment('WALLETCONNECT_PROJECT_ID');
 

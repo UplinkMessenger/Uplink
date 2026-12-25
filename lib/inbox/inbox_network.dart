@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../kept_lists.dart';
+import '../chat/kept_lists.dart';
 import 'helper_store.dart';
 import 'inbox_models.dart';
 

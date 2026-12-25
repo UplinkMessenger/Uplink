@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/topics/topics.dart';
-import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/ai/local_ai.dart';
 import 'package:ghost_messaging/sms.dart' show Message;
 import 'package:ghost_messaging/ui/chat/chat_rail.dart';
 

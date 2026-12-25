@@ -449,7 +449,7 @@ class ComposerPlace {
   final int count;
 
   /// The conversation's newest messages with words, oldest first (at most a dozen), for the device's own model to
-  /// read (lib/local_ai.dart): the Replies plugin's replies and summaries. Ours alone: a plugin from another developer
+  /// read (lib/ai/local_ai.dart): the Replies plugin's replies and summaries. Ours alone: a plugin from another developer
   /// is not given them.
   final List<({bool mine, String who, String text, int at})> recent;
 }

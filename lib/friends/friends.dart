@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
-import '../call_sign.dart';
+import '../me/call_sign.dart';
 import '../me/me.dart' show Me;
 import '../chat/notes_to_self.dart';
 import '../account/account.dart' show Account;
@@ -19,7 +19,7 @@ import '../net/own_room.dart' show OwnRoom;
 import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
-import '../sounds.dart';
+import '../app/sounds.dart';
 import '../chat/here.dart';
 import '../chat/typing.dart';
 import 'buddies.dart' show Buddies;

@@ -3,7 +3,7 @@
 The Dart side (`lib/vpn/tunnel.dart`) talks to `Runner/VpnChannel.swift` over `ghost/vpn`. The channel saves one
 `NETunnelProviderManager`, whose provider is the tunnel in this folder (`PacketTunnelProvider.swift`). The tunnel is
 WireGuard to an official relay, run by WireGuardKit (`native/wireguardkit`). The wireguard-go library that WireGuardKit
-links is built by each project's `WireGuardGoBridge` target (`tool/wireguard-go-bridge.sh`, which needs Go).
+links is built by each project's `WireGuardGoBridge` target (`tool/build/wireguard-go-bridge.sh`, which needs Go).
 
 | | iPhone / iPad | Mac |
 |---|---|---|

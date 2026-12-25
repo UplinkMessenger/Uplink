@@ -33,7 +33,7 @@ import '../../inbox/account_helper.dart' show AccountHelper;
 import '../../inbox/inbox.dart';
 import '../../inbox/workspaces.dart';
 import '../../invites/invite_relay.dart' show InviteRelayError;
-import '../../keys.dart';
+import '../../app/keys.dart';
 import '../../kit/gradient_fill.dart';
 import '../../kit/graphite.dart';
 import '../../kit/semantic_colors.dart';
@@ -47,9 +47,9 @@ import '../../platform_info.dart';
 import '../../plugins/catalog.dart';
 import '../../plugins/pack/pack.dart' show InstalledPlugins, PackNotice, registryIdOf;
 import '../../sms.dart';
-import '../../sounds.dart';
+import '../../app/sounds.dart';
 import '../../store_build.dart';
-import '../../tldr.dart' show TldrScope;
+import '../../tldr/dashboard.dart' show TldrScope;
 import '../../topics/topic_suggestions.dart';
 import '../../voice/channels.dart';
 import '../../voice/friend_calls.dart';
@@ -859,7 +859,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) NavHistory.live.value = history;
     });
-    // The keyboard's commands and push to talk, heard on every page (lib/keys.dart).
+    // The keyboard's commands and push to talk, heard on every page (lib/app/keys.dart).
     HardwareKeyboard.instance.addHandler(_key);
     Voice.instance.shape.addListener(_voiceChanged);
     FriendCalls.instance.ended.addListener(_callEnded);
@@ -952,7 +952,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// The key push to talk is held on, while it is: its letting go turns the microphone off again.
   LogicalKeyboardKey? _talking;
 
-  /// A key pressed anywhere in the app: a command of lib/keys.dart, or push to talk. True where it was one, so the
+  /// A key pressed anywhere in the app: a command of lib/app/keys.dart, or push to talk. True where it was one, so the
   /// page under it does not also take it. Not while Settings is waiting for keys to put a command on.
   bool _key(KeyEvent e) {
     // The command palette open: its field and its list have the keys.

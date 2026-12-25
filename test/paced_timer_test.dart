@@ -1,8 +1,8 @@
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/app_seen.dart';
+import 'package:ghost_messaging/app/app_seen.dart';
 
-/// The timer that slows or stops while the app is out of sight (lib/app_seen.dart PacedTimer).
+/// The timer that slows or stops while the app is out of sight (lib/app/app_seen.dart PacedTimer).
 void main() {
   tearDown(() => AppSeen.set(true));
 

@@ -257,7 +257,7 @@ open class MainActivity : FlutterActivity() {
         Scribe.register(applicationContext, messenger)
         // A call's captions: this phone's own voice written out as it is said (LiveCaptions.kt, lib/voice/captions.dart).
         LiveCaptions.register(applicationContext, messenger)
-        // The interface sounds (Sounds.kt, lib/sounds.dart).
+        // The interface sounds (Sounds.kt, lib/app/sounds.dart).
         Sounds.register(messenger)
         // The direct network's core is handed the app's context when Dart starts its first node, and not before
         // (P2pCore.kt): registering the channel it asks through loads nothing.
@@ -298,7 +298,7 @@ open class MainActivity : FlutterActivity() {
             }
             override fun onCancel(arguments: Any?) { events = null; dropBubbleEars() }
         })
-        // The interface sounds (Sounds.kt, lib/sounds.dart): a message sent from the bubble sounds as it does in the app.
+        // The interface sounds (Sounds.kt, lib/app/sounds.dart): a message sent from the bubble sounds as it does in the app.
         Sounds.register(messenger)
         P2pCore.register(applicationContext, messenger)
         handleCalls(MethodChannel(messenger, "ghost_messaging/sms"))
@@ -668,7 +668,7 @@ open class MainActivity : FlutterActivity() {
                 }
                 "cancelInbox" -> bg { Notifier.cancelInbox(applicationContext, call.argument<String>("key")!!); null }
                 "keepNetworks" -> { NetworksService.keep(applicationContext, call.argument<List<String>>("names").orEmpty(), call.argument<Boolean>("calls") ?: false); result.success(null) }
-                // Uplink's own lists of what was deleted beside Google Messages, kept on the account too (lib/kept_lists.dart).
+                // Uplink's own lists of what was deleted beside Google Messages, kept on the account too (lib/chat/kept_lists.dart).
                 "hiddenLists" -> bg { mapOf("threads" to store.hiddenThreads().mapKeys { it.key.toString() }, "msgs" to store.hiddenMessages().toList()) }
                 "addHiddenLists" -> bg {
                     val threads = (call.argument<Map<String, Number>>("threads") ?: emptyMap()).mapNotNull { (k, v) -> k.toLongOrNull()?.let { it to v.toLong() } }.toMap()
@@ -747,7 +747,7 @@ open class MainActivity : FlutterActivity() {
                 "systemPalette" -> result.success(systemPalette())
                 // Coming from another texting app (Arriving.kt): what can be seen of it, and the ways out of its traps.
                 "arriving" -> bg { Arriving.state(applicationContext) }
-// A link pressed in a message (lib/links.dart): the phone's browser, and only for a web address.
+// A link pressed in a message (lib/chat/links.dart): the phone's browser, and only for a web address.
                 "openLink" -> result.success(Arriving.openLink(this, call.argument<String>("url") ?: ""))
                 // Summaries of unread conversations by the phone's own model (Summaries.kt).
                 "summaryStatus" -> bg { Summaries.status(this) }

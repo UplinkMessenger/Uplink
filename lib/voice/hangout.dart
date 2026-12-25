@@ -1,7 +1,7 @@
 import '../me/cosmetics.dart';
 import 'dart:async';
 import '../games/game_activity.dart';
-import '../names.dart';
+import '../friends/names.dart';
 import 'dart:convert';
 import 'dart:io';
 import '../platform_info.dart';
@@ -37,7 +37,7 @@ import 'initial_replay.dart';
 import 'space_moderation.dart';
 import '../agents/agents.dart' show AgentAttribution, AgentRevocation, AgentsManager;
 import '../analytics/analytics.dart';
-import '../app_seen.dart';
+import '../app/app_seen.dart';
 import '../chat/typing.dart';
 import '../automod/automod.dart';
 import '../automod/automod_signed.dart';
@@ -3758,7 +3758,7 @@ class HangoutMessage {
   /// Pictures, videos, GIFs and any other files with it, at most [mostFiles]; who added them is [from].
   final List<SpaceFile> files;
 
-  /// A sticker the app carries, by its name (stickerName in lib/stickers.dart).
+  /// A sticker the app carries, by its name (stickerName in lib/chat/stickers.dart).
   final String? sticker;
 
   /// Its one file is a voice message, recorded in the chat.

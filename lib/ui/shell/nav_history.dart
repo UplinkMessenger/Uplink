@@ -1,7 +1,7 @@
 /// Where the window has been, for the title strip's Back and Forward arrows: each place the frame
 /// showed, in the order it showed them, as a browser keeps its pages. Going somewhere new from the middle of it
 /// forgets what was ahead. The frame (lib/ui/shell/shell.dart) writes it and goes where it says; the arrows
-/// (lib/desktop/ui/desk_title_bar.dart), the keys (lib/keys.dart) and a mouse's side buttons step through it.
+/// (lib/desktop/ui/desk_title_bar.dart), the keys (lib/app/keys.dart) and a mouse's side buttons step through it.
 library;
 
 import 'package:flutter/widgets.dart';

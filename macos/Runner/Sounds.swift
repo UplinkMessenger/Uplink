@@ -7,7 +7,7 @@ import FlutterMacOS
 import Flutter
 #endif
 
-/// The app's interface sounds on Mac and iPhone (lib/sounds.dart): a sound's WAV, already at the loudness wanted, played
+/// The app's interface sounds on Mac and iPhone (lib/app/sounds.dart): a sound's WAV, already at the loudness wanted, played
 /// once or over and over (ringing).
 final class Sounds: NSObject, AVAudioPlayerDelegate {
   static let shared = Sounds()
@@ -37,7 +37,7 @@ final class Sounds: NSObject, AVAudioPlayerDelegate {
     }
   }
 
-  /// Plays the WAV in [data] through [output] (a CoreAudio device UID: the speaker chosen for calls, lib/sounds.dart;
+  /// Plays the WAV in [data] through [output] (a CoreAudio device UID: the speaker chosen for calls, lib/app/sounds.dart;
   /// empty or "default" for the system's own); a looped one takes the place of the ring before it. One that can't be
   /// read is not heard. A chosen speaker that is not connected: the system's own.
   private func play(_ data: Data, loop: Bool, preview: Bool, output: String) {

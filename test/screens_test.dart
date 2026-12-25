@@ -20,7 +20,7 @@ import 'package:ghost_messaging/appearance/accent.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/effects.dart';
+import 'package:ghost_messaging/chat/effects.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/friends/groups.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
@@ -49,8 +49,8 @@ import 'package:ghost_messaging/plugins/embeds.dart' show Embeds, Fetched;
 import 'package:ghost_messaging/plugins/ui.dart' show BrandFace, FilterButton, PluginRow, SectionTabs;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
-import 'package:ghost_messaging/summaries.dart';
-import 'package:ghost_messaging/stickers.dart';
+import 'package:ghost_messaging/ai/summaries.dart';
+import 'package:ghost_messaging/chat/stickers.dart';
 import 'package:ghost_messaging/ui/look/background_picker.dart';
 import 'package:ghost_messaging/ui/chat/chat_settings.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show GhostLogo, IconTap;
@@ -362,7 +362,7 @@ void _answerChannel() {
       // A new chat's people have a conversation: the first one, here.
       case 'threadFor':
         return 1;
-      // The phone's own model for summaries (lib/summaries.dart), standing in.
+      // The phone's own model for summaries (lib/ai/summaries.dart), standing in.
       case 'summaryStatus':
         return 'available';
       case 'summarize':
@@ -496,7 +496,7 @@ Future<void> _shoot(WidgetTester tester, TokenSheet sheet, Widget screen, String
 
 /// The first-run flow's pictures, `flow-NN-…`: the splash, the username page (empty, typed, and after this device was
 /// removed), then the other ways in from that page: signing in each way, and the page a device is left on when its
-/// account ends. No texts page (lib/first_start.dart passTextsBy) and, since 2026-12-12, no recovery words (Matt: "hid
+/// account ends. No texts page (lib/app/first_start.dart passTextsBy) and, since 2026-12-12, no recovery words (Matt: "hid
 /// the seed phrase step too it's confusing users"; lib/ui/account/secure_reminder.dart).
 Future<void> _onboardingFlow(WidgetTester tester, TokenSheet sheet, {required bool dark}) async {
   final was = _statusSaid;
@@ -673,7 +673,7 @@ void main() {
       await tester.tap(find.text('Priya Natarajan'));
       await _shootAgain(tester, '1-conversations-selecting', dark: dark);
       await _shoot(tester, sheet, const ThreadScreen(thread: 1, people: [Person(address: '+15551230001', name: 'Maya Chen')]), '2-thread', dark: dark);
-      // A link in a message opens in the browser when pressed (lib/links.dart): the address, and nothing else of
+      // A link in a message opens in the browser when pressed (lib/chat/links.dart): the address, and nothing else of
       // the message's words.
       _asked.clear();
       // A date divider can put the link just above the viewport around midnight.
@@ -2133,7 +2133,7 @@ void main() {
         expect(ring(id), findsOneWidget, reason: 'the pill has $id');
       }
       expect(shown(), 'messages');
-      // The keyboard's commands go where they say, from anywhere in the frame (lib/keys.dart).
+      // The keyboard's commands go where they say, from anywhere in the frame (lib/app/keys.dart).
       if (!dark) {
         final primary = Platform.isMacOS ? LogicalKeyboardKey.metaLeft : LogicalKeyboardKey.controlLeft;
         Future<void> keys(LogicalKeyboardKey key) async {

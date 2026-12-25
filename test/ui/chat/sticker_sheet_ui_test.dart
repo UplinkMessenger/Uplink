@@ -5,7 +5,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/stickers.dart';
+import 'package:ghost_messaging/chat/stickers.dart';
 import 'package:ghost_messaging/ui/chat/sticker_picker.dart';
 
 import '../../support/list_harness.dart';

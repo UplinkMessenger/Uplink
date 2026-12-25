@@ -22,7 +22,7 @@ import android.os.IBinder
  * Started and stopped by Dart as networks are signed in and out (lib/inbox/alerts.dart, through MainActivity's
  * `keepNetworks`). Not restarted by Android if it is stopped: the app opening again connects again.
  *
- * And for calls from friends (GMFB-28, lib/keep_running.dart): a friend's call rings on a phone only while the app
+ * And for calls from friends (GMFB-28, lib/app/keep_running.dart): a friend's call rings on a phone only while the app
  * is connected to the relay, and a closed app is not. Where the person chose "Ring when the app is closed" the
  * service runs for that too (`calls`), with or without a network signed in, and its notification says so. It keeps
  * the running app; it can't start one, so after the phone restarts the app has to be opened once ([Reach]).

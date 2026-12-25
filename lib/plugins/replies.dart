@@ -6,7 +6,7 @@
 ///   of yours that promises something ("I'll send the photos tonight") the composer offers a reminder for when it
 ///   said. The reminder is a notification that opens the conversation.
 ///
-/// - Smarter replies: where the device has a small model of its own (lib/local_ai.dart: Smart Reply on
+/// - Smarter replies: where the device has a small model of its own (lib/ai/local_ai.dart: Smart Reply on
 ///   an Android phone, Apple Intelligence's on a Mac or an iPhone), it reads the conversation's last dozen texts and
 ///   its three replies take the place of the ones worked out from the words, which show first and stay where it has
 ///   none. And where a lot came in at once (four texts or more since the person wrote, or one long one), Summarize
@@ -24,10 +24,10 @@ import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 import '../ui/look/interaction_motion.dart';
 import '../art/app_icon.dart';
 import '../kit/settings_type.dart';
-import '../local_ai.dart';
+import '../ai/local_ai.dart';
 import '../ai/summary_language.dart';
 import '../sms.dart';
-import '../summaries.dart';
+import '../ai/summaries.dart';
 import '../ui/dialup/dialup.dart';
 import '../ui/common/common.dart';
 import 'actions.dart' show whenIn, whenLabel;

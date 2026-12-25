@@ -220,7 +220,7 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner,
       if (from != null) rawFrom[from] = (rawFrom[from] ?? 0) + 1;
     }));
     hub.state.addListener(_bumpIt);
-    // In the app's order (lib/people.dart): friends by username first, which has the hub dialled, each friend watched
+    // In the app's order (lib/friends/people.dart): friends by username first, which has the hub dialled, each friend watched
     // on it for their presence; the routes; then Friends, which hears what came before it listened (_AppPort's early).
     buddies = Buddies(this);
     this.chats = UsernameChats(save: () {}, buddies: () => buddies.all, onRead: (address, at) => friends.noteRead(address, at));

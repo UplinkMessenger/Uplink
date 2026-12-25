@@ -4,7 +4,7 @@ import 'inbox_network.dart';
 
 export 'inbox_network.dart';
 export '../app_state.dart' show AppState;
-export '../app_seen.dart' show PacedTimer;
+export '../app/app_seen.dart' show PacedTimer;
 
 abstract class TeamsConnection extends InboxNetwork {
   String? get portableAccountId;

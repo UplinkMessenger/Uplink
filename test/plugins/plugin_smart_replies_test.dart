@@ -2,15 +2,15 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
-import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/ai/local_ai.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides;
 import 'package:ghost_messaging/plugins/conversation.dart' show PluginThread;
 import 'package:ghost_messaging/plugins/replies.dart';
-import 'package:ghost_messaging/summaries.dart';
+import 'package:ghost_messaging/ai/summaries.dart';
 import 'package:glacier/glacier.dart';
 
-/// Smarter replies and Summarize, by the device's own small model (lib/local_ai.dart, lib/plugins/replies.dart).
+/// Smarter replies and Summarize, by the device's own small model (lib/ai/local_ai.dart, lib/plugins/replies.dart).
 void main() {
   AiLine them(String text, [String who = 'Ana']) => (mine: false, who: who, text: text, at: 1);
   AiLine me(String text) => (mine: true, who: '', text: text, at: 1);

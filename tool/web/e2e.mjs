@@ -1017,7 +1017,7 @@ async function run(engine) {
     await step('plugins are nowhere in a browser: not on their key, in the quick switcher, in the shortcuts or in Settings', async () => {
       await s.press('Messages', { role: 'button' });
       await s.page.mouse.click(800, 600);
-      // Cmd or Ctrl and 5 opens Settings › Plugins on a phone or a computer (lib/keys.dart); in a page Ctrl is the key.
+      // Cmd or Ctrl and 5 opens Settings › Plugins on a phone or a computer (lib/app/keys.dart); in a page Ctrl is the key.
       await s.page.keyboard.press('Control+5');
       await s.page.waitForTimeout(1500);
       // Settings didn't open at all (its rows aren't there), so the key reached nothing: a browser has no Plugins for it.

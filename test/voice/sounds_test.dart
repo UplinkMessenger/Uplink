@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/sounds.dart';
+import 'package:ghost_messaging/app/sounds.dart';
 import 'package:ghost_messaging/ui/calls/call_sign.dart';
 
 /// An uncompressed mono WAV in the same format as the interface sounds.

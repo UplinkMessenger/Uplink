@@ -233,7 +233,7 @@ class StrangerWatch {
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
-  /// The app's own, once the routes have started (lib/people.dart); null in a browser, which keeps no words to ask the
+  /// The app's own, once the routes have started (lib/friends/people.dart); null in a browser, which keeps no words to ask the
   /// list with, and on a computer that speaks through its phone.
   static StrangerWatch? instance;
 

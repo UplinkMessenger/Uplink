@@ -1,5 +1,5 @@
 /// Settings › E2E & Unit Tests, in developer mode. CI's last run of each suite (lib/dev/test_status.dart, written by
-/// tool/test_status.dart): a summary of each, then each suite's areas, every area a bar with a mark for each of its
+/// tool/ci/test_status.dart): a summary of each, then each suite's areas, every area a bar with a mark for each of its
 /// tests in the colour of what came of it. An area opens to its files, each with a bar of its own, and a file to its
 /// tests, the failing ones first.
 ///

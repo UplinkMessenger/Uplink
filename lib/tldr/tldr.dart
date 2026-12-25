@@ -18,7 +18,7 @@ import '../inbox/inbox.dart';
 import '../inbox/scams.dart' show scamOf;
 import '../inbox/workspaces.dart' show InboxWorkspace, WorkspaceChatKind, WorkspaceFeature, workspacesOf;
 import '../l10n/words.dart';
-import '../local_ai.dart';
+import '../ai/local_ai.dart';
 import '../chat/message_format.dart';
 import '../perf/profile.dart';
 import '../chat/scheduled.dart' show ScheduledMessage;
@@ -26,7 +26,7 @@ import '../files/files_store.dart' show SpaceFile;
 import '../sms.dart';
 import '../chat/snooze.dart';
 import '../standalone/chat_notice.dart' show ChatNotice;
-import '../summaries.dart';
+import '../ai/summaries.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/hangout.dart' show HangoutMessage, HangoutRoom;
 import '../voice/voice.dart' show VoiceChannel;
@@ -264,7 +264,7 @@ class TldrCard {
     return out;
   }
 
-  /// Its lines as the device's model reads a conversation (lib/local_ai.dart): `<name>: <words>`, a line each, the
+  /// Its lines as the device's model reads a conversation (lib/ai/local_ai.dart): `<name>: <words>`, a line each, the
   /// oldest first, the newest [most] of them; never more than [Summaries.most].
   String transcript({int most = Summaries.most}) {
     if (most > Summaries.most) most = Summaries.most;
@@ -272,7 +272,7 @@ class TldrCard {
     return [for (final l in shown) SummaryKind.line(mine: l.mine, who: l.who, text: l.text)].join('\n');
   }
 
-  /// Its newest lines as the device's model reads them for replies (lib/local_ai.dart), the oldest first.
+  /// Its newest lines as the device's model reads them for replies (lib/ai/local_ai.dart), the oldest first.
   List<AiLine> aiLines({int most = 12}) {
     final shown = replyLines.length > most ? replyLines.sublist(replyLines.length - most) : replyLines;
     return [for (final l in shown) (mine: l.mine, who: l.who, text: l.text, at: l.at.millisecondsSinceEpoch)];
@@ -1458,7 +1458,7 @@ class TldrDay extends ChangeNotifier {
   /// Replies are suggested where someone else wrote last, in a conversation the person can write in from the card.
   static bool _wantsReplies(TldrCard c) => c.replyLines.isNotEmpty && !c.replyLines.last.mine;
 
-  /// Enough to sum up, as the list has it (lib/summaries.dart): a few lines, or one long one. Less is shown whole.
+  /// Enough to sum up, as the list has it (lib/ai/summaries.dart): a few lines, or one long one. Less is shown whole.
   static bool _worthSumming(TldrCard c) => c.lines.length >= Summaries.fewest || c.lines.any((l) => l.text.length >= Summaries.long);
 
   /// [address]'s name among [people]; the one person's where there is one, else the address itself.

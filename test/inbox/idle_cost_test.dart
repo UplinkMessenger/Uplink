@@ -6,7 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/app_seen.dart';
+import 'package:ghost_messaging/app/app_seen.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/threads.dart';
 import 'package:ghost_messaging/kit/picture_decode.dart';

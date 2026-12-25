@@ -46,7 +46,7 @@ class AppState extends ChangeNotifier implements VoiceChoices {
   @override
   String choice(String key, String fallback) => _prefs[key] ?? fallback;
 
-  /// The choices whose keys start with [prefix] (Uplink's own lists of a network's chats: lib/kept_lists.dart).
+  /// The choices whose keys start with [prefix] (Uplink's own lists of a network's chats: lib/chat/kept_lists.dart).
   Map<String, String> withPrefix(String prefix) => {for (final e in _prefs.entries) if (e.key.startsWith(prefix)) e.key: e.value};
 
   /// A switch: on unless it was switched off ([fallback] false: off unless switched on).
@@ -168,7 +168,7 @@ class AppState extends ChangeNotifier implements VoiceChoices {
   String get motion => choice('interface_motion', 'subtle');
   void setMotion(String value) => set('interface_motion', value);
 
-  /// Whether messages set off their effects (lib/effects.dart).
+  /// Whether messages set off their effects (lib/chat/effects.dart).
   bool get effects => flag('effects');
   void setEffects(bool v) => setFlag('effects', v);
 

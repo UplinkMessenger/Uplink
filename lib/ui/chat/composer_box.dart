@@ -20,12 +20,12 @@ import '../../art/app_icon.dart';
 import '../common/common.dart' show Choice, editingMenu, RightClick, MenuTarget, showChoices, IconTap;
 import '../shell/nav_bar.dart' show NavPill;
 import '../shell/shell.dart' show pillScrolledScale;
-import '../../effects.dart' show BubbleEffect;
+import '../../chat/effects.dart' show BubbleEffect;
 import '../settings/feedback_tab.dart' show FeedbackTab;
 import '../calls/loud.dart' show LoudSend;
 import '../inbox/github_suggestion.dart';
 import '../../sms.dart' show Sms;
-import '../../native_client.dart';
+import '../../app/native_client.dart';
 import 'text_select_gestures.dart';
 
 /// The box a message is written in, everywhere one is: a conversation of texts (lib/ui/chat/thread.dart) and a chat on

@@ -12,7 +12,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/agents/agent.dart' show AgentRevocation;
 import 'package:ghost_messaging/agents/agents.dart' show AgentsManager;
-import 'package:ghost_messaging/app_seen.dart';
+import 'package:ghost_messaging/app/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/automod/automod.dart';
 import 'package:ghost_messaging/automod/automod_signed.dart';

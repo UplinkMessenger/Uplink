@@ -12,7 +12,7 @@ import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/sounds.dart';
+import 'package:ghost_messaging/app/sounds.dart';
 import 'package:ghost_messaging/ui/account/app_lock_ui.dart' show PinSetScreen;
 import 'package:ghost_messaging/ui/account/desk_setup.dart';
 import 'package:ghost_messaging/ui/account/desk_setup_steps.dart';

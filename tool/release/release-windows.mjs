@@ -16,7 +16,7 @@
  * signed either way, and an unsigned one never takes a signed one's place. This says which, and why.
  *
  * One login to the box (the same box code as tool/release/release-mac.mjs, from Ghost.md's checkout). windows.json is signed
- * here with the release key before it goes up (tool/lib/update_sign.mjs; `node tool/update-key.mjs` makes it once):
+ * here with the release key before it goes up (tool/lib/update_sign.mjs; `node tool/release/update-key.mjs` makes it once):
  * an installed copy takes an update only as that key vouches for it.
  */
 import { readPins, staleFor } from '../lib/helper_pins.mjs';
@@ -136,7 +136,7 @@ const found = (function find(dir) {
 })(OUT);
 if (!found) fail(`No ${EXE} in run ${run}'s artifacts.`);
 const exeChunks = writeChunkMap(found, OUT);
-// The least version let on (tool/require-version.mjs) is kept from the live description to this one.
+// The least version let on (tool/release/require-version.mjs) is kept from the live description to this one.
 const minVersion = (await liveRelease())?.minVersion;
 const info = { version: versionName, versionCode: Number(versionCode), sha256: exeChunks.fileSha256, bytes: exeChunks.fileSize, url: EXE, chunks: exeChunks.feed, build: new Date().toISOString(), run: Number(run), ...(minVersion ? { minVersion } : {}) };
 info.sig = signer.sign(WINDOWS, info);

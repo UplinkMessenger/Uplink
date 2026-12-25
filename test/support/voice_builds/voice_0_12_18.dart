@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:ghost_messaging/names.dart';
+import 'package:ghost_messaging/friends/names.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -7,7 +7,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/sounds.dart';
+import 'package:ghost_messaging/app/sounds.dart';
 
 /// What a space is for (Matt, 2026-11-17: "each space should be able to act as a chat and a voice chat, or just a
 /// texting space. Additionally add full functionality for filesharing in a space when the space is designated a Files
@@ -581,7 +581,7 @@ class VoiceSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// [quiet]: no sound for it, as push to talk's own pressing and letting go are (lib/keys.dart).
+  /// [quiet]: no sound for it, as push to talk's own pressing and letting go are (lib/app/keys.dart).
   void setMuted(bool on, {bool quiet = false}) {
     if (!on && locked) return;
     if (on != muted && !quiet) Sounds.instance.play(on ? UiSound.mute : UiSound.unmute);

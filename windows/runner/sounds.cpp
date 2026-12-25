@@ -1,4 +1,4 @@
-// The app's interface sounds on Windows (lib/sounds.dart): a sound's WAV, already at the loudness wanted, played
+// The app's interface sounds on Windows (lib/app/sounds.dart): a sound's WAV, already at the loudness wanted, played
 // from memory, once or over and over (ringing). PlaySound plays one sound at a time: a new one takes the place of
 // the one before, which for these short sounds is not heard.
 #include "sounds.h"

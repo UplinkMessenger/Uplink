@@ -21,7 +21,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/settings.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/sounds.dart';
+import 'package:ghost_messaging/app/sounds.dart';
 import 'package:ghost_messaging/ui/account/account_screens.dart';
 import 'package:ghost_messaging/ui/calls/call_layouts.dart';
 import 'package:ghost_messaging/ui/circles/circle_list.dart';

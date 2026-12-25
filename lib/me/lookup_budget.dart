@@ -9,7 +9,7 @@
 class LookupBudget {
   LookupBudget({this.share, DateTime Function()? now}) : _now = now ?? DateTime.now;
 
-  /// The app's own, shared by its name watch and its friend requests' checks (lib/people.dart says its [share]).
+  /// The app's own, shared by its name watch and its friend requests' checks (lib/friends/people.dart says its [share]).
   static final instance = LookupBudget();
 
   /// The lookups an hour the app makes of its own accord for the whole account, a quarter of what the relay answers.

@@ -27,7 +27,7 @@ import '../../chat/mentions.dart';
 import '../../me/pictures.dart';
 import '../../net/name_watch.dart';
 import '../../net/net.dart';
-import '../../presence.dart';
+import '../../friends/presence.dart';
 import '../../sms.dart';
 import '../../standalone/chats.dart' show UsernameChats;
 import '../../voice/hangout.dart';

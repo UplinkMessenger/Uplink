@@ -14,7 +14,7 @@ import '../net/net.dart';
 import '../plugins/pack/pack.dart' show DevSource, InstalledPlugins, PackIssue, packAppStoreBuild, parsePack, registryIdOf;
 import '../plugins/plugin.dart';
 import '../plugins/registry.dart';
-import '../presence.dart';
+import '../friends/presence.dart';
 import '../sms.dart';
 import '../ui/common/common.dart' show toast;
 import '../ui/inbox/inbox_ui.dart' show InboxChatScreen;

@@ -8,12 +8,12 @@ import 'package:glacier/glacier.dart';
 import '../ui/common/common.dart' show RightClick;
 import '../appearance/accent.dart';
 import '../account/account.dart';
-import '../app_seen.dart';
+import '../app/app_seen.dart';
 import '../app_state.dart';
 import '../desktop/notices.dart';
 import '../emoji/emoji_sets.dart';
 import '../files/files_store.dart' show FilesStore;
-import '../keys.dart';
+import '../app/keys.dart';
 import '../kit/settings_css.dart';
 import '../appearance/looks.dart';
 import '../ui/common/app_scale.dart';
@@ -23,9 +23,9 @@ import '../me/me.dart';
 import 'package:uplink_routes/carrier.dart' show CarrierState;
 import '../net/hub_carrier.dart' show HubCarrier;
 import '../net/net.dart';
-import '../people.dart';
-import '../pictures_away.dart';
-import '../sounds.dart';
+import '../friends/people.dart';
+import '../perf/pictures_away.dart';
+import '../app/sounds.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins;
 import '../plugins/registry.dart' show PluginRegistry, logPluginError;
 import '../sms.dart';
@@ -236,8 +236,8 @@ Future<void> _start(Browser b, void Function(AppState, Browser) startServices) a
   // The app's sounds, the page's own to play (GMFB-168), from its first press on.
   Sounds.instance.start(state);
   DeskNotices.start(state);
-  // The keyboard's commands (lib/keys.dart), and the app's own network: the routes, friends, groups, spaces and
-  // circles, as a computer of its own runs them (lib/people.dart).
+  // The keyboard's commands (lib/app/keys.dart), and the app's own network: the routes, friends, groups, spaces and
+  // circles, as a computer of its own runs them (lib/friends/people.dart).
   Keys.instance.start(state);
   // Settings › About, the page's own (settings.dart): a phone's and a computer's are theirs.
   SettingsSources.add(browserSettings);

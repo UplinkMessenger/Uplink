@@ -16,7 +16,7 @@
  *
  * One login to the box (the same box code as tool/release/release-mac.mjs, from Ghost.md's checkout). The packages themselves
  * are not signed (Linux asks nothing of a package's signature for a download), but linux.json is, here, with the
- * release key (tool/lib/update_sign.mjs; `node tool/update-key.mjs` makes it once): an installed copy updates itself
+ * release key (tool/lib/update_sign.mjs; `node tool/release/update-key.mjs` makes it once): an installed copy updates itself
  * only to a package that key vouches for, the .deb's put in place as root.
  */
 import { resumed } from '../lib/built_ref.mjs';
@@ -130,7 +130,7 @@ const deb = { url: DEB, bytes: debChunks.fileSize, sha256: debChunks.fileSha256,
 const tar = { url: TAR, bytes: tarChunks.fileSize, sha256: tarChunks.fileSha256, chunks: tarChunks.feed };
 deb.sig = signer.sign(LINUX_DEB, { version: versionName, versionCode: Number(versionCode), ...deb });
 tar.sig = signer.sign(LINUX_TAR, { version: versionName, versionCode: Number(versionCode), ...tar });
-// The least version let on (tool/require-version.mjs) is kept from the live description to this one.
+// The least version let on (tool/release/require-version.mjs) is kept from the live description to this one.
 const minVersion = (await liveRelease())?.minVersion;
 const info = { version: versionName, versionCode: Number(versionCode), ...deb, tar, build: new Date().toISOString(), run: Number(run), ...(minVersion ? { minVersion } : {}) };
 writeFileSync(join(OUT, FEED), JSON.stringify(info, null, 2) + '\n');

@@ -3,7 +3,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../kept_lists.dart';
+import '../chat/kept_lists.dart';
 
 /// Chats marked as one person's: which chats are linked, and
 /// which of them the person last chose to write on. What is drawn from it is lib/inbox/merged_chats.dart.
@@ -14,7 +14,7 @@ import '../kept_lists.dart';
 ///
 /// **Kept and synced.** Every change is one entry, `<when>␞<what>␞<value>`, in the choice [key], whose items are joined
 /// by U+001F as Uplink's other lists of the networks' chats are. It starts with `inbox_`, so the account keeps it with
-/// those lists (lib/kept_lists.dart), and another device joins it in by adding the entries it lacks. A list joined that
+/// those lists (lib/chat/kept_lists.dart), and another device joins it in by adding the entries it lacks. A list joined that
 /// way can only grow, so an unlink is an entry too: what a chat or a person stands at is its newest entry's value, on
 /// whichever device that was written. An entry another one outdates is dropped here as the list is next written.
 ///
@@ -139,7 +139,7 @@ class ChatLinks extends ChangeNotifier {
   /// it back (a ticket: "Can't switch to 'message on uplink' ... I have to click something else then click uplink again").
   void choose(String person, String address) => _write({'v:$person': address});
 
-  /// Links read back from the account's other devices (lib/kept_lists.dart): drawn again.
+  /// Links read back from the account's other devices (lib/chat/kept_lists.dart): drawn again.
   void heard() => notifyListeners();
 
   /// The last time stamp written here: each entry is later than the one before, however the clock reads.

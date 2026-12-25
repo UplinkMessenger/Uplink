@@ -110,7 +110,7 @@ void main() {
     expect(ownCodeIn('Uplink is out: 0.7.11'), isNull);
   });
 
-  // Matt, 2026-11-15: "add them to a ignore or archive list on my ghost account specifically" (lib/kept_lists.dart).
+  // Matt, 2026-11-15: "add them to a ignore or archive list on my ghost account specifically" (lib/chat/kept_lists.dart).
   test('an install keeps its lists on the relay sealed: read back by it alone, unreadable on the server', () async {
     final maya = _Install(url()), bob = _Install(url());
     await maya.open();

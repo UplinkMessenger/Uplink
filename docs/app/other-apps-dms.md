@@ -33,7 +33,7 @@ sample ones): my.telegram.org › API development tools › create an app, then 
     TELEGRAM_API_ID=1234567
     TELEGRAM_API_HASH=0123456789abcdef0123456789abcdef
 
-`tool/release/release.mjs` and `tool/release/release-mac.mjs` pass them as `--dart-define`s (`tool/telegram-defines.mjs`; never
+`tool/release/release.mjs` and `tool/release/release-mac.mjs` pass them as `--dart-define`s (`tool/build/telegram-defines.mjs`; never
 printed, never committed). Without the file Telegram shows "isn't in this build" and Bluesky works regardless.
 
 Not yet: pictures and other media (shown as "Photo", "Voice message"…), avatars (initials), Windows and Intel Macs for

@@ -20,7 +20,7 @@ import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/stickers.dart';
+import 'package:ghost_messaging/chat/stickers.dart';
 import 'package:ghost_messaging/ui/chat/chat_text_file.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/chat/emoji_picker.dart' show EmojiSheet;

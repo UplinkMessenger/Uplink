@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/appearance/accent.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/desktop/mini_window.dart';
-import 'package:ghost_messaging/keys.dart';
+import 'package:ghost_messaging/app/keys.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/ui/calls/call_mini.dart';
 import 'package:ghost_messaging/ui/look/ripple_avatar.dart';

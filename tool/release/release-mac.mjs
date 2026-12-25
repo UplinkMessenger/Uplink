@@ -54,7 +54,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { telegramDefines } from '../telegram-defines.mjs';
+import { telegramDefines } from '../build/telegram-defines.mjs';
 import { verifyReleaseSource } from '../lib/release_source.mjs';
 import { requireNotes } from '../lib/notes.mjs';
 import { requireGuards } from '../lib/guards.mjs';
@@ -494,7 +494,7 @@ const info = {
   chunks: zipChunks.feed,
   build: new Date().toISOString().replace(/\D/g, '').slice(0, 14),
   minimumSystemVersion: String(plist.LSMinimumSystemVersion ?? ''),
-  // The least version let on (tool/require-version.mjs) is kept from the live description to this one.
+  // The least version let on (tool/release/require-version.mjs) is kept from the live description to this one.
   ...(live?.minVersion ? { minVersion: live.minVersion } : {}),
   ...(dmg ? { dmg } : {}),
   // One for each kind of Mac (--thin). Without --thin the live ones are not carried on: they would name an older

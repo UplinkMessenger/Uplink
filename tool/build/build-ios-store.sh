@@ -31,9 +31,9 @@ esac
 case "$want" in
   ipa|device|sim|sim-local)
     flutter pub get --offline || flutter pub get
-    node tool/ios-hook.mjs
+    node tool/build/ios-hook.mjs
     restore_ios_packages() {
-      node tool/ios-hook.mjs restore
+      node tool/build/ios-hook.mjs restore
       flutter pub get --offline >/dev/null
     }
     trap restore_ios_packages EXIT
@@ -52,7 +52,7 @@ case "$want" in
     build=${IOS_BUILD_NUMBER:-$build}
     case "$build" in ''|*[!0-9]*) echo "Invalid iOS build number" >&2; exit 1;; esac
     set -- "$store" "--build-number=$build" "--dart-define=GHOST_BUILD=$build"
-    usage=$(node --input-type=module -e "import { posthogDefine } from './tool/telegram-defines.mjs'; process.stdout.write(posthogDefine()[0] || '')")
+    usage=$(node --input-type=module -e "import { posthogDefine } from './tool/build/telegram-defines.mjs'; process.stdout.write(posthogDefine()[0] || '')")
     if [ -n "$usage" ]; then set -- "$@" "$usage"; fi
     ;;
 esac

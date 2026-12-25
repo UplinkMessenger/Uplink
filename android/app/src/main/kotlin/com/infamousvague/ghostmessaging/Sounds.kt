@@ -8,7 +8,7 @@ import io.flutter.plugin.common.MethodChannel
 import android.media.MediaDataSource
 
 /**
- * The app's interface sounds on the phone (lib/sounds.dart): a sound's WAV, already at the loudness wanted, played
+ * The app's interface sounds on the phone (lib/app/sounds.dart): a sound's WAV, already at the loudness wanted, played
  * once or over and over (ringing). Played as the sounds of an app's own screen (sonification), so the phone's
  * silent and Do Not Disturb modes and its media volume rule them; a ring plays as a ringtone does.
  */
@@ -90,7 +90,7 @@ object Sounds {
     }
 
     /**
-     * The new message sound (lib/sounds.dart), played by the phone itself: a text arrived in the conversation
+     * The new message sound (lib/app/sounds.dart), played by the phone itself: a text arrived in the conversation
      * open in front, where no notification is shown (Notifier.incoming).
      */
     fun messageIn(context: Context, callsign: ByteArray? = null) {

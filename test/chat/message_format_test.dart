@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/links.dart';
+import 'package:ghost_messaging/chat/links.dart';
 import 'package:ghost_messaging/chat/message_format.dart';
 
 /// The words as drawn, each formatted stretch in brackets naming how: "[b:bold] and plain". Markers are not drawn;

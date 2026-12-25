@@ -42,12 +42,12 @@ down, on a clear background. `r1c<n>` is the character's place on the effect's s
 
 finds each drawing by its shape (`effect_sprites.cut_grid`) and lays the six side by side as they stood in their
 places: `assets/effects/<effect>-a<n>.webp`, with a picture of each strip in `build/effect-anims/` to look over. As
-a character flies, the app shows the drawing its time has come to, eight a second (`EffectSprite`, `lib/effects.dart`),
+a character flies, the app shows the drawing its time has come to, eight a second (`EffectSprite`, `lib/chat/effects.dart`),
 each character starting on a drawing of its own. Its still in `assets/effects/` is taken away. A character with no
 sheet keeps its still: of the eighty, balloons' first and confetti's second are not drawn yet. 78 strips, 5.5 MB. The
 sheets themselves (a quarter of a gigabyte) are not kept in the repository.
 
-The app finds an effect's pictures by name (`EffectSprites.of`, `lib/effects.dart`), decodes them the first time the
+The app finds an effect's pictures by name (`EffectSprites.of`, `lib/chat/effects.dart`), decodes them the first time the
 effect plays and keeps the last three effects' decoded. `_spritePlans` says how each effect's move: how many props
 and characters, and whether they rise, fall or burst. Props are many and small (confetti and snow smaller still, and
 tumbling); characters are few, large and slower. Under them stays what only the app can draw: the light of fireworks
@@ -59,7 +59,7 @@ To update an effect, replace its source sheet and rerun the sprite and sticker t
 
 ## How an overlay replaces the drawn effect
 
-Until an overlay exists, the app draws each screen effect itself with shapes and emoji (`lib/effects.dart`). To
+Until an overlay exists, the app draws each screen effect itself with shapes and emoji (`lib/chat/effects.dart`). To
 replace one, add a file named for the effect's id to `assets/effects/` and rebuild. Nothing else changes: the app
 looks for the file by name.
 
@@ -119,7 +119,7 @@ generate.
 
 ## Adding an effect
 
-In `lib/effects.dart`: a name in `ScreenEffect`, its words in `_phrases` and its emoji in `_emoji`, a length in
+In `lib/chat/effects.dart`: a name in `ScreenEffect`, its words in `_phrases` and its emoji in `_emoji`, a length in
 `_durations`, and something to draw until its overlay exists (a row in `_flights` is enough for one made of emoji).
 `test/chat/effects_test.dart` holds the triggers, and `test/screens_test.dart` draws a frame of each into
 `build/shots/6-effect-*.png`.

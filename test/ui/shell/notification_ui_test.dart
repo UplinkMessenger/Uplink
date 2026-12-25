@@ -1,13 +1,13 @@
 // What a new message looks and sounds like: the sound previews in Settings, the desktop notice with and without its
-// words, and the island in the sidebar (lib/island_notice.dart).
+// words, and the island in the sidebar (lib/app/island_notice.dart).
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/desktop/notices.dart';
-import 'package:ghost_messaging/island_notice.dart';
+import 'package:ghost_messaging/app/island_notice.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/sounds.dart';
+import 'package:ghost_messaging/app/sounds.dart';
 import 'package:ghost_messaging/ui/chat/message_banner.dart';
 import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart';

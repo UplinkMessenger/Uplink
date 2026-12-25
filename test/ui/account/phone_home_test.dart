@@ -11,7 +11,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/backgrounds.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:ghost_messaging/first_start.dart';
+import 'package:ghost_messaging/app/first_start.dart';
 import 'package:ghost_messaging/main.dart' show GhostMessagingApp;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/welcome.dart';

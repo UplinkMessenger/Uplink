@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/desk_stamp.dart';
+import 'package:ghost_messaging/desktop/desk_stamp.dart';
 import 'package:ghost_messaging/desktop/link/link.dart' show PhoneLink;
 import 'package:ghost_messaging/desktop/main.dart' show watchDeskHandover;
 import 'package:ghost_messaging/desktop/own_calls.dart';
@@ -257,7 +257,7 @@ class _PhoneEnd extends LinkCalls {
   final asks = <Map<String, Object?>>[];
   int bytes = 0;
 
-  /// Whether it gives marks (lib/desk_stamp.dart), as one from before does not.
+  /// Whether it gives marks (lib/desktop/desk_stamp.dart), as one from before does not.
   bool marks = true;
 
   /// Done while the answer is on its way back.
@@ -311,7 +311,7 @@ class VoicePhone implements SmsCalls, OwnNetworkCalls {
   List<Map<String, Object?>> channels = [], circles = [];
   List<String> gone = [];
 
-  /// Whether it gives marks (lib/desk_stamp.dart), as one from before does not; and whether it is out of reach.
+  /// Whether it gives marks (lib/desktop/desk_stamp.dart), as one from before does not; and whether it is out of reach.
   bool marks = true, away = false;
 
   /// How often it was asked for its list, how often it gave the whole of it, and what it said in all; and how often it

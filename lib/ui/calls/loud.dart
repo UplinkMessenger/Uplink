@@ -1,7 +1,7 @@
 /// Words said louder. Send held down makes them grow, from as they were written to large and heavy, for as long as it
 /// is held; let go, they are sent as loud as they got, and stand that large in the chat on both sides.
 ///
-/// They go as an iPhone's Loud and Slam do ("(sent with Loud effect)", lib/effects.dart), which every Uplink since the
+/// They go as an iPhone's Loud and Slam do ("(sent with Loud effect)", lib/chat/effects.dart), which every Uplink since the
 /// first reads: one from before this plays the effect and draws the words as it draws any.
 library;
 
@@ -14,7 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
-import '../../effects.dart' show BubbleEffect;
+import '../../chat/effects.dart' show BubbleEffect;
 import '../../kit/settings_type.dart' show bigText;
 import '../../l10n/words.dart';
 import '../motion/motion.dart';

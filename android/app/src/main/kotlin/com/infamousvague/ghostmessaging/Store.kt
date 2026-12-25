@@ -1336,7 +1336,7 @@ class Store(private val context: Context) {
 
     /**
      * Joins [threads] (each with when it was deleted) and [msgs] from the Uplink account into the lists here
-     * (lib/kept_lists.dart): the later time for a conversation in both. True where any was new.
+     * (lib/chat/kept_lists.dart): the later time for a conversation in both. True where any was new.
      */
     fun addHidden(threads: Map<Long, Long>, msgs: Collection<String>): Boolean {
         val o = try { org.json.JSONObject(prefs.getString("hidden_threads", "{}")!!) } catch (_: Exception) { org.json.JSONObject() }

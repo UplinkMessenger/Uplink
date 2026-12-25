@@ -8,7 +8,7 @@ import 'dart:convert';
 import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../app_state.dart';
-import '../effects.dart' show SentWith, sentWith;
+import '../chat/effects.dart' show SentWith, sentWith;
 import '../friends/buddies.dart' show Buddies;
 import '../friends/file_card.dart' show FileCard;
 import '../inbox/inbox.dart';

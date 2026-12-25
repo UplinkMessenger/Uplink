@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/summary_language.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show Pick;
-import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/ai/local_ai.dart';
 import 'package:ghost_messaging/plugins/replies.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/files/files_store.dart';

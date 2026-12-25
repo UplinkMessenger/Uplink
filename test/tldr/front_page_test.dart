@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/tldr.dart';
+import 'package:ghost_messaging/tldr/dashboard.dart';
 import 'package:ghost_messaging/tldr/front_page.dart';
 
 /// What TL;DR's front page leads with, and what it says of it (lib/tldr/front_page.dart).

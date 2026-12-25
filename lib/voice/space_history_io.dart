@@ -35,7 +35,7 @@ class SpaceHistory {
   bool get on => _dir != null;
 
   /// Finds the folder, once, before any space is read: started with the app (lib/main.dart, lib/desktop/main.dart,
-  /// lib/bubble.dart). Where none can be named, the choices go on holding them.
+  /// lib/app/bubble.dart). Where none can be named, the choices go on holding them.
   Future<void> ready() async {
     if (_ready) return;
     _ready = true;
@@ -81,7 +81,7 @@ class SpaceHistory {
   Future<void> _writing = Future.value();
 
   /// The spaces whose tail this app has added to and not put into the file yet, or couldn't delete then: [putAway]'s to
-  /// do. Only its own: a conversation's bubble has an engine beside the app's (lib/bubble.dart), and would write under
+  /// do. Only its own: a conversation's bubble has an engine beside the app's (lib/app/bubble.dart), and would write under
   /// it.
   final _tails = <String>{};
 

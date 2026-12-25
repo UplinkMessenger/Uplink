@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/bubble.dart';
+import 'package:ghost_messaging/app/bubble.dart';
 import 'package:ghost_messaging/main.dart' show bubbleMain;
 import 'package:ghost_messaging/voice/space_history.dart';
 import 'package:ghost_messaging/sms.dart' show SmsStatus;
@@ -10,7 +10,7 @@ import 'package:ghost_messaging/ui/settings/settings_panes.dart' show bubbleSett
 
 import '../support/list_harness.dart';
 
-// Conversation bubbles (lib/bubble.dart, android Bubbles.kt; GMFB-8, from @kevin: "It would be nice to have message
+// Conversation bubbles (lib/app/bubble.dart, android Bubbles.kt; GMFB-8, from @kevin: "It would be nice to have message
 // bubbles that just sit on the side of the screen like google messages and facebook messenger"): the bubble's own
 // engine opens on one conversation, with no way back to a list that is not there and a way into the whole app.
 

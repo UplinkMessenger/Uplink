@@ -1,4 +1,4 @@
-import '../effects.dart' show sentWith;
+import 'effects.dart' show sentWith;
 import '../sms.dart';
 
 /// What an edit sends, when it is sent: SMS can't change a text on the other person's phone, so the new words go as a

@@ -52,7 +52,7 @@ void main() {
     expect(old.choice(alphaInviteKey, ''), alphaInviteDone);
     alphaInviteForNewInstall(old);
     expect(alphaInviteIsDue(old), isFalse, reason: 'decided once');
-    // The first start's mark (lib/first_start.dart) holds though it then says the notes are seen.
+    // The first start's mark (lib/app/first_start.dart) holds though it then says the notes are seen.
     final walked = AppState();
     alphaInviteForNewInstall(walked);
     walked.set(changelogSeenKey, '0.12.68');

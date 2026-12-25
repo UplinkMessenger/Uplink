@@ -12,7 +12,7 @@ import 'package:glacier/glacier.dart';
 import '../../art/app_icon.dart';
 import '../../automod/automod.dart';
 import '../../automod/automod_ai.dart';
-import '../../local_ai.dart';
+import '../../ai/local_ai.dart';
 import '../../circles/circles.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';

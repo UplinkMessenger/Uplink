@@ -6,13 +6,13 @@ import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
-import '../../keep_running.dart';
+import '../../app/keep_running.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../platform_info.dart';
 import '../../plugins/settings.dart' show pluginPages;
 import '../../sms.dart';
-import '../../sounds.dart';
+import '../../app/sounds.dart';
 import '../../store_build.dart';
 import '../common/boned.dart';
 import '../common/common.dart';
@@ -82,7 +82,7 @@ String bubbleSettingHint(String? system, {required bool on}) {
   };
 }
 
-/// Settings › Notifications › While the app is closed (GMFB-28; lib/keep_running.dart): the switch that keeps the app
+/// Settings › Notifications › While the app is closed (GMFB-28; lib/app/keep_running.dart): the switch that keeps the app
 /// connected after its screen is closed, so a friend's call rings, and beside it, once it is on, whether Android lets
 /// the app run while the phone sleeps ([battery]; null where that can't be told), with a press that asks.
 PaneSection reachSection(AppState app, {required bool? battery, required void Function() askBattery}) {

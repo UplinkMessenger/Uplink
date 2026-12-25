@@ -1,4 +1,4 @@
-import '../app_seen.dart';
+import '../app/app_seen.dart';
 import 'video_frame.dart';
 import '../circles/circles.dart' show Circles, CirclePerm;
 import '../circles/circle_keys.dart' show CircleKeys;

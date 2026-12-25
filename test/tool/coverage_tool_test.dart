@@ -2,9 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import '../../tool/coverage.dart' as tool;
+import '../../tool/ci/coverage.dart' as tool;
 
-/// tool/coverage.dart, which reads the lcov files of CI's shares of the unit suite as one
+/// tool/ci/coverage.dart, which reads the lcov files of CI's shares of the unit suite as one
 /// (tool/ci/messaging-tests.yml): small files of the kind flutter writes,
 /// and what is said of them.
 void main() {

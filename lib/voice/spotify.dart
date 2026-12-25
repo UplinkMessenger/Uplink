@@ -23,7 +23,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import '../app_seen.dart';
+import '../app/app_seen.dart';
 import '../app_state.dart';
 import '../circles/circles.dart';
 import 'package:uplink_crypto/crypto.dart';

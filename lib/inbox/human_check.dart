@@ -22,7 +22,7 @@
 ///   filter menu opens; writing in it themselves lets it in too.
 ///
 /// The questions are made and judged here, by a fixed generator and checker: arithmetic in words, a word picked out
-/// of a sentence, or a small riddle. No model on these devices can do it yet: the phone's (lib/summaries.dart, ML
+/// of a sentence, or a small riddle. No model on these devices can do it yet: the phone's (lib/ai/summaries.dart, ML
 /// Kit's) only sums up, and the Mac and the iPhone have none wired in; [ChallengeMaker] is where one would go. Nothing
 /// about a chat leaves the device but the question itself, sent in that chat.
 ///

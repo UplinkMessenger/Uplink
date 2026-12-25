@@ -13,7 +13,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../ai/qwen.dart';
-import '../local_ai.dart';
+import '../ai/local_ai.dart';
 import '../voice/hangout.dart';
 import 'automod.dart';
 

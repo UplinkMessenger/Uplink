@@ -9,7 +9,7 @@ import 'package:ghost_messaging/ai/summary_sync.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/summaries.dart';
+import 'package:ghost_messaging/ai/summaries.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart';
 import 'package:ghost_messaging/ui/settings/settings_panes.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch;

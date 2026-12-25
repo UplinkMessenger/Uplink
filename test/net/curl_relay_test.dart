@@ -9,7 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/curl_sync.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
-import 'package:ghost_messaging/kept_lists.dart';
+import 'package:ghost_messaging/chat/kept_lists.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/synced_sign_in.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart';

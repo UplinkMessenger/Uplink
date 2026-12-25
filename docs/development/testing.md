@@ -43,12 +43,12 @@ The generated import test goes in a temporary directory under `test/` so it uses
 
 ```sh
 set -eu
-dart tool/test_status.dart unit --out build/qa/unit.json --save build/qa/unit.jsonl --coverage build/qa/unit.info
+dart tool/ci/test_status.dart unit --out build/qa/unit.json --save build/qa/unit.jsonl --coverage build/qa/unit.info
 generated=$(mktemp -d test/qa.XXXXXX)
 trap 'rm -f "$generated/every_test.dart"; rmdir "$generated"' EXIT
-dart tool/coverage.dart every "$generated/every_test.dart"
+dart tool/ci/coverage.dart every "$generated/every_test.dart"
 flutter test --no-pub --coverage --coverage-path=build/qa/every.info "$generated/every_test.dart"
-dart tool/coverage.dart report build/qa/unit.info build/qa/every.info --out build/qa/coverage.json --summary build/qa/coverage.md
+dart tool/ci/coverage.dart report build/qa/unit.info build/qa/every.info --out build/qa/coverage.json --summary build/qa/coverage.md
 dart tool/ci/quality/ui_coverage.dart --strict build/qa/ui-coverage.json - build/qa/unit.info build/qa/every.info
 ```
 

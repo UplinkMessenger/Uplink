@@ -13,7 +13,7 @@ import 'package:ghost_messaging/desktop/notices.dart';
 import 'package:ghost_messaging/desktop/remote.dart';
 import 'package:ghost_messaging/desktop/store.dart';
 import 'package:ghost_messaging/me/me.dart';
-import 'package:ghost_messaging/memory_policy.dart';
+import 'package:ghost_messaging/perf/memory_policy.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_relay/relay.dart';
 

@@ -1,5 +1,5 @@
 import 'dart:async';
-import '../../native_client.dart';
+import '../../app/native_client.dart';
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapitalization;
 import 'package:flutter/widgets.dart';

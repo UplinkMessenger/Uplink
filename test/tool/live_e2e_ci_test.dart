@@ -6,7 +6,7 @@ import 'package:ghost_messaging/net/official_relays.dart';
 
 import '../../tool/ci/browser_tests.dart' as browser;
 import '../../tool/ci/live_e2e.dart';
-import '../../tool/test_status.dart' as tool;
+import '../../tool/ci/test_status.dart' as tool;
 
 /// The live suite in CI (tool/ci/messaging-e2e.yml and tool/ci/live_e2e.dart):
 /// what two goes of a file come to, whose a failure is and which relay it was on, the words it is told in, and when the

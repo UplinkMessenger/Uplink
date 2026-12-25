@@ -9,7 +9,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/name_watch.dart';
 import 'package:ghost_messaging/net/p2p/p2p.dart' show P2pPolicy;
 import 'package:uplink_crypto/packet.dart';
-import 'package:ghost_messaging/people.dart' show quietly;
+import 'package:ghost_messaging/friends/people.dart' show quietly;
 import 'package:ghost_relay/handles.dart' show Handles;
 
 import '../support/direct_world.dart';
@@ -58,7 +58,7 @@ class _Directory {
   }
 }
 
-/// [i]'s name watch, as the app makes it (lib/people.dart): its username, its friends by username as added, the
+/// [i]'s name watch, as the app makes it (lib/friends/people.dart): its username, its friends by username as added, the
 /// directory's answers, a friend told by the relay and by an open direct link (Switchboard.sendEveryWay); and the
 /// envelopes of its kind that come to [i] heard by it.
 NameWatch _watchOf(World w, Install i, String username, Map<String, Account> friends, _Directory dir, {Map<String, String>? kept}) {
@@ -321,7 +321,7 @@ void main() {
     await buddies.start();
     final watch = NameWatch.instance = _bare(clock, dir, me: me.id, username: () => 'sam', friends: () => [for (final b in buddies.friends) WatchedName(b.username, b.id, b.key)]);
     addTearDown(() => NameWatch.instance = null);
-    // As the app has it (lib/people.dart): the friends changing, the watch plans again.
+    // As the app has it (lib/friends/people.dart): the friends changing, the watch plans again.
     buddies.addListener(watch.friendsChanged);
     await buddies.add('maya');
     // She says yes: a friend now, under the name the add found her by.

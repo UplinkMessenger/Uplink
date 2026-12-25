@@ -8,8 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:ghost_messaging/local_ai.dart';
-import 'package:ghost_messaging/tldr.dart';
+import 'package:ghost_messaging/ai/local_ai.dart';
+import 'package:ghost_messaging/tldr/dashboard.dart';
 
 import '../inbox/inbox_account_helper_test.dart' show FakeHelper, msg, settle;
 import '../support/list_harness.dart' show ListPhone;

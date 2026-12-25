@@ -7,7 +7,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/custom_theme.dart';
 import 'package:ghost_messaging/appearance/look_file.dart';
 import 'package:ghost_messaging/files/file_platform.dart';
-import 'package:ghost_messaging/native_client.dart';
+import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/ui/look/custom_theme_editor.dart';
 
 import '../support/chat_saves.dart';

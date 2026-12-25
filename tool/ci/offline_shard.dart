@@ -2,7 +2,7 @@
 // suite or pass browser-only files to the VM, which silently omits them.
 import 'dart:io';
 
-import '../test_status.dart' show unitPaths;
+import 'test_status.dart' show unitPaths;
 import 'browser_tests.dart' show browserOnly;
 
 List<String> selectShard(List<String> files, int index, int count) {

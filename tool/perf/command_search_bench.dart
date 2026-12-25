@@ -1,6 +1,6 @@
 import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/command_search.dart';
+import 'package:ghost_messaging/app/command_search.dart';
 import 'package:ghost_messaging/compute/palette.dart';
 
 /// Run with flutter test --no-pub tool/perf/command_search_bench.dart.

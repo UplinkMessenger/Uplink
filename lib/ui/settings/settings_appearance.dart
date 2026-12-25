@@ -9,7 +9,7 @@ import 'package:glacier/glacier.dart';
 import '../../app_state.dart';
 import '../../appearance/appearance.dart';
 import '../../art/app_icon.dart';
-import '../../effects.dart';
+import '../../chat/effects.dart';
 import '../../emoji/emoji.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';

@@ -8,7 +8,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 import 'package:glacier/glacier.dart';
 import '../motion/motion.dart';
 
-import '../../app_seen.dart';
+import '../../app/app_seen.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../kit/gradient_fill.dart';

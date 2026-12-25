@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
-import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/ai/local_ai.dart';
 
 /// The real model, through the app's own [Qwen] and llama.cpp, where a copy of its file is given:
 ///

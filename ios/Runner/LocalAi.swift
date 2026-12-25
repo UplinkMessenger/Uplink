@@ -15,7 +15,7 @@ import FoundationModels
 #endif
 
 /// Replies to choose from and summaries, by the small language model Apple keeps on the device (the same file in
-/// macos/Runner and ios/Runner; lib/local_ai.dart). It is Apple Intelligence's own model, through the
+/// macos/Runner and ios/Runner; lib/ai/local_ai.dart). It is Apple Intelligence's own model, through the
 /// FoundationModels framework (macOS 26 and iOS 26 on): nothing of ours is downloaded and nothing leaves the device.
 /// Where the device has no such model (older systems, Apple Intelligence off or not here) `status` says so and the
 /// app keeps to its own replies.

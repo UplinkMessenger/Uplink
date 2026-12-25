@@ -3,8 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/app_seen.dart';
-import 'package:ghost_messaging/desk_stamp.dart';
+import 'package:ghost_messaging/app/app_seen.dart';
+import 'package:ghost_messaging/desktop/desk_stamp.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';

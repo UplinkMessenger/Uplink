@@ -34,7 +34,7 @@ import '../../plugins/settings.dart';
 import '../../safety/abuse_report.dart' show MadeReport;
 import '../../sms.dart';
 import '../../store_build.dart';
-import '../../summaries.dart';
+import '../../ai/summaries.dart';
 import 'package:uplink_voice/voice_settings.dart';
 import '../account/account_screens.dart' show DevicesScreen;
 import 'agents_pane.dart';
@@ -449,7 +449,7 @@ List<SettingsSection> _sectionsEach() => [
     screen: (context, m) => const ConversationsScreen(archived: true),
   ),
   // No "Your number" here: the phone's own number is Me › Number's, verified there and told to Android's side.
-  // Settings › Texts, while texts are off: passed by as the app first started (lib/first_start.dart), turned on here.
+  // Settings › Texts, while texts are off: passed by as the app first started (lib/app/first_start.dart), turned on here.
   SettingsSection(
     id: 'texts',
     where: SettingsWhere.phone,
@@ -700,7 +700,7 @@ PaneSection _summaries(BuildContext context, AppState app) {
       'available' when q.summaryReady => '{name} runs on this device for unread summaries, TL;DR, and the chat map.'.tf({'name': q.summaryModel?.label ?? 'Qwen'}),
       'available' when send || receive => 'Summaries are generated on your devices.'.t,
       'downloading' || 'downloadable' when send || receive => 'This device is preparing its local model.'.t,
-      // A Mac's or an iPhone's are Apple Intelligence's (lib/local_ai.dart, macos/Runner/LocalAi.swift).
+      // A Mac's or an iPhone's are Apple Intelligence's (lib/ai/local_ai.dart, macos/Runner/LocalAi.swift).
       'available' => 'Several unread texts in a row, or one long one, are summed up in a line in the list, marked with a brain icon. They are made on this ${Sms.remote ? 'device by Apple Intelligence' : 'phone by Android\'s own model'}; nothing is sent anywhere.',
       'downloading' || 'downloadable' => Sms.remote ? 'Apple Intelligence is still fetching its model. Summaries begin once it is here; nothing is sent anywhere.' : 'Android is fetching its on-phone model for this, over Wi-Fi. Summaries begin once it is here; nothing is sent anywhere.',
       'unknown' => 'Looking for this device\'s own model.',

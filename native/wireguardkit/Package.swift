@@ -3,7 +3,7 @@
 // built-in VPN's tunnel (ios/UplinkVpn, macos/UplinkVpn). Kept here rather than fetched: wireguard-apple's own
 // manifest says tools 5.3 but names macOS 12, which Xcode 27's SwiftPM refuses ("Invalid manifest"). Sources are
 // theirs, unchanged but for one include in WireGuardKitC.h (marked "Uplink"); this manifest is ours. libwg-go.a, which WireGuardKitGo links, is built by each Xcode
-// project's WireGuardGoBridge target (tool/wireguard-go-bridge.sh) from Sources/WireGuardKitGo.
+// project's WireGuardGoBridge target (tool/build/wireguard-go-bridge.sh) from Sources/WireGuardKitGo.
 
 import PackageDescription
 

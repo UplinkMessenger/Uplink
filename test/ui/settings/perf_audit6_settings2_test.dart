@@ -29,7 +29,7 @@ import 'package:ghost_messaging/net/ledger.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/summaries.dart';
+import 'package:ghost_messaging/ai/summaries.dart';
 import 'package:ghost_messaging/ui/common/boned.dart' show BonedText;
 import 'package:ghost_messaging/ui/assistant/claude_settings.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart' show addInboxSettings, inboxSettingsSections;

@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import '../call_sign.dart';
+import '../me/call_sign.dart';
 import '../me/me.dart' show Me;
 import '../friends/buddies.dart';
 import '../friends/friends.dart' show Friends;

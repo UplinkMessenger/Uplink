@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/workspace_layout.dart';
-import 'package:ghost_messaging/keys.dart' show KeyCommand;
+import 'package:ghost_messaging/app/keys.dart' show KeyCommand;
 import 'package:ghost_messaging/ui/command_palette/command_palette.dart' show CommandPalette;
 import 'package:ghost_messaging/ui/motion/fold.dart' show FoldMark;
 import 'package:ghost_messaging/ui/shell/shell.dart' show AppShell, AppShellState;

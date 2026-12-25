@@ -22,7 +22,7 @@ there. Not released; **it has not yet been run against WalletConnect's real rela
 | Whether a card is true | `lib/wallet/payments.dart`, `lib/wallet/rpc.dart` | A payment looked up on its chain; friends' addresses and one's own |
 | The pages and the cards | `lib/ui/wallet/` | `wallet_screen.dart` connecting, `wallet_send.dart` sending, `wallet_cards.dart` the cards and the +'s choices |
 | In a conversation | `lib/ui/chat/thread.dart` (`_walletFriend`, `_walletCard`) | The + of a chat with a friend, and the cards drawn in both lists |
-| The project id | `tool/telegram-defines.mjs` | `WALLETCONNECT_PROJECT_ID` given to a release as it is built |
+| The project id | `tool/build/telegram-defines.mjs` | `WALLETCONNECT_PROJECT_ID` given to a release as it is built |
 
 ## What it does
 
@@ -152,7 +152,7 @@ kept out of the repository as the Telegram and KLIPY keys are:
     ~/.config/ghostmessaging/walletconnect.env
     WALLETCONNECT_PROJECT_ID=0123456789abcdef0123456789abcdef
 
-`tool/telegram-defines.mjs` hands it to a release as `--dart-define=WALLETCONNECT_PROJECT_ID=…`. For a run from
+`tool/build/telegram-defines.mjs` hands it to a release as `--dart-define=WALLETCONNECT_PROJECT_ID=…`. For a run from
 source: `flutter run --dart-define=WALLETCONNECT_PROJECT_ID=…`. A build without one says "Wallet connections aren't
 set up in this build of Uplink" and dials nothing.
 

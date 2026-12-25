@@ -13,7 +13,7 @@ import '../../inbox/inbox.dart' show InboxPresence;
 import '../../kit/picture_decode.dart';
 import '../../kit/settings_kit.dart';
 import '../../platform_info.dart';
-import '../../presence.dart';
+import '../../friends/presence.dart';
 import '../../sms.dart';
 import '../../standalone/chats.dart' show UsernameChats;
 import '../calls/watched.dart' show Watched;

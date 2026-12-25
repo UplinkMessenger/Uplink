@@ -8,7 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/appearance/backgrounds.dart';
-import 'package:ghost_messaging/effects.dart';
+import 'package:ghost_messaging/chat/effects.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/people/picture_crop.dart';
 import 'package:ghost_messaging/ui/people/special_badges.dart';

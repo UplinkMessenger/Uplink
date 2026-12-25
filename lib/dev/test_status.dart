@@ -1,7 +1,7 @@
 /// The tests' last results, for Settings › E2E & Unit Tests in developer mode (lib/ui/settings/test_status_pane.dart). A phone
 /// or a Mac can't run the tests, so what is shown is the last run of each suite: the unit tests (test/) and the live
 /// end-to-end suite (test/live, on
-/// Uplink's own relays and Monad's testnet), as tool/test_status.dart wrote them.
+/// Uplink's own relays and Monad's testnet), as tool/ci/test_status.dart wrote them.
 ///
 /// CI publishes its newest on a branch of the glyph repository after each release and each day
 /// (tool/ci/messaging-tests.yml and messaging-e2e.yml), and the app fetches them from there. Nothing is bundled with
@@ -72,7 +72,7 @@ class TestArea {
 List<T> _failingFirst<T>(List<T> items, int Function(T) failed, String Function(T) key) =>
     [...items]..sort((a, b) => (failed(a) > 0) != (failed(b) > 0) ? (failed(a) > 0 ? -1 : 1) : key(a).compareTo(key(b)));
 
-/// Bounds on a results file, far past what tool/test_status.dart writes (its 5,146 tests came to 572 KB), past which it
+/// Bounds on a results file, far past what tool/ci/test_status.dart writes (its 5,146 tests came to 572 KB), past which it
 /// is not read at all.
 const _maxFiles = 10000, _maxTests = 100000, _maxWords = 1000, _maxPath = 300, _maxShort = 64;
 
@@ -127,7 +127,7 @@ class TestSuite {
   late final TestTally tally;
   late final List<TestArea> areas;
 
-  /// [json] as tool/test_status.dart writes a suite; a FormatException where it isn't that.
+  /// [json] as tool/ci/test_status.dart writes a suite; a FormatException where it isn't that.
   static TestSuite read(String id, Object? json) {
     if (json is! Map) throw const FormatException('A suite is not an object');
     final files = json['files'];
@@ -176,7 +176,7 @@ class TestStatus {
 
   static const none = TestStatus();
 
-  /// The file as tool/test_status.dart writes it, every part of it as the tool writes it; a FormatException where any
+  /// The file as tool/ci/test_status.dart writes it, every part of it as the tool writes it; a FormatException where any
   /// part isn't.
   static TestStatus read(String text) {
     final json = jsonDecode(text);

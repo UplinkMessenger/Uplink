@@ -5,7 +5,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/chat/notes_to_self.dart';
-import 'package:ghost_messaging/native_client.dart';
+import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/chat/composer_box.dart';
 import 'package:ghost_messaging/ui/chat/thread.dart';

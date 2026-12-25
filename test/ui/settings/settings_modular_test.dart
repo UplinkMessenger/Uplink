@@ -9,7 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/plugins/settings.dart' show pluginPagesGroup;
 import 'package:ghost_messaging/sms.dart' show SmsStatus;
-import 'package:ghost_messaging/sounds.dart';
+import 'package:ghost_messaging/app/sounds.dart';
 import 'package:ghost_messaging/ui/settings/settings.dart';
 import 'package:ghost_messaging/ui/settings/settings_appearance.dart';
 import 'package:ghost_messaging/ui/settings/settings_model.dart' as settings_model;

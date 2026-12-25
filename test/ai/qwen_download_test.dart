@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/ai/qwen_files_io.dart' as files;
-import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/ai/local_ai.dart';
 import 'package:ghost_messaging/sms.dart';
 
 class _Desktop extends Fake implements SmsCalls {}

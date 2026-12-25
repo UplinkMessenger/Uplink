@@ -8,7 +8,7 @@ library;
 import '../../topics/chat_map_data.dart';
 import '../../inbox/account_helper.dart';
 import '../../inbox/alerts.dart';
-import '../../app_seen.dart';
+import '../../app/app_seen.dart';
 import '../workspace/workspace_pages.dart' show workspaceCanWrite, WorkspaceButton;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';

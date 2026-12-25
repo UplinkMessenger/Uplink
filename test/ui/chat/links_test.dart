@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/links.dart';
+import 'package:ghost_messaging/chat/links.dart';
 
-/// What is a link in a message's words, and what it opens (lib/links.dart).
+/// What is a link in a message's words, and what it opens (lib/chat/links.dart).
 void main() {
   List<String> shown(String text) => [for (final l in MessageLink.find(text)) text.substring(l.start, l.end)];
   List<String> opens(String text) => [for (final l in MessageLink.find(text)) l.address];

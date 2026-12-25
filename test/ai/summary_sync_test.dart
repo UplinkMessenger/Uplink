@@ -8,17 +8,17 @@ import 'package:ghost_messaging/ai/summary_sync.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/ai/summary_language.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/app_seen.dart';
+import 'package:ghost_messaging/app/app_seen.dart';
 import 'package:ghost_messaging/topics/chat_topics.dart';
-import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/ai/local_ai.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/perf/profile.dart';
 import 'package:ghost_messaging/perf/app_usage.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/summaries.dart';
-import 'package:ghost_messaging/tldr.dart';
+import 'package:ghost_messaging/ai/summaries.dart';
+import 'package:ghost_messaging/tldr/dashboard.dart';
 import 'package:ghost_messaging/ui/chat/chat_rail.dart';
 
 void main() {

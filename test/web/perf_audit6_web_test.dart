@@ -13,7 +13,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/effects.dart';
+import 'package:ghost_messaging/chat/effects.dart';
 import 'package:ghost_messaging/standalone/chats.dart' show UsernameChats;
 import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/web/browser.dart';

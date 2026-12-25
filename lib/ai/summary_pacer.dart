@@ -6,7 +6,7 @@ import 'dart:collection';
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
-import '../app_seen.dart';
+import '../app/app_seen.dart';
 import '../platform_info.dart';
 import '../perf/profile.dart';
 

@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
-import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/ai/local_ai.dart';
 
 /// The device's own Qwen (lib/ai/qwen.dart): what it is asked, how its answers are read, and that the app's local AI
-/// (lib/local_ai.dart) goes to it once it is here. The model itself is stood in for by [Qwen.debugAsk]; it was tried
+/// (lib/ai/local_ai.dart) goes to it once it is here. The model itself is stood in for by [Qwen.debugAsk]; it was tried
 /// for real by hand (see lib/ai/qwen.dart).
 void main() {
   setUp(() => Qwen.debugInference = true);

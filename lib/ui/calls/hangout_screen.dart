@@ -9,7 +9,7 @@ import '../assistant/mcp_image_panel.dart';
 import 'dart:io' show File, FileSystemException;
 import 'dart:math' as math;
 import '../command_palette/command_palette.dart' show ChatSearch;
-import '../../app_seen.dart';
+import '../../app/app_seen.dart';
 
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback, HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey, TextCapitalization;
@@ -107,7 +107,7 @@ import '../chat/sticker_picker.dart';
 import 'voice.dart' show VoiceRecorder, VoiceRoom, micRefusedWords, voiceProblem;
 import '../../files/file_platform.dart';
 import '../../files/files_store.dart' show FilesStore;
-import '../../stickers.dart' show stickerName;
+import '../../chat/stickers.dart' show stickerName;
 import '../../chat/mentions.dart';
 import '../../me/cosmetics.dart' show Cosmetics;
 import '../../me/me.dart' show Me;
@@ -934,7 +934,7 @@ class _HangoutChatState extends State<HangoutChat> {
   void _read({bool now = false}) {
     MentionAlerts.showing = widget.room.channel.seed;
     void read() {
-      // Only in front of the person (lib/app_seen.dart): left open behind another window, what comes is unread until
+      // Only in front of the person (lib/app/app_seen.dart): left open behind another window, what comes is unread until
       // they are back ([_frontChanged]).
       if (mounted && AppSeen.inFront && !widget.room.loadingHistory) Voice.instance.markRead(widget.room.channel);
     }

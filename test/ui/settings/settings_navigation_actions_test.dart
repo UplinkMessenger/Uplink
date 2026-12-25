@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
-import 'package:ghost_messaging/keys.dart';
+import 'package:ghost_messaging/app/keys.dart';
 import 'package:ghost_messaging/platform_info.dart';
 import 'package:ghost_messaging/plugins/settings.dart' show pluginPagesGroup;
 import 'package:ghost_messaging/sms.dart';

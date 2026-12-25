@@ -19,7 +19,7 @@ import 'package:ghost_messaging/friends/file_card.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/kit/picture_decode.dart' show fittedPicture;
-import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/ai/local_ai.dart';
 import 'package:ghost_messaging/plugins/conversation.dart' show PluginThread;
 import 'package:ghost_messaging/plugins/embeds.dart';
 import 'package:ghost_messaging/plugins/registry.dart';

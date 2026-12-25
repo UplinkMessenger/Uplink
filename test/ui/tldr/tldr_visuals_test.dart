@@ -14,7 +14,7 @@ import 'package:ghost_messaging/files/files_model.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/net/net.dart';
-import 'package:ghost_messaging/tldr.dart';
+import 'package:ghost_messaging/tldr/dashboard.dart';
 import 'package:ghost_messaging/tldr/visual_insights.dart';
 import 'package:ghost_messaging/topics/followed_topics.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart' show MembersDrawer;

@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/link/crypto.dart';
 
 /// The Mac's sealing, held to the examples the phone's Kotlin is held to (test/desk_vectors.json, made by
-/// tool/desk_vectors.mjs with Node's own cryptography; `DeskCryptoTest.kt` reads the same file).
+/// tool/vectors/desk_vectors.mjs with Node's own cryptography; `DeskCryptoTest.kt` reads the same file).
 void main() {
   final v = jsonDecode(File('test/desk_vectors.json').readAsStringSync()) as Map<String, dynamic>;
   final input = v['input'] as Map<String, dynamic>;

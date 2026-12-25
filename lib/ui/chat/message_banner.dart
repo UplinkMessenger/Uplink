@@ -8,7 +8,7 @@ import '../../app_lock/app_lock.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../desktop/notices.dart';
-import '../../island_notice.dart';
+import '../../app/island_notice.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../calls/call_sign.dart';

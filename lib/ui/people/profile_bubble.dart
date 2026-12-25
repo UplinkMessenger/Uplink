@@ -17,7 +17,7 @@ import '../look/interaction_motion.dart';
 
 import '../../art/app_icon.dart';
 import '../../friends/buddies.dart';
-import '../../island_notice.dart';
+import '../../app/island_notice.dart';
 import '../../app_state.dart';
 import '../../kit/gradient_fill.dart';
 import '../../kit/semantic_colors.dart';

@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/plugins/embeds.dart';
-import 'package:ghost_messaging/stickers.dart';
+import 'package:ghost_messaging/chat/stickers.dart';
 import 'package:ghost_messaging/ui/common/boned.dart';
 import 'package:ghost_messaging/ui/people/contacts.dart';
 import 'package:ghost_messaging/ui/people/profile_card.dart' show FaceToProfile;

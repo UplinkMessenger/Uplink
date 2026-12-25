@@ -12,7 +12,7 @@ import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../me/me.dart';
-import '../../sounds.dart';
+import '../../app/sounds.dart';
 import '../calls/call_sign.dart';
 import '../account/computers.dart' show PairButton;
 import 'profile_card.dart' show ProfileFace;

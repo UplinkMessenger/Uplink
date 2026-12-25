@@ -140,7 +140,7 @@ the published downloads or container images. Manual dispatch still runs the full
 ## Releasing Uplink
 
 Merge the release PR on UplinkMessenger/Uplink and use a clean checkout of that exact commit.
-Run `node tool/publish-source.mjs` to verify it against GitHub. This command is read-only.
+Run `node tool/release/publish-source.mjs` to verify it against GitHub. This command is read-only.
 Releases no longer replace main with a snapshot from another checkout. The release record, desktop
 workflows and GitHub tag use the verified public commit.
 

@@ -5,7 +5,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/island_notice.dart';
+import 'package:ghost_messaging/app/island_notice.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/people/add_me.dart';
 import 'package:ghost_messaging/ui/calls/call_sign.dart';

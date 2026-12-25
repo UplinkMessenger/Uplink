@@ -14,7 +14,7 @@ import android.provider.Settings
  * Ringing while the app is closed (GMFB-28: "The other person's devices ring with accept/decline"; checked against
  * the code on 2026-11-25: "a fully closed app is not woken for a call, so it usually shows as missed"). There is no
  * push service behind this app, so a friend's call reaches a phone only while the app is connected to the relay. Where
- * the person chose "Ring when the app is closed" (lib/keep_running.dart, the choice `stay_reachable`), the app is
+ * the person chose "Ring when the app is closed" (lib/app/keep_running.dart, the choice `stay_reachable`), the app is
  * kept running after its screen is closed (NetworksService.kt) and goes on hearing.
  *
  * Two things only Android can do are here:

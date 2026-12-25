@@ -18,8 +18,8 @@ import 'package:flutter/scheduler.dart';
 
 import '../ai/qwen.dart';
 import '../ai/summary_pacer.dart';
-import '../app_seen.dart';
-import '../local_ai.dart';
+import '../app/app_seen.dart';
+import '../ai/local_ai.dart';
 import 'cpu_reading.dart';
 import 'cpu_source.dart';
 import 'profile.dart';

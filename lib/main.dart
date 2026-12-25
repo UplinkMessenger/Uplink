@@ -6,7 +6,7 @@ import 'api/remote.dart';
 import 'api/server.dart';
 import 'dart:async';
 import 'dart:io' show Directory, File, HttpOverrides;
-import 'native_client.dart';
+import 'app/native_client.dart';
 import 'platform_info.dart';
 import 'dart:ui' show FramePhase, FrameTiming, PlatformDispatcher;
 
@@ -26,11 +26,11 @@ import 'friends/handover.dart';
 import 'me/me.dart';
 import 'appearance/accent.dart';
 import 'app_lock/app_lock.dart';
-import 'summaries.dart';
-import 'app_seen.dart';
+import 'ai/summaries.dart';
+import 'app/app_seen.dart';
 import 'app_state.dart';
 import 'inbox/curl_sync.dart';
-import 'kept_lists.dart';
+import 'chat/kept_lists.dart';
 import 'appearance/looks.dart';
 import 'packs/resource_pack.dart';
 import 'ui/assistant/claude_settings.dart';
@@ -38,7 +38,7 @@ import 'ui/shell/launch_gate.dart';
 import 'ui/common/app_scale.dart';
 import 'ui/common/text_scale.dart';
 import 'appearance/backgrounds.dart';
-import 'bubble.dart';
+import 'app/bubble.dart';
 import 'desktop/links.dart' show DeskLinks;
 import 'friends/pending_add_link.dart';
 import 'desktop/main.dart';
@@ -54,8 +54,8 @@ import 'emoji/emoji_sets.dart';
 import 'kit/settings_css.dart';
 import 'net/net.dart';
 import 'net/p2p/node_factory.dart';
-import 'people.dart';
-import 'pictures_away.dart';
+import 'friends/people.dart';
+import 'perf/pictures_away.dart';
 import 'plugins/notify_hush.dart' show NotifyHush;
 import 'plugins/pack/pack.dart' show InstalledPlugins;
 import 'plugins/plugin.dart' show SmsFacts;
@@ -65,8 +65,8 @@ import 'voice/recorder.dart' show CallRecorder;
 import 'voice/mention_alerts.dart';
 import 'voice/space_groups.dart';
 import 'chat/snooze.dart';
-import 'sounds.dart';
-import 'keys.dart';
+import 'app/sounds.dart';
+import 'app/keys.dart';
 import 'gm/rcs_share.dart';
 import 'sms.dart';
 import 'ui/settings/performance_row.dart';
@@ -88,10 +88,10 @@ import 'ui/network/relay_host_section.dart' show askToUseRelay;
 import 'ui/account/computers.dart';
 import 'files/files.dart' show FilesShareIn;
 import 'ui/inbox/sign_in_asks.dart';
-import 'first_start.dart';
+import 'app/first_start.dart';
 import 'inbox/alerts.dart';
 import 'plugins/workspace_collections.dart';
-import 'keep_running.dart';
+import 'app/keep_running.dart';
 import 'plugins/human_check.dart' show startHumanCheck;
 import 'files/chat_uploads.dart' show OutgoingFile;
 import 'files/files_store.dart';
@@ -355,7 +355,7 @@ void _nowOnScreen() {
 }
 
 /// A conversation's bubble on the side of the screen (android BubbleActivity.kt; GMFB-8): an engine of its own, started
-/// here with the conversation's thread, showing that conversation and nothing around it (lib/bubble.dart).
+/// here with the conversation's thread, showing that conversation and nothing around it (lib/app/bubble.dart).
 @pragma('vm:entry-point')
 Future<void> bubbleMain(List<String> args) => runBubble(args);
 
@@ -375,17 +375,17 @@ void startPhoneServices(
 }) {
   // The app's routes to other phones with it (lib/net/net.dart): set up once, as the app opens.
   // And friends, who are reached by them (lib/friends/friends.dart).
-  // The interface sounds (lib/sounds.dart) read the person's choices from here.
+  // The interface sounds (lib/app/sounds.dart) read the person's choices from here.
   Sounds.instance.start(app);
   if (PlatformInfo.isIOS) DeskNotices.start(app);
-  // The keyboard's commands and push to talk (lib/keys.dart).
+  // The keyboard's commands and push to talk (lib/app/keys.dart).
   Keys.instance.start(app);
   // With no screen (Sms.noScreen) the app is put away from its first word to the relay: friends watching see
   // nobody come back, only their message arrive. And an app Android held back, still running, is told when the
   // phone's look finds something held for it: its connection to the relay, long dead, is made again at once.
   if (Sms.noScreen) Net.instance.setAway(true);
   _wakes ??= Sms.instance.wakes.stream.listen((_) => Net.instance.resume(const Duration(hours: 1)));
-  // The app's own network, friends, groups, voice and circles, and friends by username (lib/people.dart).
+  // The app's own network, friends, groups, voice and circles, and friends by username (lib/friends/people.dart).
   unawaited(Future<void>.sync(() => connectPeople(app)).catchError((Object error) {
     debugPrint('Phone conversation startup failed: ${error.runtimeType}');
   }));
@@ -395,7 +395,7 @@ void startPhoneServices(
     debugPrint('Phone inbox startup failed: ${error.runtimeType}');
   }));
   _circleJoins ??= watchPhoneAlerts(app, Sms.instance, Circles.instance.joined);
-  // Summaries of unread conversations by the phone's own model (lib/summaries.dart): where it stands, and asked
+  // Summaries of unread conversations by the phone's own model (lib/ai/summaries.dart): where it stands, and asked
   // for where it can be had.
   Summaries.instance.start(app);
   ChatMapWarmup.instance.start(app);
@@ -466,7 +466,7 @@ class GhostMessagingApp extends StatefulWidget {
   final AppState state;
 
   /// What the app shows: the username where it is due, then the conversations ([_Home]), where not given. A conversation's bubble
-  /// gives its one conversation (lib/bubble.dart), in the same look and choices.
+  /// gives its one conversation (lib/app/bubble.dart), in the same look and choices.
   final Widget? home;
 
   /// Defaults to starting the phone's services. Widget tests can run the real
@@ -599,7 +599,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) _left ??= DateTime.now();
     if (state == AppLifecycleState.resumed && Sms.noScreen) _screenCame();
-    // Friends watching on our own system see the app put away, or back in use (lib/presence.dart).
+    // Friends watching on our own system see the app put away, or back in use (lib/friends/presence.dart).
     Net.instance.setAway(state != AppLifecycleState.resumed, hostAway: hostAwayIn(state));
     if (state != AppLifecycleState.resumed) return;
     // Back on the screen: a relay connection that died while away is made again now (lib/net/hub_carrier.dart).
@@ -632,7 +632,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     final app = AppState.of(context);
     // The page that asked to be the phone's texting app is no longer shown as the app starts, and there is no
     // walkthrough since 2026-12-12: a phone that can't send texts has
-    // passed them by, and goes on to its username (lib/first_start.dart).
+    // passed them by, and goes on to its username (lib/app/first_start.dart).
     final allowed = appOpens(app, usable: s.usable);
     Sms.textsOff = !s.usable;
     setState(() => _isDefault = allowed);
@@ -792,7 +792,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     // default for texts.
     if (Sms.standalone && Account.instance.ended) return const RestartScreen();
     if (Sms.standalone && Me.instance.username == null) return StandaloneWelcome(onDone: () => setState(() {}));
-    // A new Android install (lib/first_start.dart startedFresh): the username next. Once _check has run, since the
+    // A new Android install (lib/app/first_start.dart startedFresh): the username next. Once _check has run, since the
     // relay server is dialled only once the app has started.
     final app = AppState.of(context);
     if (usernameDue(app, named: Me.instance.username != null)) {
@@ -905,7 +905,7 @@ StreamSubscription<CircleJoin> watchPhoneAlerts(AppState app, Sms phone, Stream<
   // Their new messages notified, and the phone kept connected to them while Uplink is out of sight
   // (lib/inbox/alerts.dart).
   // Why Android keeps the app running after its screen is closed: networks signed in, and a friend's call to ring
-  // where the person chose that (lib/keep_running.dart, GMFB-28).
+  // where the person chose that (lib/app/keep_running.dart, GMFB-28).
   final running = KeepRunning.instance ??= (KeepRunning(keep: (names, {required calls}) => unawaited(phone.keepNetworks(names, calls: calls)))..follow(app));
   if (PlatformInfo.isIOS) DeskNotices.instance?.watchInbox();
   InboxAlerts.instance ??= InboxAlerts(

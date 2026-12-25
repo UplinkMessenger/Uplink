@@ -3,9 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../../call_sign.dart';
+import '../../me/call_sign.dart';
 
-export '../../call_sign.dart' show CallSign;
+export '../../me/call_sign.dart' show CallSign;
 
 /// The mark, round [child] where there is one. It sounds once as it first shows: each arc is lit with its note.
 class SignMark extends StatefulWidget {

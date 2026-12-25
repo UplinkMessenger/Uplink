@@ -400,7 +400,7 @@ class GoogleChat extends GoogleChatConnection {
     _error = null;
     notifyListeners();
     _tick?.cancel();
-    // Asked less often with the app put away, and the open chat not at all (lib/app_seen.dart PacedTimer).
+    // Asked less often with the app put away, and the open chat not at all (lib/app/app_seen.dart PacedTimer).
     _tick = PacedTimer(_idle, _away, refresh);
     refresh();
     if (_watching != null) watching = _watching;

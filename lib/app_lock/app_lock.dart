@@ -44,7 +44,7 @@ import 'totp.dart';
 ///   the wait is let go of only once the app is open: a right PIN does not hand out fresh tries at the code.
 /// - "Forgot your PIN?" is the way out of the second step as well: signing out with everything, as before.
 ///
-/// Nothing here runs until [load] is called (lib/main.dart, lib/desktop/main.dart, lib/bubble.dart), and with no PIN
+/// Nothing here runs until [load] is called (lib/main.dart, lib/desktop/main.dart, lib/app/bubble.dart), and with no PIN
 /// set nothing is asked of the device and nothing is written.
 class AppLock extends ChangeNotifier {
   AppLock({AppLockStore? store, AppLockPlatform? platform, SecurityKeyPlatform? keyPlatform, DateTime Function()? now, PinHasher? hasher, this.memoryKiB = PinHash.memoryKiB, this.passes = PinHash.passes, this.timers = true, bool? desktop})

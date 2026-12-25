@@ -3,7 +3,7 @@
 /// A recording's MP4 has a track for each voice (lib/voice/recorder.dart), so who said what needs no guessing: each
 /// track is heard on its own by the device's own speech recognition (android Scribe.kt, macos/ios Scribe.swift), cut
 /// where its person pauses, and the lines of every track are put in order of time. Where the phone has its own summary
-/// model (lib/summaries.dart's), a line sums the call up. Nothing leaves the device; the transcript is kept beside the
+/// model (lib/ai/summaries.dart's), a line sums the call up. Nothing leaves the device; the transcript is kept beside the
 /// recording, as words (.txt) and as subtitles (.srt) the app's player shows over it.
 library;
 
@@ -15,7 +15,7 @@ import '../platform_info.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../local_ai.dart';
+import '../ai/local_ai.dart';
 import 'recorder.dart';
 
 /// One line someone said.

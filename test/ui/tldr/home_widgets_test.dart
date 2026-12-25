@@ -12,7 +12,7 @@ import 'package:ghost_messaging/chat/scheduled.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/tldr.dart';
+import 'package:ghost_messaging/tldr/dashboard.dart';
 import 'package:ghost_messaging/ui/chat/conversations.dart';
 import 'package:ghost_messaging/ui/tldr/tldr_dashboard.dart';
 import 'package:ghost_messaging/voice/channels.dart';

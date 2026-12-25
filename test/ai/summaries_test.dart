@@ -3,9 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/summaries.dart';
+import 'package:ghost_messaging/ai/summaries.dart';
 
-/// Summaries of unread conversations by the phone's own model (lib/summaries.dart).
+/// Summaries of unread conversations by the phone's own model (lib/ai/summaries.dart).
 Message _m(int id, String body, {bool out = false, String from = '+15551230001'}) =>
     Message.from({'id': id, 'kind': 'sms', 'address': out ? '' : from, 'body': body, 'date': 1000 + id, 'outgoing': out});
 
@@ -134,7 +134,7 @@ void main() {
       expect(app.choice('summary_7', ''), startsWith('3000\t'), reason: 'kept across the app being closed');
       // Read: the words come back.
       expect(Summaries.instance.of(Conversation.from({'id': 7, 'date': 3000, 'people': [{'address': '+15551230001', 'name': 'Maya Chen'}], 'snippet': 'x', 'unread': false})), isNull);
-      // A newer text: a new summary (the same words again are answered from what the model said, lib/local_ai.dart).
+      // A newer text: a new summary (the same words again are answered from what the model said, lib/ai/local_ai.dart).
       newer = true;
       final next = Conversation.from({'id': 7, 'date': 4000, 'people': [{'address': '+15551230001', 'name': 'Maya Chen'}], 'snippet': 'x', 'unread': true});
       expect(Summaries.instance.of(next), isNull);

@@ -1,9 +1,9 @@
 # Uplink's unit tests and how much of the app they run, by CI (Matt, 2026-12-11: "wire this to a CI so it keeps itself
 # current and deploy when done"; then "code quality reports, unit tests, e2e tests, and more"). They run on Ubuntu
-# runners through tool/test_status.dart, and what came of them is published on a branch of its own, test-status:
+# runners through tool/ci/test_status.dart, and what came of them is published on a branch of its own, test-status:
 #   test_status.json   each test's last result, which Settings › E2E & Unit Tests reads in developer mode
 #                      (https://raw.githubusercontent.com/InfamousVague/glyph/test-status/test_status.json)
-#   coverage.json      the lines of lib/ they ran, in all and for each folder and file (tool/coverage.dart)
+#   coverage.json      the lines of lib/ they ran, in all and for each folder and file (tool/ci/coverage.dart)
 #   ui-coverage.json   render methods reached, required methods and missed UI lines
 #   screen-times.json  last accepted repeated measurements from the benchmark job
 # and on the branch ci-status, for the README's badges: status/Uplink/unit.json and status/Uplink/coverage.json
@@ -20,7 +20,7 @@
 #   - A push to a branch named ci-unit-* (a trial of this file, or of unreleased code), which publishes to
 #     test-status-<that branch> and ci-status-trial, never to the real ones.
 #
-# HOW. Eight shares side by side, every eighth file each (tool/test_status.dart --shard), their logs and their coverage
+# HOW. Eight shares side by side, every eighth file each (tool/ci/test_status.dart --shard), their logs and their coverage
 # read back as one run. A file that failed is run once more by itself: what passes then is a test that only sometimes
 # fails, named as that on the run's page; what fails twice has failed.
 #
@@ -29,7 +29,7 @@
 # they do wherever there is none.
 #
 # WHAT IS RED. Missing shares, lost or missing new UI methods and failed or missing benchmarks always fail.
-# A test that failed twice, or coverage down by more than a point (tool/coverage.dart mostLost), only where
+# A test that failed twice, or coverage down by more than a point (tool/ci/coverage.dart mostLost), only where
 # RED_ON_FAILURE below is 'true': the results and badges say it either way.
 name: Uplink's tests
 
@@ -134,7 +134,7 @@ jobs:
 
       - name: This share of the unit tests
         run: |
-          dart run tool/test_status.dart unit --shard "$SHARE/$SHARES" --save "$RUNNER_TEMP/kept/unit-$SHARE.jsonl" \
+          dart run tool/ci/test_status.dart unit --shard "$SHARE/$SHARES" --save "$RUNNER_TEMP/kept/unit-$SHARE.jsonl" \
             --coverage "$RUNNER_TEMP/kept/unit-$SHARE.info" --out "$RUNNER_TEMP/share.json" | tee "$RUNNER_TEMP/said.txt"
 
       # More than a few files failing is something broken, which a second run would only say again.
@@ -142,7 +142,7 @@ jobs:
         run: |
           mapfile -t again < <(sed -nE 's/^  failed: ([^:]+_test\.dart): .*/\1/p' "$RUNNER_TEMP/said.txt" | sort -u)
           if [ "${#again[@]}" -gt 0 ] && [ "${#again[@]}" -le 12 ]; then
-            dart run tool/test_status.dart unit --save "$RUNNER_TEMP/kept/again-$SHARE.jsonl" --out "$RUNNER_TEMP/again.json" -- "${again[@]}"
+            dart run tool/ci/test_status.dart unit --save "$RUNNER_TEMP/kept/again-$SHARE.jsonl" --out "$RUNNER_TEMP/again.json" -- "${again[@]}"
           fi
 
       # One share loads every file of lib/ too, so that one no test goes near counts as none of it run. A file it can't
@@ -151,7 +151,7 @@ jobs:
         if: matrix.share == 0
         continue-on-error: true
         run: |
-          dart run tool/coverage.dart every test/ci_every_file_test.dart
+          dart run tool/ci/coverage.dart every test/ci_every_file_test.dart
           flutter test --coverage --coverage-path="$RUNNER_TEMP/kept/every.info" test/ci_every_file_test.dart
 
       - name: Offline Chrome tests with autoplay allowed and blocked
@@ -244,7 +244,7 @@ jobs:
           if git fetch -q --depth 1 origin "+refs/heads/$RESULTS:refs/remotes/origin/$RESULTS"; then
             git show "refs/remotes/origin/$RESULTS:coverage.json" > "$RUNNER_TEMP/last.json" || rm -f "$RUNNER_TEMP/last.json"
           fi
-          dart run tool/coverage.dart report "$RUNNER_TEMP"/logs/*.info --out "$RUNNER_TEMP/coverage.json" --was "$RUNNER_TEMP/last.json" \
+          dart run tool/ci/coverage.dart report "$RUNNER_TEMP"/logs/*.info --out "$RUNNER_TEMP/coverage.json" --was "$RUNNER_TEMP/last.json" \
             --summary "$RUNNER_TEMP/coverage.md" --outputs "$GITHUB_OUTPUT" --commit "$COMMIT" \
             --run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 

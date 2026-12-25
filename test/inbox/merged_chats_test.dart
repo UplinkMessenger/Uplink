@@ -154,7 +154,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 2));
       links.unlink('discord:d-kev');
       final later = app.choice(ChatLinks.key, '');
-      // Another device still holds the first list. Joined as lib/kept_lists.dart joins them, both ways: by adding what
+      // Another device still holds the first list. Joined as lib/chat/kept_lists.dart joins them, both ways: by adding what
       // one side lacks. Either way the unlink, being newer, stands.
       Set<String> items(String s) => s.split('\u001f').where((x) => x.isNotEmpty).toSet();
       final joined = items(first).union(items(later)).join('\u001f');

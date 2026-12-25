@@ -51,7 +51,7 @@ import '../../topics/topics.dart';
 import '../../kit/settings_type.dart' show bigText, pageText;
 import '../../l10n/words.dart';
 import '../../sms.dart' show Person;
-import '../../summaries.dart';
+import '../../ai/summaries.dart';
 import 'chat_rows.dart';
 import '../common/common.dart' show Choice, showChoices, IconTap, clock, dayHeading, longDay, messageWhen, monthName;
 import '../dialup/bevel.dart' show isBevelChrome;

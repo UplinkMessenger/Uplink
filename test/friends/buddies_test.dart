@@ -15,7 +15,7 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show NetSigner;
 import 'package:uplink_crypto/packet.dart';
-import 'package:ghost_messaging/presence.dart';
+import 'package:ghost_messaging/friends/presence.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/people/username_friends.dart';
@@ -113,7 +113,7 @@ Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 5));
 
 void main() {
   // A paired computer asks for
-  // the friends every twenty seconds, and was sent them all each time (lib/desk_stamp.dart).
+  // the friends every twenty seconds, and was sent them all each time (lib/desktop/desk_stamp.dart).
   test('a computer that asks for the friends again is answered in a word while nothing has changed', () async {
     final world = _World();
     final maya = _Port(world, 'maya', display: 'Maya Chen');

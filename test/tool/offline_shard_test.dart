@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/ci/browser_tests.dart' show browserOnly, sound;
 import '../../tool/ci/offline_shard.dart' show selectShard;
-import '../../tool/test_status.dart' show unitPaths;
+import '../../tool/ci/test_status.dart' show unitPaths;
 
 void main() {
   test('Chrome and the four offline VM shards partition every non-live test exactly once', () {

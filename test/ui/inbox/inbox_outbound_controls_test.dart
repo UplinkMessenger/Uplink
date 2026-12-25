@@ -12,7 +12,7 @@ import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
 import 'package:ghost_messaging/sms.dart' show Conversation;
-import 'package:ghost_messaging/stickers.dart';
+import 'package:ghost_messaging/chat/stickers.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
 import 'package:ghost_messaging/ui/chat/paste_images.dart';

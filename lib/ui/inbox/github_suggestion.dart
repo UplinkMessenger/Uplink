@@ -7,7 +7,7 @@ import '../../appearance/backgrounds.dart' show lookCorner;
 import '../../github/github.dart';
 import '../../github/link.dart';
 import '../../kit/settings_type.dart';
-import '../../links.dart';
+import '../../chat/links.dart';
 import '../../me/me.dart' show networkOf;
 import '../../plugins/github.dart';
 import '../../plugins/registry.dart';

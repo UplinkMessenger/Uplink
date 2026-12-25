@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
-import '../call_sign.dart';
+import '../me/call_sign.dart';
 import '../chat/dm_reply.dart' show dmReplyShown;
 import '../friends/file_card.dart';
 import '../chat/reactions.dart' show reactionSnippet;

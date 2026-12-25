@@ -9,7 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/files/file_sink.dart' show HeldFiles;
-import 'package:ghost_messaging/native_client.dart';
+import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/ui/common/boned.dart';
 import 'package:ghost_messaging/ui/chat/chat_text_file.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show GhostPage, GhostSpinner, IconTap;

@@ -28,7 +28,7 @@ import '../../files/files_store.dart';
 import '../../kit/picture_decode.dart' show fittedPicture;
 import '../../kit/settings_type.dart';
 import '../../platform_info.dart';
-import '../../stickers.dart';
+import '../../chat/stickers.dart';
 import '../../voice/hangout.dart';
 import '../../voice/voice.dart' show VoiceChannel;
 import '../../kit/semantic_colors.dart';

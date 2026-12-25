@@ -19,7 +19,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import 'package:ghost_messaging/ui/assistant/mcp_image_panel.dart';
-import 'package:ghost_messaging/stickers.dart' show stickerPacks;
+import 'package:ghost_messaging/chat/stickers.dart' show stickerPacks;
 import 'package:ghost_messaging/ui/chat/message_hover_bar.dart';
 import '../../support/mcp_images.dart';
 import '../../support/list_harness.dart';

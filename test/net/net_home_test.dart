@@ -16,7 +16,7 @@ import 'package:ghost_messaging/net/homes.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:uplink_crypto/packet.dart';
-import 'package:ghost_messaging/presence.dart';
+import 'package:ghost_messaging/friends/presence.dart';
 import 'package:ghost_messaging/ui/people/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/people/add_me.dart';
 import 'package:ghost_messaging/ui/network/network.dart';

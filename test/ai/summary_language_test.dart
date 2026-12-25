@@ -11,7 +11,7 @@ import 'package:ghost_messaging/ai/tldr_cache.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/topics/chat_map_store.dart';
 import 'package:ghost_messaging/l10n/words.dart';
-import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/ai/local_ai.dart';
 import 'package:ghost_messaging/sms.dart';
 
 class _Desktop extends Fake implements SmsCalls {}

@@ -10,7 +10,7 @@ import 'package:ghost_messaging/desktop/platform.dart' show computerWord, deskto
 import 'package:ghost_messaging/emoji/emoji_sets.dart';
 import 'package:ghost_messaging/files/file_kinds.dart' show FileKind;
 import 'package:ghost_messaging/files/files_model.dart' show SpaceFile;
-import 'package:ghost_messaging/keys.dart';
+import 'package:ghost_messaging/app/keys.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:uplink_routes/carrier.dart' show CarrierState;

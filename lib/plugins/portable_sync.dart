@@ -17,7 +17,7 @@ import '../inbox/telegram.dart';
 import '../inbox/whatsapp.dart';
 import '../inbox/workspaces.dart';
 import '../me/me.dart';
-import '../kept_lists.dart';
+import '../chat/kept_lists.dart';
 import 'plugin_sync.dart';
 import 'package:uplink_crypto/crypto.dart';
 import '../chat/snooze.dart';

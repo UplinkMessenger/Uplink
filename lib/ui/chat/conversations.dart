@@ -28,7 +28,7 @@ import '../../inbox/inbox.dart';
 import '../../inbox/merged_chats.dart';
 import '../../inbox/scams.dart';
 import '../../inbox/workspaces.dart' show workspaceOnly, workspacesOf;
-import '../../keys.dart';
+import '../../app/keys.dart';
 import '../../kit/fold.dart';
 import '../../kit/graphite.dart';
 import '../../kit/semantic_colors.dart';
@@ -45,7 +45,7 @@ import '../../plugins/ui.dart' show FilterButton, InboxBarTheme, MarkAllRead, Pl
 import '../../sms.dart';
 import '../../souls/souls_send.dart' show SoulsCard;
 import '../../store_build.dart';
-import '../../summaries.dart';
+import '../../ai/summaries.dart';
 import '../../topics/topics.dart';
 import '../../voice/channels.dart';
 import '../../voice/voice.dart';
@@ -127,7 +127,7 @@ class ConversationsScreen extends StatefulWidget {
   /// app: lib/ui/circles/circle_invite_card.dart): the list shows it, and sets this back to null.
   static final wantTab = ValueNotifier<String?>(null);
 
-  /// The main list on the screen, for the keyboard's commands to ask of (GMFB-41, lib/keys.dart): its conversations
+  /// The main list on the screen, for the keyboard's commands to ask of (GMFB-41, lib/app/keys.dart): its conversations
   /// in the order shown, all of them, opening one, and Mark all as read. Null while there is none; never the
   /// Archived page.
   static ConversationList? live;
@@ -2075,7 +2075,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                   ? 'Conversations you archive wait here.'
                   : rcs
                       ? 'There are no texts in Android\'s store. Chats that were RCS in ${_arriving.app} stay in that app, where no other app can read them: they are not deleted.'
-                      // Texts passed by (lib/first_start.dart): the list is friends' chats alone until they are turned on.
+                      // Texts passed by (lib/app/first_start.dart): the list is friends' chats alone until they are turned on.
                       : Sms.textsOff && !Sms.remote && !Sms.standalone
                           ? 'Your texts are off, so chats with friends on Uplink show here. Turn texts on to see your texts too.'
                           // Beside the rail New is its plus, under the circles, and below the list
@@ -2373,7 +2373,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                     );
                   }
                   final field = GlacierSearchField(
-                    // Where the Search command puts the cursor (lib/keys.dart): the conversations' own, not the archive's.
+                    // Where the Search command puts the cursor (lib/app/keys.dart): the conversations' own, not the archive's.
                     focusNode: widget.archived ? null : Keys.searchFocus,
                     placeholder: widget.archived ? 'Search archived' : 'Search messages',
                     size: graphite ? GlacierFieldSize.sm : GlacierFieldSize.md,
@@ -2908,7 +2908,7 @@ class ConversationRow extends StatelessWidget {
   /// The outgoing service beside a linked contact's name.
   final Widget? nameBadge;
 
-  /// What its unread texts come to, in a line, by the phone's own model (lib/summaries.dart): shown in place of the
+  /// What its unread texts come to, in a line, by the phone's own model (lib/ai/summaries.dart): shown in place of the
   /// last words, marked as a summary.
   final String? summary;
   final VoidCallback? onPress;

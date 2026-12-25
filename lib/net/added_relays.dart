@@ -13,7 +13,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../app_seen.dart';
+import '../app/app_seen.dart';
 import '../platform_info.dart';
 import 'net.dart';
 import 'official_relays.dart';

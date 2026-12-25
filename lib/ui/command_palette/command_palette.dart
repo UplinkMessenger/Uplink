@@ -40,7 +40,7 @@ import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import 'package:uplink_plugin_sdk/plugin_icon.dart';
 import '../../circles/circles.dart';
-import '../../command_search.dart';
+import '../../app/command_search.dart';
 import '../../compute/classic.dart';
 import '../../compute/search_factory.dart';
 import '../../files/drive.dart';
@@ -49,7 +49,7 @@ import '../../friends/buddies.dart';
 import '../../friends/file_card.dart';
 import '../../inbox/inbox.dart';
 import '../../inbox/people.dart' show numberKey;
-import '../../keys.dart';
+import '../../app/keys.dart';
 import '../../kit/fold.dart';
 import '../../kit/graphite.dart';
 import '../../kit/settings_type.dart' show pageText;
@@ -117,7 +117,7 @@ class PaletteRow {
   String get id => command.id;
 }
 
-/// What Settings › Keyboard shortcuts calls each command the palette has a row for (lib/keys.dart), in the language
+/// What Settings › Keyboard shortcuts calls each command the palette has a row for (lib/app/keys.dart), in the language
 /// drawn. Each is written out here because the words file is made from words written in the code (tool/l10n.dart),
 /// which the commands' own names, handed on by name, are not; so a row here and the same command's row in Settings
 /// are both translated by it. test/ui/command_palette/command_palette_test.dart holds the two to the same English.
@@ -647,7 +647,7 @@ class CommandPaletteState extends State<CommandPalette> {
       key: const ValueKey('quick-switcher'),
       open: widget.open,
       onOpenChange: widget.onOpenChange,
-      // Its keys are Settings' to change (lib/keys.dart), not the kit's own Cmd+K.
+      // Its keys are Settings' to change (lib/app/keys.dart), not the kit's own Cmd+K.
       shortcut: false,
       matcher: classicMatches,
       placeholder: 'Search or run a command…'.t,

@@ -19,7 +19,7 @@ import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/ai/local_ai.dart';
 import 'package:ghost_messaging/perf/profile.dart' show ProfileTask;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/tldr/tldr.dart' show TldrScope;

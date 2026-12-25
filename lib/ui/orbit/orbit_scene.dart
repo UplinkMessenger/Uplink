@@ -6,7 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../../app_seen.dart';
+import '../../app/app_seen.dart';
 import '../../art/app_icon.dart';
 import '../../desktop/window_size.dart';
 import '../../kit/gradient_fill.dart';

@@ -15,7 +15,7 @@ The worktree now isolates desktop files, splits chat and settings code, uses the
 - [Linked desktop chats](../../lib/desktop/remote.dart) target 16 resident conversations. Open chats, active reads, pending refreshes and data without a confirmed disk write can temporarily exceed that target. Evicted messages reload from the encrypted cache. [Attachment caching](../../lib/sms.dart) normally targets 48 MiB on a linked client and 16 MiB locally, in addition to the 40-entry limit. An oversized newest item can exceed the target. A visible picture can reuse its original bytes. Older evicted attachments may require the phone to be online again.
 ### Adaptive RAM management
 
-The [memory policy](../../lib/memory_policy.dart) runs automatically. On Linux, [PicturesAway](../../lib/pictures_away.dart) reads available system RAM from `/proc/meminfo` every 15 seconds while the client is visible. Two successive samples at or below 1 GiB trigger saving mode. A single sample at or below 512 MiB or a Flutter memory pressure notification on any platform triggers critical mode. The monitor pauses while hidden and discards stale readings.
+The [memory policy](../../lib/perf/memory_policy.dart) runs automatically. On Linux, [PicturesAway](../../lib/perf/pictures_away.dart) reads available system RAM from `/proc/meminfo` every 15 seconds while the client is visible. Two successive samples at or below 1 GiB trigger saving mode. A single sample at or below 512 MiB or a Flutter memory pressure notification on any platform triggers critical mode. The monitor pauses while hidden and discards stale readings.
 
 | Cache or action | Normal | Saving | Critical |
 | --- | ---: | ---: | ---: |

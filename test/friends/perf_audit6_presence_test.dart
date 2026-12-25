@@ -8,14 +8,14 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/me/me.dart' show tidyHandle;
 import 'package:ghost_messaging/net/net.dart';
 import 'package:uplink_crypto/packet.dart';
-import 'package:ghost_messaging/presence.dart';
+import 'package:ghost_messaging/friends/presence.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chats.dart' show UsernameChats;
 import 'package:ghost_messaging/ui/common/common.dart';
 
 import '../support/list_harness.dart';
 
-// The sixth performance audit, batch "presence": what a face costs to ask who is on (lib/presence.dart, and how
+// The sixth performance audit, batch "presence": what a face costs to ask who is on (lib/friends/presence.dart, and how
 // Avatar listens to it).
 //
 // - convlist3 (and the second half of lens-state5): Presence.of('@name') went through the whole friends list, with a

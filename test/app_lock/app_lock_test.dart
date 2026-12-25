@@ -9,7 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/appearance/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides;
-import 'package:ghost_messaging/pictures_away.dart';
+import 'package:ghost_messaging/perf/pictures_away.dart';
 import 'package:ghost_messaging/ui/account/app_lock_ui.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice, VoiceRing;
 import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;

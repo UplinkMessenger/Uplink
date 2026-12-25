@@ -1,5 +1,5 @@
 import 'chat/dm_reply.dart';
-import 'native_client.dart';
+import 'app/native_client.dart';
 import 'platform_info.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -7,8 +7,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'desktop/linux_voice.dart' show LinuxVoice;
 import 'files/file_kinds.dart';
-import 'kept_lists.dart';
-import 'memory_policy.dart';
+import 'chat/kept_lists.dart';
+import 'perf/memory_policy.dart';
 import 'analytics/analytics.dart';
 import 'store_build.dart';
 import 'net/required_version.dart';
@@ -991,7 +991,7 @@ class Sms {
   /// (linked the old way, or [phoneTexts]); not on a device of its own with none.
   static bool get texts => !standalone || phoneTexts;
 
-  /// An Android phone that passed texts by (lib/first_start.dart) and is not (yet) the texting app: Android is asked
+  /// An Android phone that passed texts by (lib/app/first_start.dart) and is not (yet) the texting app: Android is asked
   /// for no conversations, which it would refuse without the texting app's permissions; friends' chats, circles and
   /// the networks go on as ever.
   static bool textsOff = false;
@@ -1138,7 +1138,7 @@ class Sms {
 
   /// The networks signed in ([names]), and whether a friend's call is to ring while the app is closed ([calls]): Android
   /// keeps Uplink running while there is either, and stops when there is neither (android NetworksService.kt;
-  /// lib/keep_running.dart).
+  /// lib/app/keep_running.dart).
   Future<void> keepNetworks(List<String> names, {bool calls = false}) async {
     if (remote || !PlatformInfo.isAndroid) return;
     try {
@@ -1487,7 +1487,7 @@ class Sms {
     if (accepted != thread) throw PlatformException(code: 'group', message: gmGroupUnavailable);
   }
 
-  /// Sends one of the app's stickers (lib/stickers.dart) as a picture message: [picture] is its bytes, [name] its
+  /// Sends one of the app's stickers (lib/chat/stickers.dart) as a picture message: [picture] is its bytes, [name] its
   /// pack and number.
   Future<int> sendSticker(List<String> addresses, Uint8List picture, String name) async =>
       ((await _calls.invokeMethod('sendSticker', {'addresses': addresses, 'picture': picture, 'name': name})) as num).toInt();
@@ -1530,7 +1530,7 @@ class Sms {
   /// Tries again to bring down a picture message that could not be ([Message.state] `pending_download`).
   Future<void> retryDownload(Message m) => _calls.invokeMethod('retryDownload', {'id': m.id});
   // Deleted beside Google Messages, a conversation or text may be one Uplink only leaves out: that list is kept on the
-  // account too (lib/kept_lists.dart).
+  // account too (lib/chat/kept_lists.dart).
   Future<void> deleteThread(int thread) => _calls.invokeMethod('deleteThread', {'thread': thread}).then(_wentAway);
   Future<void> deleteThreads(List<int> threads) => _calls.invokeMethod('deleteThreads', {'threads': threads}).then(_wentAway);
 
@@ -1548,7 +1548,7 @@ class Sms {
     return m is Map ? Arriving.from(m) : const Arriving();
   }
 
-  /// Opens a web address in the browser: a link pressed in a message (lib/links.dart). On a computer, its own
+  /// Opens a web address in the browser: a link pressed in a message (lib/chat/links.dart). On a computer, its own
   /// browser. True where something took it.
   Future<bool> openLink(String address) async => await _calls.invokeMethod<bool>('openLink', {'url': address}) ?? false;
 
@@ -1603,7 +1603,7 @@ class Sms {
   /// Notifications › Bubbles; android Bubbles.kt).
   Future<void> bubbleSettings() => _calls.invokeMethod('bubbleSettings');
 
-  /// From a conversation's bubble (lib/bubble.dart): the whole app, opened on [thread].
+  /// From a conversation's bubble (lib/app/bubble.dart): the whole app, opened on [thread].
   Future<void> openInApp(int thread) => _calls.invokeMethod('openInApp', {'thread': thread});
 
   /// Opens the calendar's new event with [title] at [begin] filled in (lib/plugins/actions.dart); false where the
@@ -2002,7 +2002,7 @@ class Sms {
   Future<String?> videoFile(Attachment a) => _calls.invokeMethod<String>('videoFile', {'part': a.id, 'ending': a.ending});
 
   /// The conversations (with when each was deleted) and texts deleted beside Google Messages that Android kept: Uplink's
-  /// own lists, kept on the account too (lib/kept_lists.dart). Nothing on a computer.
+  /// own lists, kept on the account too (lib/chat/kept_lists.dart). Nothing on a computer.
   Future<Map<String, Object?>> hiddenLists() async {
     if (remote) return const {};
     try {

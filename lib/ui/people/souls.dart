@@ -11,7 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../analytics/analytics.dart';
-import '../../app_seen.dart';
+import '../../app/app_seen.dart';
 import '../../art/app_icon.dart';
 import '../../kit/gradient_fill.dart';
 import '../../kit/settings_type.dart';

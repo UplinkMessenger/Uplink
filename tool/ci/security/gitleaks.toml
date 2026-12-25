@@ -81,7 +81,7 @@ targetRules = ["generic-api-key", "uplink-private-key-hex", "uplink-wireguard-ke
 paths = [
   '''(?:^|/)(?:test|tests|integration_test)/''',
   '''(?:_test\.(?:dart|mjs|go)|\.test\.ts|\.t\.sol|/tests\.rs)$''',
-  '''(?:^|/)tool/desk_vectors\.mjs$''', # writes test/desk_vectors.json, from keys fixed for it
+  '''(?:^|/)tool/(?:vectors/)?desk_vectors\.mjs$''', # writes test/desk_vectors.json, from keys fixed for it
 ]
 
 [[allowlists]]

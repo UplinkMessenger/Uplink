@@ -137,7 +137,7 @@ class MacRelease {
 /// Linux took whatever installer matched a SHA-256 the same server gave beside it, so whoever could change the server's
 /// files could have every copy install their program, the .deb's as root). tool/release/release-windows.mjs and
 /// tool/release/release-linux.mjs sign each file's [statement] on the Mac that publishes them, with a key that never leaves it
-/// (`node tool/update-key.mjs`), and the app holds the key's public half ([updateKeys]): what the server says is
+/// (`node tool/release/update-key.mjs`), and the app holds the key's public half ([updateKeys]): what the server says is
 /// believed only as far as that key vouches for it.
 class UpdateSignature {
   /// Which file of a release each is: Windows' installer, Linux's .deb, and Linux's .tar.gz. Signed with it, so one

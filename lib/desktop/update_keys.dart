@@ -1,5 +1,5 @@
 /// The keys a Windows or Linux update must be signed with to be put in place by itself (lib/desktop/updates.dart,
-/// [UpdateSignature]): P-256 public keys, 33 bytes compressed, in hex. Written by `node tool/update-key.mjs`, which
+/// [UpdateSignature]): P-256 public keys, 33 bytes compressed, in hex. Written by `node tool/release/update-key.mjs`, which
 /// makes the private half on the Mac the releases are published from (`~/.config/uplink/update-signing-key.pem`) and
 /// adds its public half here; tool/release/release-windows.mjs and tool/release/release-linux.mjs sign windows.json and linux.json
 /// with it, and refuse to publish without it.

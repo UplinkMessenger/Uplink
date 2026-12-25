@@ -10,7 +10,7 @@ import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:uplink_crypto/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/sms.dart' show Person;
-import 'package:ghost_messaging/tldr.dart' show TldrScope;
+import 'package:ghost_messaging/tldr/dashboard.dart' show TldrScope;
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart' show CircleMembersAside;
 import 'package:ghost_messaging/ui/common/common.dart' show IconTap, push;

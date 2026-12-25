@@ -137,7 +137,7 @@ class Testnet {
   static const chainId = 10143;
   static const rpcUrl = 'https://testnet-rpc.monad.xyz';
 
-  /// The deployment record, copied from github.com/UplinkMessenger/contracts by tool/contracts-fixture.mjs.
+  /// The deployment record, copied from github.com/UplinkMessenger/contracts by tool/vectors/contracts-fixture.mjs.
   static Map<String, Object?> get deployments => jsonDecode(File('test/fixtures/contracts/monad-testnet.json').readAsStringSync()) as Map<String, Object?>;
 
   static int _id = 1;

@@ -1,4 +1,4 @@
-import '../effects.dart' show sentWith;
+import 'effects.dart' show sentWith;
 import '../sms.dart';
 
 /// Reactions sent as plain texts, the way phones send them to a phone that can't take them natively:

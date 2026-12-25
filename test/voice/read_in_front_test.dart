@@ -1,5 +1,5 @@
 //
-// What is open is read only while the app is in front of the person (lib/app_seen.dart, AppSeen.inFront). A
+// What is open is read only while the app is in front of the person (lib/app/app_seen.dart, AppSeen.inFront). A
 // conversation left open in a window behind others, or on a phone in a pocket, marked everything that came into it
 // read as it came, with nobody looking; and now that what is read on one device is read on all of them
 // (test/friends/read_sync_test.dart), it would have been read everywhere. Here: a conversation of texts, a network's chat and a

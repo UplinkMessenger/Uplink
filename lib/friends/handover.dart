@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../account/account.dart';
 import '../account/strangers.dart';
-import '../desk_stamp.dart';
+import '../desktop/desk_stamp.dart';
 import '../desktop/own_calls.dart' show DeskOwnCalls;
 import '../me/me.dart';
 import 'package:uplink_crypto/crypto.dart';
@@ -20,7 +20,7 @@ import 'buddies.dart';
 ///
 /// `{"buddies": "<json>"}` in what is asked is the computer's own list: taken in first, so a friend made there is
 /// this phone's too. `{"only": "buddies"}` hands over the list alone (asked each time the two connect), with its mark
-/// (lib/desk_stamp.dart); a computer that says it `have`s that mark is told `same` in the list's place.
+/// (lib/desktop/desk_stamp.dart); a computer that says it `have`s that mark is told `same` in the list's place.
 Future<Object?> answerHandover(Map<String, Object?> what) async {
   // The computer's name on the hub: one of the account's own, sending it copies, whether or not it is signed in to the
   // account (lib/account/strangers.dart).

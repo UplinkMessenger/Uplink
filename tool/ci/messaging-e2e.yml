@@ -259,7 +259,7 @@ jobs:
           echo "says=$says" >> "$GITHUB_OUTPUT"
           if [ "$PUBLISH" = yes ]; then bash tool/ci/ci-status.sh Uplink e2e "$state" "$says" "$(bash tool/ci/app-commit.sh)"; else echo "A part of the suite: nothing is published."; fi
 
-      # tool/test_status.dart writes the app's file, which needs the app's packages resolved.
+      # tool/ci/test_status.dart writes the app's file, which needs the app's packages resolved.
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         if: ${{ !cancelled() && env.PUBLISH == 'yes' }}
         with:

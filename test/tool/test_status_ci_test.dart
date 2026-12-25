@@ -13,7 +13,7 @@ import 'package:ghost_messaging/dev/test_status.dart';
 void main() {
   final store = TestStatusStore.instance;
 
-  /// A results file as tool/test_status.dart writes one: [e2e] and [unit] run at those times, of [commit].
+  /// A results file as tool/ci/test_status.dart writes one: [e2e] and [unit] run at those times, of [commit].
   String file({DateTime? e2e, DateTime? unit, String commit = '99908a2a', Map<String, Object?>? extra}) => jsonEncode({
         'v': 1,
         if (e2e != null)

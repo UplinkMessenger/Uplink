@@ -15,7 +15,7 @@ import javax.crypto.spec.SecretKeySpec
  * The sealing between this phone and a paired computer (Matt, 2026-11-13: "a companion desktop app that can proxy
  * messages encrypted from my phone to my desktop and then send back to the phone to send again"; docs/app/desktop.md).
  * Nothing here touches Android, so it is tested on the JVM (DeskCryptoTest), against examples made by a third
- * implementation (tool/desk_vectors.mjs) that the Mac's Dart is held to as well.
+ * implementation (tool/vectors/desk_vectors.mjs) that the Mac's Dart is held to as well.
  *
  * It is [E2eCrypto]'s construction, P-256 ECDH into HKDF-SHA256 into AES-256-GCM, with three things added:
  *

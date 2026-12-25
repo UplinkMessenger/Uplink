@@ -98,7 +98,7 @@ const KNOWN = {
   GHOST_TWILIO_VERIFY: /^VA[0-9a-fA-F]{32}$/,
   GHOST_TEXT_TO: /^\+[0-9]{1,6}(,\+[0-9]{1,6})*$/,
   GHOST_TEXTS_A_DAY: /^[0-9]{1,6}$/,
-  // The admin page's sign-in (tool/admin-password.mjs; services/relay/lib/handles.dart HandlesConfig.adminUser): a username,
+  // The admin page's sign-in (tool/release/admin-password.mjs; services/relay/lib/handles.dart HandlesConfig.adminUser): a username,
   // the password's salted hash, and the Uplink usernames that may sign in.
   GHOST_ADMIN_USER: /^[a-z0-9-]{3,40}$/,
   GHOST_ADMIN_HASH: /^[0-9a-f]{32}:[0-9a-f]{64}$/,

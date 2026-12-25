@@ -15,9 +15,9 @@ import '../ai/qwen.dart';
 import '../ai/summary_sync.dart';
 import '../app_state.dart';
 import '../compute/native_compute.dart' show nativeTopicSections, useNativeCompute;
-import '../local_ai.dart';
+import '../ai/local_ai.dart';
 import '../perf/profile.dart';
-import '../summaries.dart';
+import '../ai/summaries.dart';
 import '../ui/chat/chat_rail.dart' show RailMark;
 import 'chat_map_store.dart';
 

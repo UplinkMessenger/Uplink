@@ -189,7 +189,7 @@ class NameWatch extends ChangeNotifier {
         _now = now ?? DateTime.now,
         _timer = timer ?? Timer.new;
 
-  /// The app's own, once started (lib/people.dart): the screens read it, and signing out wipes it.
+  /// The app's own, once started (lib/friends/people.dart): the screens read it, and signing out wipes it.
   static NameWatch? instance;
 
   /// The envelope a friend is told with.

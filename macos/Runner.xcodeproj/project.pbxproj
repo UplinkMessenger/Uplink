@@ -321,7 +321,7 @@
 /* Begin PBXLegacyTarget section */
 		5A1EAC000000000000000017 /* WireGuardGoBridge */ = {
 			isa = PBXLegacyTarget;
-			buildArgumentsString = "\"$(SRCROOT)/../tool/wireguard-go-bridge.sh\" $(ACTION)";
+			buildArgumentsString = "\"$(SRCROOT)/../tool/build/wireguard-go-bridge.sh\" $(ACTION)";
 			buildConfigurationList = 5A1EAC000000000000000018 /* Build configuration list for PBXLegacyTarget "WireGuardGoBridge" */;
 			buildPhases = (
 			);

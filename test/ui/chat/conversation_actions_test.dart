@@ -6,7 +6,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat/snooze.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/net/net.dart';
-import 'package:ghost_messaging/people.dart' show startSnoozed;
+import 'package:ghost_messaging/friends/people.dart' show startSnoozed;
 import 'package:ghost_messaging/plugins/codes.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/spam.dart';

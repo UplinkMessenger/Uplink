@@ -17,7 +17,7 @@ import '../../me/me.dart' show Network;
 import '../../me/me.dart' as me show networks;
 import '../../platform_info.dart';
 import '../../sms.dart';
-import '../../sounds.dart';
+import '../../app/sounds.dart';
 import '../common/common.dart' show GhostSpinner;
 import '../people/me.dart' show NetworkMark;
 import '../motion/motion.dart';

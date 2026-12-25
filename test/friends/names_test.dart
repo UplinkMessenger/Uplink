@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
-import 'package:ghost_messaging/names.dart';
+import 'package:ghost_messaging/friends/names.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 
-/// Names with no "@" in front (lib/names.dart): someone
+/// Names with no "@" in front (lib/friends/names.dart): someone
 /// with no display name went by "@username".
 void main() {
   test('a name loses any "@" in front of it, and nothing else', () {

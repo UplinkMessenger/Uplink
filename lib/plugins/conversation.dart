@@ -11,7 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
-import '../local_ai.dart' show AiLine;
+import '../ai/local_ai.dart' show AiLine;
 import '../sms.dart';
 import '../ui/common/common.dart';
 import '../ui/chat/link_cards.dart';

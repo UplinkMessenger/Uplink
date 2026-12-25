@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
-import 'package:ghost_messaging/kept_lists.dart';
+import 'package:ghost_messaging/chat/kept_lists.dart';
 import 'package:ghost_messaging/me/me.dart' show MeError;
 
 /// GMFB-176: a computer
-/// keeps its linked chats on the account as a phone keeps its lists (lib/kept_lists.dart), and only those. What it
+/// keeps its linked chats on the account as a phone keeps its lists (lib/chat/kept_lists.dart), and only those. What it
 /// writes back keeps everything else the account had: the phone's lists of the networks and its hidden texts, which a
 /// computer doesn't hold, are never written over with nothing.
 void main() {

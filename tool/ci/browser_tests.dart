@@ -4,7 +4,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import '../test_status.dart' show unitPaths;
+import 'test_status.dart' show unitPaths;
 import 'live_e2e.dart' show Went, Verdict, machineLog, readLog;
 
 const sound = 'test/browser/page_sound_browser_test.dart';

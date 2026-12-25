@@ -13,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/command_search.dart';
+import 'package:ghost_messaging/app/command_search.dart';
 import 'package:ghost_messaging/compute/search_factory.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_store.dart';

@@ -9,7 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:uplink_crypto/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
-import 'package:ghost_messaging/tldr.dart' show TldrDay;
+import 'package:ghost_messaging/tldr/dashboard.dart' show TldrDay;
 import 'package:ghost_messaging/ui/circles/circle_list.dart' show CircleList;
 import 'package:ghost_messaging/ui/circles/live_chat_card.dart' show LiveChatCard, LiveChats;
 import 'package:ghost_messaging/ui/circles/members_drawer.dart' show CircleMembersList;

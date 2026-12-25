@@ -14,7 +14,7 @@ import 'package:uplink_crypto/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/chat/scheduled.dart';
 import 'package:ghost_messaging/sms.dart' show Sms;
-import 'package:ghost_messaging/tldr.dart';
+import 'package:ghost_messaging/tldr/dashboard.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';
 import 'package:ghost_messaging/ui/spaces/community_dashboard.dart' show CommunityDashboardRow;
 import 'package:ghost_messaging/ui/inbox/inbox_ui.dart' show InboxChatScreen;

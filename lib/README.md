@@ -4,13 +4,17 @@ One Flutter package, `ghost_messaging`. It starts at [main.dart](main.dart) on p
 
 A file ending in `_io`, `_web` or `_none` is one platform's half of the file with the same name without the ending. A file ending in `.g.dart` is written by a script in [tool](../tool/), so change the script instead.
 
+## Loose files
+
+What nearly every folder uses: `app_state.dart` (the person's choices), `sms.dart` (conversations and messages, from every network), `site.dart` (Uplink's addresses), `platform_info.dart` and `store_build.dart` (what this device and build can do), and `app_version.dart` and `changelog.dart`, which the release scripts read. Anything else goes in a folder.
+
 ## Talking
 
 | Folder | What it holds |
 | --- | --- |
-| [chat](chat/) | One conversation: replies, mentions, edits, scheduled messages, reactions |
+| [chat](chat/) | One conversation: replies, mentions, edits, scheduled messages, reactions, effects, stickers |
 | [circles](circles/) | Circles and their spaces, keys, relays and permissions |
-| [friends](friends/) | Friend requests, safety numbers, vouches, groups and handover to a new device |
+| [friends](friends/) | Friend requests, who is on, safety numbers, vouches, groups and handover to a new device |
 | [voice](voice/) | Calls and voice channels, recording, captions and the soundboard |
 | [topics](topics/), [tldr](tldr/) | Topics and maps of a chat, and the summary dashboard |
 | [emoji](emoji/), [mcp_images](mcp_images/) | Emoji search, and pictures made by a connected image service |
@@ -47,10 +51,11 @@ A file ending in `_io`, `_web` or `_none` is one platform's half of the file wit
 | --- | --- |
 | [ui](ui/) | Every screen, in a folder for each part of the app. [Its guide](ui/README.md) lists them |
 | [kit](kit/), [appearance](appearance/), [art](art/) | Shared controls, themes and drawn artwork |
+| [app](app/) | The app as a whole: its first start, whether it can be seen, keyboard commands, sounds and in-app notices |
 | [desktop](desktop/) | A computer's windows, storage and link to a phone |
 | [standalone](standalone/) | What lets a device run with no paired phone |
 | [web](web/) | What a browser needs in place of the system |
 | [compute](compute/) | Calls into the Rust library in [native/uplink_compute](../native/uplink_compute/) |
 | [api](api/) | Uplink's local API for scripts |
 | [l10n](l10n/) | The app's words, by language |
-| [perf](perf/), [analytics](analytics/), [feedback](feedback/), [dev](dev/) | Measuring the app, usage counts, feedback and developer pages |
+| [perf](perf/), [analytics](analytics/), [feedback](feedback/), [dev](dev/) | Measuring the app and its use of memory, usage counts, feedback and developer pages |

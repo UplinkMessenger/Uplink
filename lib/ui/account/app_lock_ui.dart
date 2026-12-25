@@ -10,7 +10,7 @@ import '../motion/motion.dart';
 import '../../account/account.dart';
 import '../../app_lock/app_lock.dart';
 import '../../app_lock/totp.dart';
-import '../../app_seen.dart';
+import '../../app/app_seen.dart';
 import '../../art/app_icon.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
@@ -70,7 +70,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   /// Locked while nobody could see the app: the lock screen waits until someone can, with only its ground drawn. It
   /// asks for the fingerprint or face as it comes up, and only with the app in front: one that came up in a frame run
-  /// meanwhile (lib/pictures_away.dart) never asked.
+  /// meanwhile (lib/perf/pictures_away.dart) never asked.
   bool _later = false;
 
   @override

@@ -8,7 +8,7 @@ import 'skeleton.dart' show SkeletonPicture;
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../kit/settings_type.dart';
-import '../../stickers.dart';
+import '../../chat/stickers.dart';
 
 /// Shows the available packs and returns the tapped sticker's asset, or null on dismissal.
 ///

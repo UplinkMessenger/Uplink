@@ -9,7 +9,7 @@ End-to-end tests on Uplink's real relays (the twenty in `lib/net/official_relays
 - The Tor test needs the core built (`(cd native/p2p && cargo build --release)`) and
   `GHOST_P2P_LIB=$PWD/native/p2p/target/release/libghost_p2p.dylib`.
 - A whole run takes about 15 minutes. `-j 1` keeps the load on uplink-main (one core) small.
-- `dart run tool/test_status.dart e2e` runs it this way, with `test/live_relays_test.dart`, and keeps the results for
+- `dart run tool/ci/test_status.dart e2e` runs it this way, with `test/live_relays_test.dart`, and keeps the results for
   comparing (build/test_status/test_status.json); `--from` reads a
   saved `flutter test --machine` log instead.
 - CI runs it on Linux (tool/ci/messaging-tests.yml in glyph): after the unit tests on each push of a release, and daily

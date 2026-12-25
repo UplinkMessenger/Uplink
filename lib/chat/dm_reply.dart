@@ -2,7 +2,7 @@
 /// display the quote as written and Uplink renders it above the reply.
 library;
 
-import '../effects.dart' show sentWith;
+import 'effects.dart' show sentWith;
 
 /// How much of the message answered is quoted: its first line, cut to this many characters.
 const dmReplyMost = 80;

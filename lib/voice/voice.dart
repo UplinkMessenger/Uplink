@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import '../analytics/analytics.dart';
-import '../names.dart';
+import '../friends/names.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -14,7 +14,7 @@ import '../circles/blend.dart' show BlendKeys;
 import '../circles/circle_keys.dart';
 import 'package:uplink_crypto/crypto.dart';
 import '../net/hub_carrier.dart';
-import '../sounds.dart';
+import '../app/sounds.dart';
 import '../invites/link_relay.dart';
 import '../site.dart';
 import 'whisper_audio.dart';
@@ -929,7 +929,7 @@ class VoiceSession extends ChangeNotifier {
     if (hasListeners) notifyListeners();
   }
 
-  /// [quiet]: no sound for it, as push to talk's own pressing and letting go are (lib/keys.dart).
+  /// [quiet]: no sound for it, as push to talk's own pressing and letting go are (lib/app/keys.dart).
   void setMuted(bool on, {bool quiet = false}) {
     if (!on && locked) return;
     if (on != muted && !quiet) Sounds.instance.play(on ? UiSound.mute : UiSound.unmute);

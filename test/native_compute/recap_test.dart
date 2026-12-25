@@ -6,7 +6,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/compute/native_compute.dart';
-import 'package:ghost_messaging/tldr.dart';
+import 'package:ghost_messaging/tldr/dashboard.dart';
 
 void main() {
   final date = DateTime.utc(2026, 12);

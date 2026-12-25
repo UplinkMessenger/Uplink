@@ -64,7 +64,7 @@ import { fileURLToPath } from 'node:url';
 import { earlyFiles, loaderAsking, pageAsking } from '../lib/web_early.mjs';
 import { packWeb } from '../lib/web_pack.mjs';
 import { APP_HUB, connectFor, goodHub, pageWithHub, policyOf } from '../lib/web_site.mjs';
-import { posthogDefine } from '../telegram-defines.mjs';
+import { posthogDefine } from './telegram-defines.mjs';
 import { checkArgon2 } from '../web/check-argon2.mjs';
 import { engineFonts, fontsDir, present } from '../web/fallback-fonts.mjs';
 

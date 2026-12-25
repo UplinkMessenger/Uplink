@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart' show mapEquals, visibleForTesting;
 
 import '../account/account.dart';
 import '../app_state.dart';
-import '../kept_lists.dart';
+import '../chat/kept_lists.dart';
 import '../me/me.dart';
 import '../platform_info.dart';
 import '../plugins/plugin_sync.dart';

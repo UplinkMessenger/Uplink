@@ -18,7 +18,7 @@ import 'package:ghost_messaging/files/files_model.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/plugins/portable_sync.dart';
-import 'package:ghost_messaging/stickers.dart';
+import 'package:ghost_messaging/chat/stickers.dart';
 import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
 import 'package:ghost_messaging/ui/chat/mention_field.dart';
 import 'package:ghost_messaging/ui/spaces/space_chat_files.dart' show SpacePickedStrip;

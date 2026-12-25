@@ -9,7 +9,7 @@ import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../kit/graphite.dart';
 import '../../kit/settings_type.dart';
-import '../../tldr.dart';
+import '../../tldr/dashboard.dart';
 import '../common/common.dart';
 import '../shell/shell.dart';
 import '../tldr/tldr_dashboard.dart';

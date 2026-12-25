@@ -45,7 +45,7 @@ import UIKit
     CallRecorder.shared.register(messenger: messenger)
     // Words from a recorded call (Scribe.swift, lib/voice/scribe.dart).
     Scribe.shared.register(messenger: messenger)
-    // Replies and summaries by the device's own model (LocalAi.swift, lib/local_ai.dart).
+    // Replies and summaries by the device's own model (LocalAi.swift, lib/ai/local_ai.dart).
     LocalAi.shared.register(messenger: messenger)
     // A call's captions (LiveCaptions.swift, lib/voice/captions.dart).
     LiveCaptions.shared.register(messenger: messenger)

@@ -7,7 +7,7 @@ import 'package:ghost_messaging/desktop/platform.dart';
 import 'package:ghost_messaging/desktop/private_files.dart';
 import 'package:ghost_messaging/desktop/store.dart';
 import 'package:ghost_messaging/main.dart' as client;
-import 'package:ghost_messaging/native_client.dart';
+import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/standalone/unreadable.dart';

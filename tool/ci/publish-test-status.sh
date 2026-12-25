@@ -9,7 +9,7 @@
 # files that failed run a second time, come last. What failed and then passed is named on the run's page, so that a test
 # that only sometimes fails is seen. Anything that is not a log (.jsonl) is put beside the results as it is.
 #
-# The branch's test_status.json is read first and the suite written into it (tool/test_status.dart --from … --out), so
+# The branch's test_status.json is read first and the suite written into it (tool/ci/test_status.dart --from … --out), so
 # the other suite's last results stay as they were. The branch ($RESULTS) is made where there is none yet, and a push
 # that finds it moved on is tried again on top of it. The checkout's own credentials push it: the run's GITHUB_TOKEN.
 #
@@ -38,12 +38,12 @@ if [[ "$commit" =~ ^[0-9a-f]{8,40}$ ]]; then commit="${commit:0:8}"; fi
 dirty=()
 case "$(git log -1 --format=%B)" in *'changes not committed'*) dirty=(--dirty) ;; esac
 
-# tool/test_status.dart <suite> over the logs named, its words kept: what failed is a line each.
+# tool/ci/test_status.dart <suite> over the logs named, its words kept: what failed is a line each.
 read_logs() {
   local out="$1" from=()
   shift
   for log in "$@"; do from+=(--from "$log"); done
-  dart run tool/test_status.dart "$suite" "${from[@]}" --commit "$commit" ${dirty[@]+"${dirty[@]}"} --out "$out"
+  dart run tool/ci/test_status.dart "$suite" "${from[@]}" --commit "$commit" ${dirty[@]+"${dirty[@]}"} --out "$out"
 }
 
 read_logs "$RUNNER_TEMP/first.json" "${first[@]}" | grep '^  failed: ' | sort -u > "$RUNNER_TEMP/failed-first.txt" || true

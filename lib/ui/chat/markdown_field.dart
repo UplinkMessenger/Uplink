@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../../links.dart';
+import '../../chat/links.dart';
 import '../../chat/chat.dart';
 
 /// The composer's words drawn as they will be when sent, as they are typed (GMFB-35, lib/chat/message_format.dart): the

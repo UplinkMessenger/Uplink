@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/painting.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 
-import '../../memory_policy.dart';
+import '../../perf/memory_policy.dart';
 
 /// One program for each plate or cosmetic asset. Loading a decoration only
 /// wakes the widgets waiting for that decoration. Each paint owns its shader.
@@ -111,7 +111,7 @@ abstract final class FxCache {
     }
   }
 
-  /// Lets every picture go: the app is put away, memory is short (lib/pictures_away.dart), or a test. What is on the
+  /// Lets every picture go: the app is put away, memory is short (lib/perf/pictures_away.dart), or a test. What is on the
   /// screen stays there, and is drawn again as it is next painted.
   static void clear() {
     for (final h in _held.values) {

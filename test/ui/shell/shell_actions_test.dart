@@ -19,7 +19,7 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart' show InboxWorkspace;
 import 'package:ghost_messaging/invites/invite_relay.dart';
 import 'package:ghost_messaging/invites/invite_seal.dart' show inviteWorker;
-import 'package:ghost_messaging/keys.dart';
+import 'package:ghost_messaging/app/keys.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/net/name_watch.dart';

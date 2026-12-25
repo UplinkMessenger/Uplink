@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/first_start.dart';
+import 'package:ghost_messaging/app/first_start.dart';
 import 'package:ghost_messaging/ui/circles/alpha_invite.dart';
 import 'package:ghost_messaging/ui/settings/settings_panes.dart' show appVersion;
 import 'package:ghost_messaging/ui/shell/whats_new.dart' show changelogSeenKey;

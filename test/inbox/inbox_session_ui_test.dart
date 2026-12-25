@@ -14,7 +14,7 @@ import 'package:ghost_messaging/inbox/matrix.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/inbox/whatsapp.dart';
-import 'package:ghost_messaging/native_client.dart';
+import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_signin_helper.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_signin_matrix.dart';

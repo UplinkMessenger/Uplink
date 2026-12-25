@@ -218,7 +218,7 @@ microphone captured and cleaned, Opus encoded, sent, received, decoded and playe
 connections' statistics read 6.7 times a second and the far end's volume set to nothing again at each reading: 7% of
 a core for as long as someone sits in an empty space, behind a wake lock (CallService), screen on or off.
 
-**Fixed** for the app out of sight (`lib/app_seen.dart`, `RtcMedia._seenChanged`): put away, the meter is closed and
+**Fixed** for the app out of sight (`lib/app/app_seen.dart`, `RtcMedia._seenChanged`): put away, the meter is closed and
 nothing is read; brought back, it opens again at the first reading. A phone left alone in a space with its screen
 off now runs no sound at all (0.03%). **Left:** on the screen it is as it was. The Mac's native half can say how
 loud the microphone is without a connection (`VoiceFx.level`, used by the microphone test); the phone's could now
@@ -254,7 +254,7 @@ Read from the code, not measured: no computer was paired with the emulators. A c
 its spaces and circles every 8 seconds (`Voice.syncNow`) and its friends every 20 (`Buddies.refresh`), and was
 answered with all of them each time: every circle whole, up to 60 KB each with its picture. The phone made the
 answer, sealed it and sent it, on the local network or through the relay, for as long as the computer's app was
-open. `lib/desk_stamp.dart`: the computer now says the mark of the answer it has, and the phone answers `same`
+open. `lib/desktop/desk_stamp.dart`: the computer now says the mark of the answer it has, and the phone answers `same`
 while nothing changed; the spaces are still taken whole every two minutes, which is what hands the phone a space the
 computer made while it was away. The asking itself still comes every 8 and 20 seconds, and the link's ping every 20:
 each wakes the phone's radio. Since 2026-12-21 a computer whose window is hidden asks for its spaces every two

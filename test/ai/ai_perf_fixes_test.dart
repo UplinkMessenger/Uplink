@@ -15,9 +15,9 @@ import 'package:ghost_messaging/ai/summary_pacer.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/claude/local_models.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/ai/local_ai.dart';
 import 'package:ghost_messaging/perf/profile.dart';
-import 'package:ghost_messaging/tldr.dart';
+import 'package:ghost_messaging/tldr/dashboard.dart';
 import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:llamadart/llamadart.dart';
 

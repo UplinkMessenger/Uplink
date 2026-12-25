@@ -8,7 +8,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
 import '../../chat/export_chat.dart';
-import '../../effects.dart' show sentWith;
+import '../../chat/effects.dart' show sentWith;
 import '../../files/file_platform.dart';
 import '../../files/files_store.dart';
 import '../../sms.dart';

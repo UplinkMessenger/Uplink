@@ -1,5 +1,5 @@
 /// Settings › Keyboard shortcuts: push to talk, every command with the keys it is on, and a way to put each on
-/// other keys, take it off them, or put it back. What they do is lib/keys.dart's; the frame hears them
+/// other keys, take it off them, or put it back. What they do is lib/app/keys.dart's; the frame hears them
 /// (lib/ui/shell/shell.dart).
 library;
 
@@ -9,7 +9,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
-import '../../keys.dart';
+import '../../app/keys.dart';
 import '../../sms.dart' show Sms;
 import '../common/common.dart';
 import 'settings.dart';

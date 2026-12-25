@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/notices.dart';
 import 'package:ghost_messaging/inbox/alerts.dart';
-import 'package:ghost_messaging/island_notice.dart';
+import 'package:ghost_messaging/app/island_notice.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chat_notice.dart';
 import 'package:ghost_messaging/voice/mention_alerts.dart';

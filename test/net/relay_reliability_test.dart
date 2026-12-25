@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
-import 'package:ghost_messaging/kept_lists.dart';
+import 'package:ghost_messaging/chat/kept_lists.dart';
 import 'package:ghost_messaging/net/auto_relay.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';

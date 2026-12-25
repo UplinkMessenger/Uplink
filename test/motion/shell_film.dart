@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_lock/app_lock.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/island_notice.dart';
+import 'package:ghost_messaging/app/island_notice.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/ui/account/app_lock_ui.dart';
 

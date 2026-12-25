@@ -4,7 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** A link pressed in a message opens only where it is a web address (Arriving.openLink; lib/links.dart finds them). */
+/** A link pressed in a message opens only where it is a web address (Arriving.openLink; lib/chat/links.dart finds them). */
 class LinksTest {
     @Test
     fun onlyAWebAddressIsOpened() {

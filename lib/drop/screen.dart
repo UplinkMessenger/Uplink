@@ -16,7 +16,7 @@ import '../files/file_platform.dart';
 import '../files/files_store.dart';
 import '../friends/buddies.dart';
 import '../friends/file_card.dart';
-import '../keys.dart';
+import '../app/keys.dart';
 import '../kit/settings_kit.dart';
 import 'package:uplink_crypto/crypto.dart';
 import '../platform_info.dart';

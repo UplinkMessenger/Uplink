@@ -104,7 +104,7 @@ class ProofCheck {
 
 /// A statement signed with the account's key, to paste anywhere (GMFB-33: "Sign a short statement with the account key
 /// so people can prove an account is theirs elsewhere"). docs/security/proofs.md is the format for anyone checking one with
-/// standard tools, and tool/check-proof.mjs checks one with nothing but Node.
+/// standard tools, and tool/vectors/check-proof.mjs checks one with nothing but Node.
 ///
 ///     -----BEGIN GHOST PROOF-----
 ///     Account: did:key:zDn…
@@ -141,7 +141,7 @@ class Proof {
     return lines.join('\n');
   }
 
-  /// Spaces and tabs off both ends, and nothing else: tool/check-proof.mjs and any other checker trim the same.
+  /// Spaces and tabs off both ends, and nothing else: tool/vectors/check-proof.mjs and any other checker trim the same.
   static String _trim(String line) => line.replaceAll(_ends, '');
   static final _ends = RegExp(r'^[ \t]+|[ \t]+$');
 

@@ -39,7 +39,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSy
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { telegramDefines } from '../telegram-defines.mjs';
+import { telegramDefines } from '../build/telegram-defines.mjs';
 import { verifyReleaseSource } from '../lib/release_source.mjs';
 import { requireNotes } from '../lib/notes.mjs';
 import { androidHelpers, helpersDefine } from '../lib/android_helpers.mjs';
@@ -274,7 +274,7 @@ const info = {
   url: APK,
   chunks: apkChunks.feed,
   build: new Date().toISOString().replace(/\D/g, '').slice(0, 14),
-  // The least version let on (tool/require-version.mjs) is kept from the live description to this one.
+  // The least version let on (tool/release/require-version.mjs) is kept from the live description to this one.
   ...(live?.minVersion ? { minVersion: live.minVersion } : {}),
 };
 writeFileSync(join(out, 'apk.json'), `${JSON.stringify(info, null, 2)}\n`);

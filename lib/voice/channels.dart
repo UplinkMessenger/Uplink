@@ -7,7 +7,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../app_seen.dart';
+import '../app/app_seen.dart';
 import '../app_state.dart';
 import '../friends/buddies.dart';
 import '../friends/friends.dart' show Friends;
@@ -21,13 +21,13 @@ import 'package:uplink_crypto/packet.dart';
 import '../net/relay_choice.dart' show tidyRelayAddress;
 import '../net/switchboard.dart';
 import '../sms.dart';
-import '../keys.dart';
-import '../sounds.dart';
+import '../app/keys.dart';
+import '../app/sounds.dart';
 import '../circles/circles.dart';
 import '../circles/claude.dart' show ClaudeHost;
 import '../circles/sms_space.dart';
 import '../circles/gathering_alerts.dart';
-import '../desk_stamp.dart';
+import '../desktop/desk_stamp.dart';
 import 'captions.dart';
 import 'friend_calls.dart';
 import 'remote_call.dart';
@@ -1455,7 +1455,7 @@ class Voice extends ChangeNotifier {
 
   Future<void> _join(VoiceChannel c, VoiceRoute route, {required bool video, bool own = false}) async {
     // Straight from another call into this one: no disconnected and connected, but the user moved sound as this one
-    // is come into (lib/sounds.dart).
+    // is come into (lib/app/sounds.dart).
     final moving = session?.joined ?? false;
     if (moving) session!.quietLeave = true;
     await leave();
@@ -1556,7 +1556,7 @@ class Voice extends ChangeNotifier {
       await s.join(withVideo: withVideo);
       // Left while it was coming in: the call has undone what it had started (VoiceSession.join).
       if (!identical(session, s)) return;
-      // Push to talk (lib/keys.dart): in with the microphone off, on only while its key is held.
+      // Push to talk (lib/app/keys.dart): in with the microphone off, on only while its key is held.
       if (Keys.instance.pushToTalk) s.setMuted(true, quiet: true);
       _enforce();
       // The call's captions follow it: this device writes out its own voice while anyone wants them (captions.dart).

@@ -31,7 +31,7 @@ import '../net/net.dart';
 import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
-import '../sounds.dart';
+import '../app/sounds.dart';
 import 'channels.dart';
 import 'voice.dart';
 import '../analytics/analytics.dart';

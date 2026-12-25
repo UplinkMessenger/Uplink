@@ -6,7 +6,7 @@ import '../../kit/context_menu.dart';
 
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
-import '../../effects.dart';
+import '../../chat/effects.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../common/common.dart';

@@ -666,7 +666,7 @@ class ClaudeFixer extends ChangeNotifier {
     'Bash(curl -s:*)', 'Bash(curl -sS:*)', 'Bash(curl -fsS:*)',
     'Bash(gh workflow run:*)', 'Bash(gh run:*)', 'Bash(gh release view:*)',
     'Bash(node tool/release/release.mjs:*)', 'Bash(node tool/release/release-web.mjs:*)', 'Bash(node tool/release/release-mac.mjs:*)', 'Bash(node tool/release/release-linux.mjs:*)',
-    'Bash(node tool/release/release-windows.mjs:*)', 'Bash(node tool/release/release-github.mjs:*)', 'Bash(node tool/publish-source.mjs:*)',
+    'Bash(node tool/release/release-windows.mjs:*)', 'Bash(node tool/release/release-github.mjs:*)', 'Bash(node tool/release/publish-source.mjs:*)',
   ];
 
   /// What a release may never do.
@@ -692,7 +692,7 @@ class ClaudeFixer extends ChangeNotifier {
       '6. The Mac: node tool/release/release-mac.mjs --notarize --publish (never --publish alone), then check the live https://satellite.im/mac.json has a dmg entry.',
       '7. Windows and Linux, built on GitHub\'s runners. Where RUNS_IN in tool/lib/runners.mjs is \'glyph\': shallow-clone git@github.com:InfamousVague/glyph.git into a new folder under /private/tmp, replace its messaging/ with git archive of the version commit (and where .github/workflows/linux.yml or windows.yml changed since glyph last had the app, port the change into glyph\'s messaging-linux.yml and messaging-windows.yml), commit, and git -C <that folder> push git@github.com:InfamousVague/glyph.git HEAD:main. '
           'Then gh workflow run messaging-linux.yml --repo InfamousVague/glyph --ref main -f version=$version -f build=<build number>, and the same for messaging-windows.yml; wait for them with gh run watch; check each run\'s headSha is the commit you pushed; then node tool/release/release-linux.mjs --on glyph --run <id>, and after it node tool/release/release-windows.mjs --on glyph --run <id>, which publishes the GitHub release. Elsewhere, the same scripts with --on uplink.',
-      '8. Never run two of the release scripts at once: they share one connection to the box. If release.mjs says "apk.json answered fetch failed" after placing the release, don\'t run it again: check https://satellite.im/apk.json against build/release/apk.json, then run node tool/publish-source.mjs, node tool/release/release-github.mjs and node tool/release/release-web.mjs, in that order.',
+      '8. Never run two of the release scripts at once: they share one connection to the box. If release.mjs says "apk.json answered fetch failed" after placing the release, don\'t run it again: check https://satellite.im/apk.json against build/release/apk.json, then run node tool/release/publish-source.mjs, node tool/release/release-github.mjs and node tool/release/release-web.mjs, in that order.',
       '9. Once it is out everywhere: node tool/release/release-site-versions.mjs, which puts the new version on the download pages; $move, and copy build/release, build/release-mac and the logs into $repo/build.',
       'Finish with a short summary for the chat: the version, where it is out, and anything that didn\'t go out and why.',
     ].join('\n');

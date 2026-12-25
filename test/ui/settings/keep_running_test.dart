@@ -3,14 +3,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch;
-import 'package:ghost_messaging/keep_running.dart';
+import 'package:ghost_messaging/app/keep_running.dart';
 import 'package:ghost_messaging/sms.dart' show SmsStatus;
 import 'package:ghost_messaging/ui/settings/settings_panes.dart' show reachSection;
 
 import '../../support/list_harness.dart';
 
 /// Ringing while the app is closed (GMFB-28, checked against the code on 2026-11-25: "a fully closed app is not woken
-/// for a call, so it usually shows as missed"): lib/keep_running.dart, what Android is told to keep the app running
+/// for a call, so it usually shows as missed"): lib/app/keep_running.dart, what Android is told to keep the app running
 /// for, and the switch in Settings › Notifications with Android's leave to run while the phone sleeps beside it.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

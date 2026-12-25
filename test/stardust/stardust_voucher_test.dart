@@ -355,7 +355,7 @@ void main() {
 
     test('each bridge\'s domain version is its contract\'s, as the source and the deployment record have it', () {
       // The slip this holds back: StardustBridgeV2.sol says "2", the app hashed every voucher under "1".
-      // Both are copied from github.com/UplinkMessenger/contracts by tool/contracts-fixture.mjs.
+      // Both are copied from github.com/UplinkMessenger/contracts by tool/vectors/contracts-fixture.mjs.
       final domains = (jsonDecode(File('test/fixtures/contracts/domains.json').readAsStringSync()) as Map)['domains'] as Map;
       String versionIn(String source) {
         final domain = domains[source]! as Map;

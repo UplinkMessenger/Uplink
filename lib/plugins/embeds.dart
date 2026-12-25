@@ -29,7 +29,7 @@ import '../ui/chat/skeleton.dart' show SkeletonPicture;
 import '../art/app_icon.dart';
 import '../kit/picture_decode.dart' show fittedPicture;
 import '../kit/settings_type.dart';
-import '../links.dart';
+import '../chat/links.dart';
 import '../net/net.dart';
 import '../net/relay_web.dart' show relayHttpAt;
 import '../sms.dart';
@@ -172,7 +172,7 @@ abstract final class Embeds {
   }
 
   /// The service's oEmbed answer where it has one and it says enough; else the page itself, read for what it says.
-  /// KLIPY's app key for this build (`--dart-define=KLIPY_APP_KEY=…`, tool/telegram-defines.mjs reads it from
+  /// KLIPY's app key for this build (`--dart-define=KLIPY_APP_KEY=…`, tool/build/telegram-defines.mjs reads it from
   /// ~/.config/ghostmessaging/klipy.env); empty where the build has none, and then a link to one of KLIPY's pages has no
   /// preview. Set by a test.
   static String klipyKey = const String.fromEnvironment('KLIPY_APP_KEY');

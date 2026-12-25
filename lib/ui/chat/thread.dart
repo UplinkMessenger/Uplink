@@ -15,7 +15,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../analytics/analytics.dart';
-import '../../app_seen.dart';
+import '../../app/app_seen.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../art/pixel_emoji.dart';
@@ -28,7 +28,7 @@ import '../../chat/thread_read_queue.dart';
 import '../../drop/host.dart';
 import '../../drop/screen.dart';
 import '../../chat/edits.dart';
-import '../../effects.dart';
+import '../../chat/effects.dart';
 import '../../files/file_platform.dart';
 import '../../files/files_store.dart';
 import '../../friends/buddies.dart';
@@ -42,7 +42,7 @@ import '../../kit/picture_decode.dart' show fittedPicture;
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
-import '../../links.dart';
+import '../../chat/links.dart';
 import '../../me/me.dart' show Me;
 import '../../chat/mentions.dart';
 import '../../chat/message_format.dart';
@@ -54,7 +54,7 @@ import '../../plugins/conversation.dart';
 import '../../plugins/plugin.dart' show MessageFacts;
 import '../../plugins/registry.dart' show AppStore;
 import '../../plugins/shown_store.dart' show ShownStore;
-import '../../presence.dart' show Presence;
+import '../../friends/presence.dart' show Presence;
 import '../../chat/reaction_usage.dart';
 import '../../chat/reactions.dart';
 import '../../safety/abuse_report.dart' show ReportedMessage, withContext;
@@ -62,12 +62,12 @@ import '../../chat/scheduled.dart' show ScheduleTarget;
 import '../../sms.dart';
 import '../../chat/snooze.dart';
 import '../../souls/souls_send.dart' show SoulsCard;
-import '../../sounds.dart';
+import '../../app/sounds.dart';
 import '../../standalone/chats.dart' show UsernameChats;
 import '../../stardust/stardust_here.dart';
 import '../../stardust/stardust_v2.dart' show StardustV2;
 import '../../stardust/tips.dart';
-import '../../stickers.dart';
+import '../../chat/stickers.dart';
 import '../../store_build.dart';
 import '../../topics/topics.dart';
 import '../../chat/typing.dart';
@@ -153,7 +153,7 @@ class ThreadScreen extends StatefulWidget implements UsagePage {
   /// and not written in.
   final bool earlier;
 
-  /// In a conversation's bubble (lib/bubble.dart): the header's way into the whole app, on this conversation.
+  /// In a conversation's bubble (lib/app/bubble.dart): the header's way into the whole app, on this conversation.
   final VoidCallback? onExpand;
 
   /// What usage events call this page (lib/analytics).
@@ -478,7 +478,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     _opened.add(this);
     WidgetsBinding.instance.addObserver(this);
     // Open in front of the person, what comes into it is read as it comes; behind another window or with the phone
-    // put away it is not (lib/app_seen.dart), and is read on coming back ([didChangeAppLifecycleState]).
+    // put away it is not (lib/app/app_seen.dart), and is read on coming back ([didChangeAppLifecycleState]).
     _openThreads.add(this);
     Sms.instance.setOpenThread(AppSeen.inFront ? widget.thread : null);
     // Opened from a snoozed message's notification (lib/main.dart): that message, once the messages are read.
@@ -1342,7 +1342,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
   }
 
-  /// A reaction that is a screen effect (a balloon, fireworks: lib/effects.dart) plays over the conversation when it
+  /// A reaction that is a screen effect (a balloon, fireworks: lib/chat/effects.dart) plays over the conversation when it
   /// has just come or gone. Only a new one, and only a recent one: reading further back finds old ones, which stay
   /// chips.
   void _playReactions() {
@@ -3902,7 +3902,7 @@ class _Sticker extends StatelessWidget {
 
 /// The reactions on a message as one chip: each kind once, in the order they came, with the count when there are
 /// several. A press lists who reacted with what.
-/// A message's words with its links underlined, and a press on one opening it in the browser (lib/links.dart).
+/// A message's words with its links underlined, and a press on one opening it in the browser (lib/chat/links.dart).
 /// A long press is still the message's own, wherever it lands.
 ///
 /// And drawn with the formatting written into them (GMFB-35, lib/chat/message_format.dart): bold, italic, strike, code and

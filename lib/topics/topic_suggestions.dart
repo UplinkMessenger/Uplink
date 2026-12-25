@@ -5,14 +5,14 @@ import 'package:flutter/widgets.dart' show WidgetsBinding, WidgetsBindingObserve
 
 import '../app_state.dart';
 import '../circles/circles.dart' show Circles;
-import '../effects.dart' show sentWith;
+import '../chat/effects.dart' show sentWith;
 import '../friends/buddies.dart';
 import '../inbox/inbox.dart';
 import '../inbox/merged_chats.dart';
 import '../sms.dart';
 import '../chat/snooze.dart';
 import '../standalone/chat_notice.dart' show ChatNotice;
-import '../summaries.dart';
+import '../ai/summaries.dart';
 import '../voice/channels.dart' show Voice;
 import '../voice/recorder.dart' show CallRecorder;
 import '../voice/scribe.dart' show CallScribe;

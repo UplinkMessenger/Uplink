@@ -1,4 +1,4 @@
-// Picture caches that shrink when memory runs low and grow back slowly (lib/pictures_away.dart). Linux is asked how
+// Picture caches that shrink when memory runs low and grow back slowly (lib/perf/pictures_away.dart). Linux is asked how
 // much is free on a timer; other systems tell the app themselves.
 import 'dart:async';
 import 'dart:ui' as ui;
@@ -6,8 +6,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/kit/picture_decode.dart' show clearPictureBytes, pictureBytes;
-import 'package:ghost_messaging/memory_policy.dart';
-import 'package:ghost_messaging/pictures_away.dart';
+import 'package:ghost_messaging/perf/memory_policy.dart';
+import 'package:ghost_messaging/perf/pictures_away.dart';
 import 'package:ghost_messaging/ui/look/fx_cache.dart';
 import 'package:ghost_messaging/ui/look/name_raster_cache.dart';
 

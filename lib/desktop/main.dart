@@ -21,7 +21,7 @@ import '../appearance/accent.dart';
 import '../account/account.dart';
 import '../api/methods.dart' show startAgentsGateway;
 import '../app_lock/app_lock.dart';
-import '../app_seen.dart';
+import '../app/app_seen.dart';
 import '../app_state.dart';
 import '../kit/settings_css.dart';
 import '../appearance/looks.dart';
@@ -29,13 +29,13 @@ import '../packs/resource_pack.dart';
 import '../ui/common/app_scale.dart';
 import '../ui/common/text_scale.dart';
 import '../main.dart' show InkOverrides, ghostTypography, startAppInbox;
-import '../sounds.dart';
-import '../keys.dart';
+import '../app/sounds.dart';
+import '../app/keys.dart';
 import '../net/circle_fallback.dart' show CircleFallback;
 import '../net/net.dart';
 import '../net/p2p/node_factory.dart';
 import '../sms.dart';
-import '../summaries.dart';
+import '../ai/summaries.dart';
 import '../ui/account/app_lock_ui.dart' show AppLockGate;
 import '../ui/calls/call_mini.dart' show CallMiniFrame;
 import '../ui/calls/call_moved_note.dart';
@@ -68,15 +68,15 @@ import 'ui/wizard.dart';
 import '../inbox/chat_links.dart';
 import '../inbox/curl_sync.dart';
 import '../inbox/inbox.dart';
-import '../kept_lists.dart';
+import '../chat/kept_lists.dart';
 import '../circles/circles.dart';
 import '../files/files_store.dart' show FilesStore;
 import '../files/folder_sync.dart';
 import 'gm_web.dart';
 import 'updates.dart';
 import 'wake_watch.dart';
-import '../people.dart';
-import '../pictures_away.dart';
+import '../friends/people.dart';
+import '../perf/pictures_away.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins;
 import '../plugins/plugin_sync.dart' show PluginSync;
 import '../plugins/human_check.dart' show startHumanCheck;
@@ -346,7 +346,7 @@ Future<VoidCallback> startDesktopServices(
   }));
   await link.start();
   // Voice channels (lib/voice): the computer's own connection to the hub, made once it has a channel.
-  // The interface sounds (lib/sounds.dart) read the person's choices from here.
+  // The interface sounds (lib/app/sounds.dart) read the person's choices from here.
   Sounds.instance.start(state);
   // Read this computer's model choice and the chat map switches before the first chat opens.
   if (PlatformInfo.isMacOS || PlatformInfo.isLinux || PlatformInfo.isWindows) {
@@ -358,7 +358,7 @@ Future<VoidCallback> startDesktopServices(
   // app is out of sight. Before anything that
   // brings messages in is started, below.
   DeskNotices.start(state);
-  // The keyboard's commands and push to talk (lib/keys.dart).
+  // The keyboard's commands and push to talk (lib/app/keys.dart).
   Keys.instance.start(state);
   // Register linked chats before startPeople can receive the relay hello.
   // Other inbox lists remain local on desktop.
@@ -367,7 +367,7 @@ Future<VoidCallback> startDesktopServices(
   KeptLists.instance.app = state;
   // And the circles, whose rooms ride Voice's connection (lib/circles/circles.dart).
   // On its own it runs the app's network itself, as the phone does: the routes, friends, groups, then voice and circles
-  // (lib/people.dart). Paired, those are the phone's, asked across the link.
+  // (lib/friends/people.dart). Paired, those are the phone's, asked across the link.
   final firstSync = state.choice(Account.desktopSyncKey, '').isNotEmpty;
   if (firstSync) step.value = (words: 'Syncing your account…', progress: null);
   final local = <Future<void>>[];

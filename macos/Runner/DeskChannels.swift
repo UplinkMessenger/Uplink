@@ -451,7 +451,7 @@ func videoFramePNG(_ path: String) -> Data? {
 ///
 /// Shown by Notification Center, one per conversation (a newer one takes the older one's place, by its key). Never
 /// while the app is in front, where the message is on the screen. With no sound of its own: the app plays its own
-/// (lib/sounds.dart), which the person can change or switch off. Pressed, the app comes forward and Dart is told
+/// (lib/app/sounds.dart), which the person can change or switch off. Pressed, the app comes forward and Dart is told
 /// which one, to open that conversation. What Notification Center still holds goes once the app is brought forward.
 final class DeskNotices: NSObject, UNUserNotificationCenterDelegate {
   static let shared = DeskNotices()

@@ -11,7 +11,7 @@ import 'package:ghost_messaging/inbox/alerts.dart';
 import 'package:ghost_messaging/inbox/human_check.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
-import 'package:ghost_messaging/keep_running.dart';
+import 'package:ghost_messaging/app/keep_running.dart';
 import 'package:ghost_messaging/main.dart' show registerPhoneAnswers, watchPhoneAlerts;
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/sms.dart';

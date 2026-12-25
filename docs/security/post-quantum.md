@@ -9,7 +9,7 @@ Code: `packages/uplink_crypto/lib/ml_kem.dart` (ML-KEM-768, FIPS 203, in Dart), 
 (the same in the app's Rust core, Cryspen's libcrux, used wherever the core is there), `packages/uplink_crypto/lib/forward_secrecy.dart` (the hybrid sealing, the offers),
 `lib/net/switchboard.dart` (when a packet is sealed which way), `lib/net/net.dart` (the kept choice),
 `lib/ui/account/post_quantum.dart` (Settings › Security › Encryption method). Tests: `packages/uplink_crypto/test/ml_kem_test.dart` (against Go's crypto/mlkem,
-with vectors `tool/ml_kem_vectors.go` writes to `test/vectors/ml_kem_768.json`, and OpenSSL run live),
+with vectors `tool/vectors/ml_kem_vectors.go` writes to `test/vectors/ml_kem_768.json`, and OpenSSL run live),
 `test/friends/forward_secrecy_test.dart` (its "post-quantum" group), `test/ui/account/post_quantum_test.dart` (the setting),
 `test/ml_kem_native_test.dart` (the core held to the Dart one byte for byte, run with `GHOST_P2P_LIB` naming a built core).
 

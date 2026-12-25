@@ -9,7 +9,7 @@ import '../net/net.dart';
 import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
-import '../sounds.dart';
+import '../app/sounds.dart';
 import '../chat/typing.dart';
 import 'friends.dart';
 

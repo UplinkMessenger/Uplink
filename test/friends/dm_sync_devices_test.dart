@@ -10,7 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/call_sign.dart';
+import 'package:ghost_messaging/me/call_sign.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:uplink_crypto/packet.dart';

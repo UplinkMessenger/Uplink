@@ -9,8 +9,8 @@ import 'package:meta/meta.dart' show visibleForTesting;
 import '../files/file_kinds.dart' show readsHeic;
 import '../files/file_platform.dart';
 import '../plugins/shown_store.dart';
-import '../sounds.dart';
-import '../memory_policy.dart';
+import '../app/sounds.dart';
+import '../perf/memory_policy.dart';
 import '../sms.dart';
 import 'cache.dart';
 import 'desk_voice.dart';
@@ -384,7 +384,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
   final Map<int, int> _soundedUpTo = {};
   final int _since = DateTime.now().millisecondsSinceEpoch;
 
-  /// The message sound (lib/sounds.dart), for a conversation the phone says changed and now has an unread message
+  /// The message sound (lib/app/sounds.dart), for a conversation the phone says changed and now has an unread message
   /// newer than any heard: a text came in. Not for one muted, nor for what was there before the app opened.
   void _heard(int thread, Map c) {
     final date = (c['date'] as num?)?.toInt() ?? 0;

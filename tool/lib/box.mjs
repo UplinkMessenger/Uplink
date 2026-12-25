@@ -22,7 +22,7 @@
  * A KEY LOGS IN WITHOUT THE PASSWORD (Matt, 2026-11-28, after a release was refused at the lockout: "We shouldn't have
  * to worry about lockouts"). Where ~/.config/uplink/box_ed25519 exists (or UPLINK_DEPLOY_KEY names another), it is
  * tried first, alone (IdentitiesOnly, no password prompt), and the password only where the box doesn't take it.
- * `node tool/box-key.mjs` makes the key and puts its public half in the box's authorized_keys, with one last password
+ * `node tool/release/box-key.mjs` makes the key and puts its public half in the box's authorized_keys, with one last password
  * login.
  *
  * The password goes to sshpass by its environment (`sshpass -e`), never on a command line where `ps` would show it.
@@ -39,7 +39,7 @@ export const BOX_ENV_KEYS = ['UPLINK_DEPLOY_HOST', 'UPLINK_DEPLOY_USER', 'UPLINK
 /** Where the login is kept. */
 export const RELEASE_ENV = process.env.UPLINK_RELEASE_ENV || join(homedir(), '.config', 'uplink', 'release.env');
 
-/** The key the box is logged in to with, where there is one ([openBox]); `tool/box-key.mjs` makes it. */
+/** The key the box is logged in to with, where there is one ([openBox]); `tool/release/box-key.mjs` makes it. */
 export const BOX_KEY = process.env.UPLINK_DEPLOY_KEY || join(homedir(), '.config', 'uplink', 'box_ed25519');
 
 /** What each value was called in Ghost.md's .env, read where the Uplink name is not set. */
@@ -137,7 +137,7 @@ export function openBox(env, sshOptions = boxSshOptions()) {
     if (result.error) stop(`ssh could not run: ${result.error.message}`);
     return result;
   };
-  const refused = (status) => (status === 5 ? 'the box refused the password: if release.env is right, this is the box\'s lockout; wait it out, or log in with a key (node tool/box-key.mjs).' : `ssh ended with ${status}.`);
+  const refused = (status) => (status === 5 ? 'the box refused the password: if release.env is right, this is the box\'s lockout; wait it out, or log in with a key (node tool/release/box-key.mjs).' : `ssh ended with ${status}.`);
   // The key, tried alone and never prompting; the shared connection it opens is what every later step rides, so the
   // password is only ever asked for where the key was not taken.
   const key = existsSync(BOX_KEY) ? BOX_KEY : null;

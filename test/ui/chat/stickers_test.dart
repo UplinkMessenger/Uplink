@@ -1,11 +1,11 @@
-// The bundled sticker pack (lib/stickers.dart): every picture animates, loops and is small enough for a picture
+// The bundled sticker pack (lib/chat/stickers.dart): every picture animates, loops and is small enough for a picture
 // message. Packs no longer offered must still draw in old messages.
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/stickers.dart';
+import 'package:ghost_messaging/chat/stickers.dart';
 
 void main() {
   testWidgets('the picker offers only the 24 animated Uplink reactions', (tester) async {

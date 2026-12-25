@@ -4,7 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import '../desk_stamp.dart';
+import '../desktop/desk_stamp.dart';
 import '../games/game_activity.dart';
 import '../invites/pending_invites.dart';
 import '../me/me.dart';
@@ -24,7 +24,7 @@ import '../net/own_room.dart';
 import 'package:uplink_crypto/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
-import '../sounds.dart';
+import '../app/sounds.dart';
 import '../stardust/stardust_bridge_api.dart' show StardustBridgeApi;
 import 'friend_devices.dart';
 import 'vouches.dart';
@@ -653,7 +653,7 @@ class Buddies extends ChangeNotifier {
     if (!_remote) return;
     try {
       final r = await _ask({'op': 'list', if (_phoneStamp != null) 'have': _phoneStamp});
-      // The mark of the list the phone gave (lib/desk_stamp.dart), said back next time; none from a phone from before.
+      // The mark of the list the phone gave (lib/desktop/desk_stamp.dart), said back next time; none from a phone from before.
       _phoneStamp = r['stamp'] is String ? r['stamp'] as String : null;
     } catch (_) {}
   }
@@ -2160,7 +2160,7 @@ class Buddies extends ChangeNotifier {
         check = dir;
       }
     }
-    // A request new to this phone: the friend request's sound (lib/sounds.dart), once.
+    // A request new to this phone: the friend request's sound (lib/app/sounds.dart), once.
     if (byId(from)?.state != 'invited') Sounds.instance.play(UiSound.notification);
     // Paid to reach this account (GMFB-161): its payment's id, checked with the relay before it is shown as paid.
     final pay = Buddy.payId(e.body['pay']) ?? had?.pay ?? '';

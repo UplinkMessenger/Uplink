@@ -14,7 +14,7 @@ import 'package:ghost_messaging/art/stardust_icon.dart';
 import 'package:ghost_messaging/chat/typing.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/me/cosmetics.dart';
-import 'package:ghost_messaging/pictures_away.dart';
+import 'package:ghost_messaging/perf/pictures_away.dart';
 import 'package:ghost_messaging/ui/common/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/look/cosmetics_ui.dart';
 import 'package:ghost_messaging/ui/look/fx_cache.dart';

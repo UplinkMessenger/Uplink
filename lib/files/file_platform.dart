@@ -1,7 +1,7 @@
 import '../desktop/linux_dialogs.dart';
 import 'dart:async';
 import 'dart:io';
-import '../native_client.dart';
+import '../app/native_client.dart';
 import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
