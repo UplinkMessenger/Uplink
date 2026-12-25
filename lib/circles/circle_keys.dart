@@ -13,7 +13,7 @@ import '../voice/seal_check.dart' show SealJob, checkSeals;
 import 'circle.dart';
 
 /// A circle's key, changed when someone is put out of it (GMFB-26, from the Uplink gap review: "rotate the circle's
-/// key when a member is removed"). docs/FORWARD_SECRECY.md is the whole design.
+/// key when a member is removed"). docs/security/forward-secrecy.md is the whole design.
 ///
 /// **Before this** a circle's room, and each of its spaces' chat, were sealed with keys made from seeds every member
 /// holds (Circle.key, VoiceChannel.key). Someone banned kept the seeds, so a changed app could go on reading
@@ -57,7 +57,7 @@ class CircleKeys {
 
   /// Whether this device takes part in circle keys at all: holds an inbox and says it, takes a key handed to it, asks
   /// for one it lacks, and opens and seals what a circle's newest key covers. On since 2026-11-26 (GMFB-26, step 1 of
-  /// docs/FORWARD_SECRECY.md's "Switching it on"), so that by the time keys are made every device that has updated can
+  /// docs/security/forward-secrecy.md's "Switching it on"), so that by the time keys are made every device that has updated can
   /// read them. Off, every circle is sealed with its seed's keys and nothing of this is said in its rooms, as before.
   static bool enabled = true;
 
@@ -77,7 +77,7 @@ class CircleKeys {
   static bool renews = true;
 
   /// Whether this device seals what it writes to a circle's Files space's log under the circle's newest key, as its
-  /// chat is (D10, Matt, 2026-12-06, of "Keys heal after a device is broken into"; step 4 of docs/FORWARD_SECRECY.md's
+  /// chat is (D10, Matt, 2026-12-06, of "Keys heal after a device is broken into"; step 4 of docs/security/forward-secrecy.md's
   /// "Switching it on"). Each file's own key and its small picture travel in its log entry, so someone put out, who
   /// still holds the seed, can't open the entries written after and so neither the files added after. Every build
   /// with this opens entries either way, under any key of the circle it holds, old ones too, so files from before
@@ -98,7 +98,7 @@ class CircleKeys {
   /// When [_inbox] was made (ms, by [clock]).
   int _inboxMade = 0;
 
-  /// The seed of the ML-KEM-768 key pair beside [_inbox] (docs/POST_QUANTUM.md, "Circles"): made with it, renewed with
+  /// The seed of the ML-KEM-768 key pair beside [_inbox] (docs/security/post-quantum.md, "Circles"): made with it, renewed with
   /// it, kept with it in the secrets store and never in a backup. A key handed to an inbox that says its ML-KEM key is
   /// sealed with both secrets, so a quantum computer that later breaks P-256 still can't open the box it recorded.
   late Uint8List _inboxKem;

@@ -89,7 +89,7 @@ void _watchStrangers(AppState app) {
       .start();
 }
 
-/// The moves this device has heard (lib/net/moves.dart; docs/COMPROMISE_RECOVERY.md, stage 1), put back before any
+/// The moves this device has heard (lib/net/moves.dart; docs/security/compromise-recovery.md, stage 1), put back before any
 /// route can bring another, and kept as each comes. Where this device's own identity is among them, it was moved from
 /// another device: a notification says so once, and Settings › Me says what to do.
 void _startMoves(AppState app) {
@@ -180,7 +180,7 @@ Future<void> quietly(FutureOr<void> Function() step) async {
   } catch (_) {}
 }
 
-/// What checks the relay where the app runs its own network (docs/OPEN_NETWORK.md, section 3). Friends' unanswered
+/// What checks the relay where the app runs its own network (docs/network/open-network.md, section 3). Friends' unanswered
 /// words are given to the ledger's comparing, to send again straight where a friend's device says they never came
 /// (lib/net/ledger.dart; only where the build has the direct route). And the name watch (lib/net/name_watch.dart), which
 /// needs no direct route: friends' usernames asked of the relay again once a day and this person's own at each

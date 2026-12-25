@@ -4,7 +4,7 @@
 /// agreed (HttpClient's `connectionTimeout`, or the client closed), the socket is out of anyone's reach and stays open
 /// for good, and one whose TLS is agreed a moment too late is handed to nobody and stays open too. A slow server, a
 /// network that changed, a laptop woken or a busy machine each leave one: Matt's Mac held 176 from the relays' status
-/// check alone (docs/performance-audit-2.md, 2026-12-11, which then held its own socket: official_relays_io.dart).
+/// check alone (docs/reports/performance-audit-2.md, 2026-12-11, which then held its own socket: official_relays_io.dart).
 /// This is for everything else the app asks over HTTPS (tunnel.dart).
 library;
 

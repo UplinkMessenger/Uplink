@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 
-/// docs/performance-audit.md, finding 7: a grant's signature is checked once, however often a screen asks of it.
+/// docs/reports/performance-audit.md, finding 7: a grant's signature is checked once, however often a screen asks of it.
 void main() {
   test('a signature\'s check is remembered for the same key, message and signature, and not for another', () {
     final keys = NetKeys.generate();

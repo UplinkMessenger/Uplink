@@ -6,7 +6,7 @@ import java.security.SecureRandom
 import java.util.Base64
 
 /**
- * One connection from a paired computer, as the phone answers it (docs/desktop.md). It knows nothing of sockets:
+ * One connection from a paired computer, as the phone answers it (docs/app/desktop.md). It knows nothing of sockets:
  * frames come in through [receive] and go out through the function it was given, so the local network and the relay
  * are the same to it, and it runs on the JVM under test (DeskSessionTest) with a made-up phone behind it.
  *

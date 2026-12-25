@@ -1,4 +1,4 @@
-/// Uplink's motion: five verbs, one arriving curve, four lengths. docs/motion.md says what each is for.
+/// Uplink's motion: five verbs, one arriving curve, four lengths. docs/app/motion.md says what each is for.
 library;
 
 export 'fold.dart' hide FoldMark;

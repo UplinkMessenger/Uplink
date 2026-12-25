@@ -8,7 +8,7 @@ import 'package:ghost_messaging/ui/motion/motion.dart';
 
 import '../../support/list_harness.dart';
 
-/// What a movement costs (docs/motion.md): a thing on its way is a finished picture that is carried along. It is painted
+/// What a movement costs (docs/app/motion.md): a thing on its way is a finished picture that is carried along. It is painted
 /// as it sets out and as it lands and never between, what is round it no more than that, and at rest nothing of it is
 /// left. And it does move: a picture put down in its new place would cost less still.
 void main() {

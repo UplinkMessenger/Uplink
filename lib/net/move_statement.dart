@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:uplink_crypto/crypto.dart';
 import 'hub_carrier.dart' show NetSigner;
 
-/// A move statement: an identity saying it is retired in favour of a new one (docs/COMPROMISE_RECOVERY.md, section 2;
+/// A move statement: an identity saying it is retired in favour of a new one (docs/security/compromise-recovery.md, section 2;
 /// Matt, 2026-12-06: "Start, safety numbers first", then the starting-over stages). Someone who thinks a device of
 /// theirs was copied makes new words and a new identity from them, and the old identity signs that it moved, the new
 /// one countersigning, so neither half alone is a move:

@@ -150,10 +150,10 @@ void main() {
       'lib/web/http.dart',
       'lib/web/page_sound.dart',
       'lib/net/p2p/node_ffi.dart',
-      // ML-KEM-768 in the direct network's core where it is there (docs/POST_QUANTUM.md); Dart's own in a browser.
+      // ML-KEM-768 in the direct network's core where it is there (docs/security/post-quantum.md); Dart's own in a browser.
       'packages/uplink_crypto/lib/ml_kem_native.dart',
       'lib/net/kept_files.dart',
-      // A Files space in a browser (docs/OPEN_NETWORK.md, part 6).
+      // A Files space in a browser (docs/network/open-network.md, part 6).
       'packages/uplink_crypto/lib/file_seal_async.dart',
       // Uplink's official relays asked how they stand (lib/net/official_relays.dart): not from a browser.
       'lib/net/official_relays.dart',
@@ -165,7 +165,7 @@ void main() {
       'lib/perf/cpu_source.dart',
       // The local network route's sockets (GMFB-24); a browser has none, and no such route.
       'packages/uplink_routes/lib/lan/lan_ground.dart',
-      // The LoRa route's link to a Meshtastic board (docs/LORA.md): TCP where dart:io is, none in a browser.
+      // The LoRa route's link to a Meshtastic board (docs/network/lora.md): TCP where dart:io is, none in a browser.
       'packages/uplink_routes/lib/lora/mesh_link.dart',
       // Tor in the Rust core, for "Hide it from your relay too" (lib/net/tunnel); a browser has none.
       'lib/net/tunnel/tor_core.dart',
@@ -174,7 +174,7 @@ void main() {
       'lib/voice/space_history.dart',
       // The device's own Qwen's file (lib/ai/qwen.dart): fetched and kept where dart:io is; a browser has no model.
       'lib/ai/qwen.dart',
-      // Managing a relay on another device over Uplink's relays (docs/CIRCLE_RELAYS.md, section 9); a browser has no link.
+      // Managing a relay on another device over Uplink's relays (docs/network/circle-relays.md, section 9); a browser has no link.
       'lib/relay_host/remote_relay.dart',
       // The signatures on a space's chat checked (lib/voice/space_seals.dart): P-256 in Dart, on an isolate of its own
       // for many; the browser's own WebCrypto in a browser, where Dart's arithmetic takes hundreds of ms each.
@@ -253,7 +253,7 @@ void main() {
   });
 
   // The relay itself (relay/: dart:io, and dart:ffi for its key file's mode) is in the app for the relay it can host
-  // (lib/relay_host; docs/OPEN_NETWORK.md, section 5), and a browser's build would stop at it wherever it is named: so it
+  // (lib/relay_host; docs/network/open-network.md, section 5), and a browser's build would stop at it wherever it is named: so it
   // is named by the half of lib/relay_host/relay_host.dart a browser's build leaves out, and nothing else.
   test('the relay package is named only by the half a browser\'s build leaves out', () {
     final named = RegExp(r'''^\s*(?:import|export)\s+['"]package:ghost_relay/''');

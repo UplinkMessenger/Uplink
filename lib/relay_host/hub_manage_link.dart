@@ -9,7 +9,7 @@ import '../net/home_record.dart' show canonicalHub;
 import 'manage.dart';
 import 'remote_relay.dart';
 
-/// The link that carries Settings › Host Relay's requests to a relay on another device (docs/CIRCLE_RELAYS.md, section
+/// The link that carries Settings › Host Relay's requests to a relay on another device (docs/network/circle-relays.md, section
 /// 9). Each request is the device's
 /// ([ManageRequest], signed by the app's own key, which the relay's managers.json names once paired), given to the
 /// official relay the relay dialled as `{"dir":"relay-manage","relay","m"}`, which passes it over the relay's link

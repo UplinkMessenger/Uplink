@@ -3545,7 +3545,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   /// What is kept: every chat, and the newest [_mostKept] messages of each (older ones are the service's to give
-  /// again), so the file does not grow for ever (docs/performance-audit.md, finding 4).
+  /// again), so the file does not grow for ever (docs/reports/performance-audit.md, finding 4).
   String _kept() => jsonEncode({
         ..._beforeMessages(),
         'messages': {for (final e in _messages.entries) e.key: _newest(e.value)},

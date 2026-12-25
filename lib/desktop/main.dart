@@ -117,7 +117,7 @@ typedef DesktopLaunch = ({
   double inset,
 });
 
-/// Uplink on a computer (docs/desktop.md). The phone's screens,
+/// Uplink on a computer (docs/app/desktop.md). The phone's screens,
 /// with the link to the phone where the phone has Android: paired by a QR code, sealed between the two, over the
 /// local network first and a relay when that fails.
 ///
@@ -843,7 +843,7 @@ class _DesktopAppState extends State<DesktopApp> {
               typography: ghostTypography(state.emoji),
               // A window being dragged larger or smaller keeps its tokens until it has stood still a moment: they,
               // and all that is drawn from them, were made anew at every frame of the drag
-              // (docs/performance-audit.md, finding 8).
+              // (docs/reports/performance-audit.md, finding 8).
               resizeSettle: deskResizeSettle,
               // A newer version says so in a banner across the window, under the title strip (lib/ui/shell/update_banner.dart).
               // On the Mac, the window's own title strip over everything (lib/desktop/ui/desk_title_bar.dart).

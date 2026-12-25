@@ -118,7 +118,7 @@ RelayHosting? makeRelayHost() {
   return RelayHost(handover: RelayHandover(folder: RelayHost.defaultFolder, side: RelaySide.app));
 }
 
-/// A relay hosted from the app (docs/OPEN_NETWORK.md, section 5): the same hub satellite.im runs
+/// A relay hosted from the app (docs/network/open-network.md, section 5): the same hub satellite.im runs
 /// (services/relay/lib/hub.dart), in the app.
 ///
 /// - **Its own key and folder**, under the folder this copy of the app keeps everything in (`relay/`: on a computer
@@ -139,7 +139,7 @@ RelayHosting? makeRelayHost() {
 /// - **Up while the app runs:** on a computer as long as it is open; on Android while the app is in use (stopped a
 ///   minute after it is put away, started as it comes back). Stopping closes every connection (their apps see their
 ///   relay gone and try again by themselves) and loses what it kept in memory; what it keeps in its folder stays.
-/// - **A circle relay, once its host set it up** (docs/CIRCLE_RELAYS.md, sections 1 and 2; Settings › Host Relay):
+/// - **A circle relay, once its host set it up** (docs/network/circle-relays.md, sections 1 and 2; Settings › Host Relay):
 ///   its limits in `limits.json` ([LimitsFile]) in place of the small ones. The disk the host gave is split 20/70/10
 ///   between rooms' history, Files spaces' files and DMs held for people away, each kept on the chosen drive (`held/`,
 ///   `files/`); every connection, Files and hops pass through the host's caps ([Traffic]), counted for the month in
@@ -749,7 +749,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
         names: [fed.id],
       );
       Files? files;
-      // Its circles' Files chunks, placed here by the official relays (stage 4; docs/CIRCLE_RELAYS.md, section 5): in
+      // Its circles' Files chunks, placed here by the official relays (stage 4; docs/network/circle-relays.md, section 5): in
       // circles/ on the drive the host chose, within the disk given to files, divided between the circles by the
       // shares in limits.json.
       if (limits != null && data != null) {

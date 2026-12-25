@@ -19,7 +19,7 @@ import 'package:glacier/glacier.dart';
 import '../support/direct_world.dart';
 import '../support/fake_p2p.dart';
 
-/// Settings › Routes › Checking the relay (lib/ui/network/network.dart; docs/OPEN_NETWORK.md, section 3): in a build with no
+/// Settings › Routes › Checking the relay (lib/ui/network/network.dart; docs/network/open-network.md, section 3): in a build with no
 /// direct route, the name watch alone, saying so, and nothing to dial; with one, when the relay was last checked and
 /// with how many devices, what matched and was made up for, each thing it got wrong with its day, and "Check now" once a
 /// minute.

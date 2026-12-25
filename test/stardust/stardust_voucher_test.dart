@@ -10,7 +10,7 @@ import 'package:ghost_messaging/stardust/stardust_voucher.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_relay/keccak.dart' as relay_keccak;
 
-/// Stardust's vouchers as the app reads them (lib/stardust; docs/stardust_token.md): the EIP-712 hashing held to the
+/// Stardust's vouchers as the app reads them (lib/stardust; docs/payments/stardust-token.md): the EIP-712 hashing held to the
 /// EIP's own "Mail" example, the voucher held to the vector the relay's signer (relay, services/relay/lib/eip712.dart) is held
 /// to, so what the relay signs is what the app and the bridge check, and the call data laid out as the ABI lays it.
 void main() {

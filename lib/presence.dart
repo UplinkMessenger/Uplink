@@ -47,7 +47,7 @@ class Presence {
   /// Whether the install named [id] is on our own system now, or when it was last seen, as the relay's hub says: by
   /// its name, for whoever is known by it already (one of the routes' people, a friend by username).
   static InboxPresence? ofId(String id) {
-    // A friend on another relay: who is here doesn't cross relays yet (docs/OPEN_NETWORK.md, section 4), and what this
+    // A friend on another relay: who is here doesn't cross relays yet (docs/network/open-network.md, section 4), and what this
     // relay last saw of them (before they moved away, say) would only mislead. Nothing is shown.
     final buddy = Buddies.instance.byId(id);
     if (buddy != null && Buddies.instance.apart(buddy)) return null;

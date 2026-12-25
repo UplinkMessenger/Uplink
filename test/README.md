@@ -1,6 +1,6 @@
 # Tests
 
-Run `make check AREA=<area>` for one part or `make test` for everything. [Testing](../docs/TESTING.md) explains the rest.
+Run `make check AREA=<area>` for one part or `make test` for everything. [Testing](../docs/development/testing.md) explains the rest.
 
 The folders follow [lib](../lib/): what tests `lib/files/` is in `files/`, and what tests a screen in `lib/ui/chat/` is in `ui/chat/`. Files directly in this folder test the whole app.
 

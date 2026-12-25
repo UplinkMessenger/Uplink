@@ -1,6 +1,6 @@
 // Whether a relay asked how it stands on an isolate of its own (lib/net/official_relays_io.dart: an HttpClient made,
 // used and force-closed inside `Isolate.run`) leaves its connection open after the isolate is gone
-// (docs/performance-audit-2.md). Asks a few relays' public /mesh, as every running app does every 20 s, a few rounds,
+// (docs/reports/performance-audit-2.md). Asks a few relays' public /mesh, as every running app does every 20 s, a few rounds,
 // and counts this process's own open connections to port 443 after each. `how` is `as-app` (the app's code as it is),
 // `wait` (the same, with a turn of the event loop after the close before the isolate ends) or `main` (no isolate).
 //

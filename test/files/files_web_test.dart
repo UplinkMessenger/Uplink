@@ -1,4 +1,4 @@
-// A Files space from a page in a browser (GMFB-30; docs/OPEN_NETWORK.md part 6), tried on a computer: the files
+// A Files space from a page in a browser (GMFB-30; docs/network/open-network.md part 6), tried on a computer: the files
 // store in its browser's way (FilesStore.browser) over the page's fetch (FetchFilesHttp), the fetch here a stand-in
 // that does what a browser's does (says the length itself, streams the answer), against the relay's own files
 // service on this machine. What only a browser can run (the fetch itself, WebCrypto, Blobs, the picker) is tried by

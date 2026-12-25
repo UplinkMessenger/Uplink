@@ -15,7 +15,7 @@ import 'package:flutter/widgets.dart' show ValueKey;
 
 import '../support/space_call_harness.dart';
 
-/// The App Store build (lib/store_build.dart, docs/app-store.md): what it leaves out is out, and nothing else is.
+/// The App Store build (lib/store_build.dart, docs/development/app-store.md): what it leaves out is out, and nothing else is.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null));

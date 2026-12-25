@@ -10,7 +10,7 @@ import 'package:ghost_messaging/net/move_statement.dart';
 import 'package:ghost_messaging/net/moves.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
-/// Circles when someone starts over with new keys (docs/COMPROMISE_RECOVERY.md, section 6; stage 1, the read side):
+/// Circles when someone starts over with new keys (docs/security/compromise-recovery.md, section 6; stage 1, the read side):
 /// a member's old id banned and the new one let in, a moved admin asked of the owner, an owner's move taken first seen
 /// and the old owner refused after, a competing one freezing the circle, a contested member left alone.
 

@@ -150,7 +150,7 @@ class _Receiver {
         final port = ReceivePort();
         final out = StreamController<Map<String, Object?>>.broadcast();
         // What TDLib says is read (JSON) in the receiving isolate, not here: thousands of updates as it starts were
-        // each parsed on the thread that draws (docs/performance-audit.md, finding 2). A map comes across as it is.
+        // each parsed on the thread that draws (docs/reports/performance-audit.md, finding 2). A map comes across as it is.
         port.listen((m) {
           if (m is SendPort) _control.complete(m);
           if (m is Map<String, Object?>) out.add(m);

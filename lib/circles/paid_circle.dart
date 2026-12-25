@@ -1,5 +1,5 @@
 /// Paid circles. The design is
-/// docs/paid_circles.md; the contract is UplinkMessenger/contracts src/CirclePass.sol.
+/// docs/payments/paid-circles.md; the contract is UplinkMessenger/contracts src/CirclePass.sol.
 ///
 /// **Who may read is who is handed the circle's key.** A circle's words are sealed under its newest key
 /// (lib/circles/circle_keys.dart), and the one gate on who is handed it, when it is made and when a device asks, is
@@ -294,7 +294,7 @@ class SpendReceipt {
 /// Reads who has paid, and the terms, from the chain, and keeps them a while: [reads] answers at once from what it
 /// holds (null where it holds nothing yet, and asks); [until], [account] and [terms] wait for the chain. Asked through
 /// the relay's /chain, as the app asks every chain (ChainRpc): a relay that lies could say someone paid who didn't
-/// (docs/paid_circles.md, review L-4).
+/// (docs/payments/paid-circles.md, review L-4).
 class PaidAccess extends ChangeNotifier {
   PaidAccess({Future<List<int>> Function(int chain, String to, String data)? call, int Function()? clock})
     : _call = call ?? _rpcCall,

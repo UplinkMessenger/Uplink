@@ -804,7 +804,7 @@ open class MainActivity : FlutterActivity() {
                     else if (call.argument<String>("key")?.startsWith("bubble_") == true) AccentSync.nowChanged(this)
                     result.success(null)
                 }
-                // Paired computers (Desk.kt, docs/desktop.md): the list, a pairing being made, and how each connects.
+                // Paired computers (Desk.kt, docs/app/desktop.md): the list, a pairing being made, and how each connects.
                 "deskList" -> bg { Desk.list() }
                 "deskAddresses" -> bg { Desk.addresses() }
                 "deskState" -> result.success(Desk.state())

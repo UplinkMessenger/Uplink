@@ -20,7 +20,7 @@ enum MoveTake {
   refused,
 }
 
-/// The moves this device has heard (docs/COMPROMISE_RECOVERY.md, section 2, the rules every reader applies; stage 1,
+/// The moves this device has heard (docs/security/compromise-recovery.md, section 2, the rules every reader applies; stage 1,
 /// the read side, which every build has before anyone can move):
 ///
 /// - **first seen wins**: the first valid move for an old id is kept, by old id, for good;

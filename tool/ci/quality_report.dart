@@ -1,6 +1,6 @@
 // Uplink's code quality report: reads what
 // each language's own tools said, adds what can be read straight from the source, and says how it all stands beside
-// the last run. Run by CI, tool/ci/messaging-quality.yml; docs/QUALITY.md says what each measure is and why.
+// the last run. Run by CI, tool/ci/messaging-quality.yml; docs/development/quality.md says what each measure is and why.
 //
 //     dart tool/ci/quality_report.dart files js            the files of ours a tool is given (js, sh, c, code), or the
 //                                                          folders (dart, and dart-code without the tests)
@@ -124,7 +124,7 @@ List<String> filesFor(String kind, List<String> all) => switch (kind) {
 class Repos {
   Repos(this.folders);
 
-  /// Read from [gitmodules], the file that says where each part is (docs/REPOS.md). Its name is the last of its URL.
+  /// Read from [gitmodules], the file that says where each part is (docs/development/repos.md). Its name is the last of its URL.
   factory Repos.read(String gitmodules) {
     final folders = <String, String>{};
     String? path;
@@ -768,7 +768,7 @@ String summary(Report now, Map<String, dynamic>? before, Held held, {required bo
 
   if (now.memory.isNotEmpty) {
     final had = (before?['memory'] as Map?)?.cast<String, int>() ?? const <String, int>{};
-    b.writeln('**Memory errors in the C code: ${grouped(now.memory.values.fold(0, (a, n) => a + n))}** (${[for (final e in now.memory.entries) '${e.key} ${grouped(e.value)}${change(e.value, had[e.key] ?? 0)}'].join(', ')}). Counted among the warnings, and only counted, since anyone can read this page: docs/QUALITY.md says how to see them on your own computer.\n');
+    b.writeln('**Memory errors in the C code: ${grouped(now.memory.values.fold(0, (a, n) => a + n))}** (${[for (final e in now.memory.entries) '${e.key} ${grouped(e.value)}${change(e.value, had[e.key] ?? 0)}'].join(', ')}). Counted among the warnings, and only counted, since anyone can read this page: docs/development/quality.md says how to see them on your own computer.\n');
   }
 
   final rules = <String, List<Finding>>{};

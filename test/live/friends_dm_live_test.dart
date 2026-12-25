@@ -45,7 +45,7 @@ void main() {
     final b = await LiveFriend.up(relay('lhr'));
     await befriend(a, b);
     // Each holds the other as a friend under their username, with the other's own home record naming the other's relay
-    // (told as they became friends, docs/OPEN_NETWORK.md section 4).
+    // (told as they became friends, docs/network/open-network.md section 4).
     await until(() => a.buddyNamed(b.username)?.homeHost == b.relay.host && b.buddyNamed(a.username)?.homeHost == a.relay.host,
         () => 'home records: ${a.buddyNamed(b.username)?.homeHost} / ${b.buddyNamed(a.username)?.homeHost}');
     expect([a.buddies.friends.single.id, b.buddies.friends.single.id], [b.id, a.id]);

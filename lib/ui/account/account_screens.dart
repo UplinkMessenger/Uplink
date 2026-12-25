@@ -145,7 +145,7 @@ Widget _accountSection(BuildContext context, String operatingSystem) {
           onPress: () => push(context, (_) => const ChangePasswordScreen()),
         ),
         SettingRow(icon: _icon(Lucide.eye), label: 'Show recovery words', hint: Account.instance.noPasswordYet ? null : const Tr('After your password'), onPress: () => push(context, (_) => const ShowWordsScreen())),
-        // This account's identity moved to new keys from another device (lib/net/moves.dart; docs/COMPROMISE_RECOVERY.md,
+        // This account's identity moved to new keys from another device (lib/net/moves.dart; docs/security/compromise-recovery.md,
         // section 7): this device sends and receives nothing until it signs in again with the new words.
         ListenableBuilder(
           listenable: Moves.instance,
@@ -225,7 +225,7 @@ Widget _accountSection(BuildContext context, String operatingSystem) {
     );
 }
 
-/// "This wasn't me" (docs/COMPROMISE_RECOVERY.md, section 3): the account moved to new keys from another device within
+/// "This wasn't me" (docs/security/compromise-recovery.md, section 3): the account moved to new keys from another device within
 /// the day, and its person didn't do it. Said to the relay (Account.wasntMe), which marks the move contested.
 Future<void> askWasntMe(BuildContext context) => showChoices(
       context,

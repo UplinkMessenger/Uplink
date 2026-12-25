@@ -1,4 +1,4 @@
-// A profiler a test carries with it (docs/performance-audit-2.md): the test connects to its own VM's service, clears
+// A profiler a test carries with it (docs/reports/performance-audit-2.md): the test connects to its own VM's service, clears
 // the CPU samples, does what is being measured, and writes where the samples fell. Used by test/perf_live (the live
 // suite's files run under it) and integration_test/perf_app_test.dart (the Mac app in a profile build).
 //

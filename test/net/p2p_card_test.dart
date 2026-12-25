@@ -7,7 +7,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/p2p/card.dart';
 import 'package:ghost_relay/p256.dart';
 
-/// The device card (lib/net/p2p/card.dart; docs/OPEN_NETWORK.md, section 1): an account's signed word that a node id
+/// The device card (lib/net/p2p/card.dart; docs/network/open-network.md, section 1): an account's signed word that a node id
 /// is one of its devices. Made through a signer, checked with nothing but the card, and refused whenever a single
 /// thing about it is not as it was signed.
 

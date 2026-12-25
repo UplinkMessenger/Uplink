@@ -445,7 +445,7 @@ Future<VoidCallback?> watchPhoneFrames({void Function(String) report = print}) a
 /// The page's faces, with the emoji set chosen first among their fallbacks: Inter draws no emoji, so every one is
 /// the set's. The phone's own set adds no fallback, and Android's emoji font is what is left.
 /// The same object for the same emoji set: the theme is keyed on it (GlacierTheme), and a new one each build made new
-/// tokens, and so the whole app rebuilt, on every change of any choice (docs/performance-audit.md).
+/// tokens, and so the whole app rebuilt, on every change of any choice (docs/reports/performance-audit.md).
 final Map<String, GlacierTypography> _typographies = {};
 
 GlacierTypography ghostTypography(String emoji) => _typographies[emoji] ??= _typography(emoji);

@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/kit/picture_decode.dart';
 
-/// docs/performance-audit.md, finding 6.
+/// docs/reports/performance-audit.md, finding 6.
 void main() {
   test('a base64 picture is the same bytes each time it is asked for, so the image cache knows it', () {
     final b64 = base64Encode(List.generate(300, (i) => i % 251));

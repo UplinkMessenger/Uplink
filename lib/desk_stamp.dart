@@ -4,7 +4,7 @@
 /// A paired computer asked the phone for every space and circle it has every eight seconds, and for its friends every
 /// twenty, for as long as its app was open, and was sent the whole of each every time: a circle alone is up to 60 KB
 /// with its picture. Sealed, sent and read again all day, with the phone in a pocket (Matt, 2026-11-24, with
-/// Android's battery page saying "High CPU usage" under the app; docs/performance-audit.md, "A paired computer").
+/// Android's battery page saying "High CPU usage" under the app; docs/reports/performance-audit.md, "A paired computer").
 /// Now the computer says the mark it was last given (`have`), and a phone whose answer still has that mark says
 /// `same` in its place. A phone or a computer from before knows nothing of marks and goes on as it did: the one
 /// ignores `have` and answers in full, the other never sends it. The word wakes the phone's radio all the same, so with

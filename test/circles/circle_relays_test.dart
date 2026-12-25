@@ -24,7 +24,7 @@ import '../support/hub_pair.dart';
 import '../support/host_support.dart' show Kept, makeHost, waitFor;
 import '../support/relay_net.dart';
 
-/// Circle relays offered and granted in circles (docs/CIRCLE_RELAYS.md, section 3; lib/circles/circle_relays.dart):
+/// Circle relays offered and granted in circles (docs/network/circle-relays.md, section 3; lib/circles/circle_relays.dart):
 /// real hubs in memory (test/support/relay_net.dart), each person an app of their own with its own identity, every
 /// offer, grant and withdraw said sealed in the circle's room and checked by everyone who hears it.
 class _Person {

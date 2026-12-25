@@ -1,4 +1,4 @@
-/// Where a file that comes down goes in a browser (FilesStore, docs/OPEN_NETWORK.md part 6), in place of the app's
+/// Where a file that comes down goes in a browser (FilesStore, docs/network/open-network.md part 6), in place of the app's
 /// part file and cache folder: each chunk handed to the browser as it is opened, never the whole file in the app's own
 /// memory, then held for the tab's life under an address the page can show or save (file_sink_web.dart: a `Blob`,
 /// which Chromium and Firefox put on disk once it is big; Safari holds it in memory). Away from a browser (a test of

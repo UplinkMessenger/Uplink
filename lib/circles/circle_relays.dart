@@ -1,6 +1,6 @@
 part of 'circles.dart';
 
-/// Circle relays offered to circles and granted by them (docs/CIRCLE_RELAYS.md, section 3, and its "Contracts between
+/// Circle relays offered to circles and granted by them (docs/network/circle-relays.md, section 3, and its "Contracts between
 /// the stages").
 ///
 /// **The API, for the other stages.** One of these hangs off [Circles] ([Circles.relays]).

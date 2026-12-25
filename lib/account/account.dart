@@ -393,7 +393,7 @@ class Account extends ChangeNotifier {
 
   /// The account [username] opened with [password] ([number] and [code] where its number is verified). Throws
   /// [AccountNeedsCode] where a code is wanted first, [AccountNeedsApproval] where a device already signed in has to
-  /// approve this one first (docs/DEVICE_APPROVAL.md: asked again once it has, [answered]), and [AccountError] where
+  /// approve this one first (docs/security/device-approval.md: asked again once it has, [answered]), and [AccountError] where
   /// the password is not the one. [approve]: on an account with a number, ask its devices rather than text a code.
   ///
   /// The password is stretched here with the settings and salt the relay gives (`acct-find`), and only the proof it
@@ -449,7 +449,7 @@ class Account extends ChangeNotifier {
     return AccountRestore(address, backup, blob, passwordKey: pk);
   }
 
-  // --- a sign-in approved by a device (docs/DEVICE_APPROVAL.md) ------------------------------------------------------
+  // --- a sign-in approved by a device (docs/security/device-approval.md) ------------------------------------------------------
 
   /// How long a sign-in waits for a device's answer (the relay's Accounts.askFor).
   static const askFor = Duration(minutes: 10);
@@ -847,7 +847,7 @@ class Account extends ChangeNotifier {
     return AccountDevice.list(m['list'], device);
   }
 
-  /// "This wasn't me" (docs/COMPROMISE_RECOVERY.md, section 3): this account's identity moved to new keys from another
+  /// "This wasn't me" (docs/security/compromise-recovery.md, section 3): this account's identity moved to new keys from another
   /// device, and its person says they didn't do it. Said to the relay with the words still kept here (`acct-wasnt`,
   /// signed by the old account key and naming this device's number on the old list), within a day of the move; the move
   /// is contested from then on, so friends see two new keys and compare. Throws [AccountError] with the relay's words.
@@ -961,7 +961,7 @@ class Account extends ChangeNotifier {
       // Moved to other keys while the relay was asked (a start over switched): the answer is of the account before.
       if (this.address != address) return;
       // The account moved to new keys from another device (services/relay/lib/accounts.dart, stage 2 of
-      // docs/COMPROMISE_RECOVERY.md): its list is gone with it, so this device isn't on it, but it is very likely the
+      // docs/security/compromise-recovery.md): its list is gone with it, so this device isn't on it, but it is very likely the
       // person's own, with history worth keeping. Nothing is forgotten; the move is taken (lib/net/moves.dart), and
       // Settings › Me says to sign in again with the new words.
       final moved = m['moved'];
@@ -1332,12 +1332,12 @@ class AccountNeedsCode extends AccountError {
   /// The relay can send and verify the code without this app knowing the number.
   final bool automatic;
 
-  /// Whether a device already signed in can approve this sign-in in the code's place (docs/DEVICE_APPROVAL.md).
+  /// Whether a device already signed in can approve this sign-in in the code's place (docs/security/device-approval.md).
   final bool approves;
 }
 
 /// The password was taken and the account's sealed backup is held back until a device already signed in approves this
-/// one (docs/DEVICE_APPROVAL.md). [req] names the request ([Account.answered]); [code] is shown here and on the
+/// one (docs/security/device-approval.md). [req] names the request ([Account.answered]); [code] is shown here and on the
 /// approving device, to tell this request from any other; [online] is how many of the account's devices were
 /// connected and told, where the relay says (it does not for an account with a verified number).
 class AccountNeedsApproval extends AccountError {

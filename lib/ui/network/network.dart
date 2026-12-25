@@ -136,7 +136,7 @@ String directNoHelperHint({required bool helpersOnly}) => helpersOnly
     ? 'So nothing links while "Only through link helpers" is on.'
     : 'So only devices that can reach each other as they are link up, such as two on the same network: devices behind most home routers can\'t link.';
 
-/// Settings › Routes › Direct (docs/OPEN_NETWORK.md, section 2): what the direct route knows and holds now, and its one
+/// Settings › Routes › Direct (docs/network/open-network.md, section 2): what the direct route knows and holds now, and its one
 /// choice. The route's own row, with its switch, is with the other routes above.
 PaneSection directSection(BuildContext context, P2p p2p) {
   Widget icon(LucideIcon i) => AppIcon(i, size: 18);
@@ -383,7 +383,7 @@ String _usedName(String id) {
   return id.length > 8 ? id.substring(0, 8) : id;
 }
 
-// --- Checking the relay (docs/OPEN_NETWORK.md, section 3) -----------------------------------------------------------
+// --- Checking the relay (docs/network/open-network.md, section 3) -----------------------------------------------------------
 
 /// How long ago [at] was from [now] (both ms), in words.
 String agoWords(int at, int now) {
@@ -432,7 +432,7 @@ String nameWatchHint(int lastAsked, {required int now}) => lastAsked <= 0
     ? 'Each is asked at a time of its own through the day, and the answer held against the key you added.'
     : 'Last asked ${agoWords(lastAsked, now)}. Each answer is held against the key you added; nothing the relay says changes who your friends are.';
 
-/// Settings › Routes › Checking the relay (docs/OPEN_NETWORK.md, section 3). Per relay, plainly: when it was last
+/// Settings › Routes › Checking the relay (docs/network/open-network.md, section 3). Per relay, plainly: when it was last
 /// checked over direct links and with how many devices, how many messages matched and how many were made up for, each
 /// thing it got wrong with its
 /// day, and "Check now" (once a minute at most). Then the name watch, which needs no direct route. In a build with no
@@ -634,7 +634,7 @@ List<Widget> networkPane(BuildContext context, SettingsModel m) {
               _routeRow(net, c, onPress: routePageOf(id) == null ? null : () => open(routePageOf(id)!))
             else
               _directOffRow(net, icon: icon(_routeIcon(id)), onPress: () => open('routes-direct')),
-          // LoRa is a route only once a Meshtastic board is named (docs/LORA.md): until then its row leads to where
+          // LoRa is a route only once a Meshtastic board is named (docs/network/lora.md): until then its row leads to where
           // one is named.
           if (board.carrier(LoraCarrier.routeId) == null) _loraStandIn(net, onPress: () => open('routes-lora')),
         ],
@@ -851,7 +851,7 @@ List<Widget> routesLanPage(BuildContext context, SettingsModel m) {
 /// Settings › Routes › SMS: the route as it stands, and what it costs.
 List<Widget> routesSmsPage(BuildContext context, SettingsModel m) => _routeHead(Net.instance, 'sms');
 
-/// Settings › Routes › LoRa (docs/LORA.md): the route once there is one, and where its Meshtastic board is.
+/// Settings › Routes › LoRa (docs/network/lora.md): the route once there is one, and where its Meshtastic board is.
 List<Widget> routesLoraPage(BuildContext context, SettingsModel m) {
   final net = Net.instance;
   if (net.board == null) return const [];
@@ -1160,8 +1160,8 @@ String _friendName(String id) {
   return p?.name ?? p?.address ?? '';
 }
 
-/// What a relay of one's own does and doesn't reach, in Settings › Routes (GMFB-25; docs/SELF_HOSTING.md). Since
-/// relays talk to each other (docs/OPEN_NETWORK.md, section 4), friends cross relays; the rest is
+/// What a relay of one's own does and doesn't reach, in Settings › Routes (GMFB-25; docs/network/self-hosting.md). Since
+/// relays talk to each other (docs/network/open-network.md, section 4), friends cross relays; the rest is
 /// still each relay's own.
 const relayLimitsWords =
     'Relays can pass messages to each other. Add a friend on another relay as @name@their.relay, and what you write to each other goes through your relay to theirs, where both relays allow it. Everything else is still kept on each relay apart: usernames, your account backup, circles, spaces, calls, who is online and invite words reach only people using the same relay. Texts (SMS) still reach anyone. The Marketplace always comes from uplinkmessenger.com. How to run one: uplinkmessenger.com/docs/routes.';
@@ -1432,7 +1432,7 @@ class _LoraBoardBoxState extends State<LoraBoardBox> {
   }
 }
 
-/// Settings › Routes › Relay server while on a circle's relays (docs/CIRCLE_RELAYS.md, section 6): "On Book club's
+/// Settings › Routes › Relay server while on a circle's relays (docs/network/circle-relays.md, section 6): "On Book club's
 /// relays", and plainly what doesn't work until Uplink's relays answer again. Nothing while on Uplink's.
 class CircleRelaysSection extends StatelessWidget {
   const CircleRelaysSection({super.key, this.fallback});

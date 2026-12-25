@@ -18,7 +18,7 @@ import '../support/relay_net.dart';
 import '../support/space_call_harness.dart';
 
 /// Falling back to a circle's relays when none of Uplink's can be reached (lib/net/circle_fallback.dart;
-/// docs/CIRCLE_RELAYS.md, section 6). Two relays stand in for Uplink's and two for Book club's, in memory
+/// docs/network/circle-relays.md, section 6). Two relays stand in for Uplink's and two for Book club's, in memory
 /// (test/support/relay_net.dart); cutting Uplink's is adding them to [RelayNet.down].
 void main() {
   const sea = 'wss://sea.test/hub', ewr = 'wss://ewr.test/hub', ana = 'wss://ana.test/hub', ben = 'wss://ben.test/hub';

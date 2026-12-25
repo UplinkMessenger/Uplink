@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the direct network's core (native/p2p: Rust on iroh; docs/OPEN_NETWORK.md, section 2; Matt, 2026-11-22: "look
+# Builds the direct network's core (native/p2p: Rust on iroh; docs/network/open-network.md, section 2; Matt, 2026-11-22: "look
 # at iroh as the rust backend for the p2p side") for one platform, into build/p2p, where the app and its releases look:
 #
 #   sh tool/build/build-p2p.sh mac        build/p2p/mac/libghost_p2p.dylib              both kinds of Mac in one file

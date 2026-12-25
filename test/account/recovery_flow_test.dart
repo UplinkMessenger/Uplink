@@ -19,7 +19,7 @@ import 'package:ghost_relay/moves.dart' as relay;
 
 import 'account_flow_test.dart' show Device, FakeTexts;
 
-/// Starting over with new keys, the write side (docs/COMPROMISE_RECOVERY.md, sections 1 to 4 and 7; stage 3), end to
+/// Starting over with new keys, the write side (docs/security/compromise-recovery.md, sections 1 to 4 and 7; stage 3), end to
 /// end against the relay's own accounts, handles and moves (services/relay/lib/accounts.dart, handles.dart, moves.dart) in this
 /// process.
 void main() {

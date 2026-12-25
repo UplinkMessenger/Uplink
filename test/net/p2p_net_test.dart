@@ -155,7 +155,7 @@ void main() {
   });
 
   // Matt's brief, 2026-11-23: Direct starts off in its first release, and "a person who never switches Direct on runs
-  // none of it" (docs/OPEN_NETWORK.md, section 2). Once the app's start sets Net.p2pNode, the route was made at every
+  // none of it" (docs/network/open-network.md, section 2). Once the app's start sets Net.p2pNode, the route was made at every
   // start: the core's library opened, a node key made, friends told this device's card, and Direct on for everyone,
   // 'p2p' being in nobody's net_off.
   test('Direct starts off: with a core and nothing chosen, nothing of the direct network is made or run, and its choice is its own, never in net_off', () async {
@@ -587,7 +587,7 @@ void main() {
     expect(p2p.carrier.reaches(Peer(id: sam.id, key: keyWith(sam))), isFalse);
   });
 
-  // Checking the relay (lib/net/ledger.dart; docs/OPEN_NETWORK.md, section 3).
+  // Checking the relay (lib/net/ledger.dart; docs/network/open-network.md, section 3).
   test('the ledger the relay is checked by: made with the direct route, kept in its own files and never with the choices, told by the switchboard, listing friends as the records say each time, and forgotten at sign-out', () async {
     Net.p2pNode = () => node;
     // Its own files, out of any backup (lib/net/kept_files.dart; the review, D6): here a folder of the test's own.

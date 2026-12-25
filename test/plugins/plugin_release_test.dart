@@ -1,5 +1,5 @@
 // The built-in plugins as this build ships them (lib/plugins/catalog.dart), against the table in
-// docs/plugin-catalog.md. After a wanted change, --dart-define=UPDATE_PLUGIN_CATALOG=true writes that table again.
+// docs/plugin-guides/plugin-catalog.md. After a wanted change, --dart-define=UPDATE_PLUGIN_CATALOG=true writes that table again.
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -26,7 +26,7 @@ void main() {
       for (final p in shippedPlugins)
         '| ${p.id} | ${p.name} | ${p.home.label} | ${p.onByDefault ? "On" : "Off"} | ${p.scopes.map((s) => s.name).join(", ")} | ${StoreBuild.pluginsLeftOut.containsKey(p.id) || p.home == FeatureHome.developer || p is NetworkPlugin ? "No" : "Yes"} |',
     ];
-    final doc = File('docs/plugin-catalog.md');
+    final doc = File('docs/plugin-guides/plugin-catalog.md');
     final content = [
       '# Feature catalog',
       '',

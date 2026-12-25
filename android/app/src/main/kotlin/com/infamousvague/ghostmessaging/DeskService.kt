@@ -27,7 +27,7 @@ import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * What keeps the phone reachable by the computers it is paired with (docs/desktop.md): a foreground service of
+ * What keeps the phone reachable by the computers it is paired with (docs/app/desktop.md): a foreground service of
  * Android's "remote messaging" kind, which is the one made for carrying a phone's texts to another of its owner's
  * devices. It runs while a computer is paired, or a pairing is being made, and stops when there is neither.
  *
@@ -269,7 +269,7 @@ class DeskService : Service() {
             try { socket.bind(InetSocketAddress(if (remembered in 1024..65535) remembered else 0)) } catch (_: IOException) { socket.bind(InetSocketAddress(0)) }
             port = socket.localPort
             Desk.port = port
-            // The port alone, never who connects: for `adb forward` when trying it on an emulator (docs/desktop.md).
+            // The port alone, never who connects: for `adb forward` when trying it on an emulator (docs/app/desktop.md).
             Log.i(TAG, "listening for paired computers on port $port")
         }
 

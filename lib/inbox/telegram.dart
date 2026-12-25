@@ -978,7 +978,7 @@ class Telegram extends InboxNetwork {
 
   /// The lists are stale: made again when next asked for ([_settle]), and the listeners told. TDLib says thousands of
   /// things as it starts and signs in, each of which used to make and sort every chat here; now each only says so,
-  /// and the lists are made once for whoever next reads them (docs/performance-audit.md, finding 2).
+  /// and the lists are made once for whoever next reads them (docs/reports/performance-audit.md, finding 2).
   ///
   /// With [chat], it is that chat's row alone that changed: an open page of another chat is not drawn again for it
   /// ([notifyChat]), and a channel's, which has no row ([_writable]), is told to no one.

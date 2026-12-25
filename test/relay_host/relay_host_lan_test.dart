@@ -13,7 +13,7 @@ import 'package:ghost_relay/fed_dial.dart' show connectPinned;
 
 import '../support/host_support.dart';
 
-/// A relay hosted from the app, over real sockets and in other processes (lib/relay_host; docs/OPEN_NETWORK.md, section
+/// A relay hosted from the app, over real sockets and in other processes (lib/relay_host; docs/network/open-network.md, section
 /// 5): a device on the same network signs in at `ws://address:port/hub` from a process of its own and talks with this
 /// app, which is on the relay in memory; and the relay keeps its link to a public relay, a real one started here with
 /// `GHOST_FED=open` (gogho.st won't take the link yet), over which someone on each reaches the other. Everything on this

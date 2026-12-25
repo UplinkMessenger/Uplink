@@ -1,9 +1,9 @@
 /// Wallet: coins sent to a friend from a chat with them, from a wallet of the person's own; on Monad alone since
 /// 2026-12-10 ("just support Monad, USDC monad and Stardust"). The connection is lib/wallet/wallet.dart's,
-/// over WalletConnect; the pages and the cards are lib/ui/wallet/; docs/wallet.md says how it all fits.
+/// over WalletConnect; the pages and the cards are lib/ui/wallet/; docs/payments/wallet.md says how it all fits.
 ///
 /// A plugin of the app's own and not a pack from the Marketplace: a pack is data, with no network and no screens
-/// (docs/marketplace.md), and this needs both. Off until added, since it reaches two outside services once used:
+/// (docs/plugin-guides/marketplace.md), and this needs both. Off until added, since it reaches two outside services once used:
 /// WalletConnect's relay, and Monad's public servers.
 ///
 /// What it adds is in a chat with one friend by username: Send coins and Share my wallet address in the composer's +,

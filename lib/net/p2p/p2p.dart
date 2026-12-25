@@ -41,7 +41,7 @@ class P2pPolicy {
   /// The node is up whenever Direct is on (a computer). Where false (a phone) it is started only when there is
   /// something to say, and stopped [idle] after the last reason of its own to be up (a send of its own, a meet it asked
   /// for or answered, the relay gone while the app is in use), whatever streams are open: a node keeps every path warm
-  /// every few seconds, which is megabytes a day and a radio that never sleeps (docs/OPEN_NETWORK.md, section 2), and
+  /// every few seconds, which is megabytes a day and a radio that never sleeps (docs/network/open-network.md, section 2), and
   /// nothing a friend's device says can keep it up (second review, M2).
   final bool stayUp;
   final Duration idle;
@@ -112,7 +112,7 @@ class P2pDevice {
   }
 }
 
-/// The app's hold on the direct network (docs/OPEN_NETWORK.md, section 2): this device's node key and card, the cards
+/// The app's hold on the direct network (docs/network/open-network.md, section 2): this device's node key and card, the cards
 /// of the devices it links with, what it has told whom, and when its node runs. The route that carries packets over
 /// it is
 /// [carrier] (p2p_carrier.dart); the node itself is [node] (node.dart), the Rust core or a test's stand-in.

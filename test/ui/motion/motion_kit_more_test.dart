@@ -10,7 +10,7 @@ import 'package:ghost_messaging/ui/motion/motion.dart';
 
 import '../../support/list_harness.dart';
 
-/// The second half of Uplink's motion kit (lib/ui/motion, docs/motion.md): columns whose rows come and go, seats at a
+/// The second half of Uplink's motion kit (lib/ui/motion, docs/app/motion.md): columns whose rows come and go, seats at a
 /// call's table, a Copy that answers, a tick that is drawn.
 void main() {
   Future<void Function(VoidCallback)> stage(WidgetTester tester, Widget Function() child, {String motion = 'subtle'}) async {

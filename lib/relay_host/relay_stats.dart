@@ -5,7 +5,7 @@ import 'package:meta/meta.dart';
 /// Pure Dart (no Flutter), so Uplink Relay's headless half (UplinkMessenger/relay-app) makes the same stats and sends them as JSON
 /// to the device that manages it ([toJson], [fromJson]; lib/relay_host/manage.dart).
 ///
-/// What Settings › Host Relay's dashboard draws of a circle relay (docs/CIRCLE_RELAYS.md, section 1): its traffic over
+/// What Settings › Host Relay's dashboard draws of a circle relay (docs/network/circle-relays.md, section 1): its traffic over
 /// the last minute, hour and day, the month against its cap, what kind it was, its storage by kind and by room, its
 /// hops and its drive. Counts only, by the hash of each room: never a member's name or address. Made by
 /// lib/relay_host/relay_host_io.dart from the relay's own counts (services/relay/lib/traffic.dart) every few seconds while it
@@ -248,7 +248,7 @@ class DriveChoice {
   final bool own;
 
   /// The most the relay may be given on it: what is free and what it keeps there already, the whole drive where it is
-  /// empty (docs/CIRCLE_RELAYS.md, section 9: no ceiling of its own below the drive). Within 5% of full it takes no
+  /// empty (docs/network/circle-relays.md, section 9: no ceiling of its own below the drive). Within 5% of full it takes no
   /// new files.
   int get most => free + kept;
 }
@@ -272,6 +272,6 @@ class HostCircle {
   final bool mine;
 }
 
-/// How a circle stands with the relay: chosen here and not offered yet (until offers are sent, docs/CIRCLE_RELAYS.md,
+/// How a circle stands with the relay: chosen here and not offered yet (until offers are sent, docs/network/circle-relays.md,
 /// section 3), offered and waiting for its owner or an admin, accepted, or declined.
 enum HostCircleState { chosen, waiting, accepted, declined }

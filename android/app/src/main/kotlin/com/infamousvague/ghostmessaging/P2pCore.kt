@@ -6,7 +6,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * The direct network's core (native/p2p, libghost_p2p.so; docs/OPEN_NETWORK.md, section 2), as far as Kotlin has
+ * The direct network's core (native/p2p, libghost_p2p.so; docs/network/open-network.md, section 2), as far as Kotlin has
  * anything to do with it: Dart opens the library and drives it (lib/net/p2p/node_ffi.dart), but only Android's own
  * code can tell it which DNS servers the phone uses, and that takes the app's context. So when Dart starts its first
  * node, and not before, it asks here (the channel `ghost_messaging/p2p`, method `install`), and the library is

@@ -1,7 +1,7 @@
 /**
  * app.satellite.im: the app in a browser at an address of its own, apart from satellite.im's pages and the relay's
  * own answers there (/link, /files, /market), so nothing slipped into one of those can read what the app keeps in the
- * browser (docs/OPEN_NETWORK.md, part 6); until that name has a DNS record, the app is at satellite.im/app.
+ * browser (docs/network/open-network.md, part 6); until that name has a DNS record, the app is at satellite.im/app.
  * tool/build/build-web.mjs --app builds it, naming satellite.im's hub; tool/release/deploy-site.mjs --app ships it, with the block
  * that serves it. (gogho.st until 2026-12-04, Matt: "we should migrate everything through our satellite.im domain".)
  */

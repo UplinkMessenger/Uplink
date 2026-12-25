@@ -20,7 +20,7 @@ import io.flutter.plugin.common.MethodChannel
 
 /**
  * The LoRa route's link to a Meshtastic board plugged into this phone by USB (packages/uplink_routes/lib/lora/mesh_link_usb.dart,
- * docs/LORA.md). Dart does everything with the board's frames. This only opens the board's USB serial bridge, sets it to
+ * docs/network/lora.md). Dart does everything with the board's frames. This only opens the board's USB serial bridge, sets it to
  * 115200 8N1, and passes bytes both ways: `ghost_messaging/lora_usb` (`list`, `open`, `write`, `close`) and the bytes
  * the board writes on `ghost_messaging/lora_usb/bytes`.
  *

@@ -19,7 +19,7 @@ import 'host_relay_public.dart';
 import 'network.dart' show movingWords, relayLimitsWords;
 import '../../l10n/words.dart';
 
-/// Settings › Routes › Host a relay on this device (lib/relay_host; docs/OPEN_NETWORK.md, section 5): the switch,
+/// Settings › Routes › Host a relay on this device (lib/relay_host; docs/network/open-network.md, section 5): the switch,
 /// said before it is pressed (what the host sees, how long it runs, the firewall's question, what a local network
 /// sees, and that satellite.im won't take its
 /// link yet); while it runs, how it stands and its limits, this app on it, its addresses on the network (with a QR code

@@ -1,4 +1,4 @@
-/// Drawing again only what has changed (docs/performance-audit-2.md, finding 2: every message that arrived in a space
+/// Drawing again only what has changed (docs/reports/performance-audit-2.md, finding 2: every message that arrived in a space
 /// drew the members list, the rail, the conversations, the circle's list and every bubble on the screen again, about
 /// 1,250 widgets, because a room says "something changed" and not what).
 library;

@@ -588,7 +588,7 @@ class _ProfileCardState extends State<_ProfileCard> {
             child,
           ]),
         );
-    // The relay a friend is on, where it isn't this app's (docs/OPEN_NETWORK.md, section 4).
+    // The relay a friend is on, where it isn't this app's (docs/network/open-network.md, section 4).
     final theirRelay = g?.buddy == null ? '' : Buddies.instance.relayOf(g!.buddy!);
     // The name watch (lib/net/name_watch.dart): the relay now gives this friend's username to another key. They are
     // still the key that was added; this only says so.

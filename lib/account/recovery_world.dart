@@ -1,4 +1,4 @@
-/// What a start over with new keys tells and copies on this install (lib/account/recovery.dart; docs/COMPROMISE_RECOVERY.md,
+/// What a start over with new keys tells and copies on this install (lib/account/recovery.dart; docs/security/compromise-recovery.md,
 /// sections 5 to 8): friends, circles, paired computers and My files.
 library;
 

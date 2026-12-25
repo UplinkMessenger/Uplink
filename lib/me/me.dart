@@ -1627,7 +1627,7 @@ class Me extends ChangeNotifier {
     final got = await _ask({'dir': 'whois', 'name': want}, 'whois', key: _lookingFor(want));
     if (got['name'] != want || got.containsKey('at')) throw MeError('The relay server can\'t be asked about @$want right now.');
     // A name that came with a move to new keys, and one frozen while two new keys claim it (services/relay/lib/handles.dart,
-    // stage 2 of docs/COMPROMISE_RECOVERY.md): the moves are taken where they check (lib/net/moves.dart); a frozen name
+    // stage 2 of docs/security/compromise-recovery.md): the moves are taken where they check (lib/net/moves.dart); a frozen name
     // finds nobody until one claimant gives it up.
     if (got['move'] != null) Moves.instance.take(got['move']);
     if (got['moves'] is List) {
@@ -1643,7 +1643,7 @@ class Me extends ChangeNotifier {
     return _chainWins(want, found, got['move']);
   }
 
-  // --- usernames on Monad (lib/me/name_chain.dart; docs/onchain_usernames.md) ----------------------------------------
+  // --- usernames on Monad (lib/me/name_chain.dart; docs/payments/onchain-usernames.md) ----------------------------------------
 
   /// What Monad said of names looked up lately, by name, kept [_chainLife]: the "On Monad" line and the warning where it
   /// and the relay disagree.

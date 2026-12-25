@@ -6,7 +6,7 @@
 // The computer's whole window (AppShell) is drawn at a fixed size with a made-up circle of two dozen people in it, and
 // each step counts the widgets built for the first time, the widgets built again and the render objects painted; then
 // the app is gone round ten times, and what that left in memory is counted too. Counts, never times: a shared runner's times say more of its neighbours than of the app, and a
-// count is the same on every machine. docs/performance-audit-2.md is where these steps come from: its findings 2
+// count is the same on every machine. docs/reports/performance-audit-2.md is where these steps come from: its findings 2
 // (a message rebuilds the window) and 5 (opening things rebuilds three times what it builds) are still open, so their
 // counts are here to fall, and anything here that rises by itself is what this is for.
 //
@@ -269,7 +269,7 @@ void main() {
       // Round and back: what a visit leaves behind. The first goes uncounted, since it makes what is kept on purpose.
       // The VM is asked over its own web socket, which a widget test's stand-in for the network would refuse. What it
       // says is left is not a leak by itself: a test build's engine and its debugging records keep pages the real app
-      // lets go (docs/performance-audit-2.md found none left in it), as many every time. A page the app itself begins to
+      // lets go (docs/reports/performance-audit-2.md found none left in it), as many every time. A page the app itself begins to
       // hold on to comes on top of those.
       Future<Map<String, (int, int)>> alive() async =>
           await tester.runAsync(() async {

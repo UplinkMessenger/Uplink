@@ -798,7 +798,7 @@ class OpenRequest {
       );
 }
 
-/// A computer this phone is paired with (android/.../Desk.kt, docs/desktop.md).
+/// A computer this phone is paired with (android/.../Desk.kt, docs/app/desktop.md).
 class Computer {
   const Computer({required this.id, required this.name, this.mode = 'both', this.relay = '', this.since, this.seen, this.via});
   final String id;
@@ -1038,7 +1038,7 @@ class Sms {
   /// offers no way into a call.
   static bool browserCalls = false;
 
-  /// Files spaces in a browser (GMFB-30; docs/OPEN_NETWORK.md part 6): lib/web/app.dart sets this as the page starts,
+  /// Files spaces in a browser (GMFB-30; docs/network/open-network.md part 6): lib/web/app.dart sets this as the page starts,
   /// on in every build unless it left them out (`tool/build/build-web.mjs --no-files`, which says
   /// `--dart-define=GHOST_WEB_FILES=false`). Off, a browser offers no Files space.
   static bool browserFiles = false;

@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
  * the microphone's from this hook, and everyone else's from a tap on their decoded track ([hear]). The app used to
  * ask WebRTC for a connection's whole statistics seven times a second for each person in the call just to read one
  * number from them, which was about a third of what a quiet call cost the phone (Matt, 2026-11-24: "please see what
- * you can do about the high CPU usage"; docs/performance-audit.md, "Calls").
+ * you can do about the high CPU usage"; docs/reports/performance-audit.md, "Calls").
  */
 object VoiceFx : AudioProcessingAdapter.ExternalAudioFrameProcessing {
     private val handle: Long by lazy {

@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/inbox/kept_writer.dart';
 
-/// docs/performance-audit.md, finding 4: a network's chats are written by another isolate, a run of changes as one
+/// docs/reports/performance-audit.md, finding 4: a network's chats are written by another isolate, a run of changes as one
 /// write, where the whole store was written on the thread that draws after every event.
 void main() {
   late Directory dir;

@@ -9,7 +9,7 @@ import 'package:ghost_messaging/ui/account/safety_number_ui.dart';
 
 import '../support/list_harness.dart';
 
-// Safety numbers for friends by username (docs/COMPROMISE_RECOVERY.md, stage 0).
+// Safety numbers for friends by username (docs/security/compromise-recovery.md, stage 0).
 void main() {
   // As friends' keys are kept (Buddy.key, Buddies.me): base64.
   String keyOf(NetKeys k) => base64Encode(k.public);

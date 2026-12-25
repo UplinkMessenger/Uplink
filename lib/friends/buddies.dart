@@ -94,7 +94,7 @@ class Buddy {
   /// The links they typed for their profile (lib/me/own_links.dart), as they last said: theirs by their word alone.
   final List<OwnLink> own;
 
-  /// The ids they had before they started over with new keys (lib/net/moves.dart; docs/COMPROMISE_RECOVERY.md,
+  /// The ids they had before they started over with new keys (lib/net/moves.dart; docs/security/compromise-recovery.md,
   /// section 5), the oldest first: packets and circle members under them fold into this person, and nothing is sealed
   /// to them.
   final List<String> was;
@@ -212,7 +212,7 @@ abstract class BuddiesMine {
   bool get handingOver;
 }
 
-/// What a [BuddiesPort] adds where relays talk to each other (docs/OPEN_NETWORK.md, section 4): this account's home
+/// What a [BuddiesPort] adds where relays talk to each other (docs/network/open-network.md, section 4): this account's home
 /// record and the giving of friends' records to the relay ([Homes]), and whether what was sent someone crossed to their
 /// relay. A port without it knows one relay only, as every port did before: nobody on another relay can be added
 /// through it, and nothing else changes.
@@ -258,7 +258,7 @@ abstract class BuddiesHeld {
 /// The list is kept on the phone (`buddies`), and the phone works out the key each pair seals with from it, so the
 /// routes reach them as they reach anyone encryption is on with.
 ///
-/// **Friends on another relay** (docs/OPEN_NETWORK.md, section 4). `maya@relay.example` is asked of that relay
+/// **Friends on another relay** (docs/network/open-network.md, section 4). `maya@relay.example` is asked of that relay
 /// ([Homes.whois]) and kept with her home record,
 /// which this app's relay is given so it can pass packets on to hers; nothing else about sending changes. The ask
 /// carries the asker's own record (`h`), so the answer can find its way back, and friends tell each other their
@@ -417,7 +417,7 @@ class Buddies extends ChangeNotifier {
     await _save();
   }
 
-  // --- starting over with new keys (docs/COMPROMISE_RECOVERY.md, section 5; stage 1, the read side) ----------------
+  // --- starting over with new keys (docs/security/compromise-recovery.md, section 5; stage 1, the read side) ----------------
   //
   // A friend who thinks a device of theirs was copied starts over: new words, a new identity, and a move statement
   // signed by both (lib/net/move_statement.dart). Whatever way it comes (the relay, an envelope of kind `moved`, a home
@@ -444,7 +444,7 @@ class Buddies extends ChangeNotifier {
 
   /// This account started over with new keys (lib/account/recovery.dart, the write side): [mv] said to each friend not in
   /// [done], in the clear as a hello is, since a friend can open nothing sealed by the new keys until they know them and
-  /// the statement carries them (docs/COMPROMISE_RECOVERY.md, section 2). Each told is added to [done]. How many of how
+  /// the statement carries them (docs/security/compromise-recovery.md, section 2). Each told is added to [done]. How many of how
   /// many friends are told.
   Future<({int told, int of})> tellMoved(MoveStatement mv, Set<String> done) async {
     final to = [for (final b in all) if (b.state == 'yes' || b.state == contestedState) b.id];
@@ -615,7 +615,7 @@ class Buddies extends ChangeNotifier {
     final list = r['list'];
     if (list is List) {
       // Asked of the phone every twenty seconds: the listeners (the rail, people's faces) are told only when the
-      // friends are different from the last asking (docs/performance-audit.md, finding 8).
+      // friends are different from the last asking (docs/reports/performance-audit.md, finding 8).
       final said = jsonEncode(list);
       final same = said == _lastSaid;
       _lastSaid = said;
@@ -779,7 +779,7 @@ class Buddies extends ChangeNotifier {
     });
   }
 
-  // --- home records (docs/OPEN_NETWORK.md, section 4) ---------------------------------------------------------------
+  // --- home records (docs/network/open-network.md, section 4) ---------------------------------------------------------------
 
   BuddiesAcross? get _across => _port is BuddiesAcross ? _port as BuddiesAcross : null;
   Homes? get _homes => _across?.homes;
@@ -1064,7 +1064,7 @@ class Buddies extends ChangeNotifier {
   /// at most. So a friend who first hears this account's, or one who moved, always ends up holding it, and one on an
   /// app from before is sent it once and no more (found in the review, 2026-11-23).
   void _heardHome(String from, Object? said, Object? has) {
-    // A home record that carries a move (`m`, docs/COMPROMISE_RECOVERY.md, section 2): said by the old identity.
+    // A home record that carries a move (`m`, docs/security/compromise-recovery.md, section 2): said by the old identity.
     if (said is Map && said['m'] != null) _heardMove(from, {'m': said['m']});
     final had = byId(from);
     if (had == null || had.state == 'blocked') return;

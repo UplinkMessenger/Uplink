@@ -14,7 +14,7 @@ Libraries and programs the app uses that aren't written in Dart. The scripts in 
 | [media](media/) | The video player's libraries, built from pinned sources | Build scripts |
 | [whispers](whispers/) | Mutes the microphone for a call while the person whispers to someone, in WebRTC's capture hook | C |
 
-`bridges`, `p2p` and `voicefx` are [repositories of their own](../docs/REPOS.md#parts-pinned-from-their-own-repositories), each pinned here at one commit. `make bootstrap` fetches them.
+`bridges`, `p2p` and `voicefx` are [repositories of their own](../docs/development/repos.md#parts-pinned-from-their-own-repositories), each pinned here at one commit. `make bootstrap` fetches them.
 
 A bridge's version is the hash of its folder. Any change there, even to a comment, means building and publishing that helper again. [helper_pins.mjs](../tool/lib/helper_pins.mjs) has the details.
 

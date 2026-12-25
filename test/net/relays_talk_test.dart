@@ -17,7 +17,7 @@ import '../support/hub_pair.dart';
 import '../support/relay_app.dart';
 import '../support/relay_net.dart';
 
-/// Two people whose apps use different relays, friends (docs/OPEN_NETWORK.md, section 4). Each install here is the
+/// Two people whose apps use different relays, friends (docs/network/open-network.md, section 4). Each install here is the
 /// app's own code from the hub's route up:
 /// a HubCarrier signed in to its relay, the switchboard that seals and opens, the home keeping (lib/net/homes.dart)
 /// and friends by username (lib/friends/buddies.dart). The relays are real hubs with real federation, in memory

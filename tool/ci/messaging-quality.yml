@@ -1,6 +1,6 @@
 # Uplink's code quality, reported by CI (Matt, 2026-12-11: "code quality reports, unit tests, e2e tests, and more"). Each
 # language's own tools read the app and its parts, tool/ci/quality_report.dart puts what they said together and compares it
-# with the last run, and the run's page shows it. docs/QUALITY.md says what is measured and why, and what turns a run red.
+# with the last run, and the run's page shows it. docs/development/quality.md says what is measured and why, and what turns a run red.
 #
 # WHERE THIS RUNS. In InfamousVague/glyph, whose messaging/ holds each release, parts and all: Uplink's own repository
 # can't start a job (tool/lib/runners.mjs). This file is the source of glyph's .github/workflows/messaging-quality.yml;

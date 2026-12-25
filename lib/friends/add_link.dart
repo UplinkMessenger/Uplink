@@ -4,7 +4,7 @@
 /// without the app, leading to it.
 ///
 /// `#KEY` is the person's whole account name, 32 hex digits (the first 16 bytes of the SHA-256 of their key, as
-/// NetCrypto.idOf makes it), after `#` so a browser never sends it to any server (docs/OPEN_NETWORK.md, section 3: the
+/// NetCrypto.idOf makes it), after `#` so a browser never sends it to any server (docs/network/open-network.md, section 3: the
 /// name watch). The app refuses the relay's answer for the username where its key doesn't make that name
 /// (Buddies.add's keyPrefix): a relay that gives the username to someone else can't slip them in through the link. All
 /// 32 digits, not 8 (the review, S3): 8 is 32 bits, and a relay could search out a key whose name begins the same in some

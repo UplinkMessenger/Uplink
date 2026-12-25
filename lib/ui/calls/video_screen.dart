@@ -81,7 +81,7 @@ class VideoScreen extends StatefulWidget implements UsagePage {
   final bool? desk;
 
   /// The file is a copy made only to be played here (a computer's copy of a video on the phone, lib/desktop/remote.dart):
-  /// removed once the screen has gone, so nothing of a conversation stays on the computer's disk (docs/desktop.md).
+  /// removed once the screen has gone, so nothing of a conversation stays on the computer's disk (docs/app/desktop.md).
   final bool dropFile;
 
   /// What usage events call this page (lib/analytics).

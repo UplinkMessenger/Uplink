@@ -185,7 +185,7 @@ Buddy? callableFriend(List<Person> people, {bool group = false}) {
 /// and leaves the call it had made. [context] is where it is said; [shell] is the app's frame where [context] is not
 /// under it (the frame's own, for the command palette).
 Future<void> callFriend(BuildContext context, Buddy b, {required bool video, AppShellState? shell}) async {
-  // A call's room is on one relay (docs/OPEN_NETWORK.md, section 4: rooms don't cross relays yet): a friend on
+  // A call's room is on one relay (docs/network/open-network.md, section 4: rooms don't cross relays yet): a friend on
   // another would ring and never be met in it, so they are not rung.
   if (Buddies.instance.apart(b)) {
     toast(context, callElsewhereWords(b.shown, Buddies.instance.relayOf(b)));
@@ -811,7 +811,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   Buddy? get _movedFriend => !_group && _people.length == 1 ? Buddies.instance.byAddress(_people.first.address) : null;
 
   /// [messages] (newest first) with a line for each time the friend started over with new keys, and one where their old
-  /// keys were moved twice and this person is to pick, where each falls among them (docs/COMPROMISE_RECOVERY.md,
+  /// keys were moved twice and this person is to pick, where each falls among them (docs/security/compromise-recovery.md,
   /// section 5).
   List<Message> _withMoveLines(List<Message> messages, {required bool whole}) {
     final b = _movedFriend;
@@ -2349,7 +2349,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         inset: EdgeInsets.only(right: ChatRail.gutterFor(msgs.length, context: context), bottom: t.space(3)),
         // Built a row at a time, as each comes near the screen: every message held was made a widget at every build
         // (120 at first, 300 more a page), with what the plugins find in each one's words
-        // (docs/performance-audit.md, finding 3).
+        // (docs/reports/performance-audit.md, finding 3).
         // The chat's map in the gutter at its right (lib/ui/chat/chat_rail.dart).
         child: ChatRail(
           controller: _scroll,

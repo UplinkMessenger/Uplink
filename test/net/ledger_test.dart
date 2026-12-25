@@ -15,7 +15,7 @@ import '../support/direct_world.dart';
 import '../support/fake_p2p.dart';
 import '../support/hub_pair.dart';
 
-/// Checking the relay (docs/OPEN_NETWORK.md, section 3): the ledger of what went to each friend and came from them
+/// Checking the relay (docs/network/open-network.md, section 3): the ledger of what went to each friend and came from them
 /// (lib/net/ledger.dart), and comparing it over a direct link to find what the relay dropped or kept back. Installs
 /// wired as the app wires them
 /// (support/direct_world.dart), over a real hub in memory that a test can make drop what it says (support/hub_pair.dart)

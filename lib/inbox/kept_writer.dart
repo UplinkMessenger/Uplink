@@ -61,7 +61,7 @@ class KeptAhead {
   static Future<Map?> _elsewhere(String path) => runAside(() => readKept(File(path)));
 }
 
-/// Keeps a network's chats in its file without holding up the screen (docs/performance-audit.md, finding 4).
+/// Keeps a network's chats in its file without holding up the screen (docs/reports/performance-audit.md, finding 4).
 ///
 /// Signal, WhatsApp and Matrix each keep every chat and every message in one file, and each used to write the whole
 /// of it, as JSON, on the thread that draws, 400 ms after every message, receipt, reaction or name: a pause that

@@ -1,4 +1,4 @@
-// A Files space's screens in a browser's page (GMFB-30; docs/OPEN_NETWORK.md part 6): only where the build has them
+// A Files space's screens in a browser's page (GMFB-30; docs/network/open-network.md part 6): only where the build has them
 // (Sms.browserFiles), and there nothing is ever opened in a tab of the app's own address; what came down is read back
 // from where the tab holds it.
 import 'dart:convert';

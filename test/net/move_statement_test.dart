@@ -7,7 +7,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/move_statement.dart';
 import 'package:ghost_messaging/net/moves.dart';
 
-/// Move statements and the rules every reader applies (docs/COMPROMISE_RECOVERY.md, sections 2 and 12; stage 1, the
+/// Move statements and the rules every reader applies (docs/security/compromise-recovery.md, sections 2 and 12; stage 1, the
 /// read side). test/vectors/move_v1.json holds the signed bytes and statements, good and bad with why; this test writes
 /// it (UPDATE_MOVE_VECTORS=1, or where it is missing) and holds the app to it. The relay's tests read the same file
 /// once it checks moves (stage 2).

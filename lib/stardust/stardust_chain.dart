@@ -1,4 +1,4 @@
-/// Where Stardust lives as a token, and how many of the token's units make one Stardust (docs/stardust_token.md).
+/// Where Stardust lives as a token, and how many of the token's units make one Stardust (docs/payments/stardust-token.md).
 ///
 /// **Stardust is app points first.** Earning and spending stay in the relay's own ledger, free and instant; the chain
 /// only comes in when someone withdraws free Stardust as tokens (a voucher the relay signs, claimed on the bridge) or

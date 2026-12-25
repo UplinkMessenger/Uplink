@@ -48,7 +48,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # The parts kept in repositories of their own, at the commits this one pins (docs/REPOS.md).
+      # The parts kept in repositories of their own, at the commits this one pins (docs/development/repos.md).
       - run: git submodule update --init --depth 1 -- native packages services
 
       # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release/release.mjs).

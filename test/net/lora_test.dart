@@ -11,7 +11,7 @@ import 'package:uplink_routes/lora/meshtastic_wire.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
-/// The LoRa route (lib/net/lora, docs/LORA.md): Meshtastic's frames and messages, and Uplink texts crossing a mesh of
+/// The LoRa route (lib/net/lora, docs/network/lora.md): Meshtastic's frames and messages, and Uplink texts crossing a mesh of
 /// stand-in boards, sealed, in pieces where they are long, answered.
 
 /// A mesh of stand-in Meshtastic boards: what one board's app writes is read as a board reads it, and handed to the

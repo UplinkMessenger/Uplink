@@ -1,6 +1,6 @@
 // Tests which can appear green on an ordinary VM run even when native
 // libraries, the model or the published helper downloads were never tried.
-// See docs/TESTING.md for the macOS prerequisites.
+// See docs/development/testing.md for the macOS prerequisites.
 import 'dart:convert';
 import 'dart:io';
 
@@ -132,7 +132,7 @@ Future<void> main(List<String> args) async {
       if (!File(path).existsSync()) path,
   ];
   if (!Platform.isMacOS || missing.isNotEmpty) {
-    throw StateError('Requires macOS with the native fixtures in docs/TESTING.md. Missing ${missing.join(', ')}');
+    throw StateError('Requires macOS with the native fixtures in docs/development/testing.md. Missing ${missing.join(', ')}');
   }
   final out = Directory(env['UPLINK_QA_OUT'] ?? 'build/qa')..createSync(recursive: true);
   final log = File('${out.path}/optional-native.jsonl');

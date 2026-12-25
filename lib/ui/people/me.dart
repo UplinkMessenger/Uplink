@@ -1,4 +1,4 @@
-/// Settings › Me and Settings › Friends joining. What they show is lib/me/me.dart's; docs/me.md says what the relay
+/// Settings › Me and Settings › Friends joining. What they show is lib/me/me.dart's; docs/app/me.md says what the relay
 /// server keeps of it.
 library;
 

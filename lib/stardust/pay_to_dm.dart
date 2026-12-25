@@ -1,4 +1,4 @@
-/// Pay to DM me (GMFB-161; docs/tips_and_pay_to_dm.md). Matt's choices, 2026-12-12: the relay holds a stranger's
+/// Pay to DM me (GMFB-161; docs/payments/tips-and-pay-to-dm.md). Matt's choices, 2026-12-12: the relay holds a stranger's
 /// Stardust ("Relay now"), back to them after 7 days unanswered ("Refund after 7 days"), the setting in Settings ›
 /// Privacy, and 5% kept by Uplink of what is kept ("5% fee like CirclePass").
 ///

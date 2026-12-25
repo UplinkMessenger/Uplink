@@ -30,7 +30,7 @@ class RewardRules {
   final double up;
 
   /// Whether a relay is paid only where several of Uplink's relays saw it up, each day posted on Monad
-  /// (services/relay/lib/relay_proofs.dart, docs/relay_proofs.md), and how many must have (null until a day was paid so).
+  /// (services/relay/lib/relay_proofs.dart, docs/payments/relay-proofs.md), and how many must have (null until a day was paid so).
   final bool proofs;
   final int? quorum;
 

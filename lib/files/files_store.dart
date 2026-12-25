@@ -173,7 +173,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   final String Function() _myName;
   final void Function(VoiceChannel c, String words)? _announce;
 
-  /// A page in a browser (docs/OPEN_NETWORK.md, part 6): the same lists, rules, sealing and queue, with the bytes
+  /// A page in a browser (docs/network/open-network.md, part 6): the same lists, rules, sealing and queue, with the bytes
   /// coming from the file a person picked ([uploadSources]) and going into the tab ([HeldFiles]), and nothing kept: no
   /// list, queue or file on disk (a page has none), so a space's list is read from the relay as it opens and an upload
   /// stops with the tab. A test of the browser's way sets it on a computer.
@@ -1829,7 +1829,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     return plain;
   }
 
-  /// A browser's download (docs/OPEN_NETWORK.md, part 6): read from the relay as it streams, opened [16] chunks at a
+  /// A browser's download (docs/network/open-network.md, part 6): read from the relay as it streams, opened [16] chunks at a
   /// time by the browser's own AES-GCM, each handed to the tab as it opens ([HeldFiles]) and hashed as it goes, then
   /// checked against its SHA-256 as the app checks its part file. Held for the tab's life under the address [fetch]
   /// gives; nothing is kept once the tab closes. Stopped, nothing is held. A cut connection is read again from the
@@ -2139,7 +2139,7 @@ class FilesSpace {
 
   /// The log is kept by another isolate, soon after it changes (lib/inbox/kept_writer.dart): the whole of it, which
   /// only grows, was made JSON and written on the thread that draws at each refresh and each packet
-  /// (docs/performance-audit.md, finding 4). Of a long one, what came since the last time alone ([KeptLog]).
+  /// (docs/reports/performance-audit.md, finding 4). Of a long one, what came since the last time alone ([KeptLog]).
   late final KeptWriter _writer = KeptWriter(
     file: () => _file,
     snapshot: () => _keptLog.next(_log, seq: seq, strict: _strictAfter, info: info?.toJson()),
@@ -2216,7 +2216,7 @@ class FilesSpace {
     if (_ensured && rv <= _toldRv) return;
     final said = roster == null ? null : _store._statement(channel, roster);
     // The circle the space is in, by its room's hash (the relay takes it only from the space's owner): the relay counts
-    // the room the circle's own relays give it (docs/CIRCLE_RELAYS.md, section 5). Not for a blend, whose files are no
+    // the room the circle's own relays give it (docs/network/circle-relays.md, section 5). Not for a blend, whose files are no
     // one circle's.
     final seed = channel.circle;
     final circle = seed == null || channel.blend ? null : Circles.instance.bySeed(seed);

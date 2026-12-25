@@ -107,7 +107,7 @@ class PairingAttempt {
   bool get expired => DateTime.now().difference(started) > PhoneLink.pairingLife;
 }
 
-/// The Mac's link to the phone (docs/desktop.md): pairing with it, staying connected to it, asking it things.
+/// The Mac's link to the phone (docs/app/desktop.md): pairing with it, staying connected to it, asking it things.
 ///
 /// **Which way.** With the pairing set to both, the local network is tried first: the places the phone may be
 /// listening (where it was last, what Bonjour finds, an address given by hand), one after another. Only when none

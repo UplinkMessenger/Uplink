@@ -122,7 +122,7 @@ class PhoneError implements Exception {
   String toString() => message;
 }
 
-/// One connection to the phone, from the Mac's side (the phone's is android DeskSession.kt; docs/desktop.md).
+/// One connection to the phone, from the Mac's side (the phone's is android DeskSession.kt; docs/app/desktop.md).
 ///
 /// [open] says hello in the clear (which pairing, a random number, a throwaway public key), takes the phone's hello
 /// back, makes the connection's two keys and says `ready` sealed, which is what shows the phone that this Mac holds

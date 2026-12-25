@@ -9,7 +9,7 @@ import 'package:uplink_voice/rtc.dart' show CallSeen;
 /// What is only ever looked at stops while it can't be: a call's sound goes on, but how loud each voice is, read
 /// several times a second to ripple a face, is not read (packages/uplink_voice/lib/rtc.dart). Matt, 2026-11-24, with Android's battery
 /// page saying "High CPU usage" under the app: "please see what you can do about the high CPU usage"; a call cost the
-/// same with the phone in a pocket as with its screen on (docs/performance-audit.md, "Calls").
+/// same with the phone in a pocket as with its screen on (docs/reports/performance-audit.md, "Calls").
 ///
 /// True until [follow] has been called and the app has been put away: where nothing follows the app's state (a
 /// test with no binding), everything runs as if seen.

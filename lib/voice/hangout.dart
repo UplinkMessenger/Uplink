@@ -697,7 +697,7 @@ class HangoutRoom extends ChangeNotifier {
   /// the pin, what the automod holds, the keys. Not a message, an edit, a deletion, a vote, a reaction or a file on its
   /// way, of which a busy space has several a second; but told too where a message changes who is known to write here.
   /// For what draws the people or the rules and no message (the members, the composer); whatever draws the words listens
-  /// to the room itself, which tells both (docs/performance-audit-2.md, finding 2).
+  /// to the room itself, which tells both (docs/reports/performance-audit-2.md, finding 2).
   Listenable get shape => _shape;
   final _RoomShape _shape = _RoomShape();
 

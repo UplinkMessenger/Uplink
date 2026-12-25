@@ -1,5 +1,5 @@
 // The Start over pages (lib/ui/account/start_over_screens.dart), which give an account new keys after someone else had access.
-// Checks each lock on the way in, and that a stop halfway says how far it got. See docs/COMPROMISE_RECOVERY.md.
+// Checks each lock on the way in, and that a stop halfway says how far it got. See docs/security/compromise-recovery.md.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -71,7 +71,7 @@ class _DevicePrompt extends AppLock {
   }
 }
 
-/// Starting over's pages (lib/ui/account/start_over_screens.dart; docs/COMPROMISE_RECOVERY.md, section 10).
+/// Starting over's pages (lib/ui/account/start_over_screens.dart; docs/security/compromise-recovery.md, section 10).
 void main() {
   late Device phone;
   late Recovery r;

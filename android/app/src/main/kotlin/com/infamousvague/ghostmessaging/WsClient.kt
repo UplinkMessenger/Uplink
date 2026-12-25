@@ -16,7 +16,7 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /**
- * A WebSocket client (RFC 6455), as much of one as the relay needs (docs/desktop.md): `ws://` and `wss://`, text
+ * A WebSocket client (RFC 6455), as much of one as the relay needs (docs/app/desktop.md): `ws://` and `wss://`, text
  * and binary messages, pings answered. Android gives apps no WebSocket client of its own, and the app takes on no
  * networking library for this one connection. Nothing here touches Android (WsClientTest).
  *

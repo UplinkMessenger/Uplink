@@ -103,7 +103,7 @@ class ProofCheck {
 }
 
 /// A statement signed with the account's key, to paste anywhere (GMFB-33: "Sign a short statement with the account key
-/// so people can prove an account is theirs elsewhere"). docs/proofs.md is the format for anyone checking one with
+/// so people can prove an account is theirs elsewhere"). docs/security/proofs.md is the format for anyone checking one with
 /// standard tools, and tool/check-proof.mjs checks one with nothing but Node.
 ///
 ///     -----BEGIN GHOST PROOF-----

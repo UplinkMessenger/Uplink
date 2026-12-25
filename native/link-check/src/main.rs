@@ -1,4 +1,4 @@
-//! Proves a link helper links two devices (docs/OPEN_NETWORK.md section 2; docs/SELF_HOSTING.md, "A link helper for
+//! Proves a link helper links two devices (docs/network/open-network.md section 2; docs/network/self-hosting.md, "A link helper for
 //! direct links"). A link helper is iroh's relay server: devices on the direct network find each other through it,
 //! and fall back on it when no straight path can be made. tool/build/build-link.sh builds it, tool/release/deploy-link.mjs puts
 //! ours on the box.

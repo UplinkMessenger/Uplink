@@ -14,7 +14,7 @@ import 'switchboard.dart';
 /// What makes a timer: `Timer.new`, or a test's clock.
 typedef LedgerTimer = Timer Function(Duration after, void Function() then);
 
-/// What the relay got wrong, as a comparison over a direct link found it (docs/OPEN_NETWORK.md, section 3).
+/// What the relay got wrong, as a comparison over a direct link found it (docs/network/open-network.md, section 3).
 enum LedgerWrongKind {
   /// It said it passed a friend's message on to this device, which was connected to it then, and the message never came.
   passed,
@@ -220,7 +220,7 @@ class _Book {
   }
 }
 
-/// The ledger (docs/OPEN_NETWORK.md, section 3): for each friend, what was **sent** them (the envelope's name, when,
+/// The ledger (docs/network/open-network.md, section 3): for each friend, what was **sent** them (the envelope's name, when,
 /// the route, what the route said: passed or kept, whether it was answered) and what was **got** from them (name,
 /// when, the route), for
 /// [keepFor] and at most [most] of each. The switchboard tells it ([SendLog]); [LedgerCheck] compares it with a
@@ -812,7 +812,7 @@ class Ledger extends ChangeNotifier implements SendLog {
   }
 }
 
-/// Comparing over a direct link (docs/OPEN_NETWORK.md, section 3): when a direct stream to a friend's device has been
+/// Comparing over a direct link (docs/network/open-network.md, section 3): when a direct stream to a friend's device has been
 /// proved, and every [every] while it stays open, the two devices tell each other their lists of what went between
 /// them, sealed, in envelopes of kind [kind] that go **only by the direct route**, on that stream, and never ask to
 /// be answered:

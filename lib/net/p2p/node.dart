@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-/// The direct network as the app holds it (docs/OPEN_NETWORK.md, section 2).
+/// The direct network as the app holds it (docs/network/open-network.md, section 2).
 ///
 /// A device is a **node**: a key made on the device, whose public half is its **node id** (64 hex digits). A node
 /// offers one thing, framed streams to another node by its id, on a numbered **channel**. How a stream gets there

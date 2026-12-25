@@ -281,7 +281,7 @@ class CurlSync {
 
   /// On the phone, for a paired computer that asks ('signins' across the link): the sign-ins this phone holds, and
   /// those the account keeps where this phone can read them, by service, newer winning. Only a computer paired with
-  /// this phone can ask, and the link is sealed end to end (docs/desktop.md). The computer says which it holds itself as
+  /// this phone can ask, and the link is sealed end to end (docs/app/desktop.md). The computer says which it holds itself as
   /// it asks (`held`), and this phone signs in with those.
   Future<Map<String, Object?>> forComputer(Map<String, Object?> args) async {
     final app = this.app;

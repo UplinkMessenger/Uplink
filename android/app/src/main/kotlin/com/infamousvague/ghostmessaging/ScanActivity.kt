@@ -48,7 +48,7 @@ object Scan {
 }
 
 /**
- * The camera, looking for the QR code a computer shows to pair with (docs/desktop.md). The picture never leaves the
+ * The camera, looking for the QR code a computer shows to pair with (docs/app/desktop.md). The picture never leaves the
  * phone: each frame's brightness is read here by ZXing, and the first code that is one of ours ends the screen with
  * its words. Opened by `deskScan` (MainActivity); the camera permission is asked for here, the first time.
  */

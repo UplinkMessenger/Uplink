@@ -94,7 +94,7 @@ class _MotionCueState extends State<MotionCue> with SingleTickerProviderStateMix
   }
 
   /// Built once for a cue and not on its way: what moves is a finished picture, so neither the control nor the list or
-  /// page it is in is painted again for it (docs/motion.md).
+  /// page it is in is painted again for it (docs/app/motion.md).
   @override
   Widget build(BuildContext context) {
     final style = _style!;

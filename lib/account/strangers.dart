@@ -7,7 +7,7 @@ import '../me/me.dart' show MeStore;
 import 'account.dart' show AccountDevice;
 
 /// A device using this account that isn't on its list (Matt, 2026-12-05, of the gap "Keys heal after a device is broken
-/// into": "Start with A1"; docs/FORWARD_SECRECY.md, "A device that isn't on your list").
+/// into": "Start with A1"; docs/security/forward-secrecy.md, "A device that isn't on your list").
 ///
 /// **Why.** Every device of an account holds its recovery words and identity key. Someone who copies a device once can
 /// sign in to the relay's hub as one more device of the identity, with a name of their own making, and offer prekeys of

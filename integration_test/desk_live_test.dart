@@ -18,7 +18,7 @@ import 'package:ghost_messaging/ui/account/computers.dart';
 import 'package:glacier/glacier.dart' show GlacierPressable;
 import 'package:integration_test/integration_test.dart';
 
-/// The real Mac app, started and driven here, against the real phone app on an emulator (docs/desktop.md, "Trying
+/// The real Mac app, started and driven here, against the real phone app on an emulator (docs/app/desktop.md, "Trying
 /// it"). It is half of a run: this presses the Mac's buttons and says what it sees, a line at a time, and whoever
 /// runs it presses the phone's (adb) as the lines ask:
 ///

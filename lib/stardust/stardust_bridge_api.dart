@@ -371,7 +371,7 @@ class StardustV2Info {
   StardustChain get onChain => stardustChainWith(token: token, bridge: bridge);
 }
 
-/// The relay's hold wallet for tips and paid first messages (GMFB-161; docs/tips_and_pay_to_dm.md), as `GET /stardust`
+/// The relay's hold wallet for tips and paid first messages (GMFB-161; docs/payments/tips-and-pay-to-dm.md), as `GET /stardust`
 /// says it under `v2.hold`: where a tip or a stranger's payment is signed to, what Uplink takes of it, and the limits.
 class StardustHoldInfo {
   const StardustHoldInfo({required this.wallet, required this.feeBps, required this.refundDays, required this.tipMin, required this.tipMax, required this.dmMin, required this.dmMax});

@@ -10,7 +10,7 @@ import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 // Matt, 2026-11-24, with Android's battery page saying "High CPU usage" under the app: "please see what you can do
-// about the high CPU usage on the app" (docs/performance-audit.md, "Calls and a paired computer").
+// about the high CPU usage on the app" (docs/reports/performance-audit.md, "Calls and a paired computer").
 void main() {
   group('the mark a phone gives its answer to a paired computer', () {
     test('is the same for the same answer, and another for any change in it', () {

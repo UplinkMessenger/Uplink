@@ -1,5 +1,5 @@
 // Introducing two friends to each other (lib/friends/introductions.dart), played by three people in memory. They can
-// write to each other only after both have said yes with a signature. See docs/friends.md.
+// write to each other only after both have said yes with a signature. See docs/app/friends.md.
 
 import 'dart:async';
 import 'dart:convert';

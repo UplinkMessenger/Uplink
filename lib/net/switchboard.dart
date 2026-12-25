@@ -92,7 +92,7 @@ abstract class PeerBook {
 /// Chooses a route for each thing sent, and makes one stream of what all of them bring.
 ///
 /// **Sending.** The routes are tried in the person's order ([order]; the relay's hub, then the direct route, then
-/// the local network, then SMS, where they have not said: the relay comes first, docs/OPEN_NETWORK.md). One is
+/// the local network, then SMS, where they have not said: the relay comes first, docs/network/open-network.md). One is
 /// passed over when it is switched off ([off]), is not up, does not reach that person, cannot hold the packet even
 /// in pieces, or costs money and this is not something worth money ([send]'s `metered`). On a route where an answer
 /// comes at once the answer is waited for, and with none the next route is tried; the other end knows a second copy
@@ -130,7 +130,7 @@ abstract class PeerBook {
 /// is answered with this device's prekey (`fsk`), so the sender's next try (Friends sends again until answered)
 /// reaches it.
 ///
-/// **The ledger** (lib/net/ledger.dart, docs/OPEN_NETWORK.md section 3). Where [log] is given it is told what each
+/// **The ledger** (lib/net/ledger.dart, docs/network/open-network.md section 3). Where [log] is given it is told what each
 /// route took and what the route said of it, what came and by which route, what was answered, and what came that
 /// could not be opened here ([SendLog]). What the ledger's comparing over a direct link finds is said back through
 /// [held] (what is still held to send again), [sendOn] (by the link that asked, never another way) and [answeredBy] (an
@@ -414,7 +414,7 @@ class Switchboard {
   Future<Delivery> send(Peer peer, Envelope envelope, {bool metered = false, bool urgent = false, bool sealed = true, Set<String>? only, Arrived? answering, bool linksOnly = false}) async {
     if (answering != null) only = {answering.carrier};
     // An identity that started over with new keys (lib/net/moves.dart) is no one now: whoever still holds its key is
-    // likely the one who copied it (docs/COMPROMISE_RECOVERY.md, section 5).
+    // likely the one who copied it (docs/security/compromise-recovery.md, section 5).
     if (Moves.instance.retired(peer.id)) return Delivery(envelope.id, tried: const ['they started over with new keys']);
     // And this device's own identity, moved from another device: it sends nothing until it signs in again with the new
     // words (section 7), since its key is one the copier holds too.
@@ -441,7 +441,7 @@ class Switchboard {
       // forward-secret packets (a build from before, or one gone quiet), everything goes so that it can.
       final old = envelope.kind == 'ack' || envelope.kind == fsAsk || targets.isEmpty;
       // Post-quantum where it is used with them and every device sealed for has offered its ML-KEM key, and the packet,
-      // 1,088 bytes a device bigger, still fits the largest route that takes big packets (docs/POST_QUANTUM.md).
+      // 1,088 bytes a device bigger, still fits the largest route that takes big packets (docs/security/post-quantum.md).
       final pq = !old && fs.pqReady(peer.id, targets, me: me) && Packet.head + ForwardSecrecy.pqSize(targets.length, clear.length) <= _bigRoom;
       // Their devices all read what the audit of 2026-12-11 added: what goes sealed the old way goes under the key of
       // its own direction (M1), and a post-quantum packet bound to the keys it was sealed to (L5).

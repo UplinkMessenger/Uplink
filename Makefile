@@ -6,7 +6,7 @@
 bootstrap: parts
 	flutter pub get --enforce-lockfile
 
-# The parts kept in repositories of their own, at the commits this one pins (docs/REPOS.md).
+# The parts kept in repositories of their own, at the commits this one pins (docs/development/repos.md).
 parts:
 	git submodule update --init -- native packages services
 

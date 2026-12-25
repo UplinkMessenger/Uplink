@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/me/identity.dart';
 import 'package:uplink_crypto/crypto.dart';
 
-/// An account's did:key and the statements it signs (GMFB-33; lib/me/identity.dart, docs/proofs.md).
+/// An account's did:key and the statements it signs (GMFB-33; lib/me/identity.dart, docs/security/proofs.md).
 void main() {
   test('a did:key is the W3C method\'s for a P-256 key, and reads back to the key', () {
     // The did:key method's own P-256 example: x and y of the key, and the DID it writes.
@@ -55,7 +55,7 @@ void main() {
     expect(Proof.refuse('a\n${Proof.end}'), isNotNull);
   });
 
-  test('tool/check-proof.mjs checks a proof with nothing but Node, as docs/proofs.md says anyone can', () async {
+  test('tool/check-proof.mjs checks a proof with nothing but Node, as docs/security/proofs.md says anyone can', () async {
     final mine = NetKeys.generate();
     final block = await Proof.make('I am @matt on Uplink.\nAnd this is a second line ✓', publicKey: mine.public, sign: (m) async => NetCrypto.sign(mine, m));
     final dir = Directory.systemTemp.createTempSync('proof');
@@ -70,7 +70,7 @@ void main() {
     expect('${no.stdout}', contains('Does not check out'));
   });
 
-  test('the app and tool/check-proof.mjs agree on every edge the review found (docs/proofs.md)', () async {
+  test('the app and tool/check-proof.mjs agree on every edge the review found (docs/security/proofs.md)', () async {
     final k = NetKeys.generate();
     final block = await Proof.make('I am @matt on Uplink', publicKey: k.public, sign: (m) async => NetCrypto.sign(k, m));
     final did = Did.ofKey(k.public);

@@ -116,7 +116,7 @@ class _CommunityRelaysScreenState extends State<CommunityRelaysScreen> {
               })),
               footer: Text([
                 'What a relay carried is counted by Uplink\'s relay itself, from the messages it passes to it and takes from it. A relay sees which installs talk and when, never what they say.'.t,
-                // Relay proofs (docs/relay_proofs.md): no relay is paid on one relay's word.
+                // Relay proofs (docs/payments/relay-proofs.md): no relay is paid on one relay's word.
                 if (r.proofs) 'Paid only where at least {n} of Uplink\'s relays saw it up, each signing what it saw. Each day\'s count goes on Monad, for anyone to check.'.tf({'n': '${r.quorum ?? 2}'}),
               ].join(' ')),
               children: const [],

@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:uplink_crypto/crypto.dart';
 
-/// A circle relay's limits (docs/CIRCLE_RELAYS.md, "Contracts between the stages", Limits): what its host chose in
+/// A circle relay's limits (docs/network/circle-relays.md, "Contracts between the stages", Limits): what its host chose in
 /// Settings › Host Relay's wizard, kept as `limits.json` in the relay's folder, which the relay reads as it starts
 /// (services/relay/lib/host_limits.dart reads the same JSON; test/relay_host/relay_host_limits_test.dart holds the two to it). Pure, so the
 /// screens draw it in any build: the file itself is read and written by lib/relay_host/relay_host_io.dart
@@ -47,19 +47,19 @@ class HostLimits {
   final String drive;
 
   /// Whether the host lets its circles reach this device directly, seeing its IP address, while Uplink's relays are
-  /// down (docs/CIRCLE_RELAYS.md, `direct`); off unless chosen. Offers carry the device's Direct node id only when on.
+  /// down (docs/network/circle-relays.md, `direct`); off unless chosen. Offers carry the device's Direct node id only when on.
   final bool directWhenDown;
 
-  /// Whether the host is paid Stardust for the storage the relay gives its circles (docs/circle_storage_pay.md): the
+  /// Whether the host is paid Stardust for the storage the relay gives its circles (docs/payments/circle-storage-pay.md): the
   /// app then signs a keeper card naming them for the relay, which shows it to Uplink's relays, so they know the relay
   /// is theirs. Off unless chosen.
   final bool storagePay;
 
-  /// Whether the host shares the relay with everyone on Uplink besides its circles (docs/CIRCLE_RELAYS.md, section 8,
+  /// Whether the host shares the relay with everyone on Uplink besides its circles (docs/network/circle-relays.md, section 8,
   /// stage 7); off unless chosen.
   final bool public;
 
-  /// How [disk] is divided (docs/CIRCLE_RELAYS.md, section 9): a weight for "Everyone on Uplink" ([publicShare]) and for
+  /// How [disk] is divided (docs/network/circle-relays.md, section 9): a weight for "Everyone on Uplink" ([publicShare]) and for
   /// each circle that accepted it, by its room hash; one missing counts 1, so evenly by default. Each share is a
   /// ceiling for what its circle (or the public) keeps, lent to the others while it isn't used.
   final Map<String, int> shares;

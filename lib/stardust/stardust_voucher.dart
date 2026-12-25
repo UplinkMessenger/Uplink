@@ -1,5 +1,5 @@
 /// A withdrawal of Stardust as the relay hands it over, and what the app needs to put it on the chain
-/// (docs/stardust_token.md, "Withdraw" and "Deposit").
+/// (docs/payments/stardust-token.md, "Withdraw" and "Deposit").
 ///
 /// **A voucher** is the relay's promise to the bridge (UplinkMessenger/contracts src/StardustBridgeV2.sol; v1's was
 /// StardustBridge.sol): "mint this many tokens to this address, once, before this time", signed by the bridge's signer

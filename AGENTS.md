@@ -6,7 +6,7 @@ For structural codebase exploration, use the installed `codebase-memory` skill.
 
 Run `make doctor` and `make bootstrap` in each worktree using the Flutter version in [.github/workflows/pr-ci.yml](.github/workflows/pr-ci.yml). Bootstrap enforces the lockfile. Do not mix dependencies or build outputs between worktrees.
 
-Some folders are submodules, listed in [docs/REPOS.md](docs/REPOS.md) as pinned parts. Bootstrap fetches them. Change one in its own repository first, then move the pin here. `make parts` puts each folder back to its pinned commit.
+Some folders are submodules, listed in [docs/development/repos.md](docs/development/repos.md) as pinned parts. Bootstrap fetches them. Change one in its own repository first, then move the pin here. `make parts` puts each folder back to its pinned commit.
 
 From the repository root, run `make check AREA=<area>` for the relevant tests. Run `make analyze` before integration. The full `make test` also initializes the plugin examples submodule. The tests in `test/site` need the website's own repository, which `make website` clones to `website/`. Git ignores that folder here: commit changes to it in that repository.
 

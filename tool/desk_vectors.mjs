@@ -1,4 +1,4 @@
-// Fixed examples of the desktop link's sealing (docs/desktop.md), made with Node's own cryptography so that neither
+// Fixed examples of the desktop link's sealing (docs/app/desktop.md), made with Node's own cryptography so that neither
 // the phone's Kotlin (DeskCrypto.kt) nor the Mac's Dart (lib/desktop/link/crypto.dart) is checked against itself.
 // Both test suites read what this writes: `node tool/desk_vectors.mjs > test/desk_vectors.json`.
 import { createECDH, createHmac, createCipheriv } from 'node:crypto';

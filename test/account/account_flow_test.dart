@@ -457,7 +457,7 @@ void main() {
     expect(phone.username, isEmpty);
   });
 
-  // docs/OPEN_NETWORK.md, section 1: the node key is the device's, and a device that leaves an account takes nothing of
+  // docs/network/open-network.md, section 1: the node key is the device's, and a device that leaves an account takes nothing of
   // it along: not the key its node id is made from, nor the cards of the account's friends, nor what it told whom.
   group('out of the account, its keys leave this run\'s memory at once (the audit of 2026-12-12)', () {
     /// The app's routes and Settings › Me as [d] runs them, reading the account's secrets from where [d] keeps them:

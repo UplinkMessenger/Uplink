@@ -31,7 +31,7 @@ class HopBridge {
   /// Whether the hop is reached without TLS: only a test's, on this machine.
   bool plain = false;
 
-  /// Two hops (docs/CIRCLE_RELAYS.md, section 8): the hop carries the connection on through a relay someone shares
+  /// Two hops (docs/network/circle-relays.md, section 8): the hop carries the connection on through a relay someone shares
   /// with everyone on Uplink, and that one on to the relay, so the hop knows this device's address and the relay it is
   /// going to only as far as the next relay; neither the shared relay nor the relay sees this device's address. The hop
   /// refuses where it has no second to give (`hops=2`, services/relay/lib/hop.dart), never quietly making it one.

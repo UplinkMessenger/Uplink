@@ -254,7 +254,7 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
               onPress: explorer == null ? _readAgain : () => _go(explorer),
             ),
             // Not on an iPhone at first: Stardust moved in and out as a token is kept off it for the App Store's rules on
-            // in-app currency (docs/stardust_token.md).
+            // in-app currency (docs/payments/stardust-token.md).
             if (!PlatformInfo.isIOS) ...[
               SettingRow(
                 key: const ValueKey('wallet-own-withdraw'),

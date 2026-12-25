@@ -15,7 +15,7 @@ import 'package:ghost_relay/handles.dart' show Handles;
 import '../support/direct_world.dart';
 import '../support/fake_p2p.dart';
 
-/// The name watch (lib/net/name_watch.dart; docs/OPEN_NETWORK.md, section 3): the relay's "@name is this key" checked by
+/// The name watch (lib/net/name_watch.dart; docs/network/open-network.md, section 3): the relay's "@name is this key" checked by
 /// asking it again, each friend's username once a day and this person's own at each sign-in, needing no direct route.
 /// After the review (2026-11-23): each relay is its own directory, and another account under a friend's username is
 /// said only where that relay named their key under it before; a friend who changed their username is followed; this

@@ -1,5 +1,5 @@
 /// Settings › Host Relay: sharing the relay with everyone on Uplink (lib/relay_host/public_share.dart;
-/// docs/CIRCLE_RELAYS.md, section 8). The switch, off by default, beside the circles a relay serves (the wizard's
+/// docs/network/circle-relays.md, section 8). The switch, off by default, beside the circles a relay serves (the wizard's
 /// Circles step and the dashboard's Circles), and the share as one more line on the dashboard, like a circle's.
 library;
 

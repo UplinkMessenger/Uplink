@@ -1,7 +1,7 @@
 /// Settings › Computers on the phone: the computers it is paired with, and pairing with another (Matt, 2026-11-13:
 /// "a companion desktop app that can proxy messages encrypted from my phone to my desktop", and "I'd like to support
 /// both a relay server and local networking, it should attempt to use local networking by default and show the
-/// option for both in the setup wizard"; docs/desktop.md). What is paired, and the pairing itself, are Android's
+/// option for both in the setup wizard"; docs/app/desktop.md). What is paired, and the pairing itself, are Android's
 /// (android/.../Desk.kt); this is the screen over them. The Mac's wizard (lib/desktop) uses the same three choices.
 library;
 

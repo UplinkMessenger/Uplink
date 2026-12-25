@@ -1,5 +1,5 @@
 // tool/ci/quality_report.dart: reading what each language's tools said, whose file is whose, what nothing uses, and
-// holding a repository to the fewest it has had. CI runs it (tool/ci/messaging-quality.yml); docs/QUALITY.md.
+// holding a repository to the fewest it has had. CI runs it (tool/ci/messaging-quality.yml); docs/development/quality.md.
 @TestOn('vm')
 library;
 

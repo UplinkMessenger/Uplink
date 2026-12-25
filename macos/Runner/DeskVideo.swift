@@ -11,7 +11,7 @@ import FlutterMacOS
 /// AVFoundation reads a file, so the bytes are written to this app's own folder in the temporary directory, readable
 /// by this account alone, for as long as they are needed and no longer: until the picture is made. The player's own
 /// copy goes in the same folder (remote.dart videoCopy) and is removed when the player closes. The folder is removed
-/// as the app opens and as it quits, so nothing of a conversation stays on the Mac's disk (docs/desktop.md: the Mac
+/// as the app opens and as it quits, so nothing of a conversation stays on the Mac's disk (docs/app/desktop.md: the Mac
 /// keeps no texts).
 final class DeskVideo {
 

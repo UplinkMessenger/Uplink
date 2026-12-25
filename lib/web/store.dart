@@ -4,7 +4,7 @@ import 'browser.dart';
 /// [StandaloneStore] for the app in a web page: the browser's own store for this page (IndexedDB, browser_web.dart).
 ///
 /// What is kept here, and what that is worth (said the same way in Settings › About in a browser, lib/web/settings.dart,
-/// web/index.html and docs/OPEN_NETWORK.md, part 6):
+/// web/index.html and docs/network/open-network.md, part 6):
 ///
 /// - **Every record is sealed**, including conversations, choices and friends (`state`), the circles' and spaces'
 ///   keys, the password-sealed copy of the account's backup, the key that is who this device is, and every secret

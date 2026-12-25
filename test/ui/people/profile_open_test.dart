@@ -131,7 +131,7 @@ void main() {
     });
   }
 
-  // The name watch (lib/net/name_watch.dart; docs/OPEN_NETWORK.md, section 3): the relay now gives a friend's username to
+  // The name watch (lib/net/name_watch.dart; docs/network/open-network.md, section 3): the relay now gives a friend's username to
   // another key, and their card says so; they are still who was added.
   testWidgets('a friend whose username the relay now gives to another account: their card says so in its own ink, with the usual reason, and that they are still who you added', (tester) async {
     final kept = {

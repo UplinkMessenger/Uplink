@@ -1,4 +1,4 @@
-/// What the app says of falling back to a circle's relays (lib/net/circle_fallback.dart; docs/CIRCLE_RELAYS.md,
+/// What the app says of falling back to a circle's relays (lib/net/circle_fallback.dart; docs/network/circle-relays.md,
 /// section 6): asking first before a circle's only relay up is reached straight from this device, the words on the
 /// title bar's pill, and what doesn't work meanwhile.
 library;

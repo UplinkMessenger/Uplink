@@ -1,4 +1,4 @@
-/// Sharing a hosted relay with everyone on Uplink (docs/CIRCLE_RELAYS.md, section 8).
+/// Sharing a hosted relay with everyone on Uplink (docs/network/circle-relays.md, section 8).
 ///
 /// A switch in Settings › Host Relay, off by default, kept as `"public": bool` in the relay's `limits.json`. Shared,
 /// the relay asks the official relays it links to for public standing (services/relay/lib/public_relays.dart); they watch its

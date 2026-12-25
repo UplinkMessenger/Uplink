@@ -131,7 +131,7 @@ class _Relay {
   }
 }
 
-/// The name watch (docs/OPEN_NETWORK.md, section 3): what checks the relay's "@name is this key", and needs no direct
+/// The name watch (docs/network/open-network.md, section 3): what checks the relay's "@name is this key", and needs no direct
 /// route. A friend added by username was found by asking the relay who has that username; their app asks the same again
 /// once a day ([every]), each friend at a time of its own through the day, and asks of its own username each time it
 /// signs in to the relay ([signedIn]). An account of several devices asks once a day all the same: each device asks

@@ -1,4 +1,4 @@
-/// Stardust tips on messages (GMFB-161; docs/tips_and_pay_to_dm.md). A tip is signed to the relay's hold wallet, which
+/// Stardust tips on messages (GMFB-161; docs/payments/tips-and-pay-to-dm.md). A tip is signed to the relay's hold wallet, which
 /// pays it on to the message's author less Uplink's 5% (services/relay/lib/stardust_hold.dart). Once it is final the chat is
 /// told, as a reaction is:
 ///

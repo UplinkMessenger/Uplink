@@ -9,7 +9,7 @@ import 'hub_manage_link.dart' if (dart.library.js_interop) 'hub_manage_link_web.
 import 'limits.dart';
 import 'relay_stats.dart';
 
-/// A circle relay on another device, managed from this one (docs/CIRCLE_RELAYS.md, section 9; Matt, 2026-12-06: a home
+/// A circle relay on another device, managed from this one (docs/network/circle-relays.md, section 9; Matt, 2026-12-06: a home
 /// server behind CGNAT with an 8 TB drive). The headless relay prints a pairing code; once paired (its `managers.json`
 /// keeps this device's hub key), Settings › Host Relay's wizard and dashboard work on it through [RemoteRelay], a
 /// [ManagedRelay] like the one on this device, by `manage {op, body}` requests over the official relays, signed by this

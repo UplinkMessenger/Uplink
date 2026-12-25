@@ -8,7 +8,7 @@ import 'package:ghost_messaging/net/p2p/node.dart';
 import 'package:ghost_messaging/net/p2p/node_factory.dart';
 import 'package:ghost_messaging/net/p2p/node_ffi.dart';
 
-/// The direct network's core from Dart (lib/net/p2p/node_ffi.dart; docs/OPEN_NETWORK.md, section 2): two and three
+/// The direct network's core from Dart (lib/net/p2p/node_ffi.dart; docs/network/open-network.md, section 2): two and three
 /// real nodes in this one process, the Rust library and all (native/p2p), linked over this machine's own loopback
 /// address with no link helper. What a [P2pNode] promises is held to here through the library itself; the library's
 /// own tests (`cargo test` in native/p2p) hold it to the rest: a link helper, a peer that speaks wrongly, what an idle

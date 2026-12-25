@@ -18,7 +18,7 @@ import 'package:ghost_messaging/voice/space_seals.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/voice/web_roster.dart';
 
-/// A circle's key changed when someone is put out (GMFB-26, lib/circles/circle_keys.dart, docs/FORWARD_SECRECY.md):
+/// A circle's key changed when someone is put out (GMFB-26, lib/circles/circle_keys.dart, docs/security/forward-secrecy.md):
 /// the keys on their own, then circles on a stand-in for the relay's rooms, with a listener that keeps hearing what is
 /// said after a ban, as a changed app could.
 
@@ -828,7 +828,7 @@ void main() {
       expect(hisSpace.messages.map((m) => (m.text, m.from)), [('said under the first key', owner.id), ('said under the second', owner.id), ('and Maya\'s', maya.id)]);
     });
 
-    // GMFB-26, step 1 of "Switching it on" (docs/FORWARD_SECRECY.md): every device takes part, none makes a key yet.
+    // GMFB-26, step 1 of "Switching it on" (docs/security/forward-secrecy.md): every device takes part, none makes a key yet.
     test('a device that doesn\'t make keys changes nothing at a ban, and still takes and reads a key a device that does made', () async {
       final ownerSpace = await space(mine, owner, 'Owner'), hersSpace = await space(hers, maya, 'Maya');
       CircleKeys.makes = false;

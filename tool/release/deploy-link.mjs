@@ -2,7 +2,7 @@
 /**
  * Puts a link helper on the box, beside Uplink's relay and no part of it: iroh's relay server, which the
  * direct network's devices find each other through and fall back on when no straight path can be made
- * (docs/OPEN_NETWORK.md section 2: "Link helpers are ours, handed out by the relay"; iroh's public ones are for
+ * (docs/network/open-network.md section 2: "Link helpers are ours, handed out by the relay"; iroh's public ones are for
  * "development and hobby use only"). tool/build/build-link.sh builds it; this sends what that built, and nothing else.
  *
  *   node tool/release/deploy-link.mjs                    installs or updates it, (re)starts it, checks it answers
@@ -18,7 +18,7 @@
  *
  * Its settings and its service are services/relay/deploy's samples (link-helper.toml.example, ghost-link.service) without
  * their comments and with our name in them, so what runs on the box is what native/link-check proves on this Mac
- * and what docs/SELF_HOSTING.md tells others to run. Each line's reason is in the samples.
+ * and what docs/network/self-hosting.md tells others to run. Each line's reason is in the samples.
  *
  * What it does on the box, in one ssh session. Nothing that is running, and no file it runs from, is changed until
  * every check has passed; then the swap and the restart come together.

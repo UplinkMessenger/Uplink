@@ -294,7 +294,7 @@ class RelayOffers {
           for (final r in relays.liveOf(c))
             if (r.relay == a.relay && r.addr == addr && (r.host.isEmpty || r.host == me)) r.grant,
     ];
-    // With them, where the host chose to be paid for the storage (docs/circle_storage_pay.md), their keeper card: the
+    // With them, where the host chose to be paid for the storage (docs/payments/circle-storage-pay.md), their keeper card: the
     // official relay pays the Stardust it counts for this relay to whoever it names.
     final keeper = host.limits!.storagePay && grants.isNotEmpty ? await keeperCard(a.relay) : null;
     if (host is RelayHosting) await host.setGrants(grants, keeper: keeper);

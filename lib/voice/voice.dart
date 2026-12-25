@@ -128,7 +128,7 @@ class VoiceChannel {
   //
   // Each is worked out once for a seed and kept ([_derived]): they were derived afresh at every asking, a hash in pure
   // Dart each time, and a list of spaces asks for `room` for every row it draws and a call for every message it
-  // sends (walking an open space spent a twentieth of its time deriving the same room: docs/performance-audit.md,
+  // sends (walking an open space spent a twentieth of its time deriving the same room: docs/reports/performance-audit.md,
   // "Calls").
   Uint8List get _seed => NetCrypto.unhex(seed);
   static final Map<String, Uint8List> _derived = {};

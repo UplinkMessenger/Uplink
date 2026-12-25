@@ -13,7 +13,7 @@ import '../support/host_support.dart';
 import '../support/list_harness.dart';
 
 /// Sharing a hosted relay with everyone on Uplink (lib/relay_host/public_share.dart, lib/ui/network/host_relay_public.dart;
-/// docs/CIRCLE_RELAYS.md, section 8): off unless chosen, kept as limits.json's "public", the relay asking the official
+/// docs/network/circle-relays.md, section 8): off unless chosen, kept as limits.json's "public", the relay asking the official
 /// relays when it is on; and two hops for someone who wants them (lib/net/tunnel/hop_bridge.dart).
 void main() {
   group('limits.json', () {

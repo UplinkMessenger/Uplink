@@ -8,7 +8,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
-/// Two installs made up here, talking through a hub that is really there (docs/network.md):
+/// Two installs made up here, talking through a hub that is really there (docs/network/routes.md):
 ///
 ///     flutter test tool/net/live_hub_test.dart --dart-define=HUB=wss://satellite.im/hub
 ///

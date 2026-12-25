@@ -1,4 +1,4 @@
-/// Circle relays in the circle's members list (docs/CIRCLE_RELAYS.md, section 3; lib/circles/circle_relays.dart): the
+/// Circle relays in the circle's members list (docs/network/circle-relays.md, section 3; lib/circles/circle_relays.dart): the
 /// owner or an admin sees each offer waiting, "Ana offered a circle relay: 20 GB, up to 5 MB/s", with Accept and
 /// Decline, quiet above the list as a moved admin's ask is; everyone sees which relays serve the circle, under their
 /// own heading below the people, each named by its host and never by an address. The host, the owner or an admin

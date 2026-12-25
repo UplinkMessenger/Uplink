@@ -139,7 +139,7 @@ typedef RelayAsk = Future<RelayAnswer?> Function(OfficialRelay relay);
 /// How the official relays stand, asked again while anything listens: every [every] while something shows them all
 /// as they change (the web of relays, open: [closely]), every [everyQuiet] while only the title bar's pill or a row
 /// does, and not at all while the window is out of sight. It was every twenty seconds whatever was shown, for as long
-/// as the app ran: sixty connections a minute for a number in the title bar (docs/performance-audit-2.md, 2026-12-11).
+/// as the app ran: sixty connections a minute for a number in the title bar (docs/reports/performance-audit-2.md, 2026-12-11).
 class OfficialRelays extends ChangeNotifier {
   OfficialRelays({RelayAsk? ask, this.every = const Duration(seconds: 20), this.everyQuiet = const Duration(minutes: 2), bool Function()? outOfSight})
       : _ask = ask,

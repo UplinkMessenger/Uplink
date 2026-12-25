@@ -982,7 +982,7 @@ class CircleManifest {
     }
   }
 
-  // --- the owner starting over (docs/COMPROMISE_RECOVERY.md, section 6, "A circle the person owns") -----------------
+  // --- the owner starting over (docs/security/compromise-recovery.md, section 6, "A circle the person owns") -----------------
   // The owner is the key in every link and every manifest is judged by it, so a thief holding the old key would stay
   // the owner for ever. The new owner's manifests carry `om`: the move statement (lib/net/move_statement.dart) and the
   // old owner's signature handing this circle to the new key, one hop, or a list oldest first where the owner moved

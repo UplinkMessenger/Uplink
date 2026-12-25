@@ -26,7 +26,7 @@ import '../../../tool/l10n.dart' as l10n;
 import '../../support/settings_actions.dart';
 import '../../support/space_call_harness.dart';
 
-/// Settings › Host Relay on the screen (lib/ui/network/host_relay.dart, docs/CIRCLE_RELAYS.md section 1): the wizard's five
+/// Settings › Host Relay on the screen (lib/ui/network/host_relay.dart, docs/network/circle-relays.md section 1): the wizard's five
 /// steps and the dashboard of a relay that has run a while, light and dark, on a phone and a Mac, and in Arabic, drawn
 /// right to left (the test's fonts have no Arabic letters: the picture is of where things go). What a host sees never names a member or an address. Pictures, with --update-goldens:
 /// build/host_relay/*.png.

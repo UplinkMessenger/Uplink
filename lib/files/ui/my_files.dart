@@ -70,7 +70,7 @@ class _MyFilesScreenState extends State<MyFilesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // A browser whose build has no Files spaces has no drive either (Sms.browserFiles; docs/OPEN_NETWORK.md, part 6).
+    // A browser whose build has no Files spaces has no drive either (Sms.browserFiles; docs/network/open-network.md, part 6).
     if (!Sms.filesHere) return _says(context, 'My files isn\'t in the browser yet. It opens in Uplink on a phone or a computer.');
     return FutureBuilder<VoiceChannel?>(
       future: _drive,

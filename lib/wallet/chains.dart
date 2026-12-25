@@ -235,7 +235,7 @@ abstract final class OwnChain {
   static const circlePassesBefore = {'0xa42dd249d9744c80c6354b27045bbae2b0662cb5', '0x0756914af1a02f5bfac391eaedece4d1c57eff05'};
 
   /// UplinkNames (UplinkMessenger/contracts src/UplinkNames.sol) on [chain]: usernames as records anyone can read
-  /// (lib/me/name_chain.dart, docs/onchain_usernames.md): deployed 2026-12-10 (UplinkMessenger/contracts deployments/monad-testnet.json).
+  /// (lib/me/name_chain.dart, docs/payments/onchain-usernames.md): deployed 2026-12-10 (UplinkMessenger/contracts deployments/monad-testnet.json).
   /// Null would mean none: nothing is signed or read, and the relay's word stands alone. A test sets its own.
   static String? names = '0x012a2b1770c26b3134190013f3326D9935745407';
 }

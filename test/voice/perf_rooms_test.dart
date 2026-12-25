@@ -23,7 +23,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/list_harness.dart';
 
-/// What a message in a circle's space draws again, in the app's own window (docs/performance-audit-2.md, finding 2).
+/// What a message in a circle's space draws again, in the app's own window (docs/reports/performance-audit-2.md, finding 2).
 
 /// A relay of one process: what one says, everyone else in the room hears.
 class _Hub {

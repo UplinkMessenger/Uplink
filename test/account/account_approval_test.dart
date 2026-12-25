@@ -50,7 +50,7 @@ class _OverHub extends Device implements AccountTold {
   Stream<Map<String, dynamic>> get told => over.told;
 }
 
-/// A password alone no longer joins an account (docs/DEVICE_APPROVAL.md; Matt, 2026-12-11: "Device approval", after
+/// A password alone no longer joins an account (docs/security/device-approval.md; Matt, 2026-12-11: "Device approval", after
 /// the extension's audit found that one password, guessed or known, joined an account with no number as a new device):
 /// the new device waits, a device already signed in is asked and approves or refuses, each against the relay's own
 /// accounts in this process with approvals on (services/relay/lib/accounts.dart, GHOST_ACCT_APPROVAL=1).

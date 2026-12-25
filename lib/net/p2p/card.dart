@@ -6,7 +6,7 @@ import 'package:uplink_crypto/crypto.dart';
 import '../hub_carrier.dart' show NetSigner;
 import 'node.dart' show isNodeId;
 
-/// A device card (docs/OPEN_NETWORK.md, section 1): an account's word that a node id is one of its devices.
+/// A device card (docs/network/open-network.md, section 1): an account's word that a node id is one of its devices.
 ///
 ///     {"v":1, "a": account name, "k": account public key (33 bytes, base64), "d": device, "n": node id,
 ///      "t": made (ms), "x": good until (ms), "s": signature (r then s, base64)}

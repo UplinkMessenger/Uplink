@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Builds Uplink for a browser (Matt: "the full web client"; docs/OPEN_NETWORK.md, part 6): a folder of plain
+ * Builds Uplink for a browser (Matt: "the full web client"; docs/network/open-network.md, part 6): a folder of plain
  * files a relay serves under /app/ (services/relay/lib/web_app.dart). It builds and says how big the result is. It does not
  * put it anywhere.
  *

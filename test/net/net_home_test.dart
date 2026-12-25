@@ -27,7 +27,7 @@ import 'package:ghost_relay/federation.dart';
 import 'package:ghost_relay/hub.dart';
 import 'package:glacier/glacier.dart';
 
-/// The app's own routes (lib/net/net.dart) keeping this account's home record (docs/OPEN_NETWORK.md, section 4): made
+/// The app's own routes (lib/net/net.dart) keeping this account's home record (docs/network/open-network.md, section 4): made
 /// the first time the relay is reached, given to it at every sign-in, and made anew with the next count when the app
 /// moves to another relay. Against real relays on this machine, over real WebSockets, with only the phone stood in
 /// for (its key and its signing). And the words on the screens that say what relays now do.

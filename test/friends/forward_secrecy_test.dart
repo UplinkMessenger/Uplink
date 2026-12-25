@@ -12,7 +12,7 @@ import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
 /// Forward secrecy between friends and between an account's own devices (GMFB-26, packages/uplink_crypto/lib/forward_secrecy.dart,
-/// docs/FORWARD_SECRECY.md): the sealing on its own, then switchboards talking over a stand-in for the relay's hub that
+/// docs/security/forward-secrecy.md): the sealing on its own, then switchboards talking over a stand-in for the relay's hub that
 /// hands a packet for an id to every device of it that is connected, or keeps it for the first to come.
 
 String _device() => NetCrypto.hex(NetCrypto.randomBytes(16));
@@ -990,7 +990,7 @@ void main() {
     });
   });
 
-  // ML-KEM-768 beside P-256 (docs/POST_QUANTUM.md).
+  // ML-KEM-768 beside P-256 (docs/security/post-quantum.md).
   group('post-quantum', () {
     late Clock clock;
     late Bus bus;

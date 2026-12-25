@@ -24,7 +24,7 @@ Duration whoisAtWithin = const Duration(seconds: 10);
 /// whether that relay passes messages to other relays at all (its hub's hello says so).
 typedef FoundThere = ({String id, String key, Object? home, bool talks});
 
-/// Asks the relay at [url] itself who has the username [name] there (docs/OPEN_NETWORK.md, section 4: "where its own
+/// Asks the relay at [url] itself who has the username [name] there (docs/network/open-network.md, section 4: "where its own
 /// relay doesn't link, the app asks the other relay itself"). A short hub connection under a key made for this one
 /// question and thrown away after it ([stranger], for a test; found in the review of relays that talk, 2026-11-23):
 /// signed in with this account's own key, the relay asked could pass the number of this account's own relay along and

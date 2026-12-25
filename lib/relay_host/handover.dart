@@ -6,7 +6,7 @@ import '../desktop/private_file_writer.dart';
 import '../platform_info.dart';
 
 /// Which of the two runs a relay hosted on this computer: Uplink itself (Settings › Host Relay), or Uplink Relay, the
-/// relay with a window of its own (UplinkMessenger/relay-app; docs/CIRCLE_RELAYS.md, section 7).
+/// relay with a window of its own (UplinkMessenger/relay-app; docs/network/circle-relays.md, section 7).
 enum RelaySide {
   app,
   window;
@@ -35,7 +35,7 @@ class Handed {
   final DateTime at;
 }
 
-/// How Uplink and Uplink Relay share one relay (docs/CIRCLE_RELAYS.md, section 7): the same key and folder, so moving
+/// How Uplink and Uplink Relay share one relay (docs/network/circle-relays.md, section 7): the same key and folder, so moving
 /// it from one to the other changes nothing for its circles, and only one of them runs it at a time.
 ///
 /// Four files in the relay's folder (`relay/` in the folder Uplink keeps everything in, DeskStore.defaultDir), closed

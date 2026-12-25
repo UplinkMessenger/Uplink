@@ -10,7 +10,7 @@ import 'package:ghost_messaging/ui/inbox/sign_in_asks.dart';
 
 import '../../support/list_harness.dart';
 
-/// The two screens of a sign-in approved by a device (docs/DEVICE_APPROVAL.md): the new device's wait, with the code
+/// The two screens of a sign-in approved by a device (docs/security/device-approval.md): the new device's wait, with the code
 /// to compare, and the sheet on a device already signed in, with who asks, the same code, and Approve or Refuse.
 
 /// An account signed in here that takes down each answer given to a sign-in.

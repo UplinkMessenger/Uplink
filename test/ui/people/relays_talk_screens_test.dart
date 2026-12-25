@@ -15,7 +15,7 @@ import '../../support/list_harness.dart';
 import '../../support/relay_app.dart';
 import '../../support/relay_net.dart';
 
-/// The screens that say what relays now do (docs/OPEN_NETWORK.md, section 4), drawn over the app's own code and real
+/// The screens that say what relays now do (docs/network/open-network.md, section 4), drawn over the app's own code and real
 /// relays in memory (test/support/relay_app.dart): adding someone as name@relay in the add-friend drawer, what it says
 /// where the request couldn't be passed on or they have no home record, and a friend's card naming the relay they are
 /// on. The words of Settings › Routes are test/net/net_home_test.dart's.

@@ -9,7 +9,7 @@ import 'package:ghost_messaging/relay_host/relay_stats.dart';
 
 import '../support/host_support.dart';
 
-/// One relay shared by Uplink and Uplink Relay, the relay with a window of its own (docs/CIRCLE_RELAYS.md, section 7;
+/// One relay shared by Uplink and Uplink Relay, the relay with a window of its own (docs/network/circle-relays.md, section 7;
 /// lib/relay_host/handover.dart): the same key and folder whichever runs it, never both at once, and moving it from one
 /// to the other carries its choices and its pass phrase, so nothing changes for its circles.
 

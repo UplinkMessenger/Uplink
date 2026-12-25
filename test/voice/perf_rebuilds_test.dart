@@ -18,7 +18,7 @@ import 'package:glacier/glacier.dart';
 
 import '../support/list_harness.dart';
 
-/// docs/performance-audit.md, findings 1 and 5:
+/// docs/reports/performance-audit.md, findings 1 and 5:
 /// a choice written must not rebuild the whole app, and the call banner must not keep the window drawing when there
 /// is no call.
 void main() {
@@ -83,7 +83,7 @@ void main() {
     });
   });
 
-  // docs/performance-audit.md, finding 8: a window dragged larger or smaller made new tokens at every frame.
+  // docs/reports/performance-audit.md, finding 8: a window dragged larger or smaller made new tokens at every frame.
   group('a window being resized', () {
     Future<Tokens> at(WidgetTester tester, TokenSheet sheet, Size size, {Duration? settle}) async {
       late Tokens seen;
@@ -271,7 +271,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('Lounge'), findsOneWidget);
-      // docs/performance-audit-2.md, finding 3: the beat ran for the whole of a call, sixty frames a second of silence.
+      // docs/reports/performance-audit-2.md, finding 3: the beat ran for the whole of a call, sixty frames a second of silence.
       expect(moving(), isFalse, reason: 'in a call with nobody heard, nothing moves');
 
       media.levels.value = const {'a': 0.3};

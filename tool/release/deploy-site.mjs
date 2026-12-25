@@ -225,7 +225,7 @@ ${RENAMES}
 	# The relay (relay/, tool/release/deploy-relay.mjs): a phone and the computer it is paired with at /relay/<channel>, and
 	# the hub two people's apps find each other through at /hub. WebSockets, passed to the service on this box.
 	# The port is tool/release/deploy-relay.mjs's PORT: the two must agree. /link/* is the same service's pages for signing
-	# in with a network to link an account (services/relay/lib/handles.dart, docs/me.md): what Discord, X and Telegram send
+	# in with a network to link an account (services/relay/lib/handles.dart, docs/app/me.md): what Discord, X and Telegram send
 	# a person back to.
 	@relay path /hub /hop /relay/* /link/* /word/*
 	handle @relay {

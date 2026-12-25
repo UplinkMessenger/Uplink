@@ -57,7 +57,7 @@ class FilePlatform {
   static bool get canDrop => (!kIsWeb && PlatformInfo.isMacOS) || _browser;
 
   /// Whether a file can be opened in another app from here: not in a browser, where it would be opened in a tab of
-  /// the app's own address (docs/OPEN_NETWORK.md, part 6).
+  /// the app's own address (docs/network/open-network.md, part 6).
   static bool get canOpen => !kIsWeb;
 
   /// Files chosen with the device's own picker, at most [most] where the picker can be told; none where it was put

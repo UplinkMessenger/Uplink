@@ -336,7 +336,7 @@ body {
  * reaches the top of the phone because its padding starts below the bar.
  *
  * Its two heights are named once (`--app-tabs-one`, `--app-tabs-two`) and chosen by `data-tabs`, which the shell sets
- * from the bar's style and whether a note is open (shell/topBar.ts `barRows`; docs/DESIGN.md §178). `--app-bar-extra`
+ * from the bar's style and whether a note is open (shell/topBar.ts `barRows`). `--app-bar-extra`
  * is a line's extra air in a style whose rows are capsules (the Islands), nothing in the rest.
  */
 :root {
@@ -839,7 +839,7 @@ body:has(.app-headerPane) .app-statusScrim {
 }
 
 /*
- * The colours of the app's running work (docs/ACTIVITY.md; Matt, 2026-10-29: "better show users what background
+ * The colours of the app's running work (Matt, 2026-10-29: "better show users what background
  * processes are happening with vivid colors and iconography"): the ring in the header, the tray under it and the
  * result chips (lib/activity/). Drawn from the Market's plugin tiles (lib/market/market_items.dart `marketHues`):
  * sync the blue, AI writing the violet, pictures rose into amber, audio the teal, meetings the orange, downloads the

@@ -173,7 +173,7 @@ class SpaceHistory {
 
   /// Keeps what [make] gives as [room]'s messages, a moment from now, and makes it only then: a space's whole
   /// history was turned into JSON again at every message that came, to be thrown away at the next
-  /// (docs/performance-audit-2.md, finding 2). [rows] is how many they are: many are made aside ([asideRows]), so
+  /// (docs/reports/performance-audit-2.md, finding 2). [rows] is how many they are: many are made aside ([asideRows]), so
   /// [make] holds nothing but the messages.
   void writeLater(String room, String Function() make, {int rows = 0}) => _keep(room, _Due(make, rows: rows));
 

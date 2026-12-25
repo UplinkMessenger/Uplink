@@ -8,7 +8,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 
 /// Pictures unpacked no larger than they are drawn, and not unpacked again for nothing
-/// (docs/performance-audit.md, finding 6): a face 40 points across was the whole photograph unpacked, and a picture
+/// (docs/reports/performance-audit.md, finding 6): a face 40 points across was the whole photograph unpacked, and a picture
 /// kept as base64 was a new run of bytes at every build, which the image cache takes for a new picture.
 
 /// How wide to unpack a picture drawn [size] points across and cropped to fill a square (a face): its pixels on this

@@ -1,5 +1,5 @@
 // The small animations (lib/ui/look/interaction_motion.dart, lib/ui/motion/): badges, new rows, reaction counts, the plus
-// button and pictures opening. They stop at rest, and reduced motion turns them off. See docs/motion.md.
+// button and pictures opening. They stop at rest, and reduced motion turns them off. See docs/app/motion.md.
 
 import 'dart:async';
 
@@ -130,7 +130,7 @@ void main() {
     await draw(['confirmed', ...initial]);
     expect(opacity('confirmed'), closeTo(mid, .01));
     await tester.pumpAndSettle();
-    // One that comes in rises too, from its own side (lib/ui/chat/chat_rows.dart, docs/motion.md).
+    // One that comes in rises too, from its own side (lib/ui/chat/chat_rows.dart, docs/app/motion.md).
     await draw(['incoming', 'confirmed', ...initial], mine: false);
     expect(opacity('incoming'), 0);
     await tester.pumpAndSettle();

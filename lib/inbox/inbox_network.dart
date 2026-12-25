@@ -14,7 +14,7 @@ export 'inbox_models.dart';
 /// with setAway and setMode). Networks that can show them online too follow it (Slack: HelperService.sharesPresence).
 final ValueNotifier<bool> onlineInUplink = ValueNotifier<bool>(true);
 
-/// Direct messages from other networks, read and answered in Uplink. docs/other-apps-dms.md says why these two: each
+/// Direct messages from other networks, read and answered in Uplink. docs/app/other-apps-dms.md says why these two: each
 /// offers a real client API, read and write, that a
 /// third-party app may use. Every network runs on this device and talks to its own servers: nothing about it goes
 /// through ghost-sms.com.
@@ -269,7 +269,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   ///
   /// Worked out once for each change ([stamp]) and each state of those lists, not at every asking: the list of
   /// conversations asks several times a build, and a network's [chats] may itself be made anew each time
-  /// (docs/performance-audit.md, finding 2).
+  /// (docs/reports/performance-audit.md, finding 2).
   List<InboxChat> get shownChats {
     final held = heldIds;
     final key = '$stamp|${_raw('archived')}|${_raw('deleted')}|${_raw('blocked')}|${identityHashCode(held)}';
@@ -311,7 +311,7 @@ abstract class InboxNetwork extends ChangeNotifier {
 
   /// Whether two lists of chats would draw the same rows: a network that asks its service every so often tells its
   /// listeners only when the answer differs from the last, where every asking drew the whole list of conversations
-  /// again for nothing (docs/performance-audit.md, finding 8).
+  /// again for nothing (docs/reports/performance-audit.md, finding 8).
   static bool sameChats(List<InboxChat> a, List<InboxChat> b) => sameInboxChats(a, b);
 
   /// Goes up each time this network tells its listeners anything: what was worked out from it is worked out again.

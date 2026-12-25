@@ -13,4 +13,3 @@ Files the app carries. Each folder is listed in [pubspec.yaml](../pubspec.yaml),
 | [fonts](fonts/) | Typefaces |
 | [css](css/) | The colors of each theme, read by Glacier |
 | [l10n](l10n/) | The app's words, one file per language. `app_en.arb` is written by [tool/l10n.dart](../tool/l10n.dart) |
-| [dev](dev/) | The last test results, shown in developer mode |

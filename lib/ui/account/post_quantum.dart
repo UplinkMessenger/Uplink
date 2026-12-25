@@ -1,4 +1,4 @@
-/// Settings › Security › Encryption method (docs/POST_QUANTUM.md): Standard (P-256) or Post-quantum (ML-KEM-768
+/// Settings › Security › Encryption method (docs/security/post-quantum.md): Standard (P-256) or Post-quantum (ML-KEM-768
 /// beside P-256), what each is, what post-quantum costs, and what it covers. Post-quantum is the default since
 /// 0.13.18 (Net.postQuantumIn).
 library;

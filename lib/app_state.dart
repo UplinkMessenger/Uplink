@@ -59,7 +59,7 @@ class AppState extends ChangeNotifier implements VoiceChoices {
   }
 
   /// A choice changed: kept, and everything drawn from the choices drawn again. One set to what it already is changes
-  /// nothing and draws nothing (docs/performance-audit.md: every write used to rebuild the whole app).
+  /// nothing and draws nothing (docs/reports/performance-audit.md: every write used to rebuild the whole app).
   void set(String key, String value) {
     if (_prefs[key] == value) return;
     _prefs[key] = value;

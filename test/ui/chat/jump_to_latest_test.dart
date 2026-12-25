@@ -398,7 +398,7 @@ void main() {
     semantics.dispose();
   });
 
-  // docs/performance-audit.md, finding 3: a conversation's messages are built a row at a time as they come near the
+  // docs/reports/performance-audit.md, finding 3: a conversation's messages are built a row at a time as they come near the
   // screen, where every message held was built at every build.
   testWidgets('a long conversation builds only the rows near the screen, and the rest as they are scrolled to', (tester) async {
     _phone(count: 120);

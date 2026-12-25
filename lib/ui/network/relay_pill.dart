@@ -250,7 +250,7 @@ class _RelayPillState extends State<RelayPill> {
         // A relay added by hand is timed as the official ones are, while the pill is shown.
         final added = here == null ? _added.urls.where((u) => u == hub || u == tidyRelayAddress(hub)).firstOrNull : null;
         final status = here != null ? _relays.statusOf(here) : (added != null ? addedStatus(_added.statusOf(added)) : null);
-        // On a circle's relays while none of Uplink's answers (docs/CIRCLE_RELAYS.md, section 6): said, in the colour of
+        // On a circle's relays while none of Uplink's answers (docs/network/circle-relays.md, section 6): said, in the colour of
         // a warning, as "On Book club's relays".
         final circle = _fallback.on;
         final hue = circle != null ? t.warn : (here == null && added == null ? t.color('app-ink-3') : relayHue(t, status));

@@ -128,7 +128,7 @@ String? capName(String? words) {
 
 /// The app's circles: those held, the invites waiting, each circle's room, and every change made to one (the top of
 /// this file says how they are kept, gossiped and shared). Listeners are told when any of it changes.
-/// A moved admin waiting for the owner's word (docs/COMPROMISE_RECOVERY.md, section 6, "A circle the person
+/// A moved admin waiting for the owner's word (docs/security/compromise-recovery.md, section 6, "A circle the person
 /// administers"): [old] was an admin of the circle with [seed] and started over as [now]; [roles] are the roles of
 /// theirs that change the circle, held back with the grant. Until the owner gives it ([Circles.giveAdminRole]), [now] is
 /// an ordinary member.
@@ -214,7 +214,7 @@ class Circles extends ChangeNotifier {
   late final CircleRelays relays = CircleRelays._(this);
 
   /// The relays serving [circle] now: its live grants, each with the relay's name and address
-  /// (docs/CIRCLE_RELAYS.md, "Circle relay list"). For Files storage and falling back (stages 4 and 5).
+  /// (docs/network/circle-relays.md, "Circle relay list"). For Files storage and falling back (stages 4 and 5).
   List<CircleRelay> relaysOf(Circle circle) => relays.liveOf(circle);
 
   /// A relay was offered, granted or withdrawn in one of the circles.
@@ -489,7 +489,7 @@ class Circles extends ChangeNotifier {
   /// A 'was' heard in [seed]'s circle: taken only for an id that means something there (seen in it, its owner or an
   /// admin), so nobody can fill this device with ids of keys made for the purpose; and at most [_wasKept] in all.
   void _heardWas(String seed, String old, String now) {
-    // An id that started over is no one now, whatever its old key signs (docs/COMPROMISE_RECOVERY.md, section 2: "A
+    // An id that started over is no one now, whatever its old key signs (docs/security/compromise-recovery.md, section 2: "A
     // move is final"): a copy of it can't say it is someone else's here.
     if (Moves.instance.retired(old)) return;
     final c = bySeed(seed);
@@ -1466,7 +1466,7 @@ class Circles extends ChangeNotifier {
     return done;
   }
 
-  /// This account started over with new keys (lib/account/recovery.dart; docs/COMPROMISE_RECOVERY.md, section 6, the
+  /// This account started over with new keys (lib/account/recovery.dart; docs/security/compromise-recovery.md, section 6, the
   /// write side): [mv] said in each circle's room not in [done] (by seed) as a 'was' carrying the statement, signed by
   /// [old] as a 'was' is, so builds that know only 'was' fold the old id too. A circle [old] owns is first handed to the
   /// new keys ([_handOver]). Each room is waited for, as in [carryOver]; each circle done is added to [done]. How many
@@ -1530,7 +1530,7 @@ class Circles extends ChangeNotifier {
     return true;
   }
 
-  // --- starting over with new keys (docs/COMPROMISE_RECOVERY.md, section 6; stage 1, the read side) -----------------
+  // --- starting over with new keys (docs/security/compromise-recovery.md, section 6; stage 1, the read side) -----------------
   // Someone who thinks a device of theirs was copied starts over under a new identity, and the old one signs that it
   // moved (lib/net/move_statement.dart). Every device folds the old id into the new for names; an owner or admin device
   // also bans the old id, whose inbox the copier holds, and lets the new one in as the same member. "The old key must
@@ -2905,7 +2905,7 @@ class CircleRoom {
   /// Told an id that was someone else's before they spoke as their identity, and theirs now (`was`).
   final void Function(String old, String now)? onWas;
 
-  /// Told a whole move statement said with a `was` by the identity it moved to (docs/COMPROMISE_RECOVERY.md, section 6).
+  /// Told a whole move statement said with a `was` by the identity it moved to (docs/security/compromise-recovery.md, section 6).
   final void Function(MoveStatement move)? onMove;
 
   /// Told someone said they joined the circle: their id (stamped by the relay), the name they gave, and when (ms).
@@ -3098,7 +3098,7 @@ class CircleRoom {
 
   /// Says that this device's identity is the one [move] moved an old identity to: a `was` carrying the whole statement
   /// (`mv`), and, where [sig] is given (the old key over [wasMessage]), its old/new pair as builds that know only `was`
-  /// read it (docs/COMPROMISE_RECOVERY.md, section 9). Kept by the hub.
+  /// read it (docs/security/compromise-recovery.md, section 9). Kept by the hub.
   void sayMove(MoveStatement move, {Uint8List? sig}) => _say({'t': 'was', 'mv': move.toJson(), if (sig != null) 'k': NetCrypto.hex(move.ok), if (sig != null) 'sig': NetCrypto.hex(sig)}, keep: true);
 
   /// Says this device's person came into the circle as [name] at [at] (ms): kept by the hub, so whoever is away is told
@@ -3411,7 +3411,7 @@ class CircleRoom {
           _heard(from, asked);
         }
       case 'was':
-        // Carrying the whole move statement (stage 1 of docs/COMPROMISE_RECOVERY.md): taken as a move where it is valid
+        // Carrying the whole move statement (stage 1 of docs/security/compromise-recovery.md): taken as a move where it is valid
         // and its new identity is [from], who said it; its old/new pair is then not read on its own.
         if (m['mv'] != null) {
           final mv = MoveStatement.check(m['mv']);

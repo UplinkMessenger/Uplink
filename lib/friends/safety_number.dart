@@ -6,7 +6,7 @@ import 'package:crypto/crypto.dart' show sha512;
 import '../app_state.dart';
 import 'package:uplink_crypto/crypto.dart';
 
-/// Safety numbers for friends by username (docs/COMPROMISE_RECOVERY.md, stage 0). Sixty digits made from both
+/// Safety numbers for friends by username (docs/security/compromise-recovery.md, stage 0). Sixty digits made from both
 /// identity keys, as Signal's are: two people who see the same sixty digits, each on their own phone, hold each
 /// other's real keys, so nobody (the relay, someone who swapped a key on the way) is sitting in the middle. Compared in
 /// person, on a call they trust, or by scanning the other's code. Friends by number have their own thirty digits, over

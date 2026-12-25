@@ -156,7 +156,7 @@ void main() {
       expect(memory.hub.connected, 0);
     });
 
-    // docs/OPEN_NETWORK.md, section 2: "the relay's hub says which to use as an app signs in (`"helpers"`, from
+    // docs/network/open-network.md, section 2: "the relay's hub says which to use as an app signs in (`"helpers"`, from
     // `GHOST_LINK_HELPERS`)". What the direct route's node is given comes from here.
     test('the link helpers the hub names as the app signs in are told, anew at every sign-in, and kept while the link is lost', () async {
       final memory = MemoryHub(Hub(helpers: ['https://link.example', 'https://two.example']));

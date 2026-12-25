@@ -616,7 +616,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       if (m['reactions'] is Map) 'reactions': m['reactions'],
     });
     // Sorted only where it came out of order (history arrives oldest first, live messages newest last): a history
-    // sync of thousands sorted the whole chat for each one (docs/performance-audit.md, finding 4).
+    // sync of thousands sorted the whole chat for each one (docs/reports/performance-audit.md, finding 4).
     if (!inOrder) list.sort((a, b) => (a['ts'] as int).compareTo(b['ts'] as int));
     final c = _chats.putIfAbsent(chat, () => {'unread': 0});
     if (ts > ((c['last'] as int?) ?? 0)) c['last'] = ts;

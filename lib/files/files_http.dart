@@ -1,5 +1,5 @@
 /// How [FilesApi] (lib/files/files_api.dart) puts a request to the relay's files routes and reads the answer: the one
-/// thing about the files layer that differs between the app and a page in a browser (docs/OPEN_NETWORK.md, part 6).
+/// thing about the files layer that differs between the app and a page in a browser (docs/network/open-network.md, part 6).
 /// Everything the relay is told and how its answer is read (the paths, the token, the signing, the errors, a Range a
 /// server ignored) stays in FilesApi, for both.
 ///

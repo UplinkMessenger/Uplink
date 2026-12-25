@@ -27,7 +27,7 @@
     <!-- So a failed look for an update can say the phone is offline, where it otherwise blames the site. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Paired computers (DeskService.kt, docs/desktop.md): the camera reads the computer's QR code, asked for when
+    <!-- Paired computers (DeskService.kt, docs/app/desktop.md): the camera reads the computer's QR code, asked for when
          scanning; the foreground service keeps the phone reachable by a paired computer, and starts again after a
          restart. None is used until a computer is paired. -->
     <!-- Voice messages (Voice.kt): asked for the first time one is recorded, and open only while one is. -->
@@ -109,7 +109,7 @@
                 <data android:scheme="mmsto" />
             </intent-filter>
             <!-- A computer's pairing link (ghostmsg://pair/…), which is what its QR code holds: the phone's own camera
-                 opens it here (Desk.kt, docs/desktop.md). -->
+                 opens it here (Desk.kt, docs/app/desktop.md). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

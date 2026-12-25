@@ -5,7 +5,7 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/scams.dart';
 import 'package:ghost_messaging/kit/fold.dart';
 
-/// docs/performance-audit.md, finding 2: what the list of conversations asks of a network at every build is worked
+/// docs/reports/performance-audit.md, finding 2: what the list of conversations asks of a network at every build is worked
 /// out once for each change, not at every asking.
 class _Counting extends InboxNetwork {
   int made = 0;

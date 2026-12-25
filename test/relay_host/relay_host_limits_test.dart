@@ -8,7 +8,7 @@ import 'package:ghost_messaging/relay_host/relay_host_io.dart';
 import 'package:ghost_messaging/relay_host/relay_stats.dart';
 import 'package:ghost_relay/host_limits.dart' as relay;
 
-/// A circle relay on this device (docs/CIRCLE_RELAYS.md, sections 1 and 2): its limits kept as limits.json in its
+/// A circle relay on this device (docs/network/circle-relays.md, sections 1 and 2): its limits kept as limits.json in its
 /// folder exactly as the relay reads them, the hub started with them (history and held DMs on disk, Files spaces at its
 /// door, every connection through its caps), its counts as the dashboard's stats, its circles chosen and what happened
 /// in its activity log. Without limits it is the relay it always was.
@@ -29,7 +29,7 @@ void main() {
     expect(roomHashOf(room), relay.roomHashOf(room));
     expect(l.shareBytes(['public', 'ab', 'cd']), r.shareBytes(['public', 'ab', 'cd']), reason: 'the disk divided alike');
     expect(l.shareBytes(['public', 'ab', 'cd']).values.fold<int>(0, (a, b) => a + b), l.disk);
-    // Paid for the storage (docs/circle_storage_pay.md): the app's own choice, written only when on, which the relay
+    // Paid for the storage (docs/payments/circle-storage-pay.md): the app's own choice, written only when on, which the relay
     // passes over; the keeper card it leads to goes in grants.json.
     expect(HostLimits.decode(l.copyWith(storagePay: true).encode())!.storagePay, isTrue);
     expect(l.encode(), isNot(contains('storagePay')));

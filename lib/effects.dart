@@ -13,7 +13,7 @@ import 'kit/gradient_fill.dart';
 /// The set is the union of the iPhone's screen effects (echo, spotlight, balloons, confetti, love, lasers, fireworks,
 /// celebration), the ones Google Messages plays on a phrase (snow, hearts, kisses, wow, thanks, good night, good
 /// morning, get well, bye, hungry, sorry, party), and this app's own (ghosts). Samsung Messages has none of its own.
-/// docs/effects.md lists every one with what sets it off and a prompt for its overlay.
+/// docs/app/effects.md lists every one with what sets it off and a prompt for its overlay.
 enum ScreenEffect {
   confetti,
   balloons,
@@ -459,7 +459,7 @@ class EffectLayerState extends State<EffectLayer> with SingleTickerProviderState
   _HeldSprites? _drawn, _coming;
 
   /// The overlays added as files (`assets/effects/NAME.webp`, an animated WebP with transparency): one of these
-  /// plays in place of the effect drawn here. See docs/effects.md.
+  /// plays in place of the effect drawn here. See docs/app/effects.md.
   static Set<String>? _overlays;
 
   @override

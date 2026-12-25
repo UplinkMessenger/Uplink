@@ -7,7 +7,7 @@
 /// under it, cannot close a connection whose TLS handshake is not done when the time is up: the socket is out of
 /// anyone's reach and stays open for good. A relay slow to answer, a network that changed, a laptop woken or a
 /// machine too busy to run the handshake each left one, and Matt's Mac held 176 of them an hour and a half after the
-/// app started (docs/performance-audit-2.md, 2026-12-11). Here the TCP socket is kept in hand and closed whatever
+/// app started (docs/reports/performance-audit-2.md, 2026-12-11). Here the TCP socket is kept in hand and closed whatever
 /// became of the TLS over it.
 ///
 /// Not while the app hides this device's address ([Tunnel.on], Tor or a hop): an isolate aside (runAside) has none of

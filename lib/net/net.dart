@@ -65,7 +65,7 @@ class NetEvent {
 /// What the person chooses is kept with their other choices: `net_on`, `net_hub` (the relay server's address),
 /// `net_off` (the routes switched off, by name), `net_direct` (Direct switched on or off: [directName]).
 ///
-/// **The direct route** (lib/net/p2p; docs/OPEN_NETWORK.md, section 2) is offered where the build has its core
+/// **The direct route** (lib/net/p2p; docs/network/open-network.md, section 2) is offered where the build has its core
 /// ([p2pNode]) and is there only while the person has switched Direct on ([directOn]): after the relay's hub in the
 /// order, linking only with this account's own devices and with friends ([friends]), and kept in step with the people,
 /// how the person chose to be shown, the app being put away and coming back, and the relay in use. Until it is
@@ -77,7 +77,7 @@ class Net extends ChangeNotifier implements PeerBook {
   /// Makes this device's node on the direct network: the core's own (makeP2pNode, lib/net/p2p/node_factory.dart), set
   /// where the app starts on a platform whose builds carry the core (Android, the Mac, Windows, Linux). Asked for a
   /// node only once the person has switched Direct on ([directOn]), and once for as long as the app runs: until then
-  /// nothing of the core runs, not so much as its library being opened (docs/OPEN_NETWORK.md, section 2: "a person who
+  /// nothing of the core runs, not so much as its library being opened (docs/network/open-network.md, section 2: "a person who
   /// never switches Direct on runs none of it"). Null: there is no core here, no direct route is ever made, and
   /// Settings › Routes shows no Direct. Answering null where Direct is switched on: the build left its core out, and
   /// Settings › Routes says so ([directProblem]).
@@ -87,7 +87,7 @@ class Net extends ChangeNotifier implements PeerBook {
   /// core, so each person switched it on themselves; on by default on a computer since Matt's word (2026-12-01: "ship
   /// direct on computers so more people use iroh"), and whoever switched it off stays off. A phone keeps it off until
   /// chosen: iroh keeps a link helper's connection awake with a ping every 15 seconds, which a phone's battery and data
-  /// pay for (docs/OPEN_NETWORK.md, section 2). On every device since GMFB-123.
+  /// pay for (docs/network/open-network.md, section 2). On every device since GMFB-123.
   static bool get directByDefault => debugDirectByDefault ?? true;
 
   /// Stands in for this device's kind under a test: true as a computer, false as a phone.
@@ -302,7 +302,7 @@ class Net extends ChangeNotifier implements PeerBook {
     }
   }
 
-  /// This account's home record and what the relay is told of where friends live (homes.dart; docs/OPEN_NETWORK.md,
+  /// This account's home record and what the relay is told of where friends live (homes.dart; docs/network/open-network.md,
   /// section 4): what lets someone on another relay be a friend. Null until the routes are set up, and where the
   /// routes are a test's own.
   Homes? get homes => _homes;
@@ -485,7 +485,7 @@ class Net extends ChangeNotifier implements PeerBook {
     if (store != null) await RoutesKept.forget(store);
   }
 
-  // --- checking the relay (lib/net/ledger.dart; docs/OPEN_NETWORK.md, section 3) -------------------------------------
+  // --- checking the relay (lib/net/ledger.dart; docs/network/open-network.md, section 3) -------------------------------------
 
   Ledger? _ledger;
   LedgerCheck? _check;
@@ -548,7 +548,7 @@ class Net extends ChangeNotifier implements PeerBook {
 
   Map<String, Object?>? _push;
 
-  // --- a relay hosted from this device, and others' (lib/relay_host; docs/OPEN_NETWORK.md, section 5) ---------------
+  // --- a relay hosted from this device, and others' (lib/relay_host; docs/network/open-network.md, section 5) ---------------
 
   RelayHosting? _host;
 
@@ -884,7 +884,7 @@ class Net extends ChangeNotifier implements PeerBook {
           ..addListener(notifyListeners);
         final sms = _sms = SmsCarrier(_PhoneSms());
         routes = [hub, sms];
-        // The LoRa route, where the person has said where their Meshtastic board is (docs/LORA.md): on the network, on a
+        // The LoRa route, where the person has said where their Meshtastic board is (docs/network/lora.md): on the network, on a
         // computer's serial port, or plugged into this phone by USB. By radio, last.
         final link = meshLinkFor(app.choice(LoraCarrier.hostChoice, ''));
         if (link != null) routes.add(lora = LoraCarrier(link));
@@ -895,7 +895,7 @@ class Net extends ChangeNotifier implements PeerBook {
       // the app comes back; until then everything is sealed the old way, with no prekey, which tells friends to do the
       // same (ForwardSecrecy.sawOld), and forward-secret packets are passed on to a sibling device, not answered.
       final fs = ForwardSecrecy(device: device, secrets: _SecretFsStore(), plain: _ChoiceFsStore(app))..wantsPq = postQuantumIn(app.choice(postQuantumName, ''));
-      // Circles too: whether this device says its inbox's ML-KEM key (docs/POST_QUANTUM.md, "Circles").
+      // Circles too: whether this device says its inbox's ML-KEM key (docs/security/post-quantum.md, "Circles").
       CircleKeys.postQuantum = fs.wantsPq;
       final was = app.choice(replacedName, '').split(':');
       if (was.length == 2 && was[0].length == 32 && int.tryParse(was[1]) != null) {
@@ -947,7 +947,7 @@ class Net extends ChangeNotifier implements PeerBook {
       if (lan != null && !lanOn) board.off.add(LanCarrier.routeId);
       board.changed.addListener(notifyListeners);
       board.usedChanged.addListener(_routesUsedChanged);
-      // A LoRa board plugged into this phone: the route takes it (docs/LORA.md).
+      // A LoRa board plugged into this phone: the route takes it (docs/network/lora.md).
       if (carriers == null && PlatformInfo.isAndroid) _watchLoraPlug();
       _keepRoutes(board, me.id);
       _subs.add(board.received.listen(_received));
@@ -1073,7 +1073,7 @@ class Net extends ChangeNotifier implements PeerBook {
       directProblem = _couldNot(e);
       return;
     }
-    // The ledger, where there is a direct route to compare it over (docs/OPEN_NETWORK.md, section 3): told by the
+    // The ledger, where there is a direct route to compare it over (docs/network/open-network.md, section 3): told by the
     // switchboard what went and came, kept with the choices of this device only, and compared with friends' devices as
     // direct links are proved. Without a direct route nothing could compare it, so nothing is listed.
     _startLedger(board, p2p, me, device);
@@ -1192,7 +1192,7 @@ class Net extends ChangeNotifier implements PeerBook {
   bool get masked => helpersOnly;
   Future<void> setMasked(bool on) => setHelpersOnly(on);
 
-  /// Where this device's choice of encryption method is kept (docs/POST_QUANTUM.md; Settings › Security › Encryption
+  /// Where this device's choice of encryption method is kept (docs/security/post-quantum.md; Settings › Security › Encryption
   /// method): 'off' for standard, 'on' for post-quantum, nothing until one is chosen.
   static const postQuantumName = 'fs_pq';
 
@@ -1559,7 +1559,7 @@ class Net extends ChangeNotifier implements PeerBook {
   String get loraBoard => _app?.choice(LoraCarrier.hostChoice, '') ?? '';
 
   /// Says where the LoRa route's board is ([loraBoard]) and makes the route anew for it, or takes it away for nothing
-  /// (docs/LORA.md). Whether this device can reach a board named so (a phone has no serial ports, a computer no "usb").
+  /// (docs/network/lora.md). Whether this device can reach a board named so (a phone has no serial ports, a computer no "usb").
   Future<bool> setLoraBoard(String where) async {
     final w = where.trim();
     final link = meshLinkFor(w);

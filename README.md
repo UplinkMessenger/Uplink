@@ -13,7 +13,7 @@
 <details>
 <summary>18 more workflows and test details</summary>
 
-[CI guide](docs/CI.md) · [All E2E cases](tool/ci/live_cases.json) · [Live results](https://uplinkmessenger.com/tests/)
+[CI guide](docs/development/ci.md) · [All E2E cases](tool/ci/live_cases.json) · [Live results](https://uplinkmessenger.com/tests/)
 
 [![Docs](https://uplinkmessenger.com/ci-badges/docs.svg)](https://github.com/UplinkMessenger/docs/actions/workflows/ci.yml?query=branch%3Amain) [![Keys extension](https://uplinkmessenger.com/ci-badges/keys-extension.svg)](https://github.com/UplinkMessenger/keys-extension/actions/workflows/check.yml?query=branch%3Amain)
 
@@ -66,10 +66,10 @@ On Linux, `make dev` starts a loopback relay and a fresh desktop profile in a pr
 
 To try smaller image caches and process-local glibc allocator settings, run `make dev LOW_MEMORY=1`. For a **release build using the regular desktop profile**, quit any existing instance and use `make run-low-memory`. The next normal launch uses the usual settings.
 
-Bootstrap fetches the parts of the app that have [repositories of their own](docs/REPOS.md#parts-pinned-from-their-own-repositories). **make test** also fetches the [plugin examples](https://github.com/UplinkMessenger/plugins). The [website and its docs](https://github.com/UplinkMessenger/website) are a separate repository. To work on them, or to run the tests in `test/site`, clone it here with **make website**.
+Bootstrap fetches the parts of the app that have [repositories of their own](docs/development/repos.md#parts-pinned-from-their-own-repositories). **make test** also fetches the [plugin examples](https://github.com/UplinkMessenger/plugins). The [website and its docs](https://github.com/UplinkMessenger/website) are a separate repository. To work on them, or to run the tests in `test/site`, clone it here with **make website**.
 
-[Source layout](docs/REPOS.md) · [Run the tests](docs/TESTING.md) · [Build an installable plugin](https://uplinkmessenger.com/docs/build-a-plugin/)
+[Source layout](docs/development/repos.md) · [Run the tests](docs/development/testing.md) · [Build an installable plugin](https://uplinkmessenger.com/docs/build-a-plugin/)
 
-<p align="center"><a href="https://uplinkmessenger.com/docs/"><img align="top" src=".github/readme/docs.webp" width="100%" alt="Explore the Uplink docs"></a><a href="https://uplinkmessenger.com/docs/developer/build/"><img align="top" src=".github/readme/build.webp" width="25%" alt="Build guide"></a><a href="docs/plugin-sdk.md"><img align="top" src=".github/readme/plugins.webp" width="25%" alt="Plugins"></a><a href="https://uplinkmessenger.com/docs/sdk/"><img align="top" src=".github/readme/sdk.webp" width="25%" alt="Chat SDK"></a><a href="docs/SELF_HOSTING.md"><img align="top" src=".github/readme/relay.webp" width="25%" alt="Host a relay"></a></p>
+<p align="center"><a href="https://uplinkmessenger.com/docs/"><img align="top" src=".github/readme/docs.webp" width="100%" alt="Explore the Uplink docs"></a><a href="https://uplinkmessenger.com/docs/developer/build/"><img align="top" src=".github/readme/build.webp" width="25%" alt="Build guide"></a><a href="docs/plugin-guides/plugin-sdk.md"><img align="top" src=".github/readme/plugins.webp" width="25%" alt="Plugins"></a><a href="https://uplinkmessenger.com/docs/sdk/"><img align="top" src=".github/readme/sdk.webp" width="25%" alt="Chat SDK"></a><a href="docs/network/self-hosting.md"><img align="top" src=".github/readme/relay.webp" width="25%" alt="Host a relay"></a></p>
 
 Uplink and the Matrix helper use the [MIT License](LICENSE). Most [chat helpers](https://github.com/UplinkMessenger/bridges), including [WhatsApp](https://github.com/UplinkMessenger/bridges/blob/main/whatsapp/LICENSE), use AGPL-3.0. Third-party components retain their own licenses.

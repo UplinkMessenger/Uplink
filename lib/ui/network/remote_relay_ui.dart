@@ -12,7 +12,7 @@ import '../../relay_host/remote_relay.dart';
 import '../common/common.dart';
 import 'host_relay.dart';
 
-/// Settings › Host Relay › Manage a relay on another device (docs/CIRCLE_RELAYS.md, section 9; Matt, 2026-12-06: his
+/// Settings › Host Relay › Manage a relay on another device (docs/network/circle-relays.md, section 9; Matt, 2026-12-06: his
 /// home server behind CGNAT, with an 8 TB drive): the relays on other devices this app manages, and pairing with one
 /// by the code its headless relay prints. Each opens on the same wizard and dashboard as the relay on this device
 /// ([HostRelayPane], on a [RemoteRelay]).

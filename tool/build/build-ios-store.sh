@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the App Store's iPhone and iPad app: the same app, with --dart-define=GHOST_STORE=appstore, which leaves out
-# what App Review would turn down (lib/store_build.dart; docs/app-store.md lists each thing and the guideline).
+# what App Review would turn down (lib/store_build.dart; docs/development/app-store.md lists each thing and the guideline).
 #
 #   tool/build/build-ios-store.sh            the .ipa for App Store Connect, in build/ios/ipa (signed by Xcode's automatic
 #                                      signing, team F6ZAL7ANAD); uploading it is a separate step, by Transporter or

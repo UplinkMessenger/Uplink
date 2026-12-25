@@ -11,7 +11,7 @@ import 'package:ghost_relay/hub.dart';
 
 import 'hub_pair.dart';
 
-/// Several relays in one process, with nothing between them but memory (docs/OPEN_NETWORK.md, section 4): each a real
+/// Several relays in one process, with nothing between them but memory (docs/network/open-network.md, section 4): each a real
 /// hub with real federation ([Federation]) and usernames ([Handles]), reached by apps through its own [MemoryHub] and
 /// by each other through [fedDial]. No server, no socket, no DNS.
 ///

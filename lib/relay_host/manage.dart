@@ -6,7 +6,7 @@ import 'dart:math';
 import 'package:uplink_crypto/crypto.dart';
 import '../platform_info.dart';
 
-/// Managing a relay from another device (docs/CIRCLE_RELAYS.md, section 9, "A home server"): Uplink Relay running
+/// Managing a relay from another device (docs/network/circle-relays.md, section 9, "A home server"): Uplink Relay running
 /// headless on a server with no screen is set up and watched from Uplink on a phone or computer, over the official
 /// relays, with nothing open on the server. Pure Dart: the headless relay (UplinkMessenger/relay-app) and the app's "Manage a relay
 /// on another device" screens both use it.
@@ -428,7 +428,7 @@ class ManageServer {
       case ManageOp.setGrants:
         final g = body['grants'];
         if (g is! List || g.length > 32) return _no(request, 'no grants');
-        // The keeper's card (docs/circle_storage_pay.md): passed on as it came, the official relay checking it.
+        // The keeper's card (docs/payments/circle-storage-pay.md): passed on as it came, the official relay checking it.
         final k = body['keeper'];
         final keeper = k is Map && k['t'] == 'relay-keeper' && jsonEncode(k).length <= 1024 ? k.cast<String, Object?>() : null;
         await relay.setGrants([for (final x in g) if (x is Map) x.cast<String, Object?>()], keeper: keeper);

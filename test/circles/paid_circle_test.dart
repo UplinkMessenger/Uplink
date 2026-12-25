@@ -10,7 +10,7 @@ import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/ui/circles/circle_paid.dart' show payWords;
 
-/// Paid circles (docs/paid_circles.md): terms as the manifest carries them, the CirclePass's call data, post receipts
+/// Paid circles (docs/payments/paid-circles.md): terms as the manifest carries them, the CirclePass's call data, post receipts
 /// held to the vector the contract's tests are (UplinkMessenger/contracts test/CirclePass.t.sol), and the checks every reader
 /// makes of a post that costs.
 void main() {

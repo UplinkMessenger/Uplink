@@ -9,7 +9,7 @@ import 'package:glacier/glacier.dart' show GlacierTheme;
 
 import '../../support/list_harness.dart';
 
-/// Uplink's motion kit (lib/ui/motion, docs/motion.md): every verb moves when its state changes, ends within the time
+/// Uplink's motion kit (lib/ui/motion, docs/app/motion.md): every verb moves when its state changes, ends within the time
 /// a page is given to settle, ticks for nothing at rest, and stands still where stillness is asked for.
 void main() {
   Future<void Function(VoidCallback)> stage(WidgetTester tester, Widget Function() child, {String motion = 'subtle', String theme = 'dark', AppState? state}) async {

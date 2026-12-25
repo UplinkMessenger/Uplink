@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- The app's privacy manifest, which App Store Connect reads at upload (docs/app-store.md, "Privacy"). What it says
+<!-- The app's privacy manifest, which App Store Connect reads at upload (docs/development/app-store.md, "Privacy"). What it says
      must agree with the App Privacy answers given in App Store Connect:
      - no tracking, and no tracking domains;
      - collected, and linked to the person: their username and the name they show (the relay's directory and their

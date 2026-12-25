@@ -41,7 +41,7 @@ class HomeError implements Exception {
   String toString() => message;
 }
 
-/// This account's home record and what the relay is told of where people live (docs/OPEN_NETWORK.md, section 4).
+/// This account's home record and what the relay is told of where people live (docs/network/open-network.md, section 4).
 ///
 /// - **This account's own record** ([mine]): says it lives on the relay this app uses, as that relay names itself in
 ///   its hub's hello (the address the app dialled where it names none). Made the first time the relay is reached,

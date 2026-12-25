@@ -7,7 +7,7 @@ import '../net/p2p/node.dart';
 import '../net/p2p/p2p.dart';
 import 'address.dart';
 
-/// A hub connection over the direct network (docs/OPEN_NETWORK.md, section 5): to a relay hosted from someone's app,
+/// A hub connection over the direct network (docs/network/open-network.md, section 5): to a relay hosted from someone's app,
 /// reached from anywhere by the node id of the device it runs on, on channel 1 ([P2pChannel.hub]), with no port opened
 /// and no certificate. Both ends need Direct on. What it carries is what a hub's WebSocket carries, each message one
 /// frame of the stream, said as which kind it is ([DirectFrames]); nothing here is the relay's, so a phone, a computer

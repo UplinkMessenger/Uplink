@@ -13,7 +13,7 @@ import 'package:glacier/glacier.dart';
 import '../../support/hover.dart';
 import '../../support/list_harness.dart';
 
-/// The one hover (packages/glacier hover.dart, docs/motion.md): what it looks like where the pointer is, how it goes from
+/// The one hover (packages/glacier hover.dart, docs/app/motion.md): what it looks like where the pointer is, how it goes from
 /// one thing to the next, and that it costs nothing at rest.
 void main() {
   const night = Color(0xFF101010), white = Color(0xFFFFFFFF);

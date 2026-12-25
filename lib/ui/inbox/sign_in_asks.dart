@@ -8,7 +8,7 @@ import '../../l10n/words.dart';
 import '../common/common.dart';
 
 /// A new device asking to sign in to this account with its password, put to the person on a device already signed in
-/// (docs/DEVICE_APPROVAL.md; Matt, 2026-12-11: "Device approval", after the extension's audit found that a password
+/// (docs/security/device-approval.md; Matt, 2026-12-11: "Device approval", after the extension's audit found that a password
 /// alone, guessed or known, joined an account as a new device). The relay tells the account's connected devices only
 /// once the asker gave the right password ([Account.asks]); each is raised here once, over whatever is on the screen,
 /// with who is asking as it described itself, when, and the code its own screen shows. Put away unanswered, it stays

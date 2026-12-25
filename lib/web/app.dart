@@ -46,7 +46,7 @@ import '../analytics/analytics.dart';
 import '../app_version.dart' show appVersion;
 import '../ui/motion/motion.dart' show ThemeWash;
 
-/// Uplink in a web page (Matt: "the full web client"; docs/OPEN_NETWORK.md, part 6): one more device of an
+/// Uplink in a web page (Matt: "the full web client"; docs/network/open-network.md, part 6): one more device of an
 /// account, running as a computer with no phone linked does ([Sms.standalone], lib/standalone), on the same calls
 /// ([StandaloneCalls]) with the browser's own store under them (store.dart).
 ///
@@ -117,7 +117,7 @@ void _taken() {
 /// the build for app.satellite.im names satellite.im's; a relay's own build names none.
 const builtHub = String.fromEnvironment('GHOST_WEB_HUB');
 
-/// Whether this build has Files spaces (Sms.browserFiles; docs/OPEN_NETWORK.md, part 6): on unless left out
+/// Whether this build has Files spaces (Sms.browserFiles; docs/network/open-network.md, part 6): on unless left out
 /// (`node tool/build/build-web.mjs --no-files`, `--dart-define=GHOST_WEB_FILES=false`; GMFB-30, since 2026-11-25).
 const webFiles = bool.fromEnvironment('GHOST_WEB_FILES', defaultValue: true);
 

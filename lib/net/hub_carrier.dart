@@ -18,7 +18,7 @@ export 'package:uplink_crypto/signer.dart';
 // NetSigner and KeysSigner are in uplink_crypto (signer.dart) since 2026-12-10, where a plugin's review signature
 // reaches them too; exported from here so the app's imports stand.
 
-/// What a relay says of itself in its hub's hello (services/relay/lib/federation.dart `card`; docs/OPEN_NETWORK.md, section 4):
+/// What a relay says of itself in its hub's hello (services/relay/lib/federation.dart `card`; docs/network/open-network.md, section 4):
 /// its own name and key, the address it is known by where it claims one, the relay it stays linked to where it has no
 /// address of its own, and whether it talks to other relays. A relay from before says none of it.
 class HubRelay {
@@ -762,7 +762,7 @@ class HubCarrier implements Carrier, QuietSender {
           _lost(m['err'] is String ? m['err'] as String : 'This relay asks for a pass phrase.', again: kind == 'busy' ? busyFor : null);
           return;
         }
-        // This identity started over with new keys elsewhere (docs/COMPROMISE_RECOVERY.md, sections 4 and 7): the relay
+        // This identity started over with new keys elsewhere (docs/security/compromise-recovery.md, sections 4 and 7): the relay
         // refuses it and says the move, which is taken where it checks (lib/net/moves.dart). Not tried again: every try
         // would be refused the same; the account's page says what to do.
         if (m['err'] == 'moved' && Moves.instance.take(m['move'], forOld: signer.id) != MoveTake.refused) {
@@ -829,7 +829,7 @@ class HubCarrier implements Carrier, QuietSender {
       final dir = m['dir'], about = m['about'];
       (dir == 'home' || dir == 'home?' || (dir == 'err' && (about == 'home' || about == 'home?')) ? _homes : _handles).add(m);
     } else if (m['moved'] is String && m.containsKey('move')) {
-      // Someone this device wrote to started over with new keys (docs/COMPROMISE_RECOVERY.md, section 4): the relay
+      // Someone this device wrote to started over with new keys (docs/security/compromise-recovery.md, section 4): the relay
       // doesn't keep packets for the old id and says the move once a connection, which is taken where it checks.
       final old = m['moved'] as String;
       if (Moves.instance.take(m['move'], forOld: old) != MoveTake.refused) {
@@ -862,7 +862,7 @@ class HubCarrier implements Carrier, QuietSender {
         'refused' => 'their relay would not take it',
         'home' => 'your relay didn\'t know where you live yet; it has been told, and it goes again',
         'busy' => 'you have sent a lot to other relays just now; it goes again in a while',
-        // They started over with new keys (docs/COMPROMISE_RECOVERY.md, section 4): the relay keeps nothing for the old
+        // They started over with new keys (docs/security/compromise-recovery.md, section 4): the relay keeps nothing for the old
         // id, and says the move in a frame of its own.
         'moved' || 'retired' => 'they started over with new keys',
         _ => 'the relay server would not take it',

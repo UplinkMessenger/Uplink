@@ -9,7 +9,7 @@ import 'package:ghost_messaging/desktop/link/link.dart';
 /// A phone, for the Mac's tests: what android/.../DeskSession.kt, Desk.kt and DeskService.kt do, in Dart, with made-up
 /// conversations behind it. It listens on a port of this machine as the phone does on the local network, and dials a
 /// relay as the phone does. It is a second writing of the phone's side, so it shows the Mac's side holds to the
-/// protocol as written down (docs/desktop.md), not to itself; the two real sides meet on the emulator.
+/// protocol as written down (docs/app/desktop.md), not to itself; the two real sides meet on the emulator.
 class FakePhone {
   FakePhone({this.name = 'Fold'});
 

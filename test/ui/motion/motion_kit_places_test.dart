@@ -12,7 +12,7 @@ import 'package:ghost_messaging/ui/motion/motion.dart';
 
 import '../../support/list_harness.dart';
 
-/// The third part of Uplink's motion kit (lib/ui/motion, docs/motion.md): icons that change, pictures that come in, a
+/// The third part of Uplink's motion kit (lib/ui/motion, docs/app/motion.md): icons that change, pictures that come in, a
 /// share and a count drawn, and the few places that move in a way of their own.
 void main() {
   const white = Color(0xFFFFFFFF), black = Color(0xFF000000), red = Color(0xFFFF0000);

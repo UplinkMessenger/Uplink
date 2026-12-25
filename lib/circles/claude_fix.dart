@@ -340,7 +340,7 @@ class ClaudeFixer extends ChangeNotifier {
     return to;
   }
 
-  /// Fetches into the new worktree [dir] what Uplink keeps in repositories of their own and only pins (docs/REPOS.md): git
+  /// Fetches into the new worktree [dir] what Uplink keeps in repositories of their own and only pins (docs/development/repos.md): git
   /// leaves those folders empty, and without them nothing builds. Older code has none.
   Future<void> _parts(String dir) async {
     if (!(await readFile('$dir/.gitmodules') ?? '').contains('path = packages/')) return;

@@ -1,5 +1,5 @@
 // The relay status check's own connection (lib/net/official_relays_io.dart): closed whatever the relay does, which
-// dart:io's HttpClient does not manage where a TLS handshake outlasts its time (docs/performance-audit-2.md, finding
+// dart:io's HttpClient does not manage where a TLS handshake outlasts its time (docs/reports/performance-audit-2.md, finding
 // 1: Matt's Mac held 176 such connections).
 import 'dart:convert';
 import 'dart:io';

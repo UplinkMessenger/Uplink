@@ -1,5 +1,5 @@
 // Follow this topic (lib/topics/topics.dart): saved quotes, suggested changes and the update draft. A source that was
-// edited or deleted is checked again before anything is confirmed. See docs/audit/follow-this-topic.md.
+// edited or deleted is checked again before anything is confirmed. See docs/app/follow-this-topic.md.
 
 import 'dart:async';
 import 'dart:convert';

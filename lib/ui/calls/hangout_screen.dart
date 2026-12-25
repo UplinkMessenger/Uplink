@@ -1010,7 +1010,7 @@ class _HangoutChatState extends State<HangoutChat> {
   /// How many times anything but the room may have changed a message's row: the page round this, the theme and the rest
   /// of what it stands in, this page's own state, the circles (whose roles colour the names). With [HangoutRoom.changes]
   /// it is what a row is the same for, so a message that comes draws itself and the one beside it, and not every message
-  /// on the screen (docs/performance-audit-2.md, finding 2).
+  /// on the screen (docs/reports/performance-audit-2.md, finding 2).
   int _around = 0;
   void _aroundChanged() => _around++;
 

@@ -255,7 +255,7 @@ void main() {
   });
 
   group('the switchboard', () {
-    // The relay comes first, the direct route after it (docs/OPEN_NETWORK.md).
+    // The relay comes first, the direct route after it (docs/network/open-network.md).
     test('where the person has not said, the relay is tried first, then the direct route, the local network and SMS', () {
       final sms = FakeCarrier.pair('sms'), lan = FakeCarrier.pair('lan'), p2p = FakeCarrier.pair('p2p'), hub = FakeCarrier.pair('hub'), new_ = FakeCarrier.pair('later');
       final two = Two([new_, sms, lan, p2p, hub]);
@@ -337,7 +337,7 @@ void main() {
       expect(two.got.single.via, 'sms');
     });
 
-    // docs/OPEN_NETWORK.md, "The switchboard": "When the hub only kept something (they are not connected to it) and a
+    // docs/network/open-network.md, "The switchboard": "When the hub only kept something (they are not connected to it) and a
     // direct stream to one of their devices is open, it goes by that too, without waiting."
     test('kept by the relay, with a link to their device open right now: it goes by the link too, once, unwaited, and is taken once', () async {
       final hub = FakeCarrier.pair('hub'), direct = LinkCarrier.pair('p2p');

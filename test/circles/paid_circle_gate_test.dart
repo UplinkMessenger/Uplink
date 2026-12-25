@@ -12,7 +12,7 @@ import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 
-/// Paid circles' gate (docs/paid_circles.md): who is handed a paid circle's key (Circles.mayHaveKey through
+/// Paid circles' gate (docs/payments/paid-circles.md): who is handed a paid circle's key (Circles.mayHaveKey through
 /// Circles.paidMay), whose posts are billed where (Circles.billsIn), and when a new key is due for time that ran out
 /// (Circles.paidLapsed).
 

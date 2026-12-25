@@ -23,7 +23,7 @@ class BothHere extends StatelessWidget {
   final Person person;
 
   /// How long it takes to come, to go, and to answer their writing. Longer than anything else in the app moves
-  /// (docs/motion.md): it is a change of light in the room, not something that happens.
+  /// (docs/app/motion.md): it is a change of light in the room, not something that happens.
   static const comes = 1800, goes = 900, writes = 1200;
 
   @override

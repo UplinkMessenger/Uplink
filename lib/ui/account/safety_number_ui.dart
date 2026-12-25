@@ -13,7 +13,7 @@ import '../../l10n/words.dart';
 import '../../sms.dart';
 import '../common/common.dart';
 
-/// The safety number with a friend by username (lib/friends/safety_number.dart; docs/COMPROMISE_RECOVERY.md, stage 0):
+/// The safety number with a friend by username (lib/friends/safety_number.dart; docs/security/compromise-recovery.md, stage 0):
 /// the sixty digits and their QR code, a way to scan the friend's code where the phone has a camera for it, and the
 /// mark that says they were compared. [onChanged] is called after the mark changes. Nothing is shown where this
 /// account's own key isn't known here (a computer showing its phone's friends).
@@ -120,7 +120,7 @@ class FriendSafetyNumber extends StatelessWidget {
   }
 }
 
-/// A friend whose old keys were moved twice, to two different new keys (lib/net/moves.dart; docs/COMPROMISE_RECOVERY.md,
+/// A friend whose old keys were moved twice, to two different new keys (lib/net/moves.dart; docs/security/compromise-recovery.md,
 /// section 5): each claimant's safety number to compare, and, once one matches, that one becomes the friend and the
 /// others are blocked.
 Future<void> showContestedFriend(BuildContext context, Buddy friend, {Buddies? buddies}) async {

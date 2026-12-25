@@ -7,7 +7,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/net/tunnel/tor_core.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 
-/// "Through Tor" for real (lib/net/tunnel; docs/network.md, "Hiding the address from the relay"): the core's Tor
+/// "Through Tor" for real (lib/net/tunnel; docs/network/routes.md, "Hiding the address from the relay"): the core's Tor
 /// (native/p2p, Arti) started from Dart, and an HttpClient through the tunnel to Tor's own check, which says whether
 /// it came from Tor; then Tor stopped. Reaches the Tor network, so it is run by hand, with the core built:
 ///

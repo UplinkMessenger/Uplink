@@ -1,5 +1,5 @@
 // Assorted screens around calls and media: the device menus, the notice for a store that can't be opened, a new space,
-// draft attachments and saved recordings. docs/TESTING.md says what a pass proves.
+// draft attachments and saved recordings. docs/development/testing.md says what a pass proves.
 
 import 'dart:convert';
 import 'dart:io';

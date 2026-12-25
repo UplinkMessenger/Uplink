@@ -1,4 +1,4 @@
-/// Falling back to a circle's relays when none of Uplink's can be reached (docs/CIRCLE_RELAYS.md, section 6). Beside
+/// Falling back to a circle's relays when none of Uplink's can be reached (docs/network/circle-relays.md, section 6). Beside
 /// the fastest relay picked by itself (lib/net/auto_relay.dart), which moves between Uplink's relays, this moves off
 /// them only when
 /// none answers for [CircleFallback.after], to a relay one of the person's circles has accepted, through another of that
@@ -30,7 +30,7 @@ import 'official_relays.dart';
 import '../relay_host/address.dart';
 import '../relay_host/direct_link.dart';
 
-/// One of a circle's relays, as its grant names it (`Circles.relaysOf`, docs/CIRCLE_RELAYS.md, "Contracts").
+/// One of a circle's relays, as its grant names it (`Circles.relaysOf`, docs/network/circle-relays.md, "Contracts").
 @immutable
 class CircleRelayRoute {
   const CircleRelayRoute({required this.name, required this.address, this.host = '', this.hostName = '', this.up = true, this.direct = ''});
@@ -39,7 +39,7 @@ class CircleRelayRoute {
   final String name;
 
   /// How it is reached: the grant's `addr`, `ghost-relay://<name>?via=<official relay>`, with no Direct node id (a
-  /// circle relay is reached only through hops, docs/CIRCLE_RELAYS.md, section 4). Its `via` is no use while this
+  /// circle relay is reached only through hops, docs/network/circle-relays.md, section 4). Its `via` is no use while this
   /// runs (Uplink's relays are down): [CircleFallback.hopVia] reaches it through another of the circle's relays instead.
   final String address;
 

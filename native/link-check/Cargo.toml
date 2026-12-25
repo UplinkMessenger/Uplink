@@ -10,7 +10,7 @@ publish = false
 [workspace]
 
 [dependencies]
-# The versions the direct network's core is built on (docs/OPEN_NETWORK.md section 2), exactly. unstable-net-report is
+# The versions the direct network's core is built on (docs/network/open-network.md section 2), exactly. unstable-net-report is
 # how an endpoint says what the helper told it of its own address.
 iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring", "unstable-net-report"] }
 iroh-relay = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }

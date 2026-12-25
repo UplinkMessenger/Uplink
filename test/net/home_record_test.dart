@@ -8,7 +8,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_relay/home_record.dart' as relay;
 import 'package:ghost_relay/p256.dart';
 
-/// The home record as the app makes and checks it (lib/net/home_record.dart; docs/OPEN_NETWORK.md, section 1), held
+/// The home record as the app makes and checks it (lib/net/home_record.dart; docs/network/open-network.md, section 1), held
 /// to the same bytes as the relay's (services/relay/lib/home_record.dart).
 ///
 /// test/home_record_vectors.json holds the signed bytes for a few records, records each side signed, records that
@@ -95,7 +95,7 @@ Future<Map<String, Object?>> _build() async {
     {'name': 'one count, made at once: the greater signature', 'older': aFirst ? twinB : twinA, 'newer': aFirst ? twinA : twinB},
   ];
   return {
-    'about': 'Home records as the app and the relay must both read them (docs/OPEN_NETWORK.md, section 1). Written by test/net/home_record_test.dart (UPDATE_HOME_VECTORS=1); read by it and by relay/test/home_record_test.dart.',
+    'about': 'Home records as the app and the relay must both read them (docs/network/open-network.md, section 1). Written by test/net/home_record_test.dart (UPDATE_HOME_VECTORS=1); read by it and by relay/test/home_record_test.dart.',
     'now': _now.millisecondsSinceEpoch,
     'bytes': [
       for (final r in [byApp, moved])

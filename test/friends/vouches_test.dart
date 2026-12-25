@@ -9,7 +9,7 @@ import 'package:uplink_crypto/packet.dart';
 
 import '../support/vouch_world.dart';
 
-/// Vouches (GMFB-33; lib/friends/vouches.dart, docs/proofs.md): a friend's signed word that an account is who they say,
+/// Vouches (GMFB-33; lib/friends/vouches.dart, docs/security/proofs.md): a friend's signed word that an account is who they say,
 /// sent sealed to them, carried with their profile to their friends, and counted by a viewer only for the viewer's own
 /// friends, checked against the keys the viewer holds. The installs are test/support/vouch_world.dart's.
 void main() {

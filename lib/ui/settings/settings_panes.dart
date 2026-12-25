@@ -345,7 +345,7 @@ List<SettingsSection> _sectionsEach() => [
     },
     page: _encryption,
   ),
-  // How a message's key is agreed: P-256, or ML-KEM-768 beside it (lib/ui/account/post_quantum.dart, docs/POST_QUANTUM.md).
+  // How a message's key is agreed: P-256, or ML-KEM-768 beside it (lib/ui/account/post_quantum.dart, docs/security/post-quantum.md).
   SettingsSection(
     id: 'encryption-method',
     label: 'Encryption method',
@@ -528,7 +528,7 @@ List<SettingsSection> _sectionsEach() => [
   SettingsSection(id: 'routes-lan', label: 'Local network', icon: _icon(Lucide.wifi), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && Net.instance.board?.carrier('lan') != null, page: routesLanPage),
   SettingsSection(id: 'routes-sms', label: 'SMS', icon: _icon(Lucide.messageSquare), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && Net.instance.board?.carrier('sms') != null, page: routesSmsPage),
   SettingsSection(id: 'routes-lora', label: 'LoRa', icon: _icon(Lucide.waves), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && Net.instance.board != null, page: routesLoraPage),
-  // Settings › Host Relay (lib/ui/network/host_relay.dart; docs/CIRCLE_RELAYS.md, section 1): the Mac, Windows, Linux and
+  // Settings › Host Relay (lib/ui/network/host_relay.dart; docs/network/circle-relays.md, section 1): the Mac, Windows, Linux and
   // Android, where the app makes a relay host; never an
   // iPhone or a browser.
   SettingsSection(id: 'host-relay', label: 'Host Relay', icon: _icon(Lucide.hardDrive), hue: 'blue', group: 'app', when: (m) => _routesHere(m) && Net.instance.board != null && Net.instance.relayHost != null, summary: (m) => hostRelaySummary(Net.instance.relayHost), page: hostRelayPage),

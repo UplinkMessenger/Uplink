@@ -88,7 +88,7 @@ class Vouch {
 }
 
 /// The vouches this account gave, those it was given, and those its friends carry with their profiles
-/// (lib/friends/buddies.dart sends and hears them; docs/friends.md says how they travel).
+/// (lib/friends/buddies.dart sends and hears them; docs/app/friends.md says how they travel).
 ///
 /// - **Given** ([given]): this account's newest word about each friend, so a profile can say "You vouch for them" and
 ///   a vouch taken back is always newer than the one it takes back.

@@ -1,6 +1,6 @@
 part of 'account.dart';
 
-/// Starting over with new keys (docs/COMPROMISE_RECOVERY.md; stage 3, the write side): for someone who thinks a device
+/// Starting over with new keys (docs/security/compromise-recovery.md; stage 3, the write side): for someone who thinks a device
 /// of theirs was copied. New recovery words, a new identity made from them, a new password, and a move statement
 /// (lib/net/move_statement.dart) carried to the relay, to friends, to circles, with paired computers forgotten and My
 /// files copied to the new words' drive. Shipped off ([on]) until stage 4.

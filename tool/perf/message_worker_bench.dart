@@ -1,4 +1,4 @@
-// Run with the package's native build hook. See docs/rust-port/search-v1.md.
+// Run with the package's native build hook. See docs/development/native-search.md.
 import 'dart:convert';
 import 'dart:io';
 

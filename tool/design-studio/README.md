@@ -22,7 +22,7 @@ Use a native build to check hardware, calls, or OS integration.
 
 ## Stardust for Two
 
-Build the [offline animation preview](../../build/stardust/index.html) from the repository root.
+Build the offline animation preview (`build/stardust/index.html`) from the repository root.
 
 ```sh
 flutter test tool/design-studio/stardust/render_test.dart
@@ -68,7 +68,7 @@ Start on a particular design with `UPLINK_COLORS=3 tool/design-studio/start.comm
 
 Open [Color studies](colors/review.html) directly in a browser to see Messages, Circle and Settings with the same sample data for every design. **Compare** starts with the original on the left. Choose either title to change that side, click a screen to enlarge it, or star favorites and go to **All 30 → Saved**. Favorites stay in the current browser when local storage is available.
 
-The browser preview reads local images from `build/color-studies/`. The [standalone copy](../../build/uplink-color-studies.html) includes all images in one file. To rebuild both from the repository root, use Flutter, Node and `cwebp`.
+The browser preview reads local images from `build/color-studies/`. The standalone copy (`build/uplink-color-studies.html`) includes all images in one file. To rebuild both from the repository root, use Flutter, Node and `cwebp`.
 
 ```sh
 flutter test --no-pub test/studio/color_studies_test.dart test/studio/capture_colors.dart

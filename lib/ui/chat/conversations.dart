@@ -1086,7 +1086,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final q = fold(_query.trim());
     final digits = q.replaceAll(_notDigit, '');
     // Each conversation's words and numbers are folded once for as long as it is held, not at every key pressed
-    // (docs/performance-audit.md, finding 8): a search of thousands is then a look through strings made already.
+    // (docs/reports/performance-audit.md, finding 8): a search of thousands is then a look through strings made already.
     return filterInbox(list, q, (c) {
       final (said, names, numbers) = _folded(c);
       return MatchFields(said, other: names, title: numbers);

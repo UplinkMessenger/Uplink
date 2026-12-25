@@ -1,4 +1,4 @@
-/// Tipping a message with Stardust, and the badge a tipped message wears (GMFB-161; docs/tips_and_pay_to_dm.md). What
+/// Tipping a message with Stardust, and the badge a tipped message wears (GMFB-161; docs/payments/tips-and-pay-to-dm.md). What
 /// a tip is and how it is counted is lib/stardust/tips.dart; here are the page it is made from and the badge.
 library;
 

@@ -1,4 +1,4 @@
-// The key moments (docs/motion.md, "The moments people wait for"): what is carried from page to page, a friend being
+// The key moments (docs/app/motion.md, "The moments people wait for"): what is carried from page to page, a friend being
 // rung, and that all of it is still where nothing may move.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

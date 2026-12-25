@@ -608,7 +608,7 @@ class Signal extends InboxNetwork with HelperWatch {
     final list = _messages.putIfAbsent(chat, () => []);
     final ts = (m['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
     // Here already? The list is in order of time, so one of the same time is at its end: looked for from there back,
-    // not through the whole chat (docs/performance-audit.md, finding 4).
+    // not through the whole chat (docs/reports/performance-audit.md, finding 4).
     for (var i = list.length - 1; i >= 0 && (list[i]['ts'] as int) >= ts; i--) {
       if (list[i]['ts'] == ts && list[i]['from'] == from) return;
     }

@@ -2,7 +2,7 @@
 /**
  * Puts Uplink's relay on the box (Matt, 2026-11-14: "Deploy the relay"): relay/, which is the pairings'
  * relay at /relay/<channel> (a phone and the computer it is paired with) and the hub at /hub (where two people's
- * apps find each other: docs/network.md). One program, one service, listening on the box alone; the web server
+ * apps find each other: docs/network/routes.md). One program, one service, listening on the box alone; the web server
  * that holds ghost-sms.com's certificate passes those two addresses to it (tool/release/deploy-site.mjs --caddy writes
  * that into ghost-sms.com's own block).
  *
@@ -18,7 +18,7 @@
  *
  * --env is how the relay's secrets reach the box (Matt, 2026-11-14, of the texting service's: "where can I give you
  * the codes to upload to the server"): never through a chat. They are written in a file on the Mac, one NAME=value
- * a line (docs/me.md says which: GHOST_TWILIO_SID and the rest), and this reads the file, checks each name is one
+ * a line (docs/app/me.md says which: GHOST_TWILIO_SID and the rest), and this reads the file, checks each name is one
  * the relay knows and each value has the shape it should, and sends it down the same ssh session as the program,
  * on its input and not in the command, where the box's other users could read it. Only the names are ever printed.
  * The file on the box is the Mac's, whole: a value taken out of the Mac's file is gone from the box's.
@@ -74,7 +74,7 @@ const KNOWN = {
   // anything else off. It changes what the relay keeps (services/relay/README.md, "What it keeps"): Matt's to switch on.
   GHOST_HUB_KEEP_HELD: /^[01]$/,
   // A sign-in by password with no texted code waits for a device already signed in to approve it
-  // (services/relay/lib/accounts.dart; docs/DEVICE_APPROVAL.md). Only on the relay that keeps the accounts.
+  // (services/relay/lib/accounts.dart; docs/security/device-approval.md). Only on the relay that keeps the accounts.
   GHOST_ACCT_APPROVAL: /^[01]$/,
   GHOST_FEEDBACK_QA: /^[a-f0-9]{32},\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/,
   // How many accounts may be made in a day by everyone together, how many there may be, and the megabytes of backups at
@@ -192,7 +192,7 @@ const KNOWN = {
   GHOST_ROOM_HOME: /^[A-Za-z0-9.:/-]+$/,
   GHOST_DIR_VIA: /^[A-Za-z0-9.:/-]+$/,
   GHOST_DIR_FOR: /^[A-Za-z0-9.:/-]+(,[A-Za-z0-9.:/-]+)*$/,
-  // The link helpers the apps' direct links use (services/relay/lib/hub.dart `helpers`; docs/OPEN_NETWORK.md, section 2): https
+  // The link helpers the apps' direct links use (services/relay/lib/hub.dart `helpers`; docs/network/open-network.md, section 2): https
   // addresses, commas between, 4 at most, which the hub hands each app as it signs in.
   GHOST_LINK_HELPERS: /^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._\/-]*)?(,https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._\/-]*)?){0,3}$/,
 };
@@ -289,7 +289,7 @@ After=network.target
 [Service]
 User=ghost-relay
 Group=ghost-relay
-# The networks' sign-ins for Settings › Me (docs/me.md): GHOST_DISCORD_ID and the rest, one NAME=value a line, in a
+# The networks' sign-ins for Settings › Me (docs/app/me.md): GHOST_DISCORD_ID and the rest, one NAME=value a line, in a
 # file only root reads. It need not exist: a network with no values is "off" in the app, and nothing else changes.
 EnvironmentFile=-${ENV}
 ExecStart=${DIR}/ghost-relay --host 127.0.0.1 --port ${PORT} --data ${DATA}

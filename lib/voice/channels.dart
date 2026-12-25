@@ -97,7 +97,7 @@ class Voice extends ChangeNotifier {
   /// Everything Voice says but a room's own news (a message, a reaction, someone typing, who is here): the calls, the
   /// session, the channels and the route. For what shows or follows a call and reads nothing a room holds: a busy
   /// space says something of itself many times a second, and all of Voice's listeners were told each time, the call's
-  /// cards and the circles' wiring among them (docs/performance-audit-2.md, finding 2). Whatever shows a room's words
+  /// cards and the circles' wiring among them (docs/reports/performance-audit-2.md, finding 2). Whatever shows a room's words
   /// or people listens to the room, or to Voice itself, which says both as it always has.
   Listenable get shape => _shape;
   final _Said _shape = _Said();

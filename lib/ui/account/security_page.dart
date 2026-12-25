@@ -70,7 +70,7 @@ Listenable _everything(Net? net) => Listenable.merge([net ?? Net.instance, Tunne
 List<Widget> securityPage(BuildContext context, {required void Function(String id, {String? seek}) open, Net? net}) => [
       SecurityShield(net: net),
       PaneLive(listenable: _everything(net), cards: () => securitySwitches(context, open: open, net: net)),
-      // Starting over with new keys (docs/COMPROMISE_RECOVERY.md, section 10): while Recovery.on, or once one is made.
+      // Starting over with new keys (docs/security/compromise-recovery.md, section 10): while Recovery.on, or once one is made.
       startOverSection(context),
     ];
 

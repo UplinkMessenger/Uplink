@@ -1308,8 +1308,8 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
   /// The call's clock runs only while there is a call, and the beat (the island's bars, the banner's dot) only while
   /// someone in it is heard. The banner stays in the sidebar for the app's whole life, and a beat started at the first
   /// call and never stopped had the window drawn again at every refresh from then on, call or none
-  /// (docs/performance-audit.md); then it ran for the whole of a call, sixty frames a second for an hour of silence
-  /// (docs/performance-audit-2.md, finding 3).
+  /// (docs/reports/performance-audit.md); then it ran for the whole of a call, sixty frames a second for an hour of silence
+  /// (docs/reports/performance-audit-2.md, finding 3).
   void _sync() {
     final v = Voice.instance, s = v.session;
     final calling = s != null;
@@ -1552,7 +1552,7 @@ class _CallBars extends StatelessWidget {
   final Color color;
 
   // Painted from the beat, not built from it: a build of the row at every frame of a call was most of what the
-  // window did in one (docs/performance-audit-2.md, finding 3).
+  // window did in one (docs/reports/performance-audit-2.md, finding 3).
   @override
   Widget build(BuildContext context) => CustomPaint(size: const Size(21, 20), painter: _CallBarsPainter(beat, color));
 }

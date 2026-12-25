@@ -412,7 +412,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                         }),
                         onPress: () => _friend(people.first),
                       ),
-                    // The safety number with a friend by username (docs/COMPROMISE_RECOVERY.md, stage 0): sixty digits from
+                    // The safety number with a friend by username (docs/security/compromise-recovery.md, stage 0): sixty digits from
                     // both identity keys, compared in person or by scanning, and marked once they match.
                     if (buddy != null && Buddies.instance.me != null)
                       SettingRow(

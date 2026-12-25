@@ -25,7 +25,7 @@ import 'relay_host_section.dart';
 import 'remote_relay_ui.dart';
 import 'uplink_relay_section.dart';
 
-/// Settings › Host Relay (docs/CIRCLE_RELAYS.md, section 1): in place of Settings › Routes ›
+/// Settings › Host Relay (docs/network/circle-relays.md, section 1): in place of Settings › Routes ›
 /// Host a relay on this device, on the Mac, Windows, Linux and Android (never an iPhone or a browser, which make no
 /// relay host). Circle switches start a local relay with defaults. Custom setup opens [HostRelayWizard].
 /// [HostRelayDashboard] shows each circle's usage, never a member's address.
@@ -730,7 +730,7 @@ class StepSlider extends StatelessWidget {
   }
 }
 
-/// How the disk given is divided (docs/CIRCLE_RELAYS.md, section 9): a share for "Everyone on Uplink" where the relay
+/// How the disk given is divided (docs/network/circle-relays.md, section 9): a share for "Everyone on Uplink" where the relay
 /// is shared with everyone, and for each circle it serves, each a weight from 1 to [mostWeight] (evenly by default),
 /// with what that comes to. A share not used lends its room to the others. [used]: what each keeps now, on the
 /// dashboard.
@@ -1562,7 +1562,7 @@ class _ChartPainter extends CustomPainter {
 /// A circle's room hash, short, for a row's key.
 String _short(String room) => room.length > 8 ? room.substring(0, 8) : room;
 
-/// The host's choice to be paid Stardust for the storage the relay gives its circles (docs/circle_storage_pay.md):
+/// The host's choice to be paid Stardust for the storage the relay gives its circles (docs/payments/circle-storage-pay.md):
 /// off unless turned on, kept in limits.json; on, the app signs a keeper card naming them for the relay.
 Widget storagePayRow(bool on, ValueChanged<bool> onChanged) => SettingRow(
       key: const ValueKey('host-storage-pay'),
@@ -1573,7 +1573,7 @@ Widget storagePayRow(bool on, ValueChanged<bool> onChanged) => SettingRow(
     );
 
 /// The host's choice to let its circles reach this device directly, seeing its IP address, while Uplink's relays are
-/// down (docs/CIRCLE_RELAYS.md, `direct`): off unless turned on, kept in limits.json, in the wizard's Circles step and
+/// down (docs/network/circle-relays.md, `direct`): off unless turned on, kept in limits.json, in the wizard's Circles step and
 /// on the dashboard.
 Widget directWhenDownRow(bool on, ValueChanged<bool> onChanged) => SettingRow(
       key: const ValueKey('host-direct-when-down'),

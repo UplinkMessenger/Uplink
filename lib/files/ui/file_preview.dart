@@ -477,7 +477,7 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
               if (play)
                 _Pill(label: 'Play', icon: Lucide.play, strong: _recording == null, onPressed: () => Navigator.of(context).push(videoRoute(VideoScreen(path: path, title: f.name, poster: f.thumb))))
               // Never in a browser: a file opened in a tab of the app's address could be a page whose script reads
-              // what the app keeps there (docs/OPEN_NETWORK.md, part 6). It is downloaded instead.
+              // what the app keeps there (docs/network/open-network.md, part 6). It is downloaded instead.
               else if (!runs && FilePlatform.canOpen)
                 _Pill(label: 'Open', icon: Lucide.externalLink, strong: true, onPressed: () => FilePlatform.open(path, f.name)),
               if (FilePlatform.canSave) _Pill(label: saveFileLabel, icon: LucideMore.download, onPressed: () => fileAction(context, widget.channel, f, _store, (p) => FilePlatform.save(p, f.name, f.mime), doneWords: true)),

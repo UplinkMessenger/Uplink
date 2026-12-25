@@ -1,5 +1,5 @@
 /// Where Stardust can be spent from: not on an iPhone, as Withdraw already
-/// isn't, for the App Store's rules on in-app currency (docs/stardust_token.md). There the shop's buying, VPN data
+/// isn't, for the App Store's rules on in-app currency (docs/payments/stardust-token.md). There the shop's buying, VPN data
 /// bought with Stardust and sending Stardust to a friend are left out; earning it and the balance still show.
 library;
 

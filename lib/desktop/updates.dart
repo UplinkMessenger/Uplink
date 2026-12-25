@@ -45,7 +45,7 @@ export 'update_download.dart' show UpdateProblem;
 /// believes only what this app's team signed, and Windows and Linux only what [updateKeys] signed, wherever it came
 /// from), and `off` looks nowhere. With
 /// `GHOST_DESK_UPDATE_RESTART=now` the app restarts into an update as soon as one is in place, so the whole of it
-/// can be walked through with no hand on the app (docs/desktop.md, "Updating itself").
+/// can be walked through with no hand on the app (docs/app/desktop.md, "Updating itself").
 
 /// Where an installed Mac app reads of a newer one.
 const macFeed = '$backendUrl/mac.json';

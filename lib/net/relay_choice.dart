@@ -1,9 +1,9 @@
 /// Using a relay server of one's own (GMFB-25, "Self-hosting the relay, documented", from the Uplink gap review):
 /// what a typed address becomes, whether an Uplink relay answers at it before the app moves there, and how the
-/// relay in use is named in Settings › Routes. How to run one is docs/SELF_HOSTING.md.
+/// relay in use is named in Settings › Routes. How to run one is docs/network/self-hosting.md.
 ///
 /// What a relay of one's own does and doesn't reach (said in Settings › Routes and the docs). Since relays talk to
-/// each other (docs/OPEN_NETWORK.md, section 4; lib/net/homes.dart), a friend can be on another relay, where both
+/// each other (docs/network/open-network.md, section 4; lib/net/homes.dart), a friend can be on another relay, where both
 /// relays allow it. Usernames, sealed account backups, circles, spaces, calls and invite words still live on the relay
 /// they were made on, and reach only people using the same relay. Texts (SMS) don't go through any relay. The
 /// Marketplace is always read from Uplink's own relay.

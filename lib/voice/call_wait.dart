@@ -1,7 +1,7 @@
 /// What a call is waiting for before everyone in it can be heard, in the words the screens say it in. Coming into a
 /// call is several waits one after another, each of which can take seconds: the
 /// chat's room on the relay server, the microphone (about three seconds on a Mac, where Apple's audio engine starts
-/// slowly: docs/performance-audit.md), the call's own room, and then a way through to each person. Until now the call
+/// slowly: docs/reports/performance-audit.md), the call's own room, and then a way through to each person. Until now the call
 /// stood on the screen through all of them looking as it does once connected, with nobody in it.
 ///
 /// [CallWait.of] reads it from the call as it stands; lib/ui/network/connecting_banner.dart draws it.

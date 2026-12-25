@@ -32,7 +32,7 @@ void main() {
     expect(File('assets/art/ghost-mark.png').existsSync(), isTrue);
   });
 
-  // The browser loads resources only from its own origin (docs/OPEN_NETWORK.md, part 6).
+  // The browser loads resources only from its own origin (docs/network/open-network.md, part 6).
   // tool/web/e2e.mjs checks the requests made by the built page in real engines.
   test('the page tells the browser it may speak to its own address alone', () {
     final page = File('web/index.html').readAsStringSync();

@@ -1,4 +1,4 @@
-/// Starting over with new keys (docs/COMPROMISE_RECOVERY.md, section 10; lib/account/recovery.dart): what it does, the
+/// Starting over with new keys (docs/security/compromise-recovery.md, section 10; lib/account/recovery.dart): what it does, the
 /// device's lock and the password now, new recovery words written down and checked, a new password, then the app starts
 /// again as the new keys and a page ticks off what is told. Offered from Settings › Security while [Recovery.on].
 library;

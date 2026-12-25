@@ -19,7 +19,7 @@ import 'package:ghost_messaging/ui/chat/thread.dart';
 import '../../tool/l10n.dart' as l10n;
 import '../support/list_harness.dart';
 
-/// A friend who started over with new keys (docs/COMPROMISE_RECOVERY.md, section 5; stage 1, the read side): folded into
+/// A friend who started over with new keys (docs/security/compromise-recovery.md, section 5; stage 1, the read side): folded into
 /// the same friend under the new id, contested where two new keys are claimed, picked by this person after comparing.
 void main() {
   late Moves moves;

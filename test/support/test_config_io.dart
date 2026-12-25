@@ -18,7 +18,7 @@ void configurePlatformTests() {
     final here = Directory.current.uri.resolve('test/flutter_test_config.dart');
     goldenFileComparator = Platform.isMacOS ? MacPictures(here) : OffTheMac(here);
   }
-  // Opt in to creation stacks for undisposed objects (docs/performance-audit-2.md).
+  // Opt in to creation stacks for undisposed objects (docs/reports/performance-audit-2.md).
   if (Platform.environment['PERF_LEAKS'] == '1') {
     LeakTesting.enable();
     LeakTesting.settings = LeakTesting.settings.withCreationStackTrace().withIgnored(createdByTestHelpers: true);

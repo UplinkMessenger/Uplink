@@ -20,7 +20,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /**
  * The computers this phone is paired with (Matt, 2026-11-13: "a companion desktop app that can proxy messages
- * encrypted from my phone to my desktop and then send back to the phone to send again"; docs/desktop.md): who they
+ * encrypted from my phone to my desktop and then send back to the phone to send again"; docs/app/desktop.md): who they
  * are, the key kept with each, a pairing while it is being made, and the connections open now. The sealing is
  * [DeskCrypto]'s and a connection is a [DeskSession]; the sockets are [DeskService]'s. This is what Android keeps,
  * and what the sessions ask of the phone.

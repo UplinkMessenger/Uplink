@@ -15,7 +15,7 @@ import 'package:ghost_messaging/net/switchboard.dart';
 
 import '../account/account_flow_test.dart' show Device, FakeTexts;
 
-/// What the relay says of moves, and this device's own identity moved from another device (docs/COMPROMISE_RECOVERY.md,
+/// What the relay says of moves, and this device's own identity moved from another device (docs/security/compromise-recovery.md,
 /// sections 4 and 7; stage 1, the read side: the relay says these once stage 2 is deployed).
 void main() {
   late KeysSigner me, next, friend, friendNext;

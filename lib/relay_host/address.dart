@@ -1,4 +1,4 @@
-/// The addresses a relay hosted from the app is reached by (docs/OPEN_NETWORK.md, sections 1 and 5). Nothing here
+/// The addresses a relay hosted from the app is reached by (docs/network/open-network.md, sections 1 and 5). Nothing here
 /// dials or runs anything: it is what the relay picker (Settings › Routes) and the host's own screen read and write,
 /// on every platform, a browser too.
 ///

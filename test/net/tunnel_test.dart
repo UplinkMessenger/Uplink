@@ -529,7 +529,7 @@ void main() {
     });
   });
 
-  // dart:io leaves the socket open for good where TLS isn't agreed in time (docs/performance-audit-2.md, 2026-12-11:
+  // dart:io leaves the socket open for good where TLS isn't agreed in time (docs/reports/performance-audit-2.md, 2026-12-11:
   // 176 of them on Matt's Mac). lib/net/tunnel/give_up.dart closes it, in a way that rests on how dart:io listens to a
   // socket: a Dart that changes it fails here.
   group('a connection given up on is closed', () {

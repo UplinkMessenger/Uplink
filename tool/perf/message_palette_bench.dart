@@ -1,5 +1,5 @@
 // Run as a separate Flutter release entry point with a synthetic inbox.
-// See docs/rust-port/search-v1.md for the measured workload and sample layout.
+// See docs/development/native-search.md for the measured workload and sample layout.
 // ignore_for_file: invalid_use_of_visible_for_testing_member
 import 'dart:async';
 import 'dart:convert';
