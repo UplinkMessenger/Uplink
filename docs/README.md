@@ -23,6 +23,7 @@ Features as people use them, and how each is built.
 | [Groups](app/groups.md) | Chats with several friends |
 | [Loading states](app/loading-states.md) | What to draw while something loads |
 | [Me](app/me.md) | Your profile, and friends joining |
+| [The same on every device](app/same-on-every-device.md) | What follows you between devices, and what stays on each |
 | [Motion](app/motion.md) | How things move, and when they don't |
 | [Open space](app/open-space.md) | Rooms you walk around in a call |
 | [Other apps' DMs](app/other-apps-dms.md) | Telegram, Signal, WhatsApp and the other networks |
