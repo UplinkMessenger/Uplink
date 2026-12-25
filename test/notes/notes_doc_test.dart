@@ -68,6 +68,54 @@ void main() {
     });
   });
 
+  test('saved with the network away: told in order once it is back, also by an app closed and opened since', () {
+    fakeAsync((async) {
+      final port = _Port()..up = false;
+      final doc = NotesDoc(port);
+      doc.edited('one');
+      doc.flush();
+      async.flushMicrotasks();
+      doc.edited('one\ntwo');
+      doc.flush();
+      async.elapse(const Duration(seconds: 3));
+      expect(port.sent, isEmpty);
+      doc.dispose();
+
+      port.up = true;
+      final again = NotesDoc(port)..start();
+      async.elapse(const Duration(seconds: 3));
+      final told = [for (final m in port.sent) if (m.body['k'] == 'v') m];
+      expect(told, hasLength(2));
+      expect(told.every((m) => m.keep), isTrue);
+      final other = NotesDoc(_Port());
+      for (final m in told) {
+        other.heard(m.body);
+      }
+      expect(other.text, 'one\ntwo');
+
+      // Told once: another start says nothing of them.
+      port.sent.clear();
+      again.dispose();
+      NotesDoc(port).start();
+      async.elapse(const Duration(minutes: 1));
+      expect(port.sent.where((m) => m.body['k'] == 'v'), isEmpty);
+    });
+  });
+
+  test('left open with the network away, it tries again by itself', () {
+    fakeAsync((async) {
+      final port = _Port()..up = false;
+      final doc = NotesDoc(port);
+      doc.edited('one');
+      doc.flush();
+      async.elapse(const Duration(seconds: 40));
+      port.up = true;
+      async.elapse(const Duration(minutes: 11));
+      expect(port.sent.where((m) => m.body['k'] == 'v'), hasLength(1));
+      doc.dispose();
+    });
+  });
+
   test('leaving the note saves what was typed at once', () {
     final port = _Port();
     final doc = NotesDoc(port);

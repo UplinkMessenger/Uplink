@@ -204,7 +204,7 @@ class ClaudeDm extends ChangeNotifier {
     final a = (on: on, at: math.max(_port.now(), (_archived[task]?.at ?? 0) + 1));
     _archived[task] = a;
     _save();
-    unawaited(_port.send({'a': {'k': task, 'on': on ? 1 : 0, 'at': a.at}}, keep: true));
+    _send({'a': {'k': task, 'on': on ? 1 : 0, 'at': a.at}}, owe: 'a:$task');
     notifyListeners();
   }
 
@@ -348,7 +348,7 @@ class ClaudeDm extends ChangeNotifier {
   }
 
   /// What was to be kept for the account's other devices and could not be sent (the connection down, this computer
-  /// asleep): the newest of each message and each task's state, by what it is (`m:<id>`, `s:<task>`), oldest first. Sent
+  /// asleep): the newest of each message, each task's state and its being put away, by what it is (`m:<id>`, `s:<task>`, `a:<task>`), oldest first. Sent
   /// again by [retryOwed]: lost, a task done on the computer was left running on the phone for ever, its answer unsaid.
   final Map<String, Map<String, Object?>> _owed = {};
 
