@@ -560,7 +560,6 @@ class Wallet extends ChangeNotifier {
   }
 
   /// Whether the built-in wallet is sending now, from working the transfer out to Monad's answer.
-  bool get sendingOwn => _sendingOwn;
   bool _sendingOwn = false;
 
   Future<String> _sendOwn(OwnWallet own, WalletAsset asset, {required String to, required BigInt value, Future<bool> Function(OwnSendQuote quote)? approve}) async {

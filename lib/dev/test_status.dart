@@ -3,10 +3,9 @@
 /// end-to-end suite (test/live, on
 /// Uplink's own relays and Monad's testnet), as tool/test_status.dart wrote them.
 ///
-/// Two places have them: the file the build bundled (assets/dev/test_status.json), and CI's newest, which it publishes
-/// on a branch of the glyph repository after each release and each day (tool/ci/messaging-tests.yml and
-/// messaging-e2e.yml). Each suite is shown from whichever ran it last,
-/// and says which.
+/// CI publishes its newest on a branch of the glyph repository after each release and each day
+/// (tool/ci/messaging-tests.yml and messaging-e2e.yml), and the app fetches them from there. Nothing is bundled with
+/// the build.
 ///
 /// What CI's file holds is read as anyone's: no bigger than [TestStatusStore.maxBytes], plain text, every field of the
 /// shape the tool writes and within bounds, its words stripped of anything that isn't plain text, or none of it is
@@ -19,7 +18,6 @@ import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 
 import '../platform_info.dart';
 
@@ -74,9 +72,6 @@ class TestArea {
 List<T> _failingFirst<T>(List<T> items, int Function(T) failed, String Function(T) key) =>
     [...items]..sort((a, b) => (failed(a) > 0) != (failed(b) > 0) ? (failed(a) > 0 ? -1 : 1) : key(a).compareTo(key(b)));
 
-/// Where a suite's results came from: CI's newest, fetched, or the file shipped with this build.
-enum TestSource { ci, build }
-
 /// Bounds on a results file, far past what tool/test_status.dart writes (its 5,146 tests came to 572 KB), past which it
 /// is not read at all.
 const _maxFiles = 10000, _maxTests = 100000, _maxWords = 1000, _maxPath = 300, _maxShort = 64;
@@ -109,7 +104,6 @@ class TestSuite {
     required this.version,
     required this.ms,
     required this.files,
-    this.source = TestSource.build,
   }) {
     final byArea = <String, List<TestFile>>{};
     for (final f in files) {
@@ -130,14 +124,11 @@ class TestSuite {
   final String version;
   final int ms;
   final List<TestFile> files;
-
-  /// Where these results were read from.
-  final TestSource source;
   late final TestTally tally;
   late final List<TestArea> areas;
 
   /// [json] as tool/test_status.dart writes a suite; a FormatException where it isn't that.
-  static TestSuite read(String id, Object? json, {required TestSource source}) {
+  static TestSuite read(String id, Object? json) {
     if (json is! Map) throw const FormatException('A suite is not an object');
     final files = json['files'];
     if (files is! List || files.length > _maxFiles) throw const FormatException('No files, or too many');
@@ -162,7 +153,6 @@ class TestSuite {
       version: _words(json['version'] ?? '', _maxShort),
       ms: _count(json['ms'], const Duration(days: 7).inMilliseconds),
       files: read,
-      source: source,
     );
   }
 
@@ -188,32 +178,17 @@ class TestStatus {
 
   /// The file as tool/test_status.dart writes it, every part of it as the tool writes it; a FormatException where any
   /// part isn't.
-  static TestStatus read(String text, {required TestSource source}) {
+  static TestStatus read(String text) {
     final json = jsonDecode(text);
     if (json is! Map || json['v'] != 1) throw const FormatException('Not a results file');
-    TestSuite? suite(String id) => json[id] == null ? null : TestSuite.read(id, json[id], source: source);
+    TestSuite? suite(String id) => json[id] == null ? null : TestSuite.read(id, json[id]);
     return TestStatus(e2e: suite('e2e'), unit: suite('unit'));
-  }
-
-  /// The file shipped with this build; anything it can't read is no results.
-  static TestStatus parse(String text) {
-    try {
-      return read(text, source: TestSource.build);
-    } on FormatException {
-      return none;
-    }
-  }
-
-  /// Each suite from whichever of [a] and [b] ran it last; [a]'s where both ran it at once.
-  static TestStatus newest(TestStatus? a, TestStatus? b) {
-    TestSuite? later(TestSuite? x, TestSuite? y) => x == null ? y : (y == null || !y.at.isAfter(x.at) ? x : y);
-    return TestStatus(e2e: later(a?.e2e, b?.e2e), unit: later(a?.unit, b?.unit));
   }
 }
 
 /// What asking CI for its newest results came to.
 enum CiAnswer {
-  /// Read: each suite it has is shown where it ran later than this build's.
+  /// Read: its suites are shown.
   read,
 
   /// No answer: no connection, or not the file.
@@ -254,14 +229,10 @@ Future<List<int>?> fetchCiResults(Uri url, int limit) async {
   }
 }
 
-/// The results the page shows: the bundled file, read once when first asked for, and CI's newest, asked for when the
-/// page first opens and again whenever it is told to.
+/// The results the page shows: CI's newest, asked for when the page first opens and again whenever it is told to.
 class TestStatusStore extends ChangeNotifier {
   TestStatusStore._();
   static final instance = TestStatusStore._();
-
-  /// Where the build keeps them (pubspec.yaml).
-  static const asset = 'assets/dev/test_status.json';
 
   /// Where CI publishes them: the results branch of the glyph repository, where Uplink's Linux builds and its tests run
   /// (tool/ci/messaging-tests.yml).
@@ -271,7 +242,7 @@ class TestStatusStore extends ChangeNotifier {
   static const maxBytes = 4 << 20;
 
   /// Whether CI is asked at all. Not from a browser, whose page fetches only from the addresses its policy names
-  /// (tool/lib/web_site.mjs): there, this build's results alone.
+  /// (tool/lib/web_site.mjs): the page is not in Settings there.
   static bool get asksCi => !kIsWeb;
 
   /// How CI's file is fetched ([fetchCiResults]); under a test, not at all unless the test hands it a fetch of its own,
@@ -282,10 +253,9 @@ class TestStatusStore extends ChangeNotifier {
   /// [fetchCiResults], where this is not a test.
   static Future<List<int>?> fetchUnlessTesting(Uri url, int limit) async => PlatformInfo.environment['FLUTTER_TEST'] == 'true' ? null : fetchCiResults(url, limit);
 
-  /// Each suite from whichever of CI and this build ran it last; null until either has been read.
-  TestStatus? get status => _bundled == null && _ci == null ? null : TestStatus.newest(_ci, _bundled);
-  TestStatus? _bundled, _ci;
-  Future<void>? _loading;
+  /// CI's results; null until they have been read.
+  TestStatus? get status => _ci;
+  TestStatus? _ci;
 
   /// CI being asked now.
   bool get checking => _checking;
@@ -295,19 +265,13 @@ class TestStatusStore extends ChangeNotifier {
   ({DateTime at, CiAnswer answer})? get lastCheck => _lastCheck;
   ({DateTime at, CiAnswer answer})? _lastCheck;
 
-  /// Reads the results from the app's assets, once; a build without them has none.
-  Future<void> load({AssetBundle? bundle}) => _loading ??= (bundle ?? rootBundle).loadString(asset, cache: false).then(TestStatus.parse, onError: (Object _) => TestStatus.none).then((s) {
-        _bundled = s;
-        notifyListeners();
-      });
-
   /// Asks CI, where it hasn't been asked since the app started: the page's first opening.
   void checkOnce() {
     if (_lastCheck == null) unawaited(check());
   }
 
-  /// Asks CI for its newest results. Where they can't be had, or aren't a results file, what was shown stays: CI's from
-  /// an earlier asking, or this build's.
+  /// Asks CI for its newest results. Where they can't be had, or aren't a results file, what was shown stays:
+  /// CI's from an earlier asking, or nothing.
   Future<void> check() async {
     if (!asksCi || _checking) return;
     _checking = true;
@@ -333,21 +297,19 @@ class TestStatusStore extends ChangeNotifier {
   CiAnswer _read(List<int> bytes) {
     try {
       if (bytes.length > maxBytes) return CiAnswer.unreadable;
-      _ci = TestStatus.read(utf8.decode(bytes), source: TestSource.ci);
+      _ci = TestStatus.read(utf8.decode(bytes));
       return CiAnswer.read;
     } catch (_) {
       return CiAnswer.unreadable;
     }
   }
 
-  /// [status] as if read from the build, and CI not yet asked (tests).
+  /// [status] as if read before, and CI not yet asked (tests).
   @visibleForTesting
   void seed(TestStatus? status) {
-    _bundled = status;
-    _ci = null;
+    _ci = status;
     _lastCheck = null;
     _checking = false;
-    _loading = status == null ? null : Future<void>.value();
     notifyListeners();
   }
 }

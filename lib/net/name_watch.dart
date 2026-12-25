@@ -326,13 +326,8 @@ class NameWatch extends ChangeNotifier {
     return List.unmodifiable(_toldMe.where((t) => now - t.at < toldFor.inMilliseconds && name != null && _tidy(name) == t.username));
   }
 
-  /// When a friend's username was last asked and answered on the relay in use (ms; 0 never), and how many were asked in
-  /// the day before now.
+  /// When a friend's username was last asked and answered on the relay in use (ms; 0 never).
   int get lastAsked => _here.latest;
-  int get askedInDay {
-    final now = nowMs;
-    return _here.checked.values.where((t) => now - t < every.inMilliseconds).length;
-  }
 
   /// How many friends added by username are watched, by this device and the account's others together.
   int get watching => _friends().length;

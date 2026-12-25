@@ -119,7 +119,7 @@ void main() {
     // A file to a line, so git shows the files whose tests changed.
     expect(both.split('\n').where((l) => l.startsWith('{"path":')).length, run.files.length + part.files.length);
 
-    final status = TestStatus.parse(both);
+    final status = TestStatus.read(both);
     final s = status.e2e!;
     expect([s.id, s.commit, s.dirty, s.version, s.ms, s.at.toUtc()], ['e2e', 'aa870b07', false, '0.13.61', 1720, at]);
     expect([s.tally.passed, s.tally.failed, s.tally.skipped], [1, 5, 1]);
@@ -151,16 +151,7 @@ void main() {
     // When and on what stay the last whole run's; the counts are the files' as they now stand.
     expect([merged['at'], merged['commit'], merged['dirty'], merged['version'], merged['ms']], [whole['at'], 'aa870b07', null, '0.13.61', 1720]);
     expect([merged['passed'], merged['failed'], merged['skipped']], [2, 3, 1]);
-    final suite = TestStatus.parse(tool.statusFile(null, 'unit', merged)).unit!;
+    final suite = TestStatus.read(tool.statusFile(null, 'unit', merged)).unit!;
     expect([suite.tally.passed, suite.tally.failed, suite.tally.skipped], [2, 3, 1]);
-  });
-
-  test('the file shipped with the app reads, and is kept small', () {
-    final file = File(tool.defaultOut);
-    expect(file.existsSync(), isTrue, reason: 'pubspec.yaml bundles it');
-    TestStatus.parse(file.readAsStringSync());
-    // It ships in every build: the unit suite's five thousand tests and the live suite's hundred and twenty, as they
-    // are named now, come to under a megabyte.
-    expect(file.lengthSync(), lessThan(1024 * 1024));
   });
 }

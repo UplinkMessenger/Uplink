@@ -1,5 +1,4 @@
-/// Settings › E2E & Unit Tests, in developer mode. The last run of each suite, bundled with the build
-/// (lib/dev/test_status.dart, written by
+/// Settings › E2E & Unit Tests, in developer mode. CI's last run of each suite (lib/dev/test_status.dart, written by
 /// tool/test_status.dart): a summary of each, then each suite's areas, every area a bar with a mark for each of its
 /// tests in the colour of what came of it. An area opens to its files, each with a bar of its own, and a file to its
 /// tests, the failing ones first.
@@ -7,10 +6,8 @@
 /// Test names, file paths and areas are data: drawn as they are, never translated, each kept to its own direction where
 /// the app is drawn right to left. The bars are drawn from the reading direction's start, mirrored there.
 ///
-/// CI's newest results are asked for as the page first opens, and again from its row under the last runs; each suite
-/// says whether it is CI's or the one shipped with this build, and the commit it was of. In a browser, this build's
-/// alone
-/// ([TestStatusStore.asksCi]).
+/// The results are asked for as the page first opens, and again from its row under the last runs; each suite says the
+/// commit it was of. A browser can't ask, so it has no such page ([TestStatusStore.asksCi]).
 library;
 
 import 'dart:async';
@@ -25,16 +22,16 @@ import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../common/common.dart';
-import 'settings.dart' show SettingsModel, pageEntries, settingsWaiting;
+import 'settings.dart' show SettingsModel, pageEntries;
 
 /// The section's colour, which the pages it opens keep (settings_panes.dart).
 const testStatusHue = 'green';
 
-/// The line under the section in Settings' list: what is failing and what passed, across both suites, once the results
-/// have been read.
+/// The line under the section in Settings' list: what is failing and what passed, across both suites; until the page has
+/// asked CI, what is in it.
 String testStatusSummary(SettingsModel m) {
-  final status = (TestStatusStore.instance..load()).status;
-  if (status == null) return settingsWaiting;
+  final status = TestStatusStore.instance.status;
+  if (status == null) return ['End-to-end tests'.t, 'Unit tests'.t].join(' · ');
   final suites = [?status.e2e, ?status.unit];
   if (suites.isEmpty) return 'Not run yet'.t;
   final failed = suites.fold(0, (n, s) => n + s.tally.failed), passed = suites.fold(0, (n, s) => n + s.tally.passed);
@@ -44,7 +41,7 @@ String testStatusSummary(SettingsModel m) {
 /// The page's cards: the last runs, then the end-to-end suite's areas and the unit tests'. Each is drawn again once the
 /// results are read.
 List<Widget> testStatusPane(BuildContext context, SettingsModel m) {
-  final store = TestStatusStore.instance..load();
+  final store = TestStatusStore.instance;
   return [
     _AsksCi(PaneLive(listenable: store, cards: () => _lastRuns(store))),
     PaneLive(listenable: store, cards: () => _suiteCard(store.status?.e2e, 'End-to-end tests')),
@@ -77,14 +74,14 @@ class _AsksCiState extends State<_AsksCi> {
 
 Widget _lastRuns(TestStatusStore store) {
   final status = store.status;
-  if (status == null) return PaneSection(title: 'Last runs', children: BonedRow.many(2, label: 16, hint: 30, said: 'Loading…'.t));
+  if (status == null && (store.checking || store.lastCheck == null)) return PaneSection(title: 'Last runs', children: BonedRow.many(2, label: 16, hint: 30, said: 'Loading…'.t));
   return PaneSection(
     title: 'Last runs',
-    footer: const Tr('The last run of each suite, by CI or as shipped with this build: a phone or a computer can\'t run them. Every mark on a bar is one test.'),
+    footer: const Tr('Every mark on a bar is one test.'),
     children: [
-      _SuiteRow(key: const ValueKey('test-suite-e2e'), name: 'End-to-end tests'.t, suite: status.e2e),
-      _SuiteRow(key: const ValueKey('test-suite-unit'), name: 'Unit tests'.t, suite: status.unit),
-      if (TestStatusStore.asksCi) _CiRow(key: const ValueKey('test-ci-check'), store: store),
+      _SuiteRow(key: const ValueKey('test-suite-e2e'), name: 'End-to-end tests'.t, suite: status?.e2e),
+      _SuiteRow(key: const ValueKey('test-suite-unit'), name: 'Unit tests'.t, suite: status?.unit),
+      _CiRow(key: const ValueKey('test-ci-check'), store: store),
     ],
   );
 }
@@ -208,10 +205,9 @@ class _SuiteRow extends StatelessWidget implements PaneRow {
         SizedBox(height: t.lenOf('0.15rem')),
         // Each piece kept to its own direction, so where the app reads right to left a time's "PM" stays beside it and
         // the minutes' number beside their word.
-        // Where they came from first: CI's newest, or the file this build shipped with.
         Text(
           [
-            s.source == TestSource.ci ? 'Run by CI'.t : 'Shipped with this build'.t,
+            'Run by CI'.t,
             if (s.version.isNotEmpty) 'Uplink ${s.version}',
             if (s.commit.isNotEmpty) commit,
             messageWhen(s.at),

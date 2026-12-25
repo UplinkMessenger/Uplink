@@ -13,7 +13,7 @@
 //     dart run tool/test_status.dart unit --commit 99908a2a   the commit said to be run, where git here can't say it
 //     dart run tool/test_status.dart unit --dirty              said to have been run with changes not committed
 //
-// Each suite's results go into assets/dev/test_status.json (--out for another file); a suite not run keeps its last
+// Each suite's results go into build/test_status/test_status.json (--out for another file); a suite not run keeps its last
 // results there, and a run of a few files (`-- paths`, a test just written or put right, or a --shard) keeps the rest
 // of the suite's. A test that fails is written down, never a reason to stop: the file is written whatever the run found.
 //
@@ -31,8 +31,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-/// Where the app reads it from (pubspec.yaml's assets).
-const defaultOut = 'assets/dev/test_status.json';
+/// Where a run on this computer is kept. The app shows CI's (lib/dev/test_status.dart).
+const defaultOut = 'build/test_status/test_status.json';
 
 /// The live suite's own paths, run one file at a time (`-j 1`) to keep the load on uplink-main's one core small
 /// (test/live/README.md).

@@ -271,8 +271,6 @@ class WorkspaceMember {
 
   bool get active => presence == 'active';
 
-  WorkspaceMember withPresence(String p) => WorkspaceMember(id: id, name: name, handle: handle, avatar: avatar, title: title, statusText: statusText, statusEmoji: statusEmoji, tz: tz, presence: p, bot: bot, admin: admin, owner: owner, email: email, phone: phone);
-
   factory WorkspaceMember.of(Map m) => WorkspaceMember(
         id: '${m['id'] ?? ''}',
         name: '${m['name'] ?? ''}'.trim().isEmpty ? '${m['handle'] ?? ''}' : '${m['name']}'.trim(),

@@ -25,7 +25,7 @@ import '../../support/space_call_harness.dart';
 /// Two suites: the live one with a failure at the start of the network's file and a skip among the circles', the unit
 /// tests run with changes not committed, a failing settings test, and a file of 400 with one failure, too many to set
 /// each mark apart on a phone.
-TestStatus _status() => TestStatus.parse(jsonEncode({
+TestStatus _status() => TestStatus.read(jsonEncode({
       'v': 1,
       'e2e': {
         'at': '2026-12-11T18:04:05Z',
@@ -131,6 +131,9 @@ void main() {
     expect(testStatusSummary(SettingsModel(app)), '3 failed · 407 passed');
     TestStatusStore.instance.seed(TestStatus.none);
     expect(testStatusSummary(SettingsModel(app)), 'Not run yet');
+    // Before the page has asked CI: what is in it.
+    TestStatusStore.instance.seed(null);
+    expect(testStatusSummary(SettingsModel(app)), 'End-to-end tests · Unit tests');
   });
 
   testWidgets('each suite\'s counts, each area a bar of its tests in their colours, the failing areas first', (tester) async {
@@ -146,7 +149,7 @@ void main() {
     String said(String key) => [
           for (final e in find.descendant(of: row(key), matching: find.byType(RichText)).evaluate()) (e.widget as RichText).text.toPlainText(),
         ].join('\n');
-    expect(said('test-suite-e2e'), allOf(contains('4 / 6'), contains('4 passed · 1 failed · 1 skipped'), contains('Shipped with this build · Uplink 0.13.61 · aa870b07 · '), contains('14 min')));
+    expect(said('test-suite-e2e'), allOf(contains('4 / 6'), contains('4 passed · 1 failed · 1 skipped'), contains('Run by CI · Uplink 0.13.61 · aa870b07 · '), contains('14 min')));
     expect(said('test-suite-unit'), allOf(contains('403 / 406'), contains('403 passed · 2 failed · 1 skipped'), contains('aa870b07 with changes not committed'), contains('40 min')));
 
     // Areas with a failure first: the network before the circles.
@@ -201,35 +204,10 @@ void main() {
     expect(find.text('2 passed · 1 failed · 1 skipped', findRichText: true), findsOneWidget);
   });
 
-  testWidgets('the results bundled with this build draw, each area and its files', (tester) async {
+  testWidgets('CI\'s newest in place of what was read before; asked again from its row', (tester) async {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
-    final bundled = TestStatus.parse(File('assets/dev/test_status.json').readAsStringSync());
-    TestStatusStore.instance.seed(bundled);
-    // Pictures of the real thing, not kept: build/test_status/bundled-*.png.
-    await h.shoot(tester, const SettingsSectionScreen('tests'), 'bundled', size: const Size(412, 2400), dark: true, dir: '../build/test_status', choices: const {'dev_mode': 'on'});
-    for (final suite in [?bundled.e2e, ?bundled.unit]) {
-      expect(row('test-suite-${suite.id}'), findsOneWidget);
-      final area = suite.areas.first;
-      await tester.ensureVisible(row('test-area-${suite.id}-${area.name}'));
-      await tester.tap(row('test-area-${suite.id}-${area.name}'));
-      await h.again(tester, 'bundled-${suite.id}-area', dark: true, dir: '../build/test_status');
-      await tester.tap(row('test-file-${area.files.first.path}'));
-      await h.again(tester, 'bundled-${suite.id}-file', dark: true, dir: '../build/test_status');
-      expect(tester.takeException(), isNull);
-      // Back to the section, for the other suite.
-      for (final page in [TestFilePage, TestAreaPage]) {
-        Navigator.of(tester.element(find.byType(page))).pop();
-        await tester.pumpAndSettle();
-      }
-      expect(row('test-suite-${suite.id}'), findsOneWidget);
-    }
-  });
-
-  testWidgets('CI\'s newest where it ran later, each suite saying where it came from; asked again from its row', (tester) async {
-    final h = await SpaceHarness.load(tester);
-    addTearDown(tester.view.reset);
-    // CI ran the live suite the next morning, of the release's commit; its unit tests are older than this build's.
+    // CI ran the live suite the next morning, of the release's commit.
     var answer = utf8.encode(jsonEncode({
       'v': 1,
       'e2e': {
@@ -264,9 +242,9 @@ void main() {
     await h.shoot(tester, const SettingsSectionScreen('tests'), '5-settings-tests-ci', size: const Size(412, 1100), dark: true, choices: const {'dev_mode': 'on'});
     expect(asked, 1);
     expect(said('test-suite-e2e'), allOf(contains('3 / 3'), contains('Run by CI · Uplink 0.13.61 · 99908a2a · '), contains('14 min')));
-    expect(said('test-suite-unit'), allOf(contains('403 / 406'), contains('Shipped with this build · Uplink 0.13.61 · aa870b07 with changes not committed')));
+    expect(said('test-suite-unit'), contains('Run by CI · Uplink 0.13.61 · 99908a2a · '));
     expect(said('test-ci-check'), allOf(contains('Check CI for newer results'), contains('Checked ')));
-    // CI's live suite has only the network's file: the circles' area is gone with the build's run.
+    // CI's live suite has only the network's file: the circles' area is gone with the run before.
     expect(row('test-area-e2e-net'), findsOneWidget);
     expect(row('test-area-e2e-circles'), findsNothing);
 

@@ -5,8 +5,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/dev/test_status.dart';
 
-/// CI's newest results for Settings › E2E & Unit Tests (lib/dev/test_status.dart): each suite from whichever of CI
-/// and this build ran it last; this build's where CI can't be reached; CI's file read as anyone's, so that anything
+/// CI's newest results for Settings › E2E & Unit Tests (lib/dev/test_status.dart): what was read stays
+/// where CI can't be reached; CI's file read as anyone's, so that anything
 /// off in it (too big, not plain text,
 /// not the tool's shape, words that turn text round) means none of it is shown; and the fetch itself against a server
 /// on this machine's loopback. No test here reaches the network.
@@ -53,8 +53,8 @@ void main() {
       });
 
   final morning = DateTime.utc(2026, 12, 11, 7, 41), evening = DateTime.utc(2026, 12, 11, 19, 59);
-  // The build's: both suites, run in the evening.
-  final bundled = TestStatus.parse(file(e2e: evening, unit: evening, commit: 'aa870b07'));
+  // Read before: both suites, run in the evening.
+  final before = TestStatus.read(file(e2e: evening, unit: evening, commit: 'aa870b07'));
 
   Future<CiAnswer> ask(FutureOr<List<int>?> Function() answer) async {
     TestStatusStore.fetch = (url, limit) async => answer();
@@ -62,20 +62,18 @@ void main() {
     return store.lastCheck!.answer;
   }
 
-  setUp(() => store.seed(bundled));
+  setUp(() => store.seed(before));
   tearDown(() {
     TestStatusStore.fetch = TestStatusStore.fetchUnlessTesting;
     store.seed(null);
   });
 
-  test('each suite from whichever ran it last, and each says where it came from', () async {
-    expect([store.status!.e2e!.source, store.status!.unit!.source], [TestSource.build, TestSource.build]);
+  test('what CI says takes the place of what was read, and stays while it says nothing better', () async {
     Uri? asked;
     int? most;
     TestStatusStore.fetch = (url, limit) async {
       asked = url;
       most = limit;
-      // CI ran the live suite the next morning; its unit tests are older than this build's.
       return utf8.encode(file(e2e: evening.add(const Duration(hours: 12)), unit: morning));
     };
     final told = <bool>[];
@@ -88,22 +86,22 @@ void main() {
     expect(told, [true, false], reason: 'checking, then done');
     expect(store.lastCheck!.answer, CiAnswer.read);
     final status = store.status!;
-    expect([status.e2e!.source, status.e2e!.commit], [TestSource.ci, '99908a2a']);
-    expect([status.unit!.source, status.unit!.commit], [TestSource.build, 'aa870b07'], reason: "this build's unit tests ran later");
+    expect([status.e2e!.commit, status.unit!.commit], ['99908a2a', '99908a2a']);
     expect(status.e2e!.tally.failed, 1);
 
     // Asked again with nothing to be had: CI's from before stays.
     expect(await ask(() => null), CiAnswer.unreachable);
-    expect(store.status!.e2e!.source, TestSource.ci);
+    expect(store.status!.e2e!.commit, '99908a2a');
     // And with something that isn't a results file: still CI's from before, none of the new.
     expect(await ask(() => utf8.encode('<html>')), CiAnswer.unreadable);
-    expect([store.status!.e2e!.source, store.status!.e2e!.commit], [TestSource.ci, '99908a2a']);
+    expect(store.status!.e2e!.commit, '99908a2a');
   });
 
-  test("CI out of reach: this build's results", () async {
+  test('CI out of reach before anything was read: no results', () async {
+    store.seed(null);
     expect(await ask(() => null), CiAnswer.unreachable);
     expect(await ask(() => throw const SocketException('no route')), CiAnswer.unreachable);
-    expect([store.status!.e2e!.source, store.status!.unit!.source], [TestSource.build, TestSource.build]);
+    expect(store.status, isNull);
   });
 
   test("anything off in CI's file, and none of it is shown", () async {
@@ -139,13 +137,13 @@ void main() {
     };
     for (final e in bad.entries) {
       expect(await ask(() => e.value), CiAnswer.unreadable, reason: e.key);
-      expect([store.status!.e2e!.source, store.status!.e2e!.commit], [TestSource.build, 'aa870b07'], reason: e.key);
+      expect(store.status!.e2e!.commit, 'aa870b07', reason: e.key);
     }
     // The fetch's own refusals (not plain text, too big) are the same.
     expect(await ask(() => throw const FormatException('Not plain text')), CiAnswer.unreadable);
     // And the good one is read.
     expect(await ask(() => utf8.encode(jsonEncode(good))), CiAnswer.read);
-    expect(store.status!.e2e!.source, TestSource.ci);
+    expect(store.status!.e2e!.commit, '99908a2a');
   });
 
   test('its words drawn as plain text: no control characters, nothing that turns text round', () async {
@@ -169,7 +167,7 @@ void main() {
     expect(asked, 1);
     await store.check();
     expect(asked, 2);
-    expect(TestStatusStore.asksCi, isTrue, reason: 'a computer or a phone asks; a browser keeps the build\'s');
+    expect(TestStatusStore.asksCi, isTrue, reason: 'a computer or a phone asks; a browser can\'t');
   });
 
   test("CI's unit workflow publishes where the app reads, and from a release alone", () {

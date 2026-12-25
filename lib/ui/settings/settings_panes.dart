@@ -66,6 +66,7 @@ import 'settings_notifications.dart';
 import 'settings_shortcuts.dart';
 import '../account/setup.dart' show TextsStep;
 import 'sync_watch.dart' show chooseSync;
+import '../../dev/test_status.dart' show TestStatusStore;
 import 'test_status_pane.dart' show testStatusHue, testStatusPane, testStatusSummary;
 import '../wallet/tips_ui.dart' show PayToDmPane, payToDmHere, payToDmSummary;
 import '../calls/voice_pane.dart';
@@ -580,15 +581,15 @@ List<SettingsSection> _sectionsEach() => [
     summary: (m) => [if (ApiServer.on(m.app)) 'On this phone', if (ApiRemote.on(m.app)) 'Through the relay'].join(' · ').ifEmptyThen('Off'),
     page: apiPane,
   ),
-  // Settings › E2E & Unit Tests, in developer mode on every device (lib/ui/settings/test_status_pane.dart): the last runs,
-  // bundled with the build.
+  // Settings › E2E & Unit Tests, in developer mode everywhere but in a browser (lib/ui/settings/test_status_pane.dart): CI's
+  // last runs.
   SettingsSection(
     id: 'tests',
     label: 'E2E & Unit Tests',
     icon: _icon(Lucide.flaskConical),
     hue: testStatusHue,
     group: 'app',
-    when: (m) => m.app.flag('dev_mode', fallback: false),
+    when: (m) => TestStatusStore.asksCi && m.app.flag('dev_mode', fallback: false),
     summary: testStatusSummary,
     page: testStatusPane,
   ),

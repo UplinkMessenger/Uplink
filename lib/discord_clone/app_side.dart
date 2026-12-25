@@ -141,7 +141,3 @@ ArchiveReader? archiveReaderOf(Circle c, {ArchiveFiles files = const AppArchiveF
   final key = '${c.seed}/${a.index.id}';
   return _readers[key] ??= ArchiveReader(files: files, store: archiveStoreOf(c, a.seed), indexFile: a.index, by: c.manifest.ownerId);
 }
-
-/// Forgets the readers made (a test's).
-@visibleForTesting
-void forgetArchiveReaders() => _readers.clear();

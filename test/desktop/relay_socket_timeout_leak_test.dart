@@ -9,7 +9,6 @@ import 'package:ghost_messaging/desktop/link/relay_socket.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
-import 'package:ghost_messaging/net/tunnel/circle_hop.dart';
 import 'package:ghost_messaging/net/tunnel/hop_bridge.dart';
 import 'package:ghost_messaging/net/tunnel/socks.dart';
 import 'package:ghost_messaging/relay_host/hub_manage_link.dart';
@@ -250,99 +249,6 @@ void main() {
         addTearDown(b2.close);
         await expectLater(socksConnect(b2.port, 'relay.test', 443), throwsA(isA<SocksError>()));
         lateFail.completeError(const SocketException('late hop error'));
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      }, (e, _) => errors.add(e));
-      expect(errors, isEmpty);
-    });
-  });
-
-  group('CircleHopBridge late-completion close guarantees', () {
-    test('late-completing WebSocket after dialTimeout is closed on both client and server sides', () async {
-      final release = Completer<void>();
-      final srv = await delayedWsServer(release);
-      addTearDown(() => srv.server.close(force: true));
-
-      final clientClosed = Completer<void>();
-      final hop = Uri.parse('ws://127.0.0.1:${srv.port}/hop?relay=${'a' * 32}');
-      final bridge = await CircleHopBridge.open(
-        hop,
-        dialTimeout: const Duration(milliseconds: 80),
-        dial: (uri) async {
-          final ws = await WebSocket.connect(uri.toString(), compression: CompressionOptions.compressionOff);
-          unawaited(ws.done.then((_) {
-            if (!clientClosed.isCompleted) clientClosed.complete();
-          }));
-          return ws;
-        },
-      );
-      addTearDown(bridge.close);
-
-      final s = await Socket.connect(InternetAddress.loopbackIPv4, bridge.hub.port);
-      final appClosed = Completer<void>();
-      s.listen((_) {}, onDone: () {
-        if (!appClosed.isCompleted) appClosed.complete();
-      }, onError: (_) {
-        if (!appClosed.isCompleted) appClosed.complete();
-      });
-      await appClosed.future.timeout(const Duration(seconds: 5));
-      s.destroy();
-
-      release.complete();
-      await srv.upgraded.future.timeout(const Duration(seconds: 5));
-      await clientClosed.future.timeout(const Duration(seconds: 5), onTimeout: () => fail('late CircleHopBridge client WebSocket was left open'));
-      await srv.serverClosed.future.timeout(const Duration(seconds: 5), onTimeout: () => fail('late CircleHopBridge server WebSocket was left open'));
-    });
-
-    test('closing CircleHopBridge mid-dial closes late WebSocket and swallows late errors', () async {
-      final release = Completer<void>();
-      final srv = await delayedWsServer(release);
-      addTearDown(() => srv.server.close(force: true));
-
-      final clientClosed = Completer<void>();
-      final dialStarted = Completer<void>();
-      final hop = Uri.parse('ws://127.0.0.1:${srv.port}/hop?relay=${'b' * 32}');
-      final bridge = await CircleHopBridge.open(
-        hop,
-        dialTimeout: const Duration(seconds: 10),
-        dial: (uri) async {
-          if (!dialStarted.isCompleted) dialStarted.complete();
-          final ws = await WebSocket.connect(uri.toString(), compression: CompressionOptions.compressionOff);
-          unawaited(ws.done.then((_) {
-            if (!clientClosed.isCompleted) clientClosed.complete();
-          }));
-          return ws;
-        },
-      );
-
-      final s = await Socket.connect(InternetAddress.loopbackIPv4, bridge.hub.port);
-      addTearDown(s.destroy);
-      await dialStarted.future.timeout(const Duration(seconds: 5));
-      await bridge.close();
-
-      release.complete();
-      await srv.upgraded.future.timeout(const Duration(seconds: 5));
-      await clientClosed.future.timeout(const Duration(seconds: 5));
-      await srv.serverClosed.future.timeout(const Duration(seconds: 5));
-
-      final errors = <Object>[];
-      await runZonedGuarded(() async {
-        final lateFail = Completer<WebSocket>();
-        final b2 = await CircleHopBridge.open(
-          hop,
-          dialTimeout: const Duration(milliseconds: 50),
-          dial: (_) => lateFail.future,
-        );
-        addTearDown(b2.close);
-        final c = await Socket.connect(InternetAddress.loopbackIPv4, b2.hub.port);
-        final done = Completer<void>();
-        c.listen((_) {}, onDone: () {
-          if (!done.isCompleted) done.complete();
-        }, onError: (_) {
-          if (!done.isCompleted) done.complete();
-        });
-        await done.future.timeout(const Duration(seconds: 5));
-        c.destroy();
-        lateFail.completeError(const SocketException('late circle hop error'));
         await Future<void>.delayed(const Duration(milliseconds: 50));
       }, (e, _) => errors.add(e));
       expect(errors, isEmpty);

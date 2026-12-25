@@ -5,7 +5,7 @@
 /// - **A task** is a message written in the chat itself; Claude's words about it are in its thread, as replies: its word
 ///   on how it is going as it works, then its answer. Only answers count as unread.
 /// - **Where it stands** is a card on the task's own message: waiting, running (and what it is doing now), waiting for
-///   your answer, done, failed or stopped, with what it has cost, and Stop while it runs ([stopLink]).
+///   your answer, done, failed or stopped, with what it has cost, and Stop while it runs.
 /// - **Stop** is that card's button, or "stop" written in the task's thread.
 /// - **Working** is said over a task's thread's box while Claude works on it, with what it is doing now, or that it
 ///   waits its turn, or that its computer has gone quiet ([busyIn]); over the chat's box, how many it works on.
@@ -189,12 +189,6 @@ class ClaudeNetwork extends InboxNetwork {
 
   /// Claude's address, as a face is drawn for it: the chat's and Claude's in it (lib/ui/common/common.dart draws its mark).
   static const address = '$networkId:$chatId';
-
-  /// What the card's Stop button opens: the app takes it ([act]), nothing is opened.
-  static String stopLink(String task) => 'uplink-claude:stop/$task';
-
-  /// What a card's Archive and Unarchive buttons open.
-  static String archiveLink(String task, {bool on = true}) => 'uplink-claude:${on ? 'archive' : 'unarchive'}/$task';
 
   /// Whether [url] is one of the chat's own buttons.
   static bool owns(String url) => Assistant.values.any((a) => url.startsWith('uplink-${a.name}:'));

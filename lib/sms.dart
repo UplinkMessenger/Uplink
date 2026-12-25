@@ -2001,10 +2001,6 @@ class Sms {
   /// videoFile; on a computer a copy of the phone's bytes (lib/desktop/remote.dart videoCopy). Null where it can't be had.
   Future<String?> videoFile(Attachment a) => _calls.invokeMethod<String>('videoFile', {'part': a.id, 'ending': a.ending});
 
-  /// Opens the computer's own panel of emoji, which types what is chosen where the cursor is. A phone's keyboard has
-  /// its own, so this is a computer's alone ([remote]).
-  Future<void> emojiPanel() => _calls.invokeMethod('emoji');
-
   /// The conversations (with when each was deleted) and texts deleted beside Google Messages that Android kept: Uplink's
   /// own lists, kept on the account too (lib/kept_lists.dart). Nothing on a computer.
   Future<Map<String, Object?>> hiddenLists() async {

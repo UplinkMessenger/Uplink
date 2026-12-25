@@ -16,7 +16,7 @@ Run the commands below at the repository root. **make examples** fetches the plu
 | [Release timings](../tool/perf/compare.dart) | Repeated Flutter test mounts on a comparable host stay inside measured tolerances | Hardware frame deadlines, startup, battery, memory and real user latency |
 | [Live tests](../test/live/README.md) | Disposable clients complete the named operations over real routes | Physical phones, carrier SMS, third-party accounts, push delivery and paid actions |
 
-The app's bundled `assets/dev/test_status.json` records a past run. Check its version, commit, skips and date before using it. A test count alone gives no coverage percentage.
+A test count alone gives no coverage percentage.
 
 ## Offline UI and component coverage
 

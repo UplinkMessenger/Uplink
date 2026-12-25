@@ -108,9 +108,6 @@ class WalletChain {
   /// Every chain a card or a kept transfer may name: [all], and the built-in wallet's where it is another.
   static final List<WalletChain> known = [...all, if (!all.contains(OwnChain.chain)) OwnChain.chain];
 
-  /// Monad's main network or its testnet: drawn with Monad's mark.
-  bool get isMonad => this == monad || this == monadTestnet;
-
   static WalletChain? of(int id) {
     for (final c in known) {
       if (c.id == id) return c;

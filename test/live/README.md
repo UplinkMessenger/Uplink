@@ -10,10 +10,10 @@ End-to-end tests on Uplink's real relays (the twenty in `lib/net/official_relays
   `GHOST_P2P_LIB=$PWD/native/p2p/target/release/libghost_p2p.dylib`.
 - A whole run takes about 15 minutes. `-j 1` keeps the load on uplink-main (one core) small.
 - `dart run tool/test_status.dart e2e` runs it this way, with `test/live_relays_test.dart`, and keeps the results for
-  Settings › E2E & Unit Tests in developer mode (assets/dev/test_status.json, bundled with the build); `--from` reads a
+  comparing (build/test_status/test_status.json); `--from` reads a
   saved `flutter test --machine` log instead.
 - CI runs it on Linux (tool/ci/messaging-tests.yml in glyph): after the unit tests on each push of a release, and daily
-  at 07:41 UTC; the page reads its results from glyph's `test-status` branch, the bundled file where that can't be read.
+  at 07:41 UTC; Settings › E2E & Unit Tests in developer mode reads its results from glyph's `test-status` branch.
 
 A test that found a bug asserts what should happen and fails until the bug is fixed.
 

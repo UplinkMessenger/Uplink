@@ -362,9 +362,6 @@ class ClaudeHost extends ChangeNotifier {
   /// The end of a key, for a row that says which one is kept without showing it.
   static String endOf(String key) => key.length <= 4 ? key : key.substring(key.length - 4);
 
-  /// Whether [key] could be an Anthropic API key.
-  static bool looksLikeKey(String key) => RegExp(r'^sk-ant-[A-Za-z0-9_\-]{16,}$').hasMatch(key.trim());
-
   Map<String, String> _headers(String key) => assistant.isCodex ? OpenAI.headers(key) : {'x-api-key': key, 'anthropic-version': version, 'content-type': 'application/json'};
 
   /// Asks Anthropic whether [key] is good; throws a [ClaudeError] where it is not.

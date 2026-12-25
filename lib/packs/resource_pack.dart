@@ -523,11 +523,4 @@ class ResourcePacks extends ChangeNotifier {
       client.close(force: true);
     }
   }
-
-  /// A pack read from an archive on this disk and drawn with, for tests and for trying one in development.
-  @visibleForTesting
-  Future<void> debugUse(PackEntry entry, Uint8List zip) async {
-    current = await ResourcePack.read(entry, zip);
-    notifyListeners();
-  }
 }

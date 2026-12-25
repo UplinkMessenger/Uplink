@@ -13,7 +13,6 @@ dependencies:
     sdk: flutter
   cupertino_icons: ^1.0.9
   clock: ^1.1.3
-  vector_math: ^2.2.0
   glacier:
     path: packages/glacier
   uplink_icons:
@@ -171,7 +170,6 @@ flutter:
     - assets/cosmetics/nameplates/
     - assets/cosmetics/packs/
     - assets/emoji/emoji.tsv
-    - assets/dev/test_status.json
   fonts:
     - family: Inter Variable
       fonts:

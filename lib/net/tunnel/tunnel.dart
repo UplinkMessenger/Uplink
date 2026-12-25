@@ -470,8 +470,4 @@ class Tunnel extends ChangeNotifier {
     problem = null;
     _app = null;
   }
-
-  /// The hop's bridge, for a test to look at.
-  @visibleForTesting
-  HopBridge? get bridgeForTest => _bridge;
 }

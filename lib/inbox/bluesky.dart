@@ -3,7 +3,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
 import 'inbox_network.dart';
@@ -439,7 +438,3 @@ class _Said implements Exception {
   @override
   String toString() => message;
 }
-
-/// [Bluesky._plain], for a test of its words.
-@visibleForTesting
-String blueskyPlain(Object e) => Bluesky._plain(e);
