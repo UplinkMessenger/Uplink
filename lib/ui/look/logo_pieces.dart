@@ -11,17 +11,17 @@ import 'package:uplink_icons/svg_path.dart';
 import '../motion/pace.dart';
 
 /// The logos by their network's id ([InboxNetwork.id]), as the middle of each line, on the 256 by 256 square the app's
-/// icons are drawn on and with their line ([LogoLines.thick]). They are Phosphor's (MIT), which has none for Signal:
-/// that one is drawn here to match. A dot (an eye, a lens) is a small cross gone over once: a line this thick round a
-/// small circle leaves a hole in it. The marks are trademarks of their owners.
+/// icons are drawn on and with their line ([LogoLines.thick]). They are Phosphor's (MIT) but for two drawn here to match:
+/// Signal's, which it has none of, and Discord's, whose there is the one from before 2021 (this is the symbol on
+/// discord.com/branding, its edge and its eyes, seen 2026-12-25). A dot (a lens) is a small cross gone over once: a line
+/// this thick round a small circle leaves a hole in it, which in Discord's eyes the line down the middle fills. The marks
+/// are trademarks of their owners.
 const _logos = <String, List<String>>{
   'discord': [
-    'M102.57 73.6L97.57 54.06a8.1 8.1 0 0 0-9.21-6L52.31 54A8.08 8.08 0 0 0 45.77 60L16.2 176.35a8 8 0 0 0 4.55 9.24l67 29.7a8.15 8.15 0 0 0 11-4.56L109 183.06',
-    'M80 78.31A180.9 180.9 0 0 1 176 78.31',
-    'M153.43 73.6L158.43 54.06a8.1 8.1 0 0 1 9.21-6L203.69 54A8.08 8.08 0 0 1 210.23 60L239.8 176.35a8 8 0 0 1-4.55 9.24l-67 29.7a8.15 8.15 0 0 1-11-4.56L147 183.06',
-    'M176 177.69A180.9 180.9 0 0 1 80 177.69',
-    'M88 140H96H92V136V144V140Z',
-    'M160 140H168H164V136V144V140Z',
+    'M77.5 190C74 198 70 204.5 66.1 210.3C48.4 203.4 31.6 194.8 15.66 184.6C13.2 143 27.1 100.8 49.2 58C62.3 52.7 75.8 48.45 89.5 45.18C90.66 47.57 91.79 49.97 92.84 52.39A8 8 0 0 0 101.39 57.17C110.2 55.86 119.1 55.2 128 55.2C136.9 55.2 145.8 55.86 154.61 57.17A8 8 0 0 0 163.16 52.39C164.21 49.97 165.34 47.57 166.5 45.18C180.2 48.45 193.7 52.7 206.8 58C228.9 100.8 242.8 143 240.34 184.6C224.4 194.8 207.6 203.4 189.9 210.3C186 204.5 182 198 178.5 190',
+    'M62 178.6C82 188 104 191 128 191C152 191 174 188 194 178.6',
+    'M88 126A9 11 0 1 1 88 148A9 11 0 1 1 88 126V148V126',
+    'M168 126A9 11 0 1 1 168 148A9 11 0 1 1 168 126V148V126',
   ],
   'slack': [
     'M128 128V56a24 24 0 0 1 48 0v48a24 24 0 0 1-24 24Z',
