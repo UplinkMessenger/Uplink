@@ -1556,6 +1556,10 @@ class Sms {
   /// no such app, or it doesn't take the address.
   Future<bool> openLinkIn(String address, {required String app}) async => await _calls.invokeMethod<bool>('openLink', {'url': address, 'app': app}) ?? false;
 
+  /// Opens the Android app named [app] (its package): at [at], an address of its own, where it takes that; else as its icon
+  /// does. False where the phone has no such app.
+  Future<bool> openApp(String app, {String? at}) async => await _calls.invokeMethod<bool>('openApp', {'app': app, 'at': ?at}) ?? false;
+
   /// Open, in turn: the old app's settings (RCS chats is in them), Android's page for this app (⋮ › Allow restricted
   /// settings), Android's Default apps, and Google's page that turns RCS off for a number with a code it texts.
   Future<void> openOldApp() => _calls.invokeMethod('openOldApp');

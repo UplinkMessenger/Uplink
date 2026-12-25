@@ -278,6 +278,9 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     }
   }
 
+  /// How long the first QR code of a round of linking lasts, in seconds; the others last 20.
+  static const _firstCodeFor = 60;
+
   /// WhatsApp's "Link with phone number instead": an eight-letter code for [phone] ([pairCode]), typed on the phone.
   Future<String?> pairWithPhone(String phone) async {
     if (_link == null) return null;
@@ -297,6 +300,11 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       return null;
     }
     try {
+      // The code is of one round of linking, which WhatsApp ends 160 seconds after it began (native/bridges/whatsapp
+      // linkRound): a round of its own, so the code has all of them.
+      _pairCode = null;
+      _qr = null;
+      await _ask('link', {'name': 'Uplink'});
       final r = (await _ask('pair_phone', {'phone': digits}) as Map?) ?? const {};
       _pairCode = r['code'] as String?;
     } catch (e) {
@@ -507,6 +515,12 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       case 'qr':
         _qr = m['url'] as String?;
         _state = InboxState.signingIn;
+        // The first QR code of a round is the one that lasts a minute. A round begun since the eight-letter code came is
+        // another device to WhatsApp, which refuses the code from then on.
+        if (_pairCode != null && m['timeout'] == _firstCodeFor) {
+          _pairCode = null;
+          _error = 'That code ran out. Get a new one.';
+        }
         notifyListeners();
       case 'pair_code':
         _pairCode = m['code'] as String?;

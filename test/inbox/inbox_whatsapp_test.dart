@@ -224,6 +224,18 @@ void main() {
     expect(await w.pairWithPhone('+1 (555) 010-0199'), 'ABCD-EFGH');
     expect(helper.asked.lastWhere((r) => r['op'] == 'pair_phone')['phone'], '15550100199');
     expect(w.pairCode, 'ABCD-EFGH');
+    // On a round of linking of its own, so that it has all the time WhatsApp gives a round.
+    expect(helper.asked.map((r) => r['op']).where((op) => op == 'link' || op == 'pair_phone'), ['link', 'pair_phone']);
+    // The round's other QR codes leave it; the first of the next round is another device to WhatsApp, and it is dead.
+    helper.event({'ev': 'qr', 'url': '2@second', 'timeout': 20});
+    await drain();
+    expect(w.pairCode, 'ABCD-EFGH');
+    helper.event({'ev': 'qr', 'url': '2@next-round', 'timeout': 60});
+    await drain();
+    expect(w.pairCode, isNull);
+    expect(w.error, contains('ran out'));
+    expect(await w.pairWithPhone('+1 (555) 010-0199'), 'ABCD-EFGH');
+    expect(w.error, isNull);
     w.dispose();
   });
 

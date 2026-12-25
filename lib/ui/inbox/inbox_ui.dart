@@ -69,6 +69,7 @@ import '../chat/chat_text_file.dart';
 import '../common/common.dart';
 import 'inbox_link_code.dart';
 import '../chat/followed_topics.dart';
+import '../../app/keep_running.dart';
 import '../../app/native_client.dart';
 import 'sign_in_window.dart';
 import '../chat/skeleton.dart';
@@ -1673,8 +1674,10 @@ class _BlueskySignInScreenState extends State<BlueskySignInScreen> {
 }
 
 /// Linking Signal: the QR code Signal on the person's phone scans (Settings › Linked devices › Link new device). On a
-/// computer it is drawn here; on the phone, which cannot scan its own screen, it is drawn on another screen too, by
-/// the link to Uplink's pairing page (the same sealed room the Google Messages QR code uses), or the address copied.
+/// computer it is drawn here. A phone cannot scan its own screen, and Signal takes a code from its camera alone (its app
+/// answers the code's address with a warning, on purpose), so there it goes on another: the person's own computer
+/// (lib/inbox/code_on_computer.dart), or any, by the link to Uplink's pairing page (the same sealed room the Google
+/// Messages QR code uses). It is drawn on the phone only for a Signal that is on another phone.
 class SignalLinkScreen extends StatefulWidget implements UsagePage {
   const SignalLinkScreen({super.key, required this.network, this.pairing});
   final Signal network;
@@ -1690,13 +1693,25 @@ class SignalLinkScreen extends StatefulWidget implements UsagePage {
 
 class _SignalLinkScreenState extends State<SignalLinkScreen> {
   /// The code on another screen, on the phone (lib/net/pair_room.dart).
-  late final _code = InboxLinkCode(widget.pairing, () => widget.network.qr);
+  late final _code = InboxLinkCode(widget.pairing, () => widget.network.qr, service: widget.network.id);
+
+  final bool _onPhone = NativeClient.current == NativeClient.android;
+
+  /// On a phone: the code is drawn here all the same, for a Signal on another phone.
+  bool _drawn = false;
 
   @override
   void initState() {
     super.initState();
     widget.network.begin();
     widget.network.addListener(_changed);
+    // The code is scanned from Signal, in front of Uplink: Uplink stays connected behind it.
+    if (_onPhone) KeepRunning.instance?.signingIn(widget.network.name);
+  }
+
+  Future<void> _openSignal() async {
+    final ok = await Sms.instance.openApp('org.thoughtcrime.securesms', at: 'sgnl://linkdevice').catchError((_) => false);
+    if (!ok && mounted) toast(context, 'Signal could not be opened.'.t);
   }
 
   Future<void> _elsewhere() async {
@@ -1714,8 +1729,58 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
     SignInWindow.leave(context);
   }
 
+  /// The ways to another screen, on a phone; and once the code is on the person's computer, what to do with it there.
+  Widget _forPhone(String? qr, Widget? error) {
+    Widget openSignal() => SettingRow(
+          key: const ValueKey('signal-open'),
+          icon: _icon(Lucide.externalLink),
+          label: 'Open Signal',
+          hint: const Tr('Signal first warns about links. Press Continue there, then link a new device and scan the code.'),
+          onPress: () => unawaited(_openSignal()),
+        );
+    if (_code.computer?.on case final computer?) {
+      return PaneSection(
+        title: 'The code is on your computer',
+        description: Text('In Signal on this phone: Settings › Linked devices › Link a new device, then point it at the code on {computer}.'.tf({'computer': computer.isEmpty ? 'your computer'.t : computer})),
+        footer: error,
+        children: [
+          openSignal(),
+          SettingRow(icon: _icon(Lucide.arrowLeft), label: 'Show it another way', onPress: () => _code.computer?.end()),
+        ],
+      );
+    }
+    return PaneSection(
+      title: 'Put the code on another screen',
+      description: const Tr('Signal links by scanning a code, and this phone can\'t scan its own screen. Uplink becomes another of your devices, as Signal Desktop is. Messages from now on come here; Signal keeps no older ones for a new device.'),
+      footer: error,
+      children: [
+        ?_code.computerRow(context, widget.network.name),
+        if (_code.available) _shareRow(qr),
+        if (_code.link != null) openSignal(),
+        SettingRow(
+          key: const ValueKey('signal-draw'),
+          icon: _icon(Lucide.smartphone),
+          label: 'Signal is on another phone',
+          hint: const Tr('Shows a code to scan with it.'),
+          onPress: () => setState(() => _drawn = true),
+        ),
+      ],
+    );
+  }
+
+  Widget _shareRow(String? qr) => SettingRow(
+        icon: _icon(Lucide.share2),
+        label: 'Show it on another screen',
+        hint: Text(_code.link != null
+            ? 'Open ${_code.link} on a computer or tablet: the code is drawn there, and changes there as it does here. Scan it with Signal on this phone.'
+            : 'This phone can\'t scan its own screen: a link opens the code on any other screen, sealed so only that page can read it.'),
+        disabled: qr == null,
+        onPress: qr == null ? null : _elsewhere,
+      );
+
   @override
   void dispose() {
+    if (_onPhone) KeepRunning.instance?.signingIn(null);
     widget.network.removeListener(_changed);
     _code.close();
     super.dispose();
@@ -1726,28 +1791,21 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
     final t = context.tokens;
     final n = widget.network;
     return ListenableBuilder(
-      listenable: n,
+      listenable: Listenable.merge([n, _code.computer]),
       builder: (context, _) {
         final qr = n.qr;
+        final error = n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger));
         return SignInWindow(
           network: n,
           title: 'Link Signal',
           children: [
-            PaneSection(
+            if (_onPhone && !_drawn) _forPhone(qr, error) else PaneSection(
               title: 'Scan this with Signal',
               description: const Tr('In Signal on your phone: Settings › Linked devices › Link new device, then point it at this code. Uplink becomes another of your devices, as Signal Desktop is. Messages from now on come here; Signal keeps no older ones for a new device.'),
-              footer: n.error == null ? null : Text(n.error!, style: TextStyle(color: t.danger)),
+              footer: error,
               children: [
                 SignInCode(data: qr, waiting: 'Asking Signal for a code…'.t),
-                if (qr != null && _code.available)
-                  SettingRow(
-                    icon: _icon(Lucide.share2),
-                    label: 'Show it on another screen',
-                    hint: Text(_code.link != null
-                        ? 'Open ${_code.link} on a computer or tablet: the code is drawn there, and changes there as it does here. Scan it with Signal on this phone.'
-                        : 'This phone can\'t scan its own screen: a link opens the code on any other screen, sealed so only that page can read it.'),
-                    onPress: _elsewhere,
-                  ),
+                if (qr != null && _code.available) _shareRow(qr),
                 SettingRow(icon: _icon(Lucide.rotateCcw), label: 'A new code', onPress: n.begin),
               ],
             ),

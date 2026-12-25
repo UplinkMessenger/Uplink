@@ -8,8 +8,8 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/desktop/ui/qr.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
-import 'package:ghost_messaging/keep_running.dart';
-import 'package:ghost_messaging/native_client.dart';
+import 'package:ghost_messaging/app/keep_running.dart';
+import 'package:ghost_messaging/app/native_client.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_signin_helper.dart';
 
 import '../support/space_call_harness.dart';

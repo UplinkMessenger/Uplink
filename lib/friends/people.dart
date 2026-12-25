@@ -34,6 +34,7 @@ import '../net/circle_fallback.dart';
 import '../net/name_watch.dart';
 import '../net/net.dart';
 import '../chat/scheduled.dart';
+import '../inbox/code_on_computer.dart';
 import '../inbox/telegram_approval.dart';
 import '../ui/shell/rail_sync.dart';
 import '../voice/channels.dart';
@@ -55,6 +56,8 @@ Future<void> startOwnFriends(AppState app) {
   RailSync.startApp(app);
   // Telegram on a phone, let in by a device of the account that is signed in (lib/inbox/telegram_approval.dart).
   TelegramApproval.startApp(app);
+  // A linking code the phone can't scan off its own screen, on the account's computer (lib/inbox/code_on_computer.dart).
+  CodeOnComputer.startApp();
   // The Claude chat (lib/claude/claude_network.dart), the same on every device, run on a computer.
   ClaudeNetwork.startApp(app);
   // Friends' words go by the routes ([Friends]): a friend by username's, here; a number's, still by the phone's texts.
@@ -162,6 +165,8 @@ Future<void> startPeople(AppState app) {
   RailSync.startApp(app);
   // Telegram on a phone, let in by a device of the account that is signed in (lib/inbox/telegram_approval.dart).
   TelegramApproval.startApp(app);
+  // A linking code the phone can't scan off its own screen, on the account's computer (lib/inbox/code_on_computer.dart).
+  CodeOnComputer.startApp();
   // The Claude chat (lib/claude/claude_network.dart), the same on every device, run on a computer.
   ClaudeNetwork.startApp(app);
   // What checks the relay is started quietly: nothing it does can stop groups, voice and the circles starting after it.

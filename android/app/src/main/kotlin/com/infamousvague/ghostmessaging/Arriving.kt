@@ -132,4 +132,13 @@ object Arriving {
     fun openLink(context: Context, url: String, app: String? = null): Boolean =
         isWebAddress(url) && start(context, Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(app))
 
+    /**
+     * Opens [app] alone: at [at], an address of its own, where it takes that; else as its icon does. False where the phone
+     * has no such app (a network linked from its own app on this phone: lib/ui/inbox/inbox_signin_whatsapp.dart). Android
+     * gives the way its icon goes only for an app the manifest's queries name.
+     */
+    fun openApp(context: Context, app: String, at: String?): Boolean = app.isNotEmpty() && (
+        at != null && start(context, Intent(Intent.ACTION_VIEW, Uri.parse(at)).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(app)) ||
+            context.packageManager.getLaunchIntentForPackage(app)?.let { start(context, it) } ?: false)
+
 }

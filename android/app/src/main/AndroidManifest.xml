@@ -433,6 +433,10 @@
              page, to say what to turn off there before switching. -->
         <package android:name="com.google.android.apps.messaging" />
         <package android:name="com.samsung.android.messaging" />
+        <!-- The networks linked from their own app beside this one: opened from the linking screen (Arriving.kt openApp). -->
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="org.thoughtcrime.securesms" />
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

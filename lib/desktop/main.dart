@@ -43,6 +43,7 @@ import '../ui/calls/call_moved_note.dart';
 import '../ui/calls/whispers.dart';
 import '../ui/calls/remote_call_ui.dart';
 import '../files/files.dart' show FilesShareIn;
+import '../ui/inbox/phone_code_window.dart';
 import '../ui/inbox/sign_in_asks.dart';
 import '../ui/settings/performance_row.dart';
 import '../ui/chat/composer_effects.dart';
@@ -730,6 +731,7 @@ class _DesktopAppState extends State<DesktopApp> {
     super.initState();
     FilesShareIn.navigateWith(_navigator);
     SignInAsks.navigateWith(_navigator);
+    PhoneCodeWindow.navigateWith(_navigator);
     final review = widget.review;
     if (review?.error != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
