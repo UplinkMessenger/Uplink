@@ -24,6 +24,13 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.16.4', '2026-12-24', [
+    'Sign in to Slack, Messenger or Instagram on your computer, and your Android phone is signed in too.',
+    'Telegram signs in on your phone by itself while Uplink is open on your computer. X asks only for its chat passcode.',
+    'Every Slack workspace you use on your computer comes along to your phone.',
+    'If you use Uplink in another language, hundreds of phrases that still showed in English are now translated.',
+    'Setting up a computer now shows when your Android texts are already connected.',
+  ]),
   ReleaseNotes('0.16.3', '2026-12-24', [
     'Discord connects again after a change on its side on 23 December. Sign in by scanning a code with Discord on your phone.',
     'On a Mac, Slack, X, Instagram, Messenger and Google Messages open their own sign-in page inside Uplink, with no browser extension.',

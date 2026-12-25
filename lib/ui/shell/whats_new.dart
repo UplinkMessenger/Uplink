@@ -69,6 +69,11 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['your android phone is signed in too'], Lucide.smartphone),
+  (['telegram signs in on your phone'], Lucide.link),
+  (['every slack workspace you use'], Lucide.messageSquare),
+  (['if you use uplink in another language'], LucideMore.languages),
+  (['when your android texts are already'], Lucide.laptop),
   (['discord connects again'], LucideMore.qrCode),
   (['open their own sign-in page inside uplink'], LucideMore.appWindow),
   (['set up a new computer in one window'], Lucide.laptop),
