@@ -24,6 +24,9 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.16.6', '2026-12-25', [
+    'Telegram has its current logo in the Connect ring.',
+  ]),
   ReleaseNotes('0.16.5', '2026-12-25', [
     'What you set up on one device is now the same on your others: the order and groups on your rail, hidden servers, pinned and muted chats, and more. Update every device you use.',
     'Your look comes along too. Change your theme, sounds or shortcuts on one device, and the others change with it.',

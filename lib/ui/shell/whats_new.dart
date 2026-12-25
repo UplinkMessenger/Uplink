@@ -69,6 +69,7 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['current logo in the connect ring'], Lucide.send),
   (['is now the same on your others'], Lucide.laptop),
   (['your look comes along too'], Lucide.palette),
   (['stay that way on every device'], Lucide.users),
