@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
 import 'package:ghost_messaging/me/me.dart' show MemoryMeStore;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/ui/circles/circle_face.dart';
@@ -84,6 +85,10 @@ void main() {
       expect(tester.getRect(contacts).left, greaterThan(tester.getRect(more).right));
       expect(tester.getRect(contacts).height, greaterThanOrEqualTo(platform == 'mobile' ? 47.99 : 39.99));
       expect(tester.getRect(_key('rail-new')), plus);
+      // A mark is all there is of most places on the rail: it fills over half of its ring (NavRing.markScale).
+      for (final id in ['rail-more', 'rail-new']) {
+        expect(tester.getSize(find.descendant(of: _key(id), matching: find.byType(AppIcon)).first).width / tester.getSize(_key(id)).width, greaterThan(.5), reason: id);
+      }
       expect(_key('rail-files').hitTestable(), findsOneWidget);
       expect(_key('rail-wallet').hitTestable(), findsOneWidget);
       expect(_key('rail-plugins').hitTestable(), findsOneWidget);
