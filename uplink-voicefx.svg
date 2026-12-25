@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="480" viewBox="0 0 1200 480" role="img">
-<title>Uplink Voice FX · main CI · Passed · 3/3 steps passed · 21 Dec 2026 · 6ae2bab</title>
+<title>Uplink Voice FX · main CI · Passed · 3/3 steps passed · 24 Dec 2026 · 8a5e9bb</title>
 <style>.small{display:none}@media(max-width:540px){.large{display:none}.small{display:inline}}</style>
 <defs><clipPath id="frame"><rect width="1200" height="480" rx="30"/></clipPath></defs>
 <g clip-path="url(#frame)">
@@ -10,10 +10,10 @@
 <g class="large"><text x="103" y="421" fill="#68edcc" font-weight="700">CI · Passed</text>
 <path d="M320 392v38M724 392v38" stroke="#9baee0" stroke-opacity=".4" stroke-width="2"/>
 <text x="522" y="421" text-anchor="middle">3/3 steps passed</text>
-<text x="1130" y="421" text-anchor="end" font-size="27" fill="#d1dafa">21 Dec 2026 · 6ae2bab</text>
+<text x="1130" y="421" text-anchor="end" font-size="27" fill="#d1dafa">24 Dec 2026 · 8a5e9bb</text>
 </g>
 <g class="small" font-size="39">
 <text x="103" y="425" fill="#68edcc">CI · Passed</text>
 <text x="584" y="425" text-anchor="middle">3/3 steps</text>
-<text x="1125" y="425" text-anchor="end">21 Dec 2026</text>
+<text x="1125" y="425" text-anchor="end">24 Dec 2026</text>
 </g></g></g></svg>

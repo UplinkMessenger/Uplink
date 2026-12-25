@@ -1,8 +1,8 @@
 {
   "repo": "uplink-bridges",
-  "run": "50708522329",
-  "sha": "f6ccb35fc252575b98a15736d082b9c732b1ab68",
-  "ended": "2026-12-21T01:37:06.000Z",
+  "run": "51682926820",
+  "sha": "3a742cb1c8b07a9eff0cc5fa61ccdfaedd65abee",
+  "ended": "2026-12-24T23:03:45.000Z",
   "conclusion": "success",
   "rows": [
     {
@@ -21,7 +21,7 @@
           "state": "passed"
         },
         {
-          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "name": "go test -count=1 -cover -tags \"$TAGS\" -skip \"$SKIP\" ./...",
           "state": "passed"
         },
         {
@@ -47,7 +47,7 @@
           "state": "passed"
         },
         {
-          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "name": "go test -count=1 -cover -tags \"$TAGS\" -skip \"$SKIP\" ./...",
           "state": "passed"
         },
         {
@@ -73,7 +73,7 @@
           "state": "passed"
         },
         {
-          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "name": "go test -count=1 -cover -tags \"$TAGS\" -skip \"$SKIP\" ./...",
           "state": "passed"
         },
         {
@@ -99,7 +99,7 @@
           "state": "passed"
         },
         {
-          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "name": "go test -count=1 -cover -tags \"$TAGS\" -skip \"$SKIP\" ./...",
           "state": "passed"
         },
         {
@@ -125,7 +125,7 @@
           "state": "passed"
         },
         {
-          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "name": "go test -count=1 -cover -tags \"$TAGS\" -skip \"$SKIP\" ./...",
           "state": "passed"
         },
         {
@@ -151,7 +151,7 @@
           "state": "passed"
         },
         {
-          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "name": "go test -count=1 -cover -tags \"$TAGS\" -skip \"$SKIP\" ./...",
           "state": "passed"
         },
         {
@@ -177,7 +177,7 @@
           "state": "passed"
         },
         {
-          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "name": "go test -count=1 -cover -tags \"$TAGS\" -skip \"$SKIP\" ./...",
           "state": "passed"
         },
         {
@@ -203,7 +203,7 @@
           "state": "passed"
         },
         {
-          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "name": "go test -count=1 -cover -tags \"$TAGS\" -skip \"$SKIP\" ./...",
           "state": "passed"
         },
         {
@@ -229,7 +229,7 @@
           "state": "passed"
         },
         {
-          "name": "go test -count=1 -cover -tags \"$TAGS\" ./...",
+          "name": "go test -count=1 -cover -tags \"$TAGS\" -skip \"$SKIP\" ./...",
           "state": "passed"
         },
         {

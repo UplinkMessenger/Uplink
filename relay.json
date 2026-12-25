@@ -1,15 +1,15 @@
 {
   "repo": "relay",
-  "run": "50708557699",
-  "sha": "f6c00ce4e7d825dda66d14d3c2c92d7342e0dae6",
-  "ended": "2026-12-21T01:40:36.000Z",
+  "run": "51682218915",
+  "sha": "ce9bf9907441d5103c94cbe69fac9b8275662db0",
+  "ended": "2026-12-24T23:01:30.000Z",
   "conclusion": "success",
   "rows": [
     {
       "label": "test",
       "cases": [
         {
-          "name": "Include the app's marketplace parity fixtures",
+          "name": "test -s test/fixtures/packs/bills.uplinkplugin",
           "state": "passed"
         },
         {
