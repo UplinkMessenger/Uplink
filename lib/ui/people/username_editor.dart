@@ -1,0 +1,234 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey, TextCapitalization, TextInputAction;
+import 'package:flutter/widgets.dart';
+import 'package:glacier/glacier.dart';
+
+import '../../art/app_icon.dart';
+import '../../friends/buddies.dart';
+import '../../kit/semantic_colors.dart';
+import '../../kit/settings_kit.dart';
+import '../../l10n/words.dart';
+import '../../me/me.dart';
+import '../common/common.dart';
+
+/// Profile and Account share one explicit save, separate from the display name.
+SettingRow usernameRow(BuildContext context, {String? suggestion}) {
+  final current = Me.instance.username;
+  return SettingRow(
+    key: const ValueKey('edit-username'),
+    icon: const AppIcon(Lucide.atSign, size: 18),
+    label: current == null ? 'Choose a username' : 'Change username',
+    value: current != null ? Text('@$current') : suggestion == null ? null : Text('@$suggestion'),
+    onPress: () => _editUsername(context, suggestion),
+  );
+}
+
+Future<void> _editUsername(BuildContext context, String? suggestion) async {
+  final saved = await Navigator.of(context, rootNavigator: true).push<String>(
+    PageRouteBuilder<String>(
+      opaque: false,
+      barrierDismissible: true,
+      barrierLabel: 'Cancel'.t,
+      barrierColor: context.tokens.sheetScrim,
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+      pageBuilder: (_, _, _) => _UsernameEditor(suggestion: suggestion),
+    ),
+  );
+  if (saved != null && context.mounted) {
+    toast(context, 'Your username is now @{name}'.tf({'name': saved}));
+  }
+}
+
+class _UsernameEditor extends StatefulWidget {
+  const _UsernameEditor({this.suggestion});
+  final String? suggestion;
+
+  @override
+  State<_UsernameEditor> createState() => _UsernameEditorState();
+}
+
+class _UsernameEditorState extends State<_UsernameEditor> {
+  final _me = Me.instance;
+  late final _field = TextEditingController(text: _me.username == null ? widget.suggestion : null);
+  bool _saving = false;
+  String? _error;
+  String? _rejected;
+
+  @override
+  void initState() {
+    super.initState();
+    // The profile can also be opened from the rail before visiting Settings.
+    if (!_me.ready) _me.wake();
+  }
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  String get _candidate => tidyHandle(_field.text);
+  bool get _canSave => !_saving && _me.ready && Me.goodUsername(_candidate) &&
+      _candidate != _me.username && _candidate != _rejected;
+
+  Future<void> _save() async {
+    if (!_canSave) return;
+    final name = _candidate;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      // The relay swaps names in one claim. Never release the old one first.
+      await _me.claimUsername(name);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          if (e is MeError && (e.code == 'taken' || e.code == 'unfit')) _rejected = name;
+          _error = e is MeError ? e.message : 'Couldn’t save your username. Try again.'.t;
+        });
+      }
+      return;
+    }
+    if (Buddies.instance.started) unawaited(Buddies.instance.shareProfile());
+    if (mounted) Navigator.of(context).pop(name);
+  }
+
+  void _cancel() {
+    if (!_saving) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _me,
+    builder: (context, _) {
+      final t = context.tokens;
+      final current = _me.username;
+      final name = _candidate;
+      final label = current == null ? 'Username'.t : 'New username'.t;
+      final invalid = _field.text.isNotEmpty && !Me.goodUsername(name);
+      final message = _error ?? switch (name) {
+        _ when !_me.ready => 'You’re offline. Reconnect to save your username.'.t,
+        _ when name == current => 'This is already your username.'.t,
+        _ when name.length > 20 => 'Use 20 characters or fewer.'.t,
+        _ when name.startsWith('.') || name.startsWith('_') => 'Start with a letter or number.'.t,
+        _ when name.contains('..') => 'Use only one dot in a row.'.t,
+        _ when !Me.goodUsername(name) => 'Use 3–20 letters, numbers, dots or underscores.'.t,
+        _ => 'You’ll be @{name}'.tf({'name': name}),
+      };
+      final muted = t.color('app-ink-2');
+      final error = invalid || _error != null;
+      return PopScope<String>(
+        canPop: !_saving,
+        child: Focus(
+          onKeyEvent: (_, event) {
+            if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape) return KeyEventResult.ignored;
+            _cancel();
+            return KeyEventResult.handled;
+          },
+          child: SafeArea(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Container(
+                    key: const ValueKey('username-editor'),
+                    constraints: const BoxConstraints(maxWidth: 440),
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      color: t.color('app-paper'),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: t.color('app-rule')),
+                      boxShadow: const [BoxShadow(color: Color(0x44000000), blurRadius: 32, offset: Offset(0, 12))],
+                    ),
+                    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Semantics(header: true, child: Text(
+                        current == null ? 'Choose a username'.t : 'Change username'.t,
+                        style: pageText(t, t.lenOf('1.125rem'), weight: 'semibold', tracking: -.4),
+                      )),
+                      const SizedBox(height: 6),
+                      Text(
+                        current == null ? 'Friends can find you on Uplink by this name.'.t
+                            : 'Your current username is @{name}'.tf({'name': current}),
+                        style: pageText(t, 14, color: muted, height: 1.4),
+                      ),
+                      const SizedBox(height: 20),
+                      Text(label, style: pageText(t, 13, weight: 'medium')),
+                      const SizedBox(height: 7),
+                      GlacierInput(
+                        key: const ValueKey('username-field'),
+                        controller: _field,
+                        ariaLabel: label,
+                        ariaInvalid: error,
+                        placeholder: 'maya.chen',
+                        autoFocus: true,
+                        autoCorrect: false,
+                        spellCheck: false,
+                        autoCapitalize: TextCapitalization.none,
+                        readOnly: _saving,
+                        enterKeyHint: TextInputAction.done,
+                        onChange: (_) => setState(() {
+                          if (_candidate != _rejected) {
+                            _error = null;
+                            _rejected = null;
+                          }
+                        }),
+                        onSubmitted: (_) => _save(),
+                      ),
+                      const SizedBox(height: 7),
+                      Semantics(liveRegion: true, child: Text(message,
+                        style: pageText(t, 13, height: 1.4, color: error ? Color.lerp(t.danger, t.color('app-ink'), .24) : muted),
+                      )),
+                      if (current != null) ...[
+                        const SizedBox(height: 18),
+                        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          AppIcon(Lucide.info, size: 16, color: muted, wash: false),
+                          const SizedBox(width: 9),
+                          Expanded(child: Text(
+                            'Anyone can claim @{name} after you change it. You’ll keep your friends and chats.'.tf({'name': current}),
+                            style: pageText(t, 13, height: 1.4, color: muted),
+                          )),
+                        ]),
+                      ],
+                      const SizedBox(height: 22),
+                      Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 8, children: [
+                        _button('username-cancel', 'Cancel'.t, _saving ? null : _cancel),
+                        _button('username-save', _saving ? 'Saving…'.t : 'Save username'.t, _canSave ? _save : null, primary: true),
+                      ]),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _button(String key, String label, VoidCallback? press, {bool primary = false}) {
+    final t = context.tokens;
+    return GlacierPressable(
+      key: ValueKey(key),
+      onPressed: press,
+      builder: (_, state) => GlacierFocusRing(
+        visible: state.focused, radius: 8,
+        child: Opacity(
+          opacity: state.disabled ? .45 : primary && state.pressed ? .88 : 1,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+            decoration: BoxDecoration(
+              color: t.color(primary ? 'app-ink' : state.pressed ? 'app-paper-3' : 'app-paper-2'),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(label, style: pageText(t, 14, weight: 'semibold', color: t.color(primary ? 'app-paper' : 'app-ink'))),
+          ),
+        ),
+      ),
+    );
+  }
+}

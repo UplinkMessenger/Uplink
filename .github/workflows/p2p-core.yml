@@ -27,6 +27,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # The parts kept in repositories of their own, at the commits this one pins (docs/REPOS.md).
+      - run: git submodule update --init --depth 1 -- native packages services
+        working-directory: .
+
       - name: Rust, as rust-toolchain.toml names it
         run: |
           rustup toolchain install --no-self-update

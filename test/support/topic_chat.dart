@@ -1,4 +1,4 @@
-import 'package:ghost_messaging/ui/chat_rail.dart';
+import 'package:ghost_messaging/ui/chat/chat_rail.dart';
 
 /// A group's chat that moves from a new game to Maya's dog to being broke and back to the game (the example the
 /// topics were asked for with, 2026-12-13), oldest first: (who, words).

@@ -4,7 +4,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:ghost_messaging/ui/interaction_motion.dart';
+import 'package:ghost_messaging/ui/look/interaction_motion.dart';
 import 'motion_studies.dart';
 
 const _mint = Color(0xff86edc5);

@@ -12,8 +12,8 @@ import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/ui/inbox_ui.dart';
-import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:glacier/glacier.dart';
 
 import '../support/list_harness.dart';

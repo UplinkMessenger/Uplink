@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/ui/thread.dart';
+import 'package:ghost_messaging/ui/chat/thread.dart';
 import 'package:integration_test/integration_test.dart';
 
 import '../test/support/list_harness.dart';

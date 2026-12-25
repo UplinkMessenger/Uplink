@@ -18,7 +18,7 @@ import '../compute/native_compute.dart' show nativeTopicSections, useNativeCompu
 import '../local_ai.dart';
 import '../perf/profile.dart';
 import '../summaries.dart';
-import '../ui/chat_rail.dart' show RailMark;
+import '../ui/chat/chat_rail.dart' show RailMark;
 import 'chat_map_store.dart';
 
 /// Inclusive mark indices, newest first. A section starts on an actual

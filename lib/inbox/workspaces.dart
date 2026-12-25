@@ -1,7 +1,7 @@
 /// A network's workspaces.
 ///
 /// A workspace is a community of its own on a network: Slack's workspaces (native/bridges/slack/PROTOCOL.md, Workspaces) and
-/// Discord's servers (native/bridges/discord/PROTOCOL.md, Servers). Each is a face on the navigation rail (lib/ui/nav_rail.dart)
+/// Discord's servers (native/bridges/discord/PROTOCOL.md, Servers). Each is a face on the navigation rail (lib/ui/shell/nav_rail.dart)
 /// and opens as a circle does (lib/ui/workspace/workspace_screen.dart): its channels, its direct messages, its people.
 /// Its chats are the network's own chats ([InboxNetwork.chats]); what is here is what a chat list cannot say: which
 /// workspace a chat is of, the channels not joined, who is in one, its topic, pins, search, profiles, presence and who
@@ -421,7 +421,7 @@ List<(InboxNetwork, InboxWorkspace)> railWorkspaces() => [
     ];
 
 /// How many chats have been gone through to count what waits in the workspaces so far: counted for
-/// test/perf_audit6_shell_test.dart.
+/// test/ui/shell/perf_audit6_shell_test.dart.
 @visibleForTesting
 int workspaceChatsCounted = 0;
 

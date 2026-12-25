@@ -136,7 +136,7 @@ class AgentDelegation {
   static final _kindPattern = RegExp(r'^[a-z0-9_-]{1,24}$');
   static const maxScopes = 32;
 
-  /// How many handles were worked out, counted in a test (test/perf_audit6_cards_test.dart).
+  /// How many handles were worked out, counted in a test (test/ui/chat/perf_audit6_cards_test.dart).
   @visibleForTesting
   static int debugHandles = 0;
 

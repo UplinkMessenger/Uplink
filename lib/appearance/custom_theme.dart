@@ -8,7 +8,7 @@ import 'looks.dart';
 
 /// A look of the person's own (GMFB-41, from the Uplink gap review: "Customization: custom CSS-style themes"): four
 /// colours, a name and whether it is dark, made in Settings › Appearance › Make your own look
-/// (lib/ui/custom_theme_editor.dart). Not a stylesheet anyone writes: the four colours are made into the same block of
+/// (lib/ui/look/custom_theme_editor.dart). Not a stylesheet anyone writes: the four colours are made into the same block of
 /// rules the app's own looks are (assets/css/app.css), so what it can change is only what a look can.
 ///
 /// It is shared as a short code ([code]): `GT1` and the colours, the flag and the name as base64url bytes, or `GT2`

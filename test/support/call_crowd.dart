@@ -8,7 +8,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 
 import 'space_call_harness.dart';
 
-/// A call with a great many people in it, for trying how a call's page holds up (lib/ui/call_layouts.dart): the
+/// A call with a great many people in it, for trying how a call's page holds up (lib/ui/calls/call_layouts.dart): the
 /// space's call as its page is told of it ([crowd]), and a friend's or a group's as the app holds it ([crowdSession]).
 /// No relay and no WebRTC under either.
 

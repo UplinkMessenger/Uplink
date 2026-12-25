@@ -11,10 +11,10 @@ import 'package:ghost_messaging/market/team_protocol.dart';
 import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/plugins/pack/pack.dart';
-import 'package:ghost_messaging/ui/settings_panes.dart' show appVersion;
+import 'package:ghost_messaging/ui/settings/settings_panes.dart' show appVersion;
 
-/// The Marketplace for the tests (test/market_*.dart, test/marketplace_test.dart, test/dev_plugins_settings_test.dart,
-/// test/themes_test.dart, test/souls_test.dart). Everything a plugin from another developer is and does is the runtime's
+/// The Marketplace for the tests (test/market_*.dart, test/market/marketplace_test.dart, test/ui/market/dev_plugins_settings_test.dart,
+/// test/themes_test.dart, test/ui/people/souls_test.dart). Everything a plugin from another developer is and does is the runtime's
 /// own (lib/plugins/pack): the docs' Bills (test/fixtures/packs/bills.uplinkplugin, SPEC A.15), changed as a test needs
 /// and read by parsePack; approvals, withdrawals and retirements signed for real by the tests' review key; the device's
 /// packs in a real InstalledPlugins in a folder of the test's own. Only the relay is made up: [FakeRelay] answers the

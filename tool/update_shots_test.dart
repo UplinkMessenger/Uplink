@@ -33,28 +33,28 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:uplink_crypto/packet.dart' show Envelope;
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/ui/chat_rail.dart';
+import 'package:ghost_messaging/ui/chat/chat_rail.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart' show CirclePerson;
-import 'package:ghost_messaging/ui/drawer_head.dart' show DrawerHeading;
-import 'package:ghost_messaging/ui/custom_css_editor.dart';
-import 'package:ghost_messaging/ui/export_ui.dart';
+import 'package:ghost_messaging/ui/shell/drawer_head.dart' show DrawerHeading;
+import 'package:ghost_messaging/ui/look/custom_css_editor.dart';
+import 'package:ghost_messaging/ui/settings/export_ui.dart';
 import 'package:ghost_messaging/files/ui/files_screen.dart';
 import 'package:ghost_messaging/files/ui/folder_sync_entry.dart';
 import 'package:ghost_messaging/files/ui/my_files.dart';
 import 'package:ghost_messaging/files/ui/send_to_chat.dart';
-import 'package:ghost_messaging/ui/nav_style.dart';
-import 'package:ghost_messaging/ui/profile.dart';
-import 'package:ghost_messaging/ui/remote_call_ui.dart';
-import 'package:ghost_messaging/ui/profile_card.dart';
-import 'package:ghost_messaging/ui/screen_share.dart';
-import 'package:ghost_messaging/ui/settings.dart';
-import 'package:ghost_messaging/ui/settings_panes.dart';
+import 'package:ghost_messaging/ui/shell/nav_style.dart';
+import 'package:ghost_messaging/ui/people/profile.dart';
+import 'package:ghost_messaging/ui/calls/remote_call_ui.dart';
+import 'package:ghost_messaging/ui/people/profile_card.dart';
+import 'package:ghost_messaging/ui/calls/screen_share.dart';
+import 'package:ghost_messaging/ui/settings/settings.dart';
+import 'package:ghost_messaging/ui/settings/settings_panes.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
-import 'package:ghost_messaging/ui/special_badges.dart';
+import 'package:ghost_messaging/ui/people/special_badges.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
-import 'package:ghost_messaging/ui/text_scale.dart';
-import 'package:ghost_messaging/ui/thread.dart';
+import 'package:ghost_messaging/ui/common/text_scale.dart';
+import 'package:ghost_messaging/ui/chat/thread.dart';
 import 'package:ghost_messaging/voice/remote_call.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
@@ -296,7 +296,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(_fonts);
 
-  // 1. Settings › Appearance › Custom CSS (test/custom_css_test.dart, "the page: written, used…").
+  // 1. Settings › Appearance › Custom CSS (test/appearance/custom_css_test.dart, "the page: written, used…").
   testWidgets('custom-css', (tester) async {
     _quietPhone();
     final accents = await _sheets(tester);
@@ -317,7 +317,7 @@ void main() {
     await _snap(tester, 'custom-css');
   });
 
-  // 2. Settings › Appearance › Text: the slider at 125% (test/text_scale_test.dart).
+  // 2. Settings › Appearance › Text: the slider at 125% (test/ui/common/text_scale_test.dart).
   testWidgets('text-size', (tester) async {
     _quietPhone();
     final accents = await _sheets(tester);
@@ -337,7 +337,7 @@ void main() {
     await _snap(tester, 'text-size');
   });
 
-  // 3. Lists in a message (test/linked_text_format_test.dart; lib/chat/message_format.dart).
+  // 3. Lists in a message (test/ui/chat/linked_text_format_test.dart; lib/chat/message_format.dart).
   testWidgets('lists', (tester) async {
     _phoneWith([
       _text(14, 'Perfect. I\'ll bring:\n1. The **projector**\n2. Two long cables\n3. Snacks for *everyone*', mine: true, minutes: 1),
@@ -351,8 +351,8 @@ void main() {
     await _snap(tester, 'lists');
   });
 
-  // 3b. The chat's map down the right of a long chat, read part of the way back (test/chat_rail_test.dart;
-  // lib/ui/chat_rail.dart).
+  // 3b. The chat's map down the right of a long chat, read part of the way back (test/ui/chat/chat_rail_test.dart;
+  // lib/ui/chat/chat_rail.dart).
   testWidgets('chat-map', (tester) async {
     _phoneWith(_longChat(150));
     final accents = await _sheets(tester);
@@ -369,7 +369,7 @@ void main() {
     await _snap(tester, 'chat-map');
   });
 
-  // 4. Export a conversation: Markdown or JSON, alone or with its pictures and files (lib/ui/export_ui.dart).
+  // 4. Export a conversation: Markdown or JSON, alone or with its pictures and files (lib/ui/settings/export_ui.dart).
   testWidgets('export', (tester) async {
     _phoneWith([
       _text(24, 'Got it, thank you!', mine: true, minutes: 1),
@@ -390,7 +390,7 @@ void main() {
     await asked;
   });
 
-  // 5. A shared screen's stage, with Full screen and Pin (test/call_stage_test.dart; lib/ui/screen_share.dart).
+  // 5. A shared screen's stage, with Full screen and Pin (test/ui/calls/call_stage_test.dart; lib/ui/calls/screen_share.dart).
   testWidgets('share-stage', (tester) async {
     _quietPhone();
     final accents = await _sheets(tester);
@@ -399,7 +399,7 @@ void main() {
     await _snap(tester, 'share-stage');
   });
 
-  // 6. A stage says how many are listening (test/call_stage_test.dart).
+  // 6. A stage says how many are listening (test/ui/calls/call_stage_test.dart).
   testWidgets('stage-listening', (tester) async {
     final h = await SpaceHarness.load(tester);
     final accents = await _sheets(tester);
@@ -412,7 +412,7 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
-  // 7a. Profile › Links (test/profile_extras_test.dart; lib/ui/own_links_ui.dart).
+  // 7a. Profile › Links (test/me/profile_extras_test.dart; lib/ui/people/own_links_ui.dart).
   testWidgets('profile-links', (tester) async {
     _quietPhone();
     final accents = await _sheets(tester);
@@ -432,7 +432,7 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
-  // 7b. A friend's card with Elsewhere (lib/ui/profile_card.dart).
+  // 7b. A friend's card with Elsewhere (lib/ui/people/profile_card.dart).
   testWidgets('profile-card-links', (tester) async {
     _quietPhone();
     final accents = await _sheets(tester);
@@ -687,7 +687,7 @@ void main() {
       dir.deleteSync(recursive: true);
     });
 
-    // 8. My files › Send to a chat: spaces, then friends (test/my_files_screen_test.dart).
+    // 8. My files › Send to a chat: spaces, then friends (test/files/my_files_screen_test.dart).
     testWidgets('send-to-friend', (tester) async {
       store.put(drive, [file(1, 'trip-plan.pdf', 482000), file(2, 'lease.pdf', 1250000), file(3, 'cabin.jpg', 2100000), file(4, 'notes.txt', 3400)], info: const FilesInfo(used: 3835400, quota: 1 << 30));
       final accents = await _sheets(tester);
@@ -702,7 +702,7 @@ void main() {
       await _snap(tester, 'send-to-friend');
     });
 
-    // 9. A Files space on a computer, "Sync a folder" at its top (test/folder_sync_entry_test.dart).
+    // 9. A Files space on a computer, "Sync a folder" at its top (test/files/folder_sync_entry_test.dart).
     testWidgets('space-folder-sync', (tester) async {
       const space = VoiceChannel(seed: '4444444444444444444444444444444444444444444444444444444444444444', name: 'Design team', kind: SpaceKind.files);
       store.put(space, [

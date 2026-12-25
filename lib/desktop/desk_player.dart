@@ -8,7 +8,7 @@ import 'package:media_kit/media_kit.dart' as mk;
 import '../files/held_player.dart';
 
 /// Playing a voice message on a computer with no native player for one (GMFB-32): Windows and Linux, by libmpv through
-/// media_kit, which the app's video player already carries (lib/ui/video_engine.dart). The Mac and the iPhone play with
+/// media_kit, which the app's video player already carries (lib/ui/calls/video_engine.dart). The Mac and the iPhone play with
 /// DeskSound.swift. It tells where it has got to as theirs does (`{part, position, duration, playing}` in
 /// milliseconds), to [heard], which lib/desktop/platform.dart hands on to the screens.
 class DeskPlayer {

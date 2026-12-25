@@ -8,7 +8,7 @@ import 'analytics/analytics.dart';
 import 'app_state.dart';
 import 'ui/circles/alpha_invite.dart' show alphaInviteForNewInstall;
 import 'app_version.dart' show appVersion;
-import 'ui/whats_new.dart' show changelogSeenKey;
+import 'ui/shell/whats_new.dart' show changelogSeenKey;
 
 /// Set at a new install's first start: the username and password are asked for next (lib/main.dart), once. An install
 /// that started before 2026-11-20 is not asked; Settings › Me has the account for it.
@@ -20,7 +20,7 @@ const textsSkippedKey = 'texts_skipped';
 /// What an install is marked with as it gets past its start: one doing so for the first time (no 'onboarded' flag yet)
 /// is to be asked for its username and password next ([accountDueKey]) and into the alpha testers' circle once it has
 /// a name (lib/ui/circles/alpha_invite.dart); and a new install has nothing new to be told of, so its notes start
-/// after the version it began with (lib/ui/whats_new.dart). An install marked before is asked nothing again.
+/// after the version it began with (lib/ui/shell/whats_new.dart). An install marked before is asked nothing again.
 void startedFresh(AppState app) {
   final first = !app.flag('onboarded', fallback: false);
   if (first) app.setFlag(accountDueKey, true);
@@ -41,7 +41,7 @@ void passTextsBy(AppState app) {
 
 /// As the app starts, and each time it comes back: whether it opens, which is when Uplink can send texts ([usable]) or
 /// they were passed by. A phone that can't send them passes them by here ([passTextsBy]), a new install so marked; not
-/// one part way through setting up RCS from Settings (lib/ui/rcs_setup.dart `rcs_setup`), whose steps carry on in
+/// one part way through setting up RCS from Settings (lib/ui/inbox/rcs_setup.dart `rcs_setup`), whose steps carry on in
 /// place of the app (lib/main.dart).
 bool appOpens(AppState app, {required bool usable}) {
   var skipped = app.flag(textsSkippedKey, fallback: false);

@@ -8,10 +8,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/appearance/custom_theme.dart';
-import 'package:ghost_messaging/ui/composer_box.dart';
+import 'package:ghost_messaging/ui/chat/composer_box.dart';
 import 'package:ghost_messaging/appearance/accent.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/ui/nav_style.dart';
+import 'package:ghost_messaging/ui/shell/nav_style.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/appearance/backgrounds.dart';
 import 'package:ghost_messaging/circles/circles.dart';
@@ -45,25 +45,25 @@ import 'package:ghost_messaging/ui/circles/circle_screen.dart';
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/circles/circle_face.dart' show CircleFace;
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
-import 'package:ghost_messaging/ui/contacts.dart';
-import 'package:ghost_messaging/ui/hangout_screen.dart';
-import 'package:ghost_messaging/ui/inbox_ui.dart';
-import 'package:ghost_messaging/ui/jump_to_latest.dart';
-import 'package:ghost_messaging/ui/settings.dart';
-import 'package:ghost_messaging/ui/shell.dart';
-import 'package:ghost_messaging/ui/thread.dart';
-import 'package:ghost_messaging/ui/video_engine.dart';
-import 'package:ghost_messaging/ui/video_screen.dart';
+import 'package:ghost_messaging/ui/people/contacts.dart';
+import 'package:ghost_messaging/ui/calls/hangout_screen.dart';
+import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
+import 'package:ghost_messaging/ui/chat/jump_to_latest.dart';
+import 'package:ghost_messaging/ui/settings/settings.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart';
+import 'package:ghost_messaging/ui/chat/thread.dart';
+import 'package:ghost_messaging/ui/calls/video_engine.dart';
+import 'package:ghost_messaging/ui/calls/video_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
-import 'account_shots.dart';
-import 'circle_sample.dart';
-import 'files_shots.dart';
-import 'files_share_in_shots.dart';
+import 'ui/account/account_shots.dart';
+import 'support/circle_sample.dart';
+import 'files/files_shots.dart';
+import 'files/files_share_in_shots.dart';
 import 'support/fake_friends.dart';
 import 'support/market_fakes.dart';
 import 'support/fake_video.dart';
@@ -316,7 +316,7 @@ void main() {
   });
 
 
-  // The video player (lib/ui/video_screen.dart): playing with its controls up, paused, and a file that can't be
+  // The video player (lib/ui/calls/video_screen.dart): playing with its controls up, paused, and a file that can't be
   // played, on a computer's window and (paused) a phone, in Uplink light and dark.
   testWidgets('the video player in Uplink', (tester) async {
     _answerChannel();
@@ -504,9 +504,9 @@ final themeScreens = <ThemeScreen>[
   // The Circles tab, where the Spaces tab was: each circle and nothing else; on a phone and a wide window.
   ThemeScreen('circles-tab', () => const AppShell(), before: _joinBothCircles, after: _leaveOwnCircle, choices: (_) => _tapCirclesTabSoon()),
   ThemeScreen('circles-tab-wide', () => const AppShell(), size: ThemeScreen.wide, before: _joinBothCircles, after: _leaveOwnCircle, choices: (_) => _tapCirclesTabSoon()),
-  // A Files space (test/files_shots.dart): its list, grid, a wide window, files going up, an empty one, a picture opened.
+  // A Files space (test/files/files_shots.dart): its list, grid, a wide window, files going up, an empty one, a picture opened.
   ...filesThemeScreens,
-  // Files brought in from outside a Files space (test/files_share_in_shots.dart): the "Add … to" sheet, and the hint
+  // Files brought in from outside a Files space (test/files/files_share_in_shots.dart): the "Add … to" sheet, and the hint
   // over a Mac's window while files are dragged onto it.
   ...shareInThemeScreens,
   // A circle's list, the one way a circle is drawn, with something going on: people talking, new messages,
@@ -537,7 +537,7 @@ final themeScreens = <ThemeScreen>[
   // the filters, then that chip on.
   ThemeScreen('contacts', () => const ContactsScreen(), before: _twoFriends, after: _noFriends),
   ThemeScreen('contacts-friends', () => const ContactsScreen(), before: _twoFriends, after: _noFriends, choices: (_) => _tapFriendsChipSoon()),
-  // An Uplink account (test/account_shots.dart):
+  // An Uplink account (test/ui/account/account_shots.dart):
   // making one, its recovery words, signing in each way, and the devices signed in.
   ...accountThemeScreens,
 ];
@@ -888,7 +888,7 @@ Future<Widget> _lookPage(WidgetTester tester, TokenSheet sheet, Look look, Strin
     ..setTheme(brightness)
     ..setLook(look)
     // The changing dock, which every picture here was first drawn with; THEME_NAV=rail draws the rail with circles,
-    // which a device that never chose has (lib/ui/nav_style.dart), for looking a look over in it.
+    // which a device that never chose has (lib/ui/shell/nav_style.dart), for looking a look over in it.
     ..set(NavStyle.pref, Platform.environment['THEME_NAV'] ?? NavStyle.classic.name);
   screen.choices?.call(state);
   final name = '${look.name}-$brightness-${screen.name}';
@@ -1129,7 +1129,7 @@ void _answerChannel() {
   });
 }
 
-/// A Telegram signed in, held in memory, with one chat (as test/inbox_screens_test.dart's).
+/// A Telegram signed in, held in memory, with one chat (as test/inbox/inbox_screens_test.dart's).
 InboxNetwork _telegram() => _tg ??= _FakeNetwork('telegram', 'Telegram', [
       InboxChat(network: 'telegram', id: '10', title: 'Jo Park', date: _now.subtract(const Duration(minutes: 2)), snippet: 'are you coming tonight?', unread: 2),
     ], {

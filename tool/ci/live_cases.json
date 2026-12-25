@@ -104,7 +104,7 @@
     "folder sync: two devices of one account keep a folder the same through My files added, changed and removed on either side, the other follows; a removal is set aside, never deleted",
     "the public share viewer matches this checkout byte for byte"
   ],
-  "test/relay_media_browser_test.dart": [
+  "test/net/relay_media_browser_test.dart": [
     "sea ↔ fra TURN call receives audio and video both ways, mutes and leaves",
     "mex ↔ sto TURN call receives audio and video both ways, mutes and leaves",
     "yto ↔ waw TURN call receives audio and video both ways, mutes and leaves",

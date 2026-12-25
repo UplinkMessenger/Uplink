@@ -5,8 +5,8 @@ import '../../analytics/analytics.dart';
 import '../../l10n/words.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_type.dart';
-import '../../ui/common.dart';
-import '../../ui/computers.dart' show PairButton;
+import '../../ui/common/common.dart';
+import '../../ui/account/computers.dart' show PairButton;
 import '../platform.dart';
 
 /// A computer that has just become the same you as its phone (it took on the phone's identity, lib/desktop/own_calls.dart)

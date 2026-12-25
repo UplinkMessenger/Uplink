@@ -15,7 +15,7 @@ nothing here is on the chain or on a relay until Matt says so (section 9).
 | relay `services/relay/lib/rewards.dart` | Pays a day only once its watchers are known, and only relays a quorum saw up |
 | relay `services/relay/tool/proofs_check.dart` | Anyone's check of a day against the chain |
 | relay `services/relay/test/relay_proofs_test.dart` | The relay's tests (15), held to the contract's vector |
-| `lib/net/relay_rewards.dart`, `lib/ui/community_relays.dart` | The app shows the quorum and how many relays saw each relay up |
+| `lib/net/relay_rewards.dart`, `lib/ui/network/community_relays.dart` | The app shows the quorum and how many relays saw each relay up |
 
 ## 1. What was there
 

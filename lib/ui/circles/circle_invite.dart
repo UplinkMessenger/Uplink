@@ -1,4 +1,4 @@
-/// Inviting people into a circle, the way a space is (lib/ui/space_invite.dart): friends on Uplink chosen and
+/// Inviting people into a circle, the way a space is (lib/ui/spaces/space_invite.dart): friends on Uplink chosen and
 /// sent the circle at once (Circles.share: it reaches their phone as an invite), and anyone else by a text already
 /// written, the link copied or shared, or its QR code shown for a camera across the table.
 library;
@@ -16,12 +16,12 @@ import '../../desktop/ui/qr.dart';
 import '../../friends/buddies.dart';
 import '../../kit/settings_type.dart';
 import '../../sms.dart';
-import '../add_friend_drawer.dart';
-import '../common.dart';
+import '../people/add_friend_drawer.dart';
+import '../common/common.dart';
 import '../dialup/bevel.dart';
-import '../drawer_head.dart';
-import '../invite_people.dart' show showCircleInvitePeople;
-import '../ripple_avatar.dart';
+import '../shell/drawer_head.dart';
+import '../people/invite_people.dart' show showCircleInvitePeople;
+import '../look/ripple_avatar.dart';
 import 'circle_face.dart';
 import '../motion/motion.dart';
 
@@ -31,7 +31,7 @@ String circleInviteWords(Circle c) => 'Join my circle ${c.name} on Uplink: ${cir
 /// The link to share for [c]: its invite word's (satellite.im/c/…) where it has one, else its own long link.
 String circleInviteLink(Circle c) => c.inviteWord == null ? c.link : inviteWordLink(c.inviteWord!);
 
-/// Raises the invite drawer for [c] over everything: the one a space has (lib/ui/invite_people.dart), friends sent the
+/// Raises the invite drawer for [c] over everything: the one a space has (lib/ui/people/invite_people.dart), friends sent the
 /// circle in the app, contacts texted its link with a copy waiting on the relay, the link and its QR code. Circles
 /// and spaces invite the same way. [send], [compose] and [buddies] are for a test; the app's own otherwise.
 Future<void> showCircleInvite(
@@ -117,7 +117,7 @@ class _CircleInviteSheetState extends State<CircleInviteSheet> {
                     final n = _chosen.length;
                     return SingleChildScrollView(
                       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        // The drawers' one head (lib/ui/drawer_head.dart), as Members and the space's invite drawer have it.
+                        // The drawers' one head (lib/ui/shell/drawer_head.dart), as Members and the space's invite drawer have it.
                         Padding(
                           padding: EdgeInsets.only(bottom: t.space(1)),
                           child: DrawerHead(title: 'Invite people', subtitle: c.name, face: CircleFace.of(c, size: 40), note: 'Whoever has the link is in the circle.'),

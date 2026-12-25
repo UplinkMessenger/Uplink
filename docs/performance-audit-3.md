@@ -22,7 +22,7 @@ The web build now includes the Material and Cupertino icon families referenced b
 
 The initial local Flutter probes ran sequentially in debug mode. The final storage count comes from the compatibility rerun, with ten preference updates in one event-loop turn followed by a flush. The new media probe uses the player's default read-ahead. Its three mixed-batch first-byte times were 82, 24 and 30 ms. The old probe constrained read-ahead, so compare initial byte counts directly and treat the timings as illustrative. Neither experiment decoded video. At 200 friends the first native worker still needed 2.13 seconds for peer setup. Reusing its results took under a millisecond in this fixture. Cold setup now runs off the native UI thread.
 
-The corrected [held-store benchmark](../services/relay/tool/held_store_bench.dart) accepted 16,384 deliveries and refused zero in each mode. Memory took 153 ms, disk including all flushes took 215 ms, and the hub restored all 16,384 in 1,658 ms. The baseline disk benchmark counted attempts and used a different restart path.
+The corrected [held-store benchmark](https://github.com/UplinkMessenger/relay/blob/main/tool/held_store_bench.dart) accepted 16,384 deliveries and refused zero in each mode. Memory took 153 ms, disk including all flushes took 215 ms, and the hub restored all 16,384 in 1,658 ms. The baseline disk benchmark counted attempts and used a different restart path.
 
 ### What changed and what still needs measurement
 
@@ -85,14 +85,14 @@ A change arriving during a refresh should trigger a trailing read if its sequenc
 
 ### 2. A single conversation update can multiply expensive lookups
 
-[ThreadScreen](../lib/ui/thread.dart#L400) starts [a full window reload](../lib/ui/thread.dart#L704) for every
+[ThreadScreen](../lib/ui/chat/thread.dart#L400) starts [a full window reload](../lib/ui/chat/thread.dart#L704) for every
 matching or global change. With the phone deliberately held busy, ten changes to the same thread started ten outstanding
 `messages(limit: 120)` calls. That measures calls at the Flutter boundary. The [paired desktop cache](../lib/desktop/remote.dart#L217)
 can absorb some reads before they reach the phone. Android [queries both SMS and MMS](../android/app/src/main/kotlin/com/infamousvague/ghostmessaging/Store.kt#L669)
 on a background worker. Dart maps the results and folds edits, tips and reactions on every completion. Each older
 page grows the requested window by 300.
 
-Each reload also [asks for the conversation's encryption state](../lib/ui/thread.dart#L490). In standalone mode,
+Each reload also [asks for the conversation's encryption state](../lib/ui/chat/thread.dart#L490). In standalone mode,
 [a single address lookup](../lib/standalone/standalone.dart#L270) builds every friend's state, then finds one.
 [states and person](../lib/standalone/chats.dart#L144) repeatedly scan the list, and [the buddy getter](../lib/standalone/standalone.dart#L200)
 decodes the entire JSON list on each call. This makes the common case with distinct usernames quadratic.
@@ -144,7 +144,7 @@ over ten events per case. Idle averaged **0** builds, sending to the other chat 
 **477.5**. These are builds in the test window. They don't measure raster time, a production Telegram client or
 a full desktop shell.
 
-[InboxChatScreen](../lib/ui/inbox_ui.dart#L421) listens to the entire network, searches the full chat list,
+[InboxChatScreen](../lib/ui/inbox/inbox_ui.dart#L421) listens to the entire network, searches the full chat list,
 recomputes threads and reverses the timeline. [Typing updates](../lib/inbox/account_helper.dart#L1732) also
 notify the network. [WhatsApp](../lib/inbox/whatsapp.dart#L655) and [helper-backed networks](../lib/inbox/account_helper.dart#L1179)
 can construct and sort a chat list just to find the selected chat. The fake network returned a ready-made list.
@@ -181,7 +181,7 @@ requests, underruns and total time at 20, 80 and 200 ms RTT. The follow-up probe
 
 ### 6. Status checks cost a full sweep and wait for the slowest relay
 
-The [title bar](../lib/ui/relay_pill.dart#L189) consumes the same [20-relay sweep](../lib/net/official_relays.dart#L146)
+The [title bar](../lib/ui/network/relay_pill.dart#L189) consumes the same [20-relay sweep](../lib/net/official_relays.dart#L146)
 as the map. [Native checks](../lib/net/official_relays_io.dart#L32) make four GETs over one connection per
 responding relay. When all answer, one sweep is **20 connections and 80 GETs**. The visible quiet timer alone
 can therefore generate 600 connections and 2,400 GETs per hour. The open map runs six times as often.
@@ -214,7 +214,7 @@ explicit server waits and immediate recovery when the device network changes.
   names serially before [route startup](../lib/net/net.dart#L869) can continue. Derive in a bounded worker on
   native platforms, reuse unchanged in-memory peer entries scoped to both identities, and resolve display names
   in a batch independently. Invalidate on account or key changes, removals and sign-out. Profile the browser
-  separately because [runAside on web](../packages/uplink_crypto/lib/aside_web.dart#L6) executes locally.
+  separately because [runAside on web](https://github.com/UplinkMessenger/crypto/blob/c1906506139c27896db74ef2011a1af9b9f0ffc2/lib/aside_web.dart#L6) executes locally.
 * [Desktop launch](../lib/desktop/main.dart#L204) awaits [the update feed](../lib/desktop/ui/launch_splash.dart#L68)
   before starting the phone link and loading the main shell. The feed wait has an eight-second budget, with a
   separate ten-minute download budget and a 100 ms polling interval. These are configured waits. Start independent
@@ -232,7 +232,7 @@ explicit server waits and immediate recovery when the device network changes.
 
 ### 8. Offline mailbox insertion scales with the number waiting
 
-[Hub._hold](../services/relay/lib/hub.dart#L2523) sums the mailbox lengths and scans it again for sender and place counts
+[Hub._hold](https://github.com/UplinkMessenger/relay/blob/ce9bf9907441d5103c94cbe69fac9b8275662db0/lib/hub.dart#L2523) sums the mailbox lengths and scans it again for sender and place counts
 on ordinary offline delivery. The compiled [benchmark](../tool/perf/mailbox_bench.dart) measured the next 100
 accepted packets for each of 16 mailboxes, 256 bytes per packet, without disk storage. Each number is the
 median of seven rounds in microseconds per packet. The run order alternated.
@@ -249,10 +249,10 @@ Maintain per-mailbox totals and per-sender and per-place usage with the existing
 restore, admission, expiry, drain, requeue and removal. Check totals against a reference scan after randomized
 sequences. Compare CPU, memory and online delivery p95 while other recipients accumulate queued messages.
 
-**Benchmark caveat** — I also ran the existing [disk benchmark](../services/relay/tool/held_store_bench.dart#L19).
+**Benchmark caveat** — I also ran the existing [disk benchmark](https://github.com/UplinkMessenger/relay/blob/ce9bf9907441d5103c94cbe69fac9b8275662db0/tool/held_store_bench.dart#L19).
 It labeled 800,000 attempts as held, yet reloaded 250,000 records. It divides by attempts even when admission
-fails. It also times just the final flush against the entire store size, although [earlier flushes](../services/relay/lib/held_store.dart#L412)
-already wrote most bytes. Its full load took 37.5 s at best, but [the real hub](../services/relay/lib/hub.dart#L1453)
+fails. It also times just the final flush against the entire store size, although [earlier flushes](https://github.com/UplinkMessenger/relay/blob/ce9bf9907441d5103c94cbe69fac9b8275662db0/lib/held_store.dart#L412)
+already wrote most bytes. Its full load took 37.5 s at best, but [the real hub](https://github.com/UplinkMessenger/relay/blob/ce9bf9907441d5103c94cbe69fac9b8275662db0/lib/hub.dart#L1453)
 uses a different metadata-only restore path. Exclude these timings from capacity planning. Measure accepted and
 refused deliveries separately, time all flushes and exercise a real hub restart.
 
@@ -266,10 +266,10 @@ These follow from source inspection. Their relative benefit needs device or traf
 | [Upload queue](../lib/files/files_store.dart#L1048) | One upload runs at a time. [Native HTTP](../lib/files/files_http_io.dart#L10) sets a connect timeout, while headers and body progress have no explicit application deadline. [Browser fetch](../lib/files/files_http_web.dart#L20) also waits. Test stalled headers and a stalled mid-body stream. Abort the specific request on inactivity, reconcile the relay offset before resuming, and let unrelated queued work proceed. |
 | [Paired phone media](../lib/desktop/remote.dart#L1115) | A 12 MiB handoff uses 32 sequential 384 KiB requests and about 16 MiB of base64 before framing. At 80 ms RTT that adds 2.56 s of serial waits. Test a small negotiated window or cumulative acknowledgments with ordered writes, backpressure and legacy fallback. [Reads](../lib/desktop/remote.dart#L1050) also wait per piece. |
 | [Reconnecting to a phone](../lib/desktop/link/link.dart#L326) | The relay socket can already be joined while local candidates are tried sequentially, with 1.5 s per TCP connect and separate handshake waits. Bound the local preference window, prioritize recent successes and allow only one session to advance pairing state. Test stale addresses after moving networks. |
-| [Rooms](../lib/voice/hangout.dart#L1871) | Adding one message builds ID and sender sets, copies and sorts up to 5,000 retained messages. [The UI](../lib/ui/hangout_screen.dart#L1293) remakes thread counts, rows and positions. Index IDs, maintain thread summaries and append in order with a merge path for late arrivals. Check equal timestamps, deletes, edits and scrolling at the retention limit. |
-| [Calls](../packages/uplink_voice/lib/rtc.dart#L445) | Without native audio levels, visible calls can request full stats serially per peer every 150 ms. Eight peers imply up to about 53 requests/s. There is already an overlap guard. Profile CPU and audio glitches during uploads, extend native level support and keep link quality on its slower cadence. |
+| [Rooms](../lib/voice/hangout.dart#L1871) | Adding one message builds ID and sender sets, copies and sorts up to 5,000 retained messages. [The UI](../lib/ui/calls/hangout_screen.dart#L1293) remakes thread counts, rows and positions. Index IDs, maintain thread summaries and append in order with a merge path for late arrivals. Check equal timestamps, deletes, edits and scrolling at the retention limit. |
+| [Calls](https://github.com/UplinkMessenger/voice/blob/f5ad3332794d59f2757c5662837f0dd0b9b83752/lib/rtc.dart#L445) | Without native audio levels, visible calls can request full stats serially per peer every 150 ms. Eight peers imply up to about 53 requests/s. There is already an overlap guard. Profile CPU and audio glitches during uploads, extend native level support and keep link quality on its slower cadence. |
 | [Notes](../lib/notes/notes_doc.dart#L188) | A successful request starts a 30 s cooldown shared by later requests. A new device hello shortly afterwards can wait most of that interval. Check this with two staggered starts. Consider deduplication by newly seen device and document version while preserving a global traffic limit. |
-| [Settings](../lib/kit/settings_kit.dart#L221), [transitions](../lib/ui/common.dart#L996) and [painters](../lib/ui/recording_mixer.dart#L265) | Some sites from the previous audit still create curved animations or text painters without explicit disposal. Prefer owned animations or simple curve tweens where equivalent, and dispose temporary painters. Repeat open/close cycles with allocation tracking before claiming retained memory. |
+| [Settings](../lib/kit/settings_kit.dart#L221), [transitions](../lib/ui/common/common.dart#L996) and [painters](../lib/ui/calls/recording_mixer.dart#L265) | Some sites from the previous audit still create curved animations or text painters without explicit disposal. Prefer owned animations or simple curve tweens where equivalent, and dispose temporary painters. Repeat open/close cycles with allocation tracking before claiming retained memory. |
 
 The earlier [November](performance-audit.md) and [December](performance-audit-2.md) fixes for lazy chat rows,
 scoped room notifications, stopped idle call animations, image decode bounds and relay socket cleanup have

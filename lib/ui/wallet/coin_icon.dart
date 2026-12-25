@@ -14,7 +14,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../art/app_icon.dart';
 import '../../wallet/chains.dart';
-import '../boned.dart' show BoneWhole;
+import '../common/boned.dart' show BoneWhole;
 
 /// A coin's or a network's colour.
 abstract final class CoinColors {

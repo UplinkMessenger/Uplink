@@ -4,16 +4,16 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../kit/settings_type.dart';
-import '../../ui/settings.dart';
-import '../../ui/shell.dart';
+import '../../ui/settings/settings.dart';
+import '../../ui/shell/shell.dart';
 import '../../ui/tldr/tldr_dashboard.dart' show TldrSwitch;
-import '../../ui/update_banner.dart';
+import '../../ui/shell/update_banner.dart';
 import '../desk.dart';
 import '../link/link.dart' show PhoneLink;
 import 'desk_settings.dart';
 import 'wizard.dart';
 
-/// The Mac's frame, with a phone paired or on its own: the app's one frame (lib/ui/shell.dart), as the phone has it, with what is the
+/// The Mac's frame, with a phone paired or on its own: the app's one frame (lib/ui/shell/shell.dart), as the phone has it, with what is the
 /// Mac's own handed to it.
 ///
 /// The list, the pane beside it, the navigation pill at the list's foot and every page are the phone's own screens;

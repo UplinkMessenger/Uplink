@@ -406,7 +406,7 @@ class HumanCheck extends ChangeNotifier {
     return !n.hasContact(c.id);
   }
 
-  /// How many chats [review] has gone over, counted in a test (test/perf_audit6_inboxcore_test.dart).
+  /// How many chats [review] has gone over, counted in a test (test/inbox/perf_audit6_inboxcore_test.dart).
   @visibleForTesting
   static int debugVisited = 0;
 

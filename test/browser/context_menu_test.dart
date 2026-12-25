@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/kit/graphite.dart';
-import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxPicksRow;
+import 'package:ghost_messaging/ui/inbox/inbox_ui.dart' show InboxPicksRow;
 import 'package:glacier/glacier.dart';
 
 import '../support/list_harness.dart';

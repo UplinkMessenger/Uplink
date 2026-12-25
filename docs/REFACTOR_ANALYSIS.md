@@ -9,7 +9,7 @@ The worktree now isolates desktop files, splits chat and settings code, uses the
 ### What changed
 
 - [Desktop profiles](../lib/desktop/profile.dart) resolve data, cache and state paths once at launch. Files, folder sync, adapter storage, recordings, helpers and assistant logs use the selected profile. An inaccessible explicit profile stops startup. A pairing reset removes its own cache files while preserving unrelated media and downloads. OS keychain names still belong to the installation. Use disposable test accounts and the debug launcher for parallel work.
-- [Chat reconciliation](../lib/chat/pending_reconciliation.dart) and [read scheduling](../lib/chat/thread_read_queue.dart) have independent tests. The [settings model](../lib/ui/settings_model.dart), [appearance](../lib/ui/settings_appearance.dart) and [notifications](../lib/ui/settings_notifications.dart) have separate modules. The release guard reads [app_version.dart](../lib/app_version.dart). Inbox adapters import the [network contract](../lib/inbox/inbox_network.dart) independently of provider registration. Direct reciprocal imports across the client fell from 179 to 166. The settings catalog file fell from 2,369 to 1,663 lines. The wider dependency cycle still needs work.
+- [Chat reconciliation](../lib/chat/pending_reconciliation.dart) and [read scheduling](../lib/chat/thread_read_queue.dart) have independent tests. The [settings model](../lib/ui/settings/settings_model.dart), [appearance](../lib/ui/settings/settings_appearance.dart) and [notifications](../lib/ui/settings/settings_notifications.dart) have separate modules. The release guard reads [app_version.dart](../lib/app_version.dart). Inbox adapters import the [network contract](../lib/inbox/inbox_network.dart) independently of provider registration. Direct reciprocal imports across the client fell from 179 to 166. The settings catalog file fell from 2,369 to 1,663 lines. The wider dependency cycle still needs work.
 - [File checksums](../lib/files/file_digest.dart) use the bundled Rust updater library for Linux background reads without progress callbacks. A missing library or unavailable native result falls back to Dart. A mismatch still fails verification. Linux packaging already copies the library into the bundle. Local Flutter builds can omit it. No new Rust crate, interface or lockfile change was required.
 - [Standalone history](../lib/standalone/chats.dart) packs older messages of long conversations into [pages](../lib/standalone/history_codec.dart) of up to 256 rows. It retains the latest 16 rows separately at load. Native builds compress pages when this saves space. The SDK decodes large records on a worker and compacts completed conversations as it reads. Large file saves reuse pages and replace the JSON file atomically. The serialized history cache is capped at 256 KiB. Existing JSON, legacy split history, unread state, sync and offline access remain covered by tests. All pages still reside in memory, and the decoder can temporarily hold a whole conversation. Direct access to the mutable row list expands it.
 - [Linked desktop chats](../lib/desktop/remote.dart) target 16 resident conversations. Open chats, active reads, pending refreshes and data without a confirmed disk write can temporarily exceed that target. Evicted messages reload from the encrypted cache. [Attachment caching](../lib/sms.dart) normally targets 48 MiB on a linked client and 16 MiB locally, in addition to the 40-entry limit. An oversized newest item can exceed the target. A visible picture can reuse its original bytes. Older evicted attachments may require the phone to be online again.
@@ -29,7 +29,7 @@ The [memory policy](../lib/memory_policy.dart) runs automatically. On Linux, [Pi
 
 Recovery proceeds one level at a time after three readings at or above 768 MiB to leave critical mode and 1.5 GiB to leave saving mode. The minimum hold is 45 seconds, extended to two minutes after OS pressure. Where readings are unavailable, recovery uses a cooldown instead. `UPLINK_LOW_MEMORY=true` caps recovery at saving mode. The Linux low-memory launch targets also set glibc arena and trim variables for the child process tree. Smaller caches can cause more decoding and network requests during scrolling.
 
-The [attachment test](../test/perf_audit6_memory2_test.dart) loads eight 4 MiB files on a linked client. A simulated OS warning reduces the strong references held by the normal cache from 32 MiB to 16 MiB without another read. Other owners may still retain those bytes. The [linked chat test](../test/desk_link_test.dart) checks that the current chat survives pressure and evicted messages reopen offline.
+The [attachment test](../test/perf/perf_audit6_memory2_test.dart) loads eight 4 MiB files on a linked client. A simulated OS warning reduces the strong references held by the normal cache from 32 MiB to 16 MiB without another read. Other owners may still retain those bytes. The [linked chat test](../test/desktop/desk_link_test.dart) checks that the current chat survives pressure and evicted messages reopen offline.
 
 ### File cache on disk
 
@@ -58,7 +58,7 @@ The screenshot showed **427 MiB** for the application. The following figures mea
 
 The [history probe](../test/support/history_memory.dart) ran three times per revision in fresh Flutter test processes. Each run wrote deterministic 153-character bodies, requested two garbage collections per sample, subtracted its own empty-store heap, and verified the row count and latest message after reopening. The table shows medians. Opening saved about **20.18 MiB** of Dart heap in this fixture. The post-save numbers varied substantially, ranging from 52.06 to 120.28 MiB before and 11.31 to 79.34 MiB after. Other builds and tests ran concurrently. Treat the save result as preliminary and repeat on an idle host before drawing latency conclusions.
 
-The [photo test](../test/perf_audit6_memory2_test.dart) used the same images in both modes. It counted distinct decoded images, with no second decode for the six visible photos on resume. The photo and history results come from separate workloads and cannot be added together.
+The [photo test](../test/perf/perf_audit6_memory2_test.dart) used the same images in both modes. It counted distinct decoded images, with no second decode for the six visible photos on resume. The photo and history results come from separate workloads and cannot be added together.
 
 A separate process-level check used a fresh Linux release build of `4fab8f00c` and the refactored release compiled with reduced image caches. Both used the same SDK and local build procedure. With a synthetic profile of 100,000 messages in 20 threads, median **process RSS** was **602.8 MiB** at baseline, **512.7 MiB** after refactoring with the reduced caches, and **442.5 MiB** on that same updated binary with the two glibc launch settings. The combined difference was 160.3 MiB (26.6%). This comparison cannot isolate the effect of the code changes from the image cache settings.
 
@@ -80,7 +80,7 @@ flutter test --no-pub --enable-vmservice test/support/history_memory.dart
 
 [AGENTS.md](../AGENTS.md) maps focused checks to features. On Linux, `make dev` starts a loopback relay on an OS-assigned port and a fresh private profile. Use `make dev LOW_MEMORY=1` for the same setup with smaller caches. The launcher prints the profile directory and child PIDs. Quit Flutter to stop the relay. The temporary directory remains for inspection. Use separate worktrees to avoid concurrent writes to Flutter build outputs. `make run-low-memory` uses the ordinary desktop profile and a release build.
 
-The launcher test ran two real relays with a stand-in for the graphical client. A separate Flutter test checked the configured hub. The profile tests covered independent writes, restart and deletion. The Linux and web release builds and static analysis passed. The broad regression run passed 549 tests with two macOS-only skips. A separate run passed 390 tests with the Rust library, and 61 passed with the low-memory flag. The runs overlap. On 0.16.0, [the progress bar test](../test/perf_audit6_pics2_test.dart#L505) counted 3,206 paints against a limit of 3,125 on both the original and modified code. After rebasing onto 0.16.1, the upstream test waits for the day heading to settle and passes at 3,125 paints with the same threshold. The full cross-platform CI matrix was not run.
+The launcher test ran two real relays with a stand-in for the graphical client. A separate Flutter test checked the configured hub. The profile tests covered independent writes, restart and deletion. The Linux and web release builds and static analysis passed. The broad regression run passed 549 tests with two macOS-only skips. A separate run passed 390 tests with the Rust library, and 61 passed with the low-memory flag. The runs overlap. On 0.16.0, [the progress bar test](../test/inbox/perf_audit6_pics2_test.dart#L505) counted 3,206 paints against a limit of 3,125 on both the original and modified code. After rebasing onto 0.16.1, the upstream test waits for the day heading to settle and passes at 3,125 paints with the same threshold. The full cross-platform CI matrix was not run.
 
 ---
 
@@ -126,7 +126,7 @@ If an explicit profile path is inaccessible, stop startup for that profile and e
 
 - Run two processes concurrently under the same temporary home. Verify that each reads and writes only its own profile, including cached files, task logs, and sync settings.
 - Restart both processes, wipe profile A, and verify that profile B and a sentinel file in the default profile remain intact.
-- Exercise startup without an override and retain the existing [profile-scoped wipe regression test](../test/account_flow_test.dart#L1219).
+- Exercise startup without an override and retain the existing [profile-scoped wipe regression test](../test/account/account_flow_test.dart#L1219).
 
 ## 2. Maintainability and change frequency
 
@@ -136,11 +136,11 @@ The history sample covers 83 non-merge commits in `534beafb6..4fab8f00c`, starti
 
 | File under `lib` | Lines | Direct internal imports | Files importing it | Commits touching it |
 |---|---:|---:|---:|---:|
-| [ui/thread.dart](../lib/ui/thread.dart#L859) | 4,216 | 123 | 10 | 17 |
-| [ui/inbox_ui.dart](../lib/ui/inbox_ui.dart#L1584) | 3,869 | 113 | 23 | 17 |
-| [ui/settings_panes.dart](../lib/ui/settings_panes.dart#L114) | 2,369 | 80 | 20 | 17 |
-| [ui/hangout_screen.dart](../lib/ui/hangout_screen.dart) | 4,339 | 121 | 17 | 13 |
-| [ui/shell.dart](../lib/ui/shell.dart) | 3,041 | 94 | 60 | 9 |
+| [ui/chat/thread.dart](../lib/ui/chat/thread.dart#L859) | 4,216 | 123 | 10 | 17 |
+| [ui/inbox/inbox_ui.dart](../lib/ui/inbox/inbox_ui.dart#L1584) | 3,869 | 113 | 23 | 17 |
+| [ui/settings/settings_panes.dart](../lib/ui/settings/settings_panes.dart#L114) | 2,369 | 80 | 20 | 17 |
+| [ui/calls/hangout_screen.dart](../lib/ui/calls/hangout_screen.dart) | 4,339 | 121 | 17 | 13 |
+| [ui/shell/shell.dart](../lib/ui/shell/shell.dart) | 3,041 | 94 | 60 | 9 |
 | [voice/hangout.dart](../lib/voice/hangout.dart#L65) | 4,365 | 36 | 50 | 6 |
 | [sms.dart](../lib/sms.dart#L862) | 2,186 | 9 | 229 | 7 |
 | [app_state.dart](../lib/app_state.dart#L12) | 260 | 3 | 184 | 2 |
@@ -151,11 +151,11 @@ The Dart parser identified **179 pairs of files that import each other**. The la
 
 ### Chat — extract pending-message reconciliation
 
-[ThreadScreen](../lib/ui/thread.dart#L885) coordinates edits, tips, reactions, outgoing confirmations, read state, and visual effects during a single refresh. Start with the [pending-send matching rules](../lib/ui/thread.dart#L954).
+[ThreadScreen](../lib/ui/chat/thread.dart#L885) coordinates edits, tips, reactions, outgoing confirmations, read state, and visual effects during a single refresh. Start with the [pending-send matching rules](../lib/ui/chat/thread.dart#L954).
 
 Move those rules into a pure Dart function under `chat/`. Give it the previously known messages, the latest messages, pending sends, and the current time. Return the remaining sends, the mapping from confirmed message keys to pending row keys, and the previews ready for release. Keep scrolling, widget lifecycle, animation, and actual resource disposal in the UI.
 
-The [existing tests](../test/thread_pending_test.dart#L163) describe the behavior to preserve. An existing message cannot confirm a new send. Identical sends match oldest first and retain their row identities. Unconfirmed text expires after two minutes and messages with attachments after five.
+The [existing tests](../test/ui/chat/thread_pending_test.dart#L163) describe the behavior to preserve. An existing message cannot confirm a new send. Identical sends match oldest first and retain their row identities. Unconfirmed text expires after two minutes and messages with attachments after five.
 
 Once those rules have direct tests, isolate the logic that combines overlapping read requests and test it under concurrent refreshes. [ConversationFeed](../lib/chat/conversation_feed.dart#L25) provides a useful example of moving read coordination out of a screen while preserving the conversation list's own rules.
 
@@ -163,15 +163,15 @@ Once those rules have direct tests, isolate the logic that combines overlapping 
 
 [InboxNetwork](../lib/inbox/inbox.dart#L226) lives in the same file that [constructs Telegram and other networks](../lib/inbox/inbox.dart#L826). [Telegram](../lib/inbox/telegram.dart#L11) imports that file to extend the base class.
 
-Extract the interface, required types, and shared behavior. Keep the existing exports so callers can migrate gradually. Move Telegram first and keep web and App Store restrictions where the app selects available networks. Verify sign-in, send confirmation, failures, and sign-out using the [Telegram tests](../test/inbox_telegram_test.dart#L104).
+Extract the interface, required types, and shared behavior. Keep the existing exports so callers can migrate gradually. Move Telegram first and keep web and App Store restrictions where the app selects available networks. Verify sign-in, send confirmation, failures, and sign-out using the [Telegram tests](../test/inbox/inbox_telegram_test.dart#L104).
 
-Separately, move provider-specific sign-in screens out of the file that contains the [Inbox composer](../lib/ui/inbox_ui.dart#L2690). A Telegram sign-in change should leave the message list and composer untouched.
+Separately, move provider-specific sign-in screens out of the file that contains the [Inbox composer](../lib/ui/inbox/inbox_ui.dart#L2690). A Telegram sign-in change should leave the message list and composer untouched.
 
 ### Settings — keep changes within each feature
 
-[settings.dart](../lib/ui/settings.dart#L42) and [settings_panes.dart](../lib/ui/settings_panes.dart#L77) import each other. Extract the shared types and model used by the panels. Keep ordering and composition in the catalog. Move section definitions and builders into their respective features, starting with appearance and notifications.
+[settings.dart](../lib/ui/settings/settings.dart#L42) and [settings_panes.dart](../lib/ui/settings/settings_panes.dart#L77) import each other. Extract the shared types and model used by the panels. Keep ordering and composition in the catalog. Move section definitions and builders into their respective features, starting with appearance and notifications.
 
-Preserve `SettingsSources`, section IDs, deep links, search, and device filters. The [catalog tests](../test/settings_test.dart#L151) cover these behaviors. A new appearance option should require changes only to the appearance module and its tests.
+Preserve `SettingsSources`, section IDs, deep links, search, and device filters. The [catalog tests](../test/ui/settings/settings_test.dart#L151) cover these behaviors. A new appearance option should require changes only to the appearance module and its tests.
 
 ### Changes to defer
 
@@ -181,7 +181,7 @@ For Hangout, follow the existing [HangoutOutbox extraction](../lib/voice/hangout
 
 ## 3. Where Rust can help
 
-Uplink already uses Rust for [P2P networking](../native/p2p/Cargo.toml), [updates](../native/uplink-update/Cargo.toml), and [audio filtering](../native/voicefx/deepfilter/Cargo.toml). The best first candidate for reuse is the updater's [file_hash](../native/uplink-update/src/lib.rs#L236). Dart already exposes it through [nativeUpdateDigest](../lib/desktop/update_native_io.dart#L52), and the [helper store](../lib/inbox/helper_store.dart#L217) already uses it.
+Uplink already uses Rust for [P2P networking](https://github.com/UplinkMessenger/p2p/blob/main/Cargo.toml), [updates](../native/uplink-update/Cargo.toml), and [audio filtering](https://github.com/UplinkMessenger/voicefx/blob/main/deepfilter/Cargo.toml). The best first candidate for reuse is the updater's [file_hash](../native/uplink-update/src/lib.rs#L236). Dart already exposes it through [nativeUpdateDigest](../lib/desktop/update_native_io.dart#L52), and the [helper store](../lib/inbox/helper_store.dart#L217) already uses it.
 
 ### Local file checksum benchmark
 
@@ -234,7 +234,7 @@ The current [test target](../Makefile#L15) initializes the website submodule if 
 
 ### Isolate each development run
 
-Derive a worktree identifier from its absolute path and add an instance identifier for multiple runs in the same checkout. Create private profile storage outside the source tree. Start the [local relay](../services/relay/bin/relay.dart#L107) on loopback with a dedicated `--data` directory and an OS-assigned port. Read the [actual listening port](../services/relay/bin/relay.dart#L575), set `GHOST_DESK_DIR`, and pass `--dart-define=GHOST_HUB=ws://127.0.0.1:<port>/hub` to Flutter.
+Derive a worktree identifier from its absolute path and add an instance identifier for multiple runs in the same checkout. Create private profile storage outside the source tree. Start the [local relay](https://github.com/UplinkMessenger/relay/blob/ce9bf9907441d5103c94cbe69fac9b8275662db0/bin/relay.dart#L107) on loopback with a dedicated `--data` directory and an OS-assigned port. Read the [actual listening port](https://github.com/UplinkMessenger/relay/blob/ce9bf9907441d5103c94cbe69fac9b8275662db0/bin/relay.dart#L575), set `GHOST_DESK_DIR`, and pass `--dart-define=GHOST_HUB=ws://127.0.0.1:<port>/hub` to Flutter.
 
 Verify which relay the client actually selects. Use disposable profiles and test accounts. Stop only processes started by the current invocation and make profile deletion an explicit operation.
 
@@ -263,7 +263,7 @@ Coordinate edits to shared source guards. After one development cycle, review ho
 
 - **Rust** — Three library tests passed with `cargo test --release --offline --locked --lib` in [native/uplink-update](../native/uplink-update/).
 - **Flutter setup** — The local Flutter 3.50.0 SDK could not satisfy the committed lockfile offline. CI pins Flutter 3.47.6. In a temporary copy only, offline dependency resolution added `listen 1.0.1` and updated `test_api` from 0.7.12 to 0.7.14. The worktree lockfile stayed unchanged.
-- **Flutter tests** — With the Rust test library explicitly supplied, 74 tests passed across six suites. Two macOS TDLib cases were skipped on Linux. The suites covered [file checksums](../test/files_sha_test.dart), [streaming](../test/files_stream_test.dart), [incremental updates](../test/desk_update_chunks_test.dart), [pending sends](../test/thread_pending_test.dart), [settings](../test/settings_test.dart), and [Telegram](../test/inbox_telegram_test.dart).
+- **Flutter tests** — With the Rust test library explicitly supplied, 74 tests passed across six suites. Two macOS TDLib cases were skipped on Linux. The suites covered [file checksums](../test/files/files_sha_test.dart), [streaming](../test/files/files_stream_test.dart), [incremental updates](../test/desktop/desk_update_chunks_test.dart), [pending sends](../test/ui/chat/thread_pending_test.dart), [settings](../test/ui/settings/settings_test.dart), and [Telegram](../test/inbox/inbox_telegram_test.dart).
 - **Platform coverage** — The Flutter compiler warned about possible Windows compilation issues in [ion_name.frag](../shaders/ion_name.frag). This assessment did not run Windows, macOS, mobile, or browser builds. The Linux results do not establish parity with the pinned CI environment.
 
 The companion archive contains the import analysis, profile probe, checksum benchmark, and raw logs. Run the Bash scripts from the repository root at the reviewed revision. The import analysis and checksum benchmark require cached dependencies. The benchmark extracts source by line range. The profile probe requires Linux and a bootstrapped Flutter client. Temporary paths in the logs identify the original test runs.

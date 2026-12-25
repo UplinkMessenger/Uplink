@@ -8,7 +8,7 @@ import 'package:flutter/foundation.dart';
 ///
 /// It rides in the message's `em` (HangoutMessage.cards), with the words in `w` and a line for each card in `x`, which
 /// is what a build from before shows. Read exactly as the SDK reads it (sdk core/src/embed.rs, its Dart
-/// dart/lib/src/embed.dart), held by the SDK's vectors (test/vectors/embeds_v1.json, test/message_card_test.dart):
+/// dart/lib/src/embed.dart), held by the SDK's vectors (test/vectors/embeds_v1.json, test/ui/chat/message_card_test.dart):
 ///
 /// - `k`, its kind: the app's word for it, `[a-z0-9][a-z0-9_.-]{0,31}`; anything else reads as `card`.
 /// - `ti` title (120 characters at most), `ds` words (1000), `ft` a footer (120): trimmed, cut where longer.

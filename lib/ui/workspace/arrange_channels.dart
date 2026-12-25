@@ -13,7 +13,7 @@ import '../../inbox/workspace_layout.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../circles/new_circle.dart' show askCircleWords;
-import '../common.dart';
+import '../common/common.dart';
 import '../dialup/bevel.dart';
 
 class ArrangeChannelsScreen extends StatelessWidget implements UsagePage {

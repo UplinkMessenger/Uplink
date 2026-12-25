@@ -13,7 +13,7 @@ import '../../art/app_icon.dart';
 import '../files_store.dart';
 import '../local_thumbs.dart';
 import '../../kit/settings_kit.dart';
-import '../../ui/boned.dart';
+import '../../ui/common/boned.dart';
 import '../../ui/dialup/bevel.dart';
 import '../../ui/common/skeleton.dart' show SkeletonPicture;
 

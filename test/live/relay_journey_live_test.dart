@@ -11,7 +11,7 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:uplink_routes/carrier.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
-import 'package:ghost_messaging/ui/voice_screen.dart';
+import 'package:ghost_messaging/ui/calls/voice_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/friend_calls.dart';
 import 'package:ghost_messaging/voice/voice.dart';

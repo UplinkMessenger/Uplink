@@ -21,7 +21,7 @@ import '../wallet/chains.dart';
 /// A bridge Stardust's vouchers are claimed on, and the version of its EIP-712 domain: what a voucher naming it is
 /// hashed and signed under. The version is the contract's, as its constructor gives it, so it is known by which bridge
 /// it is, never guessed: [v1] for UplinkMessenger/contracts src/StardustBridge.sol, [v2] for StardustBridgeV2.sol
-/// (test/stardust_voucher_test.dart holds both to the sources, test/live/chain_live_test.dart to the chain).
+/// (test/stardust/stardust_voucher_test.dart holds both to the sources, test/live/chain_live_test.dart to the chain).
 @immutable
 class StardustBridgeAt {
   const StardustBridgeAt(this.address, this.version);

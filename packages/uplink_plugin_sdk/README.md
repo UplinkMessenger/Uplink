@@ -1,10 +1,10 @@
 # Uplink Flutter plugin SDK
 
-Use this package for reviewed Flutter code built into an Uplink distribution. The [DraftSize example](example/draft_size.dart) implements a composer action with only the SDK import. For installable files use the [portable author kit](../uplink_plugin_kit) instead.
+Use this package for reviewed Flutter code built into an Uplink distribution. The [DraftSize example](example/draft_size.dart) implements a composer action with only the SDK import. For installable files use the [portable author kit](https://github.com/UplinkMessenger/plugin-kit) instead.
 
 1. Depend on `uplink_plugin_sdk` by path in the Uplink checkout. Import `package:uplink_plugin_sdk/uplink_plugin_sdk.dart`.
 2. Extend `UplinkPlugin`. Set a stable lowercase ID and name and implement `description`. The default is opt-in, device scope, and a home in Plugins. The constructor also accepts `home`, `settingsOrder`, `requirements`, `onByDefault`, `shelf` and `scopes`.
 3. Override the hooks you need. `Slots` lists the 18 action and widget slots and their typed contexts. The host also runs classifiers, list sections, incoming rules, text renderers and settings. Keep hook construction cheap and put user effects inside callbacks. Check `PluginSession.deviceActive` after asynchronous work in a device action.
-4. Import the entry point in [bundled.dart](../../lib/plugins/bundled.dart) and add its instance to `shippedPlugins`. Earlier classifiers have priority. Check store eligibility, reserved names, platform requirements and consent. Run `flutter test test/plugin_kit_lists_test.dart test/plugin_release_test.dart` and review intentional inventory changes.
+4. Import the entry point in [bundled.dart](../../lib/plugins/bundled.dart) and add its instance to `shippedPlugins`. Earlier classifiers have priority. Check store eligibility, reserved names, platform requirements and consent. Run `flutter test test/plugins/plugin_kit_lists_test.dart test/plugins/plugin_release_test.dart` and review intentional inventory changes.
 
 The package exposes the app's trusted plugin interface. Treat implementations as application code during review. Downloaded files cannot instantiate their own Flutter classes. See the [architecture and migration guide](../../docs/plugin-sdk.md).

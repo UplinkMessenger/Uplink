@@ -16,7 +16,7 @@ import 'package:ghost_messaging/net/switchboard.dart';
 import 'hub_pair.dart';
 import 'relay_net.dart';
 
-/// One install as the tests of relays that talk hold it (test/relays_talk_test.dart): the app's own code from the hub's
+/// One install as the tests of relays that talk hold it (test/net/relays_talk_test.dart): the app's own code from the hub's
 /// route up, on a relay of test/support/relay_net.dart. Only the phone's own side is stood in for: the list it keeps,
 /// the app's choices, and the key it makes for each pair of friends.
 

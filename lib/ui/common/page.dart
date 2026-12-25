@@ -5,9 +5,9 @@ import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
-import '../boned.dart';
+import 'boned.dart';
 import '../dialup/dialup.dart';
-import '../window_chrome.dart';
+import '../shell/window_chrome.dart';
 import 'buttons.dart';
 
 /// The page under every screen: the ground, a bar with the way back (or a big title), its actions, and the body.
@@ -46,7 +46,7 @@ class GhostPage extends StatelessWidget implements UsagePage {
   /// Kept above the keyboard: a conversation's composer.
   final Widget? footer;
 
-  /// Above the title, under the status bar: the list's update card (lib/ui/update_banner.dart).
+  /// Above the title, under the status bar: the list's update card (lib/ui/shell/update_banner.dart).
   final Widget? top;
 
   /// Drawn behind the top of the page under the status bar, the header row in it, and [headerExtra] further down (Matt,
@@ -78,7 +78,7 @@ class GhostPage extends StatelessWidget implements UsagePage {
   String get usagePage => Analytics.instance.named('page', title, bare: false);
 
   /// How tall a page's top bar is, under what is cut into the screen's top: Dial-Up's title bar, or the row. A head
-  /// beside a page is this tall too, so the two line up (ThreadAside, lib/ui/thread_aside.dart).
+  /// beside a page is this tall too, so the two line up (ThreadAside, lib/ui/chat/thread_aside.dart).
   static double barOf(Tokens t) => isBevelChrome(t) ? TitleBar.heightOf(t) : t.lenOf('3.5rem');
 
   @override
@@ -88,14 +88,14 @@ class GhostPage extends StatelessWidget implements UsagePage {
     final t = context.tokens;
     final pad = MediaQuery.paddingOf(context);
     final inset = MediaQuery.viewInsetsOf(context).bottom;
-    // Beside the list (lib/ui/shell.dart) there is nowhere to go back to: the list is there to be seen.
+    // Beside the list (lib/ui/shell/shell.dart) there is nowhere to go back to: the list is there to be seen.
     final back = this.back && (onBack != null || !PaneRoot.beside(context));
     final bar = t.lenOf('3.5rem');
     final lights = TopBarLights.roomOf(context);
     if (pad.top == 0) MacChrome.say(height: isBevelChrome(t) ? TitleBar.heightOf(t) : bar, dark: t.color('glacier-bg').computeLuminance() < 0.4);
     if (isBevelChrome(t)) return _dialup(context, t, pad, inset, back);
     // The top bar: on the Mac the window's own strip is gone and this is where it was, dragged to move the window, with
-    // the three buttons centred in it at the window's left (lib/ui/window_chrome.dart).
+    // the three buttons centred in it at the window's left (lib/ui/shell/window_chrome.dart).
     final heading = titleWidget ??
         Text(
           title,
@@ -231,7 +231,7 @@ class _PressTitle extends StatelessWidget {
   }
 }
 
-/// Round the page a wide window shows beside the list of conversations (lib/ui/shell.dart): a conversation, a new
+/// Round the page a wide window shows beside the list of conversations (lib/ui/shell/shell.dart): a conversation, a new
 /// message, Settings. [beside] is whether the list is there to be seen, in which case the page draws no way back
 /// (GhostPage). A page opened from that one is not under this, and keeps its way back.
 class PaneRoot extends InheritedWidget {
@@ -245,7 +245,7 @@ class PaneRoot extends InheritedWidget {
 }
 
 /// Round a page that another has been laid over without leaving its place: the list of conversations under the
-/// one opened on a narrow screen (lib/ui/shell.dart). Its header no longer says where the update banner hangs.
+/// one opened on a narrow screen (lib/ui/shell/shell.dart). Its header no longer says where the update banner hangs.
 class HeaderCover extends InheritedWidget {
   const HeaderCover({super.key, required this.covered, required super.child});
   final bool covered;
@@ -257,7 +257,7 @@ class HeaderCover extends InheritedWidget {
 }
 
 /// Round a page that stands in a column of the window, not the whole of it: the list of conversations beside a
-/// pane (lib/ui/shell.dart). What hangs under that page's header (the update banner) is as wide as the column.
+/// pane (lib/ui/shell/shell.dart). What hangs under that page's header (the update banner) is as wide as the column.
 class HeaderColumn extends InheritedWidget {
   const HeaderColumn({super.key, required this.left, required this.width, required super.child});
   final double left;
@@ -375,7 +375,7 @@ class _RenderHeaderMark extends RenderBox {
 }
 
 /// The app's logo: the white speech bubble with UP LINK cut out of it, on black, as the icon on the home screen has
-/// it (assets/art/ghost-mark.png, cut from the icon by tool/generators/app_icon.py, and named for the ghost the mark was until
+/// it (assets/art/ghost-mark.png, cut from the icon by generators/app_icon.py in UplinkMessenger/design, and named for the ghost the mark was until
 /// 2026-11-27). Black in either theme, since the mark is white. The mark is wider than it is tall and fills four
 /// fifths of the tile, as it does of the icon.
 class GhostLogo extends StatelessWidget {

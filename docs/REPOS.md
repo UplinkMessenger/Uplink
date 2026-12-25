@@ -1,6 +1,6 @@
 # Uplink source layout
 
-This checkout includes the source for local dependencies. Run **make bootstrap** at the root, then **make run**. Use **make run ARGS="-d macos"** to select a device.
+Run **make bootstrap** at the root, then **make run**. Bootstrap fetches the [parts pinned from their own repositories](#parts-pinned-from-their-own-repositories). Use **make run ARGS="-d macos"** to select a device.
 The native entry point is [lib/main.dart](../lib/main.dart). The [browser entry point](../lib/web/main.dart)
 uses the same Flutter package and the host page in [web](../web/).
 
@@ -13,24 +13,23 @@ The folders `lib`, `test`, `tool`, `native`, `packages` and `assets` each have a
 | [packages](../packages/) | Local Dart packages including Glacier, icons, crypto, routing, plugin APIs and voice |
 | [Notes](https://github.com/UplinkMessenger/notes) | Markdown editor, merge library, renderer, fonts and editor tests, pinned in the [app manifest](../pubspec.yaml) |
 | [native](../native/) including [bridges](https://github.com/UplinkMessenger/bridges) | Native libraries and network helpers, built by the scripts in [tool](../tool/) |
-| [services/relay](../services/relay/) | Dart relay server, also used when hosting inside the app |
+| [services/relay](https://github.com/UplinkMessenger/relay) | Dart relay server, also used when hosting inside the app |
 | [docs/plugins](https://github.com/UplinkMessenger/plugins) | Pinned installable examples for the [plugin SDK](plugin-sdk.md) |
 | [tool](../tool/) | Dart tools that use the Flutter package and its tests |
 | [tool/build](../tool/build/) | Native bridge, client and relay build scripts |
 | [tool/release](../tool/release/) | Packaging, release and deployment entry points |
 | [tool/ci](../tool/ci/) | Workspace checks, status reporting and release tests |
-| [tool/generators](../tool/generators/) | Icon, animation and sound generators |
-| [tool/art](../tool/art/) | Source images and animation inputs for asset generators |
+| [tool/icons](../tool/icons/) | Scripts that turn icon packs into Dart |
 | [test](../test/) and [integration_test](../integration_test/) | Automated checks, fixtures and golden images. See [Testing](TESTING.md) |
 
 Build native helpers from the repository root using the scripts under **tool/build**. Use **tool/release/release-helpers.mjs** for packaging. The source tree for each individual bridge is versioned by its Git tree ID, including its upstream README.
 
 ## Updating Notes
 
-The [app screen](../lib/ui/notes_screen.dart), [document storage](../lib/notes/notes_doc.dart) and chat integrations stay here. Update the editor and its test fixtures in [UplinkMessenger/notes](https://github.com/UplinkMessenger/notes). Keep its math fork in the same revision. Each application overrides Glacier and Icons with the local UI packages.
+The [app screen](../lib/ui/chat/notes_screen.dart), [document storage](../lib/notes/notes_doc.dart) and chat integrations stay here. Update the editor and its test fixtures in [UplinkMessenger/notes](https://github.com/UplinkMessenger/notes). Keep its math fork in the same revision. Each application overrides Glacier and Icons with the local UI packages.
 
 1. After Notes passes its own tests, set the Git `ref` in `pubspec.yaml` to the full reviewed commit. Refresh dependencies with `flutter pub get` and commit the lockfile with it.
-2. Run `node --test tool/ci/badges.test.mjs` to verify the manifest and lockfile agree. CI runs the editor suite on macOS against the local UI packages. Run `flutter test --no-pub test/notes_doc_test.dart test/notes_row_test.dart test/notes_screen_test.dart test/chat_text_file_test.dart`.
+2. Run `node --test tool/ci/badges.test.mjs` to verify the manifest and lockfile agree. CI runs the editor suite on macOS against the local UI packages. Run `flutter test --no-pub test/notes/notes_doc_test.dart test/notes/notes_row_test.dart test/ui/chat/notes_screen_test.dart test/ui/chat/chat_text_file_test.dart`.
 3. A fresh cache needs Git access once. After bootstrap, verify `flutter pub get --offline --enforce-lockfile`. To roll back a pin update, revert that manifest and lockfile change together and bootstrap again.
 
 ## Flutter imports
@@ -41,7 +40,7 @@ package by importing its public entry point. App libraries that combine several 
 still re-export those APIs.
 
 Shared controls live in [lib/ui/common/](../lib/ui/common/). Screens that combine controls can import
-[common.dart](../lib/ui/common.dart). Inside a component, import the individual files it uses to avoid
+[common.dart](../lib/ui/common/common.dart). Inside a component, import the individual files it uses to avoid
 a dependency on unrelated screens. The [icon exports](../lib/art/app_icon.dart) and
 [settings kit](../lib/kit/settings_kit.dart) follow the same pattern.
 
@@ -59,6 +58,15 @@ These folders are submodules. Uplink builds with the commit it pins, and the cod
 | Folder | Repository | Contents |
 | --- | --- | --- |
 | native/bridges | [bridges](https://github.com/UplinkMessenger/bridges) | The network helpers |
+| native/p2p | [p2p](https://github.com/UplinkMessenger/p2p) | Direct connections, Tor and post-quantum keys |
+| native/voicefx | [voicefx](https://github.com/UplinkMessenger/voicefx) | Noise removal and voice effects for calls |
+| packages/glacier | [glacier-flutter](https://github.com/UplinkMessenger/glacier-flutter) | The UI kit |
+| packages/uplink_crypto | [crypto](https://github.com/UplinkMessenger/crypto) | Message sealing, keys and account cryptography |
+| packages/uplink_icons | [icons](https://github.com/UplinkMessenger/icons) | The icons |
+| packages/uplink_plugin_kit | [plugin-kit](https://github.com/UplinkMessenger/plugin-kit) | The format of installable plugins |
+| packages/uplink_routes | [routes](https://github.com/UplinkMessenger/routes) | The local network and LoRa |
+| packages/uplink_voice | [voice](https://github.com/UplinkMessenger/voice) | The engine behind calls |
+| services/relay | [relay](https://github.com/UplinkMessenger/relay) | The relay server, which the app can also run |
 
 **make bootstrap** fetches them. So does `git clone --recurse-submodules`. After pulling a change that moves a pin, run **make parts**.
 
@@ -69,6 +77,10 @@ To change a part:
 3. In the folder, check out the merged commit. In Uplink, stage the folder and open a pull request that moves the pin. Uplink's checks then run with the new commit.
 
 **make parts** puts each folder back to its pinned commit, so commit your work in a part first.
+
+Some files are the same in two parts, and tests here hold them so. For example, `lib/market_core.dart` in the relay is `lib/core_feature.dart` in the plugin kit. Change both, then move both pins together.
+
+A relay pin that reaches main runs the [relay workflow](../.github/workflows/relay.yml), which publishes a new version when the relay's `pubspec.yaml` names one. It doesn't change the running relays. `tool/release/deploy-relays.mjs` does that.
 
 A helper's version is the Git tree of its folder. Uplink accepts only a published helper of the same version, so moving the bridges pin to a commit that changes a helper means publishing that helper too. The bridges branch `next-helpers` collects small changes for the next time.
 
@@ -81,6 +93,7 @@ These use Uplink's code or are used by it, and are released on their own.
 | [admin](https://github.com/UplinkMessenger/admin) | Uplink Admin for the browser and computers. It holds this repository as a submodule and imports the app's package from it |
 | [relay-app](https://github.com/UplinkMessenger/relay-app) | Uplink Relay, in the menu bar or with no window on a server. It holds this repository as a submodule too |
 | [keys-extension](https://github.com/UplinkMessenger/keys-extension) | The browser extension |
+| [design](https://github.com/UplinkMessenger/design) | The artwork, and the scripts that make the app's icons, stickers, effects, sounds and cosmetics from it. It holds this repository as a submodule and writes into it |
 | [contracts](https://github.com/UplinkMessenger/contracts) | The Monad contracts, their tests and deployment scripts |
 
 Admin and Relay pin one commit of Uplink. A change here reaches them when their pin moves. Each also runs nightly against the newest main here, so a change that breaks them shows the next day.

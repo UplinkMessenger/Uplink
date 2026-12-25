@@ -11,10 +11,10 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../interaction_motion.dart';
+import '../look/interaction_motion.dart';
 import '../../kit/graphite.dart';
-import '../boned.dart';
-import '../skeleton.dart' show SkeletonPicture;
+import '../common/boned.dart';
+import '../chat/skeleton.dart' show SkeletonPicture;
 import '../../kit/picture_decode.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -29,12 +29,12 @@ import '../../plugins/plugin.dart';
 import '../../plugins/registry.dart';
 import '../../sms.dart' show Person, Sms;
 import '../circles/new_circle.dart' show askCircleWords;
-import '../common.dart';
-import '../shell.dart';
+import '../common/common.dart';
+import '../shell/shell.dart';
 import 'workspace_screen.dart';
 import 'workspace_tools.dart' show sourceChoices;
 import '../../plugins/workspace_access.dart';
-import '../inbox_ui.dart' show InboxChatScreen;
+import '../inbox/inbox_ui.dart' show InboxChatScreen;
 
 part 'discord_thread_actions.dart';
 

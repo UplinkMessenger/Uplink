@@ -23,6 +23,16 @@ test('resume rejects changed or incomplete inputs in either direction', () => {
   assert.throws(() => verifyInputs(files, { tree: [{ ...tree[0], sha: '3' }, tree[1]] }));
 });
 
+test('a part built from its own repository is compared by its commit, or by its files where a runner had a copy', () => {
+  const files = new Map([['pubspec.yaml', '100644:1'], ['native/p2p/Cargo.lock', '100644:2']]);
+  const pins = new Map([['native/p2p', 'c']]);
+  const app = { type: 'blob', path: 'pubspec.yaml', mode: '100644', sha: '1' };
+  verifyInputs(files, { tree: [app, { type: 'commit', path: 'native/p2p', sha: 'c' }] }, pins);
+  verifyInputs(files, { tree: [app, { type: 'blob', path: 'native/p2p/Cargo.lock', mode: '100644', sha: '2' }] }, pins);
+  assert.throws(() => verifyInputs(files, { tree: [app, { type: 'commit', path: 'native/p2p', sha: 'd' }] }, pins), /native\/p2p/);
+  assert.throws(() => verifyInputs(files, { tree: [app, { type: 'commit', path: 'native/other', sha: 'd' }] }, pins), /native\/other/);
+});
+
 test('feed checks distinguish pending, live, newer, changed and wrong-run builds', () => {
   const record = { version: '1.0.1', build: 7, runs: { linux: '123' }, feeds: {} };
   const tar = { sha256: sha, url: 'linux.tar.gz', bytes: 50 };

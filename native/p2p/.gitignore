@@ -1,2 +1,0 @@
-# What cargo builds here, with it the library the app loads for the direct network (libghost_p2p).
-target/

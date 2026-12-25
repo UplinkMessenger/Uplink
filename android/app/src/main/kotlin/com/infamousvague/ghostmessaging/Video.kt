@@ -87,7 +87,7 @@ object Video {
 }
 
 /**
- * A message's video as a file the app's own player can open (lib/ui/video_screen.dart): one from Google Messages'
+ * A message's video as a file the app's own player can open (lib/ui/calls/video_screen.dart): one from Google Messages'
  * connection is its cached file (GmWeb); an MMS part is copied to the cache once. Null where it cannot be had.
  * Blocks: never on the main thread.
  */

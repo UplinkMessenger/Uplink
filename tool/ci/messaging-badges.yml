@@ -38,7 +38,7 @@ jobs:
         with:
           sparse-checkout: messaging/tool/ci
 
-      # All but what holds the README to this, which the app's own tests do (test/ci_badges_test.dart): a table that
+      # All but what holds the README to this, which the app's own tests do (test/tool/ci_badges_test.dart): a table that
       # is behind is no reason to leave the badges undrawn.
       - run: node --test --test-skip-pattern="the README's table" messaging/tool/ci/badges.test.mjs
 

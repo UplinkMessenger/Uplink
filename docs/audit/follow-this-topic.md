@@ -34,4 +34,4 @@ An unavailable source leaves a gap. An edit requires a fresh confirmation. The c
 
 ## Checks
 
-The feature tests in [followed_topics_test.dart](../../test/followed_topics_test.dart) use in-memory networks, a simulated phone and a temporary local recording. The widget tests save comparison screenshots under `build/topics/`. The desktop pairing test checks cache-only reads. Adapter and helper tests cover which sources can be used.
+The feature tests in [followed_topics_test.dart](../../test/topics/followed_topics_test.dart) use in-memory networks, a simulated phone and a temporary local recording. The widget tests save comparison screenshots under `build/topics/`. The desktop pairing test checks cache-only reads. Adapter and helper tests cover which sources can be used.

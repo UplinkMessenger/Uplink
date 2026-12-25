@@ -15,16 +15,16 @@ import '../kit/settings_kit.dart';
 import '../me/me.dart';
 import '../sms.dart' show Sms;
 import '../store_build.dart';
-import '../ui/account_screens.dart';
-import '../ui/common.dart' show openDocs, toast;
-import '../ui/computers.dart' show PairButton;
-import '../ui/desk_setup.dart' show DeskSetup;
+import '../ui/account/account_screens.dart';
+import '../ui/common/common.dart' show openDocs, toast;
+import '../ui/account/computers.dart' show PairButton;
+import '../ui/account/desk_setup.dart' show DeskSetup;
 import '../ui/orbit/orbit_scene.dart';
-import '../ui/referral_page.dart' show referralErrorWords;
-import '../ui/signal_entry.dart';
-import '../ui/your_callsign.dart';
-import '../ui/stardust_pass.dart';
-import '../ui/secure_reminder.dart' show startSecureReminder;
+import '../ui/people/referral_page.dart' show referralErrorWords;
+import '../ui/inbox/signal_entry.dart';
+import '../ui/people/your_callsign.dart';
+import '../ui/wallet/stardust_pass.dart';
+import '../ui/account/secure_reminder.dart' show startSecureReminder;
 import '../kit/semantic_colors.dart';
 import 'standalone.dart' show StandaloneCalls;
 import '../l10n/words.dart';
@@ -34,7 +34,7 @@ import '../l10n/words.dart';
 /// relay server's directory (it keeps only the username's hash and this device's public key), and a password, which
 /// makes the Uplink account at the same moment (lib/account), so the username can be signed in to on another device.
 /// The recovery words came after, to write down and check, until 2026-12-12: the account is made and the
-/// app opens, and the conversations list reminds to back the words up or set a password (lib/ui/secure_reminder.dart).
+/// app opens, and the conversations list reminds to back the words up or set a password (lib/ui/account/secure_reminder.dart).
 ///
 /// Since 2026-11-30 a device asks for the username alone; the seed phrase step itself gone since 2026-12-12, above):
 /// the name shown is the username until it is changed in Settings › Me,
@@ -148,7 +148,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     super.dispose();
   }
 
-  /// Claims the username, then makes the account; its recovery words are not shown (lib/ui/secure_reminder.dart
+  /// Claims the username, then makes the account; its recovery words are not shown (lib/ui/account/secure_reminder.dart
   /// reminds of them later). A username that cannot be had stops here; an account that cannot be made does not, and
   /// the welcome is done all the same.
   Future<void> _go() async {

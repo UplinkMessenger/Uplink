@@ -1,5 +1,5 @@
 /// Soundboard: pads in a call that play a short sound on everyone's device. The work is lib/voice/soundboard.dart's
-/// and the pads are lib/ui/soundboard_screen.dart; this
+/// and the pads are lib/ui/calls/soundboard_screen.dart; this
 /// puts Soundboard in a call's menu and in the space's header while in its call, and the line over the call saying who
 /// played what.
 ///
@@ -15,7 +15,7 @@ import '../art/app_icon.dart';
 import '../circles/circles.dart';
 import '../kit/settings_type.dart';
 import '../ui/motion/motion.dart';
-import '../ui/soundboard_screen.dart';
+import '../ui/calls/soundboard_screen.dart';
 import '../voice/channels.dart';
 import '../voice/soundboard.dart';
 import 'registry.dart';

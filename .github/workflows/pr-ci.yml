@@ -107,7 +107,8 @@ jobs:
               for path in changed:
                   for prefix in prefixes:
                       if prefix.endswith("/"):
-                          if path.startswith(prefix):
+                          # A folder pinned from its own repository changes as one entry, named without the slash.
+                          if path.startswith(prefix) or path == prefix[:-1]:
                               return True
                       elif path == prefix:
                           return True
@@ -212,8 +213,8 @@ jobs:
                   "native/uplink_compute/", "hook/", "lib/compute/",
                   "lib/standalone/", "lib/files/", "lib/topics/",
                   "test/native_compute/", "lib/ai/qwen_files_io.dart",
-                  "test/native_history_test.dart", "test/native_topics_test.dart",
-                  "test/native_thumbnail_test.dart", "test/compute_asset_test.dart",
+                  "test/standalone/native_history_test.dart", "test/topics/native_topics_test.dart",
+                  "test/files/native_thumbnail_test.dart", "test/compute/compute_asset_test.dart",
                   "pubspec.yaml", "pubspec.lock", ".github/workflows/pr-ci.yml",
               ))),
               "relay": b(run_relay),
@@ -251,6 +252,9 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      # The parts kept in repositories of their own, at the commits this one pins (docs/REPOS.md).
+      - run: git submodule update --init --depth 1 -- native packages services
+
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -276,12 +280,12 @@ jobs:
       - name: Exercise the desktop updater and file reader with the bundled Rust library
         run: |
           (cd native/uplink-update && cargo build --locked --release --lib)
-          flutter test --no-pub --dart-define="UPLINK_UPDATE_TEST_LIBRARY=$GITHUB_WORKSPACE/native/uplink-update/target/release/libuplink_update.so" test/desk_update_chunks_test.dart test/files_sha_test.dart
+          flutter test --no-pub --dart-define="UPLINK_UPDATE_TEST_LIBRARY=$GITHUB_WORKSPACE/native/uplink-update/target/release/libuplink_update.so" test/desktop/desk_update_chunks_test.dart test/files/files_sha_test.dart
 
       - name: Verify message ranking and the packaged search library
         run: |
           (cd native/uplink_compute && cargo test --release --locked)
-          flutter test --no-pub test/message_worker_test.dart test/palette_engine_test.dart
+          flutter test --no-pub test/compute/message_worker_test.dart test/compute/palette_engine_test.dart
 
   app-test:
     name: App tests (${{ matrix.shard }}/4)
@@ -355,6 +359,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      # The parts kept in repositories of their own, at the commits this one pins (docs/REPOS.md).
+      - run: git submodule update --init --depth 1 -- native packages services
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -362,7 +368,7 @@ jobs:
           cache: true
       - run: flutter pub get --enforce-lockfile
       - name: Verify the bundled DLL and compare native results with Dart
-        run: flutter test --no-pub test/compute_asset_test.dart test/native_history_test.dart test/native_topics_test.dart test/native_thumbnail_test.dart test/native_compute
+        run: flutter test --no-pub test/compute/compute_asset_test.dart test/standalone/native_history_test.dart test/topics/native_topics_test.dart test/files/native_thumbnail_test.dart test/native_compute
 
   mac-native:
     name: Mac file channels, media, TDLib and CommonCrypto
@@ -385,7 +391,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Verify the bundled compute library and compare native results with Dart
         if: needs.changes.outputs.compute == 'true'
-        run: flutter test --no-pub test/compute_asset_test.dart test/native_history_test.dart test/native_topics_test.dart test/native_thumbnail_test.dart test/native_compute
+        run: flutter test --no-pub test/compute/compute_asset_test.dart test/standalone/native_history_test.dart test/topics/native_topics_test.dart test/files/native_thumbnail_test.dart test/native_compute
       - name: Verify the published library against the app's pin
         run: flutter test --no-pub tool/ci/prepare_tdlib_test.dart
       - name: Verify the bundled media frameworks
@@ -502,6 +508,8 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha || github.event.before || 'main' }}
           path: build/previous
           persist-credentials: false
+      - name: Fetch the parts the previous version pins
+        run: git -C build/previous submodule update --init --depth 1 -- native packages services
       - name: Measure both versions on this worker without coverage
         run: |
           mkdir -p build/qa
@@ -558,6 +566,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # The parts kept in repositories of their own, at the commits this one pins (docs/REPOS.md).
+      - run: git submodule update --init --depth 1 -- native packages services
+        working-directory: .
+
       - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
         with:
           sdk: ${{ env.DART_VERSION }}
@@ -602,6 +614,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+
+      # The parts kept in repositories of their own, at the commits this one pins (docs/REPOS.md).
+      - run: git submodule update --init --depth 1 -- native packages services
+        working-directory: .
 
       - name: Read the editor revision used by Uplink
         if: matrix.name == 'uplink_notes'
@@ -702,6 +718,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+
+      # The parts kept in repositories of their own, at the commits this one pins (docs/REPOS.md).
+      - run: git submodule update --init --depth 1 -- native packages services
+        working-directory: .
 
       - name: Install Rust toolchain from rust-toolchain.toml
         run: |

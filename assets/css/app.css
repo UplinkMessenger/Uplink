@@ -1533,7 +1533,7 @@ body:has(.app-headerPane) .app-statusScrim {
 }
 
 /*
- * The rail on a computer: its rings and circles' faces a little smaller than the pill's (lib/ui/nav_rail.dart; Matt,
+ * The rail on a computer: its rings and circles' faces a little smaller than the pill's (lib/ui/shell/nav_rail.dart; Matt,
  * 2026-11-20: "make the navigtion rail icons just a bit smaller as well", then "leave them the same size on mobile").
  */
 :root[data-platform='desktop'] {

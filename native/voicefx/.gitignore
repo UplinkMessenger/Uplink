@@ -1,3 +1,0 @@
-# What Swift's package manager writes here: Package.swift makes this folder a package for the Mac and iPhone apps.
-.build/
-.swiftpm/

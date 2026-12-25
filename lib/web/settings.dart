@@ -3,10 +3,10 @@ import 'package:flutter/widgets.dart';
 import '../art/app_icon.dart';
 import '../kit/settings_kit.dart';
 import '../sms.dart';
-import '../ui/common.dart' show openDocs;
-import '../ui/settings.dart';
-import '../ui/settings_panes.dart' show aboutLicences, appVersion;
-import '../ui/whats_new.dart';
+import '../ui/common/common.dart' show openDocs;
+import '../ui/settings/settings.dart';
+import '../ui/settings/settings_panes.dart' show aboutLicences, appVersion;
+import '../ui/shell/whats_new.dart';
 import '../l10n/words.dart';
 
 /// What is not in a browser yet, as About says it: each is absent from the page's screens, not broken in them. Calls
@@ -38,7 +38,7 @@ List<SettingsSection> browserSettings() => [
         page: (context, m) => [
           PaneSection(title: 'Uplink in a browser', children: [
             const SettingRow(icon: AppIcon(Lucide.ghost, size: 18), label: 'Version', value: Text(appVersion)),
-            // The release notes again (lib/ui/whats_new.dart).
+            // The release notes again (lib/ui/shell/whats_new.dart).
             SettingRow(icon: const AppIcon(Lucide.sparkles, size: 18), label: 'What\'s new', hint: const Tr('What the last update brought.'), onPress: () => showWhatsNew(context)),
             // satellite.im/docs, in a tab beside this one.
             const SettingRow(icon: AppIcon(Lucide.bookOpen, size: 18), label: 'Help and docs', hint: Tr('How everything works, step by step, at uplinkmessenger.com/docs.'), onPress: openDocs),

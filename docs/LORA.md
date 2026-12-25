@@ -182,7 +182,7 @@ carrier is the same on every device.
 - The route, the wire, the TCP link, and the wiring in `Net.start` (`lib/net/net.dart`). Where the kept choice
   `lora_host` (`LoraCarrier.hostChoice`) names a board (`192.168.18.117` or `Meshtastic.local:4403`), the LoRa route
   is added after the relay and SMS. Settings › Routes lists it with its on/off switch, as it does every route.
-- `test/lora_test.dart` (15 tests):
+- `test/net/lora_test.dart` (15 tests):
   - frames found among log text and across chunks;
   - packets encoded and read back;
   - the route coming up, and going down with a reason;

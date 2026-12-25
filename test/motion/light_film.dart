@@ -1,4 +1,4 @@
-// The light a person gives, on film: in a call (lib/ui/person_light.dart) and on what they say (lib/ui/voice_strands.dart).
+// The light a person gives, on film: in a call (lib/ui/people/person_light.dart) and on what they say (lib/ui/calls/voice_strands.dart).
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -6,12 +6,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/kit/picture_decode.dart' show pictureBytes;
-import 'package:ghost_messaging/ui/call_layouts.dart';
-import 'package:ghost_messaging/ui/person_light.dart';
+import 'package:ghost_messaging/ui/calls/call_layouts.dart';
+import 'package:ghost_messaging/ui/people/person_light.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/motion/motion.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
-import 'package:ghost_messaging/ui/voice.dart';
+import 'package:ghost_messaging/ui/calls/voice.dart';
 import 'package:ghost_messaging/voice/heard_shapes.dart';
 import 'package:ghost_messaging/voice/voice_shape.dart';
 

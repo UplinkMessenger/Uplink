@@ -1,7 +1,7 @@
 // ignore_for_file: avoid_print
 /// One account on two devices on two of Uplink's real relays, and a friend on a third (test/live/friends_live_kit.dart):
 /// the copies of every direct message, the read marks and the catching up, by the account's own room
-/// (lib/net/own_room.dart) and Friends (lib/friends/friends.dart), as test/dm_sync_relays_test.dart does on relays run
+/// (lib/net/own_room.dart) and Friends (lib/friends/friends.dart), as test/friends/dm_sync_relays_test.dart does on relays run
 /// in memory. The phone measured New Jersey's relay nearest and the computer Toronto's (lib/net/auto_relay.dart); the
 /// friend is in London.
 ///

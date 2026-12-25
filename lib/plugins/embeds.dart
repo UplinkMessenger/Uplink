@@ -22,10 +22,10 @@ import 'package:glacier/glacier.dart';
 import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 import 'package:uplink_icons/svg_path.dart';
 
-import '../ui/common.dart' show MenuTarget, linkMenu;
-import '../ui/boned.dart';
-import '../ui/photo_stack.dart';
-import '../ui/skeleton.dart' show SkeletonPicture;
+import '../ui/common/common.dart' show MenuTarget, linkMenu;
+import '../ui/common/boned.dart';
+import '../ui/people/photo_stack.dart';
+import '../ui/chat/skeleton.dart' show SkeletonPicture;
 import '../art/app_icon.dart';
 import '../kit/picture_decode.dart' show fittedPicture;
 import '../kit/settings_type.dart';

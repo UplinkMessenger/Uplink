@@ -7,7 +7,7 @@ library;
 import 'dart:async';
 
 import '../../chat/snooze.dart' show Snoozed;
-import '../thread_aside.dart' show threadMenu;
+import '../chat/thread_aside.dart' show threadMenu;
 import 'circle_settings.dart' show SpaceSettingsPage, openCircleSettingsFull;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -25,16 +25,16 @@ import '../../sms.dart' show Conversation, Person, Sms;
 import '../../voice/hangout.dart' show HangoutMessage;
 import '../../voice/voice.dart';
 import '../../kit/settings_kit.dart' show SettingsCallout;
-import '../common.dart';
-import '../community_dashboard.dart';
-import '../watched.dart';
-import '../window_title.dart';
-import '../conversations.dart' show ConversationRow;
+import '../common/common.dart';
+import '../spaces/community_dashboard.dart';
+import '../calls/watched.dart';
+import '../shell/window_title.dart';
+import '../chat/conversations.dart' show ConversationRow;
 import '../dialup/bevel.dart';
 import '../dialup/parts.dart' show DialupFace;
 import '../../files/files.dart' show FilesSpaceScreen;
-import '../hangout_screen.dart';
-import '../shell.dart';
+import '../calls/hangout_screen.dart';
+import '../shell/shell.dart';
 import 'arrange_spaces.dart';
 import 'blend_invite.dart' show showInviteCircle;
 import 'blend_ui.dart' show BlendMark, confirmLeaveBlend, leaveBlend;
@@ -186,7 +186,7 @@ class CircleScreen extends StatelessWidget implements UsagePage {
             for (final s in c.spaces) ...namesIn(c.channelOf(s)),
           ],
           builder: (context) {
-            // The window is named for the circle while its list is open (lib/ui/window_title.dart).
+            // The window is named for the circle while its list is open (lib/ui/shell/window_title.dart).
             // One for each time this is drawn: every row is drawn again with it, and until the next only the rows of the
             // spaces something was said in (CircleView.drawnFor).
             final drawnFor = Object();
@@ -259,7 +259,7 @@ class _MusicShown extends ChangeNotifier {
   return song == null ? null : (song: song, cover: null);
 }
 
-/// How many times [circleView] ran (test/perf_audit6_circleside_test.dart).
+/// How many times [circleView] ran (test/ui/circles/perf_audit6_circleside_test.dart).
 @visibleForTesting
 int circleViewRuns = 0;
 

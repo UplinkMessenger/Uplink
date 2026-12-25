@@ -21,13 +21,13 @@ and were written so they need not). Here the interface is a **route**.
 | The local network route | `packages/uplink_routes/lib/lan/` (`LanCarrier`, `LanBeacon`, `LanWords`, `LanSockets`) | Straight between devices on one Wi-Fi or wired network, with no server and no internet ([below](#the-local-network-route)) |
 | SMS | `lib/net/sms_carrier.dart`, `android/…/NetSms.kt` | The route through the phone network: data texts |
 | The phone's keys | `android/…/Net.kt`, `E2e.kt` | Who this phone is, who it can reach, a signature for a hub |
-| The app's hold on it all | `lib/net/net.dart` (`Net`), `lib/ui/network.dart` | Set up as the app opens; Settings › Network |
+| The app's hold on it all | `lib/net/net.dart` (`Net`), `lib/ui/network/network.dart` | Set up as the app opens; Settings › Network |
 | The way out | `lib/net/tunnel/` | Straight, through another relay, or through Tor: what the relay sees of the device's address ([below](#hiding-the-address-from-the-relay)) |
 
 The **peer-to-peer** route this made room for is built: `p2p`, shown as "Direct" (Matt, 2026-11-22: "p2p delivery
 with the relay as a primary source but have p2p as a secondary back up"). [OPEN_NETWORK.md](OPEN_NETWORK.md) is its
 plan and its reference: device cards, who a device links with, when its node runs, link helpers. Its rules are all
-Dart (`lib/net/p2p/`), tested against a stand-in node (`test/support/fake_p2p.dart`, `test/p2p_test.dart`); the
+Dart (`lib/net/p2p/`), tested against a stand-in node (`test/support/fake_p2p.dart`, `test/net/p2p_test.dart`); the
 node itself is the core (`native/p2p/`, Rust on iroh), behind `lib/net/p2p/node.dart`. A build without the core has
 no direct route at all (`Net.p2pNode` is null) and Settings › Routes shows none. Devices tell each other their cards
 and where they are in envelopes of one more kind, `p2p`, which go by the other routes and never by a text.
@@ -163,9 +163,9 @@ that had been stopped still answering a knock; errors of a connection nobody too
 `packages/uplink_routes/test/lan_review_test.dart` (a network in memory) and `packages/uplink_routes/test/lan_sockets_test.dart` (real sockets on loopback, with
 the floods said from another isolate).
 
-`test/lan_test.dart` (the words; two friends finding each other, linking and carrying; what the network sees; who
+`test/net/lan_test.dart` (the words; two friends finding each other, linking and carrying; what the network sees; who
 links with whom, a stranger, a replayed knock, two devices of one account, Invisible; under the switchboard; and once
-over this machine's own UDP and TCP) and `test/lan_net_test.dart` (as the app holds it, and Settings › Routes).
+over this machine's own UDP and TCP) and `test/net/lan_net_test.dart` (as the app holds it, and Settings › Routes).
 **Seen:** two copies on one Mac finding each other over its real network (the real port, real broadcasts, its
 Wi-Fi's address) and carrying a packet. **Not seen:** two separate devices on a real Wi-Fi, and a phone at all.
 
@@ -307,10 +307,10 @@ One lookup goes at a time, and two of one name share one question (`Me.whois`).
 check, and Settings › Routes saying the relay is checked only by the name watch, with what it found; nothing is dialled
 and no ledger is kept. The ledger, the comparing, "Check now" and the rounds come with the core.
 
-`test/ledger_test.dart` (the lists, comparing between installs over a real hub in memory that a test can make drop
-what it says, and a stand-in node), `test/name_watch_test.dart`, `test/name_lookups_relay_test.dart` (Me.whois against
-a real relay over a socket), `test/kept_files_test.dart`, `test/relay_check_settings_test.dart`, and parts of
-`test/add_me_test.dart`, `test/p2p_net_test.dart`, `test/profile_open_test.dart` and `services/relay/test/hub_socket_test.dart`.
+`test/net/ledger_test.dart` (the lists, comparing between installs over a real hub in memory that a test can make drop
+what it says, and a stand-in node), `test/net/name_watch_test.dart`, `test/me/name_lookups_relay_test.dart` (Me.whois against
+a real relay over a socket), `test/net/kept_files_test.dart`, `test/net/relay_check_settings_test.dart`, and parts of
+`test/ui/people/add_me_test.dart`, `test/net/p2p_net_test.dart`, `test/ui/people/profile_open_test.dart` and `services/relay/test/hub_socket_test.dart`.
 
 ## Who is who
 
@@ -322,7 +322,7 @@ in hex: a hub and a stranger learn no number from it.
 Two installs seal with a key made from their conversation key and used for nothing else
 (`HMAC(conversation key, "ghost-net pair" 01)`): AES-256-GCM, a random nonce, "ghost-net-v1" bound in. Kotlin makes
 it on the phone and hands it to Dart; `packages/uplink_crypto/lib/crypto.dart` makes the same in Dart for a computer and the tests
-(`NetCryptoTest.kt` and `test/net_test.dart` hold both to the same bytes from the same two key pairs).
+(`NetCryptoTest.kt` and `test/net/net_test.dart` hold both to the same bytes from the same two key pairs).
 
 ## What crosses
 
@@ -370,7 +370,7 @@ A call's ring, sealed, is 123 bytes: one data text. Longer ones cross a short ro
 `Switchboard.used` (`RouteUse`): for each person, by their install's name, the route that last carried something
 sealed to them and the one that last brought something from them, each with when; 200 people at most, the longest
 quiet let go first. Settings › Routes lists it by conversation (GMFB-24: "Settings › Network shows which route each
-conversation is using"; `routesUsedSection`, `lib/ui/network.dart`): a person's own conversation is their row, and a
+conversation is using"; `routesUsedSection`, `lib/ui/network/network.dart`): a person's own conversation is their row, and a
 group of friends is one row that goes person by person (`groupRouteWords`), since each member is reached by a route of
 their own. Circles and spaces are rooms on their relay and texts go by the phone's carrier: the section's footer says
 so, and lists neither.
@@ -381,7 +381,7 @@ names and the two times and nothing else. Written eight seconds after a change a
 as the routes are set up (`Switchboard.seedUsed`: behind whatever this run has already seen, never in its place), kept
 a week, read only by the account it was written under, and deleted at sign-out (`Net.forgetRoutesUsed`,
 `Account._wipe`). A browser has nowhere to keep it and starts each time knowing none.
-`test/routes_kept_test.dart`.
+`test/net/routes_kept_test.dart`.
 
 ## The hub
 
@@ -434,8 +434,8 @@ cannot open a packet.
 Matt, 2026-12-04: "This branch will be focused on security please look and see if there are places where we can
 integrate a VPN into our app for free or cheap", then "also enable both the relay hop AND an option for Tor through
 Arti (free)". The relay sees the device's network address, as any server it talks to does; "Mask my IP address"
-(`lib/ui/ip_mask.dart`) keeps it from friends, and Settings' "Hide it from your relay too"
-(`lib/ui/hide_from_relay.dart`) from the relay as well. All of it is `lib/net/tunnel/`:
+(`lib/ui/network/ip_mask.dart`) keeps it from friends, and Settings' "Hide it from your relay too"
+(`lib/ui/network/hide_from_relay.dart`) from the relay as well. All of it is `lib/net/tunnel/`:
 
 | Part | Where | What |
 | --- | --- | --- |
@@ -459,8 +459,8 @@ Rules it keeps:
   no Tor, but can go through another relay.
 - Through a hop, everyone the hop carries is one place at the relay, so a place's limits there are theirs together.
 
-Tested in `test/tunnel_test.dart` (a stand-in proxy, a stand-in hop, an `HttpClient` and a WebSocket over TLS through
-the tunnel, fail-closed), `test/hide_from_relay_test.dart`, and the relay's `services/relay/test/hop_test.dart`.
+Tested in `test/net/tunnel_test.dart` (a stand-in proxy, a stand-in hop, an `HttpClient` and a WebSocket over TLS through
+the tunnel, fail-closed), `test/ui/network/hide_from_relay_test.dart`, and the relay's `services/relay/test/hop_test.dart`.
 
 ## SMS
 
@@ -471,7 +471,7 @@ person's plan. One that comes with the app closed is kept (sixty, a day) and han
 
 ## Trying it
 
-`test/net_test.dart` (17 tests): the cryptography against fixed keys and against the hub's own arithmetic; a packet
+`test/net/net_test.dart` (17 tests): the cryptography against fixed keys and against the hub's own arithmetic; a packet
 in pieces; the switchboard's choosing with stand-in routes; and two installs through the real hub on this machine
 (kept while away and handed over, a name only its key holder can use, a room joined and left).
 

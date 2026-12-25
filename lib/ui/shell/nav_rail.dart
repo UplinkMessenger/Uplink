@@ -1,0 +1,748 @@
+/// The rail (NavStyle.rail): a column down the window's left on every page.
+/// Home at its head (the conversations), scrolled with the rest, then each circle as its face, as Discord's servers
+/// and Slack's workspaces are, with counts for unread messages and a way to start or join
+/// one; the app's own places at its foot, the pill's rings with their counts and their menus, all but Archive, which
+/// is a row at the foot of Messages. lib/ui/shell/shell.dart
+/// puts it at the window's left and answers it.
+///
+/// The circles and workspaces are in the order the person put them, some in folders, as Discord's servers are
+/// (lib/ui/shell/rail_order.dart, and lib/ui/shell/rail_folders.dart for the moving and the folders).
+///
+/// More (Contacts, My files, Wallet, Plugins and Shop) and New are under them, scrolling with them, and your face and Settings are a panel
+/// laid over the foot of the rail and the list together, as Discord's are (lib/ui/people/profile_bubble.dart's ProfilePanel,
+/// laid there by lib/ui/shell/shell.dart). Where the panel is not there (the list put away), the face and
+/// Settings stand at the rail's foot as they did.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/gestures.dart' show GestureMultiDragStartCallback, ImmediateMultiDragGestureRecognizer, DelayedMultiDragGestureRecognizer, MultiDragGestureRecognizer, PointerDeviceKind;
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:flutter/services.dart' show HapticFeedback, LogicalKeyboardKey;
+import 'package:flutter/widgets.dart';
+import 'package:glacier/glacier.dart';
+
+import '../../kit/settings_kit.dart' show pageText, settingsHue;
+import '../../kit/graphite.dart';
+import '../../art/app_icon.dart';
+import '../../circles/circles.dart';
+import '../../kit/semantic_colors.dart';
+import '../../inbox/inbox.dart' show InboxNetwork;
+import '../../inbox/workspaces.dart';
+import '../../l10n/words.dart';
+import '../common/boned.dart';
+import '../circles/circle_face.dart';
+import '../circles/new_circle.dart' show CircleHuePicker, askCircleWords;
+import '../common/common.dart' show Choice, UnreadBadge, showChoices;
+import '../dialup/dialup.dart';
+import '../motion/motion.dart';
+import '../motion/roll.dart' show RailCount;
+import 'nav_bar.dart';
+import '../people/profile_bubble.dart';
+import 'rail_order.dart';
+import '../../voice/channels.dart' show Voice;
+import '../calls/watched.dart';
+import '../workspace/workspace_screen.dart' show WorkspaceFace, workspaceInk;
+
+export 'rail_order.dart' show RailOrder;
+
+part 'rail_folders.dart';
+
+/// The rail's column itself; what a press on any of it does is the shell's, handed in.
+class NavRail extends StatelessWidget {
+  const NavRail({
+    super.key,
+    required this.circles,
+    required this.openCircle,
+    required this.home,
+    required this.items,
+    required this.active,
+    required this.onSelect,
+    required this.onCircle,
+    required this.onCircleMenu,
+    this.onFeedback,
+    this.onProfile,
+    this.workspaces = const [],
+    this.openWorkspace,
+    this.onWorkspace,
+    this.onWorkspaceMenu,
+    this.order,
+    this.foot = true,
+    this.footRoom = 0,
+  });
+
+  /// Whether your face and Settings stand at the rail's foot; not where the shell lays the profile panel over it
+  /// (lib/ui/people/profile_bubble.dart's ProfilePanel), which holds the two.
+  final bool foot;
+
+  /// How much of the rail's foot is left clear for what the shell lays over it (the profile panel): the circles scroll
+  /// under it, and the last of them, and the places under them, scroll clear of it.
+  final double footRoom;
+
+  /// The places that scroll with the circles, under them: Contacts, My files and the wallet (lib/ui/wallet/wallet_home.dart)
+  /// in More, and Connect (lib/ui/inbox/connect_apps.dart) and New under it.
+  static const scrolled = {'new', 'connect', 'contacts', 'files', 'wallet', 'shop', 'plugins'};
+
+  /// The order the person put the circles and workspaces in, and their folders (lib/ui/shell/rail_order.dart): each is taken
+  /// and moved by a held finger or the mouse, and dropped onto another to make a folder of the two. Where it is null,
+  /// the circles and then the workspaces, as they come.
+  final RailOrder? order;
+
+  /// The networks' workspaces (Slack's; lib/inbox/workspaces.dart), each a face after the circles, with how many of
+  /// its chats are unread and how many of those name this account.
+  final List<RailWorkspace> workspaces;
+
+  /// The key of the workspace open ("slack:T0123"), or null.
+  final String? openWorkspace;
+  final ValueChanged<RailWorkspace>? onWorkspace;
+
+  /// A workspace's menu, with what it is given for the rail's folders ([onCircleMenu]).
+  final void Function(RailWorkspace w, List<Choice> folders)? onWorkspaceMenu;
+
+  /// The circles, in the order the list has them.
+  final List<Circle> circles;
+
+  /// The seed of the circle open, or null.
+  final String? openCircle;
+
+  /// The ring at its head: Home, the conversations.
+  final NavItem home;
+
+  /// The app's own rings: More, Connect and New under the circles ([scrolled]), the rest at its foot (unless
+  /// [foot] is false).
+  final List<NavItem> items;
+
+  /// The ring shown now ('messages' for Home); none while a circle is open.
+  final String active;
+  final ValueChanged<String> onSelect;
+  final ValueChanged<Circle> onCircle;
+
+  /// A circle's menu, and the choices that move it into a folder or out of one, to go among the menu's own
+  /// (GMFB-157; lib/ui/shell/rail_folders.dart's _folderChoices).
+  final void Function(Circle c, List<Choice> folders) onCircleMenu;
+
+  /// Share feedback, as a ring just above Settings; none where it is somewhere else (the Mac's title strip).
+  final VoidCallback? onFeedback;
+
+  /// Opens the whole profile, from the card of the profile bubble just above Settings (lib/ui/people/profile_bubble.dart);
+  /// no bubble where there is no profile to show (a computer that only follows its phone).
+  final VoidCallback? onProfile;
+
+  /// How wide it is: a ring and room round it.
+  static double width(Tokens t) => t.len('app-rail-ring') + t.space(3) * 2;
+
+  /// What is on the rail, by its key (lib/ui/shell/rail_order.dart): the circles, then the workspaces.
+  List<String> get _present => [
+        for (final c in circles) RailOrder.circleKey(c.seed),
+        for (final w in workspaces) RailOrder.workspaceKey(w.workspace.key),
+      ];
+
+  /// The circles and workspaces in the person's order with the folders among them, then the places under them; each one taken and
+  /// dropped by [_RailEntry].
+  List<Widget> _arranged(BuildContext context, RailOrder order) {
+    final t = context.tokens;
+    final ring = t.len('app-rail-ring');
+    final present = _present;
+    late final Map<String, _Thing> byKey;
+    List<Choice> choices(String key) => _folderChoices(context, order, present, key, byKey);
+    byKey = {
+      for (final c in circles)
+        RailOrder.circleKey(c.seed): _Thing(
+          name: c.name,
+          open: c.seed == openCircle,
+          circle: c,
+          menu: () => onCircleMenu(c, choices(RailOrder.circleKey(c.seed))),
+        ),
+      for (final w in workspaces)
+        RailOrder.workspaceKey(w.workspace.key): _Thing(
+          name: w.workspace.name,
+          open: w.workspace.key == openWorkspace,
+          workspace: w,
+          menu: () => onWorkspaceMenu?.call(w, choices(RailOrder.workspaceKey(w.workspace.key))),
+        ),
+    };
+
+    void drop(RailDrag d, _Zone z, {required String target, String? inFolder, bool folder = false}) {
+      if (folder) {
+        final f = order.folder(target);
+        switch (z) {
+          case _Zone.before:
+            order.place(present, d.id, before: target);
+          case _Zone.after when f != null && f.open && !d.folder:
+            // Just under an open folder's head: the first in it.
+            order.place(present, d.id, folder: target, before: f.items.firstOrNull);
+          case _Zone.after:
+            order.place(present, d.id, after: target);
+          case _Zone.onto:
+            order.place(present, d.id, folder: target);
+        }
+      } else if (inFolder != null) {
+        order.place(present, d.id, folder: inFolder, before: z == _Zone.before ? target : null, after: z == _Zone.before ? null : target);
+      } else {
+        switch (z) {
+          case _Zone.before:
+            order.place(present, d.id, before: target);
+          case _Zone.after:
+            order.place(present, d.id, after: target);
+          case _Zone.onto:
+            order.combine(present, d.id, target);
+        }
+      }
+    }
+
+    Widget thing(String key, {String? inFolder}) {
+      final th = byKey[key]!;
+      final c = th.circle, w = th.workspace;
+      final face = c != null
+          ? _CircleRing(key: ValueKey('rail-circle-${c.seed}'), circle: c, open: th.open, onPress: () => onCircle(c), onMenu: th.menu, holdMenu: false)
+          : _WorkspaceRing(
+              key: ValueKey('rail-workspace-${w!.workspace.key}'),
+              rail: w,
+              open: th.open,
+              onPress: () => onWorkspace?.call(w),
+              onMenu: th.menu,
+              holdMenu: false,
+            );
+      final entry = _RailEntry(
+        key: ValueKey('rail-entry-$key'),
+        id: key,
+        inFolder: inFolder,
+        feedback: _ThingFace(thing: th, size: ring),
+        onDrop: (d, z) => drop(d, z, target: key, inFolder: inFolder),
+        onMove: (by) => order.move(present, key, by),
+        onMenu: th.menu,
+        onTakeOut: inFolder == null ? null : () => order.takeOut(present, key),
+        child: Padding(padding: EdgeInsets.only(bottom: t.space(1)), child: face),
+      );
+      // What is in a folder goes with it.
+      return inFolder != null ? entry : GlideRow(key: ValueKey('rail-place-$key'), id: key, child: entry);
+    }
+
+    final out = <Widget>[];
+    for (final slot in order.arrange(present)) {
+      switch (slot) {
+        case RailItemSlot(:final key):
+          out.add(thing(key));
+        case RailFolderSlot(:final folder, :final items):
+          final things = [for (final k in items) byKey[k]!];
+          void menu() => _showRailFolderMenu(context, order, folder, things);
+          final head = _RailEntry(
+            key: ValueKey('rail-entry-${folder.id}'),
+            id: folder.id,
+            isFolder: true,
+            feedback: _FolderFace(folder: folder, things: things, open: false),
+            onDrop: (d, z) => drop(d, z, target: folder.id, folder: true),
+            onMove: (by) => order.move(present, folder.id, by),
+            onMenu: menu,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: t.space(1)),
+              child: _FolderRing(key: ValueKey('rail-folder-${folder.id}'), folder: folder, things: things, onPress: () => order.toggle(folder.id), onMenu: menu),
+            ),
+          );
+          // Open: its head and its things on a column in the folder's own tint, as Discord's open folders are. The
+          // column comes down out of the head, and goes back up into it.
+          final side = ring + (_CircleRing.gap + _CircleRing.halo) * 2;
+          final bevel = isBevelChrome(t);
+          final open = folder.open;
+          out.add(GlideRow(key: ValueKey('rail-place-${folder.id}'), id: folder.id, child: AnimatedPadding(
+            key: ValueKey('rail-folder-room-${folder.id}'),
+            duration: Pace.time(context, Pace.medium),
+            curve: Pace.arrive,
+            padding: EdgeInsets.only(bottom: open ? t.space(1) : 0),
+            child: Stack(alignment: Alignment.topCenter, children: [
+              Positioned.fill(
+                child: Unfold(
+                  room: false,
+                  rise: 0,
+                  child: !open ? null : Center(
+                    child: Container(
+                      key: ValueKey('rail-folder-column-${folder.id}'),
+                      width: side + (t.graphite ? 4 : t.space(1) * 2),
+                      decoration: BoxDecoration(
+                        color: bevel ? null : t.graphite && folder.hue.isEmpty ? t.color('app-paper-2') : _folderInk(t, folder.hue).withValues(alpha: 0.14),
+                        border: bevel ? Border.all(color: DialupColors.of(t).dark) : null,
+                        borderRadius: BorderRadius.circular(bevel ? 0 : t.graphite ? side / 2 + 2 : side * 0.3 + t.space(1)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Column(mainAxisSize: MainAxisSize.min, children: [
+                head,
+                Unfold(
+                  from: Alignment.topCenter,
+                  ms: Pace.large,
+                  child: !open ? null : Column(mainAxisSize: MainAxisSize.min, children: [for (final k in items) thing(k, inFolder: folder.id)]),
+                ),
+              ]),
+            ]),
+          )));
+      }
+    }
+    // Then the places under them, the plus last; something dropped on any of them goes to the rail's end, after the
+    // last circle or workspace.
+    out.add(_RailEntry(
+      key: const ValueKey('rail-entry-end'),
+      id: '',
+      end: true,
+      feedback: const SizedBox.shrink(),
+      onDrop: (d, _) => order.place(present, d.id),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: _places(context)),
+    ));
+    return out;
+  }
+
+  /// Share the shell's platform and account checks, counts and routes.
+  /// New remains one press away.
+  List<Widget> _places(BuildContext context) {
+    final t = context.tokens;
+    final tools = [for (final item in items) if (scrolled.contains(item.id) && item.id != 'new' && item.id != 'connect') item];
+    // Connect and New are rings of their own under More.
+    final rings = [for (final id in const ['connect', 'new']) ?items.where((item) => item.id == id).firstOrNull];
+    if (tools.isEmpty && rings.isEmpty) return const [];
+    return [
+      if (t.graphite && (circles.isNotEmpty || workspaces.isNotEmpty))
+        Center(child: Container(width: t.len('app-rail-ring') * 0.6, height: t.len('app-line'), margin: EdgeInsets.symmetric(vertical: t.space(2)), color: t.color('app-rule'))),
+      if (tools.isNotEmpty) Center(child: _flyout(context, tools)),
+      for (final ring in rings)
+        Padding(
+          padding: EdgeInsets.only(top: tools.isEmpty && ring == rings.first ? 0 : t.space(2)),
+          child: Center(child: NavRing(key: ValueKey('rail-${ring.id}'), item: ring, shown: active == ring.id, onPressed: () => onSelect(ring.id))),
+        ),
+    ];
+  }
+
+  Widget _flyout(BuildContext context, List<NavItem> tools) {
+    final t = context.tokens;
+    final more = NavItem(id: 'more', icon: Lucide.layoutGrid, label: 'More'.t, count: tools.fold<int>(0, (n, item) => n + item.count));
+    final viewport = MediaQuery.sizeOf(context);
+    final touch = t.touchLayout || viewport.shortestSide < 600;
+    final slide = Tween<Offset>(begin: const Offset(-0.06, 0), end: Offset.zero);
+    return GlacierMenu(
+      placement: Placement.inlineEnd,
+      ariaLabel: more.label,
+      style: GlacierMenuStyle(
+        minWidth: t.lenOf('12rem'),
+        maxHeight: viewport.height - MediaQuery.paddingOf(context).vertical - 16,
+        maxWidth: t.lenOf('15rem'),
+        item: GlacierMenuItemStyle(
+          minHeight: touch ? 48 : 40,
+          textStyle: pageText(t, t.fontSize('sm'), weight: 'medium'),
+          hoverColor: t.color('app-paper-3'),
+        ),
+      ),
+      trigger: (_, trigger) => NavRing(
+        key: const ValueKey('rail-more'),
+        item: more,
+        shown: trigger.isOpen || tools.any((item) => item.id == active),
+        onPressed: trigger.toggle,
+      ),
+      children: [
+        for (final item in tools)
+          Builder(builder: (panel) => SlideTransition(
+            position: slide.animate(GlacierAnchoredLayer.opacityOf(panel)),
+            textDirection: Directionality.of(panel),
+            child: GlacierMenuItem(
+              key: ValueKey('rail-${item.id}'),
+              icon: AppIcon(item.icon, size: 18),
+              shortcut: item.count > 0
+                  ? UnreadBadge(count: item.count, color: t.color('app-accent'), ink: t.color('app-on-accent'), compact: true)
+                  : item.id == active ? const AppIcon(Lucide.check, size: 16) : null,
+              disabled: item.disabled,
+              onSelect: () => onSelect(item.id),
+              child: Tr(item.label),
+            ),
+          )),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final pad = MediaQuery.paddingOf(context);
+    final gap = t.space(2);
+    // No word under a ring (they had been there since GMFB-131): each ring's name is its tip, beside it (NavRing's
+    // HoverTip, as a circle's face and the profile bubble have theirs).
+    // What stands at the foot: the rest of the places, unless the profile panel over the foot holds them ([foot]).
+    final footed = [for (final item in items) if (foot && !scrolled.contains(item.id)) item];
+    final rule = Container(width: t.len('app-rail-ring') * 0.6, height: t.len('app-line'), margin: EdgeInsets.symmetric(vertical: gap), color: t.color('app-rule'));
+    // Keep the gap above Home inside the viewport so the badge can paint above the logo.
+    final listPadding = EdgeInsets.only(top: t.space(3), bottom: footRoom);
+    // Home and the rule under it scroll with the circles, at the list's head, where they had stood still
+    // above it.
+    final head = [
+      Center(child: NavRing(key: const ValueKey('rail-home'), item: home, shown: active == home.id, onPressed: () => onSelect(home.id))),
+      Center(child: rule),
+      if (circles.isEmpty && Circles.instance.loadingList)
+        Padding(
+          padding: EdgeInsets.only(bottom: t.space(1)),
+          child: SizedBox(
+            key: const ValueKey('rail-circle-loading'),
+            height: t.len('app-rail-ring') + (_CircleRing.gap + _CircleRing.halo) * 2,
+            child: Center(
+              child: Boned(
+                label: 'Loading circles…',
+                child: BoneWhole.round(child: SizedBox.square(dimension: t.len('app-rail-ring'))),
+              ),
+            ),
+          ),
+        ),
+    ];
+    // Painted on its own: a face dragged along it repaints the rail, not the page beside it.
+    return RepaintBoundary(
+        child: Semantics(
+      container: true,
+      label: 'Navigation',
+      explicitChildNodes: true,
+      child: ColoredBox(
+        // The window's own face under the bevelled chrome, as every strip of buttons stands on there.
+        color: isBevelChrome(t) ? DialupColors.of(t).chrome : t.color('glacier-bg'),
+        child: Padding(
+          // With nothing at its foot, the circles run down under the panel laid there, and keep clear of it ([footRoom]).
+          padding: EdgeInsetsDirectional.only(start: pad.left, top: pad.top, bottom: footed.isEmpty && footRoom > 0 ? 0 : pad.bottom + t.space(3)),
+          child: Column(children: [
+            Expanded(
+              child: TravelScope(over: true, child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+                child: order == null
+                  ? ListView(
+                      key: const PageStorageKey('rail-circles'),
+                      padding: listPadding,
+                      children: [
+                        ...head,
+                        for (final c in circles)
+                          Padding(
+                            // Each a little apart: the halo's room round each face is most of the gap already.
+                            padding: EdgeInsets.only(bottom: t.space(1)),
+                            child: _CircleRing(key: ValueKey('rail-circle-${c.seed}'), circle: c, open: c.seed == openCircle, onPress: () => onCircle(c), onMenu: () => onCircleMenu(c, const [])),
+                          ),
+                        for (final w in workspaces)
+                          Padding(
+                            padding: EdgeInsets.only(bottom: t.space(1)),
+                            child: _WorkspaceRing(
+                              key: ValueKey('rail-workspace-${w.workspace.key}'),
+                              rail: w,
+                              open: w.workspace.key == openWorkspace,
+                              onPress: () => onWorkspace?.call(w),
+                              onMenu: () => onWorkspaceMenu?.call(w, const []),
+                            ),
+                          ),
+                        ..._places(context),
+                      ],
+                    )
+                  // In the person's own order, with their folders.
+                  : ListenableBuilder(
+                      listenable: order!,
+                      builder: (context, _) =>
+                          // Dropped somewhere, a circle goes there and the others make room for it.
+                          GlideScope(
+                            order: [for (final slot in order!.arrange(_present)) switch (slot) { RailItemSlot(:final key) => key, RailFolderSlot(:final folder) => folder.id }],
+                            child: ListView(key: const PageStorageKey('rail-circles'), padding: listPadding, children: [...head, ..._arranged(context, order!)]),
+                          ),
+                    ),
+              )),
+            ),
+            if (footed.isNotEmpty) ...[
+              rule,
+              Column(mainAxisSize: MainAxisSize.min, spacing: gap, children: [
+                for (final item in footed) ...[
+                  if (item.id == 'settings' && onFeedback != null) NavRing(key: const ValueKey('share-feedback'), item: _feedback, shown: false, onPressed: onFeedback!),
+                  if (item.id == 'settings' && onProfile != null) ProfileBubble(key: const ValueKey('rail-profile'), onOpenProfile: onProfile!),
+                  NavRing(key: ValueKey('rail-${item.id}'), item: item, shown: item.id == active, onPressed: () => onSelect(item.id)),
+                ],
+              ]),
+            ],
+          ]),
+        ),
+      ),
+    ));
+  }
+}
+
+const _feedback = NavItem(id: 'feedback', icon: LucideMore.messageSquareWarning, label: 'Share feedback', short: 'Feedback');
+
+/// Graphite keeps the same hit area as themes with halos, leaving the face
+/// and any unread or mention count unobstructed.
+class _CircleRing extends StatelessWidget {
+  const _CircleRing({super.key, required this.circle, required this.open, required this.onPress, required this.onMenu, this.holdMenu = true});
+  final Circle circle;
+  final bool open;
+  final VoidCallback onPress;
+  final VoidCallback onMenu;
+
+  /// Whether a long press brings up the menu; not where a held finger takes it to move it (_RailEntry), which brings
+  /// up the menu itself where the finger is lifted without moving.
+  final bool holdMenu;
+
+  /// The gap between the face and its halo, and the halo's width.
+  static const gap = 3.0, halo = 2.0;
+
+  /// Its counts are its own to follow: a message in one circle draws that circle's ring again, where its count is
+  /// another, and no more of the rail.
+  @override
+  Widget build(BuildContext context) =>
+      Watched(listenable: Voice.instance, of: () => [Circles.instance.unread(circle), Circles.instance.mentions(circle)], builder: _ring);
+
+  Widget _ring(BuildContext context) {
+    final t = context.tokens;
+    final ring = t.len('app-rail-ring');
+    final circles = Circles.instance;
+    final unread = circles.unread(circle);
+    final mentions = circles.mentions(circle);
+    final fast = t.graphite ? Duration.zero : t.duration('glacier-duration-fast');
+    final ease = t.curve('glacier-ease-out');
+    // Under the bevelled chrome (Dial-Up, Runestone): a square push button with the circle's face on it, as the
+    // rail's own rings are there (lib/ui/shell/nav_bar.dart), held in while it is the one open, its count a small square.
+    if (isBevelChrome(t)) {
+      final c = DialupColors.of(t);
+      final n = mentions > 0 ? mentions : (open ? 0 : unread);
+      final tab = RetroButton(
+        onPressed: onPress,
+        onLongPress: holdMenu ? onMenu : null,
+        semanticLabel: '${circle.name}${unread > 0 ? ', $unread unread' : ''}${open ? ', open' : ''}',
+        toggled: open,
+        face: open && !c.night ? c.lo : null,
+        faceHeight: ring,
+        minFaceWidth: ring,
+        padding: EdgeInsets.zero,
+        child: CircleFace.of(circle, size: ring * 0.62, ringed: false),
+      );
+      return HoverTip(
+        message: circle.name,
+        beside: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onSecondaryTapUp: (_) => onMenu(),
+          child: SizedBox(
+            width: NavRail.width(t),
+            child: Center(
+              child: n <= 0
+                  ? tab
+                  : Stack(clipBehavior: Clip.none, children: [
+                      tab,
+                      PositionedDirectional(end: -2, top: -2, child: IgnorePointer(child: ExcludeSemantics(child: DialupCount(key: ValueKey(mentions > 0 ? 'rail-mentions-${circle.seed}' : 'rail-unread-${circle.seed}'), count: n)))),
+                    ]),
+            ),
+          ),
+        ),
+      );
+    }
+    return HoverTip(
+      message: circle.name,
+      beside: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onSecondaryTapUp: (_) => onMenu(),
+        onLongPress: holdMenu ? onMenu : null,
+        child: GlacierPressable(
+          onPressed: onPress,
+          semanticLabel: '${circle.name}${unread > 0 ? ', $unread unread' : ''}${open ? ', open' : ''}',
+          builder: (context, state) {
+            return SizedBox(
+              width: NavRail.width(t),
+              height: ring + (gap + halo) * 2,
+              child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+                // Uplink's own look has no halo at rest: the open one wears a ring of the page's ink, and the ring goes to the
+                // next one opened (lib/ui/motion/travel.dart).
+                if (t.graphite) RailMark(on: open, size: ring + (gap + halo) * 2),
+                if (!t.graphite) GlacierScope(
+                  attrs: {'hue': circle.hue},
+                  child: Builder(builder: (context) {
+                    final hue = settingsHue(context.tokens);
+                    return AnimatedContainer(
+                      key: ValueKey('rail-halo-${circle.seed}'),
+                      duration: fast,
+                      curve: ease,
+                      width: ring + (gap + halo) * 2,
+                      height: ring + (gap + halo) * 2,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: hue.withValues(alpha: open ? 1 : 0), width: halo),
+                      ),
+                    );
+                  }),
+                ),
+                GlacierFocusRing(
+                  visible: state.focused,
+                  offset: gap + halo + 2,
+                  color: t.color('app-ink'),
+                  child: AnimatedScale(
+                    scale: t.graphite ? 1 : state.pressed ? 0.94 : 1,
+                    duration: fast,
+                    curve: ease,
+                    child: RepaintBoundary(
+                      child: Lands(
+                        id: Places.circle(circle.seed),
+                        child: CircleFace.of(circle, size: ring, selected: open, ringed: false, playAnimation: state.hovered || state.pressed),
+                      ),
+                    ),
+                  ),
+                ),
+                // How many are unread there, in a badge as the rings' counts are (GMFB-17, Matt: "the message bubble
+                // icon in the sidebar should show the count in a unread badge same with circles"); red where someone
+                // mentioned you, and then it is the mentions it counts.
+                PositionedDirectional(
+                  end: t.space(3) - 6,
+                  bottom: 0,
+                  child: RailCount(
+                    of: ValueKey(mentions > 0 ? 'rail-mentions-${circle.seed}' : 'rail-unread-${circle.seed}'),
+                    count: mentions > 0 ? mentions : (open ? 0 : unread),
+                    color: mentions > 0 ? t.danger : t.color('app-ink'),
+                    ink: mentions > 0 ? const Color(0xFFFFFFFF) : t.color('app-paper'),
+                  ),
+                ),
+              ]),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// The ring round the face that is open, in the rail's own mark: one for the whole rail, which travels.
+class RailMark extends StatelessWidget {
+  const RailMark({super.key, required this.on, required this.size});
+  final bool on;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: TravelMark(
+      on: on,
+      color: const Color(0x00000000),
+      border: context.tokens.color('app-ink'),
+      line: _CircleRing.halo,
+      radius: 999,
+      child: SizedBox.square(dimension: size),
+    ),
+  );
+}
+
+/// A workspace as the rail has it: the network it is on, the workspace, and its counts.
+@immutable
+class RailWorkspace {
+  const RailWorkspace({required this.network, required this.workspace, this.unread = 0, this.mentions = 0});
+  final InboxNetwork network;
+  final InboxWorkspace workspace;
+  final int unread;
+  final int mentions;
+}
+
+/// A workspace in the rail: its face (a rounded square, as Slack draws one, where a circle's is round), with the
+/// network's mark at its corner, a halo round it while it is open as a circle's has, and its count: red for those that
+/// name this account, else how many chats are unread.
+class _WorkspaceRing extends StatelessWidget {
+  const _WorkspaceRing({super.key, required this.rail, required this.open, required this.onPress, required this.onMenu, this.holdMenu = true});
+  final RailWorkspace rail;
+  final bool open;
+  final VoidCallback onPress;
+  final VoidCallback onMenu;
+  final bool holdMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final ring = t.len('app-rail-ring');
+    final ws = rail.workspace;
+    final unread = rail.unread, mentions = rail.mentions;
+    final fast = t.graphite ? Duration.zero : t.duration('glacier-duration-fast');
+    final ease = t.curve('glacier-ease-out');
+    const gap = _CircleRing.gap, halo = _CircleRing.halo;
+    // Muted as a whole in the service (a Discord server muted there): its face stands back, as a muted channel's name
+    // does in it.
+    final quiet = ws.mutedNow;
+    final label = '${ws.name}, ${rail.network.name}${quiet ? ', muted' : ''}${unread > 0 ? ', $unread unread' : ''}${open ? ', open' : ''}';
+    if (isBevelChrome(t)) {
+      final n = mentions > 0 ? mentions : (open ? 0 : unread);
+      final c = DialupColors.of(t);
+      final tab = RetroButton(
+        onPressed: onPress,
+        onLongPress: holdMenu ? onMenu : null,
+        semanticLabel: label,
+        toggled: open,
+        face: open && !c.night ? c.lo : null,
+        faceHeight: ring,
+        minFaceWidth: ring,
+        padding: EdgeInsets.zero,
+        child: Opacity(opacity: quiet && !open ? 0.5 : 1, child: WorkspaceFace(workspace: ws, size: ring * 0.62)),
+      );
+      return HoverTip(
+        message: ws.name,
+        beside: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onSecondaryTapUp: (_) => onMenu(),
+          child: SizedBox(
+            width: NavRail.width(t),
+            child: Center(
+              child: n <= 0
+                  ? tab
+                  : Stack(clipBehavior: Clip.none, children: [
+                      tab,
+                      PositionedDirectional(end: -2, top: -2, child: IgnorePointer(child: ExcludeSemantics(child: DialupCount(key: ValueKey(mentions > 0 ? 'rail-workspace-mentions-${ws.key}' : 'rail-workspace-unread-${ws.key}'), count: n)))),
+                    ]),
+            ),
+          ),
+        ),
+      );
+    }
+    return HoverTip(
+      message: ws.name,
+      beside: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onSecondaryTapUp: (_) => onMenu(),
+        onLongPress: holdMenu ? onMenu : null,
+        child: GlacierPressable(
+          onPressed: onPress,
+          semanticLabel: label,
+          builder: (context, state) {
+            final hue = workspaceInk(t, ws.network);
+            final side = ring + (gap + halo) * 2;
+            return SizedBox(
+              width: NavRail.width(t),
+              height: side,
+              child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+                if (t.graphite) RailMark(on: open, size: ring + (gap + halo) * 2),
+                if (!t.graphite) AnimatedContainer(
+                  key: ValueKey('rail-workspace-halo-${ws.key}'),
+                  duration: fast,
+                  curve: ease,
+                  width: side,
+                  height: side,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(side * 0.3),
+                    border: Border.all(color: hue.withValues(alpha: open ? 1 : 0), width: halo),
+                  ),
+                ),
+                GlacierFocusRing(
+                  visible: state.focused,
+                  offset: gap + halo + 2,
+                  color: t.color('app-ink'),
+                  child: AnimatedScale(
+                    scale: t.graphite ? 1 : state.pressed ? 0.94 : 1,
+                    duration: fast,
+                    curve: ease,
+                    child: Opacity(key: ValueKey('rail-workspace-face-${ws.key}'), opacity: quiet && !open ? 0.5 : 1, child: t.graphite ? ClipOval(child: WorkspaceFace(workspace: ws, size: ring)) : WorkspaceFace(workspace: ws, size: ring)),
+                  ),
+                ),
+                PositionedDirectional(
+                  end: t.space(3) - 6,
+                  bottom: 0,
+                  child: RailCount(
+                    of: ValueKey(mentions > 0 ? 'rail-workspace-mentions-${ws.key}' : 'rail-workspace-unread-${ws.key}'),
+                    count: mentions > 0 ? mentions : (open ? 0 : unread),
+                    color: mentions > 0 ? t.danger : t.color('app-ink'),
+                    ink: mentions > 0 ? const Color(0xFFFFFFFF) : t.color('app-paper'),
+                  ),
+                ),
+              ]),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}

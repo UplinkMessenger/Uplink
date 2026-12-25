@@ -355,7 +355,7 @@ class FolderSyncEngine {
   /// The start of a temporary file's name: hidden, so no pass takes one for a file.
   static const partStart = '.ghost-sync-';
 
-  /// How many times a file's name here was compared with the drive's, for test/perf_audit6_foldersync_test.dart.
+  /// How many times a file's name here was compared with the drive's, for test/files/perf_audit6_foldersync_test.dart.
   @visibleForTesting
   static int debugNamesCompared = 0;
 

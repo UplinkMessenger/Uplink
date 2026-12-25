@@ -340,6 +340,13 @@ class ClaudeFixer extends ChangeNotifier {
     return to;
   }
 
+  /// Fetches into the new worktree [dir] what Uplink keeps in repositories of their own and only pins (docs/REPOS.md): git
+  /// leaves those folders empty, and without them nothing builds. Older code has none.
+  Future<void> _parts(String dir) async {
+    if (!(await readFile('$dir/.gitmodules') ?? '').contains('path = packages/')) return;
+    await run('git', ['-C', dir, 'submodule', 'update', '--init', '-q', '--', 'native', 'packages', 'services'], dir).done;
+  }
+
   Future<void> _fixIt(HangoutRoom room, Circle c, HangoutMessage m, ClaudeFixSetup s, String what, Future<void> Function(String words) say) async {
     final id = m.id.replaceAll(RegExp(r'[^0-9A-Za-z]'), '').padRight(6, '0').substring(0, 6).toLowerCase();
     final branch = '$_id/fix-$id';
@@ -359,6 +366,7 @@ class ClaudeFixer extends ChangeNotifier {
         await say('I couldn\'t make a worktree for it: ${_firstLine(add.err.isEmpty ? base.err : add.err)}');
         return;
       }
+      await _parts(dir);
       final from = base.out.trim();
       await say('On it, on branch `$branch` in $repo. I\'ll write here when it\'s done.');
       if (killed) return;
@@ -598,6 +606,7 @@ class ClaudeFixer extends ChangeNotifier {
         await say('I couldn\'t make a clean copy of main for the release: ${_firstLine(add.err)}');
         return;
       }
+      await _parts(dir);
       final holder = (await _worktrees(repo))['main'];
       final short = tip.length > 8 ? tip.substring(0, 8) : tip;
       await say('Releasing Uplink $version from main ($short), in $dir. It takes an hour or two; I\'ll write here when it\'s out, or say @$_who stop.');
@@ -677,8 +686,8 @@ class ClaudeFixer extends ChangeNotifier {
           'The shared checkout is $repo, where other sessions may be working uncommitted: never edit, commit, check out or build anything there, except the last step.',
       '1. Check https://satellite.im/apk.json (curl -s) holds an older version than $version, and that no other tool/release or tool/deploy runs (ps -axo command). If one does, wait for it to end, checking every few minutes, up to an hour; then say so and stop.',
       '2. Copy the build caches in from the shared checkout with cp -Rc (APFS clones, instant): build/{tdlib,signal,p2p,gmsidecar,*-sidecar,public,phosphor,fallback-fonts,pixelarticons,hero3d}, android/app/src/main/jniLibs, native/p2p/target, native/voicefx/deepfilter/{build,target}, android/gradlew*, android/gradle/wrapper/gradle-wrapper.jar; whichever are there. Not build/app or build/macos. Then flutter pub get.',
-      '3. The version commit: version $version in pubspec.yaml with its build number one up, appVersion in lib/ui/settings_panes.dart, and an entry in lib/changelog.dart saying what changed since the last release (git log since the last "Uplink …" commit, worded for the person using the app; every note must match an icon rule of noteIcon in lib/ui/whats_new.dart, which test/whats_new_test.dart checks). Commit them as "Uplink $version".',
-      '4. The whole suite: flutter test, then cd relay && dart test. A file that fails under the whole run: run it alone before judging. A real failure stops the release: say what failed.',
+      '3. The version commit: version $version in pubspec.yaml with its build number one up, appVersion in lib/ui/settings/settings_panes.dart, and an entry in lib/changelog.dart saying what changed since the last release (git log since the last "Uplink …" commit, worded for the person using the app; every note must match an icon rule of noteIcon in lib/ui/shell/whats_new.dart, which test/ui/shell/whats_new_test.dart checks). Commit them as "Uplink $version".',
+      '4. The whole suite: flutter test, then cd services/relay && dart test. A file that fails under the whole run: run it alone before judging. A real failure stops the release: say what failed.',
       '5. Android and the site: node tool/release/release.mjs --no-web, then node tool/release/release-web.mjs --no-deploy, then compare every committed website/public/ file with the live copy on https://satellite.im (they must differ only in what this release changed), then node tool/release/release-web.mjs --no-build.',
       '6. The Mac: node tool/release/release-mac.mjs --notarize --publish (never --publish alone), then check the live https://satellite.im/mac.json has a dmg entry.',
       '7. Windows and Linux, built on GitHub\'s runners. Where RUNS_IN in tool/lib/runners.mjs is \'glyph\': shallow-clone git@github.com:InfamousVague/glyph.git into a new folder under /private/tmp, replace its messaging/ with git archive of the version commit (and where .github/workflows/linux.yml or windows.yml changed since glyph last had the app, port the change into glyph\'s messaging-linux.yml and messaging-windows.yml), commit, and git -C <that folder> push git@github.com:InfamousVague/glyph.git HEAD:main. '
@@ -713,7 +722,9 @@ class ClaudeFixer extends ChangeNotifier {
   static const projectBase = 'About Uplink, the project you are in: a private messenger built with Flutter (the Dart package is ghost_messaging) for Android, Mac, Windows, Linux and the browser. '
       'lib/ holds the app (lib/ui the screens, lib/net the routes and the relay link, lib/voice spaces and calls, lib/circles circles, lib/plugins the plugins, lib/me the profile and shop); '
       'test/ holds its tests (flutter test test/<file>_test.dart; pictures of screens under test/shots, redrawn with flutter test --update-goldens <file>); '
-      'relay/ is the relay server in Dart with its own tests (cd relay && dart test); lib/changelog.dart lists releases and docs/ has the designs. '
+      'services/relay/ is the relay server in Dart with its own tests (cd services/relay && dart test); '
+      'the folders named in .gitmodules are repositories of their own that Uplink only pins: don\'t change files in them, and say so where a fix belongs in one; '
+      'lib/changelog.dart lists releases and docs/ has the designs. '
       'Keep comments focused on the reasons for a decision. '
       'Words shown in the app must be translated: after changing them run dart run tool/l10n.dart, and add the new keys to every assets/l10n/app_<lang>.arb (test/l10n_test.dart checks). '
       'A commit message is one sentence or two saying what changed for the person using the app, in the style of git log.';

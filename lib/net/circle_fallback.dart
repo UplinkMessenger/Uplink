@@ -160,7 +160,7 @@ class CircleFallback extends ChangeNotifier {
   VoidCallback? onTick;
 
   /// Asked before reaching a circle's only relay up straight from this device: "Ana's relay will see your IP
-  /// address. Go on?" (lib/ui/circle_fallback_ui.dart sets it). Null: nobody to ask, so it doesn't.
+  /// address. Go on?" (lib/ui/network/circle_fallback_ui.dart sets it). Null: nobody to ask, so it doesn't.
   Future<bool> Function(String hostName)? confirm;
 
   AppState? _app;

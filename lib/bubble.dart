@@ -13,8 +13,8 @@ import 'kit/settings_type.dart' show pageText;
 import 'main.dart' show GhostMessagingApp;
 import 'sms.dart';
 import 'sounds.dart';
-import 'ui/common.dart' show PaneRoot;
-import 'ui/thread.dart';
+import 'ui/common/common.dart' show PaneRoot;
+import 'ui/chat/thread.dart';
 import 'voice/space_history.dart';
 
 /// A conversation's bubble on the side of the screen (GMFB-8, from @kevin: "It would be nice to have message bubbles

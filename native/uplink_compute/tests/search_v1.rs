@@ -1,5 +1,5 @@
 // Message search in Rust against the answers in native/uplink_compute/fixtures/search_v1.json.
-// test/command_search_v1_test.dart holds the Dart search to the same file, so the two find the same messages.
+// test/ui/command_palette/command_search_v1_test.dart holds the Dart search to the same file, so the two find the same messages.
 use std::sync::atomic::AtomicBool;
 
 use serde::Deserialize;

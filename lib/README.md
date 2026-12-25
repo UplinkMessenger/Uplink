@@ -45,7 +45,7 @@ A file ending in `_io`, `_web` or `_none` is one platform's half of the file wit
 
 | Folder | What it holds |
 | --- | --- |
-| [ui](ui/) | Every screen |
+| [ui](ui/) | Every screen, in a folder for each part of the app. [Its guide](ui/README.md) lists them |
 | [kit](kit/), [appearance](appearance/), [art](art/) | Shared controls, themes and drawn artwork |
 | [desktop](desktop/) | A computer's windows, storage and link to a phone |
 | [standalone](standalone/) | What lets a device run with no paired phone |

@@ -6,7 +6,7 @@ import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/shown_store.dart';
 import 'package:ghost_messaging/plugins/translate.dart';
-import 'package:ghost_messaging/ui/translated_card.dart';
+import 'package:ghost_messaging/ui/chat/translated_card.dart';
 
 import '../support/list_harness.dart';
 

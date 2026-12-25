@@ -19,8 +19,8 @@ final ValueNotifier<bool> onlineInUplink = ValueNotifier<bool>(true);
 /// third-party app may use. Every network runs on this device and talks to its own servers: nothing about it goes
 /// through ghost-sms.com.
 ///
-/// A network is one of [InboxNetwork]; the list shows each signed-in one as a tab of its own (lib/ui/conversations.dart)
-/// and its chats open in lib/ui/inbox_ui.dart.
+/// A network is one of [InboxNetwork]; the list shows each signed-in one as a tab of its own (lib/ui/chat/conversations.dart)
+/// and its chats open in lib/ui/inbox/inbox_ui.dart.
 
 // --- a group's details, and changing them
 
@@ -368,7 +368,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   }
 
   /// The file [fileId] is on this device after all, and nobody is told: what was kept of the messages showing it goes.
-  /// Or it could not be had: a picture asks for its file as it is drawn (lib/ui/inbox_ui.dart), so with the messages made
+  /// Or it could not be had: a picture asks for its file as it is drawn (lib/ui/inbox/inbox_ui.dart), so with the messages made
   /// anew it is asked for again when the chat is next drawn, not only once something in the chat changes.
   @protected
   void touchFile(int fileId) => _keptMessages.showing(fileId).forEach(touch);
@@ -480,7 +480,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// the test the list itself is filtered with: the Human check goes by this ([HumanCheck.candidate]).
   bool hasContact(String chatId) => contacts.any((k) => k.id == chatId);
 
-  /// How often a network has made that whole list, counted in a test (test/perf_audit6_inbox4_test.dart).
+  /// How often a network has made that whole list, counted in a test (test/inbox/perf_audit6_inbox4_test.dart).
   static int debugContactLists = 0;
 
   /// People we can message. Keep this separate from [contacts], which also
@@ -757,7 +757,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   Future<GroupDetails?> groupDetails(String chatId) async => null;
 
   /// Whether a group chat's header has Members, the group's people from [groupDetails] in a drawer
-  /// (lib/ui/group_members.dart).
+  /// (lib/ui/inbox/group_members.dart).
   bool get listsGroupMembers => false;
 
   /// Makes [change] to the group [chatId] on the network itself, where everyone in it sees it, and answers with the
@@ -765,7 +765,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   Future<GroupDetails?> changeGroup(String chatId, GroupChange change) => Future.error(UnsupportedError('$name groups can\'t be changed from here'));
 
   /// The picture of the person the network calls [user], as [InboxContact.avatar] is, where it is held on this device; null
-  /// for none. Asked by every line of a group's chat as it is drawn (lib/ui/flat_line.dart), so
+  /// for none. Asked by every line of a group's chat as it is drawn (lib/ui/chat/flat_line.dart), so
   /// nothing is worked out here and no one is asked who they are: at most a small picture the network already named is
   /// brought down.
   String? faceOf(String user) => null;

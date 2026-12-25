@@ -17,7 +17,7 @@ tool/build/build-ios-store.sh sim-local  # the Simulator, against a relay on thi
 
 The flag is a constant, so a release build leaves out everything it gates. App Review reads a feature that is there
 but switched off as a hidden one (2.3.1), so nothing left out can be turned back on by any switch, developer mode
-included. Tests draw the app as the store build with `StoreBuild.testAs(true)` (test/store_build_test.dart).
+included. Tests draw the app as the store build with `StoreBuild.testAs(true)` (test/plugins/store_build_test.dart).
 
 ## What it keeps
 
@@ -35,7 +35,7 @@ Each with the guideline it would fail. The Settings sections and built-in plugin
 | Left out | Where | Why |
 | --- | --- | --- |
 | Automatic Alpha Testers invitation | First launch and the banner above conversations | The public release skips tester recruitment and its relay lookup, including after account restore (2.2). Ordinary circle invitations still work. |
-| Other networks: Telegram, Signal, WhatsApp, Matrix, Google Messages, Discord (the inbox, Settings › Connections, their plugins, Discord servers in the rail) | lib/inbox/inbox.dart, lib/voice/discord.dart, lib/ui/shell.dart | They sign in to other companies' services as the person, through unofficial clients and helpers, which their terms forbid (5.2.2, 5.2.3); Signal and WhatsApp through a helper on another device. |
+| Other networks: Telegram, Signal, WhatsApp, Matrix, Google Messages, Discord (the inbox, Settings › Connections, their plugins, Discord servers in the rail) | lib/inbox/inbox.dart, lib/voice/discord.dart, lib/ui/shell/shell.dart | They sign in to other companies' services as the person, through unofficial clients and helpers, which their terms forbid (5.2.2, 5.2.3); Signal and WhatsApp through a helper on another device. |
 | Texts, the default SMS app, encrypted texts, Ghost Keyboard | Settings: texts, android, encryption, keyboard | Android's own; an iPhone gives apps no texts, and naming another phone platform is turned down (2.3.10). |
 | Stardust: the shop, the balance chip, Send stardust, the Stardust peek on a profile, levelling up a piece, "More in the shop", the bug bounty wording, the 0x address after sign-up | lib/ui/shop/shop_page.dart, conversations.dart, thread.dart, profile_bubble.dart, cosmetics_picker.dart, feedback_screen.dart, account_screens.dart | A currency bought and spent outside In-App Purchase for digital goods (3.1.1), earned for actions (3.2.2), and tied to crypto (3.1.5). It can come back as In-App Purchase later. |
 | Wallet (ETH and USDC) | plugin `wallet` | Crypto wallets only from an organisation's account, and crypto in chats is looked at hard (3.1.5). |
@@ -45,15 +45,15 @@ Each with the guideline it would fail. The Settings sections and built-in plugin
 | Codes, Kinds, Spam, Strangers, Cleaner, Quiet hours | plugins `codes`, `kinds`, `spam`, `strangers`, `cleaner`, `quiet` | They work on texts, which this build has none of: listed, they would be features that do nothing (2.1, 4.2). The Marketplace features Translate, Watch together and Record call instead. |
 | Discord cloner | plugin `discordcloner` | Reads a Discord server through the person's own account, which Discord doesn't allow other apps on; this build has no Discord to read it from. |
 | Human check | plugin `humancheck` | Sent from the person's account on another network, which this build has none of. |
-| Updates | Settings › Updates, What's new, the update card over the conversations, the look for a newer version as the app opens and as each page does, every update call (lib/sms.dart, lib/main.dart, lib/ui/conversations.dart) | The app downloading and installing itself; the App Store updates an App Store app (2.5.2, 2.4.5). |
+| Updates | Settings › Updates, What's new, the update card over the conversations, the look for a newer version as the app opens and as each page does, every update call (lib/sms.dart, lib/main.dart, lib/ui/chat/conversations.dart) | The app downloading and installing itself; the App Store updates an App Store app (2.5.2, 2.4.5). |
 | Developer mode, the app's API, Admin | Settings: developer, api, admin; lib/app_state.dart, lib/api | A hidden switch (2.3.1) that turns on scripts driving the app (2.5.2) and handing out Stardust. |
 | Local agent gateway | Settings › Agents, lib/api/server.dart | This build disables the local HTTP server used by delegated agents. |
 | Resource packs | lib/packs/resource_pack.dart | Drawn from a game's own pictures: someone else's work (5.2.1). The looks are drawn in plain stone. |
 | curl sync | lib/inbox/curl_sync.dart | Fetches and shares other apps' sign-ins. |
-| The Alpha pack's gift sheet ("Thanks for testing Uplink early") | lib/ui/pack_gift.dart | Reads as a test version (2.2). The pack is worn all the same. |
-| Linked accounts that are "Coming soon", or that the relay can't sign in to yet; the Address (0x…) row; the texts' Encryption key | lib/ui/me.dart, lib/ui/account_screens.dart | Placeholders and features that don't work (2.1); an 0x address reads as a crypto wallet's (3.1.5). |
+| The Alpha pack's gift sheet ("Thanks for testing Uplink early") | lib/ui/look/pack_gift.dart | Reads as a test version (2.2). The pack is worn all the same. |
+| Linked accounts that are "Coming soon", or that the relay can't sign in to yet; the Address (0x…) row; the texts' Encryption key | lib/ui/people/me.dart, lib/ui/account/account_screens.dart | Placeholders and features that don't work (2.1); an 0x address reads as a crypto wallet's (3.1.5). |
 | The iPhone as a computer paired with an Android phone | lib/main.dart | Needs an Android phone (2.3.10); the iPhone is always a device of its own. |
-| Signing in by scanning a code with a phone (the sign-in screen's Phone tab) | lib/ui/account_screens.dart | Only Uplink on an Android phone scans the code (2.3.10), and the screen said so. Username and password, or the recovery words, sign in. |
+| Signing in by scanning a code with a phone (the sign-in screen's Phone tab) | lib/ui/account/account_screens.dart | Only Uplink on an Android phone scans the code (2.3.10), and the screen said so. Username and password, or the recovery words, sign in. |
 
 ## What it adds
 

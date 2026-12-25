@@ -129,7 +129,7 @@ class Conversation {
 
   /// Whether [o] is this conversation with nothing in it changed: every field above, and everyone in it. What a list read
   /// again is held against ([sameConversations]), so a field left out here would be one the list never hears change:
-  /// test/perf_audit6_list2_test.dart reads the fields from this file.
+  /// test/ui/chat/perf_audit6_list2_test.dart reads the fields from this file.
   bool same(Conversation o) =>
       id == o.id &&
       date == o.date &&
@@ -191,7 +191,7 @@ class Attachment {
   /// ending is asked instead (GMFB-60: a sound.ogg and a photo.heic that came so were each a file's row).
   bool get _untyped => type.isEmpty || type.endsWith('/octet-stream');
 
-  /// A picture: drawn as one, or as a file's row where this device can't read it (lib/ui/thread.dart).
+  /// A picture: drawn as one, or as a file's row where this device can't read it (lib/ui/chat/thread.dart).
   bool get isImage => type.startsWith('image/') || (_untyped && FileKind.drawsAsPicture(name ?? ''));
 
   /// Sound: a voice message (android Voice.kt records them) or a sound's file, drawn with a player.
@@ -200,7 +200,7 @@ class Attachment {
   /// The endings an untyped file is taken as sound by: the common ones, Ogg's among them (.ogg, .oga, .opus).
   static const _sounds = {'ogg', 'oga', 'opus', 'mp3', 'm4a', 'aac', 'wav', 'flac'};
 
-  /// A video: drawn as a picture of where it starts, with a button that plays it (lib/ui/video.dart).
+  /// A video: drawn as a picture of where it starts, with a button that plays it (lib/ui/calls/video.dart).
   bool get isVideo => type.startsWith('video/');
 
   /// The ending a file of this kind goes by, for a player that tells the kind by it: the name's own where it has a
@@ -222,7 +222,7 @@ class Attachment {
   bool get isSticker => isImage && (name ?? '').split('/').last.startsWith('ghost-sticker');
 
   /// Whether [other] says everything this does: each field is here, and a new one belongs here too
-  /// (test/perf_audit6_dm_test.dart fails until it is).
+  /// (test/friends/perf_audit6_dm_test.dart fails until it is).
   bool same(Attachment other) => id == other.id && type == other.type && name == other.name;
 }
 
@@ -327,8 +327,8 @@ class Message {
   String get key => '$kind:$id';
 
   /// Whether [other] says everything this does: a conversation read again keeps the messages it had, so that only the
-  /// rows of those that changed are drawn (lib/ui/thread.dart). Each field is here, and a new one belongs here too
-  /// (test/perf_audit6_dm_test.dart fails until it is).
+  /// rows of those that changed are drawn (lib/ui/chat/thread.dart). Each field is here, and a new one belongs here too
+  /// (test/friends/perf_audit6_dm_test.dart fails until it is).
   bool same(Message other) =>
       id == other.id &&
       kind == other.kind &&
@@ -403,7 +403,7 @@ class MmsStatus {
       );
 
   /// Whether [other] says everything this does: each field is here, and a new one belongs here too
-  /// (test/perf_audit6_dm_test.dart fails until it is).
+  /// (test/friends/perf_audit6_dm_test.dart fails until it is).
   bool same(MmsStatus other) =>
       dataOn == other.dataOn &&
       carrier == other.carrier &&
@@ -513,7 +513,7 @@ class SmsStatus {
   bool get usable => isDefault || beside;
 
   /// Whether [other] says everything this does: each field is here, and a new one belongs here too, as in the other
-  /// answers that Settings compares with the last ones (test/perf_audit6_settings2_test.dart fails until it is).
+  /// answers that Settings compares with the last ones (test/ui/settings/perf_audit6_settings2_test.dart fails until it is).
   bool same(SmsStatus other) =>
       battery == other.battery &&
       isDefault == other.isDefault &&
@@ -563,7 +563,7 @@ class E2eState {
   E2eState withFriend(String friend) => E2eState(address: address, state: state, verified: verified, changed: changed, safety: safety, person: person, hasGhost: hasGhost, declined: declined, plain: plain, friend: friend, id: id, otherIds: otherIds);
 
   /// Whether [other] says everything this does: each field is here, and a new one belongs here too
-  /// (test/perf_audit6_thread_test.dart fails until it is).
+  /// (test/ui/chat/perf_audit6_thread_test.dart fails until it is).
   bool same(E2eState other) =>
       address == other.address &&
       state == other.state &&
@@ -1782,7 +1782,7 @@ class Sms {
   /// then. Answers what was read of it. Never for a contact's face, which is drawn all over the app.
   Future<Uint8List?>? dropPhoto(String uri) => _photos.remove(uri);
 
-  /// The files of messages drawn while they are being sent (lib/ui/thread.dart), by the numbers their rows know them
+  /// The files of messages drawn while they are being sent (lib/ui/chat/thread.dart), by the numbers their rows know them
   /// by: where each is, and whether its name says it is no picture. No more than that stays of one once its row goes.
   final _drafts = <int, ({String uri, bool notPicture})>{};
 
@@ -1843,7 +1843,7 @@ class Sms {
       _pictures.any((p) => head.length >= p.$1 + p.$2.length && p.$2.indexed.every((b) => head[p.$1 + b.$1] == b.$2));
 
   /// What is held in memory by [photo], [part] and [partToDraw], each file counted once, for a test to count
-  /// (test/perf_audit6_pics2_test.dart). Those an earlier test read never answer in a later one, and are left out.
+  /// (test/inbox/perf_audit6_pics2_test.dart). Those an earlier test read never answer in a later one, and are left out.
   @visibleForTesting
   Future<({int files, int bytes})> heldForTest() async {
     final held = Set<Uint8List>.identity();
@@ -1914,11 +1914,11 @@ class Sms {
     _partFiles.removeWhere((_, file) => file.target == null);
   }
 
-  /// A picture held here before the phone has it: a message drawn while it is sending (lib/ui/thread.dart).
+  /// A picture held here before the phone has it: a message drawn while it is sending (lib/ui/chat/thread.dart).
   void holdPart(int id, Future<Uint8List?> bytes) => _parts[id] = bytes;
 
   /// How many of [part]'s pictures are kept, and their files' bytes in all, for a test to count
-  /// (test/perf_audit6_memory2_test.dart).
+  /// (test/perf/perf_audit6_memory2_test.dart).
   @visibleForTesting
   Future<({int pictures, int bytes})> partsHeld() async {
     final held = [for (final read in [..._parts.values]) (await read)?.length ?? 0];
@@ -1997,7 +1997,7 @@ class Sms {
     }
   }
 
-  /// The video [a] as a file the app's own player opens (lib/ui/video_screen.dart): on the phone android Video.kt's
+  /// The video [a] as a file the app's own player opens (lib/ui/calls/video_screen.dart): on the phone android Video.kt's
   /// videoFile; on a computer a copy of the phone's bytes (lib/desktop/remote.dart videoCopy). Null where it can't be had.
   Future<String?> videoFile(Attachment a) => _calls.invokeMethod<String>('videoFile', {'part': a.id, 'ending': a.ending});
 

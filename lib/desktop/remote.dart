@@ -157,7 +157,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// How many of a conversation's newest messages are asked for when the phone says it changed.
   static const window = 40;
 
-  /// How many messages a conversation asks for as it opens (lib/ui/thread.dart): what is fetched ahead for the
+  /// How many messages a conversation asks for as it opens (lib/ui/chat/thread.dart): what is fetched ahead for the
   /// conversations at the top of the list.
   static const opening = 120;
 
@@ -739,7 +739,7 @@ class LinkCalls implements SmsCalls, CapableCalls {
       // handed over in pieces first ([_handOver]).
       case 'pickImages':
         return MacPlatform.pickPictures();
-      // A Telegram chat's + and a file it was sent (lib/ui/inbox_ui.dart): chosen and opened on the computer itself,
+      // A Telegram chat's + and a file it was sent (lib/ui/inbox/inbox_ui.dart): chosen and opened on the computer itself,
       // which runs its own Telegram.
       // Any file, not only pictures: the Mac's Open panel for every kind (lib/files/file_platform.dart), which a Files
       // space chooses with too.
@@ -872,9 +872,9 @@ class LinkCalls implements SmsCalls, CapableCalls {
         }
       case 'part':
         return _part((a['id'] as num).toInt());
-      // A video (lib/ui/video.dart): its bytes are the phone's, brought over as a picture's are; the Mac makes the
+      // A video (lib/ui/calls/video.dart): its bytes are the phone's, brought over as a picture's are; the Mac makes the
       // picture of where it starts (macos/Runner/DeskVideo.swift), and the app's own player plays it from a file
-      // (lib/ui/video_screen.dart).
+      // (lib/ui/calls/video_screen.dart).
       case 'videoPreview':
         final id = (a['part'] as num).toInt();
         final bytes = await _video(id);

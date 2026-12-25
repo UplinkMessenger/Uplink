@@ -9,15 +9,15 @@ import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
-import '../../ui/common.dart';
-import '../../ui/computers.dart';
+import '../../ui/common/common.dart';
+import '../../ui/account/computers.dart';
 import '../desk.dart';
 import '../link/link.dart';
 import 'qr.dart';
 import '../../kit/semantic_colors.dart';
 
 /// The Mac's setup wizard: how to connect, the code for the phone to scan, the six digits to compare.
-/// What it drives is [PhoneLink]; the phone's half of it is lib/ui/computers.dart.
+/// What it drives is [PhoneLink]; the phone's half of it is lib/ui/account/computers.dart.
 class PairWizard extends StatefulWidget {
   const PairWizard({super.key, this.skipLabel, this.onSkip});
 

@@ -1,4 +1,4 @@
-// Reading the old messages of a cloned Discord server (lib/ui/discord_archive_view.dart): parts that overlap, files
+// Reading the old messages of a cloned Discord server (lib/ui/inbox/discord_archive_view.dart): parts that overlap, files
 // that are missing, and the circle's own automod over what is shown.
 import 'dart:convert';
 
@@ -8,7 +8,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/automod/automod.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/discord_clone/archive.dart';
-import 'package:ghost_messaging/ui/discord_archive_view.dart';
+import 'package:ghost_messaging/ui/inbox/discord_archive_view.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/archive_fake.dart';

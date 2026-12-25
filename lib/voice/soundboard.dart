@@ -1,10 +1,10 @@
 /// A call's soundboard: pads that play a short sound on
 /// every device in the call. The plugin (lib/plugins/soundboard.dart) puts it in a call's menu and a space's header;
-/// the pads are lib/ui/soundboard_screen.dart.
+/// the pads are lib/ui/calls/soundboard_screen.dart.
 ///
 /// - No sound is sent. Whoever presses a pad says which sound in the call ('sb' in its room, sealed as everything said
 ///   there is), and each device plays its own copy: one of the app's own ([builtInSounds], assets/soundboard, made by
-///   tool/generators/soundboard_sounds.py), or one of the circle's.
+///   generators/soundboard_sounds.py in UplinkMessenger/design), or one of the circle's.
 /// - A circle's own sounds are clips its owner or admins added. Each is sealed and kept where the circle's banner is
 ///   (Circle.bannerChannel), and named with its key in the circle's signed manifest, among the plugin's choices for the
 ///   circle (`pl.soundboard.snd`). So only what whoever may change the circle put there can be played at anyone: a
@@ -25,7 +25,7 @@ import '../app_state.dart';
 import '../circles/circles.dart';
 import '../files/files_model.dart' show SpaceFile;
 import '../plugins/soundboard.dart' show SoundboardPlugin;
-import '../ui/video_engine.dart';
+import '../ui/calls/video_engine.dart';
 import 'channels.dart';
 import 'voice.dart';
 
@@ -399,7 +399,7 @@ class Soundboard extends ChangeNotifier {
     return getClip(c.bannerChannel, f);
   }
 
-  /// The player for this device (lib/ui/video_engine.dart: libmpv on the computers and Android, AVFoundation on an
+  /// The player for this device (lib/ui/calls/video_engine.dart: libmpv on the computers and Android, AVFoundation on an
   /// iPhone), opened for one clip and let go when it has played, or at [boardPlayMost].
   static Future<void> playClip(String path, double volume) async {
     final e = VideoEngine.make();

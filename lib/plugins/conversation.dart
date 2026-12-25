@@ -1,6 +1,6 @@
 /// What a conversation's screen asks the plugins for, ready to put in place: the buttons for its header, the buttons
 /// for its composer's row, the lines for a message's menu, what goes under a message, and the facts a message's words
-/// are shown by ([words]: the Translate plugin's). lib/ui/thread.dart asks for each, with
+/// are shown by ([words]: the Translate plugin's). lib/ui/chat/thread.dart asks for each, with
 /// `late final _plugins = ConversationPlugins(thread: widget.thread, people: () => _people, write: …)`.
 library;
 
@@ -13,8 +13,8 @@ import 'package:glacier/glacier.dart';
 import '../app_state.dart';
 import '../local_ai.dart' show AiLine;
 import '../sms.dart';
-import '../ui/common.dart';
-import '../ui/link_cards.dart';
+import '../ui/common/common.dart';
+import '../ui/chat/link_cards.dart';
 import 'list.dart' show PluginEffects, SmsEffects;
 import 'plugin.dart';
 import 'registry.dart';
