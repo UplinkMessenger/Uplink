@@ -43,6 +43,24 @@ void main() {
     expect(told, hasLength(5));
   });
 
+  test('a sign-in approved in another app keeps it too, and hands over to the network without a word', () {
+    final told = <List<String>>[];
+    final k = KeepRunning(keep: (names, {required calls}) => told.add(names));
+    k.signingIn(null);
+    expect(told, isEmpty);
+    k.signingIn('Discord');
+    expect(told, [['Discord']]);
+    // Signed in: the network keeps it now, in whatever order they come.
+    k.networks(const ['Discord']);
+    k.signingIn(null);
+    expect(told, hasLength(1));
+    // Given up: the reason goes with it.
+    k.networks(const []);
+    k.signingIn('Discord');
+    k.signingIn(null);
+    expect(told.last, isEmpty);
+  });
+
   test('it follows the person\'s choice, which is off until switched on', () {
     final app = AppState();
     final told = <bool>[];

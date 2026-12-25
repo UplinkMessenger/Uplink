@@ -1552,6 +1552,10 @@ class Sms {
   /// browser. True where something took it.
   Future<bool> openLink(String address) async => await _calls.invokeMethod<bool>('openLink', {'url': address}) ?? false;
 
+  /// Opens a web address in the one Android app named [app] (its package), never in a browser. False where the phone has
+  /// no such app, or it doesn't take the address.
+  Future<bool> openLinkIn(String address, {required String app}) async => await _calls.invokeMethod<bool>('openLink', {'url': address, 'app': app}) ?? false;
+
   /// Open, in turn: the old app's settings (RCS chats is in them), Android's page for this app (⋮ › Allow restricted
   /// settings), Android's Default apps, and Google's page that turns RCS off for a number with a code it texts.
   Future<void> openOldApp() => _calls.invokeMethod('openOldApp');

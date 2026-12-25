@@ -38,8 +38,9 @@ bool get _onComputer => switch (NativeClient.current) {
   NativeClient.desktop || NativeClient.browser || NativeClient.other => true,
 };
 
-/// Whether [s] is signed in to with a code here. A phone can't scan its own screen, so it is offered none.
-bool _codeHere(HelperService s) => s.byCode && _onComputer;
+/// Whether [s] is signed in to with a code here: scanned from a computer's screen, or handed to the service's own app on
+/// the same Android phone.
+bool _codeHere(HelperService s) => s.byCode && (_onComputer || NativeClient.current == NativeClient.android && s.androidApp != null);
 
 /// Whether [s]'s own sign-in page can be shown in this app.
 bool _pageHere(HelperService s) => s.page != null && SignInPage.here;
@@ -433,10 +434,10 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
           ]),
         );
     return [
-      if (_s.byCode && _onComputer)
+      if (_codeHere(_s))
         Padding(
           padding: EdgeInsets.only(bottom: t.space(4)),
-          child: Align(alignment: AlignmentDirectional.centerStart, child: button('Scan a code instead', () => _way(_Way.code), key: const ValueKey('helper-by-code'))),
+          child: Align(alignment: AlignmentDirectional.centerStart, child: button(_onComputer ? 'Scan a code instead' : 'Approve it in {name} instead'.tf({'name': _s.name}), () => _way(_Way.code), key: const ValueKey('helper-by-code'))),
         ),
       if (_pageHere(_s))
         Padding(

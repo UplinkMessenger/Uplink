@@ -13,6 +13,9 @@ import '../app_state.dart';
 ///   app Android has put away is not. With **Ring when the app is closed** on ([key], off unless switched on), the
 ///   app is kept running and goes on hearing, so the call rings, full screen on a locked phone as a phone's call is.
 ///
+/// And for the few minutes a sign-in is approved in another app on the same phone ([signingIn]): Android cuts the
+/// connection of an app out of sight, and the approval is told over it.
+///
 /// What it costs is said where it is switched on (lib/ui/settings/settings_panes.dart, [reachHint]): a quiet notification that
 /// Android asks for, some battery, and Android's leave to run while the phone sleeps ([sleepHint]). It keeps a running
 /// app; it can't start one, so after the phone restarts the app is opened once (android Reach.kt says so then).
@@ -45,6 +48,7 @@ class KeepRunning {
   static const sleepAllowedHint = 'Android lets Uplink run while the phone sleeps, so a call can ring then too.';
 
   List<String> _networks = const [];
+  String? _signingIn;
   bool _calls = false;
   List<String>? _saidNetworks;
   bool? _saidCalls;
@@ -52,6 +56,13 @@ class KeepRunning {
   /// The networks signed in, by name, as they change.
   void networks(List<String> names) {
     _networks = List.of(names);
+    _say();
+  }
+
+  /// The network being signed in to by an approval in another app, by name; null once that is over. Named with the
+  /// networks signed in, so nothing is started anew, which Android refuses out of sight, when it joins them.
+  void signingIn(String? name) {
+    _signingIn = name;
     _say();
   }
 
@@ -69,15 +80,17 @@ class KeepRunning {
   }
 
   void _say() {
-    if (listEquals(_networks, _saidNetworks) && _calls == _saidCalls) return;
+    final names = [..._networks, if (!_networks.contains(_signingIn)) ?_signingIn];
+    // In another order they are the same reasons.
+    if (setEquals(names.toSet(), _saidNetworks?.toSet()) && _calls == _saidCalls) return;
     // Nothing kept for, and nothing ever was: nothing to stop.
-    if (_saidNetworks == null && _networks.isEmpty && !_calls) {
+    if (_saidNetworks == null && names.isEmpty && !_calls) {
       _saidNetworks = const [];
       _saidCalls = false;
       return;
     }
-    _saidNetworks = _networks;
+    _saidNetworks = names;
     _saidCalls = _calls;
-    keep(_networks, calls: _calls);
+    keep(names, calls: _calls);
   }
 }

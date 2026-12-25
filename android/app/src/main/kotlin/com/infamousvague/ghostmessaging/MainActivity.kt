@@ -748,7 +748,7 @@ open class MainActivity : FlutterActivity() {
                 // Coming from another texting app (Arriving.kt): what can be seen of it, and the ways out of its traps.
                 "arriving" -> bg { Arriving.state(applicationContext) }
 // A link pressed in a message (lib/chat/links.dart): the phone's browser, and only for a web address.
-                "openLink" -> result.success(Arriving.openLink(this, call.argument<String>("url") ?: ""))
+                "openLink" -> result.success(Arriving.openLink(this, call.argument<String>("url") ?: "", call.argument<String>("app")))
                 // Summaries of unread conversations by the phone's own model (Summaries.kt).
                 "summaryStatus" -> bg { Summaries.status(this) }
                 "summaryPrepare" -> bg { Summaries.prepare(this) }

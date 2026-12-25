@@ -59,6 +59,7 @@ class HelperService {
     this.workspaceFeatures = WorkspaceFeature.values,
     this.sharesPresence = false,
     this.byCode = false,
+    this.androidApp,
     this.page,
   });
 
@@ -66,6 +67,10 @@ class HelperService {
   /// The helper makes the session for itself, so it stays on this device ([AccountHelper.heldSignIn]). A browser's sign-in
   /// is still taken, as another way.
   final bool byCode;
+
+  /// The service's own app on Android, which opens the code's link straight to its approval: how a phone signs in with a
+  /// code, having no second screen to scan it from.
+  final String? androidApp;
 
   /// Its own sign-in page, shown in the app where the app can ([SignInPage.here]): Messenger's, Instagram's, X's and
   /// Slack's. A browser's sign-in is still taken, as another way.
@@ -197,6 +202,7 @@ const discordService = HelperService(
   copyFrom: 'any request to discord.com/api (the one with an authorization header)',
   also: 'Discord\'s terms forbid automating a user account, and Discord can disable an account it finds doing so.',
   byCode: true,
+  androidApp: 'com.discord',
   // Each server the account is in is a workspace on the rail, its text channels under their categories. Its direct
   // messages are the account's, so they stay among the conversations. The rest of what a Slack
   // workspace offers is there (native/bridges/discord/PROTOCOL.md, Servers), but browsing channels to join (Discord has none)
