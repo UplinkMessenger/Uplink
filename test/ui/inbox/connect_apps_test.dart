@@ -4,12 +4,18 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app/app_seen.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/inbox/connect_apps.dart';
+import 'package:ghost_messaging/ui/inbox/connect_logos.dart';
+import 'package:ghost_messaging/ui/look/logo_pieces.dart' show LogoChangePainter;
+import 'package:ghost_messaging/ui/motion/motion.dart' show ApartPaint;
+import 'package:ghost_messaging/ui/people/me.dart' show NetworkMark;
 import 'package:ghost_messaging/ui/account/desk_setup.dart';
 import 'package:ghost_messaging/ui/account/desk_setup_steps.dart';
 import 'package:ghost_messaging/ui/inbox/inbox_signin_helper.dart' show HelperSignInScreen;
@@ -176,6 +182,90 @@ void main() {
     await settle(tester);
     expect(_key('connect-window'), findsNothing);
     expect(app.choice(DeskSetup.pref, ''), '', reason: 'the set-up is not touched');
+  });
+
+  group('the ring shows the apps\' own logos', () {
+    ConnectLogosState logos(WidgetTester tester) => tester.state(find.byType(ConnectLogos));
+    LogoChangePainter painter(WidgetTester tester) => tester.widget<ApartPaint>(_in('rail-connect', find.byType(ApartPaint))).painter! as LogoChangePainter;
+    /// Waits for the next change to set out: how long that took.
+    Future<int> next(WidgetTester tester) async {
+      final was = logos(tester).app;
+      var ms = 0;
+      for (; logos(tester).app == was && ms < 5000; ms += 50) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      return ms;
+    }
+
+    /// Lets it get there.
+    Future<void> landed(WidgetTester tester) async {
+      await tester.pump(const Duration(milliseconds: ConnectLogos.change + 50));
+      await tester.pump();
+    }
+
+    final nets = [_Net('discord'), _Net('slack'), _Net('telegram'), _Net('teams', here: false)];
+    tearDown(() => AppSeen.front.value = true);
+
+    testWidgets('one after the other, in their colours, with no link', (tester) async {
+      await shell(tester, nets);
+      expect(_in('rail-connect', find.byType(AppIcon)), findsNothing, reason: 'no icon but the logos');
+      final seen = <String>[logos(tester).app];
+      for (var i = 0; i < 4; i++) {
+        await next(tester);
+        seen.add(logos(tester).app);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(painter(tester).clock.value, inExclusiveRange(0, 1), reason: 'on its way');
+        await landed(tester);
+        expect(painter(tester).clock.value, 1);
+      }
+      expect([for (final (i, app) in seen.indexed) if (i == 0 || app != seen[i - 1]) app], hasLength(5), reason: 'each time another one: $seen');
+      final from = ['discord', 'slack', 'telegram'].indexOf(seen.first);
+      expect(seen, [for (var i = 0; i < 5; i++) ['discord', 'slack', 'telegram'][(from + i) % 3]], reason: 'in the window\'s order, and round again');
+      while (logos(tester).app != 'telegram') {
+        await next(tester);
+      }
+      await landed(tester);
+      expect([painter(tester).before, painter(tester).after], [
+        tester.element(find.byType(ConnectLogos)).tokens.color('app-ink'), // Slack's aubergine can't be seen on the dark
+        NetworkMark.brandColor('telegram'),
+      ]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('nothing is drawn between two changes, and none comes while the app is not the one being used', (tester) async {
+      await shell(tester, nets);
+      await next(tester);
+      await landed(tester);
+      expect(await next(tester), closeTo(ConnectLogos.every.inMilliseconds - ConnectLogos.change, 150));
+      await landed(tester);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      final at = logos(tester).app;
+      AppSeen.front.value = false;
+      await tester.pump(const Duration(minutes: 1));
+      expect(logos(tester).app, at);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      AppSeen.front.value = true;
+      await tester.pump(ConnectLogos.every);
+      expect(logos(tester).app, isNot(at));
+      await settle(tester);
+    });
+
+    testWidgets('with motion off the next logo is simply there', (tester) async {
+      final app = await shell(tester, nets);
+      app.set('interface_motion', 'off');
+      await settle(tester);
+      final at = logos(tester).app;
+      await tester.pump(ConnectLogos.every);
+      await tester.pump();
+      expect(logos(tester).app, isNot(at));
+      expect(painter(tester).clock.value, 1);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+
+    testWidgets('before the networks say what they can do, every known app', (tester) async {
+      await shell(tester, [_Net('discord', here: false)]);
+      expect(ConnectLogos.apps, ['discord', 'slack', 'telegram', 'whatsapp', 'signal', 'messenger', 'instagram', 'twitter']);
+    });
   });
 
   testWidgets('no Connect on a phone', (tester) async {

@@ -70,6 +70,7 @@ import '../command_palette/command_palette.dart';
 import '../common/common.dart';
 import '../chat/compose.dart';
 import '../inbox/connect_apps.dart' show connectHere, showConnect;
+import '../inbox/connect_logos.dart' show ConnectLogos;
 import '../people/contacts.dart';
 import '../chat/conversations.dart';
 import '../dialup/dialup.dart';
@@ -1965,8 +1966,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               // The wallet under them, in its own page the whole window's (lib/ui/wallet/wallet_home.dart): not in
               // the App Store build, which has no wallet (lib/store_build.dart).
               items: [
-                // The other apps whose chats can come in, under More (lib/ui/inbox/connect_apps.dart).
-                if (connectHere) const NavItem(id: 'connect', icon: Lucide.link, label: 'Connect'),
+                // The other apps whose chats can come in: a ring of its own under More, never a row in More's menu
+                // (lib/ui/inbox/connect_apps.dart). It shows their logos, one after the other.
+                if (connectHere) const NavItem(id: 'connect', icon: Lucide.link, label: 'Connect', mark: ConnectLogos.new),
                 for (final r in rings)
                   if (r.id != 'messages' && r.id != 'archive') ...[
                     r,

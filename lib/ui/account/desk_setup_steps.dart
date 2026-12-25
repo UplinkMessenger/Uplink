@@ -157,9 +157,6 @@ class _AppTile extends StatelessWidget {
     final name = setupAppName(app);
     final said = connected ? 'Connected'.t : status;
     final network = me.networks.where((n) => n.id == app.id).firstOrNull ?? Network(app.id, name, 'blue', name.characters.first, signIn: false);
-    // A dark mark (Slack's aubergine) is all but gone on a dark page: in the page's ink there, as X's is.
-    final brand = NetworkMark.brandColor(app.id);
-    final faint = t.isDark && brand != null && contrast(brand, t.color('app-paper-2')) < 2;
     return Semantics(
       // A tile that is picked is a choice made; one that is connected only says so.
       selected: picked,
@@ -184,7 +181,7 @@ class _AppTile extends StatelessWidget {
                   Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     IconTheme.merge(
                       data: IconThemeData(color: ink),
-                      child: app.id == androidTexts ? AppIcon(Lucide.smartphone, size: 30, color: t.online, wash: false) : NetworkMark(network, size: 30, tint: faint ? ink : null),
+                      child: app.id == androidTexts ? AppIcon(Lucide.smartphone, size: 30, color: t.online, wash: false) : NetworkMark(network, size: 30, tint: NetworkMark.colorOn(t, app.id, t.color('app-paper-2'))),
                     ),
                     const Spacer(),
                     _Mark(on: on, busy: busy),

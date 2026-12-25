@@ -15,9 +15,13 @@ import '../motion/roll.dart' show RailCount;
 
 /// One place the navigation pill goes to: one ring.
 class NavItem {
-  const NavItem({required this.id, required this.icon, required this.label, this.short, this.count = 0, this.menu, this.logo = false, this.disabled = false});
+  const NavItem({required this.id, required this.icon, required this.label, this.short, this.count = 0, this.menu, this.mark, this.logo = false, this.disabled = false});
   final String id;
   final LucideIcon icon;
+
+  /// Drawn on its ring in place of [icon], where one icon would not say it: given how large the icon would be. Connect's
+  /// changes from app to app (lib/ui/inbox/connect_logos.dart).
+  final Widget Function(double size)? mark;
 
   /// Whether this destination is visible but unavailable in the rail flyout.
   final bool disabled;
@@ -348,7 +352,7 @@ class _RingState extends State<_Ring> {
         onPressed: onPressed,
         semanticLabel: item.label,
         builder: (context, state) {
-          final mark = AppIcon(item.icon, size: size, strokeWidth: stroke, color: ink, wash: false);
+          final mark = item.mark?.call(size) ?? AppIcon(item.icon, size: size, strokeWidth: stroke, color: ink, wash: false);
           final Widget round = item.logo
               ? _logo(t, item.icon, ring, shown, state)
               : shown
@@ -432,7 +436,7 @@ extension on _RingState {
         faceHeight: side,
         minFaceWidth: side,
         padding: EdgeInsets.zero,
-        child: AppIcon(item.icon, size: 18, strokeWidth: shown ? 2.2 : 2, color: c.onChrome, wash: false),
+        child: item.mark?.call(18) ?? AppIcon(item.icon, size: 18, strokeWidth: shown ? 2.2 : 2, color: c.onChrome, wash: false),
       );
       return HoverTip(
         message: item.label,

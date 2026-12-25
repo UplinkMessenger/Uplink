@@ -18,7 +18,7 @@ Uplink moves so a person can tell where something came from, where it went and w
 - **Four lengths.** 120 ms for a touch, 200 for something small, 280 for a row or a bar, 380 for a panel or a page. One-shots, stagger included, end within 600 ms. The few that may take longer are named under [The moments people wait for](#the-moments-people-wait-for) and [What a chat shows of the people in it](#what-a-chat-shows-of-the-people-in-it).
 - **Tone before colour, and never a wobble.** Emphasis is light passing over a surface. No bounce, squash or spin.
 - **Only one thing leads.** Everything else follows it on the same clock or stays still.
-- **Nothing runs at rest.** A screen nobody is touching schedules no frames. Trace loops only while real work is pending. The two stars of the invite pass are the one ornament that keeps moving, at half the screen's rate and only where they are seen.
+- **Nothing runs at rest.** A screen nobody is touching schedules no frames. Trace loops only while real work is pending. Two things keep moving all the same. The two stars of the invite pass do, at half the screen's rate and only where they are seen. The rail's Connect ring does, as Matt asked on 2026-12-25: every two and a half seconds the logo on it becomes the next app's, in 600 ms, and nothing is drawn between two changes or while Uplink is not the app being used.
 - **Interruptible.** A second tap starts from where the first had got to.
 - **Move the picture, not the thing.** Rows take their final size on the first frame, and what moves is a finished picture in a layer of its own. It is painted as it sets out and as it lands, never between, and what is round it no more than that. At rest the layer is gone.
 - **Stop when there is nothing left to see.** The arriving curve is within a quarter of a point of its end after four fifths of its time. The clock lands there.
@@ -110,6 +110,7 @@ The three screen-specific widgets still use explicit imports. Use `fold.dart` fo
 | `TraceBorder`, `DrawnTick`, `DrawnSeal` | Work under way round an edge, and the mark it ends in. |
 | `ShareRing`, `CountBars` | How much of a whole there is, as a ring; so many of so many, as bars. Both go on from where they stood. |
 | `IconChange` | An icon that becomes another: mute and unmute, play and pause. Between an icon and the same one struck out, the line is drawn. `from` has it arrive as one icon and turn into the next. |
+| `LogoChange` (`lib/ui/look/logo_pieces.dart`) | An app's logo in lines that becomes another's, in eight pieces. `ConnectLogos` is the Connect ring's, in the apps' own colours. Its logos stand alone, with no link before or between them. |
 | `PictureIn` | A picture that had to be waited for. One that was there at once is simply there. |
 | `PickTick`, `PickMark` | A choice being made: the tick of a chosen colour, person or answer. |
 | `CopyAnswer`, `CopyMark` | A Copy that says it was done. Copy buttons and Copy rows have it already. |

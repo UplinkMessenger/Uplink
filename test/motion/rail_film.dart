@@ -41,6 +41,13 @@ void main() {
     });
   }, () => data);
 
+  film('connect-logos', 'Pieces: the apps Connect can bring in', (f) async {
+    await f.open();
+    final at = f.tester.getCenter(find.byKey(const ValueKey('rail-connect')));
+    f.hideHand();
+    await f.shoot('connect-logos', Rect.fromCenter(center: Offset(34, at.dy), width: 68, height: 150), () => f.roll(9 * 2500));
+  }, () => data);
+
   film('logo-signal', 'Signal: the logo pointed at and pressed', (f) async {
     await f.open();
     final home = find.byKey(const ValueKey('rail-home'));

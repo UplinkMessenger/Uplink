@@ -11,6 +11,7 @@ import 'package:uplink_icons/svg_path.dart';
 
 import '../common/boned.dart';
 import '../../analytics/analytics.dart';
+import '../../appearance/custom_theme.dart' show contrast;
 import '../../art/app_icon.dart';
 import '../../kit/settings_kit.dart';
 import '../../me/me.dart';
@@ -86,6 +87,13 @@ class NetworkMark extends StatelessWidget {
   static const _companyOf = {'messenger': 'messenger.com', 'instagram': 'instagram.com', 'linkedin': 'linkedin.com', 'discord': 'discord.com', 'twitter': 'x.com', 'slack': 'slack.com'};
 
   static Color? brandColor(String id) => _brand[id];
+
+  /// The colour the network [id]'s logo is seen in on [ground]: its own, or the page's ink where it has none, or one so
+  /// dark that it is all but gone on a dark page (Slack's aubergine).
+  static Color colorOn(Tokens t, String id, Color ground) {
+    final brand = brandColor(id);
+    return brand == null || (t.isDark && contrast(brand, ground) < 2) ? t.color('app-ink') : brand;
+  }
 
   static const _brand = {
     'messenger': Color(0xFF0866FF),
