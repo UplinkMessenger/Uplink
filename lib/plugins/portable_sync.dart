@@ -31,6 +31,10 @@ typedef Fields = Map<String, Object?>;
 /// Independent logical clocks, so a change to one workspace cannot replace a
 /// second workspace. An absent item is unknown. Only a null value is a delete.
 class PortableDocument {
+  /// What the names begin with of the lines that are not this file's: what the account's devices keep the same
+  /// (lib/account/shared_choices.dart), in the same records.
+  static const own = 'own:';
+
   final items = <String, Fields>{};
   final observed = <String, Object?>{};
   bool pending = false;
@@ -47,8 +51,9 @@ class PortableDocument {
     accepted = j['accepted'] as String?;
   }
 
-  String local() => jsonEncode({
-    ...wire(),
+  String local({bool withOwn = true}) => jsonEncode({
+    'v': 1,
+    'items': withOwn ? items : {for (final e in items.entries) if (!e.key.startsWith(own)) e.key: e.value},
     'observed': observed,
     'pending': pending,
     'accepted': accepted,
@@ -356,7 +361,7 @@ class PortableSync extends ChangeNotifier {
   }
 
   void _save(PortableTopic t) =>
-      _app!.keep('${_key(t)}_state', _docs[t]!.local());
+      _app!.keep('${_key(t)}_state', _docs[t]!.local(withOwn: false));
 
   static String? _identity(InboxNetwork n) => switch (n) {
     AccountHelper h => h.myServiceId,
@@ -817,6 +822,9 @@ class PortableSync extends ChangeNotifier {
                 'Relay lost a previously committed document',
               );
             }
+            // The other lines in the record are the record's: written back as they are in it now, and not kept here,
+            // where a copy would outlive the account being signed out of.
+            d.items.removeWhere((name, _) => name.startsWith(PortableDocument.own));
             final next = d.merge(remote.value);
             if (t == _draftSlot) {
               _expire(d, DateTime.now());

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/own_things.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/account/recovery_world.dart';
 import 'package:ghost_messaging/files/drive.dart';
@@ -175,6 +176,32 @@ void main() {
     expect(Moves.instance.retired(oldId), isTrue, reason: 'told by the relay as it asks after itself');
     await tablet.account.wasntMe();
     expect(relayMoves.of(oldId)!.contested, isTrue);
+    r.dispose();
+  });
+
+  test('the account\'s other device signed in to the new one: the same person, whose note, picture and lists stay where they are', () async {
+    addTearDown(() => OwnThings.turned = false);
+    final phone = await maya();
+    final tablet = _Phone(accounts, handles, relayMoves);
+    await tablet.account.finish(await tablet.account.signInWithWords((await phone.account.wordsForNewDevice())!));
+    final was = phone.account.address!;
+    for (final d in [phone, tablet]) {
+      d.store
+        ..set('notes_doc', 'milk')
+        ..set('shared_preferences', '{"who":"$was","doc":"{}"}');
+    }
+    final r = Recovery(phone.account, world: _World());
+    final draft = phone.account.draft();
+    await r.begin(draft, 'a new long password');
+    await r.run();
+    expect(jsonDecode(phone.store.choice('shared_preferences', '')), {'who': draft.address});
+    await tablet.account.check();
+    await tablet.account.finish(await tablet.account.signInWithWords(draft.words));
+    expect(jsonDecode(tablet.store.choice('shared_preferences', '')), {'who': draft.address});
+    for (final d in [phone, tablet]) {
+      expect([d.store.choice('notes_doc', ''), d.store.choice(OwnThings.afterKey, '')], ['milk', '']);
+    }
+    expect(OwnThings.turned, isFalse);
     r.dispose();
   });
 

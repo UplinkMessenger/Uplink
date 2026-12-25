@@ -127,6 +127,9 @@ class Vouches extends ChangeNotifier {
   bool hidden = false;
   String? _for;
 
+  /// Whether what is kept was read ([load]).
+  bool get loaded => _for != null;
+
   /// This account's own key (base64), to check its own words as a friend's profile carries them back.
   String? _myKey;
 

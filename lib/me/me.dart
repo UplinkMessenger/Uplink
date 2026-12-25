@@ -888,10 +888,15 @@ class Me extends ChangeNotifier {
   bool takeListsKey(String hex) {
     final app = _app;
     if (app == null || !RegExp(r'^[0-9a-f]{64}$').hasMatch(hex) || goodListsKey.isNotEmpty || app.choice('kept_key', '') == hex) return false;
+    app.keep(listsKeyBefore, app.choice('kept_key', ''));
     app.set('kept_key', hex);
     _listsLocked = false;
     return true;
   }
+
+  /// The key the lists had here before another device's was taken ([takeListsKey]): given up for one that turns out to
+  /// open nothing, it is this device's again ([kept]).
+  static const listsKeyBefore = 'kept_key_before';
 
   /// Whose name this install spoke under as it left an account (Account._forgetHere): what the relay keeps at that name
   /// is the account's, and nothing is kept there from here until an account is signed in to, or the name is another.
@@ -915,7 +920,12 @@ class Me extends ChangeNotifier {
     final m = await _record('kept');
     final blob = m['blob'];
     if (blob is! String || blob.isEmpty) return null;
-    final clear = NetCrypto.open(key, base64Decode(blob));
+    var clear = NetCrypto.open(key, base64Decode(blob));
+    final before = _app?.choice(listsKeyBefore, '') ?? '';
+    if (clear == null && before.length == 64) {
+      clear = NetCrypto.open(NetCrypto.derive(NetCrypto.unhex(before), 'kept lists'), base64Decode(blob));
+      if (clear != null) _app?.set('kept_key', before);
+    }
     _listsOpened(clear != null);
     if (strict && clear == null) throw MeError('The saved lists could not be opened.');
     return clear == null ? null : (jsonDecode(utf8.decode(clear)) as Map).cast<String, Object?>();

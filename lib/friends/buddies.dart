@@ -439,7 +439,14 @@ class Buddies extends ChangeNotifier {
   String _goneHere = '{}';
 
   /// When each person taken off the list went (ms since 1970), by id.
-  Map<String, int> get gone => readGone(_across?.recall(goneKey) ?? _goneHere);
+  Map<String, int> get gone {
+    final kept = _across?.recall(goneKey) ?? _goneHere;
+    // Asked of every friend in turn ([outdated]), and read once.
+    if (kept != _goneRead.kept) _goneRead = (kept: kept, gone: Map.unmodifiable(readGone(kept)));
+    return _goneRead.gone;
+  }
+
+  ({String kept, Map<String, int> gone}) _goneRead = (kept: '', gone: const {});
 
   static Map<String, int> readGone(Object? json) {
     try {
@@ -456,7 +463,7 @@ class Buddies extends ChangeNotifier {
   /// Notes that [id] went from the list, now or [at], and never before what is held of them began.
   void _markGone(String id, {int? at}) {
     final when = at ?? math.max(DateTime.now().millisecondsSinceEpoch, (byId(id)?.at ?? 0) + 1);
-    final now = gone;
+    final now = {...gone};
     if ((now.remove(id) ?? 0) > when) return;
     now[id] = when;
     if (now.length > _goneMost) {

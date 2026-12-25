@@ -44,13 +44,14 @@ List<SharedPart> sharedParts(AppState app) => [
   RailPart(() => RailSync.instance),
   SpaceGroupsPart(SpaceGroups.instance),
   AudiencePart(app),
+  const VouchesPart(),
   const ListsKeyPart(),
   ChatMarksPart(() => UsernameChats.app),
   BlockedNamesPart(app),
   WorkspacesPart(app, 'off', (w, id, on) => w.setSynced(id, !on)),
   WorkspacesPart(app, 'hidden', (w, id, on) => w.setHidden(id, on)),
-  SharedNames('archived_spaces', names: () => Voice.instance.archivedSeeds, put: Voice.instance.archiveSeed, isReady: () => Voice.instance.started),
-  SharedNames('silenced', names: () => Voice.instance.silencedIds, put: Voice.instance.setSilenced, isReady: () => Voice.instance.started),
+  SharedNames('archived_spaces', names: () => Voice.instance.archivedSeeds, put: Voice.instance.archiveSeed, isReady: () => Voice.instance.started, isDamaged: () => Voice.instance.unread.contains('voice_archived')),
+  SharedNames('silenced', names: () => Voice.instance.silencedIds, put: Voice.instance.setSilenced, isReady: () => Voice.instance.started, isDamaged: () => Voice.instance.unread.contains('voice_people')),
 ];
 
 bool _onOff(String value) => value == 'on' || value == 'off';
@@ -60,6 +61,15 @@ bool _json(String value) {
   try {
     jsonDecode(value);
     return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Whether [kept] is a list, or nothing yet.
+bool _list(String kept) {
+  try {
+    return kept.isEmpty || jsonDecode(kept) is List;
   } catch (_) {
     return false;
   }
@@ -81,7 +91,7 @@ List<SharedPart> sharedLook(AppState app) => [
     CustomTheme.usedPref: (code) => CustomTheme.decode(code) != null,
   }, now: (key) => key == 'theme' ? app.theme : ''),
   SharedSet('css', app, {CustomCss.textPref: _upTo(CustomCss.mostText), CustomCss.onPref: _onOff}),
-  SharedNames('themes', names: () => [for (final t in CustomTheme.saved(app)) t.code], put: (code, on) => CustomTheme.keepSaved(app, code, on)),
+  SharedNames('themes', names: () => [for (final t in CustomTheme.saved(app)) t.code], put: (code, on) => CustomTheme.keepSaved(app, code, on), isDamaged: () => !_list(app.choice(CustomTheme.savedPref, ''))),
   SharedValues('set', app, {
     'chat_bg': (v) => ChatBackground.parse(v) != ChatBackground.none ? !v.startsWith('image:') : v == 'none',
     'font': _oneOf(const ['default', 'readable']),
@@ -152,6 +162,9 @@ class BlockedNamesPart extends SharedPart {
 
   @override
   String get id => 'blocked_names';
+
+  @override
+  bool get damaged => _app.withPrefix('inbox_').entries.any((e) => _key.hasMatch(e.key) && e.value.isNotEmpty && !_json(e.value));
 
   Map<String, Object?> _names(String raw) {
     try {
@@ -254,6 +267,8 @@ class BookmarksPart extends SharedPart {
   String get id => 'bookmarks';
   @override
   Iterable<String> get keptUnder => const [_prefix];
+  @override
+  bool get damaged => _app.withPrefix(_prefix).values.any((v) => !_list(v));
 
   static bool _shared(String chat) => chat.startsWith('inbox:') || chat.startsWith('space:') || (chat.startsWith('thread:') && !chat.contains('sms:'));
 
@@ -329,8 +344,7 @@ class FollowedTopicsPart extends SharedPart {
   }
 }
 
-/// Who sees this person: "Tell friends I'm here", shown as Online, Away, Busy or Invisible, and whether friends see who
-/// vouched for them. There is one of each for the whole account, told by every device as it connects, so a device that
+/// Who sees this person: "Tell friends I'm here", and shown as Online, Away, Busy or Invisible. There is one of each for the whole account, told by every device as it connects, so a device that
 /// had not heard of a change undid it.
 class AudiencePart extends SharedPart {
   const AudiencePart(this._app);
@@ -341,26 +355,50 @@ class AudiencePart extends SharedPart {
   @override
   bool get removes => false;
   @override
-  Iterable<String> get covers => const ['listed', 'presence', 'vouches'];
+  Iterable<String> get covers => const ['listed', 'presence'];
 
   @override
   Map<String, Object?> read() => {
     // What is on because an account was linked is worth telling; what is off because nobody chose is not.
     if (Me.instance.listedChosen || Me.instance.listed) 'listed': Me.instance.listed,
     if (_app.choice('me_presence', '').isNotEmpty) 'presence': Me.instance.presenceMode,
-    'vouches': !Buddies.instance.vouches.hidden,
   };
 
   @override
   void apply(Map<String, Object?> lines) {
     if (lines['listed'] case final bool on when on != Me.instance.listed || !Me.instance.listedChosen) Me.instance.takeListed(on);
     if (lines['presence'] case final String mode when Me.presenceModes.contains(mode) && mode != Me.instance.presenceMode) Me.instance.setPresenceMode(mode);
-    if (lines['vouches'] case final bool shown when shown == Buddies.instance.vouches.hidden) unawaited(Buddies.instance.hideVouches(!shown));
   }
 
   /// The one that shows less, where two devices differed before they shared this.
   @override
   int? first(String name, Object? mine, Object? theirs) => name != 'presence' ? (mine == false ? 1 : -1) : Me.presenceModes.indexOf('$mine').compareTo(Me.presenceModes.indexOf('$theirs'));
+}
+
+/// Whether friends see who vouched for this person: once the vouches are read, as until then they look shown.
+class VouchesPart extends SharedPart {
+  const VouchesPart();
+  static const _line = 'shown';
+
+  @override
+  String get id => 'vouches';
+  @override
+  bool get ready => Buddies.instance.vouches.loaded;
+  @override
+  bool get removes => false;
+  @override
+  Iterable<String> get covers => const [_line];
+
+  @override
+  Map<String, Object?> read() => {_line: !Buddies.instance.vouches.hidden};
+
+  @override
+  void apply(Map<String, Object?> lines) {
+    if (lines[_line] case final bool shown when shown == Buddies.instance.vouches.hidden) unawaited(Buddies.instance.hideVouches(!shown));
+  }
+
+  @override
+  int? first(String name, Object? mine, Object? theirs) => mine == false ? 1 : -1;
 }
 
 /// The key the networks' lists (archived, pinned, blocked: lib/chat/kept_lists.dart) are sealed with, from a device that
@@ -566,6 +604,8 @@ class SpaceGroupsPart extends SharedPart {
   String get id => 'spaces';
   @override
   bool get ready => _groups.started;
+  @override
+  bool get damaged => _groups.unread;
 
   @override
   Map<String, Object?> read() => {

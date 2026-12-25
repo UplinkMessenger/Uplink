@@ -49,6 +49,35 @@ void main() {
     expect(app.choice('inbox_telegram_archived', ''), isEmpty, reason: 'the computer\'s own lists stay its own');
   });
 
+  test('another account\'s lists stay on the device, and are neither given to the next one nor taken from it', () async {
+    final app = AppState()..keep('acct_address', 'maya');
+    Map<String, Object?> home = {'v': 1, 'inbox': {'inbox_telegram_pinned': 'hers${sep}both'}};
+    final kept = KeptLists.forTest(read: () async => home, write: (what) async => home = what)..app = app;
+    Set<String> here() => app.choice('inbox_telegram_pinned', '').split(sep).toSet();
+    Set<String> there() => ((home['inbox'] as Map)['inbox_telegram_pinned'] as String).split(sep).toSet();
+    // In it once before, with `gone` on the list since; then somebody else was, who pinned two and unpinned hers.
+    app.keep('kept_base_maya', '{"inbox_telegram_pinned":"hers"}');
+    app.set('inbox_telegram_pinned', 'theirs${sep}both');
+    kept.holdBack('maya');
+    await kept.pull();
+    expect(here(), {'hers', 'both', 'theirs'});
+    await kept.push();
+    expect(there(), {'hers', 'both'});
+    // Hers from now on: one she pins, and one of theirs she takes off and puts back.
+    app.set('inbox_telegram_pinned', ['hers', 'both', 'theirs', 'new'].join(sep));
+    await kept.push();
+    expect(there(), {'hers', 'both', 'new'});
+    app.set('inbox_telegram_pinned', ['hers', 'both', 'new'].join(sep));
+    await kept.push();
+    app.set('inbox_telegram_pinned', ['hers', 'both', 'new', 'theirs'].join(sep));
+    await kept.push();
+    expect(there(), {'hers', 'both', 'new', 'theirs'});
+    // And one the account has too, taken off on another device, goes here.
+    home = {...home, 'inbox': {'inbox_telegram_pinned': 'hers'}, 'removed': {'inbox_telegram_pinned': 'both${sep}new${sep}theirs'}};
+    await kept.pull();
+    expect(here(), {'hers'});
+  });
+
   test('a link made on a computer is kept on the account with everything the account had', () async {
     final app = AppState();
     Map<String, Object?>? written;

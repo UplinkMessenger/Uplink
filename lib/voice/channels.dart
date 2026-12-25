@@ -365,6 +365,9 @@ class Voice extends ChangeNotifier {
     _app?.keep('voice_seen', jsonEncode(_seen));
   }
 
+  /// Which of them could not be read as the app started ([start]), so that what is missing was taken away by nobody.
+  final Set<String> unread = {};
+
   /// Loads what was kept in [app]'s choices (spaces, read marks, removals, offers, volumes) and begins following the
   /// relay, the groups and incoming `voice` envelopes. Only the first call loads anything.
   Future<void> start(AppState app) async {
@@ -376,20 +379,29 @@ class Voice extends ChangeNotifier {
     AutomodAssistant.instance.start(choice: app.choice, set: app.set);
     // How a call here stands, said to this account's other devices, and theirs heard (GMFB-67).
     RemoteCall.instance.watch();
-    try {
-      own = [for (final j in jsonDecode(app.choice('voice_channels', '[]')) as List) ?VoiceChannel.fromJson(j)];
-      _seen.addAll((jsonDecode(app.choice('voice_seen', '{}')) as Map).cast<String, int>());
-      _readAt.addAll((jsonDecode(app.choice('voice_read', '{}')) as Map).map((k, v) => MapEntry('$k', (v as num).toInt())));
-      _gone.addAll((jsonDecode(app.choice('voice_gone', '[]')) as List).whereType<String>());
-      standings.load(app, _gone);
-      _cameAt.addAll((jsonDecode(app.choice('voice_came', '{}')) as Map).map((k, v) => MapEntry('$k', v is int ? v : 0)));
-      _archived.addAll((jsonDecode(app.choice('voice_archived', '[]')) as List).whereType<String>());
-      final cutoff = DateTime.now().subtract(offerLife);
-      offers = [for (final j in jsonDecode(app.choice('voice_offers', '[]')) as List) ?VoiceRing.offerFromJson(j)].where((o) => o.at.isAfter(cutoff) && !own.any((c) => c.seed == o.channel.seed)).toList();
-      final people = jsonDecode(app.choice('voice_people', '{}')) as Map;
-      _volumes.addAll(((people['v'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, (v as num).toDouble())));
-      _silenced.addAll(((people['m'] as List?) ?? const []).cast<String>());
-    } catch (_) {}
+    // Each by itself: one that can't be read says nothing of the others.
+    unread.clear();
+    void read(String key, String none, void Function(Object? kept) take) {
+      try {
+        take(jsonDecode(app.choice(key, none)));
+      } catch (_) {
+        unread.add(key);
+      }
+    }
+
+    read('voice_channels', '[]', (j) => own = [for (final c in j as List) ?VoiceChannel.fromJson(c)]);
+    read('voice_seen', '{}', (j) => _seen.addAll({for (final e in (j as Map).entries) if (e.value is int) '${e.key}': e.value as int}));
+    read('voice_read', '{}', (j) => _readAt.addAll({for (final e in (j as Map).entries) if (e.value is num) '${e.key}': (e.value as num).toInt()}));
+    read('voice_gone', '[]', (j) => _gone.addAll((j as List).whereType<String>()));
+    standings.load(app, _gone);
+    read('voice_came', '{}', (j) => _cameAt.addAll((j as Map).map((k, v) => MapEntry('$k', v is int ? v : 0))));
+    read('voice_archived', '[]', (j) => _archived.addAll((j as List).whereType<String>()));
+    final cutoff = DateTime.now().subtract(offerLife);
+    read('voice_offers', '[]', (j) => offers = [for (final o in j as List) ?VoiceRing.offerFromJson(o)].where((o) => o.at.isAfter(cutoff) && !own.any((c) => c.seed == o.channel.seed)).toList());
+    read('voice_people', '{}', (j) {
+      _silenced.addAll((((j as Map)['m'] as List?) ?? const []).whereType<String>());
+      _volumes.addAll({for (final e in ((j['v'] as Map?) ?? const {}).entries) if (e.value is num) '${e.key}': (e.value as num).toDouble()});
+    });
     // The relay its phone last said it uses, on a computer paired with one.
     if (Sms.paired) _phoneHub = hubFromPhone(app.choice(phoneHubName, ''));
     Net.instance.addListener(_follow);

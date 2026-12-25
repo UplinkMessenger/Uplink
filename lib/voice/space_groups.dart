@@ -39,6 +39,9 @@ class SpaceGroups extends ChangeNotifier {
   Map<String, String> get filed => Map.unmodifiable(_of);
   bool get started => _app != null;
 
+  /// Whether what was kept could not be read as the app started, so that the groups there were are not here.
+  bool unread = false;
+
   /// Takes the groups as the account's other devices have them (lib/account/shared_parts.dart); what is folded here
   /// stays folded.
   void take(List<SpaceGroup> groups, Map<String, String> of) {
@@ -69,13 +72,16 @@ class SpaceGroups extends ChangeNotifier {
         if (ids.contains(e.value)) _of['${e.key}'] = '${e.value}';
       }
       _folded.addAll([for (final f in (j['folded'] as List? ?? const [])) '$f']);
-    } catch (_) {}
+    } catch (_) {
+      unread = true;
+    }
     notifyListeners();
   }
 
   @visibleForTesting
   void reset() {
     _app = null;
+    unread = false;
     _groups = const [];
     _of.clear();
     _folded.clear();

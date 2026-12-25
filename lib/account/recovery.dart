@@ -207,6 +207,11 @@ class Recovery extends ChangeNotifier {
     }
     account.store.set('acct_pw_auto', '');
     account.store.set('acct_device', number);
+    // What the account's devices keep the same goes into the new account's record from here.
+    if (s['oa'] case final String was) {
+      SharedChoices.moved(account.store, was, keys.address);
+      OwnThings.moved(account.store, was, keys.address);
+    }
     account._keepHere(address: keys.address, mode: 'seed', sealed: sealed);
     await account.port.identityImport(identity.scalar, identity.public);
     s['step'] = 'switched';

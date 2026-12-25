@@ -1,13 +1,17 @@
 // What a person arranged, the same on every device of the account (lib/account/shared_choices.dart): devices that each
 // keep their own copy and meet only in one record, as they do on the relay.
 import 'dart:convert';
+import 'dart:io' show sleep;
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/own_things.dart';
 import 'package:ghost_messaging/account/shared_choices.dart';
+import 'package:ghost_messaging/account/standings.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/plugins/portable_sync.dart' show PortableDocument;
+import 'package:ghost_messaging/me/me.dart' show AppMeStore, Me;
+import 'package:ghost_messaging/plugins/portable_sync.dart' show PortableDocument, PortableTopic;
 
 import '../support/shared_record.dart';
 
@@ -24,9 +28,13 @@ class _Device {
   final list = <String>{};
   late SharedChoices shared;
 
+  /// The list as it was kept can't be read.
+  bool damaged = false;
+
   List<SharedPart> get parts => [
         SharedValues('look', app, {'theme': (v) => const {'dark', 'light'}.contains(v), 'sounds': (v) => v == 'on' || v == 'off'}),
-        SharedNames('followed', names: () => list, put: (n, on) => on ? list.add(n) : list.remove(n)),
+        SharedNames('followed', names: () => list, put: (n, on) => on ? list.add(n) : list.remove(n), isDamaged: () => damaged),
+        SharedPrefixed('long', app, const {'note:'}, allowed: (_, _) => true),
       ];
 
   void open() => shared = SharedChoices(app, parts, port: FakeRecordPort(relay), device: name)..start();
@@ -40,6 +48,25 @@ class _Device {
   void change(void Function() what) {
     what();
     shared.touched();
+  }
+}
+
+/// The clock the devices go by is the real one: a moment on.
+void _later() => sleep(const Duration(milliseconds: 3));
+
+/// Marks on conversations, as lib/account/shared_parts.dart has them: on or off, each with when.
+class _Marks extends SharedStanding {
+  _Marks(this.said);
+  final Map<String, int> said;
+  @override
+  String get id => 'marks';
+  @override
+  Map<String, Object?> read() => {for (final e in said.entries) e.key: {'at': e.value.abs(), 'on': e.value > 0}};
+  @override
+  void apply(Map<String, Object?> lines) {
+    for (final e in lines.entries) {
+      if (e.value case {'at': final int at, 'on': final bool on}) said[e.key] = on ? at : -at;
+    }
   }
 }
 
@@ -230,4 +257,232 @@ void main() {
         expect(laptop.list, many.skip(450).toSet());
         expect(utf8.encode(jsonEncode(relay.value)).length, lessThanOrEqualTo(SharedChoices.mostKept));
       }));
+
+  test('a change made months ago on a device closed before it was sent gives way to one made since, however often it was changed', () => run((async, relay) {
+        final phone = _Device(relay, 'a'), laptop = _Device(relay, 'z', listed: {'x'}, had: {'theme': 'dark'});
+        _pass(async, [phone, laptop]);
+        relay.up = false;
+        for (final (theme, on) in [('light', false), ('dark', true), ('light', false)]) {
+          laptop.change(() {
+            laptop.app.set('theme', theme);
+            on ? laptop.list.add('x') : laptop.list.remove('x');
+          });
+          async.elapse(const Duration(seconds: 3));
+        }
+        laptop.shared.dispose();
+        _later();
+        relay.up = true;
+        phone.app.set('theme', 'light');
+        _pass(async, [phone]);
+        phone.change(() {
+          phone.app.set('theme', 'dark');
+          phone.list
+            ..remove('x')
+            ..add('y');
+        });
+        _pass(async, [phone]);
+        phone.change(() => phone.list.add('x'));
+        _pass(async, [phone]);
+        laptop.open();
+        _pass(async, [laptop, phone]);
+        for (final d in [phone, laptop]) {
+          expect(d.app.choice('theme', ''), 'dark');
+          expect(d.list, {'x', 'y'});
+        }
+      }));
+
+  test('one made with no network after the others\' stands over them, however many those were', () => run((async, relay) {
+        final phone = _Device(relay, 'z', had: {'theme': 'dark'}), laptop = _Device(relay, 'a');
+        _pass(async, [phone, laptop]);
+        laptop.shared.dispose();
+        for (final theme in ['light', 'dark', 'light', 'dark']) {
+          phone.app.set('theme', theme);
+          _pass(async, [phone]);
+        }
+        _later();
+        relay.up = false;
+        laptop.open();
+        async.elapse(const Duration(seconds: 1));
+        laptop.app.set('theme', 'light');
+        async.elapse(const Duration(seconds: 1));
+        laptop.reopen();
+        relay.up = true;
+        _pass(async, [laptop, phone]);
+        expect(phone.app.choice('theme', ''), 'light');
+        expect(laptop.app.choice('theme', ''), 'light');
+        // And one made knowing of the other stands over it, though this device's clock were behind.
+        (relay.value['items'] as Map)['own:look:theme']['at'] = DateTime.now().add(const Duration(days: 400)).millisecondsSinceEpoch;
+        relay.revision++;
+        _pass(async, [phone, laptop]);
+        phone.app.set('theme', 'dark');
+        _pass(async, [phone, laptop]);
+        expect(laptop.app.choice('theme', ''), 'dark');
+      }));
+
+  test('the second account on a device is not given the first one\'s things by signing out and in again', () => run((async, relay) {
+        final other = FakeRecord();
+        final phone = _Device(relay, 'p', listed: {'a'});
+        _pass(async, [phone]);
+        void account(String to, FakeRecord record) {
+          phone.app.set('acct_address', '');
+          async.elapse(const Duration(seconds: 1));
+          phone.shared.dispose();
+          phone.app.set('acct_address', to);
+          phone.shared = SharedChoices(phone.app, phone.parts, port: FakeRecordPort(record), device: 'p')..start();
+          _pass(async, [phone]);
+        }
+
+        account('someone', other);
+        account('someone', other);
+        expect(other.lines, isEmpty);
+        phone.change(() => phone.list.add('theirs'));
+        _pass(async, [phone]);
+        expect(other.lines.keys, ['own:followed:theirs']);
+      }));
+
+  test('nor where an Uplink from before this signed the first one out', () => run((async, relay) {
+        final phone = _Device(relay, 'p', account: '', listed: {'a'});
+        phone.app.keep(Me.keptNotFor, 'who it was');
+        expect(OwnThings.turnTo(AppMeStore(phone.app), 'me', identity: 'who it is'), isTrue);
+        phone.app.set('acct_address', 'me');
+        _pass(async, [phone]);
+        expect(relay.lines, isEmpty);
+        // The same person back in the same account: theirs.
+        final back = _Device(relay, 'b', account: '', listed: {'b'});
+        back.app.keep(Me.keptNotFor, 'me');
+        expect(OwnThings.turnTo(AppMeStore(back.app), 'me', identity: 'me'), isFalse);
+        back.app.set('acct_address', 'me');
+        _pass(async, [back]);
+        expect(relay.lines.keys, ['own:followed:b']);
+      }));
+
+  test('started over with new keys, a device takes what is here into the new account\'s record', () => run((async, relay) {
+        final next = FakeRecord();
+        final phone = _Device(relay, 'p', listed: {'a'}, had: {'theme': 'dark'});
+        _pass(async, [phone]);
+        SharedChoices.moved(AppMeStore(phone.app), 'someone else', 'nobody');
+        SharedChoices.moved(AppMeStore(phone.app), 'me', 'me again');
+        phone.shared.dispose();
+        phone.app.set('acct_address', 'me again');
+        phone.shared = SharedChoices(phone.app, phone.parts, port: FakeRecordPort(next), device: 'p')..start();
+        _pass(async, [phone]);
+        expect(next.lines, {'own:look:theme': 'dark', 'own:followed:a': true});
+      }));
+
+  test('a list that can\'t be read back takes nothing away from the others, and has the account\'s again', () => run((async, relay) {
+        final phone = _Device(relay, 'p', listed: {'a', 'b'}), laptop = _Device(relay, 'l');
+        _pass(async, [phone, laptop]);
+        phone.shared.dispose();
+        phone.list.clear();
+        phone.damaged = true;
+        relay.up = false;
+        phone.open();
+        // Something new put in it before the relay is heard.
+        phone.change(() => phone.list.add('c'));
+        async.elapse(const Duration(seconds: 3));
+        relay.up = true;
+        _pass(async, [phone, laptop]);
+        expect(phone.list, {'a', 'b', 'c'});
+        expect(laptop.list, {'a', 'b', 'c'});
+        phone.change(() => phone.list.remove('a'));
+        _pass(async, [phone, laptop]);
+        expect(laptop.list, {'b', 'c'}, reason: 'and from then on as any other');
+      }));
+
+  test('with more than there is room for, what is in the record stays, what fits goes, and the devices don\'t take turns', () => run((async, relay) {
+        String name(String of, int i) => '$of-chat-with-quite-a-long-name-of-its-own-$i';
+        final phone = _Device(relay, 'p', listed: {for (var i = 0; i < 700; i++) name('p', i)}), laptop = _Device(relay, 'l', listed: {for (var i = 0; i < 700; i++) name('l', i)});
+        _pass(async, [phone, laptop]);
+        expect([phone.shared.problem, laptop.shared.problem], [null, null]);
+        expect(phone.shared.leftOut + laptop.shared.leftOut, greaterThan(0));
+        expect(utf8.encode(jsonEncode(relay.value)).length, lessThanOrEqualTo(SharedChoices.mostKept));
+        final before = relay.writes;
+        async.elapse(const Duration(hours: 1));
+        expect(relay.writes, before);
+        expect(laptop.list, containsAll([for (var i = 0; i < 700; i++) name('p', i)]), reason: 'what was in it stays');
+        expect(laptop.list, contains(name('l', 699)), reason: 'and what doesn\'t fit is still on its own device');
+        // The rest goes on being shared, and what was left out goes once there is room.
+        phone.app.set('theme', 'light');
+        _pass(async, [phone, laptop]);
+        expect(laptop.app.choice('theme', ''), 'light');
+        phone.change(() => phone.list.removeWhere((n) => n.startsWith('p-')));
+        _pass(async, [phone, laptop]);
+        _pass(async, [phone, laptop]);
+        expect(phone.list, containsAll([for (var i = 0; i < 700; i++) name('l', i)]));
+        expect(laptop.shared.leftOut, 0);
+      }));
+
+  test('marks that say only that nothing is on go first', () => run((async, relay) {
+        final app = AppState()..keep('acct_address', 'me');
+        final marks = _Marks({for (var i = 0; i < 1500; i++) 'muted:@somebody-with-a-name-$i': i.isEven ? i + 1 : -(i + 1)});
+        final shared = SharedChoices(app, [marks], port: FakeRecordPort(relay), device: 'p')..start();
+        _pass(async, []);
+        shared.dispose();
+        expect(shared.problem, isNull);
+        expect(relay.lines.values.where((v) => (v as Map)['on'] == true), hasLength(750));
+        expect(shared.leftOut, 0);
+      }));
+
+  test('a text that grows too long to share stays as it is here, and is shared again once it is shorter', () => run((async, relay) {
+        final phone = _Device(relay, 'p', had: {'note:a': 'short'}), laptop = _Device(relay, 'l');
+        _pass(async, [phone, laptop]);
+        final long = 'x' * (SharedChoices.mostLine + 1);
+        phone.app.set('note:a', long);
+        _pass(async, [phone, laptop]);
+        async.elapse(const Duration(minutes: 11));
+        expect(phone.app.choice('note:a', ''), long);
+        expect(laptop.app.choice('note:a', ''), 'short');
+        phone.app.set('note:a', 'shorter');
+        _pass(async, [phone, laptop]);
+        expect(laptop.app.choice('note:a', ''), 'shorter');
+      }));
+
+  test('a line of a later version is written back as it was found', () => run((async, relay) {
+        const later = {'own:followed:z': {'was': 1}, 'own:next:thing': {'n': 'two', 'd': 'x', 'value': 1}};
+        relay.value = {'v': 1, 'items': {...later}};
+        final phone = _Device(relay, 'p', listed: {'a'});
+        _pass(async, [phone]);
+        final items = relay.value['items'] as Map;
+        expect({for (final k in later.keys) k: items[k]}, later);
+        expect(items.keys, contains('own:followed:a'));
+      }));
+
+  test('the preferences\' own copy of the record keeps none of these lines', () {
+    final d = PortableDocument()
+      ..edit('plugin_quiet_hours', 'on', 'x')
+      ..edit('own:friends:someone', {'at': 1}, 'x');
+    expect(d.local(withOwn: false), isNot(contains('own:')));
+    expect(PortableDocument.restore(d.local(withOwn: false)).value('plugin_quiet_hours'), 'on');
+    expect(PortableDocument.restore(d.local()).value('own:friends:someone'), {'at': 1});
+  });
+
+  test('from another account signed in to until the app has started again, nothing is looked at or sent', () => fakeAsync((async) {
+        addTearDown(SharedChoices.stopApp);
+        final app = AppState()..keep('acct_address', 'me');
+        final list = {'a friend from before'};
+        SharedChoices.startApp(app, {PortableTopic.preferences: [SharedNames('followed', names: () => list, put: (_, _) {})]});
+        SharedChoices.changed();
+        async.elapse(const Duration(seconds: 1));
+        expect(app.choice('shared_preferences', ''), contains('a friend from before'));
+        SharedChoices.rest();
+        app.set('acct_address', 'someone');
+        SharedChoices.changed();
+        async.elapse(const Duration(hours: 1));
+        expect(jsonDecode(app.choice('shared_preferences', '{}')), containsPair('who', 'me'));
+        bool? read;
+        Me.instance.readShared!().then((r) => read = r);
+        async.flushMicrotasks();
+        expect(read, isFalse, reason: 'and the relay is told nothing of how this account is listed');
+      }));
+
+  test('what the app did by itself is known here and told to no other device', () {
+    final app = AppState();
+    final left = Standings('left')..load(app, const []);
+    left
+      ..left('mine', at: 5)
+      ..left('put out', at: 6, mine: false);
+    expect(left.said, {'mine': 5});
+    expect(left.leftSince('put out', 6), isTrue);
+    expect((Standings('left')..load(app, const ['before'])).said, {'mine': 5}, reason: 'nor one left before times were kept');
+  });
 }

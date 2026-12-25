@@ -8,11 +8,15 @@
 library;
 
 import '../me/cosmetics.dart';
-import '../me/me.dart' show MeStore;
+import '../me/me.dart' show Me, MeStore, MeStoreKeep;
 
 abstract final class OwnThings {
   /// The account whose things are here, once it is signed out of.
   static const ofKey = 'acct_things_of';
+
+  /// The account signed in to here after another one was: what is on this device from before is that one's, or may be. Kept
+  /// for as long as no other is signed in to, so that signing out and in again doesn't make it this one's.
+  static const afterKey = 'acct_after';
 
   static List<String> get keys => [
     for (final part in const ['', '_sharp', '_full', '_past']) 'me_picture$part',
@@ -32,10 +36,21 @@ abstract final class OwnThings {
 
   /// [address] is being signed in to, or made, on a device that was in [was] until now, or in the one it was last signed
   /// out of. Nothing happens where that is the same one, or there was none: what a person set up before they made their
-  /// account goes into it.
-  static void turnTo(MeStore store, String address, {String? was}) {
-    final owner = was ?? store.choice(ofKey, '');
-    if (owner.isNotEmpty && owner.toLowerCase() != address.toLowerCase()) _swap(store, owner, address);
+  /// account goes into it. [identity] is who [address] is: signed out of by an Uplink that kept no word of the account,
+  /// the last one is told by its identity alone (Me.keptNotFor), and what is here is left where it is.
+  /// Whether another account was here.
+  static bool turnTo(MeStore store, String address, {String? was, String identity = ''}) {
+    final owner = was ?? store.choice(ofKey, ''), left = store.choice(Me.keptNotFor, '');
+    final other = owner.isNotEmpty ? owner.toLowerCase() != address.toLowerCase() : left.isNotEmpty && identity.isNotEmpty && left != identity;
+    if (other) store.keep(afterKey, address);
+    if (other && owner.isNotEmpty) _swap(store, owner, address);
+    if (store.choice(ofKey, '').isNotEmpty) store.set(ofKey, '');
+    return other;
+  }
+
+  /// The account at [from] is now at [to], the same person's: nothing here changes hands.
+  static void moved(MeStore store, String from, String to) {
+    if (store.choice(afterKey, '') == from) store.keep(afterKey, to);
     if (store.choice(ofKey, '').isNotEmpty) store.set(ofKey, '');
   }
 

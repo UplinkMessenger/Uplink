@@ -11,10 +11,12 @@
 /// the list of networks, of those who switched that on. Its lines have names of their own, these all begin with [prefix], and
 /// each of the two writes back the other's lines as it found them, as an Uplink from before this does.
 ///
-/// **Which of two changes is kept.** Each line has a count that goes up with each change ([PortableDocument]), so a
-/// device that was away never puts an old value over a newer one, whatever its clock says. What a device already had
-/// when it first meets the record counts as nothing (0): the account's word is taken where there is one, and what the
-/// account lacks is added to it. So joining two devices for the first time loses none of a list's entries.
+/// **Which of two changes is kept.** Each line has a count that goes up with each change ([PortableDocument]): one made
+/// by a device that knew of the other stands over it, whatever the two clocks say. Where neither knew of the other (one
+/// was made with no network, or months ago on a device closed before it was sent), the later stands, by when each was
+/// made; so what waits to be sent counts as one change however many times it was changed. What a device already had when
+/// it first meets the record counts as nothing (0): the account's word is taken where there is one, and what the account
+/// lacks is added to it. So joining two devices for the first time loses none of a list's entries.
 ///
 /// **What is never here.** Message text, sign-ins, keys, and what belongs to one device: its microphone, its window
 /// sizes, which folder is open, a lock.
@@ -30,6 +32,7 @@ import 'package:uplink_crypto/crypto.dart';
 import '../app_state.dart';
 import '../me/me.dart';
 import '../plugins/portable_sync.dart' show Fields, PortableDocument, PortableTopic;
+import 'own_things.dart';
 
 /// One thing the account's devices keep the same, as lines: a name in it, and a value that can be written as JSON.
 abstract class SharedPart {
@@ -40,6 +43,10 @@ abstract class SharedPart {
 
   /// Whether it can be read now: false until its store is loaded, or a list not read yet would look like one emptied.
   bool get ready => true;
+
+  /// Whether what this device kept of it could not be read. What is missing then was taken away by nobody: the account's
+  /// is put back.
+  bool get damaged => false;
 
   /// The lines as they are on this device.
   Map<String, Object?> read();
@@ -184,6 +191,29 @@ class SharedChoices {
     }
   }
 
+  /// The app is about to start again as [Account.finish] has put another account here: nothing more is looked at or sent
+  /// until it has. Friends and circles in memory are still those of whoever was here before, beside the address of the
+  /// account just signed in to, and would be given to it. (An iPhone goes on running until the person opens it again.)
+  static void rest() {
+    if (_running.isEmpty) return;
+    for (final shared in _running) {
+      shared.dispose();
+    }
+    Me.instance.readShared = () async => false;
+  }
+
+  /// The account at [from] is now at [to]: the same person, who started over with new keys. What is here is theirs, and
+  /// goes into the new account's record as into any met for the first time.
+  static void moved(MeStore store, String from, String to) {
+    for (final record in PortableTopic.values) {
+      final key = 'shared_${record.name}';
+      try {
+        final kept = jsonDecode(store.choice(key, '{}')) as Map;
+        if (kept['who'] == from) store.keep(key, jsonEncode({'who': to, if (kept['another'] == true) 'another': true}));
+      } catch (_) {}
+    }
+  }
+
   @visibleForTesting
   static void stopApp() {
     Me.instance.onSharedChoices = null;
@@ -197,13 +227,17 @@ class SharedChoices {
   }
 
   /// What its lines' names begin with in the record.
-  static const prefix = 'own:';
+  static const prefix = PortableDocument.own;
 
   /// Where this device keeps the lines as it last had them, with whose they are.
   final String _stateKey;
 
   /// The most the record may hold, as JSON: under what the relay takes (128 KiB once sealed and written as text).
   static const mostKept = 88000;
+
+  /// How much of that is kept free of any thing with more lines than would fill it, so that a very long list leaves room
+  /// for the rest.
+  static const spare = 8000;
 
   /// The most one line may be, as JSON. A longer one stays on the device it was made on, so that a style sheet pasted in
   /// never keeps the rest from being shared.
@@ -219,6 +253,17 @@ class SharedChoices {
   final String? _given;
 
   PortableDocument _doc = PortableDocument();
+
+  /// The lines changed here that the record doesn't have yet.
+  final Set<String> _unsent = {};
+
+  /// The parts looked at for being [SharedPart.damaged] since the app was opened.
+  final Set<String> _looked = {};
+
+  /// How many lines were left out of the record as it is, with no room for them.
+  @visibleForTesting
+  int leftOut = 0;
+
   /// The account the lines are of, '' for none; null until looked at.
   String? _account;
   String _device = '';
@@ -236,7 +281,7 @@ class SharedChoices {
   void start() {
     _app.addListener(touched);
     _every = Timer.periodic(readEvery, (_) => soon());
-    _whose();
+    if (_whose()) parts.forEach(_mend);
     soon();
   }
 
@@ -256,22 +301,24 @@ class SharedChoices {
     if (now != _account) {
       _account = now;
       _doc = PortableDocument();
+      _unsent.clear();
       _another = false;
       Map<String, Object?> kept = const {};
       try {
         kept = (jsonDecode(_app.choice(_stateKey, '{}')) as Map).cast<String, Object?>();
       } catch (_) {}
       if (now.isEmpty) {
-        if (kept['doc'] != null) _app.keep(_stateKey, jsonEncode({'who': kept['who']}));
+        if (kept['doc'] != null) _app.keep(_stateKey, jsonEncode({'who': kept['who'], if (kept['another'] == true) 'another': true}));
       } else if (kept['who'] == now) {
         _another = kept['another'] == true;
         try {
           if (kept['doc'] case final String doc) _doc = PortableDocument.restore(doc);
+          _unsent.addAll((kept['unsent'] as List? ?? const []).whereType<String>().where(_doc.items.containsKey));
         } catch (_) {
           _doc = PortableDocument();
         }
       } else {
-        _another = kept['who'] is String;
+        _another = kept['who'] is String || _app.choice(OwnThings.afterKey, '') == now;
       }
     }
     if (now.isNotEmpty && _device.isEmpty) {
@@ -303,22 +350,49 @@ class SharedChoices {
   static String _name(SharedPart part, String line) => '$prefix${part.id}:$line';
   static String _start(SharedPart part) => '$prefix${part.id}:';
 
-  void _save() => _app.keep(_stateKey, jsonEncode({'who': _account, if (_another) 'another': true, 'doc': _doc.local()}));
+  void _save() => _app.keep(_stateKey, jsonEncode({'who': _account, if (_another) 'another': true, if (_unsent.isNotEmpty) 'unsent': [..._unsent], 'doc': _doc.local()}));
 
-  /// [part]'s lines by their names in the record, without any too long to share ([mostLine]).
-  static Map<String, Object?> _fits(SharedPart part) => {
-        for (final e in part.read().entries)
-          if (!(e.value is String && (e.value as String).length > mostLine) && !(e.value is Map && jsonEncode(e.value).length > mostLine)) _name(part, e.key): e.value,
-      };
+  /// [part]'s lines by their names in the record, and the names of those too long to share ([mostLine]).
+  static ({Map<String, Object?> lines, Set<String> long}) _read(SharedPart part) {
+    final lines = <String, Object?>{}, long = <String>{};
+    for (final e in part.read().entries) {
+      final name = _name(part, e.key), value = e.value;
+      final size = value is String ? value.length : value is Map || value is List ? jsonEncode(value).length : 0;
+      size > mostLine ? long.add(name) : lines[name] = value;
+    }
+    return (lines: lines, long: long);
+  }
+
+  /// Where [part] could not be read back, what it was last seen to have is forgotten: nothing in it is missing by the
+  /// person's doing, and the account's is taken as by a device new to it.
+  void _mend(SharedPart part) {
+    if (!part.ready || !_looked.add(part.id) || !part.damaged) return;
+    final start = _start(part);
+    _doc.observed.removeWhere((name, _) => name.startsWith(start));
+    _save();
+  }
+
+  /// Notes that the person made [name] in [part] [value], or took it away.
+  void _edit(SharedPart part, String name, Object? value) {
+    final had = _doc.items[name];
+    if (had != null && PortableDocument.same(had['value'], value)) return;
+    _doc.edit(name, value, _device);
+    final row = _doc.items[name]!;
+    // Not sent yet, it is still the one change; and later than the one it follows, whatever this device's clock says.
+    if (!_unsent.add(name)) row['n'] = had!['n'];
+    if (value == null || part is! SharedStanding) row['at'] = max(DateTime.now().millisecondsSinceEpoch, (had?['at'] is int ? had!['at'] as int : 0) + 1);
+  }
 
   /// Finds what the person changed since the last look and counts it. Whether there was anything.
   bool _collect() {
     var changed = false;
     for (final part in parts) {
       if (!part.ready) continue;
+      _mend(part);
       final Map<String, Object?> here;
+      final Set<String> long;
       try {
-        here = _fits(part);
+        (lines: here, :long) = _read(part);
       } catch (e) {
         debugPrint('Shared choices: ${part.id} could not be read: $e');
         continue;
@@ -333,7 +407,7 @@ class SharedChoices {
         final seed = before(e.key);
         _doc.observed[e.key] = e.value;
         if (seed && _another && part.personal) continue;
-        _doc.edit(e.key, e.value, _device, seed: seed);
+        seed ? _doc.edit(e.key, e.value, _device, seed: true) : _edit(part, e.key, e.value);
         changed = true;
       }
       final covers = [...?part.covers];
@@ -343,10 +417,9 @@ class SharedChoices {
       }
       if (!part.removes) continue;
       for (final name in [..._doc.observed.keys]) {
-        if (name == start || !name.startsWith(start) || here.containsKey(name)) continue;
+        if (name == start || !name.startsWith(start) || here.containsKey(name) || long.contains(name)) continue;
         _doc.observed.remove(name);
-        _doc.edit(name, null, _device);
-        _doc.items[name]?['at'] = DateTime.now().millisecondsSinceEpoch;
+        _edit(part, name, null);
         changed = true;
       }
     }
@@ -356,6 +429,9 @@ class SharedChoices {
 
   SharedPart? _partOf(String name) => parts.where((p) => name.startsWith(_start(p))).firstOrNull;
 
+  /// Whether [row] is a line of the record as this version knows them. One that isn't is a later version's, left as it is.
+  static bool _known(Object? row) => row is Map && row['n'] is int && (row['n'] as int) >= 0 && row['d'] is String && row.containsKey('value');
+
   /// Joins the account's lines with this device's.
   void _merge(Fields remote) {
     final rows = remote['items'];
@@ -363,8 +439,8 @@ class SharedChoices {
     final theirs = <String, Fields>{};
     for (final e in rows.entries) {
       final name = e.key, row = e.value;
-      if (name is! String || !name.startsWith(prefix) || row is! Map || row['n'] is! int || (row['n'] as int) < 0 || row['d'] is! String || !row.containsKey('value')) continue;
-      final next = row.cast<String, Object?>();
+      if (name is! String || !name.startsWith(prefix) || !_known(row)) continue;
+      final next = (row as Map).cast<String, Object?>();
       final mine = _doc.items[name];
       final part = _partOf(name);
       int? which;
@@ -372,6 +448,10 @@ class SharedChoices {
         final line = name.substring(_start(part).length);
         which = part.newer(line, mine['value'], next['value']);
         if (which == null && mine['n'] == 0 && next['n'] == 0 && !part.same(line, mine['value'], next['value'])) which = part.first(line, mine['value'], next['value']);
+      }
+      if ((which == null || which == 0) && mine != null && _unsent.contains(name) && (next['n'] as int) >= (mine['n'] as int)) {
+        // Changed here and elsewhere, neither knowing of the other: the later.
+        if ((mine['at'], next['at']) case (final int here, final int there)) which = here.compareTo(there);
       }
       if (which != null && which > 0) {
         // This device's is the newer by its own word: kept, and counted past theirs so that everyone takes it.
@@ -386,6 +466,7 @@ class SharedChoices {
       theirs[name] = next;
     }
     _doc.merge({'v': 1, 'items': theirs});
+    _unsent.removeWhere((name) => PortableDocument.same(_doc.items[name], rows[name]));
   }
 
   /// Puts the joined lines on this device, and notes what is here now, so that none of it counts as the person's doing.
@@ -395,14 +476,16 @@ class SharedChoices {
       for (final part in parts) {
         if (!part.ready) continue;
         final start = _start(part);
-        final lines = {
-          for (final e in _doc.items.entries)
-            if (e.key.startsWith(start) && !(part.waits && e.value['n'] == 0 && _doc.observed.containsKey(e.key))) e.key.substring(start.length): e.value['value'],
-        };
         try {
+          // One grown too long to share is as this device has it, not as it was when it last fitted.
+          final long = _read(part).long;
+          final lines = {
+            for (final e in _doc.items.entries)
+              if (e.key.startsWith(start) && !long.contains(e.key) && !(part.waits && e.value['n'] == 0 && _doc.observed.containsKey(e.key))) e.key.substring(start.length): e.value['value'],
+          };
           if (lines.isNotEmpty) part.apply(lines);
           _doc.observed.removeWhere((name, _) => name != start && name.startsWith(start));
-          _doc.observed.addAll(_fits(part));
+          _doc.observed.addAll(_read(part).lines);
         } catch (e) {
           debugPrint('Shared choices: ${part.id} could not be taken in: $e');
         }
@@ -412,10 +495,11 @@ class SharedChoices {
     }
   }
 
-  /// When a line was taken away or left; null for one that is there.
+  /// When a line was taken away, left or switched off; null for one that is there.
   static int? _goneAt(Fields? row) {
     final value = row?['value'];
     if (value == null) return row?['at'] is int ? row!['at'] as int : 0;
+    if (value case {'at': final int at, 'on': false}) return at;
     final standing = SharedStanding.standing(value);
     return standing?.gone == true ? standing!.at : null;
   }
@@ -429,8 +513,54 @@ class SharedChoices {
     ]..sort((a, b) => _goneAt(_doc.items[a])!.compareTo(_goneAt(_doc.items[b])!));
     for (final name in gone) {
       if (over <= 0) return;
-      over -= utf8.encode(jsonEncode({name: _doc.items.remove(name)})).length;
+      over -= _lineSize(name, _doc.items.remove(name));
     }
+  }
+
+  static int _size(Object? value) => utf8.encode(jsonEncode(value)).length;
+
+  /// What one line takes in the record: a comma for the two braces around it alone.
+  static int _lineSize(String name, Object? row) => _size({name: row}) - 1;
+
+  /// The record [read] as it is to be written: these lines in it, and every other as it was found. Where they don't all
+  /// fit, the oldest taken away are let go of; then what is in it stays, and what it doesn't have yet stays on this device,
+  /// of the thing there is most of first, until there is room ([spare]). So one long list never keeps the rest from being
+  /// shared, and two devices with more than fits don't take turns at it.
+  Fields _record(Fields read) {
+    final rows = (read['items'] as Map?)?.cast<String, Object?>() ?? const <String, Object?>{};
+    final others = {for (final e in rows.entries) if (!e.key.startsWith(prefix) || !_known(e.value)) e.key: e.value};
+    Fields next(Map<String, Object?> items) => {...read, 'v': 1, 'items': items};
+    var items = <String, Object?>{..._doc.items, ...others};
+    leftOut = 0;
+    var size = _size(next(items));
+    if (size <= mostKept - spare) return next(items);
+    _makeRoom(size - (mostKept - spare));
+    items = {..._doc.items, ...others};
+    size = _size(next(items));
+    if (size <= mostKept - spare) return next(items);
+    final fresh = <String, int>{}, room = <SharedPart?, int>{};
+    for (final name in _doc.items.keys) {
+      final line = _lineSize(name, items[name]);
+      room.update(_partOf(name), (had) => had + line, ifAbsent: () => line);
+      if (!rows.containsKey(name)) fresh[name] = line;
+    }
+    final order = {for (final name in fresh.keys) name: room[_partOf(name)]!};
+    for (final name in fresh.keys.toList().reversed.toList()..sort((a, b) => order[b]!.compareTo(order[a]!))) {
+      if (size <= (order[name]! > spare ? mostKept - spare : mostKept)) continue;
+      size -= fresh[name]!;
+      items.remove(name);
+      leftOut++;
+    }
+    for (final name in _doc.items.keys) {
+      if (size <= mostKept) break;
+      if (!rows.containsKey(name)) continue;
+      final more = _size(items[name]) - _size(rows[name]);
+      if (more <= 0) continue;
+      size -= more;
+      items[name] = rows[name];
+      leftOut++;
+    }
+    return next(items);
   }
 
   /// Reads the record, joins it with what is here, and writes it back where this device has something newer. One at a
@@ -464,20 +594,15 @@ class SharedChoices {
         _merge(remote.value);
         _apply();
         _save();
-        final rows = (remote.value['items'] as Map?) ?? const {};
-        final mine = {for (final e in rows.entries) if ('${e.key}'.startsWith(prefix)) '${e.key}': e.value};
-        if (PortableDocument.same(mine, _doc.items)) break;
-        final others = {for (final e in rows.entries) if (!'${e.key}'.startsWith(prefix)) '${e.key}': e.value};
-        Fields next() => {...remote.value, 'v': 1, 'items': {...others, ..._doc.items}};
-        var size = utf8.encode(jsonEncode(next())).length;
-        if (size > mostKept) {
-          _makeRoom(size - mostKept);
-          size = utf8.encode(jsonEncode(next())).length;
-          if (size > mostKept) throw MeError('What the account keeps is full.', code: 'quota');
-        }
+        final next = _record(remote.value);
+        if (PortableDocument.same(next['items'], remote.value['items'] ?? const {})) break;
+        final sent = next['items'] as Map;
         try {
-          await _port.write(remote.revision, next());
-          if (still()) _save();
+          await _port.write(remote.revision, next);
+          if (still()) {
+            _unsent.removeWhere((name) => identical(sent[name], _doc.items[name]));
+            _save();
+          }
           break;
         } on MeError catch (e) {
           if (e.code != 'conflict' || attempt == 3 || !still()) rethrow;
@@ -547,19 +672,21 @@ class SharedValues extends SharedPart {
 
 /// A list of names, each a line of its own: two devices that each added one end with both.
 class SharedNames extends SharedPart {
-  const SharedNames(this.id, {required this.names, required this.put, this.isReady, this.keptUnder = const []});
+  const SharedNames(this.id, {required this.names, required this.put, this.isReady, this.isDamaged, this.keptUnder = const []});
   @override
   final String id;
   final Iterable<String> Function() names;
 
   /// Puts [name] in the list on this device, or takes it out.
   final void Function(String name, bool on) put;
-  final bool Function()? isReady;
+  final bool Function()? isReady, isDamaged;
   @override
   final Iterable<String> keptUnder;
 
   @override
   bool get ready => isReady?.call() ?? true;
+  @override
+  bool get damaged => isDamaged?.call() ?? false;
 
   @override
   Map<String, Object?> read() => {for (final n in names()) n: true};

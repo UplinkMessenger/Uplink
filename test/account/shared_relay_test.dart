@@ -39,6 +39,7 @@ class _Port implements SharedChoicesPort {
 
 class _Device {
   final app = AppState();
+  final store = MemoryMeStore();
   final chats = UsernameChats(save: () {}, buddies: () => const []);
   late final Me me;
   late final List<SharedChoices> shared;
@@ -86,7 +87,7 @@ void main() {
     final d = _Device()..app.keep('acct_address', 'shared');
     had.forEach(d.app.keep);
     d.me = Me.forTest();
-    await d.me.start(MemoryMeStore(), ChangeNotifier(), () => carrier);
+    await d.me.start(d.store, ChangeNotifier(), () => carrier);
     d.shared = [
       SharedChoices(d.app, [
         ChatMarksPart(() => d.chats),
@@ -136,6 +137,21 @@ void main() {
     for (final d in [phone, laptop, tablet]) {
       expect([for (final s in d.shared) s.problem], [null, null]);
     }
+  });
+
+  test('a key for the lists that opens nothing is given up for the one this device had', () async {
+    final keys = NetKeys.generate();
+    final phone = await open('a' * 16, () => HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys)));
+    final good = '1' * 64, wrong = '2' * 64;
+    phone.store.set('kept_key', good);
+    await phone.me.keep({'v': 1, 'inbox': {'inbox_telegram_pinned': 'kev'}});
+    // Opened again, its key not tried yet, and an older one taken from the account's record.
+    final again = await open('b' * 16, () => HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys)));
+    again.store.set('kept_key', good);
+    expect(again.me.takeListsKey(wrong), isTrue);
+    expect((await again.me.kept(strict: true))?['inbox'], {'inbox_telegram_pinned': 'kev'});
+    expect(again.store.choice('kept_key', ''), good);
+    expect(again.me.goodListsKey, good);
   });
 
   test('a phone and a laptop on two of Uplink\'s relays, which keep accounts on one of them, meet in the same record', () async {

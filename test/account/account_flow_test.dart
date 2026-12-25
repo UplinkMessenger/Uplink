@@ -478,6 +478,7 @@ void main() {
     await d.account.finish(await d.account.signInWithPassword('nell', 'correct horse battery'));
     expect([for (final k in ['notes_doc', 'me_picture', 'me_at_picture', 'me_status']) d.store.choice(k, '')], ['', '', '', '']);
     expect(OwnThings.turned, isTrue);
+    expect(d.store.choice(OwnThings.afterKey, ''), d.account.address, reason: 'what is here from before is not hers');
     d.store.set('me_status', 'Nell\'s');
 
     // Over an account still signed in, as from it signed out.

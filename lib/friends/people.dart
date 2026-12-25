@@ -88,7 +88,8 @@ void _shareChoices(AppState app) {
   SharedChoices.startApp(
     app,
     {PortableTopic.preferences: sharedParts(app), PortableTopic.connections: sharedPeople(), PortableTopic.packs: sharedLook(app)},
-    told: [Buddies.instance, Circles.instance, Voice.instance],
+    // Not Voice's every word: a space says something of itself many times a second.
+    told: [Buddies.instance, Circles.instance, Voice.instance.shape],
   );
 }
 

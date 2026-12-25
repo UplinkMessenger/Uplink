@@ -8,6 +8,7 @@ import 'dart:io' show Directory;
 
 import '../analytics/analytics.dart';
 import 'package:uplink_crypto/aside.dart';
+import '../chat/kept_lists.dart';
 import '../circles/circles.dart';
 import '../files/files_store.dart' show FilesStore;
 import '../files/folder_sync.dart' show FolderSync;
@@ -35,6 +36,7 @@ import 'package:uplink_crypto/account_crypto.dart';
 import 'apple_seed.dart';
 import 'own_things.dart';
 import 'recovery_world.dart';
+import 'shared_choices.dart';
 
 part 'recovery.dart';
 
@@ -278,7 +280,7 @@ class Account extends ChangeNotifier {
       }
     }
     await _keepKeys(draft.words, pk);
-    OwnThings.turnTo(store, keys.address, was: address);
+    if (OwnThings.turnTo(store, keys.address, was: address, identity: identity.id)) KeptLists.instance.holdBack(keys.address);
     _keepHere(address: keys.address, mode: backup.mode, sealed: sealed);
     if (fresh) await port.identityImport(identity.scalar, identity.public);
     Analytics.instance.capture(UsageEvent.accountCreated, {'password': store.choice('acct_pw_auto', '') != 'yes'});
@@ -595,8 +597,10 @@ class Account extends ChangeNotifier {
     // identity it took on is its phone's, still the phone's after this, and never to be folded into another. Nor a
     // page in a browser's, which is signed in from its first page, before it can have been in any circle: kept, it would
     // be one more private key in the browser for nothing.
+    var last = store.choice(Me.keptNotFor, '');
     try {
       final before = NetKeys.fromScalar(await port.identityExport());
+      if (address != null) last = before.id;
       // Only an identity with no friends of its own: one that has them is someone people know, perhaps another person
       // who used this computer, and not to be made the account's in anyone's eyes.
       if (keepsWords && !Sms.paired && Buddies.instance.all.isEmpty && before.id != identity.id) await port.secretKeep(Voice.wasKey, NetCrypto.hex(before.scalar));
@@ -605,8 +609,16 @@ class Account extends ChangeNotifier {
     // from the moment the first is written, so nothing below may fail half way and leave this install between the two.
     if (identical(this, _instance) && Buddies.instance.me?.id != identity.id) Buddies.forgetIntroductions();
     await port.identityImport(identity.scalar, identity.public);
+    SharedChoices.rest();
     await profiles.apply(restore.backup);
-    OwnThings.turnTo(store, restore.address, was: address);
+    final from = address ?? store.choice(OwnThings.ofKey, '');
+    if (from.isNotEmpty && last.isNotEmpty && last != identity.id && Moves.instance.current(last) == identity.id) {
+      // The account this device was in, started over with new keys on another (lib/account/recovery.dart): the same person.
+      SharedChoices.moved(store, from, restore.address);
+      OwnThings.moved(store, from, restore.address);
+    } else if (OwnThings.turnTo(store, restore.address, was: address, identity: identity.id)) {
+      KeptLists.instance.holdBack(restore.address);
+    }
     _keepHere(address: restore.address, mode: restore.backup.mode, sealed: sealed);
     if (Sms.computer && !Sms.browser) {
       store.set(desktopSyncKey, devices.any((d) => !d.here) ? 'history' : 'account');
@@ -1086,7 +1098,9 @@ class Account extends ChangeNotifier {
     try {
       store.set(Me.keptNotFor, NetKeys.fromScalar(await port.identityExport()).id);
     } catch (_) {}
-    if (store.choice('kept_key', '').isNotEmpty) store.set('kept_key', '');
+    for (final k in const ['kept_key', Me.listsKeyBefore]) {
+      if (store.choice(k, '').isNotEmpty) store.set(k, '');
+    }
     await port.secretKeep(_words, '');
     await port.secretKeep(_pwKey, '');
     try {

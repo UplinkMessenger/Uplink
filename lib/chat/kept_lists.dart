@@ -161,6 +161,17 @@ class KeptLists {
     if (changed) await _write({...?home, 'v': 1, 'inbox': inbox, 'removed': removed});
   });
 
+  static String _heldKey(String account) => 'kept_held_$account';
+
+  /// Another account's lists are here as [account] is signed in to: what they have now stays on this device, as its
+  /// networks do, and is not given to [account], nor what was taken from them meanwhile taken from it.
+  void holdBack(String account) {
+    final state = app;
+    if (state == null) return;
+    state.keep('kept_base_$account', '{}');
+    state.keep(_heldKey(account), jsonEncode({for (final e in state.withPrefix('inbox_').entries) if (e.key != ChatLinks.key && _list.hasMatch(e.key) && e.value.isNotEmpty) e.key: e.value}));
+  }
+
   // Three-way merge against the last observed server state. Local removals
   // subtract only the items this device saw. A stale device cannot undo a
   // remote unpin by echoing its entire list. Links have their own timestamps.
@@ -180,9 +191,14 @@ class KeptLists {
     final before = <String, Object?>{for (final k in inbox.keys) if (_shared(k)) k: inbox[k]};
     final local = state.withPrefix('inbox_');
     final changes = <String, String>{};
+    final held = (jsonDecode(state.choice(_heldKey(account), '{}')) as Map).cast<String, Object?>(), holding = <String, String>{};
     for (final k in {...before.keys, ...local.keys, ...base.keys}) {
       if (!_shared(k)) continue;
-      final old = _items(base[k]), here = _items(local[k]), there = _items(inbox[k]);
+      final there = _items(inbox[k]), all = _items(local[k]);
+      // Another account's from before ([holdBack]), until this one has it too or it is taken off the list here.
+      final kept = _items(held[k]).intersection(all).difference(there);
+      if (kept.isNotEmpty) holding[k] = kept.join(_sep);
+      final old = _items(base[k]), here = all.difference(kept);
       final removed = _items((remote?['removed'] as Map?)?[k]);
       final added = here.difference(old);
       final merged = k == ChatLinks.key
@@ -194,7 +210,8 @@ class KeptLists {
         removed.removeAll(merged);
       }
       final raw = k == ChatLinks.key ? ChatLinks.merge(local[k] ?? '', inbox[k] as String? ?? '') : merged.join(_sep);
-      if (raw != (local[k] ?? '')) changes[k] = raw;
+      final mine = kept.isEmpty ? raw : {...merged, ...kept}.join(_sep);
+      if (mine != (local[k] ?? '')) changes[k] = mine;
       inbox[k] = raw;
       if (removed.isNotEmpty || removals.containsKey(k)) removals[k] = removed.join(_sep);
     }
@@ -212,6 +229,7 @@ class KeptLists {
       await _write({...?remote, 'v': 1, 'inbox': inbox, 'removed': removals, if (phones.isNotEmpty) 'phones': phones});
     }
     if (account != _account || !identical(state, app)) return false;
+    if (held.isNotEmpty) state.keep(_heldKey(account), jsonEncode(holding));
     state.keep(saved, jsonEncode(writing ? {for (final k in inbox.keys) if (_shared(k)) k: inbox[k]} : before));
     var changed = false;
     for (final e in changes.entries) {
