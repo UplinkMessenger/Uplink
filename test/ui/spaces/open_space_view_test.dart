@@ -13,7 +13,7 @@ import '../../support/open_space_fakes.dart';
 
 /// An open space's floor on the screen (lib/ui/spaces/open_space_view.dart): everyone is drawn where they stand, the
 /// keys and a press walk this device, and groups are made and changed from the floor. The pictures are
-/// `test/shots/open-space-*`.
+/// `build/shots/open-space-*`.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 

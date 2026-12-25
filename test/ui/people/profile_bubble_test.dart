@@ -144,7 +144,7 @@ void main() {
       await settle(tester);
       await settleProfileArt(tester);
       expect(_key('profile-peek-mark-online'), findsOneWidget);
-      await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-card-rail-${dark ? 'dark' : 'light'}.png'));
+      await expectLater(find.byType(WidgetsApp), matchesGoldenFile('expected/profile-card-rail-${dark ? 'dark' : 'light'}.png'));
     });
   }
 

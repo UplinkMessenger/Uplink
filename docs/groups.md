@@ -74,5 +74,5 @@ One of the phone's own, so the list, search, notifications, mute, pin and archiv
   matters where both were kept for someone away and arrive together. Holding such a packet for a few seconds
   belongs in `lib/net/switchboard.dart`, which is the phone session's.
 - Two admins changing the group at the same moment: the second to arrive with the same count is not taken.
-- Tried with stand-in phones (`test/friends/groups_test.dart`), on the screens (`test/shots/15-groups-*`), and what the
+- Tried with stand-in phones (`test/friends/groups_test.dart`), on the screens (`build/shots/15-groups-*`), and what the
   header of friends.md's last section says of two emulators. Not on real phones.

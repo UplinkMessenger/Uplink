@@ -20,7 +20,7 @@ import '../../support/space_call_harness.dart';
 /// dot; an area opened to
 /// its files and a file to its tests, the failing ones first; the bars drawn from the right where the app is; and CI's
 /// newest results beside this build's, each suite saying which it is. Pictures, with --update-goldens:
-/// test/shots/5-settings-tests*.png.
+/// build/shots/5-settings-tests*.png.
 
 /// Two suites: the live one with a failure at the start of the network's file and a skip among the circles', the unit
 /// tests run with changes not committed, a failing settings test, and a file of 400 with one failure, too many to set

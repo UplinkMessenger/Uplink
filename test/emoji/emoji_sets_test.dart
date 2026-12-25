@@ -9,7 +9,7 @@ import 'package:glacier/glacier.dart';
 
 /// Every carried emoji set drawing the hard cases as messages draw them (Inter first, the set as its fallback):
 /// joined families and professions, skin tones, flags, keycaps, a heart with its variation selector. Written to
-/// test/shots/7-emoji-sets.png. Each sequence must come out as ONE glyph, which is also measured: a sequence a set
+/// test/expected/7-emoji-sets.png. Each sequence must come out as ONE glyph, which is also measured: a sequence a set
 /// can't join would be as wide as its parts.
 const _hard = ['👨‍👩‍👧', '🧑‍💻', '👍🏽', '🏳️‍🌈', '🇺🇸', '❤️‍🔥', '1️⃣', '❤️', '👩🏾‍🚀', '🫶🏻'];
 
@@ -62,7 +62,7 @@ void main() {
     // The picture is Linux's: its test engine draws fonts with FreeType, as Android does. A Mac's draws them with
     // Core Text, which leaves Twemoji's row blank (seen 2026-11-13, Flutter 3.47.6), so there the picture is neither
     // compared nor written over, and the widths below are the check.
-    if (Platform.isLinux) await expectLater(find.byType(ColoredBox), matchesGoldenFile('shots/7-emoji-sets.png'));
+    if (Platform.isLinux) await expectLater(find.byType(ColoredBox), matchesGoldenFile('expected/7-emoji-sets.png'));
     for (final set in sets) {
       for (var i = 0; i < _hard.length; i++) {
         // One glyph is about one em wide (26 here); two or more unjoined would be 50 and up.

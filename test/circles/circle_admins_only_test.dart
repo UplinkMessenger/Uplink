@@ -27,7 +27,7 @@ import '../support/space_call_harness.dart';
 
 /// A circle's admins-only voice space: listed for everyone with a lock by its name, its call shut to all but the
 /// owner and admins whatever a role or override says, and switched on from the space's settings. Pictures:
-/// test/shots/circle-admins-only-*.png.
+/// build/shots/circle-admins-only-*.png.
 
 Future<CircleManifest> _sign(CircleManifest m, NetKeys k) => m.signedBy(k.id, k.public, (b) async => NetCrypto.sign(k, b));
 

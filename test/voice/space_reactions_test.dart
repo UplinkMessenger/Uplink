@@ -20,7 +20,7 @@ import '../support/space_call_harness.dart';
 /// Reactions in spaces and circles: who put which
 /// emoji where, newest word winning; said apart from posts where the relay takes reactions, so a member of a read-only
 /// space may react though not post; handed to a device coming in; stickers on a space's bubbles and pills under a
-/// circle channel's lines. Pictures: test/shots/space-reactions-*.png (--update-goldens).
+/// circle channel's lines. Pictures: build/shots/space-reactions-*.png (--update-goldens).
 
 Future<CircleManifest> _sign(CircleManifest m, NetKeys k) => m.signedBy(k.id, k.public, (b) async => NetCrypto.sign(k, b));
 

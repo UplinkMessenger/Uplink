@@ -25,7 +25,7 @@ import '../../support/space_call_harness.dart';
 
 Finder keyed(String key) => find.byKey(ValueKey(key));
 
-/// Where a run with --update-goldens writes the pages a test only measures; the ones kept are in test/shots.
+/// Where a run with --update-goldens writes the pages a test only measures; the ones kept are in build/shots.
 const probes = '../build/call-view';
 
 /// The top of a computer's pane, the space's chat under it.

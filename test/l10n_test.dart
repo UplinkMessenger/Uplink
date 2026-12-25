@@ -202,7 +202,7 @@ void main() {
     expect(find.text('Message previews'), findsNothing);
   });
 
-  testWidgets('pictures with real fonts: Settings and its Appearance page in Spanish (test/shots/l10n-es-*)', (tester) async {
+  testWidgets('pictures with real fonts: Settings and its Appearance page in Spanish (build/shots/l10n-es-*)', (tester) async {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
     final app = AppState();

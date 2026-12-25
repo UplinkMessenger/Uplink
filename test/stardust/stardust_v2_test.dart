@@ -558,7 +558,7 @@ void main() {
       }
     });
 
-    // Drawn into test/shots/ with `--update-goldens`: light and dark, and mirrored.
+    // Drawn into build/shots/ with `--update-goldens`: light and dark, and mirrored.
     for (final dark in [false, true]) {
       for (final rtl in [false, true]) {
         testWidgets('the card drawn ${dark ? 'dark' : 'light'}${rtl ? ' rtl' : ''}', (tester) async {

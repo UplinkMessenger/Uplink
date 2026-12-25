@@ -15,7 +15,7 @@ import 'package:ghost_messaging/ui/inbox/sign_in_page.dart';
 import '../support/space_call_harness.dart';
 
 /// Signing in on a service's own page inside the app (lib/ui/inbox/sign_in_page.dart), with a made-up page in the view's place.
-/// Drawn to test/shots/page-* with --update-goldens.
+/// Drawn to build/shots/page-* with --update-goldens.
 class _Helper implements HelperLink {
   final asked = <Map<String, Object?>>[];
   final _out = StreamController<Map<String, Object?>>.broadcast();

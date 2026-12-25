@@ -28,7 +28,7 @@ import '../support/space_call_harness.dart';
 
 /// The Soundboard plugin: lib/voice/soundboard.dart,
 /// lib/plugins/soundboard.dart and lib/ui/calls/soundboard_screen.dart. A hub and WebRTC stood in for, as
-/// voice_channels_test.dart does; a player that only keeps what it was asked to play. Pictures: test/shots/soundboard-*
+/// voice_channels_test.dart does; a player that only keeps what it was asked to play. Pictures: build/shots/soundboard-*
 /// (--update-goldens).
 class _Hub {
   final Map<String, Map<String, _Route>> rooms = {};

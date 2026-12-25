@@ -349,7 +349,7 @@ void main() {
     await tester.drag(find.descendant(of: _key('shell-side'), matching: find.byType(Scrollable)).first, const Offset(0, -90));
     await tester.drag(circlesList, const Offset(0, -90));
     await tester.pumpAndSettle();
-    await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-panel-dark-full.png'));
+    await expectLater(find.byType(WidgetsApp), matchesGoldenFile('expected/profile-panel-dark-full.png'));
   });
 
   // Pictures of the window's bottom left with the island at rest, your name between your face and Settings: light,
@@ -369,7 +369,7 @@ void main() {
         expect(_key('profile-peek-plate'), findsOneWidget);
       }
       await settleProfileArt(tester);
-      await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-panel-$name.png'));
+      await expectLater(find.byType(WidgetsApp), matchesGoldenFile('expected/profile-panel-$name.png'));
     });
   }
 }

@@ -103,7 +103,7 @@ void main() {
           expect(deco.color, t.color('app-paper-2'));
           expect(deco.color, isNot(t.color('glacier-bg')), reason: 'set apart from the page by tone');
 
-          // Drawn into test/shots/ with `--update-goldens`, both kinds side by side in name.
+          // Drawn into build/shots/ with `--update-goldens`, both kinds side by side in name.
           if (autoUpdateGoldenFiles && !(wide && rtl)) {
             final shot = 'circle-header-${wide ? 'sidebar' : 'phone'}-${dark ? 'dark' : 'light'}${rtl ? '-rtl' : ''}';
             await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/$shot-plain.png'));

@@ -77,7 +77,7 @@ import 'support/fake_video.dart';
 /// It also builds a few screens in every look ([themeScreens]), failing on an exception. With THEME_SHOTS=1 in the
 /// environment (or `flutter test --update-goldens test/themes_test.dart`) it keeps their pictures at
 /// `build/themes/<look>-<brightness>-<screen>.png`, for looking at side by side. Those are never compared and never
-/// kept in git (test/shots is for the app's own pictures). Add a screen to [themeScreens].
+/// kept in git (build/shots is for the app's own pictures). Add a screen to [themeScreens].
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late TokenSheet sheet;

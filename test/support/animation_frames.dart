@@ -27,7 +27,9 @@ Future<void> checkFrames(WidgetTester tester, List<ui.Image> frames, String path
     final image = (await tester.runAsync(() => picture.toImage(frames.first.width, height * frames.length)))!;
     try {
       final png = (await tester.runAsync(() => image.toByteData(format: ui.ImageByteFormat.png)))!;
-      File(path).writeAsBytesSync(png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes));
+      File(path)
+        ..parent.createSync(recursive: true)
+        ..writeAsBytesSync(png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes));
     } finally {
       image.dispose();
     }

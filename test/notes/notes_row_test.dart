@@ -207,7 +207,7 @@ void main() {
     expect(find.descendant(of: notes, matching: find.textContaining('an old thought', findRichText: true)), findsOneWidget);
   });
 
-  // Drawn into test/shots/ with `--update-goldens`: a phone and a computer's sidebar, light and dark, and mirrored.
+  // Drawn into build/shots/ with `--update-goldens`: a phone and a computer's sidebar, light and dark, and mirrored.
   for (final (wide, size) in [(false, const Size(412, 360)), (true, const Size(520, 360))]) {
     for (final dark in [false, true]) {
       for (final rtl in [false, true]) {

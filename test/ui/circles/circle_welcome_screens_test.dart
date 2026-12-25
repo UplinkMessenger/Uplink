@@ -29,7 +29,7 @@ import '../../support/space_call_harness.dart';
 /// member's read-only space (no box), an admin's
 /// (the box, and a line saying everyone else reads), the system space's lines, and Circle settings › Welcome and a
 /// space's Read-only switch. Pictures on a phone and a computer, light and dark: run with --update-goldens and they are
-/// written to test/shots/circle-welcome-*.png.
+/// written to build/shots/circle-welcome-*.png.
 
 Future<CircleManifest> _sign(CircleManifest m, NetKeys k) => m.signedBy(k.id, k.public, (b) async => NetCrypto.sign(k, b));
 

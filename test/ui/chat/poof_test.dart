@@ -75,7 +75,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(done, 1, reason: 'taken away once the puff is over');
     expect(tester.getSize(find.byType(Poof)).height, lessThan(height * 0.1), reason: 'its room closed');
-    // The frames, top to bottom, kept with the other pictures (test/shots/23-poof-frames.png).
-    await checkFrames(tester, shots, 'test/shots/23-poof-frames.png');
+    // The frames, top to bottom, kept with the other pictures (build/shots/23-poof-frames.png).
+    await checkFrames(tester, shots, 'build/shots/23-poof-frames.png');
   });
 }

@@ -21,7 +21,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import '../support/space_call_harness.dart';
 
 /// Claude in a circle, on the screen (lib/ui/assistant/claude_ui.dart): its answer in a chat, with its face and AI tag, and its
-/// section in Circle settings › Plugins. Pictures: test/shots/claude-*.png.
+/// section in Circle settings › Plugins. Pictures: build/shots/claude-*.png.
 
 class _Route implements VoiceRoute {
   _Route(this.me);

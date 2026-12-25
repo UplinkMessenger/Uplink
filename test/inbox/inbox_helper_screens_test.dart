@@ -18,7 +18,7 @@ import 'package:ghost_messaging/ui/settings/settings.dart';
 import '../support/space_call_harness.dart';
 
 /// Signing in to Messenger, Instagram and LinkedIn (lib/ui/inbox/inbox_signin_helper.dart) and their place in Settings, drawn
-/// to test/shots/helper-* with --update-goldens.
+/// to build/shots/helper-* with --update-goldens.
 class _Helper implements HelperLink {
   final asked = <Map<String, Object?>>[];
   final _out = StreamController<Map<String, Object?>>.broadcast();

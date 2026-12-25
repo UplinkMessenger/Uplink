@@ -14,7 +14,7 @@ void main() {
     // The benchmark needs the same reference path as the parity tests.
     // ignore: invalid_use_of_visible_for_testing_member
     final platform = FilesStore.codecThumbnail;
-    for (final path in ['macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png', 'test/shots/name-tags-light.png', '.github/readme/orbit-circle.webp']) {
+    for (final path in ['macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png', 'test/expected/profile-panel-dark-full.png', '.github/readme/orbit-circle.webp']) {
       final bytes = await File(path).readAsBytes();
       final old = <int>[], current = <int>[];
       final samples = <bool, String>{};

@@ -20,7 +20,7 @@ import '../../support/space_call_harness.dart';
 
 // Inviting people into a space (lib/ui/spaces/space_invite.dart): friends chosen and sent the space, a text already
 // written, the link copied; nothing offered to someone whose role may not invite; and the friend's app saying who
-// invited them. Pictures: test/shots/space-invite-*.png, space-invite-ring-*.png.
+// invited them. Pictures: build/shots/space-invite-*.png, space-invite-ring-*.png.
 
 /// Friends by username as kept: nothing reaches anyone.
 class _KeptBuddies implements BuddiesPort {

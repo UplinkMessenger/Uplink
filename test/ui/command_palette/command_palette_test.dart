@@ -941,7 +941,7 @@ void main() {
     });
   }
 
-  testWidgets('pictures with real fonts: nothing typed, a name typed, dark, and right to left (test/shots/command-palette-*)', (tester) async {
+  testWidgets('pictures with real fonts: nothing typed, a name typed, dark, and right to left (build/shots/command-palette-*)', (tester) async {
     final h = await SpaceHarness.load(tester);
     Future<void> shot(String name, {String? typed, bool dark = false, TextDirection? direction}) async {
       phone = ListPhone(_phone())..install();

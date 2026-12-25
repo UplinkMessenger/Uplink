@@ -53,7 +53,7 @@ and characters, and whether they rise, fall or burst. Props are many and small (
 tumbling); characters are few, large and slower. Under them stays what only the app can draw: the light of fireworks
 and lasers, the spotlight, and Echo's copies of the message's own words. An effect whose pictures are missing is
 drawn with shapes and emoji as before. `test/screens_test.dart` holds every effect to having characters and props,
-and draws a frame of each with them (`test/shots/6-effect-*.png`).
+and draws a frame of each with them (`build/shots/6-effect-*.png`).
 
 To update an effect, replace its source sheet and rerun the sprite and sticker tools.
 
@@ -122,4 +122,4 @@ generate.
 In `lib/effects.dart`: a name in `ScreenEffect`, its words in `_phrases` and its emoji in `_emoji`, a length in
 `_durations`, and something to draw until its overlay exists (a row in `_flights` is enough for one made of emoji).
 `test/chat/effects_test.dart` holds the triggers, and `test/screens_test.dart` draws a frame of each into
-`test/shots/6-effect-*.png`.
+`build/shots/6-effect-*.png`.

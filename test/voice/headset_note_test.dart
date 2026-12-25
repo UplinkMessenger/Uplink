@@ -520,7 +520,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
   });
-  // The pictures (test/shots), written with --update-goldens and never compared: a computer's call through AirPods in
+  // The pictures (build/shots), written with --update-goldens and never compared: a computer's call through AirPods in
   // call mode, light and dark, and Settings › Voice and video on Windows.
   group('pictures', () {
     setUp(answerChannels);

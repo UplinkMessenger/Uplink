@@ -276,7 +276,7 @@ Tried, in tests, against stand-ins that keep to the protocol as specified (`test
   while the person is in their wallet, the wallet ending the session.
 - `test/ui/wallet/wallet_cards_test.dart`: amounts, checksums, the three cards as words, each payment state, the address book.
 - `test/ui/wallet/wallet_ui_test.dart`: the pages, the cards, and a conversation with the plugin added and not added
-  (`test/shots/wallet-*`).
+  (`build/shots/wallet-*`).
 
 Not tried: **the real relay and a real wallet.** The stand-ins were written from the same reading of the
 specification as the client, so a misreading would pass both. Before a release, with a project id in place:

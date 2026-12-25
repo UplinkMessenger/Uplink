@@ -20,7 +20,7 @@ import '../../support/space_call_harness.dart';
 /// Its people are laid out as the layout that picks for itself unless the list was chosen (lib/ui/calls/call_layouts.dart;
 /// Matt, 2026-12-04, asked which is the default: "Automatic"). What is the list's own (a row's words, the videos over
 /// or beside the list) is tried with the list chosen, and what the page holds to whatever the layout as a device that
-/// never chose has it; the pictures kept in test/shots are of that, and the list's go beside the build.
+/// never chose has it; the pictures kept in build/shots are of that, and the list's go beside the build.
 void main() {
   const list = {CallLayout.pref: 'list'}, listShots = '../build/call-list';
   Finder keyed(String key) => find.byKey(ValueKey(key));

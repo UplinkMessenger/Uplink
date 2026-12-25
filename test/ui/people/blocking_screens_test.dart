@@ -8,7 +8,7 @@ import 'package:ghost_messaging/ui/common/common.dart' show PaneRoot;
 import '../../support/space_call_harness.dart';
 
 /// The one Blocked list, numbers and Telegram and Signal people together (lib/ui/people/blocking.dart): drawn to
-/// test/shots/blocked-* with --update-goldens.
+/// build/shots/blocked-* with --update-goldens.
 void main() {
   testWidgets('the Blocked list', (tester) async {
     final h = await SpaceHarness.load(tester);

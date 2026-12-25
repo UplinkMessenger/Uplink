@@ -73,5 +73,5 @@ Run `flutter test test/friends/introductions_test.dart` for the synthetic three-
 - Pictures and the rest between friends; groups of friends; showing the words in the wake's notification (the phone
   would fetch from the relay server without its screens).
 - **Not run between two real phones.** `test/friends/friends_test.dart` (two installs standing in), `FriendsTest.kt` (the
-  wake), and the screens' pictures (`test/shots/13-friends-*.png`). A data text crossing between two phones has not
+  wake), and the screens' pictures (`build/shots/13-friends-*.png`). A data text crossing between two phones has not
   been seen at all (network.md).

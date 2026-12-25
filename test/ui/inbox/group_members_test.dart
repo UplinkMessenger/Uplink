@@ -237,7 +237,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  // Drawn into test/shots/ with `--update-goldens`: a phone and a computer, light and dark, and mirrored.
+  // Drawn into build/shots/ with `--update-goldens`: a phone and a computer, light and dark, and mirrored.
   for (final (wide, size) in [(false, const Size(412, 892)), (true, const Size(1100, 760))]) {
     for (final dark in [false, true]) {
       for (final rtl in [false, true]) {

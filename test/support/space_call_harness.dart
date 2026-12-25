@@ -41,7 +41,7 @@ class OfflineVoiceRoute implements VoiceRoute {
 }
 
 /// What a space's call page (lib/ui/space_designs) is drawn and tried with: a call made up of people, levels
-/// and a chat, with no relay and no WebRTC, and a way to draw a page and keep its picture (test/shots).
+/// and a chat, with no relay and no WebRTC, and a way to draw a page and keep its picture (build/shots).
 ///
 ///   final h = await SpaceHarness.load(tester);
 ///   final c = h.call(log: log);                  // five people, Maya talking, Sam muted, Riley a guest with video
@@ -154,7 +154,7 @@ class SpaceHarness {
   /// A phone held upright, a phone's width, or a computer's window.
   static const phone = Size(412, 892), computer = Size(1280, 800);
 
-  /// Draws [page] at [size] in the app's theme, light or [dark], and keeps its picture as test/shots/[name]-light.png
+  /// Draws [page] at [size] in the app's theme, light or [dark], and keeps its picture as build/shots/[name]-light.png
   /// or -dark.png when run with --update-goldens (pictures are written, never compared: they hold the time). [dir]: the
   /// folder beside test/ the picture goes in, for pictures not kept in the repo (`../build/...`). [choices]: what the
   /// person chose besides the theme, by its key (a look, a call's layout).

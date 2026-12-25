@@ -86,7 +86,7 @@ import 'package:glacier/glacier.dart';
 import 'support/fake_friends.dart';
 import 'support/fake_groups.dart';
 
-/// The screens drawn with made-up conversations, in light and dark, written to test/shots/ (run with
+/// The screens drawn with made-up conversations, in light and dark, written to build/shots/ (run with
 /// `flutter test --update-goldens test/screens_test.dart`). Nothing here talks to Android: the channel is answered
 /// below.
 Future<void> _fonts() async {

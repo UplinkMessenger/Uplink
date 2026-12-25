@@ -28,7 +28,7 @@ import '../../support/list_harness.dart' show settle;
 /// A circle's settings as Discord's server settings: the tri toggle a space's overrides are set with, the roles'
 /// order dragged and moved, and the role editor's permissions a member may not grant. Pictures of each, light and
 /// dark, on a phone
-/// and a wide window: run with --update-goldens and they are written to test/shots/circle-settings-*.png.
+/// and a wide window: run with --update-goldens and they are written to build/shots/circle-settings-*.png.
 
 Future<void> _fonts() async {
   Future<void> family(String name, String file) async {

@@ -22,7 +22,7 @@ import '../support/space_call_harness.dart';
 
 /// The Voice changer plugin: lib/voice/voice_changer.dart,
 /// lib/plugins/voice_changer.dart, lib/ui/calls/voice_changer_ui.dart. ElevenLabs stood in for by a server here that keeps
-/// what it was asked. Pictures: test/shots/voice-changer-* (--update-goldens).
+/// what it was asked. Pictures: build/shots/voice-changer-* (--update-goldens).
 class _Eleven {
   late HttpServer server;
   final asked = <String>[];

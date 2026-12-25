@@ -133,7 +133,7 @@ void main() {
     });
   }
 
-  // In a circle's channel and in a space's bubbles, as the chat draws them (test/shots/message-cards-*.png).
+  // In a circle's channel and in a space's bubbles, as the chat draws them (build/shots/message-cards-*.png).
   for (final circle in [true, false]) {
     testWidgets('a trade card in a ${circle ? 'circle\'s channel' : 'space\'s bubbles'}', (tester) async {
       final h = await SpaceHarness.load(tester);

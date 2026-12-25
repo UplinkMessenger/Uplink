@@ -12,7 +12,7 @@ import 'package:ghost_messaging/voice/voice.dart';
 import '../../support/space_call_harness.dart';
 
 /// The banner asking someone new into the alpha testers' circle: who is new, which circle it is, and how it goes. Its
-/// picture is written to test/shots/alpha-invite-*.png with --update-goldens.
+/// picture is written to build/shots/alpha-invite-*.png with --update-goldens.
 void main() {
   late Circle alpha;
 

@@ -14,7 +14,7 @@ used in the near future like a ghost we can customize with cosmetics".
 | The gain | `PlacedMedia.setPlaceGain` (`packages/uplink_voice/lib/rtc.dart`) | One more gain on a person's sound, under their own volume and the output volume |
 | The view | `lib/ui/spaces/open_space_view.dart` (`OpenSpaceView`) | The floor from above; keys, a press and a drag walk; groups made and changed |
 | Where it is shown | `lib/ui/calls/hangout_screen.dart` | In the people's place on a phone; over the chat in the pane on a wide window |
-| Tests | `test/ui/spaces/open_space_test.dart`, `test/ui/spaces/open_space_view_test.dart` | The floor without a screen; the view (pictures `test/shots/open-space-*`) |
+| Tests | `test/ui/spaces/open_space_test.dart`, `test/ui/spaces/open_space_view_test.dart` | The floor without a screen; the view (pictures `build/shots/open-space-*`) |
 
 ## How it works
 

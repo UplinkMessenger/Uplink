@@ -31,7 +31,7 @@ import 'package:uplink_icons/icon_wash.dart' show iconWash;
 String? get figmaDumpDir => Platform.environment['FIGMA_DUMP'];
 
 /// Stands in for the pictures' comparator while FIGMA_DUMP is set (test/flutter_test_config.dart): each picture a
-/// test takes (run with --update-goldens, so they take them) writes the screen's dump instead, and test/shots is
+/// test takes (run with --update-goldens, so they take them) writes the screen's dump instead, and build/shots is
 /// left as it is. The shot's name and theme are read from its file name, `shots/<name>-<light|dark>.png`.
 ///
 /// Each goes to the folder for the size it was drawn at: phone (under 700 wide), unfolded (a foldable opened, under

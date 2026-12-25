@@ -1,5 +1,5 @@
 // Notes to self as one written note (lib/ui/chat/notes_screen.dart): saving, edits from another device, and the old
-// conversation kept to read. Run with --update-goldens, it also draws the pictures in test/shots.
+// conversation kept to read. Run with --update-goldens, it also draws the pictures in build/shots.
 import 'dart:convert';
 import 'dart:io';
 
@@ -228,7 +228,7 @@ void main() {
     expect(conversationPage(thread: 1, people: _notes), isA<ThreadScreen>());
   });
 
-  // Notes drawn into test/shots/ with `--update-goldens`: on a phone and on a wide window, light and dark.
+  // Notes drawn into build/shots/ with `--update-goldens`: on a phone and on a wide window, light and dark.
   for (final (wide, size) in [(false, const Size(412, 892)), (true, const Size(1100, 760))]) {
     for (final dark in [false, true]) {
       testWidgets('Notes drawn, ${wide ? 'wide' : 'phone'} ${dark ? 'dark' : 'light'}', (tester) async {

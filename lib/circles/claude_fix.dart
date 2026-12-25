@@ -721,7 +721,7 @@ class ClaudeFixer extends ChangeNotifier {
 
   static const projectBase = 'About Uplink, the project you are in: a private messenger built with Flutter (the Dart package is ghost_messaging) for Android, Mac, Windows, Linux and the browser. '
       'lib/ holds the app (lib/ui the screens, lib/net the routes and the relay link, lib/voice spaces and calls, lib/circles circles, lib/plugins the plugins, lib/me the profile and shop); '
-      'test/ holds its tests (flutter test test/<file>_test.dart; pictures of screens under test/shots, redrawn with flutter test --update-goldens <file>); '
+      'test/ holds its tests (flutter test test/<folder>/<file>_test.dart; the pictures every run compares are in test/expected, and flutter test --update-goldens <file> draws the others into build/shots); '
       'services/relay/ is the relay server in Dart with its own tests (cd services/relay && dart test); '
       'the folders named in .gitmodules are repositories of their own that Uplink only pins: don\'t change files in them, and say so where a fix belongs in one; '
       'lib/changelog.dart lists releases and docs/ has the designs. '

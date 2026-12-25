@@ -16,7 +16,7 @@ import 'package:glacier/glacier.dart';
 import '../../support/list_harness.dart';
 
 /// The Add button beside Contacts' search and the drawer it opens (lib/ui/people/add_friend_drawer.dart), drawn in light and
-/// dark into test/shots/ with `--update-goldens`.
+/// dark into build/shots/ with `--update-goldens`.
 
 /// A server that knows @sam and @jo, and this install as @matt.
 class _Port implements BuddiesPort {

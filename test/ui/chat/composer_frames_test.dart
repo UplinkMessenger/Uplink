@@ -1,5 +1,5 @@
 // The message box going from empty to typing, frame by frame: it must pass through states in between. Run with
-// --update-goldens, it also draws the frames into one picture in test/shots, to be looked at.
+// --update-goldens, it also draws the frames into one picture in build/shots, to be looked at.
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
@@ -67,6 +67,6 @@ void main() {
     }
     expect(find.text('On my way'), findsOneWidget);
     expect(find.text('Text message'), findsNothing);
-    await checkFrames(tester, shots, 'test/shots/22-composer-frames.png', gap: 4);
+    await checkFrames(tester, shots, 'build/shots/22-composer-frames.png', gap: 4);
   });
 }

@@ -5,13 +5,15 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:flutter_test/flutter_test.dart';
 
-/// The pictures in test/shots are taken on a Mac, and another platform draws the edges of text's letters its own way:
+import 'app_pictures.dart';
+
+/// The pictures in test/expected are taken on a Mac, and another platform draws the edges of text's letters its own way:
 /// on Linux (tool/ci/messaging-tests.yml, Ubuntu's runners) up to 2.98% of a screen's pixels differ from the Mac's, all
 /// of them in the letters (2026-12-11). So off a Mac a pixel counts as different only where neither picture has anything
 /// like it right there or beside it, which an edge drawn bolder or lighter has and something moved, gone or come hasn't;
 /// and a picture passes with at most [most] of them. Past that it fails as on the Mac, with the same pictures of the
 /// difference in test/failures. On a Mac, as exact as ever.
-class OffTheMac extends LocalFileComparator {
+class OffTheMac extends LocalFileComparator with AppPictures {
   OffTheMac(super.testFile);
 
   /// The share of a picture's pixels that may have nothing like them in the Mac's.
@@ -22,6 +24,7 @@ class OffTheMac extends LocalFileComparator {
 
   @override
   Future<bool> compare(Uint8List imageBytes, Uri golden) async {
+    AppPictures.mustBeExpected(golden);
     final mac = await getGoldenBytes(golden);
     final result = await GoldenFileComparator.compareLists(imageBytes, mac);
     if (result.passed || await apart(imageBytes, Uint8List.fromList(mac)) <= most) {

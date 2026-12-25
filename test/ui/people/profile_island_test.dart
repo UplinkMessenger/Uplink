@@ -392,7 +392,7 @@ void main() {
       await tester.tap(_key('profile-bubble-face'));
       await settle(tester);
       await settleProfileArt(tester);
-      await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-island-me-$look.png'));
+      await expectLater(find.byType(WidgetsApp), matchesGoldenFile('expected/profile-island-me-$look.png'));
     });
 
     testWidgets('pictures: a message that came ($look)', (tester) async {
@@ -400,7 +400,7 @@ void main() {
       IslandNotices.say(1, 'Maya Chen', 'See you at 7', people: _maya);
       await settle(tester);
       await settleProfileArt(tester);
-      await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-island-said-$look.png'));
+      await expectLater(find.byType(WidgetsApp), matchesGoldenFile('expected/profile-island-said-$look.png'));
       await tester.pump(const Duration(seconds: 7));
       await settle(tester);
     });
@@ -410,17 +410,17 @@ void main() {
       _join(_circle.channels.first);
       await settle(tester);
       await settleProfileArt(tester);
-      await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-island-call-$look.png'));
+      await expectLater(find.byType(WidgetsApp), matchesGoldenFile('expected/profile-island-call-$look.png'));
     });
   }
 
-  // A nameplate worn: at rest it is in the island (test/shots/profile-panel-dark-plate.png); pressed, on the card.
+  // A nameplate worn: at rest it is in the island (test/expected/profile-panel-dark-plate.png); pressed, on the card.
   testWidgets('pictures: pressed, a nameplate worn (dark)', (tester) async {
     await frame(tester, size: const Size(760, 620), dark: true, status: 'Heads down until 3', wearing: const Cosmetics(nameplate: 'galaxy-5-prismatic-uplink'));
     await tester.tap(_key('profile-bubble-face'));
     await settle(tester);
     await settleProfileArt(tester);
-    await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-island-me-dark-plate.png'));
+    await expectLater(find.byType(WidgetsApp), matchesGoldenFile('expected/profile-island-me-dark-plate.png'));
   });
 
   testWidgets('pictures: pressed, right to left', (tester) async {
@@ -428,7 +428,7 @@ void main() {
     await tester.tap(_key('profile-bubble-face'));
     await settle(tester);
     await settleProfileArt(tester);
-    await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-island-me-light-rtl.png'));
+    await expectLater(find.byType(WidgetsApp), matchesGoldenFile('expected/profile-island-me-light-rtl.png'));
   });
 }
 

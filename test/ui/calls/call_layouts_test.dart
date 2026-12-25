@@ -497,7 +497,7 @@ void main() {
 
   Finder keyed(String key) => find.byKey(ValueKey(key));
 
-  /// Where a run with --update-goldens writes these pages: beside the build, not among the pictures kept in test/shots
+  /// Where a run with --update-goldens writes these pages: beside the build, not among the pictures kept in build/shots
   /// (the ones to look at are test/ui/calls/call_layouts_shots_test.dart's).
   const shotsDir = '../build/call-layouts-test';
 

@@ -34,7 +34,7 @@ import 'package:glacier/glacier.dart';
 import '../support/drawn_ink.dart';
 import '../support/list_harness.dart' show loadSheet, settle;
 
-/// The Mac's screens, drawn at a window's size in light and dark and written to test/shots/mac-* (run with
+/// The Mac's screens, drawn at a window's size in light and dark and written to build/shots/mac-* (run with
 /// `flutter test --update-goldens test/desktop/desk_screens_test.dart`): the wizard's steps, the conversations with one
 /// open, and Settings. There is no phone here: the conversations are made up and answered below, where the app asks
 /// the phone over the link (test/desktop/desk_link_test.dart is that).

@@ -663,7 +663,7 @@ void main() {
         if (open) order.toggle(id);
         await settle(tester);
         expect(tester.element(find.byType(NavRail)).tokens.isDark, dark);
-        await expectLater(find.byType(NavRail), matchesGoldenFile('shots/rail-folder-${open ? 'open' : 'closed'}-${dark ? 'dark' : 'light'}.png'));
+        await expectLater(find.byType(NavRail), matchesGoldenFile('expected/rail-folder-${open ? 'open' : 'closed'}-${dark ? 'dark' : 'light'}.png'));
       });
     }
   }

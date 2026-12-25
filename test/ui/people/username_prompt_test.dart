@@ -10,7 +10,7 @@ import '../../support/space_call_harness.dart';
 
 /// The drawer that asks someone with no username to pick one: who is asked and
 /// when, what the drawer shows, and what it says of a name that can't be had. Its picture is written to
-/// test/shots/username-prompt-*.png with --update-goldens.
+/// build/shots/username-prompt-*.png with --update-goldens.
 Future<Me> _me(String? username) async {
   final store = MemoryMeStore();
   if (username != null) store.set('me_username', username);

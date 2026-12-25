@@ -2,7 +2,7 @@
 
 Open the palette with **⌘K** or **Ctrl K**. Graphite puts the filters under the search field. In the classic menu, choose **Quick filters and saved searches**. The existing shortcuts for people (`@`), spaces (`#`) and commands (`>`) still work.
 
-[Quick filters](../test/shots/command-palette-preview-dark.png) · [Live counts](../test/shots/command-palette-counts-dark.png) · [Personal tags](../test/shots/command-palette-tags-dark.png)
+[Quick filters](images/command-palette-preview.png) · [Live counts](images/command-palette-counts.png) · [Personal tags](images/command-palette-tags.png)
 
 ## Narrow a search
 
