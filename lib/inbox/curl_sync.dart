@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart' show sha256;
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show mapEquals, visibleForTesting;
 
 import '../account/account.dart';
 import '../app_state.dart';
@@ -230,6 +230,22 @@ class CurlSync {
     for (final e in held.entries) {
       final there = SyncedSignIn.read(entries[e.key]);
       if (there != null && there.same(e.value)) continue;
+      if (there != null) {
+        // The session the account keeps, whole here: kept by a build that wrote its cookies alone (up to 0.16.3), so the
+        // phone would go on with it under another browser's name and without the other workspaces. What is missing is
+        // added, and it stays made when it was. By its cookies, or by when it was made where they have changed since;
+        // then only by the device that made it ([took]).
+        final cookies = mapEquals(there.cookies, e.value.cookies);
+        final made = e.value.at == there.at && app.choice('curl_took_${e.key}', '') != '${there.at}';
+        if ((cookies || made) && e.value.completes(there)) {
+          entries[e.key] = e.value.made(there.at).toJson(from: from);
+          changed.add(e.key);
+          continue;
+        }
+        // Less of it is known here: not taken away from what is kept, unless it was changed here and that never got out
+        // (a workspace signed out of while the relay was away: [share]).
+        if (cookies && app.choice('curl_due_${e.key}', '') != '${e.value.at}') continue;
+      }
       // Kept already from another device, and this one's is not known to be newer: theirs stands (this device is
       // signed in anyway, and a sign-in made earlier may be the one the service has since turned away).
       if (there != null && e.value.at <= there.at) continue;
@@ -344,6 +360,7 @@ class CurlSync {
     app.set('curl_mine_$serviceId', '$at');
     app.set('curl_seen_$serviceId', hash);
     app.set('curl_done_$serviceId', hash);
+    app.set('curl_due_$serviceId', '$at');
     // The phone this computer is paired with, at once: it may be the only way there ([pull]).
     if (Sms.remote) unawaited(_ofPhone({serviceId: held.made(at)}));
     try {
@@ -355,6 +372,7 @@ class CurlSync {
       // Kept in the old one's place: nothing of it is left to remove. Not a sign-out made since.
       _setGone(app, {for (final e in _goneOf(app).entries) if (e.key != serviceId || e.value > at) e.key: e.value});
       app.set('curl_applied_$serviceId', '$at');
+      if (app.choice('curl_due_$serviceId', '') == '$at') app.set('curl_due_$serviceId', '');
     } catch (_) {
       // The relay away, or the blob unreadable: not written over; the next [pull] keeps it.
     }
@@ -451,6 +469,7 @@ class CurlSync {
     if (one.at <= 0) return;
     app.set('curl_mine_$serviceId', '${one.at}');
     app.set('curl_seen_$serviceId', hash);
+    app.set('curl_took_$serviceId', '${one.at}');
   }
 
   /// On a phone signed in to [n]: adds the workspaces of [one] that aren't here (Slack's, each with a token of its own).

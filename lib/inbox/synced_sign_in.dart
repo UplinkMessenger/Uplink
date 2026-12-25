@@ -69,4 +69,12 @@ class SyncedSignIn {
       site == other.site &&
       others.length == other.others.length &&
       [for (var i = 0; i < others.length; i++) others[i].same(other.others[i])].every((s) => s);
+
+  /// Whether this one, of the same session as [other], says everything that one does and something more: the browser it
+  /// was made in, its site, or another workspace. Builds up to 0.16.3 kept the cookies alone.
+  bool completes(SyncedSignIn other) {
+    if (other.agent.isNotEmpty && other.agent != agent || other.site.isNotEmpty && other.site != site) return false;
+    if (!other.others.every((o) => others.any((mine) => mine.cookies['token'] == o.cookies['token']))) return false;
+    return agent != other.agent || site != other.site || others.length > other.others.length;
+  }
 }

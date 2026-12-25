@@ -530,6 +530,60 @@ void main() {
       expect(tokens(), ['xoxc-1', 'xoxc-2', 'xoxc-3']);
     });
 
+    test('a sign-in 0.16.3 kept, without its browser and its other workspaces, is made whole by the computer that made it, at the same time of making', () async {
+      const one = '{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"},"agent":"Browser/1"}', two = '{"team":"T2","token":"xoxc-2","cookies":{"d":"xoxd-1"},"agent":"Browser/1"}';
+      const cookies = {'d': 'xoxd-1', 'token': 'xoxc-1'};
+      // As 0.16.3 left it: the cookies alone in the account, and on the computer when they were made.
+      final old = await device();
+      await old.curlKeep({'v': 1, 'entries': {'slack': {'cookies': cookies, 'at': 1000, 'from': 'Mac'}}});
+      final app = AppState()
+        ..set('curl_mine_slack', '1000')
+        ..set('curl_seen_slack', CurlSync.hashForTest(cookies))
+        ..set('curl_applied_slack', '1000');
+      final me = await computer(slackService, 'sessions.json', '[$one,$two]', app: app);
+      final entry = SyncedSignIn.read(((await me.curlKept(strict: true))!['entries'] as Map)['slack'])!;
+      expect((entry.at, entry.agent, entry.others.map((o) => o.cookies['token'])).toString(), '(1000, Browser/1, (xoxc-2))');
+
+      final (sync, _, helper, _, onPhone) = await phone(slackService);
+      await sync.pull().timeout(const Duration(seconds: 15));
+      expect([for (final a in helper.asks) (a['agent'], (a['cookies'] as Map)['token'])], [('Browser/1', 'xoxc-1'), ('Browser/1', 'xoxc-2')]);
+
+      // And a device that holds the same sign-in knowing less of it never takes that away.
+      final before = (await onPhone.curlKept(strict: true)).toString();
+      final less = AppState()
+        ..set('curl_mine_slack', '1000')
+        ..set('curl_seen_slack', CurlSync.hashForTest(cookies));
+      final after = await computer(slackService, 'sessions.json', '[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"}}]', app: less);
+      expect((await after.curlKept(strict: true)).toString(), before);
+    });
+
+    test('the same where the service has renewed its cookies since, but only by the computer that made it', () async {
+      const kept = {'v': 1, 'entries': {'slack': {'cookies': {'d': 'xoxd-1', 'token': 'xoxc-1'}, 'at': 1000, 'from': 'Mac'}}};
+      const renewed = '[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-renewed"},"agent":"Browser/1"}]';
+      final old = await device();
+      await old.curlKeep(kept);
+      // Signed in with what another device made: its own copy stays its own.
+      final took = AppState()..set('curl_mine_slack', '1000')..set('curl_took_slack', '1000');
+      var me = await computer(slackService, 'sessions.json', renewed, app: took);
+      expect(SyncedSignIn.read(((await me.curlKept(strict: true))!['entries'] as Map)['slack'])!.agent, '');
+      me = await computer(slackService, 'sessions.json', renewed, app: AppState()..set('curl_mine_slack', '1000'));
+      final entry = SyncedSignIn.read(((await me.curlKept(strict: true))!['entries'] as Map)['slack'])!;
+      expect((entry.at, entry.agent, entry.cookies['d']), (1000, 'Browser/1', 'xoxd-renewed'));
+    });
+
+    test('a device that was signed in with it by 0.16.3, and first notes when only now, takes nothing away; a workspace signed out of with the relay away does go', () async {
+      const one = '{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"},"agent":"Browser/1"}', two = '{"team":"T2","token":"xoxc-2","cookies":{"d":"xoxd-1"},"agent":"Browser/1"}';
+      var me = await computer(slackService, 'sessions.json', '[$one,$two]');
+      final before = (await me.curlKept(strict: true)).toString();
+      me = await computer(slackService, 'sessions.json', '[{"team":"T1","token":"xoxc-1","cookies":{"d":"xoxd-1"}}]');
+      expect((await me.curlKept(strict: true)).toString(), before);
+
+      final later = '${DateTime.now().millisecondsSinceEpoch + 1000}';
+      me = await computer(slackService, 'sessions.json', '[$one]',
+          app: AppState()..set('curl_mine_slack', later)..set('curl_seen_slack', CurlSync.hashForTest({'d': 'xoxd-1', 'token': 'xoxc-1'}))..set('curl_due_slack', later));
+      expect(SyncedSignIn.read(((await me.curlKept(strict: true))!['entries'] as Map)['slack'])!.others, isEmpty);
+    });
+
     test('a Discord session made with a code stays on the computer that made it', () async {
       final me = await computer(discordService, 'session.json', '{"me":"1","token":"by-code","own":true}');
       expect((await me.curlKept(strict: true)).toString(), isNot(contains('by-code')));
