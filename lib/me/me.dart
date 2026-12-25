@@ -423,6 +423,9 @@ class Me extends ChangeNotifier {
   Timer? _refresh;
   void Function()? onPortableSync;
 
+  /// Told when the record that lib/account/shared_choices.dart keeps may have changed, and as the relay is reached.
+  void Function()? onSharedChoices;
+
   void _resetRequests() {
     _generation++;
     _refresh?.cancel();
@@ -464,7 +467,10 @@ class Me extends ChangeNotifier {
           unawaited(CurlSync.instance.pull());
           unawaited(syncOwnWords());
         }
-        if (updates.any((i) => i >= 2)) onPortableSync?.call();
+        if (updates.any((i) => i >= 2)) {
+          onPortableSync?.call();
+          onSharedChoices?.call();
+        }
       });
       return;
     }
@@ -472,7 +478,10 @@ class Me extends ChangeNotifier {
     switch (m['dir']) {
       case 'hello':
         syncV2 = m['sync'] == 2;
-        if (syncV2) onPortableSync?.call();
+        if (syncV2) {
+          onPortableSync?.call();
+          onSharedChoices?.call();
+        }
         ways = (m['ways'] as Map? ?? const {}).cast<String, String>();
         ready = true;
         _takeSouls(m);

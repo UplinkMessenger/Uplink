@@ -11,7 +11,8 @@ import 'package:uplink_crypto/crypto.dart';
 /// not one of these.
 ///
 /// Kept with the device's choices (`space_groups`): the groups in order, which space is in which (by its seed), and which
-/// are folded.
+/// are folded. The account's devices have the same groups with the same spaces in them (lib/account/shared_parts.dart);
+/// which are folded is each one's own.
 @immutable
 class SpaceGroup {
   const SpaceGroup(this.id, this.name);
@@ -33,6 +34,24 @@ class SpaceGroups extends ChangeNotifier {
   final Set<String> _folded = {};
 
   List<SpaceGroup> get groups => _groups;
+
+  /// Which group each space filed in one is in, by its seed; and whether what was kept has been read ([start]).
+  Map<String, String> get filed => Map.unmodifiable(_of);
+  bool get started => _app != null;
+
+  /// Takes the groups as the account's other devices have them (lib/account/shared_parts.dart); what is folded here
+  /// stays folded.
+  void take(List<SpaceGroup> groups, Map<String, String> of) {
+    final ids = {for (final g in groups) g.id};
+    final filed = {for (final e in of.entries) if (ids.contains(e.value)) e.key: e.value};
+    final same = groups.length == _groups.length && [for (var i = 0; i < groups.length; i++) groups[i].id == _groups[i].id && groups[i].name == _groups[i].name].every((x) => x);
+    if (same && mapEquals(filed, _of)) return;
+    _groups = List.of(groups);
+    _of
+      ..clear()
+      ..addAll(filed);
+    _keep();
+  }
 
   /// Loads what was kept in [app]'s choices; a space filed under a group that is gone is left in none. Only the first
   /// call does anything.

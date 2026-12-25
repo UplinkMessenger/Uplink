@@ -11,6 +11,9 @@
 /// wins over it; between two of those, the one with more folders, then the longer, so every device settles on the same one.
 /// Circles and workspaces that aren't on a device keep their places in the order (RailOrder.arrange). Which folders
 /// are open is each device's own.
+///
+/// The room keeps what it is given for a month, and a device that is not in it hears nothing, so the order is on the
+/// account's record on the relay too (lib/account/shared_choices.dart), where a device finds it however long it was away.
 library;
 
 import 'dart:async';
@@ -18,6 +21,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../../account/shared_choices.dart';
 import '../../app_state.dart';
 import '../../friends/buddies.dart';
 import '../../net/net.dart';
@@ -59,6 +63,7 @@ class RailSync {
   }
 
   static RailSync? _instance;
+  static RailSync? get instance => _instance;
 
   /// The app's own, once.
   static void startApp(AppState app) {
@@ -114,6 +119,7 @@ class RailSync {
     final now = _port.now();
     _at = now > _at ? now : _at + 1;
     _write();
+    SharedChoices.instance?.touched();
     _failed = 0;
     _again(sendAfter);
   }
@@ -123,7 +129,18 @@ class RailSync {
     _later = Timer(after, () => unawaited(say()));
   }
 
-  Map<String, Object?> _body({bool ask = false}) => {'at': _at, 'order': _order.shared, if (ask) 'ask': 1};
+  Map<String, Object?> _body({bool ask = false}) => {...said, if (ask) 'ask': 1};
+
+  /// The order here, with when the person last changed it.
+  Map<String, Object?> get said => {'at': _at, 'order': _order.shared};
+
+  /// Which of two orders as [said] is kept: above 0 the first, below 0 the second. One that is none gives way.
+  static int newer(Object? a, Object? b) {
+    ({int at, String order})? read(Object? said) => said is Map && said['at'] is int && said['order'] is String ? (at: said['at'] as int, order: said['order'] as String) : null;
+    final one = read(a), two = read(b);
+    if (one == null || two == null) return (one == null ? 0 : 1) - (two == null ? 0 : 1);
+    return _compare(one.at, one.order, two.at, two.order);
+  }
 
   /// Says the order here to the account's other devices: kept for them where it has a change not sent yet, else to
   /// those that are there, which answer where theirs is newer. Tried again where it did not go.
@@ -158,6 +175,7 @@ class RailSync {
       _later?.cancel();
       _at = _told = at;
       _write();
+      SharedChoices.instance?.touched();
       if (order != _order.shared) _order.replaceWith(order);
     } else if (which < 0 && body['ask'] == 1) {
       unawaited(_port.send(_body(), keep: false));
