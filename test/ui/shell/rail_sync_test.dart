@@ -160,6 +160,7 @@ void main() {
     expect(await port.send({'order': '[]'}, keep: false), isFalse);
     fakeAsync((async) {
       RailSync.startApp(app);
+      expect(RailSync.instance?.said['order'], RailOrder.of(app).shared, reason: 'what the shared record asks');
       async.flushMicrotasks();
       final rail = RailOrder.of(app);
       final before = port.now();
@@ -285,5 +286,25 @@ void main() {
     }
     expect(mac.rail.shared, was);
     mac.sync.dispose();
+  });
+
+  test('of two orders in the shared record the later is kept, and one that cannot be read gives way', () {
+    final mac = _Device();
+    mac.rail.combine(_all, 'c:book', 'c:owls');
+    final folders = mac.rail.shared;
+    mac.sync.dispose();
+    Map<String, Object?> said(int at, String order) => {'at': at, 'order': order};
+
+    expect(RailSync.newer(said(2, '[]'), said(1, folders)), isPositive);
+    expect(RailSync.newer(said(1, folders), said(2, '[]')), isNegative);
+    // At the same moment: the one with folders, whichever way round they are asked about.
+    expect(RailSync.newer(said(1, folders), said(1, '[]')), isPositive);
+    expect(RailSync.newer(said(1, '[]'), said(1, folders)), isNegative);
+    expect(RailSync.newer(said(1, folders), said(1, folders)), 0);
+    for (final unread in <Object?>[null, 'x', {}, {'at': 9}, {'at': 'x', 'order': '[]'}, {'at': 9, 'order': 1}]) {
+      expect(RailSync.newer(unread, said(1, '[]')), isNegative, reason: '$unread');
+      expect(RailSync.newer(said(1, '[]'), unread), isPositive, reason: '$unread');
+      expect(RailSync.newer(unread, null), 0, reason: '$unread');
+    }
   });
 }
