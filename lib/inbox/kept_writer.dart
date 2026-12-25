@@ -7,7 +7,7 @@ import 'package:uplink_crypto/aside.dart';
 import '../compute/native_compute.dart' show nativeEncodedUnits, useNativeCompute;
 
 /// How many characters of what a network keeps have been made back into maps by this isolate ([readKept]), counted in a
-/// test (test/perf_audit6_inbox4_test.dart).
+/// test (test/inbox/perf_audit6_inbox4_test.dart).
 int debugKeptRead = 0;
 
 /// What a network keeps in [file], read here and now; null where there is none.
@@ -102,7 +102,7 @@ class KeptWriter {
   static Future<void> Function()? holdForTest;
 
   /// How often a network has asked for what it keeps to be written (the shared helper's `_save` too), counted in a test
-  /// (test/perf_audit6_inbox4_test.dart).
+  /// (test/inbox/perf_audit6_inbox4_test.dart).
   static int debugSaves = 0;
 
   /// Something changed: written soon.

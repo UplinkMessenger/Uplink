@@ -23,15 +23,15 @@ import '../../wallet/own_wallet.dart' show OwnSendQuote;
 import '../../wallet/wallet.dart';
 import '../../voice/channels.dart' show Voice;
 import '../../voice/voice.dart' show VoiceChannel;
-import '../common.dart';
-import '../watched.dart';
+import '../common/common.dart';
+import '../calls/watched.dart';
 import '../wallet/own_approve.dart';
 import '../wallet/wallet_screen.dart' show WalletScreen;
 import 'circle_device.dart';
 import 'circle_invite_card.dart' show CircleInviteCard, CircleInviteRow, joinCircleInvite;
 import 'circle_screen.dart' show CircleRowFace;
 import 'circle_settings.dart' show CircleSettingsSection, openCircleSettingsFull;
-import '../computers.dart' show PairButton;
+import '../account/computers.dart' show PairButton;
 import 'new_circle.dart' show circlePeople;
 
 part 'circle_pass_ui.dart';

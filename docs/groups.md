@@ -7,7 +7,7 @@ Matt, 2026-11-14: "expand on the ability to create, name and manage groups like 
 | --- | --- | --- |
 | Groups | `lib/friends/groups.dart` | Making one, changing it, leaving, sending and receiving, on the app's routes |
 | The phone's half | `android/…/Groups.kt`, `E2e.kt` (`pairKey`) | The records, a group's conversation, its members as people the routes reach, what is written in it |
-| The screens | `lib/ui/new_group.dart`, `thread.dart`, `chat_settings.dart`, `contacts.dart` | New group, the group's conversation, its name, members and admins |
+| The screens | `lib/ui/people/new_group.dart`, `thread.dart`, `chat_settings.dart`, `contacts.dart` | New group, the group's conversation, its name, members and admins |
 
 ## What a group is
 
@@ -74,5 +74,5 @@ One of the phone's own, so the list, search, notifications, mute, pin and archiv
   matters where both were kept for someone away and arrive together. Holding such a packet for a few seconds
   belongs in `lib/net/switchboard.dart`, which is the phone session's.
 - Two admins changing the group at the same moment: the second to arrive with the same count is not taken.
-- Tried with stand-in phones (`test/groups_test.dart`), on the screens (`test/shots/15-groups-*`), and what the
+- Tried with stand-in phones (`test/friends/groups_test.dart`), on the screens (`test/shots/15-groups-*`), and what the
   header of friends.md's last section says of two emulators. Not on real phones.

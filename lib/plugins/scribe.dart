@@ -1,6 +1,6 @@
 /// Scribe: a recorded call written out, each line with who said it and when, on this device. The work is
 /// lib/voice/scribe.dart's; this decides when it runs and puts
-/// it in the Recordings page (lib/ui/recording_ui.dart).
+/// it in the Recordings page (lib/ui/calls/recording_ui.dart).
 ///
 /// A plugin a whole circle can hold: a recording made in a circle's space is written out when the circle has Scribe
 /// on; any other when it is added here.

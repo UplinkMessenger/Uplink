@@ -1,4 +1,4 @@
-/// What the list of conversations (lib/ui/conversations.dart) keeps of the plugins, so that the screen has a few
+/// What the list of conversations (lib/ui/chat/conversations.dart) keeps of the plugins, so that the screen has a few
 /// lines of them and no more: the conversations' tags (tag_store.dart), which section each is in, the chips, a
 /// section's rows, what fills the list's slots, and the rules run on a message that has just come.
 library;
@@ -12,7 +12,7 @@ import 'package:glacier/glacier.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../sms.dart';
-import '../ui/common.dart';
+import '../ui/common/common.dart';
 import '../ui/dialup/bevel.dart' show isBevelChrome;
 import 'codes.dart' show signInCode;
 import 'pack/format.dart' show packMayHoldCode;

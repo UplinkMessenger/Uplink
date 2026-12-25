@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
-import 'package:ghost_messaging/ui/common.dart' show Avatar, IconTap;
+import 'package:ghost_messaging/ui/common/common.dart' show Avatar, IconTap;
 import 'package:ghost_messaging/plugins/settings.dart' show pluginsScreen;
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';

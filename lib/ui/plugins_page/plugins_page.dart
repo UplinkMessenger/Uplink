@@ -11,9 +11,9 @@
 /// Adding a built-in is the registry's switch; adding a listing asks first (lib/ui/market/market_flows.dart).
 library;
 
-import '../boned.dart';
+import '../common/boned.dart';
 import '../../analytics/analytics.dart';
-import '../split_handle.dart';
+import '../shell/split_handle.dart';
 import 'dart:async';
 import '../../platform_info.dart';
 import 'dart:math' as math;
@@ -37,12 +37,12 @@ import '../../plugins/catalog.dart';
 import '../../plugins/plugin.dart';
 import '../../plugins/registry.dart';
 import '../../sms.dart';
-import '../common.dart';
+import '../common/common.dart';
 import '../dialup/bevel.dart';
-import '../inbox_ui.dart' show turnOffNetwork;
+import '../inbox/inbox_ui.dart' show turnOffNetwork;
 import '../market/dev_plugins.dart' show DevPluginScreen, devPackCounts;
 import '../market/market_flows.dart';
-import '../settings.dart' show SettingsSeek, settingsMatcher;
+import '../settings/settings.dart' show SettingsSeek, settingsMatcher;
 import 'market_parts.dart';
 import 'plugin_cards.dart';
 import 'plugin_detail.dart';
@@ -52,7 +52,7 @@ import 'spotlight.dart';
 import '../../store_build.dart';
 import '../../l10n/words.dart';
 import '../motion/motion.dart';
-import '../shell.dart' show AppShell;
+import '../shell/shell.dart' show AppShell;
 
 /// The plugins featured at the head of the page, in this order, those the app has. The App Store build has no texts
 /// for Codes and Spam to read (lib/store_build.dart), so it features what calls and circles have.
@@ -406,7 +406,7 @@ class _PluginsPageState extends State<PluginsPage> {
           );
           if (open == null) return shelves;
           final bevel = isBevelChrome(t);
-          // As made, or as dragged (lib/ui/split_handle.dart): from 300 to what leaves the shelves 360.
+          // As made, or as dragged (lib/ui/shell/split_handle.dart): from 300 to what leaves the shelves 360.
           _paneWidth ??= PaneWidth.of(AppState.of(context), 'plugins');
           double fit(double w) => w.clamp(300.0, (box.maxWidth - 360).clamp(300.0, double.infinity));
           final paneW = fit(_paneWidth ?? math.min(440.0, box.maxWidth * 0.42));
@@ -902,7 +902,7 @@ bool Function(GhostPlugin plugin) pluginMatcher(String query) {
 }
 
 /// How many times a plugin search's query has been split into its words, counted in a test
-/// (test/perf_audit6_workspace_test.dart).
+/// (test/ui/workspace/perf_audit6_workspace_test.dart).
 @visibleForTesting
 int pluginQueriesSplit = 0;
 

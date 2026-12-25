@@ -21,8 +21,8 @@ import 'package:ghost_messaging/appearance/looks.dart' show ghostAttrs;
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/sms.dart' show Sms;
-import 'package:ghost_messaging/ui/inbox_ui.dart';
-import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/inbox/inbox_ui.dart';
+import 'package:ghost_messaging/ui/shell/shell.dart';
 import 'package:glacier/glacier.dart';
 
 import '../studio/fixtures.dart';

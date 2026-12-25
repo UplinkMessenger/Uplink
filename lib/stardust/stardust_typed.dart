@@ -9,7 +9,7 @@
 /// The relay asks the app to sign one (`POST /stardust/spend`'s `typed`); nothing it says is signed before
 /// [StardustTyped.problemFor] holds: from this device's own wallet, for the token and chain the app knows, for exactly
 /// the amount shown, not past its time. The signature is 65 bytes, r‖s‖v with v 27 or 28 and s low, over the digest
-/// itself (no personal-sign prefix): test/stardust_typed_test.dart holds it to the vectors the contracts' and the
+/// itself (no personal-sign prefix): test/stardust/stardust_typed_test.dart holds it to the vectors the contracts' and the
 /// relay's tests share.
 library;
 

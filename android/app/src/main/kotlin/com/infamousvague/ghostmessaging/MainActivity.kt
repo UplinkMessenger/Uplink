@@ -249,7 +249,7 @@ open class MainActivity : FlutterActivity() {
         MusicSink.register(applicationContext, messenger)
         // Recording a call (CallRecorder.kt, lib/voice/recorder.dart).
         CallRecorder.register(messenger)
-        // A call's picture in picture (CallPip.kt, lib/ui/call_pip.dart; GMFB-64), with what Dart last said set again
+        // A call's picture in picture (CallPip.kt, lib/ui/calls/call_pip.dart; GMFB-64), with what Dart last said set again
         // on this screen.
         CallPip.register(this, messenger)
         if (!screenless) CallPip.apply(this)
@@ -930,7 +930,7 @@ open class MainActivity : FlutterActivity() {
         if (!bubble) CallPip.leaving(this)
     }
 
-    /** In and out of picture in picture: Dart draws the call's picture alone while in (lib/ui/call_pip.dart). */
+    /** In and out of picture in picture: Dart draws the call's picture alone while in (lib/ui/calls/call_pip.dart). */
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         if (!bubble) CallPip.changed(isInPictureInPictureMode)
@@ -997,7 +997,7 @@ open class MainActivity : FlutterActivity() {
         }
         intent.data?.let { link ->
             // A relay's link (ghostmsg://relay?a=…, what the QR code of a relay hosted from someone's app holds): the app
-            // asks whether to use it, and what it means, before anything changes (lib/ui/relay_host_section.dart).
+            // asks whether to use it, and what it means, before anything changes (lib/ui/network/relay_host_section.dart).
             if (link.scheme.equals("ghostmsg", ignoreCase = true) && link.host == "relay") {
                 setIntent(Intent(intent).setData(null))
                 if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null

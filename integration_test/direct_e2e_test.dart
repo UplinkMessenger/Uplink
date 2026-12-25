@@ -14,7 +14,7 @@ import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
 import 'package:ghost_messaging/net/p2p/node_factory.dart';
 import 'package:uplink_crypto/packet.dart';
-import 'package:ghost_messaging/ui/network.dart';
+import 'package:ghost_messaging/ui/network/network.dart';
 import 'package:integration_test/integration_test.dart';
 
 /// Direct end to end, the phone's half (Matt's brief, 2026-11-23): this device is account B, on the Android emulator,

@@ -1,4 +1,4 @@
-/// Who is on, wherever someone's face is drawn (lib/ui/common.dart Avatar).
+/// Who is on, wherever someone's face is drawn (lib/ui/common/common.dart Avatar).
 ///
 /// Uplink's own first: someone this phone shares keys with (by their number) or a friend by username
 /// (`@name`), as the relay server's hub says they come and go and put the app away (lib/net/hub_carrier.dart). Then

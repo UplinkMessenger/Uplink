@@ -99,8 +99,8 @@ Run from the repository root on Linux after resolving Flutter dependencies.
 (cd native/uplink-update && cargo test --locked --all-features && cargo build --locked --release --lib)
 node --test tool/ci/update_chunks.test.mjs tool/ci/release_*.test.mjs tool/ci/workflow_inventory.test.mjs
 lib="$PWD/native/uplink-update/target/release/libuplink_update.so"
-flutter test --no-pub --dart-define="UPLINK_UPDATE_TEST_LIBRARY=$lib" test/desk_update*test.dart test/platform_info_test.dart test/aside_test.dart test/source_guards_test.dart
-flutter test --no-pub test/desk_update*test.dart test/platform_info_test.dart test/aside_test.dart test/source_guards_test.dart
+flutter test --no-pub --dart-define="UPLINK_UPDATE_TEST_LIBRARY=$lib" test/desktop/desk_update*test.dart test/platform_info_test.dart test/aside_test.dart test/source_guards_test.dart
+flutter test --no-pub test/desktop/desk_update*test.dart test/platform_info_test.dart test/aside_test.dart test/source_guards_test.dart
 ```
 
 Android verification compiled the updater and its tests against Android API 36 and ran `UpdateChunksTest` directly with JUnit 4.13.2 on the JVM. To require JNI in this test, build the host library with `--features android-jni`, set `java.library.path` to its release directory and pass `-Duplink.test.native=true`. The ARM64 build also passed the exported-symbol and 16 KiB load-segment alignment checks. The full Gradle test task and native Windows and macOS builds were not run for this change. Before rollout, verify installation on native devices and confirm the production host serves both the maps and byte ranges.

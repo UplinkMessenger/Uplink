@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The world's map tiles for the relay maps, on the site (website/public/map/relay-map.js) and in the app (lib/ui/world_tiles.dart)
+ * The world's map tiles for the relay maps, on the site (website/public/map/relay-map.js) and in the app (lib/ui/network/world_tiles.dart)
  * (Matt, 2026-12-06: "use something like mapbox tiles", choosing tiles served from our own box): OpenStreetMap as
  * Protomaps builds it each day, cut to zoom 5 (the whole world, about 15 MB), so nobody else is asked for the map.
  *

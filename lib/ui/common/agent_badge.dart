@@ -22,9 +22,9 @@ import '../../l10n/words.dart';
 import '../../sms.dart' show Person;
 import '../../voice/hangout.dart';
 import '../../voice/voice.dart' show VoiceChannel;
-import '../common.dart' show Avatar, copyWithFeedback, messageWhen, panelAlignment, showPanel, toast;
-import '../flat_line.dart' show pictureOfSpace;
-import '../hangout_screen.dart' show SpacePicture;
+import 'common.dart' show Avatar, copyWithFeedback, messageWhen, panelAlignment, showPanel, toast;
+import '../chat/flat_line.dart' show pictureOfSpace;
+import '../calls/hangout_screen.dart' show SpacePicture;
 import 'assistant_badge.dart' show ClaudeMark, claudeClay, codexBlue;
 
 /// Resolves an agent's accent color from its kind or hue.

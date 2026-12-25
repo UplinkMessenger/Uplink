@@ -278,7 +278,7 @@ class EffectSprites {
   /// How many layers there are for an effect to play on (a conversation's, Settings' page of them).
   static int _layers = 0;
 
-  /// How many effects' pictures are kept now, for a test to count (test/perf_audit6_memory2_test.dart).
+  /// How many effects' pictures are kept now, for a test to count (test/perf/perf_audit6_memory2_test.dart).
   @visibleForTesting
   static int get held => _held.length;
 
@@ -982,7 +982,7 @@ class BubbleEntrance extends StatefulWidget {
   final BubbleEffect effect;
   final bool play;
 
-  /// Its words are drawn large as it is (lib/ui/loud.dart): it comes to its size, and neither shakes nor swells past it.
+  /// Its words are drawn large as it is (lib/ui/calls/loud.dart): it comes to its size, and neither shakes nor swells past it.
   final bool large;
   final Widget child;
 

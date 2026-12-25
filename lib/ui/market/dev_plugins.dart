@@ -4,7 +4,7 @@
 ///
 /// A pack loaded here isn't reviewed by anyone: switching it on the first time, or after a reload that lets it do
 /// more, asks first (lib/ui/market/market_flows.dart switchOnDev), it runs only while developer mode is on, and the
-/// conversations list says while one is (lib/ui/conversations.dart).
+/// conversations list says while one is (lib/ui/chat/conversations.dart).
 library;
 
 import 'dart:async';
@@ -27,10 +27,10 @@ import '../../plugins/registry.dart';
 import '../../plugins/settings.dart' show pluginOwnSettings;
 import '../../sms.dart';
 import '../circles/new_circle.dart' show askCircleWords;
-import '../common.dart';
+import '../common/common.dart';
 import '../plugins_page/plugin_art.dart';
 import '../plugins_page/plugins_page.dart' show marketOnIphone, pluginsHere;
-import '../shell.dart';
+import '../shell/shell.dart';
 import 'market_flows.dart';
 import 'market_forms.dart' show issueLines;
 import 'marketplace_screen.dart' show openPluginsPage;

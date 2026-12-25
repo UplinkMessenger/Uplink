@@ -119,7 +119,7 @@ bool handleFits(String network, String handle) {
 
 /// A phone number as it is compared and texted: "+", the country's code, the digits. Ten digits, or eleven that
 /// start with 1, are read as a North American number. Empty where what was typed holds anything a number does not
-/// (the server's `Handles.tidyNumber`; test/me_test.dart holds the two to the same answer).
+/// (the server's `Handles.tidyNumber`; test/me/me_test.dart holds the two to the same answer).
 String tidyNumber(String typed) {
   final t = typed.trim();
   if (!RegExp(r'^\+?[0-9 ().\-]+$').hasMatch(t)) return '';
@@ -624,7 +624,7 @@ class Me extends ChangeNotifier {
   }
 
   /// Who is asked in place of the relay server: the phone, on a paired computer ([followPhone]); or a stand-in where a
-  /// page is drawn with no server (test/number_screen_test.dart). Its answer, or its [MeError].
+  /// page is drawn with no server (test/me/number_screen_test.dart). Its answer, or its [MeError].
   Future<Map<String, dynamic>> Function(Map<String, Object?> what)? asking;
 
   /// Why the phone could not be asked, on a computer ([followPhone]); null once it answered.
@@ -920,7 +920,7 @@ class Me extends ChangeNotifier {
   }
 
   /// The account blob's key for the account words [words] (tidied and valid): the one [_curlKey] keeps, on its own for
-  /// a test of what is sealed with it (test/plugin_sync_test.dart).
+  /// a test of what is sealed with it (test/plugins/plugin_sync_test.dart).
   static Uint8List curlKeyOf(List<String> words) => _curlFromSeed(AccountCrypto.seedOf(words));
   static Uint8List _curlFromSeed(Uint8List seed) => AccountCrypto.hkdf(seed, 'ghost-account v1', 'ghost curl v1');
 
@@ -1578,7 +1578,7 @@ class Me extends ChangeNotifier {
   /// people in spaces and circles (lib/me/verified_numbers.dart). Yes or no only, never the number.
   Future<({Set<String> ids, Set<String> names})> badges(List<String> ids, List<String> usernames) async {
     final got = await _ask({'dir': 'badges', 'ids': ids, 'names': usernames}, 'badges');
-    // The special badges come with it (lib/ui/special_badges.dart).
+    // The special badges come with it (lib/ui/people/special_badges.dart).
     Map<String, List<String>> lists(Object? m) => {
           if (m is Map)
             for (final e in m.entries)
@@ -2136,7 +2136,7 @@ class Me extends ChangeNotifier {
   List<String>? _specialHeard;
 
   /// Told the special badges that came with a verified-number answer: who was asked of, and who has which by id and by
-  /// username (set by lib/ui/special_badges.dart's store, which this file can't name).
+  /// username (set by lib/ui/people/special_badges.dart's store, which this file can't name).
   static void Function(List<String> ids, List<String> names, Map<String, List<String>> byId, Map<String, List<String>> byName, Map<String, String> showById, Map<String, String> showByName)? onSpecial;
 
   /// The badge this person shows beside their name, as the relay last said; null for none (their highest is shown).
@@ -2151,7 +2151,7 @@ class Me extends ChangeNotifier {
     await _ask({'dir': 'showcase', 'badge': badge}, 'souls');
   }
 
-  /// Souls or badges given and not yet shown, oldest first, for the app to say so (lib/ui/souls.dart), which takes them
+  /// Souls or badges given and not yet shown, oldest first, for the app to say so (lib/ui/people/souls.dart), which takes them
   /// ([takeGifts]) and so tells the relay they were shown.
   final gifts = ValueNotifier<List<SoulsGift>>(const []);
 

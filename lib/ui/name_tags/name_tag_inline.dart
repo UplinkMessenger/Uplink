@@ -336,7 +336,7 @@ class _InlinePainter extends NameplatePainter {
   final ui.FragmentShader? shader;
   final bool moving;
 
-  /// The screen's pixels a point, for the picture the plate is kept as (lib/ui/fx_cache.dart).
+  /// The screen's pixels a point, for the picture the plate is kept as (lib/ui/look/fx_cache.dart).
   final double dpr;
 
   @override
@@ -367,7 +367,7 @@ class _InlinePainter extends NameplatePainter {
     return Paint()..shader = sh;
   }
 
-  /// Drawn once a tick for every copy of this plate at this size (lib/ui/fx_cache.dart); the wings, stars and glow
+  /// Drawn once a tick for every copy of this plate at this size (lib/ui/look/fx_cache.dart); the wings, stars and glow
   /// reach past the name's box, by up to about its height.
   @override
   void paint(Canvas canvas, Size size) => FxCache.paint(canvas, size,

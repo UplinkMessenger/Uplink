@@ -17,7 +17,7 @@ import java.util.concurrent.Executors
  * to that friend first and is still being made ready. And what a send must not be overtaken by waits:
  *
  * - The messages of the chat it is in, and that chat's row in the list ([READS]), are read once it has gone: a picture
- *   message half written would be drawn beside the bubble that stands for it (lib/ui/thread.dart, _settlePending), and
+ *   message half written would be drawn beside the bubble that stands for it (lib/ui/chat/thread.dart, _settlePending), and
  *   would leave the row without words (Store.latestSnippet keeps what it found).
  * - What would take something from under it, or change what it says or whether it goes sealed ([HOLDS]), waits for it in
  *   its own place on [io], and what was asked after that waits too, as it did. Were a chat deleted later than it was

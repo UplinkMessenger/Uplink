@@ -8,7 +8,7 @@ import 'files_model.dart';
 /// A Files space's log as this device keeps it between runs: `<room>.json`, all of it, and beside it, where that is
 /// long, `<room>.tail`, a line for each write since: the entries that had come by then, and the relay's last word (a
 /// chat space's history is kept so too: lib/voice/space_history_io.dart). All of it was written for each entry that
-/// came: 6 MB for one more picture in a space of 300 (test/perf_audit6_files2_test.dart).
+/// came: 6 MB for one more picture in a space of 300 (test/files/perf_audit6_files2_test.dart).
 ///
 /// A line counts only with the whole that has its mark (`n`), and what follows a missing entry doesn't
 /// ([FilesSpace._load]). So wherever a write is cut short, what is read is the log up to some entry with none missing

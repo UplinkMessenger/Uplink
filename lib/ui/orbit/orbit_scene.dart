@@ -11,7 +11,7 @@ import '../../art/app_icon.dart';
 import '../../desktop/window_size.dart';
 import '../../kit/gradient_fill.dart';
 import '../../l10n/words.dart';
-import '../window_chrome.dart';
+import '../shell/window_chrome.dart';
 
 part 'orbit_motion.dart';
 part 'orbit_launch.dart';

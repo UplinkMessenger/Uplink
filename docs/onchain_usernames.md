@@ -197,7 +197,7 @@ name. Otherwise the relay would hand out a name the chain still gives to someone
 - **App:** `lib/me/name_chain.dart` (bytes, reading a record, comparing it with the relay, reading Monad directly on a
   disagreement), hooks in `lib/me/me.dart` (signing once a name is a week old, release signatures, the chain winning a
   lookup unless its holder is known to have moved), the line in Settings › Profile, the warning on adding a friend, and
-  five phrases in all 28 languages. `test/name_chain_test.dart` has 9 tests.
+  five phrases in all 28 languages. `test/me/name_chain_test.dart` has 9 tests.
 - **Deployed** to Monad testnet 2026-12-10 (Matt: "Yes, deploy"): `0x012a2b1770c26b3134190013f3326D9935745407`, block
   87036086, 3,296,482 gas, registrar the relay's payer `0xb53c…6528`, verified on Sourcify (exact match); recorded in
   that repository's `deployments/monad-testnet.json` (`names`). `OwnChain.names` names it. Turning it on showed that
@@ -205,14 +205,14 @@ name. Otherwise the relay would hand out a name the chain still gives to someone
 
 - **Shown on profiles** (Matt, 2026-12-10: "dress up the 'username on monad' with a link to the block explorer and
   use the monad logo, additionally please make it so when a username is backed on monad the profile shows a verified
-  pill with a link to open the transaction on monad"): `lib/ui/name_on_monad.dart`. Settings › Profile's line wears
+  pill with a link to open the transaction on monad"): `lib/ui/people/name_on_monad.dart`. Settings › Profile's line wears
   Monad's mark (`NetworkIcon`) and, once the name is on, opens the claim's transaction on Monadscan. A profile card shows
   "Verified on Monad" where `holderOf` gives the username to that very account, and opens the same. The transaction is
   found from the chain alone, since the relay's `/chain` passes no `eth_getLogs` (and Monad's servers allow only 100
   blocks a call): `holderOf`'s `since` is the claim's block time, so `NameChain.firstBlockAt` finds that second's first
   block by its time (about 11 reads), the blocks of that second are read whole for a call to the contract for this
   name, and its receipt must say `Claimed` for the name and id (`NameChain.claimTx`). A name moved to new keys has its
-  statement's time, not a block's, so its pill opens the contract's page instead. `test/name_on_monad_test.dart`.
+  statement's time, not a block's, so its pill opens the contract's page instead. `test/ui/people/name_on_monad_test.dart`.
 
 ### Left to do
 

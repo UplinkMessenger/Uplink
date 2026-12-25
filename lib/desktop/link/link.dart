@@ -153,7 +153,7 @@ class PhoneLink extends ChangeNotifier {
   /// How the phone is connected now: local, relay, or null when it is not.
   String? get via => shownVia ?? (_session?.live == true ? _session!.transport.via : null);
 
-  /// For pictures of the screens (test/desk_screens_test.dart), which have no phone to be connected to.
+  /// For pictures of the screens (test/desktop/desk_screens_test.dart), which have no phone to be connected to.
   @visibleForTesting
   String? shownVia;
 

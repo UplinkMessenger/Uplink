@@ -3,7 +3,7 @@ import Cocoa
 import FlutterMacOS
 
 /// A video in a message, on the Mac: a picture of where it starts and how long it runs, for the conversation to draw.
-/// It is played in the app's own player (lib/ui/video_screen.dart, libmpv), no longer in a window of AVKit's here,
+/// It is played in the app's own player (lib/ui/calls/video_screen.dart, libmpv), no longer in a window of AVKit's here,
 /// which
 /// could not open an .mkv and was not in the app's look.
 ///
@@ -69,7 +69,7 @@ final class DeskVideo {
     let seconds = CMTimeGetSeconds(asset.duration)
     let millis = seconds.isFinite && seconds > 0 ? Int(seconds * 1000) : 0
     // The video's own size as it plays (one filmed upright is kept on its side): the conversation says how small a
-    // video came (lib/ui/video.dart). The file's size is known to the caller, which holds its bytes.
+    // video came (lib/ui/calls/video.dart). The file's size is known to the caller, which holds its bytes.
     var own = CGSize.zero
     if let track = asset.tracks(withMediaType: .video).first {
       let turned = track.naturalSize.applying(track.preferredTransform)

@@ -1,8 +1,8 @@
 /// Souls sent to a friend from a chat with them (GMFB-39, "Payments between friends": "Send or request money in a
-/// chat"). Souls are the app's points (lib/ui/souls.dart) and nothing else:
+/// chat"). Souls are the app's points (lib/ui/people/souls.dart) and nothing else:
 /// some of yours become a friend's, and a card in the conversation says so.
 ///
-/// Three parts, none of them drawn here (the page and the card are lib/ui/souls_send.dart):
+/// Three parts, none of them drawn here (the page and the card are lib/ui/people/souls_send.dart):
 ///
 /// - [SoulsApi]: the relay's two routes (services/relay/lib/souls_send.dart), signed with this account's hub key as feedback
 ///   is. `send` moves the souls and answers a receipt; `receipt` reads one back. A relay from before the routes

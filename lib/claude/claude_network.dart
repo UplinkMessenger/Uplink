@@ -1,5 +1,5 @@
 /// The Claude chat as Messages shows it (lib/claude/claude_dm.dart): a network's chat, pinned near the top until
-/// unpinned, while the Claude plugin is on, with its tasks as threads, drawn by lib/ui/inbox_ui.dart as every network's
+/// unpinned, while the Claude plugin is on, with its tasks as threads, drawn by lib/ui/inbox/inbox_ui.dart as every network's
 /// chat is, with the composer every chat has.
 ///
 /// - **A task** is a message written in the chat itself; Claude's words about it are in its thread, as replies: its word
@@ -187,7 +187,7 @@ class ClaudeNetwork extends InboxNetwork {
   static const networkId = 'claude';
   static const chatId = 'claude';
 
-  /// Claude's address, as a face is drawn for it: the chat's and Claude's in it (lib/ui/common.dart draws its mark).
+  /// Claude's address, as a face is drawn for it: the chat's and Claude's in it (lib/ui/common/common.dart draws its mark).
   static const address = '$networkId:$chatId';
 
   /// What the card's Stop button opens: the app takes it ([act]), nothing is opened.

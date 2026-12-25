@@ -2,7 +2,7 @@
 /// player held to it. libmpv opens whatever a file leads to: a playlist's addresses, another file an MKV names, and the
 /// subtitles and the cover that lie beside it, each of which may be a playlist too. Every player of media_kit's is made
 /// and opened here, for a video, its preview, a voice message and a recording's voices alike
-/// (test/media_inside_test.dart looks for one that isn't).
+/// (test/files/media_inside_test.dart looks for one that isn't).
 library;
 
 import 'package:flutter/foundation.dart';

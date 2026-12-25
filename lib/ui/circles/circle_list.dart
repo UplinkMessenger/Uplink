@@ -7,7 +7,7 @@
 /// and dark, through the app's tokens.
 library;
 
-import '../sidebar_typing.dart';
+import '../shell/sidebar_typing.dart';
 import '../motion/fold.dart' show FoldMark;
 import '../motion/motion.dart';
 import 'dart:math' as math;
@@ -16,12 +16,12 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
-import '../thread_aside.dart' show threadMenu;
-import '../profile_card.dart' show showProfile, ProfileSubject;
-import '../boned.dart';
-import '../skeleton.dart' show Bone, Skeleton, SkeletonPicture;
+import '../chat/thread_aside.dart' show threadMenu;
+import '../people/profile_card.dart' show showProfile, ProfileSubject;
+import '../common/boned.dart';
+import '../chat/skeleton.dart' show Bone, Skeleton, SkeletonPicture;
 
-import '../interaction_motion.dart';
+import '../look/interaction_motion.dart';
 import '../../kit/gradient_fill.dart';
 import '../../kit/graphite.dart';
 import '../../agents/agent.dart' show SpaceAgentMode;
@@ -35,21 +35,21 @@ import '../../sms.dart' show Person, Sms;
 import '../../voice/channels.dart' show SpaceThreadEntry, Voice;
 import '../../voice/spotify.dart' show SpotifyMusic;
 import '../../voice/voice.dart';
-import '../common.dart';
-import '../decorative_motion.dart';
-import '../community_dashboard.dart';
+import '../common/common.dart';
+import '../look/decorative_motion.dart';
+import '../spaces/community_dashboard.dart';
 import '../dialup/bevel.dart';
 import '../dialup/parts.dart' show voiceCorner;
 import '../../files/ui/held_picture.dart' show HeldPicture;
-import '../flat_line.dart' show pictureOfSpace;
-import '../hangout_screen.dart' show SpacePicture;
-import '../ripple_avatar.dart';
-import '../sidebar_group_folding.dart';
-import '../sidebar_voice.dart';
-import '../sidebar_space.dart';
-import '../spotify_panel.dart' show SongCover;
-import '../shell.dart';
-import '../sidebar_thread.dart';
+import '../chat/flat_line.dart' show pictureOfSpace;
+import '../calls/hangout_screen.dart' show SpacePicture;
+import '../look/ripple_avatar.dart';
+import '../shell/sidebar_group_folding.dart';
+import '../shell/sidebar_voice.dart';
+import '../spaces/sidebar_space.dart';
+import '../inbox/spotify_panel.dart' show SongCover;
+import '../shell/shell.dart';
+import '../shell/sidebar_thread.dart';
 import '../../l10n/words.dart';
 import 'blend_ui.dart' show BlendBadge;
 import 'circle_drag.dart';
@@ -57,7 +57,7 @@ import 'circle_face.dart';
 import 'circle_view.dart';
 import 'circle_paid.dart' show MyAccessLink;
 import '../../kit/picture_decode.dart';
-import '../watched.dart';
+import '../calls/watched.dart';
 
 /// [view] as the circle's page: [CirclePage] round its [CircleSpaceList].
 class CircleList extends StatelessWidget {

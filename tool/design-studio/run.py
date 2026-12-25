@@ -90,7 +90,7 @@ def snapshot():
     for folder,pattern in [('lib','**/*.dart'),('packages/glacier/lib','**/*.dart'),
                            ('packages/uplink_icons/lib','**/*.dart'),
                            (notes_lib,'**/*.dart'),('assets/css','*.css'),
-                           ('test/studio','*.dart'),('test','*shots.dart'),('test','themes_test.dart'),
+                           ('test/studio','*.dart'),('test','**/*shots.dart'),('test','themes_test.dart'),
                            (out,'restart')]:
         for path in (ROOT / folder).glob(pattern):
             try:

@@ -223,7 +223,7 @@ abstract final class OwnChain {
 
   /// The Stardust token (UplinkMessenger/contracts src/Stardust.sol) on [chain]: lib/stardust/stardust_chain.dart's
   /// `StardustChain.monadTestnet.token`, written out again because a constant can't read another's field
-  /// (test/own_wallet_test.dart holds the two the same). Null where there is none on [chain].
+  /// (test/wallet/own_wallet_test.dart holds the two the same). Null where there is none on [chain].
   // ignore: unnecessary_nullable_for_final_variable_declarations
   static const String? stardustToken = '0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab';
 

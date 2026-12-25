@@ -13,7 +13,7 @@ class HeldFiles {
   static HeldSink sink() => _MemorySink();
 
   /// How many times a whole file was read out of the tab ([bytes]), for a test to count
-  /// (test/perf_audit6_memory2_test.dart).
+  /// (test/perf/perf_audit6_memory2_test.dart).
   @visibleForTesting
   static int reads = 0;
 

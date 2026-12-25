@@ -2283,7 +2283,7 @@ class _LotusPainter extends CustomPainter {
   final ui.FragmentShader? shader;
   final double dpr;
 
-  /// Drawn once a tick for every face wearing it at this size (lib/ui/fx_cache.dart).
+  /// Drawn once a tick for every face wearing it at this size (lib/ui/look/fx_cache.dart).
   @override
   void paint(Canvas canvas, Size size) => FxCache.paint(canvas, size,
       look: ('frame', id, behind, shader != null),

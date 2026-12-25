@@ -9,7 +9,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../profile_card.dart' show showProfile, ProfileSubject;
+import '../people/profile_card.dart' show showProfile, ProfileSubject;
 import '../../kit/graphite.dart';
 import '../../art/app_icon.dart';
 import '../../inbox/account_helper.dart';
@@ -22,12 +22,12 @@ import '../../voice/channels.dart' show Voice;
 import '../../voice/voice.dart';
 import '../circles/circle_face.dart' show SpaceKindBadge, spaceKindIcon;
 import '../circles/circle_list.dart' show talkingAlone;
-import '../common.dart';
+import '../common/common.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
-import '../sidebar_voice.dart';
-import '../sidebar_space.dart';
-import '../shell.dart';
-import '../voice_screen.dart';
+import '../shell/sidebar_voice.dart';
+import '../spaces/sidebar_space.dart';
+import '../shell/shell.dart';
+import '../calls/voice_screen.dart';
 
 /// The call's own channel for Discord's [channel] in [guild] where it is the call this device is in, else null.
 VoiceSession? discordCallIn(String guild, String channel) {

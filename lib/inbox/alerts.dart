@@ -45,7 +45,7 @@ class InboxAlerts {
   final bool Function() inFront;
   final DateTime Function() _now;
 
-  /// The chat on the screen (`network:chat`), set by its page (lib/ui/inbox_ui.dart): not notified while Uplink is in
+  /// The chat on the screen (`network:chat`), set by its page (lib/ui/inbox/inbox_ui.dart): not notified while Uplink is in
   /// front.
   static String? showing;
   static String? showingThread;
@@ -89,7 +89,7 @@ class InboxAlerts {
   }
 
   /// How many chats' keys ([InboxAlert.key]) have been written out, counted in a test
-  /// (test/perf_audit6_networks_test.dart).
+  /// (test/plugins/perf_audit6_networks_test.dart).
   @visibleForTesting
   static int debugKeys = 0;
 

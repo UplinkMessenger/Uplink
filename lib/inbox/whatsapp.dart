@@ -239,7 +239,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   // --- linking ------------------------------------------------------------------------------------------------------
 
   /// Asks the helper for a QR code to link this device with ([qr]). Only after the person has agreed to the warning
-  /// ([whatsAppWarning]; lib/ui/inbox_signin_whatsapp.dart).
+  /// ([whatsAppWarning]; lib/ui/inbox/inbox_signin_whatsapp.dart).
   Future<void> begin() async {
     if (_link == null) return;
     _error = null;

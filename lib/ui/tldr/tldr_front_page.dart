@@ -253,7 +253,7 @@ class _FrontStory extends StatelessWidget {
 }
 
 /// The lead's picture: the newest photo in it, or where there is none the light of the people in it
-/// (lib/ui/person_light.dart). It opens from its side, and is lost in the page toward the words.
+/// (lib/ui/people/person_light.dart). It opens from its side, and is lost in the page toward the words.
 class _FrontPicture extends StatefulWidget {
   const _FrontPicture({required this.story, required this.opened, required this.narrow, required this.wide});
   final FrontStory story;

@@ -3,7 +3,7 @@
 ///
 /// Each platform's own reader where it has one: Android's MediaMetadataRetriever (the sms channel), AVFoundation on a
 /// Mac and an iPhone (the desktop system channel), libmpv on a Mac for what AVFoundation can't read (an MKV); on Windows, libmpv through media_kit, the player the app plays
-/// videos with there (lib/ui/video_engine.dart).
+/// videos with there (lib/ui/calls/video_engine.dart).
 library;
 
 import 'dart:async';

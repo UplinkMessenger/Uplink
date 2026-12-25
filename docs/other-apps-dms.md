@@ -13,11 +13,11 @@ ability to back and forth is useless". Both read and send.
 | Part | Where |
 | --- | --- |
 | The model: a network, its chats, a chat's messages, sending | `lib/inbox/inbox.dart` |
-| Bluesky: handle + app password (DMs allowed) → the account's PDS → `chat.bsky.convo.*` through the chat proxy; asked every 20 s, the open chat every 4 s | `lib/inbox/bluesky.dart` (`test/inbox_bluesky_test.dart`) |
-| Telegram: TDLib signed in by number, code and two-step password; private chats and groups (not channels) in Telegram's order; history, sending, read | `lib/inbox/telegram.dart` (`test/inbox_telegram_test.dart`) |
+| Bluesky: handle + app password (DMs allowed) → the account's PDS → `chat.bsky.convo.*` through the chat proxy; asked every 20 s, the open chat every 4 s | `lib/inbox/bluesky.dart` (`test/inbox/inbox_bluesky_test.dart`) |
+| Telegram: TDLib signed in by number, code and two-step password; private chats and groups (not channels) in Telegram's order; history, sending, read | `lib/inbox/telegram.dart` (`test/inbox/inbox_telegram_test.dart`) |
 | TDLib's four C functions, one receiving isolate for the whole app (TDLib aborts if `td_receive` runs on two threads) | `lib/inbox/td_json.dart` |
 | TDLib itself, from github.com/tdlib/td at a pinned commit (and OpenSSL from its source for Android), not a prebuilt package | `tool/build/build-tdlib.sh mac` / `android`, run by the release scripts; `build/tdlib/` |
-| A tab per signed-in network beside Messages and Voice (Telegram's paper plane, Bluesky's cloud), the chat page, sign-in pages, Settings › Telegram / Bluesky | `lib/ui/inbox_ui.dart`, `lib/ui/conversations.dart` (`test/inbox_screens_test.dart`, `test/shots/16-inbox-*`) |
+| A tab per signed-in network beside Messages and Voice (Telegram's paper plane, Bluesky's cloud), the chat page, sign-in pages, Settings › Telegram / Bluesky | `lib/ui/inbox/inbox_ui.dart`, `lib/ui/chat/conversations.dart` (`test/inbox/inbox_screens_test.dart`, `test/shots/16-inbox-*`) |
 
 **Bluesky is "Coming soon" for now** (Matt, 2026-11-15: "I don't have bluesky setup yet, set that to \"coming soon\""):
 built and tested, but `Bluesky(soon: true)` in `Inbox.instance` keeps it from starting, from the list's tabs and from
@@ -58,10 +58,10 @@ protocol, through the open-source bridges' client libraries (AGPL-3.0, as the he
 | Part | Where |
 | --- | --- |
 | The protocol the three helpers share (JSON lines, as WhatsApp's) | `native/bridges/ACCOUNT_HELPERS.md`; each helper's own `PROTOCOL.md` and `README.md` say what is particular to it and what it does not do yet |
-| One class in the app for all three: the helper run as a child process, sign-in, chats, messages, history asked for as a chat is scrolled, sending, reactions, read, files | `lib/inbox/account_helper.dart` (`test/inbox_account_helper_test.dart`, against a stand-in helper) |
+| One class in the app for all three: the helper run as a child process, sign-in, chats, messages, history asked for as a chat is scrolled, sending, reactions, read, files | `lib/inbox/account_helper.dart` (`test/inbox/inbox_account_helper_test.dart`, against a stand-in helper) |
 | What is pasted read as cookies (a copied request, a header, pairs, JSON) | `lib/inbox/cookie_paste.dart` |
-| Signing in: the warning, agreed to first; then a private window, Copy as cURL, paste | `lib/ui/inbox_signin_helper.dart` (`test/inbox_helper_screens_test.dart`, `test/shots/helper-*`) |
-| Their marks, Settings › Connections rows and pages | `lib/ui/me.dart` (`NetworkMark`), `lib/ui/inbox_ui.dart` |
+| Signing in: the warning, agreed to first; then a private window, Copy as cURL, paste | `lib/ui/inbox/inbox_signin_helper.dart` (`test/inbox/inbox_helper_screens_test.dart`, `test/shots/helper-*`) |
+| Their marks, Settings › Connections rows and pages | `lib/ui/people/me.dart` (`NetworkMark`), `lib/ui/inbox/inbox_ui.dart` |
 | Building a helper for a Mac, Linux, Windows or the phone | `tool/build/build-accountsidecar.sh <name> <mac\|linux\|windows\|android>`; the Mac's and the phone's releases carry them (`tool/release/release-mac.mjs`, `tool/release/release.mjs`) |
 
 **The warning.** Before anything is asked of the service the person is told, and must agree, that it does not

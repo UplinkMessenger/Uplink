@@ -8,7 +8,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/ui/world_tiles.dart';
+import 'package:ghost_messaging/ui/network/world_tiles.dart';
 
 /// The browser test runner has no asset bundle. Give each zoom-2 tile a
 /// small square of land in the same vector format as the bundled overview.

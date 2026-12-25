@@ -16,7 +16,7 @@ import 'package:ghost_messaging/net/p2p/p2p.dart';
 import 'package:uplink_crypto/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/ui/network.dart';
+import 'package:ghost_messaging/ui/network/network.dart';
 
 /// Direct end to end, the computer's half (Matt's brief, 2026-11-23): account A on this Mac, a computer of its own, with
 /// the real core (build/p2p/mac/libghost_p2p.dylib: `sh tool/build/build-p2p.sh mac`) under the app's own routes

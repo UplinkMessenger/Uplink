@@ -238,7 +238,7 @@ class Scheduled extends ChangeNotifier {
   }
 }
 
-/// Sends [m] the way its conversation's Send does (lib/ui/thread.dart, inbox_ui.dart, hangout_screen.dart).
+/// Sends [m] the way its conversation's Send does (lib/ui/chat/thread.dart, inbox_ui.dart, hangout_screen.dart).
 Future<bool> sendScheduled(ScheduledMessage m) async {
   switch (m.kind) {
     case 'text':

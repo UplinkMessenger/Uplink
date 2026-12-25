@@ -13,7 +13,7 @@ The listener’s room mic also closes during private playback to keep speaker ec
 
 ## Verification
 
-`flutter test test/whispers_test.dart` needs a host C compiler and pthreads. It runs the production capture gate with synthetic samples, three in-memory call sessions, the recording mixer, mocked platform channels and a Flutter call grid. It does not exercise hardware capture or an actual relay.
+`flutter test test/ui/calls/whispers_test.dart` needs a host C compiler and pthreads. It runs the production capture gate with synthetic samples, three in-memory call sessions, the recording mixer, mocked platform channels and a Flutter call grid. It does not exercise hardware capture or an actual relay.
 
 Before shipping, use three test devices in an isolated call with recording consent and live captions enabled. Repeat with speakerphones, wired headphones and Bluetooth.
 

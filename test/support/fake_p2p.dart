@@ -6,7 +6,7 @@ import 'package:uplink_crypto/crypto.dart';
 import 'package:ghost_messaging/net/p2p/node.dart';
 
 /// The direct network with nothing under it (lib/net/p2p/node.dart): nodes in one process that find each other
-/// through a [FakeP2pMesh] in memory, held to every sentence of [P2pNode]'s contract (test/fake_p2p_test.dart). The
+/// through a [FakeP2pMesh] in memory, held to every sentence of [P2pNode]'s contract (test/net/fake_p2p_test.dart). The
 /// direct route is built and tested against it; the real node (Rust on iroh, native/p2p) stands behind the same
 /// interface.
 ///

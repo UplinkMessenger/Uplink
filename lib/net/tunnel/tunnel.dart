@@ -1,4 +1,4 @@
-/// Hiding this device's network address from the relay too. "Mask my IP address" (lib/ui/ip_mask.dart) keeps it from
+/// Hiding this device's network address from the relay too. "Mask my IP address" (lib/ui/network/ip_mask.dart) keeps it from
 /// friends; the relay still saw it, as any server a device talks to does. This goes one step on, two ways, the
 /// person's choice:
 ///

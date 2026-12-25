@@ -33,7 +33,7 @@ class NotPlayable implements Exception {
   const NotPlayable(this.inside);
   final MediaInside inside;
 
-  /// What it says of one that is [MediaInside.elsewhere]: a screen goes by it (lib/ui/video_screen.dart).
+  /// What it says of one that is [MediaInside.elsewhere]: a screen goes by it (lib/ui/calls/video_screen.dart).
   static const leads = 'it leads to other files or addresses';
 
   @override

@@ -15,7 +15,7 @@ import java.util.Base64
  * for each person a key made from the conversation's key for the routes alone ([netKey]), never the key texts are
  * sealed with.
  *
- * The arithmetic is here and pure, and agrees with packages/uplink_crypto/lib/crypto.dart (NetCryptoTest and test/net_test.dart hold
+ * The arithmetic is here and pure, and agrees with packages/uplink_crypto/lib/crypto.dart (NetCryptoTest and test/net/net_test.dart hold
  * the same bytes).
  */
 object Net {

@@ -1,6 +1,6 @@
 /// A file of a Files space opened: brought down (with its progress) and shown as its kind is. A picture to zoom,
 /// sound to play, words to read (the first 256 KB,
-/// in the page's monospace for code); a video plays in the app's own player (lib/ui/video_screen.dart). Anything else,
+/// in the page's monospace for code); a video plays in the app's own player (lib/ui/calls/video_screen.dart). Anything else,
 /// a PDF among them, shows its mark, name and size with Open, Save and Share: the app the device reads it with does
 /// the rest.
 library;
@@ -13,7 +13,7 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../../ui/media_menu.dart';
+import '../../ui/chat/media_menu.dart';
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../appearance/backgrounds.dart' show strongFill;
@@ -26,20 +26,20 @@ import '../../l10n/words.dart';
 import '../../voice/recorder.dart' show Recording;
 import '../../voice/recording_playback.dart' show RecordingPlayback, namedAsRecording, recordingIn;
 import '../../voice/voice.dart';
-import '../../ui/boned.dart';
+import '../../ui/common/boned.dart';
 import '../../ui/circles/circle_face.dart' show TitleBarMark;
-import '../../ui/common.dart';
+import '../../ui/common/common.dart';
 import '../../ui/dialup/bevel.dart';
 import '../../ui/dialup/retro_button.dart';
-import '../../ui/recording_float.dart' show showRecordingPlayback;
-import '../../ui/video_engine.dart';
-import '../../ui/video_screen.dart';
+import '../../ui/calls/recording_float.dart' show showRecordingPlayback;
+import '../../ui/calls/video_engine.dart';
+import '../../ui/calls/video_screen.dart';
 import 'file_badge.dart';
 import 'file_actions.dart';
 import 'held_picture.dart';
 import '../../ui/common/skeleton.dart' show SkeletonPicture;
 
-/// Whether this device plays video in the app's own player (lib/ui/video_engine.dart): every one, Windows too since
+/// Whether this device plays video in the app's own player (lib/ui/calls/video_engine.dart): every one, Windows too since
 /// libmpv came in.
 bool get playsVideo => true;
 
@@ -183,7 +183,7 @@ class FilePreviewScreen extends StatefulWidget implements UsagePage {
   final SpaceFile file;
   final FilesStore? store;
 
-  /// A file sent in a space's chat (lib/ui/space_chat_files.dart): in no list, so never "removed from the space", and
+  /// A file sent in a space's chat (lib/ui/spaces/space_chat_files.dart): in no list, so never "removed from the space", and
   /// nothing to rename, move or delete; Save and Share in the … menu's place.
   final bool chat;
 
@@ -599,7 +599,7 @@ class _WordsState extends State<_Words> {
 }
 
 /// Sound: play and pause, where it has got to, and a bar to move along it. Played by the same engine as a video
-/// (lib/ui/video_engine.dart), so a computer's is libmpv's and reads what the video player reads.
+/// (lib/ui/calls/video_engine.dart), so a computer's is libmpv's and reads what the video player reads.
 class _AudioPlayer extends StatefulWidget {
   const _AudioPlayer({super.key, this.path, required this.file, required this.stream});
   final String? path;

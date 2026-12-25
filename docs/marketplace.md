@@ -335,7 +335,7 @@ The [Team Uplink workflow](#review-with-team-uplink) controls plugin moderation.
   and ship it in `shippedRetirements` in the next release. From then on that key's approvals fail at install and at
   every load; its withdrawals still count, since a withdrawal only takes trust away. Withdrawals ship the same way, in
   `shippedRevocations`, so a relay that withholds them can't keep a withdrawn plugin running on a new build.
-- **The words test.** `test/pack_words_test.dart` fails if any file under `lib/` or `services/relay/lib/`, other than
+- **The words test.** `test/plugins/pack_words_test.dart` fails if any file under `lib/` or `services/relay/lib/`, other than
   `lib/plugins/pack/review.dart` and `services/relay/lib/market*.dart`, holds the approve, revoke or retire words, so no later
   feature can become a way to have the review key sign them.
 - **Reports** come from a plugin's page (route 7): a reason, words, and the username only where the person chose. Each

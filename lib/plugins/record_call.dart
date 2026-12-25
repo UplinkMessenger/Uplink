@@ -3,7 +3,7 @@
 ///
 /// A plugin a whole circle can hold: in a circle's spaces it is there when the circle's owner or an admin has turned
 /// it on (Circle settings › Plugins), for everyone in the circle; elsewhere when it is added here. Whatever is on,
-/// everyone in a call being recorded is told and asked (lib/ui/recording_ui.dart), and only voices whose own device
+/// everyone in a call being recorded is told and asked (lib/ui/calls/recording_ui.dart), and only voices whose own device
 /// said yes are in it.
 ///
 /// **In the space's header**: Record, and Stop in red while recording, beside the space's settings
@@ -30,7 +30,7 @@ import '../art/app_icon.dart';
 import '../circles/circles.dart';
 import '../files/files_store.dart';
 import 'package:uplink_crypto/file_seal.dart';
-import '../ui/recording_ui.dart';
+import '../ui/calls/recording_ui.dart';
 import '../voice/recorder.dart';
 import '../voice/voice.dart';
 import '../analytics/analytics.dart';

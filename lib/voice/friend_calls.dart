@@ -97,7 +97,7 @@ class _Outgoing {
 }
 
 /// The friend a call is with before they are in it: [ringing] while this device rings them, not where they rang it and
-/// were answered. The call's page draws them from it (lib/ui/call_layouts.dart).
+/// were answered. The call's page draws them from it (lib/ui/calls/call_layouts.dart).
 typedef FriendRung = ({Buddy buddy, VoiceChannel channel, bool video, bool ringing});
 
 /// Rings a friend and is rung by one: makes the call's channel, says and hears the ringing envelopes, and keeps the

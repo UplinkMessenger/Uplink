@@ -438,7 +438,7 @@ class InstalledPlugins extends ChangeNotifier {
   /// back those signed by a wallet. One of these holds only where the chain says its wallet is on Team Uplink
   /// ([_check]). With a pack of the Marketplace here the start waits for that answer, since it says whether the pack may
   /// run. With none, nothing in the start asks about a withdrawal, and they are left for right after it ([_checkDue]):
-  /// once one was kept, the first page waited for the chain at every start (test/perf_audit6_start2_test.dart).
+  /// once one was kept, the first page waited for the chain at every start (test/voice/perf_audit6_start2_test.dart).
   Future<List<Object?>> _readRevoked() async {
     final saved = _readJson('${root.path}/revoked.json');
     _readFailed();

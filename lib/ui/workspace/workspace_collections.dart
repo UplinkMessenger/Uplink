@@ -10,8 +10,8 @@ import '../../plugins/pack/pack_plugin.dart';
 import '../../plugins/workspace_collections.dart';
 import '../../plugins/registry.dart';
 import '../../plugins/workspace_access.dart';
-import '../common.dart';
-import '../inbox_ui.dart' show InboxChatScreen;
+import '../common/common.dart';
+import '../inbox/inbox_ui.dart' show InboxChatScreen;
 import 'workspace_pages.dart' show WorkspaceButton;
 
 /// Both the sidebar and a message's Pin action land here. A pending pin

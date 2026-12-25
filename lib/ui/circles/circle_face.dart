@@ -19,10 +19,10 @@ import '../../files/files_store.dart';
 import '../../kit/settings_kit.dart';
 import '../../sms.dart' show Sms;
 import '../../voice/voice.dart';
-import '../decorative_motion.dart';
+import '../look/decorative_motion.dart';
 import '../dialup/bevel.dart';
-import '../interaction_motion.dart';
-import '../skeleton.dart' show SkeletonPicture;
+import '../look/interaction_motion.dart';
+import '../chat/skeleton.dart' show SkeletonPicture;
 
 /// The icons offered when a circle is made or changed, by Lucide's name, as a grid of 24: people, making, places,
 /// moods. Names are kept in the manifest, so a name once offered keeps drawing ([circleIconOf]).

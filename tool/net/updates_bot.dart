@@ -76,7 +76,7 @@ void _write(Map<String, dynamic> m) {
 const picturesMost = 4;
 
 /// The largest picture a post carries: what the app brings down by itself as it draws a chat (autoFetchMost in
-/// lib/ui/space_chat_files.dart). A bigger one would show only its small picture until pressed.
+/// lib/ui/spaces/space_chat_files.dart). A bigger one would show only its small picture until pressed.
 const pictureMostBytes = 12 << 20;
 
 /// A picture to post: where it is, the name it goes under, and its size.

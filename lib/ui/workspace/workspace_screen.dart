@@ -8,7 +8,7 @@ library;
 import '../motion/fold.dart' show FoldMark;
 import '../motion/motion.dart';
 import '../../topics/chat_map_warmup.dart';
-import '../sidebar_typing.dart';
+import '../shell/sidebar_typing.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -18,8 +18,8 @@ import 'package:glacier/glacier.dart';
 
 import '../../kit/gradient_fill.dart';
 import '../../kit/graphite.dart';
-import '../boned.dart';
-import '../skeleton.dart' show SkeletonPicture;
+import '../common/boned.dart';
+import '../chat/skeleton.dart' show SkeletonPicture;
 import '../../app_state.dart';
 import '../../plugins/workspace_collections.dart';
 import 'workspace_collections.dart';
@@ -38,16 +38,16 @@ import '../../plugins/registry.dart';
 import '../../sms.dart' show Person, Sms;
 import '../circles/circle_drag.dart';
 import '../circles/new_circle.dart' show askCircleWords, circleHueInk;
-import '../common.dart';
-import '../community_dashboard.dart';
+import '../common/common.dart';
+import '../spaces/community_dashboard.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
-import '../inbox_ui.dart' show inboxMark, openInboxChat, openInboxSignIn;
-import '../screen_share.dart' show discordGoLiveChoice;
-import '../shell.dart';
-import '../sidebar_group_folding.dart';
-import '../sidebar_thread.dart';
-import '../sidebar_space.dart';
-import '../sidebar_voice.dart' show SidebarVoicePeople;
+import '../inbox/inbox_ui.dart' show inboxMark, openInboxChat, openInboxSignIn;
+import '../calls/screen_share.dart' show discordGoLiveChoice;
+import '../shell/shell.dart';
+import '../shell/sidebar_group_folding.dart';
+import '../shell/sidebar_thread.dart';
+import '../spaces/sidebar_space.dart';
+import '../shell/sidebar_voice.dart' show SidebarVoicePeople;
 import '../../voice/channels.dart' show Voice;
 import 'arrange_channels.dart';
 import 'discord_voice_rows.dart';
@@ -108,7 +108,7 @@ class WorkspaceFace extends StatelessWidget {
 }
 
 /// How many times a workspace's list has been worked out from what its network says, counted in a test
-/// (test/perf_audit6_workspace_test.dart).
+/// (test/ui/workspace/perf_audit6_workspace_test.dart).
 @visibleForTesting
 int workspaceListsMade = 0;
 
@@ -906,7 +906,7 @@ void showWorkspaceMenu(BuildContext context, InboxNetwork n, InboxWorkspace ws, 
     for (final b in reg.actionsIn(Slots.workspaceMenu, place, AppStore(app)))
       Choice(b.action.label, b.action.icon, () => b.action.run(WorkspacePluginHost(reg, b.plugin, context)), danger: b.action.danger),
     // Off the rail and nothing else, where the network's settings list its workspaces to bring it back from
-    // (workspacesSyncSection, lib/ui/inbox_ui.dart): Discord's servers, not Slack's (GMFB-171).
+    // (workspacesSyncSection, lib/ui/inbox/inbox_ui.dart): Discord's servers, not Slack's (GMFB-171).
     if (w.offers(WorkspaceFeature.chooseSynced) && !w.hidden(ws.id))
       Choice('Hide server', Lucide.eyeOff, () {
         w.setHidden(ws.id, true);

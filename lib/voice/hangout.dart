@@ -172,7 +172,7 @@ class HangoutRoom extends ChangeNotifier {
   /// What writes this space's reactions, votes and deletions, each kept whole, where they changed in this turn: once as
   /// it ends, before anything else can happen, and not at each. Their seals are checked up to [SpaceSeals.batch] at a
   /// time and answered in one go, and each answer had all of them made into JSON and written again
-  /// (test/perf_audit6_history_test.dart). What else is kept of a space comes in packets that are each a turn of
+  /// (test/voice/perf_audit6_history_test.dart). What else is kept of a space comes in packets that are each a turn of
   /// their own, and is written with each.
   final Set<void Function()> _journals = {};
 
@@ -702,13 +702,13 @@ class HangoutRoom extends ChangeNotifier {
   final _RoomShape _shape = _RoomShape();
 
   /// Told where a message of this person's own came or went, from whichever of their devices: slow mode's wait goes by
-  /// the newest of them (lib/ui/hangout_screen.dart), and nothing else of [shape] does.
+  /// the newest of them (lib/ui/calls/hangout_screen.dart), and nothing else of [shape] does.
   Listenable get ownSaid => _ownSaid;
   final _RoomShape _ownSaid = _RoomShape();
 
   /// How many times the room has told what any message in it may be drawn with (the roles, the rules, what someone goes by
   /// or wears): what is the same for a chat's rows while this is, but for the messages that are new or other than they
-  /// were, and those [changesOf] counts (lib/ui/hangout_screen.dart).
+  /// were, and those [changesOf] counts (lib/ui/calls/hangout_screen.dart).
   int get changes => _changes;
   int _changes = 0;
 
@@ -2463,7 +2463,7 @@ class HangoutRoom extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// How many times any room's rules were looked at again, for a test to count (test/perf_audit6_circles2_test.dart).
+  /// How many times any room's rules were looked at again, for a test to count (test/circles/perf_audit6_circles2_test.dart).
   @visibleForTesting
   static int rulesLookedAt = 0;
 
@@ -2815,7 +2815,7 @@ class HangoutRoom extends ChangeNotifier {
   /// The description as it was kept when the room was made, and what it comes to: in force where the kept roster trusts
   /// it, waiting where not. Checked when it is first asked for, at the latest before another roster is taken ([_take]):
   /// every space's room is made in the one turn that joins them, and this and the pin are a signature each
-  /// (test/perf_audit6_start2_test.dart).
+  /// (test/voice/perf_audit6_start2_test.dart).
   late final _aboutKept = _judged(_aboutWords, SpaceAbout.fromJson, (a) => a.trustedFor(channel.chatRoom, roster));
   late final String? _aboutWords;
 
@@ -2899,7 +2899,7 @@ class HangoutRoom extends ChangeNotifier {
   bool _dropped = false;
 
   /// Whether this device is in the room on the relay server now: asked for, answered, and not dropped since. Until it
-  /// is, a chat with nothing in it is not known to be empty (lib/ui/hangout_screen.dart draws it in bones).
+  /// is, a chat with nothing in it is not known to be empty (lib/ui/calls/hangout_screen.dart draws it in bones).
   bool get reached => _in && !_dropped;
   bool _in = false;
 
@@ -3002,7 +3002,7 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   /// How many held messages a history lot's entries have been compared with, for a test to count
-  /// (test/perf_audit6_circlechat_test.dart).
+  /// (test/circles/perf_audit6_circlechat_test.dart).
   @visibleForTesting
   static int historyLookups = 0;
 
@@ -4040,7 +4040,7 @@ class HangoutMessage {
 
 /// A message with files, shown in the chat while they go up: sent once all of them are there, kept
 /// with a try again where one fails. Only on this device, and only while the app is open. It tells of each step they
-/// take, to the row that shows them (lib/ui/space_chat_files.dart SpaceOutgoing): the room, which tells everyone, says
+/// take, to the row that shows them (lib/ui/spaces/space_chat_files.dart SpaceOutgoing): the room, which tells everyone, says
 /// only that one starts, is up, stopped or is let go of. Never disposed of: it goes with the last row that holds it.
 class OutgoingMessage extends ChangeNotifier {
   OutgoingMessage({required this.id, required this.text, required this.files, required this.at, this.voice = false, this.shape, this.mentions = const [], this.reply, this.thread});

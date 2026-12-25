@@ -18,7 +18,7 @@ import '../net/kept_files.dart' show keptDir;
 /// **The tail.** What changes a few of a space's messages (one more has come, one's own has been signed) has those
 /// alone written, at the end of `<room>.tail` beside the file ([writeChanges]): with all of it written for each, one
 /// line in a full space was 1.7 MB, and every picture's thumbnail in it encoded again
-/// (test/perf_audit6_history_test.dart). The two are read as one ([_laid]). The tail goes into the file, and is gone,
+/// (test/voice/perf_audit6_history_test.dart). The two are read as one ([_laid]). The tail goes into the file, and is gone,
 /// once it is long, at once where words are taken back (they are to leave the disk), before the relay is told how far
 /// this device has read ([checkpoint]) and as the app is put away ([putAway]). So a build from before this, which reads
 /// the file alone, lacks only what the relay hands it again.
@@ -135,7 +135,7 @@ class SpaceHistory {
 
   /// Has the spaces' messages read, and made with [decode], aside, before they are asked for ([ahead]): the relay
   /// coming up joins every space in one turn, and each was read and made in it, where the app draws
-  /// (test/perf_audit6_start2_test.dart). Nothing waits for this: a space asked for before it is done, and any it
+  /// (test/voice/perf_audit6_start2_test.dart). Nothing waits for this: a space asked for before it is done, and any it
   /// couldn't read, is read as ever ([rows]). [decode] goes to the other isolate: a function of what it is given alone.
   Future<void> readAhead<M>(List<M> Function(List<Object?> rows) decode) async {
     final dir = _dir;

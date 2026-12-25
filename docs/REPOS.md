@@ -26,10 +26,10 @@ Build native helpers from the repository root using the scripts under **tool/bui
 
 ## Updating Notes
 
-The [app screen](../lib/ui/notes_screen.dart), [document storage](../lib/notes/notes_doc.dart) and chat integrations stay here. Update the editor and its test fixtures in [UplinkMessenger/notes](https://github.com/UplinkMessenger/notes). Keep its math fork in the same revision. Each application overrides Glacier and Icons with the local UI packages.
+The [app screen](../lib/ui/chat/notes_screen.dart), [document storage](../lib/notes/notes_doc.dart) and chat integrations stay here. Update the editor and its test fixtures in [UplinkMessenger/notes](https://github.com/UplinkMessenger/notes). Keep its math fork in the same revision. Each application overrides Glacier and Icons with the local UI packages.
 
 1. After Notes passes its own tests, set the Git `ref` in `pubspec.yaml` to the full reviewed commit. Refresh dependencies with `flutter pub get` and commit the lockfile with it.
-2. Run `node --test tool/ci/badges.test.mjs` to verify the manifest and lockfile agree. CI runs the editor suite on macOS against the local UI packages. Run `flutter test --no-pub test/notes_doc_test.dart test/notes_row_test.dart test/notes_screen_test.dart test/chat_text_file_test.dart`.
+2. Run `node --test tool/ci/badges.test.mjs` to verify the manifest and lockfile agree. CI runs the editor suite on macOS against the local UI packages. Run `flutter test --no-pub test/notes/notes_doc_test.dart test/notes/notes_row_test.dart test/ui/chat/notes_screen_test.dart test/ui/chat/chat_text_file_test.dart`.
 3. A fresh cache needs Git access once. After bootstrap, verify `flutter pub get --offline --enforce-lockfile`. To roll back a pin update, revert that manifest and lockfile change together and bootstrap again.
 
 ## Flutter imports
@@ -40,7 +40,7 @@ package by importing its public entry point. App libraries that combine several 
 still re-export those APIs.
 
 Shared controls live in [lib/ui/common/](../lib/ui/common/). Screens that combine controls can import
-[common.dart](../lib/ui/common.dart). Inside a component, import the individual files it uses to avoid
+[common.dart](../lib/ui/common/common.dart). Inside a component, import the individual files it uses to avoid
 a dependency on unrelated screens. The [icon exports](../lib/art/app_icon.dart) and
 [settings kit](../lib/kit/settings_kit.dart) follow the same pattern.
 

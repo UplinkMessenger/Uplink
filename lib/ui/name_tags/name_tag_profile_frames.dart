@@ -1023,7 +1023,7 @@ class _CardFramePainter extends CustomPainter {
   final ui.FragmentShader? shader;
   final double dpr;
 
-  /// Drawn once a tick at this card's size (lib/ui/fx_cache.dart).
+  /// Drawn once a tick at this card's size (lib/ui/look/fx_cache.dart).
   @override
   void paint(Canvas canvas, Size size) => FxCache.paint(canvas, size,
       look: ('card', id, behind, shader != null),
@@ -1354,7 +1354,7 @@ class _OrbitTagPainter extends CustomPainter {
   final ui.FragmentShader? shader;
   final double dpr;
 
-  /// Drawn once a tick for every copy at this size (lib/ui/fx_cache.dart); the orbit and stars reach past the box.
+  /// Drawn once a tick for every copy at this size (lib/ui/look/fx_cache.dart); the orbit and stars reach past the box.
   @override
   void paint(Canvas canvas, Size size) => FxCache.paint(canvas, size,
       look: ('orbit-plate', id, g, behind, shader != null),

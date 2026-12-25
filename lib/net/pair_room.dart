@@ -11,7 +11,7 @@ import '../site.dart';
 /// A QR code shown on another screen, for a phone that cannot scan its own (Google Messages' Device pairing, Signal's
 /// Link new device): a room on Uplink's relay whose name, token and key come from a secret in a link
 /// (`https://satellite.im/pair/#<secret>`). The page at that link joins the room and draws each code said in it, sealed
-/// with the key, so the relay carries what it cannot read. Made from lib/ui/gm_web_screen.dart's, for Signal too.
+/// with the key, so the relay carries what it cannot read. Made from lib/ui/inbox/gm_web_screen.dart's, for Signal too.
 class PairRoom {
   // The link's secret, with the room's name and key made from it; the code last said; and the listener for the
   // page joining.

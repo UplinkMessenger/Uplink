@@ -13,7 +13,7 @@ import 'app_state.dart';
 ///   app Android has put away is not. With **Ring when the app is closed** on ([key], off unless switched on), the
 ///   app is kept running and goes on hearing, so the call rings, full screen on a locked phone as a phone's call is.
 ///
-/// What it costs is said where it is switched on (lib/ui/settings_panes.dart, [reachHint]): a quiet notification that
+/// What it costs is said where it is switched on (lib/ui/settings/settings_panes.dart, [reachHint]): a quiet notification that
 /// Android asks for, some battery, and Android's leave to run while the phone sleeps ([sleepHint]). It keeps a running
 /// app; it can't start one, so after the phone restarts the app is opened once (android Reach.kt says so then).
 ///

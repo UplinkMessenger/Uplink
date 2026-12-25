@@ -18,7 +18,7 @@ import 'dart:io';
 /// had it done so, and dart:io then fails the handshake and closes the socket itself. The way to tell it is the handler
 /// it listens with, which is registered with the zone it is made in, as every stream's is: taken note of there. That
 /// handler is dart:io's own business, so a later Dart may listen some other way; nothing then goes wrong but that the
-/// socket stays open as before, and test/tunnel_test.dart says so.
+/// socket stays open as before, and test/net/tunnel_test.dart says so.
 ///
 /// (The other way would be to hold a RawSocket and speak TLS over it, RawSecureSocket, as the relays' status check does:
 /// HttpClient wants a Socket, though, and dart:io makes none of one, so every byte the app sends and gets over HTTPS

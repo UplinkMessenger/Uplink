@@ -10,16 +10,16 @@ import 'package:ghost_messaging/discord_clone/archive.dart';
 import 'package:ghost_messaging/plugins/discord_cloner.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/store_build.dart';
-import 'package:ghost_messaging/ui/discord_archive_view.dart';
-import 'package:ghost_messaging/ui/discord_cloner_screen.dart';
+import 'package:ghost_messaging/ui/inbox/discord_archive_view.dart';
+import 'package:ghost_messaging/ui/inbox/discord_cloner_screen.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import '../support/archive_fake.dart';
 import '../support/clone_fakes.dart';
 import '../support/list_harness.dart';
 
-// The Discord cloner's screens: the cloner (lib/ui/discord_cloner_screen.dart) and a space's archive
-// (lib/ui/discord_archive_view.dart), each against stand-ins.
+// The Discord cloner's screens: the cloner (lib/ui/inbox/discord_cloner_screen.dart) and a space's archive
+// (lib/ui/inbox/discord_archive_view.dart), each against stand-ins.
 
 final _png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
 

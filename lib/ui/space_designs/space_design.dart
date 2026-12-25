@@ -23,23 +23,23 @@ import '../../voice/recorder.dart';
 import '../../voice/roles.dart';
 import '../../voice/spotify.dart';
 import '../../voice/voice.dart';
-import '../call_float.dart' show CallPageMark, CallPictures, FloatWords, popOutCall;
-import '../call_layouts.dart' show VoiceLevelBuilder;
-import '../common.dart';
-import '../connecting_banner.dart';
-import '../flat_line.dart' show pictureOfSpace;
-import '../hangout_screen.dart';
-import '../recording_ui.dart';
-import '../ripple_avatar.dart';
-import '../settings.dart';
-import '../shell.dart';
-import '../screen_share.dart';
-import '../space_invite.dart';
-import '../spotify_panel.dart';
-import '../tile_grid.dart';
+import '../calls/call_float.dart' show CallPageMark, CallPictures, FloatWords, popOutCall;
+import '../calls/call_layouts.dart' show VoiceLevelBuilder;
+import '../common/common.dart';
+import '../network/connecting_banner.dart';
+import '../chat/flat_line.dart' show pictureOfSpace;
+import '../calls/hangout_screen.dart';
+import '../calls/recording_ui.dart';
+import '../look/ripple_avatar.dart';
+import '../settings/settings.dart';
+import '../shell/shell.dart';
+import '../calls/screen_share.dart';
+import '../spaces/space_invite.dart';
+import '../inbox/spotify_panel.dart';
+import '../calls/tile_grid.dart';
 import 'package:uplink_voice/rtc.dart' show RtcMedia;
-import '../voice_screen.dart';
-import '../whispers.dart';
+import '../calls/voice_screen.dart';
+import '../calls/whispers.dart';
 import 'call_plugins.dart';
 import 'telegram.dart';
 
@@ -52,7 +52,7 @@ import 'telegram.dart';
 /// It was one of seven ways a space's call could look, chosen in Settings › Developer. The others are gone: five
 /// modelled on other call apps, and the app's earlier layout for a space's call. What
 /// that earlier layout drew is still what draws the calls that are not a space's (a group's, a friend's:
-/// lib/ui/voice_screen.dart) and the buttons on an open space's floor.
+/// lib/ui/calls/voice_screen.dart) and the buttons on an open space's floor.
 
 /// Someone in the call as its page draws them.
 @immutable
@@ -226,7 +226,7 @@ class SpaceCall {
     return SpacePerson(id: 'music', name: 'Spotify', tag: 'Music', cover: now.song.coverUrl, doing: m.state!.playing ? 'playing ${now.song.shown}' : 'paused');
   }
 
-  /// How many times the call has been read afresh ([live]): for a test to count (test/perf_audit6_calls_test.dart).
+  /// How many times the call has been read afresh ([live]): for a test to count (test/voice/perf_audit6_calls_test.dart).
   @visibleForTesting
   static int reads = 0;
 
@@ -720,7 +720,7 @@ class _SpaceCallPageState extends State<SpaceCallPage> {
                 onBack: () => leaveStage(session, large.id, pinned: large.pinned, putAway: (id) => setState(() => _putAway = id)),
               );
         // The page places what is shown large: over the whole of itself, as it always was, or among its people where
-        // the layout has it there (lib/ui/call_layouts.dart).
+        // the layout has it there (lib/ui/calls/call_layouts.dart).
         final page = KeyedSubtree(key: const ValueKey('space-call'), child: TelegramCall(call: now, stage: stage));
         final stack = Stack(children: [page, if (banners.isNotEmpty) CallBanners(top: MediaQuery.paddingOf(context).top + 62, children: banners)]);
         Widget video = widget.chatBelow ? ClipRect(child: stack) : stack;

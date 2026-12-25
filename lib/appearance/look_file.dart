@@ -1,6 +1,6 @@
 /// A look of one's own as a file (GMFB-41, from the Uplink gap review: "Custom themes as a file you can import/share
 /// (colours and fonts)"): a `.uplinklook`, JSON, made in Settings › Appearance and taken in there
-/// (lib/ui/custom_theme_editor.dart). It holds what a look's code holds (lib/appearance/custom_theme.dart) said in words anyone
+/// (lib/ui/look/custom_theme_editor.dart). It holds what a look's code holds (lib/appearance/custom_theme.dart) said in words anyone
 /// can read and change, and the custom CSS that was in use beside it, if any (lib/appearance/custom_css.dart):
 ///
 ///     {

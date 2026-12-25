@@ -6,7 +6,7 @@
 ///     UPLINK_LIVE=1 flutter test test/live/files_live_test.dart
 ///
 /// Folded in from tool/net/live_files_test.dart and tool/net/live_deal_test.dart (which take dart-defines); the end to
-/// end cases of test/files_space_test.dart, test/folder_sync_test.dart and test/my_files_drive_test.dart, on the box.
+/// end cases of test/files/files_space_test.dart, test/files/folder_sync_test.dart and test/files/my_files_drive_test.dart, on the box.
 ///
 /// What it leaves: nothing. The relay counts Files spaces made from one address in a day (FilesConfig.spacesPerAddress,
 /// 20 by default, and the address is Matt's own), so one run makes two: one Files space for every Files and deal-room
@@ -613,7 +613,7 @@ void main() {
     }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
 
     // "Unshared": a Files space has no list of who may read it on the relay (its token is its seed's), so taking
-    // someone out is the circle's keys turning over (D10, test/files_space_test.dart 'in a circle, under its keys'):
+    // someone out is the circle's keys turning over (D10, test/files/files_space_test.dart 'in a circle, under its keys'):
     // the one put out still reaches the log on the relay but opens nothing written after.
     test('in a circle, under its keys: a member put out, holding the seed, reads nothing written after', () async {
       final eve = KeysSigner(NetKeys.generate());

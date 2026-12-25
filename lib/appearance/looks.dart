@@ -11,7 +11,7 @@ import 'custom_theme.dart';
 /// was before there were looks.
 ///
 /// A pack is what a look is drawn with in place of its own, chosen under it
-/// in Settings › Appearance › Textures (lib/ui/resource_packs_ui.dart), and it is one of two kinds:
+/// in Settings › Appearance › Textures (lib/ui/look/resource_packs_ui.dart), and it is one of two kinds:
 /// - a set of rules that is part of the app, which is a value here like any look ([isPack], [family]): Mist and
 ///   Lamplight, Uplink's. Each was a look of its own until then and is still drawn exactly as it was, by its own
 ///   preset, so nothing that goes by the look in use had to learn of packs. It is only chosen somewhere else;

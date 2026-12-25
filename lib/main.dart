@@ -1,5 +1,5 @@
 import 'topics/chat_map_warmup.dart';
-import 'ui/username_prompt.dart' show usernamePromptLive;
+import 'ui/people/username_prompt.dart' show usernamePromptLive;
 import 'api/api.dart';
 import 'api/methods.dart';
 import 'api/remote.dart';
@@ -33,10 +33,10 @@ import 'inbox/curl_sync.dart';
 import 'kept_lists.dart';
 import 'appearance/looks.dart';
 import 'packs/resource_pack.dart';
-import 'ui/claude_settings.dart';
-import 'ui/launch_gate.dart';
-import 'ui/app_scale.dart';
-import 'ui/text_scale.dart';
+import 'ui/assistant/claude_settings.dart';
+import 'ui/shell/launch_gate.dart';
+import 'ui/common/app_scale.dart';
+import 'ui/common/text_scale.dart';
 import 'appearance/backgrounds.dart';
 import 'bubble.dart';
 import 'desktop/links.dart' show DeskLinks;
@@ -69,25 +69,25 @@ import 'sounds.dart';
 import 'keys.dart';
 import 'gm/rcs_share.dart';
 import 'sms.dart';
-import 'ui/performance_row.dart';
-import 'ui/composer_effects.dart';
+import 'ui/settings/performance_row.dart';
+import 'ui/chat/composer_effects.dart';
 import 'ui/circles/circle_invite_card.dart' show openCircleLink;
-import 'ui/common.dart' show GhostPage, RightClick, toast;
-import 'ui/interaction_motion.dart';
-import 'ui/rcs_setup.dart' show RcsSteps;
+import 'ui/common/common.dart' show GhostPage, RightClick, toast;
+import 'ui/look/interaction_motion.dart';
+import 'ui/inbox/rcs_setup.dart' show RcsSteps;
 import 'ui/dialup/dialup.dart' show RetroSegment, isBevelChrome;
-import 'ui/account_screens.dart' show DevicesScreen, RestartScreen;
-import 'ui/add_me.dart' show askToAdd;
-import 'ui/app_lock_ui.dart' show AppLockGate;
-import 'ui/call_moved_note.dart';
-import 'ui/whispers.dart';
-import 'ui/remote_call_ui.dart';
-import 'ui/call_pip.dart' show CallPip, CallPipFrame;
+import 'ui/account/account_screens.dart' show DevicesScreen, RestartScreen;
+import 'ui/people/add_me.dart' show askToAdd;
+import 'ui/account/app_lock_ui.dart' show AppLockGate;
+import 'ui/calls/call_moved_note.dart';
+import 'ui/calls/whispers.dart';
+import 'ui/calls/remote_call_ui.dart';
+import 'ui/calls/call_pip.dart' show CallPip, CallPipFrame;
 import 'relay_host/hosting.dart' show hostAwayIn;
-import 'ui/relay_host_section.dart' show askToUseRelay;
-import 'ui/computers.dart';
+import 'ui/network/relay_host_section.dart' show askToUseRelay;
+import 'ui/account/computers.dart';
 import 'files/files.dart' show FilesShareIn;
-import 'ui/sign_in_asks.dart';
+import 'ui/inbox/sign_in_asks.dart';
 import 'first_start.dart';
 import 'inbox/alerts.dart';
 import 'plugins/workspace_collections.dart';
@@ -99,13 +99,13 @@ import 'voice/soundboard.dart' show Soundboard;
 import 'inbox/inbox.dart';
 import 'inbox/telegram.dart';
 import 'inbox/telegram_approval.dart';
-import 'ui/inbox_ui.dart';
+import 'ui/inbox/inbox_ui.dart';
 import 'app_version.dart' show appVersion;
 import 'analytics/analytics.dart';
-import 'ui/shell.dart';
+import 'ui/shell/shell.dart';
 import 'ui/tldr/tldr_dashboard.dart' show HomeWidgets;
-import 'ui/update_banner.dart';
-import 'ui/required_version_gate.dart';
+import 'ui/shell/update_banner.dart';
+import 'ui/shell/required_version_gate.dart';
 import 'l10n/words.dart';
 import 'store_build.dart';
 import 'net/tunnel/tunnel.dart' show Tunnel, TunnelHttpOverrides;
@@ -148,7 +148,7 @@ Future<void> main() async {
   Analytics.launchedAt = DateTime.now();
   // A call's media (packages/uplink_voice) reads only while the app can be seen: told how to know that.
   AppSeen.lendToCalls();
-  // The app itself: someone with no username may be asked to pick one (lib/ui/username_prompt.dart).
+  // The app itself: someone with no username may be asked to pick one (lib/ui/people/username_prompt.dart).
   usernamePromptLive = true;
   // Every connection the app makes asks the tunnel first (lib/net/tunnel/tunnel.dart): through Tor or another relay
   // where the person chose one, straight otherwise. Installed before anything connects; what was chosen is read below.
@@ -236,7 +236,7 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   // turns down an app that needs another phone platform (2.3.10), and couldn't try it.
   final iphone = NativeClient.current == NativeClient.iphone;
   if (iphone && !StoreBuild.on && File('${DeskStore.defaultDir().path}/pairing.json').existsSync()) return desktopMain();
-  // The loading splash (lib/ui/launch_gate.dart): the logo turning, up as the first frame and before anything below
+  // The loading splash (lib/ui/shell/launch_gate.dart): the logo turning, up as the first frame and before anything below
   // is read; the app goes under it at the end of this, and the splash comes off as soon as the app has drawn under
   // it.
   final launch = LaunchGate.show();
@@ -321,7 +321,7 @@ Future<void> phoneMain({void Function(AppState)? startServices}) async {
   await startAgentsGateway(state, applyServer: false);
   unawaited(ApiServer.instance.apply(state));
   unawaited(ApiRemote.instance.apply(state));
-  // Android's picture in picture for a call with a picture (GMFB-64, lib/ui/call_pip.dart): what there is to show is
+  // Android's picture in picture for a call with a picture (GMFB-64, lib/ui/calls/call_pip.dart): what there is to show is
   // told to MainActivity as it changes.
   if (PlatformInfo.isAndroid) CallPip.instance.follow();
   // An iPhone's links (ghostmsg:…: someone's add-me link, a circle's invite, a relay's; GMFB-34) come as a computer's
@@ -484,7 +484,7 @@ class GhostMessagingApp extends StatefulWidget {
 class _GhostMessagingAppState extends State<GhostMessagingApp> {
   /// Told of the pages opened and closed on the app's navigator: the same ones for as long as the app is drawn. Made
   /// anew in a build, as they were at every changed choice, they know nothing of the pages already open.
-  /// Each page that opens asks for a look for a newer version (lib/ui/update_banner.dart); never in the App Store build,
+  /// Each page that opens asks for a look for a newer version (lib/ui/shell/update_banner.dart); never in the App Store build,
   /// which the App Store updates.
   final _observers = <NavigatorObserver>[if (!StoreBuild.on) UpdateWatch(), AnalyticsWatch()];
 
@@ -510,12 +510,12 @@ class _GhostMessagingAppState extends State<GhostMessagingApp> {
             child: HapticsProvider(
               enabled: true,
               // A call being recorded shows in its banner over the call, whose Mixer opens the tracks full screen
-              // (lib/ui/recording_float.dart); nothing floats over the pages but the note that a call moved to
-              // another of the person's devices (lib/ui/call_moved_note.dart, GMFB-50). Over all of it, toasts too, the
-              // lock screen while the app is locked (lib/ui/app_lock_ui.dart, GMFB-46). In Android's picture in picture, the
-              // call's picture alone (lib/ui/call_pip.dart, GMFB-64).
-              // Under the status bar, the Performance plugin's row while it is on (lib/ui/performance_row.dart).
-              // The text size chosen in Settings, over every page, sheet and toast (GMFB-41, lib/ui/text_scale.dart).
+              // (lib/ui/calls/recording_float.dart); nothing floats over the pages but the note that a call moved to
+              // another of the person's devices (lib/ui/calls/call_moved_note.dart, GMFB-50). Over all of it, toasts too, the
+              // lock screen while the app is locked (lib/ui/account/app_lock_ui.dart, GMFB-46). In Android's picture in picture, the
+              // call's picture alone (lib/ui/calls/call_pip.dart, GMFB-64).
+              // Under the status bar, the Performance plugin's row while it is on (lib/ui/settings/performance_row.dart).
+              // The text size chosen in Settings, over every page, sheet and toast (GMFB-41, lib/ui/common/text_scale.dart).
               child: AppTextScale(child: InkOverrides(child: ThemeWash(child: _SystemBars(child: RequiredVersionGate(child: AppLockGate(child: GlacierToastProvider(child: PerformanceUnder(navigator: _navigator, statusBar: true, child: CallMovedNote(child: RemoteCallNote(navigator: _navigator, child: CallPipFrame(child: WhisperLayer(child: ComposerEffects(child: child!))))))))))))),
             ),
           )),
@@ -690,7 +690,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     // Resolving a phone number or a thread can outlive a newer request.
     final version = ++_openVersion;
     nav.popUntil((r) => r.isFirst);
-    // What is asked for opens in the frame's pane (lib/ui/shell.dart): over the list on a narrow screen, beside it
+    // What is asked for opens in the frame's pane (lib/ui/shell/shell.dart): over the list on a narrow screen, beside it
     // on a wide one. The frame is on the screen a frame after the app is found to be the default.
     if (_shell.currentState == null) await WidgetsBinding.instance.endOfFrame;
     final shell = _shell.currentState;
@@ -771,7 +771,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (_isDefault == null) return ColoredBox(color: context.tokens.color('glacier-bg'));
-    // Part way through setting up RCS from Settings (lib/ui/rcs_setup.dart `rcs_setup`): Google Messages was made the
+    // Part way through setting up RCS from Settings (lib/ui/inbox/rcs_setup.dart `rcs_setup`): Google Messages was made the
     // default, so Uplink can't send texts until it is beside it, and the same steps carry on here. Back passes texts by
     // for now: the app opens, and Settings › Texts carries the steps on.
     if (!_isDefault!) {
@@ -927,7 +927,7 @@ StreamSubscription<CircleJoin> watchPhoneAlerts(AppState app, Sms phone, Stream<
     on: () => app.flag('notif_mentions'),
   );
   // Someone new in one of this phone's circles, notified while Uplink is in the background (in front, the list says
-  // it: lib/ui/shell.dart).
+  // it: lib/ui/shell/shell.dart).
   return joins.listen((j) {
     if (!app.flag('notif_joins') || WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) return;
     final firstChat = j.circle.channels.where((c) => c.kind != SpaceKind.files).firstOrNull;

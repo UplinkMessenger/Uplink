@@ -70,7 +70,7 @@ The satellites came up on 2026-12-05, so few people will have claimed there. Bef
 - **relay**: handles.dart answers through the box when `GHOST_DIR_VIA` is set; federation.dart carries `fed: dir`
   (the four messages, the asker's id, a question number) and its answer, with the record check, the `GHOST_DIR_FOR`
   check, per-person limits and the satellite's short-lived copy; a one-off move of a satellite's names to the box.
-  Tests with two in-memory relays, as test/official_network_test.dart in the app has.
+  Tests with two in-memory relays, as test/friends/official_network_test.dart in the app has.
 - **app**: nothing needed. Apps on any version keep sending `claim`, `whois` and `name` to their own relay. 0.13.22's
   "ask the box" for plain names still works, and can be taken out later.
 - **deploy**: build the relay once, then deploy the box first (it only gains `GHOST_DIR_FOR`), then the satellites. The
