@@ -373,6 +373,22 @@ void main() {
       expect(b.sync!.list['translate'], on(4000));
     });
 
+    test('switched while sync was off: told once it is on again, whatever the list said before', () async {
+      final relay = FakeRelay(Me.curlKeyOf(AccountCrypto.wordsOf(List.filled(16, 3))));
+      final a = device(relay), b = device(relay);
+      a.plugins['spam'] = b.plugins['spam'] = true;
+      a.press('spam', true);
+      await a.sync!.sync();
+      await b.sync!.sync();
+      a.sync!.setEnabled(false);
+      a.press('spam', false);
+      a.clock = b.clock += 1000;
+      a.sync!.setEnabled(true);
+      await a.sync!.sync();
+      await b.sync!.sync();
+      expect((a.plugins['spam'], b.plugins['spam']), (false, false));
+    });
+
     test('nothing happens without an account, or with sync switched off', () async {
       final a = device(relay);
       a.hasAccount = false;

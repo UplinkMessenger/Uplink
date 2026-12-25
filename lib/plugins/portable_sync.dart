@@ -21,6 +21,7 @@ import '../chat/kept_lists.dart';
 import 'plugin_sync.dart';
 import 'package:uplink_crypto/crypto.dart';
 import '../chat/snooze.dart';
+import 'kinds.dart' show textKinds;
 import 'pack/pack_plugin.dart';
 import 'plugin.dart';
 import 'registry.dart';
@@ -198,7 +199,10 @@ class PortableSync extends ChangeNotifier {
   }
 
   static final instance = PortableSync._();
-  static const filters = {
+  /// The kinds of text that can be shown or hidden (lib/plugins/kinds.dart), all of them: only Spam's, the codes' and
+  /// the rest's were here, so Political shown on the phone stayed hidden on another device.
+  static final filters = {
+    for (final kind in textKinds) 'filter_${kind.id}',
     'filter_spam',
     'filter_codes',
     'filter_other',

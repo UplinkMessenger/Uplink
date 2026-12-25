@@ -357,6 +357,15 @@ class PluginSync {
     host.write(onKey, on ? 'on' : 'off');
     if (!on) return;
     _load();
+    // What was switched here while sync was off, of what had a line already: that line had been applied, so neither it
+    // nor the switch did anything more, and this device and the others differed for good.
+    for (final e in host.chosen().entries) {
+      final had = _list[e.key];
+      if (had == null || had.on == e.value.on || _applied[e.key] != had.mark) continue;
+      final line = SyncedPlugin(on: e.value.on, at: math.max(host.now(), had.at + 1), version: e.value.version ?? had.version);
+      _list[e.key] = line;
+      _applied[e.key] = line.mark;
+    }
     _seeded = false;
     _save();
     unawaited(sync());
