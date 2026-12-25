@@ -67,6 +67,8 @@ class _ConversationEvents extends Fake implements Friends {
 }
 
 class _Roster extends Fake implements Buddies {
+  @override
+  Map<String, int> get gone => const {};
   final snapshots = <String>[];
   @override
   Future<void> takeAll(String json) async => snapshots.add(json);

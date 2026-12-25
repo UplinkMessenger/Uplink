@@ -671,6 +671,45 @@ void main() {
       expect({for (final b in mac.all) b.id}, {for (final b in phone.friends.all) b.id});
     });
 
+    test('one taken off the computer\'s list by its person, or known there to be, is off the phone\'s too, and from no other identity\'s computer', () async {
+      // Where the computer keeps who it took off, and when.
+      await Net.instance.start(AppState(), carriers: []);
+      addTearDown(() {
+        Net.instance.remember(Buddies.goneKey, '');
+        return Net.instance.shutdown();
+      });
+      Net.instance.id = 'fixture-phone';
+      await linked();
+      await again();
+      Future<void> gone(int i) async {
+        await mac.takeStandings(taken: {_friend(i).id: _friend(i).at + 1});
+        expect(mac.byId(_friend(i).id), isNull);
+        await again();
+        await again();
+      }
+
+      await gone(3);
+      expect(phone.friends.byId(_friend(3).id), isNull);
+      expect(phonePort.list, isNot(contains('"friend3"')));
+      expect(mac.byId(_friend(3).id), isNull, reason: 'and does not come back from it');
+      expect(phone.friends.all, hasLength(19));
+      // A phone from before still has them, and gives them back to nobody.
+      phone.friends.all = [...phone.friends.all, _friend(3)];
+      disk.writes.clear();
+      await again();
+      expect(mac.byId(_friend(3).id), isNull);
+      expect(own.buddyJson, isNot(contains('"friend3"')));
+      expect(disk.writes, isEmpty);
+      // What another identity's computer says of it takes nobody away.
+      Buddies.instance = phone.friends;
+      try {
+        await answerHandover({'only': 'buddies', 'buddies': '[]', 'gone': {_friend(4).id: _friend(4).at + 1}, 'id': 'someone else'});
+      } finally {
+        Buddies.instance = mac;
+      }
+      expect(phone.friends.byId(_friend(4).id)?.username, 'friend4');
+    });
+
     test('a friend made on the computer while the lists cross goes with the next exchange', () async {
       await linked();
       await again();

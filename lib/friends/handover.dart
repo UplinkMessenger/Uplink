@@ -19,7 +19,8 @@ import 'buddies.dart';
 /// conversations with them, and who this is (username, name, line).
 ///
 /// `{"buddies": "<json>"}` in what is asked is the computer's own list: taken in first, so a friend made there is
-/// this phone's too. `{"only": "buddies"}` hands over the list alone (asked each time the two connect), with its mark
+/// this phone's too, and one taken off the list there (`gone`, from a computer of the same identity: `id`) is off this
+/// one. `{"only": "buddies"}` hands over the list alone (asked each time the two connect), with its mark
 /// (lib/desktop/desk_stamp.dart); a computer that says it `have`s that mark is told `same` in the list's place.
 Future<Object?> answerHandover(Map<String, Object?> what) async {
   // The computer's name on the hub: one of the account's own, sending it copies, whether or not it is signed in to the
@@ -33,6 +34,10 @@ Future<Object?> answerHandover(Map<String, Object?> what) async {
   if (theirs is String && theirs.isNotEmpty) {
     // Kept only where theirs brought something: the same list was written again, the routes read again and everyone
     // here told, each time a computer asked.
+    if (what['id'] case final String id when id == Net.instance.id) {
+      final gone = Buddies.readGone(what['gone'])..removeWhere((id, at) => (b.gone[id] ?? -1) >= at);
+      if (gone.isNotEmpty) await b.takeStandings(taken: gone);
+    }
     final had = list(), merged = DeskOwnCalls.mergeBuddies(had, theirs, gone: b.gone);
     if (merged != had) await b.takeAll(merged);
   }

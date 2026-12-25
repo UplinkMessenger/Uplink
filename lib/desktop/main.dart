@@ -4,6 +4,7 @@ import 'links.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show max;
 import '../ai/qwen.dart';
 import '../ai/summary_pacer.dart';
 import 'summary_cpu.dart';
@@ -532,11 +533,14 @@ VoidCallback watchDeskHandover(PhoneLink link, LinkCalls calls, DeskOwnCalls? ow
       if (r['same'] != 1) {
         mark = settled = null;
         final sent = own.buddyJson;
-        r = await ask({'buddies': sent});
+        r = await ask({'buddies': sent, 'gone': Buddies.instance.gone, 'id': ?Net.instance.id});
         // A friend made here while the lists crossed is not on the phone yet.
         final took = own.buddyJson == sent;
         final theirs = '${r['buddies'] ?? ''}';
-        if (theirs.isNotEmpty && own.takeBuddies(theirs, gone: Buddies.readGone(r['gone']))) {
+        // Taken off the list on the phone, or here: a phone from before has them still, and gave them back each time.
+        final gone = {...Buddies.instance.gone};
+        Buddies.readGone(r['gone']).forEach((id, at) => gone.update(id, (here) => max(here, at), ifAbsent: () => at));
+        if (theirs.isNotEmpty && own.takeBuddies(theirs, gone: gone)) {
           final merged = own.buddyJson;
           await Buddies.instance.takeAll(merged);
           if (took) settled = merged;
