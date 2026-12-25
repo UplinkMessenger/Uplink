@@ -1923,20 +1923,19 @@ class Circles extends ChangeNotifier {
   Future<void> leave(Circle c) async {
     Analytics.instance.capture(UsageEvent.circleLeft);
     _markGone(c.seed);
-    if (Sms.paired) unawaited(Sms.instance.voiceSync({'op': 'circle-forget', 's': c.seed}).catchError((_) => <String, dynamic>{}));
-    await _drop(c);
+    await _drop(c, tell: true);
   }
 
   /// Put out of [c], [at] or now: it goes as [leave] has it go, but is no word of the person's to the account's other
   /// devices. Each hears the same of the circle itself; and one it was come back to on since would be told to leave.
   Future<void> _putOut(Circle c, {int? at}) async {
     _markGone(c.seed, at: at, mine: false);
-    if (Sms.paired) unawaited(Sms.instance.voiceSync({'op': 'circle-forget', 's': c.seed}).catchError((_) => <String, dynamic>{}));
-    await _drop(c);
+    await _drop(c, tell: true);
   }
 
-  /// Takes [c] off this device, its keys and invite with it.
-  Future<void> _drop(Circle c) async {
+  /// Takes [c] off this device, its keys and invite with it. [tell]: the paired phone or computer is told to forget it
+  /// too, once it is out of the list here: told before, it was handed what it last heard of the circle after, and kept it.
+  Future<void> _drop(Circle c, {bool tell = false}) async {
     _outLater.remove(c.seed)?.cancel();
     _byLink.remove(c.seed);
     _knownRosters.remove(c.seed);
@@ -1945,6 +1944,7 @@ class Circles extends ChangeNotifier {
     if (room != null) await room.close();
     // Its keys go with it (GMFB-26).
     unawaited(keys?.forget(c.seed));
+    if (tell && Sms.paired) unawaited(Sms.instance.voiceSync({'op': 'circle-forget', 's': c.seed}).catchError((_) => <String, dynamic>{}));
     if (invites.any((i) => i.seed == c.seed)) _setInvites([for (final i in invites) if (i.seed != c.seed) i], tell: false);
     _changed();
   }
