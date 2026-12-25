@@ -13,6 +13,7 @@ The folders `lib`, `test`, `tool`, `native`, `packages` and `assets` each have a
 | [packages](../../packages/) | Local Dart packages including Glacier, icons, crypto, routing, plugin APIs and voice |
 | [Notes](https://github.com/UplinkMessenger/notes) | Markdown editor, merge library, renderer, fonts and editor tests, pinned in the [app manifest](../../pubspec.yaml) |
 | [native](../../native/) including [bridges](https://github.com/UplinkMessenger/bridges) | Native libraries and network helpers, built by the scripts in [tool](../../tool/) |
+| [sidecar/whatsapp](../../sidecar/whatsapp/) | One page, at the source address that installed copies of the WhatsApp helper give. Keep it |
 | [services/relay](https://github.com/UplinkMessenger/relay) | Dart relay server, also used when hosting inside the app |
 | [docs/plugins](https://github.com/UplinkMessenger/plugins) | Pinned installable examples for the [plugin SDK](../plugin-guides/plugin-sdk.md) |
 | [tool](../../tool/) | Dart tools that use the Flutter package and its tests |
